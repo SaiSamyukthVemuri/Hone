@@ -143,7 +143,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
   browser,
 }) => {
   await test.step("seed + book one appointment at phone width", async () => {
-    seed = await seedE2eStudio();
+    seed = await seedE2eStudio(undefined, { chartingView: "current" });
     await bookAppointment(page, seed);
     clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
     expect(clientId).toBeTruthy();

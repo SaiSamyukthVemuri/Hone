@@ -116,6 +116,9 @@ import { SessionPhotos } from "./SessionPhotos";
 import { SessionPhotoUpload } from "./SessionPhotoUpload";
 import { signedSessionPhotos } from "./session-photos";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { chartEditedAfterCompletion } from "@/lib/sessions/chart-completion";
+import { completeSessionChartAction } from "./chart-completion-actions";
+import { ChartCompletionControl } from "./ChartCompletionControl";
 
 export default async function SessionDetailPage({
   params,
@@ -224,6 +227,7 @@ export default async function SessionDetailPage({
     lastTreatment,
     copyDescriptorResult,
     checkoutSaleTax,
+    chartEdited,
   ] = await Promise.all([
     timed("session-chart.photos", () =>
       signedSessionPhotos({ studioId: studio.id, clientId: id, sessionId: session.id }),
@@ -288,6 +292,9 @@ export default async function SessionDetailPage({
     isOwner
       ? timed("session-chart.sale-tax", () => getAppointmentSaleTax(studio.id, linkedAppointmentId))
       : Promise.resolve(null),
+    timed("session-chart.chart-edited", () =>
+      chartEditedAfterCompletion(session.id, session.chart_completed_at ?? null),
+    ),
   ]);
 
   const sessionEntryIds = new Set([
@@ -518,11 +525,15 @@ export default async function SessionDetailPage({
   const states = visitStates({
     appointmentStatus: linkedAppointmentId ? (finishAppt?.status ?? null) : null,
     chartedCount: chartBlockCount,
+    chartComplete: session.chart_completion_tracked ? session.chart_completed_at != null : undefined,
     chartUnit: session.modality === "electrolysis" ? "block" : "entry",
     paymentBadge,
     amountDue: dueSummary?.total ?? null,
   });
   const chartFinish: ChartFinish = {
+    completion: session.chart_completion_tracked && !session.chart_completed_at
+      ? { clientId: id, action: completeSessionChartAction }
+      : undefined,
     sessionId: session.id,
     doneHref: `/clients/${id}?tab=sessions`,
     aftercareExplained: session.aftercare_and_risks_explained_at != null,
@@ -591,6 +602,7 @@ export default async function SessionDetailPage({
           initialPerformerId={
             session.performed_by_practitioner_id ?? session.practitioner_id
           }
+          storedPerformerId={session.performed_by_practitioner_id}
           performerName={sessionPerformerName(session, clientData.attributionRoster)}
           recordedByName={sessionRecordedByName(session, clientData.attributionRoster)}
           updatePerformerAction={updateSessionPerformerAction}
@@ -614,6 +626,7 @@ export default async function SessionDetailPage({
                   name: attachedPlan.name,
                   status: attachedPlan.status,
                 }}
+                storedPlanId={session.treatment_plan_id}
                 activePlans={[]}
                 attachAction={attachChartEntryToPlanAction}
                 detachAction={detachChartEntryFromPlanAction}
@@ -625,6 +638,7 @@ export default async function SessionDetailPage({
             sessionId={session.id}
             clientId={id}
             attachedPlan={null}
+            storedPlanId={session.treatment_plan_id}
             activePlans={activePlansForClient.map((p) => ({
               id: p.id,
               name: p.name,
@@ -945,6 +959,16 @@ export default async function SessionDetailPage({
           )}
         </div>
 
+        <ChartCompletionControl
+          sessionId={session.id}
+          clientId={id}
+          timezone={studio.timezone}
+          completedAt={session.chart_completed_at ?? null}
+          editedAfterCompletion={chartEdited}
+          finishInWorkspace={!isFinalized}
+          tracked={session.chart_completion_tracked === true}
+        />
+
         <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 sm:flex-row sm:items-center dark:border-neutral-800">
           {isFinalized ? (
             <Link
@@ -1015,6 +1039,7 @@ export default async function SessionDetailPage({
       summary={null}
     >
       <ChartCheckout
+        resultAppointmentId={isOwner && (chartPaymentState === "paid" || chartPaymentState === "processing") ? linkedAppointmentId : null}
         entry={isOwner ? chartCheckoutEntry(sessionPaymentEligibility, chartPaymentState) : null}
       >
         <ChartRailProvider>{page}</ChartRailProvider>

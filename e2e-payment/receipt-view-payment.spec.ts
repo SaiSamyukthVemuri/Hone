@@ -5,7 +5,7 @@ import { loginAsOwner, loginByMagicLink } from "../e2e/helpers/flows";
 import { markResendLedger, readResendLedger, type ResendLedgerMark } from "../e2e/helpers/resend-ledger";
 import { seedE2eMember } from "../e2e/helpers/seed";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -109,7 +109,7 @@ test.beforeAll(async () => {
   mkdirSync(SHOTS, { recursive: true });
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({ label: "receipt-view", bookedService: { name: "Receipt View", priceCents: 22500 } });
+  seed = await seedClassicPaymentWithLogin({ label: "receipt-view", bookedService: { name: "Receipt View", priceCents: 22500 } });
 });
 
 test.afterAll(async () => {

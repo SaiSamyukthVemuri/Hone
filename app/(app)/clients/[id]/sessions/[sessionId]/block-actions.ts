@@ -384,197 +384,6 @@ export async function createSessionBlockAction(
   return { ok: true, block: data as SessionBlock };
 }
 
-export type UpdateBlockInput = {
-  clientId: string;
-  sessionId: string;
-  blockId: string;
-  patch: Partial<
-    Pick<
-      SessionBlock,
-      | "block_name"
-      | "block_notes"
-      | "mode"
-      | "apilus_modality"
-      | "energy_level"
-      | "minutes_performed"
-      | "probe_type"
-      | "probe_size"
-      | "machine_frequency"
-      | "started_at"
-      | "ended_at"
-      | "primary_area"
-      | "side"
-      | "custom_area_detail"
-    >
-  >;
-  probeOptionKey?: string | null;
-  areaIsCustom?: boolean;
-};
-
-export async function updateSessionBlockAction(
-  input: UpdateBlockInput,
-): Promise<BlockResult> {
-  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
-  if (!practitioner.active) {
-    return { ok: false, error: "Inactive practitioners cannot edit blocks." };
-  }
-  await assertSessionForClient(studio.id, input.clientId, input.sessionId);
-
-  const PATCHABLE_BLOCK_COLUMNS = new Set<string>([
-    "block_name",
-    "block_notes",
-    "mode",
-    "apilus_modality",
-    "energy_level",
-    "minutes_performed",
-    "probe_type",
-    "probe_size",
-    "machine_frequency",
-    "started_at",
-    "ended_at",
-    "primary_area",
-    "side",
-    "custom_area_detail",
-  ]);
-  const patch: Partial<SessionBlock> = {};
-  for (const [k, v] of Object.entries(input.patch)) {
-    if (PATCHABLE_BLOCK_COLUMNS.has(k)) {
-      (patch as Record<string, unknown>)[k] = v;
-    }
-  }
-  const wantsArea =
-    "primary_area" in patch ||
-    "side" in patch ||
-    "custom_area_detail" in patch;
-  let normalizedPatch: Partial<SessionBlock> = patch;
-  if (wantsArea) {
-    const areaCheck = normalizeStructuredArea({
-      primaryArea: patch.primary_area ?? null,
-      side: patch.side ?? null,
-      customAreaDetail: patch.custom_area_detail ?? null,
-      areaIsCustom: input.areaIsCustom ?? false,
-    });
-    if (!areaCheck.ok) return areaCheck;
-    normalizedPatch = {
-      ...patch,
-      ...("primary_area" in patch
-        ? { primary_area: areaCheck.value.primary_area }
-        : {}),
-      ...("side" in patch ? { side: areaCheck.value.side } : {}),
-      ...("custom_area_detail" in patch
-        ? { custom_area_detail: areaCheck.value.custom_area_detail }
-        : {}),
-    };
-  }
-
-  if (input.probeOptionKey !== undefined) {
-    const probeCheck = resolveStructuredProbe(input.probeOptionKey);
-    if (!probeCheck.ok) return probeCheck;
-    normalizedPatch = { ...normalizedPatch, ...probeCheck.columns };
-  }
-
-  const supabase = await createClient();
-
-  const { data: current, error: readErr } = await supabase
-    .from("session_blocks")
-    .select("*")
-    .eq("id", input.blockId)
-    .eq("studio_id", studio.id)
-    .eq("session_id", input.sessionId)
-    .is("deleted_at", null)
-    .maybeSingle();
-  if (readErr || !current) {
-    return { ok: false, error: "That settings block could not be found in this session." };
-  }
-  const before = current as SessionBlock;
-
-  const shared: Record<string, unknown> = {
-    mode: before.mode,
-    apilus_modality: before.apilus_modality,
-    energy_level: before.energy_level,
-    minutes_performed: before.minutes_performed,
-    machine_frequency: before.machine_frequency,
-    probe_lot_number: before.probe_lot_number,
-    probe_lot_confirmed: before.probe_lot_confirmed,
-    probe_inventory_item_id: before.probe_inventory_item_id,
-    primary_area: before.primary_area,
-    side: before.side,
-    custom_area_detail: before.custom_area_detail,
-    probe_key: before.probe_key,
-    probe_brand: before.probe_brand,
-    probe_material: before.probe_material,
-    probe_piece_type: before.probe_piece_type,
-    probe_shank: before.probe_shank,
-    probe_size_value: before.probe_size_value,
-    probe_length: before.probe_length,
-    probe_label: before.probe_label,
-    tolerance_rating: before.tolerance_rating,
-    reaction_type: before.reaction_type,
-    reaction_notes: before.reaction_notes,
-    caution_for_next_session: before.caution_for_next_session,
-    caution_note: before.caution_note,
-    numbing_status: before.numbing_status,
-    numbing_notes: before.numbing_notes,
-  };
-  const EXTRA_KEYS = [
-    "block_name",
-    "block_notes",
-    "probe_type",
-    "probe_size",
-    "started_at",
-    "ended_at",
-  ] as const;
-  const extra: Record<string, unknown> = {};
-  for (const [k, v] of Object.entries(normalizedPatch)) {
-    if ((EXTRA_KEYS as readonly string[]).includes(k)) extra[k] = v;
-    else if (k in shared) shared[k] = v;
-  }
-
-  const { error } = await supabase.rpc("update_block_with_entry", {
-    p_session_id: input.sessionId,
-    p_client_id: input.clientId,
-    p_block_id: input.blockId,
-    p_block: shared,
-    p_block_extra: extra,
-    p_areas: [],
-    p_expected_updated_at: before.updated_at,
-    p_with_entry: false,
-    p_entry_id: null,
-    p_area: null,
-    p_areas_list: null,
-    p_probe_size: null,
-    p_probe_lot_id: null,
-    p_mode: null,
-    p_pulse_count: null,
-    p_pulse_delay_seconds: null,
-    p_comments: null,
-    p_observation_chips: null,
-    p_apilus_modality: null,
-    p_energy_level: null,
-    p_minutes_performed: null,
-    p_probe_type: null,
-    p_machine_frequency: null,
-    p_hairs_treated: null,
-    p_galvanic_ma: null,
-    p_galvanic_duration_seconds: null,
-    p_thermolysis_intensity_percent: null,
-    p_thermolysis_duration_seconds: null,
-    p_units_of_lye: null,
-  });
-  if (error) return { ok: false, error: mapBlockCommandError(error) };
-
-  const { data: saved, error: savedErr } = await supabase
-    .from("session_blocks")
-    .select("*")
-    .eq("id", input.blockId)
-    .single();
-  if (savedErr || !saved) {
-    return { ok: false, error: GENERIC_BLOCK_COMMAND_ERROR };
-  }
-
-  revalidatePath(`/clients/${input.clientId}/sessions/${input.sessionId}`);
-  return { ok: true, block: saved as SessionBlock };
-}
 
 export type CopyPreviousAreasResult =
   | { ok: true; copiedCount: number }
@@ -1249,6 +1058,10 @@ export type UpdateAreaWithEntryInput = {
 export async function updateTreatmentAreaWithEntryAction(
   input: UpdateAreaWithEntryInput,
 ): Promise<BlockResult> {
+  // Constraint: update_session_block_with_areas skips its version check for a null version.
+  if (!input.expectedUpdatedAt) {
+    return { ok: false, error: "This treatment area changed elsewhere or was not loaded fully. Reload the session and re-apply your edit." };
+  }
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (!practitioner.active) {
     return { ok: false, error: "Inactive practitioners cannot edit sessions." };
@@ -1365,7 +1178,7 @@ export async function updateTreatmentAreaWithEntryAction(
           display_order: i,
         }))
       : null,
-    p_expected_updated_at: input.expectedUpdatedAt ?? null,
+    p_expected_updated_at: input.expectedUpdatedAt,
     p_with_entry: updatingEntry || creatingEntry,
     p_entry_id: input.firstEntryId ?? null,
     p_area: area ?? null,

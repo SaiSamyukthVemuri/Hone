@@ -9,6 +9,7 @@ import {
 } from "@/lib/stripe/setup-intent";
 import { getCardAuthorizationStatus } from "@/lib/consent/current-card-authorization";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { readCardChargeInFlight } from "@/lib/payment-methods/in-flight-charge";
 
 export type CreateCardSetupIntentResult =
   | {
@@ -31,6 +32,8 @@ const ERR_AUTHORIZATION_OUT_OF_DATE =
 const ERR_STUDIO_NOT_READY =
   "The studio has not finished setting up payments yet. Please contact the studio.";
 const ERR_TRY_AGAIN = "Couldn't start the card setup. Please try again.";
+const ERR_CHARGE_IN_PROGRESS =
+  "A payment on your current card is still processing. You can replace your card once it finishes. Your current card stays on file.";
 
 export async function createCardSetupIntentAction(): Promise<CreateCardSetupIntentResult> {
   const session = await getCurrentPortalSession();
@@ -74,6 +77,10 @@ export async function createCardSetupIntentAction(): Promise<CreateCardSetupInte
   if (cardAuth.kind === "signed_out_of_date") {
     return { ok: false, error: ERR_AUTHORIZATION_OUT_OF_DATE };
   }
+
+  const inFlight = await readCardChargeInFlight(session.studioId, session.clientId);
+  if (inFlight === undefined) return { ok: false, error: ERR_TRY_AGAIN };
+  if (inFlight) return { ok: false, error: ERR_CHARGE_IN_PROGRESS };
 
   const { data: settings, error: settingsErr } = await admin
     .from("studio_payment_settings")

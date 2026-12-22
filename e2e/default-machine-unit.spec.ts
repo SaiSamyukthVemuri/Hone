@@ -11,8 +11,8 @@ const SENIOR = MACHINE_CATALOGUE.find((p) => p.profileId === SEN && p.availabili
 const WIDTHS = [1440, 810, 390] as const;
 
 // Without the machine_switches rollout the panel waits for "Choose machine"; the default is what that opens on.
+// Charting V11 opens the first area's form by itself.
 async function openMachine(page: Page) {
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
   await page.getByTestId("machine-first-open").click({ timeout: T });
 }
 

@@ -83,7 +83,12 @@ async function defaultMachineSection(studioId: string, enabledModels: ReadonlyAr
           Your default machine could not be loaded just now. Please reload the page.
         </p>
       ) : (
-        <StudioDefaultMachineForm units={units} initial={read.unitId} save={saveStudioDefaultMachineAction} />
+        <StudioDefaultMachineForm
+          units={units}
+          initial={read.unitId}
+          initialName={listed.value.find((m) => m.deviceId === read.unitId)?.displayName ?? null}
+          save={saveStudioDefaultMachineAction}
+        />
       )}
     </section>
   );

@@ -215,6 +215,23 @@ export async function loadMachineSetupContext(input: {
     legacyMachine = null;
   }
 
+  let defaultUnitId: string | null = null;
+  let visitLastMachine: Awaited<ReturnType<typeof readClientLastMachine>> = null;
+  if (!input.blockId) {
+    try {
+      const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
+      const read = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
+      defaultUnitId = read.kind === "ok" ? read.unitId : null;
+    } catch {
+      defaultUnitId = null;
+    }
+  }
+  try {
+    visitLastMachine = await readClientLastMachine(input.clientId, { sessionId: input.sessionId });
+  } catch {
+    visitLastMachine = null;
+  }
+
   let multiplexRoute: XcellMultiplexRoute | null = null;
   let switches: StudioMachineSettings | null = null;
   try {
@@ -263,6 +280,7 @@ export async function loadMachineSetupContext(input: {
     multiplexRoute = resolveXcellMultiplexOffer({
       switchState: xcellSwitch,
       clientLastUnitId,
+      designatedUnitIds: input.blockId ? [] : [visitLastMachine?.deviceId ?? null, defaultUnitId],
       route: {
         savedUnitId,
         legacyOffered: legacyMachine !== null,
@@ -283,7 +301,7 @@ export async function loadMachineSetupContext(input: {
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
     clientLastMachine = validateClientLastMachine({
-      last: await readClientLastMachine(input.clientId, { sessionId: input.sessionId }),
+      last: visitLastMachine,
       scope,
       devices: inventory.devices,
       catalogue,
@@ -320,18 +338,10 @@ export async function loadMachineSetupContext(input: {
     isSelectable: (d) => selectableIds.has(d.deviceId),
   });
   if (!enabledOnly.legacyOffered) legacyMachine = null;
-  let unitDefault: Awaited<ReturnType<typeof readStudioDefaultUnit>> | null = null;
-  if (!input.blockId) {
-    try {
-      const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
-      unitDefault = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
-    } catch {
-      unitDefault = null;
-    }
-  }
   const defaultMachine = resolveStudioDefault({
     creating: !input.blockId,
-    unitId: unitDefault?.kind === "ok" ? unitDefault.unitId : null,
+    unitId: defaultUnitId,
+    legacyOffered: legacyMachine !== null,
     devices: enabledOnly.devices,
     isSelectable: (d) => selectableIds.has(d.deviceId),
     modelDefault: enabledOnly.defaultMachine,

@@ -60,6 +60,7 @@ vi.mock("@/lib/billing/manual-fee-eligibility", async (importOriginal) => ({
 import { prepareManualFeeChargeAction } from "@/app/(app)/calendar/[id]/manual-fee-actions";
 import { updateStudioFeeAmountsAction } from "@/app/(app)/settings/payments/fee-amounts-actions";
 import { buildPaymentReceiptEmail, chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async () => ({ ok: true, expired: 0 }) }));
 const eligible = (amountCents: number) => ({
   eligible: true, cardPaymentMethodId: "cpm-1", cardAuthorizationSignatureId: "sig-1", policyAcknowledgementId: "ack-1",
   policySnapshotHash: "h", amountCents, feeBasis: { calcMode: "fixed", basisCents: null, percentBp: null }, currency: "cad", timingClassification: "practitioner_asserted",

@@ -167,3 +167,23 @@ describe("SMS-04: the phone number is required and the text question is version 
     }
   });
 });
+
+describe("inline returning-client entry", () => {
+  const returningLogin = createElement("input", { type: "email", name: "portalEmail" });
+  it("places sign-in and consultation booking on the first screen", () => {
+    const html = renderForm({ returningLogin });
+    expect(html).toContain('name="portalEmail"');
+    expect(html).toContain("Book a consultation");
+    expect(html).toContain('data-testid="booking-progress"');
+  });
+  it.each(["closed", "waitlist", "unknown"])("keeps sign-in without offering a consultation when %s", (newClientAdmission) => {
+    const html = renderForm({ returningLogin, newClientAdmission });
+    expect(html).toContain('name="portalEmail"');
+    expect(html).not.toContain("Book a consultation");
+    expect(html.includes("Join the waitlist")).toBe(newClientAdmission === "waitlist");
+  });
+  it("never offers an absent consultation or a disabled portal", () => {
+    expect(renderForm({ returningLogin, services: SERVICES.slice(1) })).not.toContain("Book a consultation");
+    expect(renderForm({ returningLogin, clientPortalEnabled: false })).not.toContain('name="portalEmail"');
+  });
+});

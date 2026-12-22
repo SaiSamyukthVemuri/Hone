@@ -55,3 +55,16 @@ describe("the header and the action bar show one set of visit states", () => {
     expect(host.textContent).not.toContain("No treatment charted yet");
   });
 });
+
+it("keeps a paid completed appointment independent of the tracked chart and its saved blocks", () => {
+  const visit = { appointmentStatus: "completed", chartedCount: 1, paymentBadge: "Paid", amountDue: null };
+  const open = visitStates({ ...visit, chartUnit: "block", chartComplete: false });
+  expect(open.chart).toEqual({ done: false, label: "Chart open · 1 block" });
+  expect(open.payment?.done).toBe(true);
+  expect(open.appointment?.done).toBe(true);
+  const completed = visitStates({ ...visit, chartUnit: "block", chartComplete: true });
+  expect(completed.chart).toEqual({ done: true, label: "Chart complete · 1 block" });
+  expect(completed.appointment).toEqual(open.appointment);
+  expect(completed.payment).toEqual(open.payment);
+  expect(visitStates({ ...visit, chartUnit: "block" }).chart.label).toBe("Charted · 1 block");
+});

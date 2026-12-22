@@ -1,15 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
-
 const up = readFileSync("supabase/migrations/0520_studio_default_machine_unit.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0520_studio_default_machine_unit.down.sql", "utf8");
 
 describe("0520 studio default physical machine (HELD)", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0520")).toBe(true);
-  });
-
   it("wraps both directions in a transaction with a lock timeout", () => {
     for (const sql of [up, down]) {
       expect(sql).toMatch(/^begin;\s+set local lock_timeout = '5s';/m);

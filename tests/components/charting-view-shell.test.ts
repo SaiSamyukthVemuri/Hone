@@ -256,7 +256,7 @@ describe("switching never loses or sends anything", () => {
     const save = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Save note")!;
     await click(save);
     expect(saveNote.mock.calls.map(([form]) => Object.fromEntries(form))).toEqual([
-      { session_id: "s1", client_id: "c1", next_session_note: "Keep the next visit short." },
+      { session_id: "s1", client_id: "c1", next_session_note: "Keep the next visit short.", expected_next_session_note: "" },
     ]);
   });
   it("keeps the very same content node, and an unsaved note, through a round trip", async () => {
@@ -362,6 +362,34 @@ const step = (n: number) => host!.querySelector(`[data-testid="new-view-step-${n
 const areasEl = () => host!.querySelector('[data-testid="selected-areas"]') as HTMLElement;
 const machineOpenEl = () => host!.querySelector('[data-testid="machine-first-open"]') as HTMLElement;
 const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+describe("landing in the first copied treatment area", () => {
+  it.each([false, true])("closes only the untouched initial form, edited=%s", async (edited) => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const onCancel = vi.fn();
+    const render = (copyLandingId: string | null) => act(async () => {
+      root!.render(createElement(ChartingViewShell, {
+        initialView: "new",
+        summary: null,
+        children: createElement(BlockSetupForm, {
+          sessionId: "s1", clientId: "c1", previousBlock: null,
+          copyLandingId, onCancel,
+        }),
+      }));
+    });
+    await render(null);
+    if (edited) await setInput(notes(), "Keep this note");
+    await render("copied");
+    expect(onCancel).toHaveBeenCalledTimes(edited ? 0 : 1);
+    if (edited) {
+      expect(notes().value).toBe("Keep this note");
+      await setInput(notes(), "");
+    }
+    await render("copied");
+    expect(onCancel).toHaveBeenCalledTimes(edited ? 0 : 1);
+  });
+});
 describe("the one-choice preselect (both views, Sam 17 Dec)", () => {
   const only = { ...DEVICE };
   async function mountCreate(
@@ -445,6 +473,33 @@ describe("the one-choice preselect (both views, Sam 17 Dec)", () => {
       expect(blocks.createTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
       expect(blocks.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
       expect(saveCalls()).toBe(0);
+    });
+    it("saves a reselected probe as a new entry even without another edit or a machine identity", async () => {
+      const blocks = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
+      const { buildProbeLotOptions } = await import("@/lib/record-keeping/probe-lot-inventory");
+      const { saved } = await import("./charting-v11-batch-e.fixture");
+      const create = vi.mocked(blocks.createTreatmentAreaWithEntryAction);
+      create.mockReset();
+      const probe = getProbeOptionsFor("Ballet", "Gold")[0];
+      const inventory = buildProbeLotOptions([{
+        id: "lot1", probeKey: probe.key, lotNumber: "SYN-1", itemDescription: "Synthetic",
+        manufacturerName: null, expiryDate: "2027-01-01", dateDiscarded: null,
+      }], "2026-12-19");
+      const original: import("@/lib/supabase/queries").SessionBlockWithEntries = {
+        ...saved, studio_id: "st1", mode: "blend", side: "left", structured_areas: [],
+        block_notes: null, started_at: null, ended_at: null, deleted_by: null, delete_reason: null,
+        probe_key: probe.key, probe_label: probe.label, probe_inventory_item_id: "lot1",
+        probe_lot_number: "SYN-1", probe_lot_confirmed: true, probe_brand: probe.brand,
+        probe_material: probe.material, probe_piece_type: null, probe_shank: null,
+        probe_size_value: null, probe_length: null, caution_for_next_session: false, caution_note: null,
+      };
+      create.mockResolvedValue({ ok: true, block: { ...original, id: "another-block" } });
+      await mountCreate("new", { devices: [] }, {
+        reselect: true, probeLotInventory: inventory, copyFrom: original,
+      });
+      expect(host!.querySelector('[data-testid="visit-summary-status"]')?.textContent).toBe("Not saved yet");
+      await click(saveBtn()!);
+      expect(create).toHaveBeenCalledTimes(1);
     });
     it("F1: a one-choice PRESELECT with nothing else entered is NOT something to save: no create, 'Nothing entered', form left open", async () => {
       const blocks = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");

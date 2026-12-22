@@ -27,10 +27,13 @@ export function EditSessionStartedAt({
   const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [base, setBase] = useState(startedAtIso);
 
   useEffect(() => {
+    if (open) return;
     setValue(toDateTimeLocalString(startedAtIso));
-  }, [startedAtIso]);
+    setBase(startedAtIso);
+  }, [startedAtIso, open]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   useRegisterVisitSaver("session-started-at", "Session start time", rootRef, () => {
@@ -61,6 +64,7 @@ export function EditSessionStartedAt({
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
     fd.set("new_started_at", local.toISOString());
+    fd.set("expected_started_at", base);
 
     startTransition(async () => {
       const result = await editSessionStartedAtAction(fd);
@@ -83,7 +87,10 @@ export function EditSessionStartedAt({
         {!open && (
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              setBase(startedAtIso);
+              setOpen(true);
+            }}
             className="text-xs font-medium text-neutral-700 hover:underline dark:text-neutral-300"
           >
             Edit time

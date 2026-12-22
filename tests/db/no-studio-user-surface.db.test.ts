@@ -475,6 +475,7 @@ describe("no-studio authenticated user: what can be reached", () => {
     const planId = randomUUID();
     await adminQuery(`insert into public.treatment_plans (id, studio_id, client_id, name) values ($1,$2,$3,'census scratch plan')`, [planId, A.studioId, A.clientId]);
     const VALID: Record<string, { sql: string; args: unknown[] }> = {
+      "public.practice_expenses": { sql: "insert into public.practice_expenses(studio_id,created_by,client_request_id,incurred_on,category_key,total_cents,currency,payment_method) values ($1,$2,gen_random_uuid(),current_date,'rent',100,'CAD','cash')", args: [A.studioId, A.practitionerId] },
       "public.client_budget_context": { sql: "insert into public.client_budget_context (client_id, studio_id, updated_by_practitioner_id) values ($1,$2,$3)", args: [A.clientId, A.studioId, A.practitionerId] },
       "public.client_clinical_notes": { sql: "insert into public.client_clinical_notes (client_id, studio_id, practitioner_id, kind, body) values ($1,$2,$3,'consultation','census scratch')", args: [A.clientId, A.studioId, A.practitionerId] },
       "public.client_personal_notes": { sql: "insert into public.client_personal_notes (client_id, studio_id, updated_by_practitioner_id) values ($1,$2,$3)", args: [A.clientId, A.studioId, A.practitionerId] },
@@ -872,8 +873,12 @@ const PINNED: string[] = [
   "fn public.set_own_calendar_feed_token_hash(p_studio_id uuid, p_token_hash text)",
   "fn public.set_own_default_machine(p_studio_id uuid, p_machine_id uuid, p_mode_key text)",
   "fn public.set_own_default_machine_frequency(p_studio_id uuid, p_frequency text)",
+  // 0518 (HON-307): GATED COMMAND, CONSTANT REFUSAL. is_studio_member is checked before any read or write, so a no-studio user
+  // gets the row (not_member, null) and nothing else.
+  "fn public.set_sterile_item_used_up(p_studio_id uuid, p_item_id uuid, p_used_up boolean)",
   "fn public.set_studio_default_machine(p_studio uuid, p_machine uuid)",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text)",
+  "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text, p_expected_note text)",
   "fn public.setup_capture_history_for_block(p_block_id uuid)",
   "fn public.sms_normalized_phone(p_phone text)",
   "fn public.sms_trimmable_whitespace()",
@@ -925,6 +930,7 @@ const PINNED: string[] = [
   "insert-resolved public.treatment_plan_stages trigger[refused-at-parent-lookup] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.clients trigger[refused-by-policy-with-triggers-enabled] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.payment_charge_attempts no-insert-policy(RLS default-deny)",
+  "insert-resolved public.practice_expenses trigger[refused-by-policy-with-triggers-enabled] policy[refused by policy (guard trigger disabled in a scratch run)]",
   "insert-resolved public.service_practitioners no-insert-policy(RLS default-deny)",
   "insert-resolved public.stripe_account_provisioning_attempts no-insert-policy(RLS default-deny)"
 ];

@@ -1,8 +1,8 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import os from "node:os";
+import { existsSync, readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { extractPdfText } from "./helpers/pdf-text";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => h.deploymentLive }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
@@ -19,6 +19,13 @@ const h = vi.hoisted(() => ({
   selects: [] as Array<{ table: string; cols: string }>,
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => receiptDatabase("admin") }));
+const portal = vi.hoisted(() => ({ active: true }));
+vi.mock("@/lib/portal/session", () => ({
+  requirePortalSessionForAction: async () => portal.active
+    ? { ok: true, session: { studioId: "11111111-1111-4111-8111-111111111111", clientId: "22222222-2222-4222-8222-222222222222" } }
+    : { ok: false, code: "session_expired", error: "expired" },
+}));
+vi.mock("@/lib/portal/queries", () => ({ getPortalIdentity: async () => ({ id: "22222222-2222-4222-8222-222222222222" }) }));
 
 function receiptDatabase(realm: "signed-in" | "admin") {
   return {
@@ -91,7 +98,7 @@ function seed(over: { attempt?: Record<string, unknown>; client?: Record<string,
 }
 beforeEach(() => {
   vi.resetModules();
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-receipt-view-"));
+  dir = makeTmpDir("hone-receipt-view-");
   ledgerFile = path.join(dir, "ledger.jsonl");
   for (const k of DEPLOY_SIGNALS) delete process.env[k];
   delete process.env.RESEND_API_KEY;
@@ -333,5 +340,32 @@ describe("HON-140 viewing a card payment receipt", () => {
     expect(r).toEqual({ ok: false, reason: "not_viewable" });
     expect(ledger()).toHaveLength(0);
     expect(h.writes).toEqual([]);
+  });
+});
+
+describe("portal receipt download reads only what service_role may read", () => {
+  const portalView = async () => (await import("@/lib/billing/payment-receipt-view")).loadPortalReceipt(ATTEMPT);
+  beforeEach(() => { portal.active = true; });
+  it("a card charge with no visit bill opens, and the admin read never embeds visit_bills", async () => {
+    const result = await portalView();
+    expect(result.ok).toBe(true);
+    const attemptReads = h.selects.filter((s) => s.table === "payment_charge_attempts");
+    expect(attemptReads.length).toBeGreaterThan(0);
+    for (const read of attemptReads) expect(read.cols).not.toMatch(/visit_bills|payment_refunds|payment_refund_reviews/);
+    expect(h.eqs.some((e) => e.col === "receipt_bill.studio_id")).toBe(false);
+  });
+  it("a bill-linked charge fails closed instead of showing a receipt without its bill", async () => {
+    seed({ attempt: { appointment_id: APPOINTMENT, visit_bill_id: BILL } });
+    expect(await portalView()).toEqual({ ok: false, reason: "not_viewable" });
+  });
+  it("the owner path still reads the bill through the signed-in client", async () => {
+    const { loadPaymentReceiptView } = await import("@/lib/billing/payment-receipt-view");
+    await loadPaymentReceiptView({ viewer: { role: "owner" }, studioId: STUDIO, clientId: CLIENT, attemptId: ATTEMPT });
+    expect(h.selects.some((s) => s.table === "payment_charge_attempts" && /visit_bills/.test(s.cols))).toBe(true);
+  });
+  it("without a portal session nothing is read", async () => {
+    portal.active = false;
+    expect(await portalView()).toEqual({ ok: false, reason: "not_authorized" });
+    expect(h.froms).toEqual([]);
   });
 });

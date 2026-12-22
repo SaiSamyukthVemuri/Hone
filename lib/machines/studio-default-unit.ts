@@ -1,6 +1,7 @@
 import type { Preselect } from "@/lib/machines/preselect";
 import { isMissingCommand } from "@/lib/machines/save-attempt";
 import type { StudioDevice } from "@/lib/machines/selection";
+import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 
 type Rpc = (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string | null; message?: string } | null }>;
 
@@ -26,11 +27,14 @@ export function resolveStudioDefault(input: {
   unitId: string | null;
   devices: ReadonlyArray<StudioDevice>;
   isSelectable: (d: StudioDevice) => boolean;
+  legacyOffered: boolean;
   modelDefault: Preselect;
 }): Preselect {
   if (!input.creating) return null;
   const unit = input.unitId ? input.devices.find((d) => d.deviceId === input.unitId) : undefined;
   if (unit && unit.retiredAt === null && unit.isUnspecified !== true && input.isSelectable(unit)) {
+    // Constraint: beside the xCell choice the picker hides xCell units, so the default opens that choice and its MultiPlex binds the unit.
+    if (input.legacyOffered && unit.profileId === XCELL_PUR_PROFILE_ID) return { kind: "legacy" };
     return { kind: "native", deviceId: unit.deviceId };
   }
   return input.modelDefault;

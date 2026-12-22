@@ -1,5 +1,6 @@
 "use client";
 
+import { studioAnswerLimit } from "@/lib/intake/studio-questions";
 import { NONE_VALUE, type Question } from "@/lib/intake/questions";
 
 type FieldProps = {
@@ -87,6 +88,7 @@ function renderControl(
     return (
       <input
         id={q.key}
+        maxLength={studioAnswerLimit(q)}
         type="text"
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(e.target.value)}
@@ -108,6 +110,7 @@ function renderControl(
     return (
       <textarea
         id={q.key}
+        maxLength={studioAnswerLimit(q)}
         value={typeof value === "string" ? value : ""}
         onChange={(e) => onChange(e.target.value)}
         rows={4}
@@ -129,7 +132,7 @@ function renderControl(
   if (q.type === "yes_no") {
     const sel = value;
     return (
-      <div className="flex gap-2">
+      <div id={q.key} className="flex gap-2">
         {[
           { v: "yes", label: "Yes" },
           { v: "no", label: "No" },
@@ -152,7 +155,7 @@ function renderControl(
   }
   if (q.type === "single_select") {
     return (
-      <div className="flex flex-col gap-2">
+      <div id={q.key} className="flex flex-col gap-2">
         {(q.options ?? []).map((opt) => {
           const selected = value === opt.value;
           return (
@@ -178,7 +181,7 @@ function renderControl(
       Array.isArray(value) ? (value as unknown[]).filter((v): v is string => typeof v === "string") : [],
     );
     return (
-      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <div id={q.key} className="grid grid-cols-1 gap-2 sm:grid-cols-2">
         {(q.options ?? []).map((opt) => {
           const isSel = selected.has(opt.value);
           const isNone = opt.value === noneValue;

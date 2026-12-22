@@ -100,7 +100,13 @@ vi.mock("@/lib/machines/studio-machine-settings", async (orig) => ({
         : { enabled: ["dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:senior-3g" }
       : null,
 }));
-vi.mock("@/lib/machines/studio-machine-rpc", () => ({ studioMachineRpc: async () => ({ data: null, error: null }) }));
+const UNIT_DEFAULT = vi.hoisted(() => ({ value: null as string | null }));
+vi.mock("@/lib/machines/studio-machine-rpc", () => ({
+  studioMachineRpc: async (fn: string) =>
+    fn === "get_studio_default_machine" && UNIT_DEFAULT.value
+      ? { data: [{ studio_id: "studio-fett", studio_machine_id: UNIT_DEFAULT.value }], error: null }
+      : { data: null, error: null },
+}));
 const revalidatePathMock = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -218,6 +224,7 @@ beforeEach(() => {
   DB.rows = [];
   DB.rpcResult = null;
   CLIENT_LAST.value = null;
+  UNIT_DEFAULT.value = null;
   DB.rpcError = null;
   DB.selectError = null;
   DB.rowsFor = {};
@@ -2741,6 +2748,29 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect((await actions.loadMachineSetupContext(EXISTING)).defaultMachine).toBeNull();
     SWITCH.value = { available: false };
     expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "no switches: no default").toBeNull();
+  });
+
+  it("an owner's default xCell Pur unit opens the ordinary xCell choice and MultiPlex binds that same unit, not the lower id (HON-129)", async () => {
+    signIn("studio-fett", "pract-owner-a");
+    HISTORY.value = true; ROLLOUT.value = "on";
+    const ROOM_2 = "33333333-3333-4333-8333-333333333333";
+    DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
+    DB.rowsFor.studio_machines = [purRow(), purRow({ id: ROOM_2, display_name: "Room 2 xCell" })];
+    UNIT_DEFAULT.value = ROOM_2;
+    for (const sw of [{ available: false }, { available: true, enabled: true }] as const) {
+      SWITCH.value = sw;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.legacyMachine).not.toBeNull();
+      expect(ctx.defaultMachine, "a native xCell pick is hidden from the picker and has no mode controls").toEqual({ kind: "legacy" });
+      expect(ctx.multiplexRoute).toEqual({ deviceId: ROOM_2, modeKey: "multiplex", unspecified: false });
+    }
+    CLIENT_LAST.value = { profileId: "dectro-apilus:xcell-pur", deviceId: PUR_UNIT_ID, modeKey: "multiplex" };
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).multiplexRoute?.deviceId, "a unit already used in this visit stays the visit's unit").toBe(PUR_UNIT_ID);
+    CLIENT_LAST.value = null;
+    HISTORY.value = false; SWITCH.value = { available: false };
+    const native = await actions.loadMachineSetupContext(NEW_SETUP);
+    expect(native.legacyMachine).toBeNull();
+    expect(native.defaultMachine, "without the xCell choice the unit is an ordinary native machine").toEqual({ kind: "native", deviceId: ROOM_2 });
   });
 
   it("a FAILED rollout read for a studio with legacy history gives no route, withholds the legacy offer and returns the retryable message", async () => {

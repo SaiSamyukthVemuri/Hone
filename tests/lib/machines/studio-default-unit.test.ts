@@ -11,13 +11,13 @@ const all = () => true;
 describe("the studio's default physical machine (0520, HON-129)", () => {
   it("names the owner's unit, not the lowest id of its model", () => {
     const devices = [unit("a-room-1"), unit("b-room-2")];
-    expect(resolveStudioDefault({ creating: true, unitId: "b-room-2", devices, isSelectable: all, modelDefault: { kind: "native", deviceId: "a-room-1" } }))
+    expect(resolveStudioDefault({ creating: true, unitId: "b-room-2", devices, isSelectable: all, legacyOffered: false, modelDefault: { kind: "native", deviceId: "a-room-1" } }))
       .toEqual({ kind: "native", deviceId: "b-room-2" });
   });
 
   it("a retired, unspecified, withheld or unselectable unit is never chosen: the model default, then nothing", () => {
     const modelDefault = { kind: "native" as const, deviceId: "a-room-1" };
-    const base = { creating: true, unitId: "b-room-2", isSelectable: all, modelDefault };
+    const base = { creating: true, unitId: "b-room-2", isSelectable: all, legacyOffered: false, modelDefault };
     expect(resolveStudioDefault({ ...base, devices: [unit("a-room-1"), unit("b-room-2", { retiredAt: "2026-12-01T00:00:00Z" })] })).toEqual(modelDefault);
     expect(resolveStudioDefault({ ...base, devices: [unit("a-room-1"), unit("b-room-2", { isUnspecified: true })] })).toEqual(modelDefault);
     expect(resolveStudioDefault({ ...base, devices: [unit("a-room-1")] })).toEqual(modelDefault);
@@ -25,8 +25,15 @@ describe("the studio's default physical machine (0520, HON-129)", () => {
     expect(resolveStudioDefault({ ...base, modelDefault: null, devices: [unit("b-room-2", { retiredAt: "2026-12-01T00:00:00Z" })] })).toBeNull();
   });
 
+  it("an xCell Pur unit opens the xCell choice where that is offered, and itself where it is not", () => {
+    const base = { creating: true, unitId: "x", devices: [unit("x", { profileId: "dectro-apilus:xcell-pur" })], isSelectable: all, modelDefault: null };
+    expect(resolveStudioDefault({ ...base, legacyOffered: true })).toEqual({ kind: "legacy" });
+    expect(resolveStudioDefault({ ...base, legacyOffered: false })).toEqual({ kind: "native", deviceId: "x" });
+    expect(resolveStudioDefault({ ...base, devices: [unit("x")], legacyOffered: true }), "a Senior default is untouched").toEqual({ kind: "native", deviceId: "x" });
+  });
+
   it("an existing area never takes a default", () => {
-    expect(resolveStudioDefault({ creating: false, unitId: "a", devices: [unit("a")], isSelectable: all, modelDefault: null })).toBeNull();
+    expect(resolveStudioDefault({ creating: false, unitId: "a", devices: [unit("a")], isSelectable: all, legacyOffered: false, modelDefault: null })).toBeNull();
   });
 
   it("without 0520 applied the read says 'absent' and charting keeps the model default", async () => {
