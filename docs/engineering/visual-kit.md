@@ -75,6 +75,7 @@ Leave 16px between panels (`gap-4`). Set `headingLevel` when the panel sits unde
 ```
 
 - `size="compact"` is for the dashboard. `note` is a short line under the value.
+- `history.shape="bars"` draws one small bar for each value, for amounts on separate days. Zero is a short grey mark.
 - `change.goodWhenUp={false}` turns the pill colours around, for spending and unpaid balances.
 - Leave 12px between tiles (`gap-3`).
 

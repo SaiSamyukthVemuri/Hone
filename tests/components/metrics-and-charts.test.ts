@@ -55,6 +55,17 @@ describe("MetricTile", () => {
     expect(host.querySelector("svg")).toBeNull();
   });
 
+  it("draws a short history as bars, with an empty day as a mark and not a gap", () => {
+    show(createElement(MetricTile, { label: "Booked time", value: "3 h", tone: "result", history: { values: [60, 0, 120], label: "Booked each day", shape: "bars" } }));
+    const bars = [...host.querySelectorAll('svg[aria-label="Booked each day"] rect')];
+    expect(bars).toHaveLength(3);
+    const heights = bars.map((b) => Number(b.getAttribute("height")));
+    expect(heights[1]).toBeGreaterThan(0);
+    expect(heights[1]).toBeLessThan(heights[0]!);
+    expect(heights[0]! * 2).toBeCloseTo(heights[2]!);
+    expect(bars[1]!.getAttribute("fill")).not.toBe(bars[0]!.getAttribute("fill"));
+  });
+
   it("shows a real zero as a figure", () => {
     show(createElement(MetricTile, { label: "Money in", value: "$0.00" }));
     expect(host.textContent).toBe("Money in$0.00");

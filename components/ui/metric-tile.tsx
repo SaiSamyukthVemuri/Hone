@@ -24,7 +24,7 @@ export type MetricTileProps = OpensTo & {
   unavailable?: string;
   tone?: DataTone;
   change?: { bp: number | null; goodWhenUp?: boolean };
-  history?: { values: ReadonlyArray<number | null>; label: string };
+  history?: { values: ReadonlyArray<number | null>; label: string; shape?: "line" | "bars" };
   note?: ReactNode;
   size?: MetricTileSize;
   className?: string;
@@ -45,7 +45,7 @@ export function MetricTile({ label, value, unavailable, tone, change, history, n
         <span className={cx(FOOT, "items-end")}>
           {change ? <Trend bp={change.bp} goodWhenUp={change.goodWhenUp} /> : null}
           {note ? <span className="min-w-0">{note}</span> : null}
-          {history ? <Sparkline values={history.values} tone={tone ?? "neutral"} label={history.label} size={size} /> : null}
+          {history ? <Sparkline values={history.values} tone={tone ?? "neutral"} label={history.label} size={size} shape={history.shape} /> : null}
         </span>
       ) : null}
     </Opens>
