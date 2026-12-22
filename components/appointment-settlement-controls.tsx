@@ -280,7 +280,7 @@ export function AppointmentSettlementControls({
             <button
               type="button"
               disabled={pending || (taxRefusal !== null && open !== null && open !== "waived" && !zeroWaiver)}
-              data-testid={`settlement-confirm-${open ?? "none"}`}
+              data-testid={`settlement-confirm-${open}`}
               aria-describedby={chooseFirst ? chooseId : undefined}
               {...press.buttonProps}
               onClick={() => { if (press.accepts() && open) submit(open); }}

@@ -244,7 +244,7 @@ describe.each(SURFACES)("$name", ({ words, before, change, button, ran }) => {
 });
 
 describe("no payment method is chosen until the person chooses one", () => {
-  const record = () => byId("settlement-confirm-none") ?? main();
+  const record = () => byId("settlement-confirm-null") ?? main();
   const saved = () => [...api.record.mock.calls, ...api.supersede.mock.calls];
   const unavailable = () => {
     expect(chosen()).toEqual([]);
@@ -313,7 +313,7 @@ describe("from Complete appointment to the second Checkout sheet", () => {
   it.each([100, 250, 600])("tapping the same place every %i ms completes the visit and records no payment", async every => {
     await openFirst();
     for (let t = 0; t < 6000; t += every) {
-      const b = main() ?? byId("settlement-confirm-none");
+      const b = main() ?? byId("settlement-confirm-null");
       if (b && !b.disabled) await PRESSES.finger(b);
       await pass(every);
     }

@@ -7,7 +7,7 @@ const NEW_WORDS_MS = 700;
 
 export type PressGuard = ReturnType<typeof usePressGuard>;
 
-// Constraint: for every button that records, charges or refunds. A press counts only on words at rest before it began.
+// Constraint: a press that records, charges or refunds counts only on words at rest before it began.
 export function usePressGuard(words: string, waiting: boolean, startsReady = false) {
   const [turn, setTurn] = useState(0);
   const [seen, setSeen] = useState<{ words: string | null; turn: number; announced: boolean }>({ words: startsReady ? words : null, turn, announced: false });
