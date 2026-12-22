@@ -12,6 +12,7 @@ import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
+import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
@@ -170,7 +171,7 @@ export async function invitePractitionerAction(
 
   const { data: existingInvite, error: inviteErr } = await supabase
     .from("pending_invitations")
-    .select("id")
+    .select("id, expires_at")
     .eq("studio_id", studioId)
     .ilike("email", email)
     .eq("status", "pending")
@@ -179,10 +180,24 @@ export async function invitePractitionerAction(
     return { ok: false, error: "Could not check existing invitations." };
   }
   if (existingInvite) {
-    return {
-      ok: false,
-      error: `${email} already has a pending invite at this studio.`,
-    };
+    const now = new Date();
+    if (hasLivePendingInvitation([existingInvite], now)) {
+      return {
+        ok: false,
+        error: `${email} already has a pending invite at this studio.`,
+      };
+    }
+    // Constraint: nothing runs the 0447 sweeper, so an expired row still holds the per-studio pending slot.
+    const { error: expireErr } = await supabase
+      .from("pending_invitations")
+      .update({ status: "expired" })
+      .eq("id", existingInvite.id)
+      .eq("studio_id", studioId)
+      .eq("status", "pending")
+      .lte("expires_at", now.toISOString());
+    if (expireErr) {
+      return { ok: false, error: "Could not check existing invitations." };
+    }
   }
 
   // Security: at most 50 invitation emails per studio per day (AUD1878-05), checked after every other refusal.
