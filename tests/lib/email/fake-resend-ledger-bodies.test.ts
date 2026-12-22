@@ -1,8 +1,8 @@
-import { mkdtempSync, readFileSync, existsSync, rmSync, statSync } from "node:fs";
+import { readFileSync, existsSync, rmSync, statSync } from "node:fs";
 import { createHash } from "node:crypto";
-import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   LEDGER_BODY_MAX_CHARS,
   createFakeResendTransport,
@@ -15,7 +15,7 @@ let dir: string;
 let file: string;
 const saved = { ...process.env };
 beforeEach(() => {
-  dir = mkdtempSync(path.join(os.tmpdir(), "hone-resend-bodies-test-"));
+  dir = makeTmpDir("hone-resend-bodies-test-");
   file = path.join(dir, "ledger.jsonl");
 });
 afterEach(() => {
@@ -105,6 +105,36 @@ describe("the isolated portal recovery mailbox", () => {
     expect(external).not.toHaveProperty("hrefs");
   });
 });
+it("captures only the loopback signup URL accepted for the selected synthetic recipient", async () => {
+  const signupMailbox = "success+portal-signup-fixture@harness.local";
+  arm({ HONE_E2E_PORTAL_SIGNUP_MAILBOX: signupMailbox, HONE_E2E_FAKE_RESEND_DEFAULT_MODE: "reject" });
+  const signupPath = `/portal/signup/${"s".repeat(43)}`;
+  const link = `http://localhost:3111${signupPath}`;
+  const payload = {
+    ...PAYLOAD,
+    to: signupMailbox,
+    html: `<a href="${link}">Continue</a>`,
+    text: `Private fixture text ${link} https://example.invalid${signupPath} http://localhost:3111/portal/verify/${"t".repeat(43)}`,
+  };
+  const transport = createFakeResendTransport();
+
+  expect((await transport.emails.send(payload)).error).toBeNull();
+  await transport.emails.send({ ...payload, to: "success+other-signup@harness.local" });
+  await transport.emails.send({ ...payload, to: "ordinary-signup@harness.local" });
+  process.env.HONE_E2E_FAKE_RESEND_MODE = "reject";
+  await transport.emails.send(payload);
+
+  const [signup, other, ordinary, refused] = rows();
+  expect(signup).toMatchObject({ mode: "success", hrefs: [link] });
+  expect(signup).not.toHaveProperty("text");
+  expect(signup).not.toHaveProperty("html");
+  expect(other).not.toHaveProperty("hrefs");
+  expect(ordinary.mode).toBe("reject");
+  expect(ordinary).not.toHaveProperty("hrefs");
+  expect(refused.mode).toBe("reject");
+  expect(refused).not.toHaveProperty("hrefs");
+});
+
 describe("bodies are stored for harness recipients only", () => {
   it("a recipient off @harness.local gets the hashes ONLY: no text, no html, no hrefs", async () => {
     arm({ HONE_E2E_FAKE_RESEND_LEDGER_BODIES: "1" });

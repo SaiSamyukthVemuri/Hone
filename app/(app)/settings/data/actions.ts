@@ -258,7 +258,7 @@ export async function exportStudioDataAction(): Promise<ExportResult> {
       supabase
         .from("record_keeping_sterile_items")
         .select(
-          "id, date_purchased, item_description, manufacturer_name, amount_purchased, lot_number, expiry_date, date_discarded, notes, created_by_practitioner_id, created_at, updated_at, probe_key",
+          "id, date_purchased, item_description, manufacturer_name, amount_purchased, lot_number, expiry_date, date_discarded, notes, created_by_practitioner_id, created_at, updated_at, probe_key, used_up_on, used_up_by_practitioner_id",
         )
         .eq("studio_id", studio.id)
         .order("date_purchased", { ascending: false })

@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { generateKeyPairSync, sign } from "node:crypto";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 // @ts-expect-error plain .mjs utility without type declarations
 import * as order from "../../scripts/deploy-before-apply.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const { declaresApplyFirst, declaresAppIndependent, ORDER_RULE_CUTOFF } = order;
 const ROOT = path.resolve(__dirname, "../..");
 const parse = (createRequire(path.join(ROOT, "package.json"))("js-yaml") as { load(src: string): unknown }).load;
@@ -32,7 +32,7 @@ const M453 = "supabase/migrations/0453_refund_review_per_failure.sql";
 const APPLY_FIRST = "-- Export map.\n-- ORDER: apply this BEFORE the application change ships\n\nbegin;\n";
 const PLAIN = "-- Additive column.\n\nbegin;\n";
 const INDEPENDENT = "-- Backfill.\n-- ORDER: app-independent (only the database uses what it changes; no app code reads or writes it, now or later)\n\nbegin;\n";
-const DIR = mkdtempSync(path.join(tmpdir(), "apply-evidence-"));
+const DIR = makeTmpDir("apply-evidence-");
 const STUB = path.join(DIR, "stub.mjs");
 writeFileSync(STUB, `import { appendFileSync, readFileSync } from "node:fs";
 const fx = JSON.parse(readFileSync(process.env.APPLY_FIXTURE, "utf8"));

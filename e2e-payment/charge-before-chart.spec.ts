@@ -3,7 +3,7 @@ import { loginAsOwner } from "../e2e/helpers/flows";
 import { markResendLedger, readResendLedger } from "../e2e/helpers/resend-ledger";
 import { captureActionPosts, replayAction } from "./helpers/action-replay";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
   adminQuery,
@@ -41,7 +41,7 @@ const blocks = async (sessionId: string) => (await adminQuery(
 test.beforeAll(async () => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "charge-before-chart", appointmentStatus: "confirmed", bookedService: { name: "Charge Before Chart", priceCents: 22500 },
   });
   // Uncharted visit: the fixture's chart is set aside. The saved card is an OLD one (saved months before this visit).
@@ -85,11 +85,11 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
   await expect(finish.locator('[data-testid="settlement-open-stripe"]')).toBeEnabled();
   await expect(finish.locator('[data-testid="settlement-open-stripe"]')).toHaveAttribute("aria-pressed", "true");
   await expect(finish).not.toContainText("treatment chart");
-  await finish.getByRole("button", { name: "Finish visit and review card charge · $225.00 CAD", exact: true }).click();
+  await finish.getByRole("button", { name: "Continue to card · $225.00 CAD", exact: true }).click();
 
   // The review opened the visit's one chart; the existing payment form follows.
   const modal = modalOf(page);
-  await expect(modal.getByRole("button", { name: /checkout with stripe/i })).toBeVisible({ timeout: 30_000 });
+  await expect(modal.getByRole("button", { name: /review card charge/i })).toBeVisible({ timeout: 30_000 });
   const charts = await linkedCharts();
   expect(charts).toHaveLength(1);
   expect(charts[0].ended_at).toBeNull();
@@ -101,7 +101,7 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
   expect(prepared[0].session_id).toBe(chartId);
   configureFakeStripeOutcome(idempotencySelectorForAttempt(prepared[0].id), "success");
   await modal.getByRole("button", { name: /^run charge$/i }).click();
-  await modal.getByRole("button", { name: "Confirm Stripe charge · $225.00 CAD", exact: true }).click();
+  await modal.getByRole("button", { name: "Confirm card charge · $225.00 CAD", exact: true }).click();
   await expect(
     modal.getByTestId("payment-summary-paid").or(page.getByTestId("appointment-payment-paid")).first(),
   ).toBeVisible({ timeout: 30_000 });

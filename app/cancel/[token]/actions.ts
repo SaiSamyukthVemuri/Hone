@@ -19,6 +19,7 @@ import {
 import { isFreeConsultWaitlistOnlyReschedule } from "@/lib/booking/free-consult-reschedule-policy";
 import { clientCancellationDisabledMessage } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
+import { portalLinkForAppointment } from "@/lib/portal/return-link";
 import { loadAppointmentSelfServiceGate } from "@/lib/booking/client-self-service-gate";
 
 const POLICY_ACK_REQUIRED_ERROR =
@@ -299,6 +300,7 @@ export type AppointmentSummary = {
   freeConsultationWaitlistOnly: boolean;
   waitlistBookingSlug: string | null;
   rescheduleEnabled: boolean;
+  portalHref: string | null;
 };
 
 export async function fetchAppointmentForCancelAction(
@@ -399,6 +401,7 @@ export async function fetchAppointmentForCancelAction(
         ? (studio?.slug ?? null)
         : null,
       rescheduleEnabled: policyRead.policy.reschedule,
+      portalHref: portalLinkForAppointment(token, policyRead.policy.portal),
     },
   };
 }

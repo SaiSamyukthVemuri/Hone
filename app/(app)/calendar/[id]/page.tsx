@@ -218,7 +218,7 @@ export default async function AppointmentDetailPage({
     | "no_show";
 
   const checkoutStates =
-    isOwner && typedStatus === "completed"
+    isOwner && (typedStatus === "completed" || typedStatus === "confirmed")
       ? await getAppointmentPaymentStates(studio.id, [id], studio.timezone, isOwner)
       : null;
   const checkoutPaymentState = checkoutStates ? (checkoutStates.get(id) ?? "unavailable") : "no_session";
@@ -411,6 +411,7 @@ export default async function AppointmentDetailPage({
             status={typedStatus}
             startsAt={data.starts_at}
             endsAt={data.ends_at}
+            completeHere={!isOwner}
           />
         </section>
       )}
@@ -427,8 +428,8 @@ export default async function AppointmentDetailPage({
 
       {
 }
-      {isOwner && typedStatus === "completed" && (
-        <section className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+      {isOwner && (typedStatus === "completed" || typedStatus === "confirmed") && (
+        <section data-testid="calendar-checkout" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
             Payment
           </h2>
@@ -439,6 +440,7 @@ export default async function AppointmentDetailPage({
           <AppointmentCheckoutCell
             appointmentId={id}
             status={typedStatus}
+            dashboardStartsAt={data.starts_at}
             paymentState={checkoutPaymentState}
             billed={checkoutBilled}
             refundReviewedNote={checkoutReviewedNote}

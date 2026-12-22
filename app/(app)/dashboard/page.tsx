@@ -899,7 +899,6 @@ function AppointmentRow({
     : appt.status === "confirmed" || appt.status === "completed"
       ? `/clients/${appt.client_id}/sessions/new?appointment_id=${encodeURIComponent(appt.id)}`
       : null;
-  const isConsultationVisit = appt.service?.modality === "consultation";
   const offerPortalLink = shouldOfferPortalLink(cardOnFile);
 
   const clientLabel = appt.client ? clientDisplayName(appt.client) : "Client deleted";
@@ -1037,7 +1036,7 @@ function AppointmentRow({
           nextAction={nextAction.href !== chartHref || nextAction.label === "Finish visit" ? nextAction : null}
           consultation={{
             href: `/clients/${appt.client_id}?tab=notes`,
-            label: isConsultationVisit ? "Start consultation notes" : "Consultation notes",
+            label: "Notes",
           }}
           intake={intakeAction}
         />

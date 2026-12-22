@@ -1,3 +1,5 @@
+const cardGate = vi.hoisted(() => ({ mode: null as "test" | null, verify: vi.fn() }));
+vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: cardGate.verify }));
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -31,7 +33,7 @@ const booking = vi.hoisted(() => ({
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({
   practitioner: { id: "A", role: "owner", active: true, display_name: "Owner A", email: "a@example.test" },
-  studio: { studio_managed_appointments: booking.managed, id: "studio", timezone: "America/Toronto", practitioner_capacity_enabled: booking.capacityEnabled,
+  studio: { booking_all_card_mode: cardGate.mode, studio_managed_appointments: booking.managed, id: "studio", timezone: "America/Toronto", practitioner_capacity_enabled: booking.capacityEnabled,
     default_appointment_duration_minutes: 60, buffer_minutes: 0, send_confirmation_emails: true },
 }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: booking.rpc }) }));
@@ -76,6 +78,8 @@ function bookFor(target = "B") {
 }
 
 beforeEach(() => {
+  cardGate.mode = null;
+  cardGate.verify.mockReset();
   booking.managed = false;
   booking.onSlotsRead = null;
   booking.capacityEnabled = true;
@@ -157,6 +161,20 @@ describe("SCH-002 internal submit advisory availability failures", () => {
     booking.rpcError = { code };
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try { expect(await bookFor()).toMatchObject({ ok: false }); expect(booking.rpc).toHaveBeenCalledTimes(1); expect(booking.clientEmail).not.toHaveBeenCalled(); }
+    finally { log.mockRestore(); }
+  });
+  it("tells the user a 23P01 refusal overlaps another appointment or a block", async () => {
+    booking.rpcError = { code: "23P01" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await bookFor()).toEqual({ ok: false, code: "slot_taken", error: "This time overlaps another appointment or a block. Choose a different time." });
+      expect(JSON.stringify(log.mock.calls)).toContain("booking_slot_collision");
+    } finally { log.mockRestore(); }
+  });
+  it("keeps the generic copy for a command error that is not 23P01", async () => {
+    booking.rpcError = { code: "23514" };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try { expect(await bookFor()).toEqual({ ok: false, error: "Could not create the appointment. Please try again." }); }
     finally { log.mockRestore(); }
   });
   it("refuses successfully read empty slots without calling the command", async () => {
@@ -246,4 +264,16 @@ describe("booking emails are handed the preferred name, never the stored one", (
     expect(booking.practitionerEmail).toHaveBeenCalledWith(expect.objectContaining({ clientName: "Mia Bern" }));
     expect(JSON.stringify([booking.clientEmail.mock.calls, booking.practitionerEmail.mock.calls])).not.toMatch(/Zachary|Quill/);
   });
+});
+
+it("checks a staff booking before any appointment or confirmation and allows a verified retry", async () => {
+  cardGate.mode = "test";
+  cardGate.verify.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+  expect(await bookFor()).toMatchObject({ ok: false, error: expect.stringMatching(/authorized card/) });
+  expect(booking.rpc).not.toHaveBeenCalled();
+  expect(booking.clientEmail).not.toHaveBeenCalled();
+  expect(booking.practitionerEmail).not.toHaveBeenCalled();
+  expect(await bookFor()).toEqual({ ok: true, appointmentId: "appointment" });
+  expect(cardGate.verify.mock.calls).toEqual(Array(2).fill(["studio", "client", "test"]));
+  expect(booking.rpc).toHaveBeenCalledTimes(1);
 });

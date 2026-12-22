@@ -7,6 +7,8 @@ export const CUSTOMER_RESOURCE_SCHEMA = "public" as const;
 export const STORAGE_RESOURCE_PREFIX = "storage:" as const;
 
 export const NON_CUSTOMER_SCHEMAS: Readonly<Record<string, string>> = {
+  booking_card_internal: "Ephemeral desk authorization digests and request bindings. Never export security capabilities.",
+  books_internal: "Books integrity functions only. Studio records belong in the public schema and private receipt bucket.",
   auth: "Supabase Auth. Platform-owned identity tables; a studio owns no row here.",
   storage:
     "Supabase Storage internals. The BUCKETS are enumerated as resources; the object bookkeeping tables are platform-owned.",
@@ -157,6 +159,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "portrait_image_id", reason: "pending_review", note: "0231 identification-portrait pointer to one of the client's own treatment_images rows; it travels with the treatment-photo export decision, not as a bare id." },
       { column: "name_revision", reason: "internal_state", note: "0281: a counter that rises when the client's name changes, used only to detect a stale save; it is not a customer fact." },
       { column: "preferred_name_revision", reason: "internal_state", note: "0281: the same stale-save counter for the preferred name; not a customer fact." },
+      { column: "awaiting_first_booking", reason: "internal_state", note: "0470: controls the first-booking workflow for a client who verified an email link; the confirmed visit clears it." },
+      { column: "first_visit_isolated_at", reason: "internal_state", note: "0471: marks a client created by the inline first-visit booking so its booking session can only reach that client; a workflow marker, not a customer fact." },
+      { column: "first_visit_match_client_id", reason: "internal_state", note: "0495: points an isolated first-visit client at the existing client whose email it typed, so a verified sign-in can link them; a workflow pointer, not a customer fact." },
+      { column: "first_visit_linked_client_id", reason: "internal_state", note: "0495: the existing client an isolated first visit was linked to after a verified sign-in; link provenance for staff, not a customer fact." },
+      { column: "first_visit_linked_at", reason: "internal_state", note: "0495: when that verified-sign-in link happened; link provenance, not a customer fact." },
+      { column: "pending_email", reason: "pending_review", note: "0471: the address a first-visit client typed when it already belonged to another client of the studio. The studio does not get it in clients.csv; adding a CSV column changes the export contract (0242 file map), so it is decided with the duplicate-client review." },
     ],
     sourceCountCheck: { kind: "studio_scoped" },
     rowScope: "Every client row this studio holds is exported, archived clients included — the read does not filter on archived_at — and archived_at IS emitted, so archived state stays distinguishable from active.",
@@ -211,6 +219,9 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "deleted_by", reason: "internal_state", note: "See deleted_at." },
       { column: "delete_reason", reason: "internal_state", note: "See deleted_at." },
       { column: "aftercare_and_risks_explained_by", reason: "pending_review", note: "Aftercare/risk disclosure attribution." },
+      { column: "chart_completed_at", reason: "pending_review", note: "Chart completion state (migration 0558). Not exported until its field review." },
+      { column: "chart_completed_by", reason: "pending_review", note: "Chart completion attribution (migration 0558)." },
+      { column: "chart_completion_tracked", reason: "internal_state", note: "False for sessions that existed before chart completion was tracked; workflow bookkeeping only." },
       { column: "record_status", reason: "retired_capability", note: "Signed/finalized clinical records were retired by migration 0159." },
       { column: "finalized_at", reason: "retired_capability", note: "Retired by 0159." },
       { column: "finalized_by", reason: "retired_capability", note: "Retired by 0159." },
@@ -662,6 +673,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     includedColumns: [
       "id",
@@ -677,6 +690,8 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       "created_at",
       "updated_at",
       "probe_key",
+      "used_up_on",
+      "used_up_by_practitioner_id",
     ],
     excludedColumns: [
       { column: "studio_id", reason: "tenant_key" },
@@ -684,7 +699,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     sourceCountCheck: { kind: "none", reason: "No source-side count query is issued for this file today, so its row count is recorded but NOT verified against the database. Adding the check is later work; declaring the gap here is what stops the manifest reading as though every file were verified." },
     rowScope: "Every sterile-supply row this studio holds, discarded stock included.",
     description:
-      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded.",
+      "Sterile-supply inspection log: item, manufacturer, amount, lot number, purchase/expiry/discarded dates, notes. Expiry status is derivable from the expiry_date column (a date on or before today is expired); the in-app Records list and the print view flag expired / expires-today / expires-soon items. A date_discarded value means the practitioner recorded that this stock was physically thrown away on that date: it is then no longer current inventory (it raises no expiry reminder and is not offered as a probe lot), but the record and every treatment that used it are kept in full. An empty date_discarded means no discard was recorded. A used_up_on value (0518) means a practitioner (used_up_by_practitioner_id) marked the lot used up that day: it is likewise no longer current inventory, and its history is kept.",
   },
 
   record_keeping_disinfectants: {
@@ -902,6 +917,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     category: "security",
     reason:
       "Client-portal login credentials (token hashes and their expiry). Exporting them would export a way to sign in as a client.",
+  },
+  client_portal_signup_links: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "Single-use client sign-up links (0470): token hashes plus the name, email and phone typed before the email was verified. It is a credential for creating a client record, not client data; a verified link becomes a clients row. Expired links carry no lasting meaning; no job removes them yet.",
   },
   client_portal_sessions: {
     kind: "excluded",
@@ -1257,6 +1278,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Migration 0244 routine clinical reading correction diffs and actor snapshots. PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
   },
+  session_chart_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Migration 0558 chart completion history: completions, reopenings with the practitioner's reason, and edits after completion. PENDING field review, NOT EXPORTED: reopen reasons are free text written about a client's chart; this registry entry grants no new export authority or retention policy.",
+  },
   imported_treatment_memories: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -1270,6 +1299,83 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     reason:
       "Provenance for imported_treatment_memories: what was imported, when, and from what.",
+  },
+  practice_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recorded purchases and refunds, including free text and original currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_recurring_expenses: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Recurring expense templates, vendor details and receipt associations. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt metadata and storage references. Never disclose storage paths. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Immutable expense history including previous values and actor identity. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_expense_categories: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Studio category names, ordering and accounting classifications. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_import_batches: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Import provenance and undo history for owner financial records. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_external_income: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner-entered income outside Statements, including counterparty details. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_budgets: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Monthly budget amounts per studio category. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_finance_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Owner financial targets and budget currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_finance_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private financial history, including original and corrected values. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  "storage:practice-receipts": {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Private receipt uploads. General CSV exports must never include original files or object keys. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
   },
   visit_bills: {
     kind: "pending",
@@ -1862,6 +1968,40 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     reason:
       "The platform's versioned consent wording. The text a client agreed to is identified by version and hash on the consent rows.",
+  },
+  first_visit_card_attempts: {
+    kind: "excluded",
+    category: "security",
+    reason:
+      "0472 setup bindings tie one held booking to the current card authorization and connected account. They contain internal verification identifiers, not charges or payment records.",
+  },
+  public_booking_holds: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Short-lived booking holds (0470): the slot a client held for 20 minutes while finishing booking steps, and whether it became an appointment. Client data with no lasting meaning once closed; deleted with the client by ON DELETE CASCADE and has no separate removal job.",
+  },
+  client_reminder_preferences: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "A client's own reminder opt-outs (0466): which of the 24h and 2h email and text reminders they turned off. Client personal data, so a client export must carry it once emitted; deleted with the client by ON DELETE CASCADE. It only restricts delivery and is never SMS consent, which stays on clients.",
+  },
+  client_profile_changes: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Append-only audit of a client's own portal profile edits (0469): which fields changed, when, and the portal session. Field names only, never values. Deleted with the client by ON DELETE CASCADE.",
+  },
+  studio_intake_questions: {
+    kind: "pending",
+    ticket: "TRUTH-01C",
+    tier: 2,
+    reason:
+      "The studio's own added intake questions (0468). Studio-authored configuration with no client data; each issued intake keeps its own copy in client_intake_forms.questionnaire_snapshot, which travels with the intake export. Deleted with the studio.",
   },
   client_id_photo_pending_object_deletions: {
     kind: "pending",

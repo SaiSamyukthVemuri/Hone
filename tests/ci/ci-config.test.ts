@@ -2,19 +2,18 @@ import { describe, expect, it, vi } from "vitest";
 import {
   existsSync,
   mkdirSync,
-  mkdtempSync,
   readFileSync,
   readdirSync,
   rmSync,
   statSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { execFileSync } from "node:child_process";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import * as untypedBrowserGroups from "../../scripts/browser-groups.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // Real-time bound, intrinsic: these cases spawn real `git`/`node` subprocesses
 // and scan the checkout, which measured 5-11 s each on a loaded host against
@@ -1606,14 +1605,23 @@ describe("E-GAPS: the storage photo job is separate, storage-backed and never re
     expect(code(CI.replace(JOB, ""))).not.toMatch(/storage-photos/);
   });
 
-  it("starts Supabase WITH storage-api, and every other start still excludes it", () => {
-    const starts = code(CI).match(/supabase start -x [a-z,-]+/g) ?? [];
-    const own = code(JOB).match(/supabase start -x [a-z,-]+/g) ?? [];
-    expect(own).toEqual([
-      "supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector",
-      "supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector",
-    ]);
-    expect(starts.filter((x) => !x.endsWith(",storage-api"))).toHaveLength(own.length);
+  it("requires Storage for the dedicated job and Books shards only, including retries", () => {
+    const base = "studio,imgproxy,realtime,edge-runtime,logflare,vector";
+    const ordinary = base + ",storage-api";
+    const token = "${{env.BROWSER_EXCLUDE}}";
+    const browser = CI.split("\n  browser-e2e-shard:\n")[1].split(/^  [a-z0-9_-]+:$/m)[0];
+    const condition = "(needs.changes.outputs.browser_extended == 'true' || contains(needs.changes.outputs.browser_specs, 'e2e/books-acceptance.spec.ts'))";
+    expect(browser).toContain("BROWSER_EXCLUDE: ${{ " + condition + " && '" + base + "' || '" + ordinary + "' }}");
+    expect(code(browser).split(token)).toHaveLength(4);
+    expect(code(CI.replace(browser, ""))).not.toContain(token);
+    const starts = (s: string) => code(s).match(/supabase start -x [^\s]+/g) ?? [];
+    const storage = "supabase start -x " + base;
+    expect(starts(JOB)).toEqual([storage, storage]);
+    for (const exclude of [base, ordinary]) {
+      const resolved = CI.replaceAll(token, exclude);
+      expect(starts(browser.replaceAll(token, exclude))).toEqual(Array(2).fill("supabase start -x " + exclude));
+      expect(starts(resolved).filter((x) => !x.endsWith(",storage-api"))).toEqual(Array(exclude === base ? 4 : 2).fill(storage));
+    }
   });
 
   it("fails on a missing storage-api before the DB file or the specs could self-skip", () => {
@@ -2689,7 +2697,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   });
 
   it("controls 5 and 6: the enumeration takes every .yml and .yaml, and nothing else", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-universe-"));
+    const dir = makeTmpDir("hone-workflow-universe-");
     try {
       writeFileSync(path.join(dir, "b.yml"), "name: B\n", "utf8");
       writeFileSync(path.join(dir, "a.yaml"), "name: A\n", "utf8");
@@ -2714,7 +2722,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   // Nothing in this file names security.yaml as a member of the universe — it
   // is enrolled by existing, which is the whole contract.
   it("a workflow is enrolled in every guard merely by existing in the directory", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-enrol-"));
+    const dir = makeTmpDir("hone-workflow-enrol-");
     try {
       for (const [name, body] of WORKFLOWS) writeFileSync(path.join(dir, name), body, "utf8");
       expect(supplyChainViolations(readWorkflowDir(dir)), "the copy must start GREEN").toEqual([]);
@@ -3004,7 +3012,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   });
 
   it("control 7: a future .yaml with a secrets reference is refused by existing", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-secret-"));
+    const dir = makeTmpDir("hone-workflow-secret-");
     try {
       for (const [name, body] of WORKFLOWS) writeFileSync(path.join(dir, name), body, "utf8");
       expect(supplyChainViolations(readWorkflowDir(dir)), "the copy must start GREEN").toEqual([]);
@@ -3162,7 +3170,7 @@ describe("CI-HARDEN-01B — supply chain and least privilege", () => {
   }
 
   it("expression control 8: the adversarial form is refused in a future .yaml by existing", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-workflow-adversarial-"));
+    const dir = makeTmpDir("hone-workflow-adversarial-");
     try {
       for (const [name, body] of WORKFLOWS) writeFileSync(path.join(dir, name), body, "utf8");
       expect(supplyChainViolations(readWorkflowDir(dir)), "the copy must start GREEN").toEqual([]);
@@ -3288,7 +3296,7 @@ describe("HON-18 existing browser job executes guarded native proof", () => {
   const verification = String(native.run).match(/node --input-type=module <<'NODE'\n([\s\S]*?)\nNODE/)!;
   function check(report: unknown): string {
     if (!verification) throw new Error("native verification program missing");
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-native-report-"));
+    const dir = makeTmpDir("hone-native-report-");
     const file = path.join(dir, "results.json");
     try {
       writeFileSync(file, JSON.stringify(report));

@@ -81,6 +81,36 @@ export function waivedVisitData(appointmentId: string, draft: CheckoutFeeDraft, 
   return fd;
 }
 
+export function settlementFormData(input: {
+  appointmentId: string;
+  method: Exclude<CheckoutMethod, "stripe" | "waived">;
+  draft: CheckoutFeeDraft | undefined;
+  saleTax: AppointmentSaleTax | null | undefined;
+  receivedCents: number | null;
+  note?: string;
+}): { ok: true; fd: FormData } | { ok: false; error: string } {
+  const { draft, method, saleTax } = input;
+  const finalCents = draft ? checkoutDraftAmount(draft.finalFee) : null;
+  if (draft && (finalCents === null || (finalCents !== draft.referenceCents && !draft.reason.trim()))) {
+    return { ok: false, error: finalCents === null ? "Enter a valid final fee." : "Enter a reason for the adjusted fee." };
+  }
+  if (saleTax?.kind === "refused") return { ok: false, error: saleTax.message };
+  const dueCents = draft ? checkoutTaxedFinalCents(draft, saleTax) : null;
+  const cents = draft && method === "still_owes" ? dueCents
+    : draft && !isReceivedMethod(method) ? finalCents : input.receivedCents;
+  if (isReceivedMethod(method) && (cents === 0 || (cents !== null && dueCents !== null && cents > dueCents))) {
+    return { ok: false, error: "Enter a positive amount received up to the final fee. Choose Still owes if nothing was received." };
+  }
+  if (cents === null) return { ok: false, error: "Enter an amount like 45 or 45.00." };
+  const fd = new FormData();
+  fd.set("appointment_id", input.appointmentId);
+  fd.set("amount_cents", String(cents));
+  if (draft && finalCents !== null) writeFeeAdjustment(fd, draft, finalCents);
+  if (input.note?.trim()) fd.set("note", input.note.trim());
+  fd.set("method", method);
+  return { ok: true, fd };
+}
+
 export function CheckoutFeeFields({draft, onChange, currency, showReceived, disabled = false, saleTax = null}: {
   draft: CheckoutFeeDraft;
   onChange: (next: CheckoutFeeDraft) => void;
@@ -128,6 +158,35 @@ export function CheckoutFeeFields({draft, onChange, currency, showReceived, disa
         <input aria-label="Reason for price adjustment" data-testid="checkout-fee-reason" maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH}
           className={inputClass} required value={draft.reason} onChange={e => onChange({...draft, reason: e.target.value})} />
       </label>}
+    </fieldset>
+  );
+}
+
+export function WaiverFeeFields({ referenceCents, reason, onReasonChange, currency, disabled = false }: {
+  referenceCents: number;
+  reason: string;
+  onReasonChange: (reason: string) => void;
+  currency: PaymentCurrency | null;
+  disabled?: boolean;
+}) {
+  return (
+    <fieldset disabled={disabled} className="mt-3 grid gap-3">
+      <div className="flex items-center justify-between text-sm">
+        <span className="text-neutral-600 dark:text-neutral-400">Original fee</span>
+        <span className="font-medium tabular-nums">{formatMoney(referenceCents, currency)}</span>
+      </div>
+      <label className="text-sm font-medium">
+        Reason for waiver
+        <input aria-label="Reason for waiver" data-testid="checkout-fee-reason"
+          className="mt-1 block min-h-[44px] w-full rounded-md border border-neutral-300 px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
+          maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH} required
+          value={reason} onChange={e => onReasonChange(e.target.value)} />
+      </label>
+      <div className="flex items-center justify-between border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <span className="text-sm font-medium">Amount due</span>
+        <strong className="text-lg tabular-nums">{formatMoney(0, currency)}</strong>
+      </div>
+      <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>
     </fieldset>
   );
 }

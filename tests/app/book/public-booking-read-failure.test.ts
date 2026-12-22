@@ -33,6 +33,10 @@ if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
 
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 
+const sessionState = vi.hoisted(() => vi.fn().mockResolvedValue({ kind: "none" }));
+vi.mock("@/lib/portal/session", () => ({ getCurrentPortalSessionState: sessionState }));
+vi.mock("@/app/portal/login/LoginForm", () => ({ PortalLoginForm: () => null }));
+
 class NotFoundSignal extends Error {}
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -258,5 +262,15 @@ describe("a read that FAILED answers nothing", () => {
     if (outcome.kind !== "rendered") return;
     expect(outcome.html).toContain('data-testid="public-book-form"');
     expect(outcome.html).not.toContain(UNAVAILABLE_PUBLIC_BOOKING_MESSAGE);
+  });
+});
+
+describe("studio-bound portal shortcuts", () => {
+  it("opens rebooking directly only for an active session at this studio", async () => {
+    sessionState.mockResolvedValueOnce({ kind: "active", session: { studioId: "studio-1" } });
+    const outcome = await visit();
+    expect(outcome).toMatchObject({ kind: "threw", error: { digest: expect.stringMatching(/\/portal\?studio=[^&;]+&view=booking/) } });
+    sessionState.mockResolvedValueOnce({ kind: "active", session: { studioId: "another" } });
+    expect((await visit()).kind).toBe("rendered");
   });
 });
