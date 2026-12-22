@@ -1,6 +1,10 @@
 import { Card } from "@/components/ui/card";
+import { buttonClasses } from "@/components/ui/button";
+import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { MetricTile } from "@/components/ui/metric-tile";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
+import { StatusPill } from "@/components/ui/status-pill";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import {
@@ -13,9 +17,9 @@ import { ExportButton } from "./ExportButton";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 
 async function loadCounts(studioId: string): Promise<{
-  clientCount: number;
-  sessionCount: number;
-  entryCount: number;
+  clientCount: number | null;
+  sessionCount: number | null;
+  entryCount: number | null;
 }> {
   const supabase = await createClient();
   const [clientsRes, sessionsRes, electRes, laserRes] = await Promise.all([
@@ -36,15 +40,17 @@ async function loadCounts(studioId: string): Promise<{
   ]);
 
   return {
-    clientCount: clientsRes.count ?? 0,
-    sessionCount: sessionsRes.count ?? 0,
-    entryCount: (electRes.count ?? 0) + (laserRes.count ?? 0),
+    clientCount: clientsRes.count,
+    sessionCount: sessionsRes.count,
+    entryCount: electRes.count === null || laserRes.count === null ? null : electRes.count + laserRes.count,
   };
 }
 
-function fmt(n: number): string {
-  return n.toLocaleString();
+function fmt(n: number | null): string | null {
+  return n === null ? null : n.toLocaleString();
 }
+
+const DISCLOSURE = cx("w-fit cursor-pointer select-none py-3.5 text-sm font-medium text-fg pointer-fine:py-1.5", FOCUS_RING);
 
 export default async function DataSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -58,16 +64,15 @@ export default async function DataSettingsPage() {
   const withheld = excludedResources();
 
   return (
-    <div className="flex flex-col gap-10">
-      <section className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
+      <section className="flex flex-col gap-4">
         <PageHeader title="Your data" headingLevel={2} focusTitle />
-        <p className="max-w-[640px] text-base leading-relaxed text-neutral-700 dark:text-neutral-300 md:text-lg">
-          {studio.name} has {fmt(clientCount)}{" "}
-          {clientCount === 1 ? "client" : "clients"}, {fmt(sessionCount)}{" "}
-          {sessionCount === 1 ? "session" : "sessions"}, and {fmt(entryCount)}{" "}
-          {entryCount === 1 ? "entry" : "entries"} in Hone.
-        </p>
-        <p className="max-w-[680px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+        <div className="grid grid-cols-3 gap-3">
+          <MetricTile size="compact" label="Clients" value={fmt(clientCount)} unavailable="Could not be counted." />
+          <MetricTile size="compact" label="Sessions" value={fmt(sessionCount)} unavailable="Could not be counted." />
+          <MetricTile size="compact" label="Entries" value={fmt(entryCount)} unavailable="Could not be counted." />
+        </div>
+        <p className="max-w-[680px] text-sm leading-relaxed text-fg-muted">
           All client records, session notes, and pricing belong to you. Hone
           uses third-party infrastructure that may process this data outside
           Canada. See the{" "}
@@ -85,22 +90,27 @@ export default async function DataSettingsPage() {
         title="Export your data"
         body="Download a copy of the studio records listed below as a ZIP of CSV files. It is a NAMED SUBSET, not everything Hone holds for you: the second list says what it does not yet carry, and the same list travels inside the ZIP so the archive can be read on its own later. Reads are paginated to exhaustion, so no file is silently truncated, and manifest.json records how many rows each file received and whether that number was checked against the database. It is not point-in-time consistent and is not a transactional database backup. It does not replace Hone's disaster-recovery backups."
       >
-        <div className="flex flex-col gap-5">
+        <ExportButton />
+        <div className="flex flex-col gap-5 border-t border-line pt-4">
           <div>
             <SectionLabel as="p">
               Included · {included.length} files
             </SectionLabel>
-            <ul className="mt-1.5 flex max-w-[600px] list-disc flex-col gap-1 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            <details className="max-w-[620px]">
+              <summary className={DISCLOSURE}>
+                See all {included.length} files
+              </summary>
+            <ul className="mt-2 flex max-w-[600px] list-disc flex-col gap-1 pl-5 text-sm leading-relaxed text-fg-muted">
               {included.map(({ resource, disposition }) => (
                 <li key={resource}>
-                  <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  <span className="font-medium text-fg">
                     {disposition.file}
                   </span>{" "}
                   {disposition.description}
                 </li>
               ))}
               <li>
-                <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                <span className="font-medium text-fg">
                   manifest.json
                 </span>{" "}
                 How many rows went into each file, whether that count was checked
@@ -108,16 +118,17 @@ export default async function DataSettingsPage() {
                 not included.
               </li>
             </ul>
+            </details>
           </div>
 
           <div>
             <SectionLabel as="p">
               Not included yet · {pending.length} record types
             </SectionLabel>
-            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-fg-muted">
               These are your records and they are safe in Hone, but this export
               does not carry them yet. Most important:{" "}
-              <span className="font-medium text-neutral-800 dark:text-neutral-200">
+              <span className="font-medium text-fg">
                 treatment photos, intake forms, signed consents, your service
                 menu and payment records
               </span>
@@ -125,13 +136,13 @@ export default async function DataSettingsPage() {
               them to you.
             </p>
             <details className="mt-2 max-w-[620px]">
-              <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
+              <summary className={DISCLOSURE}>
                 See all {pending.length}
               </summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
                 {pending.map(({ resource, disposition }) => (
                   <li key={resource}>
-                    <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                    <span className="font-medium text-fg">
                       {resource}
                     </span>{" "}
                     {disposition.reason}
@@ -145,20 +156,20 @@ export default async function DataSettingsPage() {
             <SectionLabel as="p">
               Deliberately withheld · {withheld.length}
             </SectionLabel>
-            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+            <p className="mt-1.5 max-w-[620px] text-sm leading-relaxed text-fg-muted">
               Private practitioner notes and warnings are kept out of this
               general export on purpose. So are login credentials, connection
               secrets and Hone&rsquo;s own platform records, which are not your
               studio&rsquo;s content and are never safe to hand over in a file.
             </p>
             <details className="mt-2 max-w-[620px]">
-              <summary className="cursor-pointer text-sm text-neutral-700 underline dark:text-neutral-300">
+              <summary className={DISCLOSURE}>
                 See all {withheld.length}
               </summary>
-              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+              <ul className="mt-2 flex list-disc flex-col gap-1.5 pl-5 text-sm leading-relaxed text-fg-muted">
                 {withheld.map(({ resource, disposition }) => (
                   <li key={resource}>
-                    <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                    <span className="font-medium text-fg">
                       {resource}
                     </span>{" "}
                     <span className="uppercase tracking-wide text-[0.7rem] text-neutral-500">
@@ -171,8 +182,8 @@ export default async function DataSettingsPage() {
             </details>
           </div>
 
-          <p className="max-w-[620px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
-            <span className="font-medium text-neutral-800 dark:text-neutral-200">
+          <p className="max-w-[620px] text-sm leading-relaxed text-fg-muted">
+            <span className="font-medium text-fg">
               Keeping your own copy:
             </span>{" "}
             downloading an export after a real charting day is worth doing, and
@@ -182,7 +193,6 @@ export default async function DataSettingsPage() {
             its own disaster-recovery backups separately.
           </p>
 
-          <ExportButton />
         </div>
       </DataCard>
 
@@ -193,7 +203,7 @@ export default async function DataSettingsPage() {
       >
         <a
           href="/settings/import"
-          className="inline-block rounded-md border border-neutral-300 px-3 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={buttonClasses({ className: "self-start" })}
         >
           How importing works
         </a>
@@ -204,10 +214,10 @@ export default async function DataSettingsPage() {
         title="Delete all studio data"
         body="Permanently remove every client, session, and entry. This cannot be undone."
       >
-        <DisabledButton label="Coming this week" />
+        <p><StatusPill>Not available yet</StatusPill></p>
       </DataCard>
 
-      <p className="text-xs text-neutral-500">
+      <p className="text-xs text-fg-muted">
         Encrypted at rest. Exportable at any time. Hosting and subprocessors,
         including where data is processed, are listed in the{" "}
         <a href="/privacy" className="underline">
@@ -235,25 +245,13 @@ function DataCard({
       as="section"
       id={anchorId}
       padded={false}
-      className="flex scroll-mt-24 flex-col gap-4 p-8"
+      className="flex scroll-mt-24 flex-col gap-3 p-4"
     >
-      <h3 className="text-lg font-medium text-fg">{title}</h3>
-      <p className="max-w-[600px] text-sm leading-relaxed text-neutral-600 dark:text-neutral-400">
+      <h3 className="text-sm font-semibold text-fg">{title}</h3>
+      <p className="max-w-[600px] text-sm leading-relaxed text-fg-muted">
         {body}
       </p>
       {children}
     </Card>
-  );
-}
-
-function DisabledButton({ label }: { label: string }) {
-  return (
-    <button
-      type="button"
-      disabled
-      className="cursor-not-allowed rounded-md border border-line bg-transparent px-6 py-3 text-[13px] font-medium uppercase tracking-[0.15em] text-fg-muted"
-    >
-      {label}
-    </button>
   );
 }

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 
 import { Button } from "@/components/ui/button";
+import { SuccessCheck } from "@/components/ui/success-check";
 
 import { exportStudioDataAction } from "./actions";
 
@@ -54,11 +55,11 @@ export function ExportButton() {
       </Button>
       <span role="status" aria-live="polite" className="text-sm">
         {doneAt ? (
-          <span className="text-green-700 dark:text-green-400">Download started</span>
+          <span className="flex items-center gap-1.5"><SuccessCheck />Download started</span>
         ) : null}
       </span>
       {error && (
-        <span role="alert" className="text-sm text-red-600 dark:text-red-400">
+        <span role="alert" className="text-sm text-danger-fg">
           {error}
         </span>
       )}

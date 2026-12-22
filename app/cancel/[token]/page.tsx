@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
+import { CLIENT_PANEL, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import {
@@ -36,13 +37,13 @@ export default async function CancelAppointmentPage({
       }}
       className="min-h-screen font-[var(--font-inter)]"
     >
-      <section className="px-6 py-20 md:px-12 lg:px-16">
-        <div className="mx-auto max-w-[640px] flex flex-col gap-10">
+      <section className="px-6 py-10 md:px-12 md:py-20 lg:px-16">
+        <div className="mx-auto max-w-[640px] flex flex-col gap-6">
           {result.ok ? (
             <>
               <div>
                 <h1
-                  className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
+                  className="font-[var(--font-fraunces)] text-[30px] font-bold leading-tight md:text-[40px]"
                   style={{ letterSpacing: "-0.025em" }}
                 >
                   Cancel appointment
@@ -52,23 +53,13 @@ export default async function CancelAppointmentPage({
                 </p>
               </div>
 
-              <dl
-                className="flex flex-col gap-3 p-6"
-                style={{
-                  backgroundColor: "#FAFAF7",
-                  border: "1px solid #E5E2D9",
-                }}
-              >
-                <SummaryRow label="Service">
-                  {result.summary.serviceName}
-                </SummaryRow>
-                <SummaryRow label="When">
-                  <FormattedDateTime iso={result.summary.startsAt} />
-                </SummaryRow>
-                <SummaryRow label="Where">
-                  {result.summary.studioName}
-                </SummaryRow>
-              </dl>
+              <VisitFacts>
+                <VisitFact label="When" lead>
+                  <FormattedDateTime iso={result.summary.startsAt} format="visit" />
+                </VisitFact>
+                <VisitFact label="Service">{result.summary.serviceName}</VisitFact>
+                <VisitFact label="Where">{result.summary.studioName}</VisitFact>
+              </VisitFacts>
 
               <PublicPolicyReminderCard
                 cancellationPolicyText={result.summary.cancellationPolicyText}
@@ -78,11 +69,7 @@ export default async function CancelAppointmentPage({
 
               {result.summary.freeConsultationWaitlistOnly && (
                 <div
-                  className="flex flex-col gap-2 p-6"
-                  style={{
-                    backgroundColor: "#FAFAF7",
-                    border: "1px solid #E5E2D9",
-                  }}
+                  className={`flex flex-col gap-2 ${CLIENT_PANEL}`}
                 >
                   <h2
                     className="font-[var(--font-fraunces)] text-[20px] font-bold leading-tight"
@@ -135,26 +122,6 @@ export default async function CancelAppointmentPage({
       </section>
       <MarketingFooter />
     </main>
-  );
-}
-
-function SummaryRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
-      <dt
-        className="flex-none text-[13px] font-medium sm:w-20"
-        style={{ color: "#6B6B6B" }}
-      >
-        {label}
-      </dt>
-      <dd className="text-[15px] text-[#0A0A0A]">{children}</dd>
-    </div>
   );
 }
 

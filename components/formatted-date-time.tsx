@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-type Format = "datetime" | "date" | "time" | "weekday-date";
+type Format = "datetime" | "date" | "time" | "weekday-date" | "visit";
 
 type Props = {
   iso: string;
@@ -18,6 +18,8 @@ function optionsFor(format: Format): Intl.DateTimeFormatOptions {
       return { hour: "numeric", minute: "2-digit" };
     case "weekday-date":
       return { weekday: "long", month: "long", day: "numeric" };
+    case "visit":
+      return { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" };
     default:
       return {
         month: "short",

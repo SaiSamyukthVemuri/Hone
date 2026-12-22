@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
+import { CLIENT_PRIMARY, CLIENT_SECONDARY, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { hasAnyPolicy } from "@/lib/booking/policy-acknowledgement";
@@ -46,8 +47,8 @@ export default async function ReschedulePage({
       }}
       className="min-h-screen font-[var(--font-inter)]"
     >
-      <section className="px-6 py-20 md:px-12 lg:px-16">
-        <div className="mx-auto max-w-[760px] flex flex-col gap-10">
+      <section className="px-6 py-10 md:px-12 md:py-20 lg:px-16">
+        <div className="mx-auto max-w-[760px] flex flex-col gap-6">
           {isReschedulable && result.ok ? (
             <>
               <div className="flex flex-col gap-6">
@@ -58,30 +59,20 @@ export default async function ReschedulePage({
                   <span aria-hidden="true">←</span> Back
                 </a>
                 <h1
-                  className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
+                  className="font-[var(--font-fraunces)] text-[30px] font-bold leading-tight md:text-[40px]"
                   style={{ letterSpacing: "-0.025em" }}
                 >
                   Reschedule appointment
                 </h1>
               </div>
 
-              <dl
-                className="flex flex-col gap-3 p-6"
-                style={{
-                  backgroundColor: "#FAFAF7",
-                  border: "1px solid #E5E2D9",
-                }}
-              >
-                <SummaryRow label="Service">
-                  {result.summary.serviceName}
-                </SummaryRow>
-                <SummaryRow label="Currently">
-                  <FormattedDateTime iso={result.summary.startsAt} />
-                </SummaryRow>
-                <SummaryRow label="Where">
-                  {result.summary.studioName}
-                </SummaryRow>
-              </dl>
+              <VisitFacts>
+                <VisitFact label="Currently" lead>
+                  <FormattedDateTime iso={result.summary.startsAt} format="visit" />
+                </VisitFact>
+                <VisitFact label="Service">{result.summary.serviceName}</VisitFact>
+                <VisitFact label="Where">{result.summary.studioName}</VisitFact>
+              </VisitFacts>
 
               <PublicPolicyReminderCard
                 cancellationPolicyText={result.summary.cancellationPolicyText}
@@ -135,21 +126,13 @@ export default async function ReschedulePage({
               <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a
                   href={`/cancel/${encodeURIComponent(token)}`}
-                  className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
-                  style={{
-                    backgroundColor: "#0A0A0A",
-                    color: "#FAFAF7",
-                  }}
+                  className={CLIENT_PRIMARY}
                 >
                   Cancel appointment
                 </a>
                 <a
                   href={`/manage/${encodeURIComponent(token)}`}
-                  className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
-                  style={{
-                    border: "1px solid #cfd0c8",
-                    color: "#0A0A0A",
-                  }}
+                  className={CLIENT_SECONDARY}
                 >
                   Keep my appointment
                 </a>
@@ -166,26 +149,6 @@ export default async function ReschedulePage({
       </section>
       <MarketingFooter />
     </main>
-  );
-}
-
-function SummaryRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
-      <dt
-        className="flex-none text-[13px] font-medium sm:w-24"
-        style={{ color: "#6B6B6B" }}
-      >
-        {label}
-      </dt>
-      <dd className="text-[15px] text-[#0A0A0A]">{children}</dd>
-    </div>
   );
 }
 
