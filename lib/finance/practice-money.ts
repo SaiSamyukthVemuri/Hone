@@ -26,12 +26,17 @@ export function summarizeServiceValue(
   return value;
 }
 
+type ChargeRow = { id: string; status: string; refund_status: string | null };
+
 export function countCharges(
-  rows: ReadonlyArray<{ status: string; refund_status: string | null }>,
+  rows: ReadonlyArray<ChargeRow>,
+  refundRows: ReadonlyArray<{ attempt_id: string | null }>,
 ): ChargeCounts {
+  const recorded = new Map<string, number>();
+  for (const r of refundRows) if (r.attempt_id) recorded.set(r.attempt_id, (recorded.get(r.attempt_id) ?? 0) + 1);
   return {
     charged: rows.filter((r) => r.status === "succeeded").length,
-    refunds: rows.filter((r) => r.refund_status === "succeeded").length,
+    refunds: rows.reduce((n, r) => n + (recorded.get(r.id) ?? (r.refund_status === "succeeded" ? 1 : 0)), 0),
   };
 }
 
@@ -53,7 +58,7 @@ export async function loadPracticeMoneyFigures(
   const livemode = inferStripeLivemode();
 
   const supabase = await createClient();
-  const [appointments, charges] = await Promise.all([
+  const [appointments, charges, refunds] = await Promise.all([
     supabase
       .from("appointments")
       .select("status, service:services(price_cents)")
@@ -62,13 +67,20 @@ export async function loadPracticeMoneyFigures(
       .lt("starts_at", endIso),
     supabase
       .from("payment_charge_attempts")
-      .select("status, refund_status")
+      .select("id, status, refund_status")
       .eq("studio_id", studioId)
       .eq("stripe_livemode", livemode)
       .gte("created_at", startIso)
       .lt("created_at", endIso),
+    supabase
+      .from("payment_refunds")
+      .select("attempt_id")
+      .eq("studio_id", studioId)
+      .eq("legacy", false)
+      .eq("status", "succeeded")
+      .gte("requested_at", startIso),
   ]);
-  if (appointments.error || charges.error) {
+  if (appointments.error || charges.error || refunds.error) {
     throw new Error("Failed to load practice money figures");
   }
 
@@ -84,6 +96,6 @@ export async function loadPracticeMoneyFigures(
     periodLabel: range.label,
     livemode,
     ...summarizeServiceValue(priced),
-    ...countCharges((charges.data ?? []) as Array<{ status: string; refund_status: string | null }>),
+    ...countCharges((charges.data ?? []) as ChargeRow[], (refunds.data ?? []) as Array<{ attempt_id: string | null }>),
   };
 }

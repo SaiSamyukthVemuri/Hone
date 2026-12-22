@@ -47,12 +47,13 @@ beforeEach(() => {
       { status: "completed", service: null },
     ],
     payment_charge_attempts: [
-      { status: "succeeded", refund_status: null },
-      { status: "succeeded", refund_status: "succeeded" },
-      { status: "pending_stripe", refund_status: null },
-      { status: "ready", refund_status: null },
-      { status: "failed", refund_status: "failed" },
+      { id: "split", status: "succeeded", refund_status: null },
+      { id: "single", status: "succeeded", refund_status: "succeeded" },
+      { id: "pending", status: "pending_stripe", refund_status: null },
+      { id: "ready", status: "ready", refund_status: null },
+      { id: "failed", status: "failed", refund_status: "failed" },
     ],
+    payment_refunds: [{ attempt_id: "split" }, { attempt_id: "split" }, { attempt_id: null }, { attempt_id: "another-period" }],
   };
 });
 
@@ -73,8 +74,9 @@ describe("the figures the dashboard used to show keep their rules", () => {
   it("a missing service price contributes nothing and never crashes", () => {
     expect(summarizeServiceValue([{ status: "completed", price_cents: null }])).toEqual({ bookedValueCents: 0, completedValueCents: 0 });
   });
-  it("charged counts succeeded attempts; refunds counts succeeded refunds", () => {
-    expect(countCharges(fixture.rows.payment_charge_attempts as never)).toEqual({ charged: 2, refunds: 1 });
+  it("charged counts succeeded attempts; refunds counts a single card refund and each recorded refund of a split payment", () => {
+    expect(countCharges(fixture.rows.payment_charge_attempts as never, [])).toEqual({ charged: 2, refunds: 1 });
+    expect(countCharges(fixture.rows.payment_charge_attempts as never, fixture.rows.payment_refunds as never)).toEqual({ charged: 2, refunds: 3 });
   });
 });
 
@@ -82,7 +84,7 @@ describe("the loader", () => {
   it("returns the same totals from the rows", async () => {
     expect(await load()).toEqual({
       period: "week", periodLabel: "this week", livemode: false,
-      bookedValueCents: 30000, completedValueCents: 18000, charged: 2, refunds: 1,
+      bookedValueCents: 30000, completedValueCents: 18000, charged: 2, refunds: 3,
     });
   });
   it.each([
@@ -99,8 +101,13 @@ describe("the loader", () => {
       },
       {
         table: "payment_charge_attempts",
-        columns: "status, refund_status",
+        columns: "id, status, refund_status",
         filters: [["eq", "studio_id", "studio-A"], ["eq", "stripe_livemode", false], ["gte", "created_at", start], ["lt", "created_at", end]],
+      },
+      {
+        table: "payment_refunds",
+        columns: "attempt_id",
+        filters: [["eq", "studio_id", "studio-A"], ["eq", "legacy", false], ["eq", "status", "succeeded"], ["gte", "requested_at", start]],
       },
     ]);
   });
@@ -115,7 +122,7 @@ describe("the loader", () => {
     ).rejects.toThrow("Practice money figures are owner-only");
     expect(fixture.reads).toEqual([]);
   });
-  it.each(["appointments", "payment_charge_attempts"])("a failed %s read is an error, never zero", async (table) => {
+  it.each(["appointments", "payment_charge_attempts", "payment_refunds"])("a failed %s read is an error, never zero", async (table) => {
     fixture.fail = table;
     await expect(load()).rejects.toThrow(/^Failed to load practice money figures$/);
   });
