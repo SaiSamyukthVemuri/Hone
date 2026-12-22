@@ -39,7 +39,8 @@ export type WaitlistNoticeOutcome =
   | "suppressed"
   | "claim_failed"
   | "sent"
-  | "send_failed";
+  | "send_failed"
+  | "send_unrecorded";
 
 type Row = Record<string, unknown>;
 type Result<T> = { data: T; error: unknown };
@@ -133,9 +134,10 @@ async function claimSendRecord(
   } catch {
     sent = false;
   }
-  await admin.rpc("record_client_email_result", {
+  const recorded = await admin.rpc("record_client_email_result", {
     p_studio_id: claim.studioId, p_template_key: claim.templateKey, p_dedupe_key: claim.dedupeKey, p_sent: sent,
   });
+  if (recorded.error || recorded.data !== true) return "send_unrecorded";
   return sent ? "sent" : "send_failed";
 }
 

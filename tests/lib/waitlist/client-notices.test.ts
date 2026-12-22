@@ -28,6 +28,7 @@ let studioColumnsMissing: boolean;
 let claims: Map<string, string>;
 let suppress: Map<string, number>;
 let claimError: unknown;
+let recordError: unknown;
 let rpcLog: string[];
 let readLog: string[];
 let readError: unknown;
@@ -108,6 +109,7 @@ function fakeAdmin() {
         afterClaim?.();
         return Promise.resolve({ data: "claimed", error: null });
       }
+      if (recordError) return Promise.resolve({ data: null, error: recordError });
       claims.set(key, a.p_sent ? "sent" : "failed");
       return Promise.resolve({ data: true, error: null });
     },
@@ -151,6 +153,7 @@ beforeEach(() => {
   claims = new Map();
   suppress = new Map();
   claimError = null;
+  recordError = null;
   rpcLog = [];
   readLog = [];
   readError = null;
@@ -266,6 +269,14 @@ describe("invitation reminder", () => {
     claimError = { code: "PGRST202", message: "function not found" };
     expect(await remind()).toBe("claim_failed");
     expect(sent).toEqual([]);
+  });
+
+  it("a reminder whose result is not recorded is counted apart from sent ones", async () => {
+    recordError = { code: "57014" };
+    const { outcomes } = await runWaitlistInvitationReminderSweep(deps());
+    expect(outcomes.sent).toBeUndefined();
+    expect(outcomes.send_unrecorded).toBe(sent.length);
+    expect(sent.length).toBeGreaterThan(0);
   });
 
   it("the sweep reminds each due invitation once, across repeated runs", async () => {
