@@ -1,6 +1,6 @@
 export type SimulatedTextKind = "confirmation" | "reminder_24h" | "reminder_2h";
 export type SimulatedDelivery = "delivered" | "undelivered" | "carrier_blocked";
-export type SimulatorResult = { ok: boolean; message: string; body?: string; receipt?: string; consentPath?: string };
+export type SimulatorResult = { ok: boolean; message: string; body?: string; note?: string; receipt?: string; consentPath?: string };
 
 export const SIMULATED_TEXT_LABELS: Record<SimulatedTextKind, string> = {
   confirmation: "Booking confirmation",
@@ -20,7 +20,14 @@ const SKIPPED: Record<string, string> = {
   not_claimed: "This text was already sent for this appointment, or it has used its three attempts.",
   already_delivered: "This text was already sent for this appointment.",
   no_approved_sender: "This studio has no approved number yet.",
+  waitlist_texts_off: "Waitlist texts are turned off. Turn them on in your waitlist settings.",
+  waitlist_no_consent: "This person did not agree to texts.",
+  quiet_hours: "Waitlist texts go between 8 am and 9 pm studio time.",
+  reminder_choice_off: "This client turned this reminder text off.",
 };
+
+export const SIMULATOR_CANCELLATION_NOTE =
+  "Hone never texts about a cancellation, or when you move an appointment; those go by email. A client who moves their own appointment gets a new booking confirmation.";
 
 export const SIMULATED_REGISTRATION_COPY = {
   Draft: { tone: "working", label: "Setup in progress", instruction: "Submit the simulated registration below to continue.", headline: "Registration not submitted yet", detail: "The number is connected. It can send texts once its registration is approved." },

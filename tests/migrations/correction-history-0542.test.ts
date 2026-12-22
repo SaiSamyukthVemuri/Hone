@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax, versionsAbove, countVersion } from "./helpers/migration-state";
+import { versionsAbove, countVersion } from "./helpers/migration-state";
 import { EXPORT_RESOURCE_REGISTRY } from "../../lib/export/resource-registry";
 
 const UP = "supabase/migrations/0542_clinical_correction_history.sql";
@@ -16,8 +16,7 @@ const norm = (s: string) => s.replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim
 describe("0542 clinical correction history (PD-P16-01)", () => {
   it("has exactly the expected successors on the integrated branch", () => {
     expect(countVersion("0542")).toBe(1);
-    expect(versionsAbove("0542").sort()).toEqual(["0547", "0558", "0569", "0570", "0571", "0572", "0573"]);
-    expect(isRepoMax("0573")).toBe(true);
+    expect(versionsAbove("0542").sort()).toEqual(["0547", "0558", "0569", "0570", "0571", "0572", "0573", "0576"]);
   });
 
   it("opens its own transaction with a lock timeout in both directions", () => {

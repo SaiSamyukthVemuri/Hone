@@ -5,6 +5,7 @@ const TABLE_READ = /\.from\(\s*["'`]new_client_waitlist_entries["'`]\s*\)/g;
 export const stripComments = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");
 const ROOTS = ["app", "lib", "components"];
 const KNOWN: Record<string, number> = {
+  "app/(app)/settings/integrations/text-messaging/simulator-actions.ts": 1,
   "app/(app)/settings/waitlist/consent-actions.ts": 1,
   "app/(app)/settings/waitlist/over-invite/page.tsx": 1,
   "app/(app)/settings/waitlist/page.tsx": 1,
@@ -37,9 +38,9 @@ const found = (): Record<string, number> => {
   return r;
 };
 describe("readers of the waitlist entry table", () => {
-  it("are exactly the known ones, with their counts (16 reads in 13 files)", () => {
+  it("are exactly the known ones, with their counts (17 reads in 14 files)", () => {
     expect(found()).toEqual(KNOWN);
-    expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(16);
+    expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(17);
   });
   it("the scan is not vacuous: its pattern matches the spellings in use and refuses other tables", () => {
     const m = (s: string) => (s.match(TABLE_READ) ?? []).length;

@@ -1,12 +1,18 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { inviteToBookAction } from "@/app/(app)/settings/waitlist/invite-actions";
 import { POST as receiveInboundText } from "@/app/api/twilio/inbound-sms/route";
 import { POST as receiveDeliveryStatus } from "@/app/api/twilio/message-status/route";
+import { isBookableByNewClient } from "@/lib/booking/consultation";
 import { stampPublicBookingConsent } from "@/lib/booking/public-consent-stamp";
+import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
+import { stopBlocks } from "@/lib/sms/consent-ledger";
 import { readSmsPermissionFacts } from "@/lib/sms/consent-ledger-store";
 import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token";
+import { isSmsDestinationBlocked } from "@/lib/sms/destination-block";
 import { openDeliveryReceipt, sealDeliveryReceipt } from "@/lib/sms/kappa-delivery-receipt";
+import { emailNote } from "@/lib/sms/kappa-email-outcome";
 import { recordSimulatedReview, type SimulatedReview, type SimulatedReviewForm } from "@/lib/sms/kappa-carrier-review";
 import {
   isSyntheticSender,
@@ -15,18 +21,25 @@ import {
   simulatedWebhookRequest,
   simulateTexts,
   type SimulatedCarrier,
+  type SimulatedText,
 } from "@/lib/sms/kappa-simulation";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { withinSmsSendingHours } from "@/lib/sms/reminder-quiet-hours";
 import {
   send24hReminderSmsToClient,
   send2hReminderSmsToClient,
   sendBookingConfirmationSmsToClient,
 } from "@/lib/sms/send-appointment";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
+import { decideSharedNumberRequest, readSharedNumberRequest } from "@/lib/sms/shared-number-setup";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
+import { readStudioSettings } from "@/lib/studio/settings";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
+import { COMPOSER_FIELD_NAMES, DEFAULT_BOOKING_WINDOW_DAYS } from "@/lib/waitlist/b4-invitation-draft";
+import { invitationNoticeFor } from "@/lib/waitlist/invite-to-book-contract";
+import { waitlistSmsEligibilitySkip } from "@/lib/waitlist/prospect-sms-consent";
 import { simulatedSkipMessage, twimlReply, type SimulatedDelivery, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
 
 const PAGE = "/settings/integrations/text-messaging";
@@ -60,7 +73,7 @@ async function readVisit({ session, studio }: SimulatorOwner, appointmentId: unk
   if (visit.error || !visit.data?.client_id) return null;
   const client = await session
     .from("clients")
-    .select("id, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
+    .select("id, phone, email, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", visit.data.client_id)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -109,6 +122,10 @@ export async function openSimulatedConsentAction(appointmentId: string): Promise
   return { ok: true, message: "Open the page a client would see, tick the box and save.", consentPath: `/text-consent/${token}` };
 }
 
+function sentText(studioId: string, text: SimulatedText | undefined): Pick<SimulatorResult, "message" | "body" | "receipt"> {
+  return { message: "Simulated. No real text was sent.", body: text?.body, receipt: text && sealDeliveryReceipt(studioId, text) };
+}
+
 export async function sendSimulatedTextAction(input: {
   appointmentId: string;
   kind: SimulatedTextKind;
@@ -119,6 +136,10 @@ export async function sendSimulatedTextAction(input: {
   const visit = await readVisit(owner, input?.appointmentId);
   if (!visit) return { ok: false, message: "That appointment could not be read. Reload and try again." };
   const { admin, studio } = owner;
+  const reminder = input.kind === "reminder_24h" ? "24h" : input.kind === "reminder_2h" ? "2h" : null;
+  const choices = reminder ? await loadReminderChoices(admin, studio.id, visit.client.id) : null;
+  if (reminder && !choices) return { ok: false, message: "This client's reminder choices could not be read. Reload and try again." };
+  if (reminder && !choices?.[`sms_${reminder}`]) return { ok: false, message: simulatedSkipMessage("reminder_choice_off") };
   const currentClient = await withFirstAgreement(owner, visit.client);
   const shared = { admin, appointmentId: visit.id, timezone: studio.timezone, studio, intakeUrl: null };
   const startsAt = visit.startsAt.getTime();
@@ -129,13 +150,14 @@ export async function sendSimulatedTextAction(input: {
     return sendBookingConfirmationSmsToClient({ ...shared, client: currentClient, startsAt: visit.startsAt, manageUrl: null });
   };
   const { outcome, texts } = await simulateTexts(input.carrier === "unreachable" ? "unreachable" : "accepts", send);
-  if (outcome.ok) {
-    const text = texts.at(-1);
-    return { ok: true, message: "Simulated. No real text was sent.", body: text?.body, receipt: text && sealDeliveryReceipt(studio.id, text) };
-  }
-  if (outcome.skipped) return { ok: false, message: simulatedSkipMessage(outcome.reason) };
+  const note = emailNote({
+    studio, kind: input.kind, hasEmail: Boolean(visit.client.email), wantsEmail: reminder ? choices?.[`email_${reminder}`] === true : true, outcome,
+  });
+  if (outcome.ok) return { ok: true, note, ...sentText(studio.id, texts.at(-1)) };
+  if (outcome.skipped) return { ok: false, note, message: simulatedSkipMessage(outcome.reason) };
   return {
     ok: false,
+    note,
     message: outcome.error === "twilio_unreachable"
       ? "The carrier could not be reached, so nothing was sent. The text is still ready: send it again."
       : "The text was not sent because of a problem in Hone. Reload and try again.",
@@ -172,7 +194,7 @@ export async function simulateReplyAction(appointmentId: string, reply: (typeof 
   const visit = await readVisit(owner, appointmentId);
   const from = normalizePhoneForSms(visit?.client.phone ?? null);
   const sender = await resolveStudioSmsSender(owner.admin, owner.studio.id);
-  if (!from || !sender.ok || sender.source !== "studio" || !isSyntheticSender(sender.senderE164)) {
+  if (!from || !sender.ok || !isSyntheticSender(sender.senderE164)) {
     return { ok: false, message: "This needs a client with a mobile number and an approved test number." };
   }
   const response = await receiveInboundText(
@@ -180,4 +202,108 @@ export async function simulateReplyAction(appointmentId: string, reply: (typeof 
   );
   if (!response.ok) return { ok: false, message: "The reply was not recorded. Try again." };
   return { ok: true, message: `Recorded: the client replied ${reply}.`, body: twimlReply(await response.text()) ?? undefined };
+}
+
+// Security: the shared number answers for every studio on it, so only the verdict comes back, never the studio.
+async function anotherStudioOnTheSharedNumber({ admin, studio }: SimulatorOwner): Promise<{ id: string; senderE164: string } | null> {
+  const listed = await admin.from("studio_payment_jurisdictions").select("studio_id").eq("payment_country", "CA").neq("studio_id", studio.id).limit(50);
+  for (const { studio_id: id } of listed.data ?? []) {
+    const sender = await resolveStudioSmsSender(admin, id);
+    if (sender.ok && sender.source === "shared") return { id, senderE164: sender.senderE164 };
+  }
+  return null;
+}
+
+export async function checkStopReachAction(appointmentId: string): Promise<SimulatorResult> {
+  const owner = await simulatorOwner();
+  if (!owner) return REFUSED;
+  const visit = await readVisit(owner, appointmentId);
+  const phone = normalizePhoneForSms(visit?.client.phone ?? null);
+  const sender = await resolveStudioSmsSender(owner.admin, owner.studio.id);
+  if (!phone || !sender.ok) return { ok: false, message: "This needs a client with a mobile number and an approved test number." };
+  const here = await readSmsPermissionFacts(owner.admin, owner.studio.id, phone);
+  const other = await anotherStudioOnTheSharedNumber(owner);
+  const there = other ? await readSmsPermissionFacts(owner.admin, other.id, phone) : null;
+  if (!here.ok || (there && !there.ok)) return { ok: false, message: "The STOP record could not be read. Try again." };
+  if (!stopBlocks(here.facts.keywords, sender.senderE164)) {
+    return { ok: false, message: "This client has not replied STOP to your number, or has since replied START. Choose Reply STOP first." };
+  }
+  if (!other || !there?.ok) return { ok: false, message: "No other test studio uses the shared number yet, so there is nothing to compare." };
+  return stopBlocks(there.facts.keywords, other.senderE164)
+    ? { ok: true, message: "Checked: another studio on Hone's shared number cannot text this phone either." }
+    : { ok: true, message: "Checked: the STOP stays with your number. Another studio on Hone's shared number is not affected." };
+}
+
+type WaitingPerson = { id: string; name: string | null; phone: string | null; sms_consent_at: string | null; sms_opted_out_at: string | null };
+
+async function invitationTextRefusal({ admin, studio }: SimulatorOwner, person: WaitingPerson): Promise<string | null> {
+  const settings = await readStudioSettings(admin, studio.id, ["send_waitlist_invitation_sms"]);
+  if (!settings?.send_waitlist_invitation_sms) return "waitlist_texts_off";
+  const to = normalizePhoneForSms(person.phone);
+  if (!to || waitlistSmsEligibilitySkip(person) === "no_consent") return "waitlist_no_consent";
+  const sender = await resolveStudioSmsSender(admin, studio.id);
+  if (!sender.ok) return "no_approved_sender";
+  if (!withinSmsSendingHours(studio.timezone, Date.now())) return "quiet_hours";
+  return (await isSmsDestinationBlocked(admin, { studioId: studio.id, to, sender })) ? "destination_blocked" : null;
+}
+
+const TEXT_WAIT_MS = 6_000;
+const TEXT_POLL_MS = 200;
+
+export async function inviteNextWaitlistPersonAction(): Promise<SimulatorResult> {
+  const owner = await simulatorOwner();
+  if (!owner) return REFUSED;
+  const { session, studio } = owner;
+  const waiting = await session
+    .from("new_client_waitlist_entries")
+    .select("id, name, phone, sms_consent_at, sms_opted_out_at")
+    .eq("studio_id", studio.id)
+    .eq("status", "waiting")
+    .order("joined_at", { ascending: true })
+    .limit(1);
+  const services = await session.from("services").select("id, name, modality, active").eq("studio_id", studio.id).eq("active", true);
+  if (waiting.error || services.error) return { ok: false, message: "Your waitlist could not be read. Reload and try again." };
+  const person: WaitingPerson | undefined = waiting.data[0];
+  const service = services.data.find((candidate) => isBookableByNewClient(candidate));
+  if (!person) return { ok: false, message: "Nobody is waiting. Join your waitlist from its public page, then come back here." };
+  if (!service) return { ok: false, message: "Add an active consultation service first. Waitlist invitations are for consultations." };
+
+  const refusal = await invitationTextRefusal(owner, person);
+  const form = new FormData();
+  form.set(COMPOSER_FIELD_NAMES.entryId, person.id);
+  form.set(COMPOSER_FIELD_NAMES.serviceId, service.id);
+  form.set(COMPOSER_FIELD_NAMES.windowDays, String(DEFAULT_BOOKING_WINDOW_DAYS));
+  form.set(COMPOSER_FIELD_NAMES.allowedDaysPreset, "every");
+  form.set(COMPOSER_FIELD_NAMES.allowBeyondEstimate, "true");
+  const { outcome: invited, texts } = await simulateTexts("accepts", () => inviteToBookAction(form));
+  if (invited.outcome?.state !== "committed") {
+    return { ok: false, message: invitationNoticeFor(invited.outcome, invited.outcome === null ? invited.reason : undefined).message };
+  }
+  const note = "Email: the invitation goes by email whether or not the text does.";
+  const who = person.name ?? "the next person";
+  if (refusal) return { ok: false, note, message: `Invited ${who}. ${simulatedSkipMessage(refusal)}` };
+  // Constraint: Hone texts an invitation just after it answers, so wait here for that text.
+  for (let waited = 0; texts.length === 0 && waited < TEXT_WAIT_MS; waited += TEXT_POLL_MS) await new Promise((resolve) => setTimeout(resolve, TEXT_POLL_MS));
+  const text = texts.at(-1);
+  if (!text) return { ok: false, note, message: `Invited ${who}, but the text was not sent. An earlier STOP or their own email-only choice can stop it.` };
+  return { ok: true, note, ...sentText(studio.id, text), message: `Invited ${who}. No real text was sent.` };
+}
+
+const SIMULATED_DECLINE = "Simulated decline: check your studio name and support contact, then ask again.";
+
+export async function answerSharedNumberReviewAction(answer: "approved" | "declined"): Promise<SimulatorResult> {
+  const owner = await simulatorOwner();
+  if (!owner || (answer !== "approved" && answer !== "declined")) return REFUSED;
+  const request = await readSharedNumberRequest(owner.admin, owner.studio.id);
+  if (request.state.kind !== "awaiting_approval" || !request.requestId) {
+    return { ok: false, message: "No request is waiting for an answer. Reload and try again." };
+  }
+  const result = await decideSharedNumberRequest(owner.admin, {
+    requestId: request.requestId,
+    decidedBy: "synthetic-kappa-simulator",
+    ...(answer === "approved" ? { decision: "approved" } : { decision: "declined", reason: SIMULATED_DECLINE }),
+  });
+  revalidatePath(PAGE);
+  if (result !== answer) return { ok: false, message: "The simulated answer was not recorded. Reload and try again." };
+  return { ok: true, message: answer === "approved" ? "Recorded: approved. This test studio can use the shared number." : "Recorded: declined. You can correct the details and ask again." };
 }

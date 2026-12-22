@@ -150,7 +150,8 @@ describe("the booking confirmation asks the send-time verdict before any claim",
     vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", "33333333-3333-4333-8333-333333333333");
     const { client, rpcs } = admin({ purposes: BOTH, unworded_consent: false, keywords: [] }, []);
     expect(await sendBookingConfirmationSmsToClient(input(client))).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
-    expect(rpcs).toEqual([]);
+    // Constraint: the one read asks whether Hone approved this studio for the shared number.
+    expect(rpcs).toEqual(["studio_sms_shared_number_state"]);
     expect(fetchMock).not.toHaveBeenCalled();
   });
   it("an unreadable or ambiguous sender is its own skip reason, and sends nothing", async () => {
