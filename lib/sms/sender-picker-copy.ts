@@ -7,10 +7,10 @@ export const PICKER_CONSENT_WORDING = {
     "My studio is the sender of these texts. Hone sends them through this number only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
 } as const;
 
-export const PICKER_CONSENT_VERSION_TOLL_FREE = "sms_sender_owner_consent_v3";
+export const PICKER_CONSENT_VERSION_TOLL_FREE = "sms_sender_owner_consent_v5";
 export const PICKER_CONSENT_WORDING_TOLL_FREE = {
   testText:
-    "Hone sends no test text from this toll-free number. Hone can text clients from this number only after the carrier approves it. While I wait, eligible reminders may still come from Hone's shared number or by email.",
+    "Hone sends no test text from this toll-free number. Hone can text clients from this number only after the carrier approves it. While I wait, appointment reminders still go out by email.",
   clientsOptIn: PICKER_CONSENT_WORDING.clientsOptIn,
 } as const;
 
@@ -34,9 +34,19 @@ export function pickerVisibility(
 
 export type PickerCandidate = { phoneNumber: string; formatted: string; locality: string | null; region: string | null };
 
+export type SetupField =
+  | "smsDisplayName"
+  | "helpContact"
+  | "confirmIdentity"
+  | "consentTestText"
+  | "consentClientsOptIn"
+  | "consent"
+  | "areaCode";
+export type SetupFieldErrors = Partial<Record<SetupField, string>>;
+
 export type PickerActionState =
   | { ok: true; message: string | null; candidates?: PickerCandidate[]; country?: string; areaCode?: string | null; page?: number; hasMore?: boolean }
-  | { ok: false; message: string; taken?: string };
+  | { ok: false; message: string; taken?: string; fieldErrors?: SetupFieldErrors };
 
 export const PICKER_IDLE: PickerActionState = { ok: true, message: null };
 
@@ -76,7 +86,7 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "not_owner":
       return "Only studio owners can set up the sending number.";
     case "studio_not_allowlisted":
-      return "Texting is not switched on for your studio yet, so a number cannot be set up or connected. Contact Hone support to switch it on. Nothing was set up.";
+      return "Texting is not switched on for your studio yet, so a number cannot be set up. Contact Hone support to switch it on. Nothing was set up.";
     case "not_available":
     case "webhook_base_missing":
       return "Number setup is not switched on for this account yet.";
@@ -87,45 +97,51 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "number_not_owned_by_account":
     case "number_not_in_named_service":
     case "number_in_other_service":
-      return "That number could not be connected: it is not in that messaging service on Hone's account.";
     case "provider_configuration_required":
-      return "That number's messaging service is not pointed at Hone yet. Ask Hone support to finish its setup.";
+      return "Hone needs to finish setting up this number. Contact Hone support.";
   }
   if (outcome.result === "in_progress") return "Setup is already running for this studio. Check back in a minute.";
   return "Number setup did not finish. Try again, or contact Hone support.";
 }
 
-export type TestCodeOutcome =
-  | { ok: true; step: "sent" | "simulated" | "verified" }
-  | {
-      ok: false;
-      reason:
-        | "invalid_number"
-        | "unavailable"
-        | "rate_limited"
-        | "not_owner"
-        | "send_failed"
-        | "wrong_code"
-        | "expired"
-        | "too_many_attempts"
-        | "not_found"
-        | "invalid_input"
-        | "sender_not_ready"
-        | "not_allowlisted";
-    };
+export const TEST_CODE_LIMITS = { ttlSeconds: 600, startsPerNumberPerHour: 3 } as const;
+export const SIMULATED_PASS_CODE = "000000";
 
-export type TestCodeState = { ok: boolean; message: string | null; verificationId?: string; verified?: boolean };
+export type TestCodeRefusal =
+  | "invalid_number"
+  | "unavailable"
+  | "rate_limited"
+  | "not_owner"
+  | "send_failed"
+  | "wrong_code"
+  | "expired"
+  | "too_many_attempts"
+  | "not_found"
+  | "invalid_input"
+  | "sender_not_ready"
+  | "not_allowlisted";
+
+export type TestCodeOutcome = { ok: true; step: "sent" | "simulated" | "verified" } | { ok: false; reason: TestCodeRefusal };
+
+export type TestCodeState = {
+  ok: boolean;
+  message: string | null;
+  reason?: TestCodeRefusal;
+  verificationId?: string;
+  verified?: boolean;
+  simulation?: { passCode: string };
+};
 export const TEST_CODE_IDLE: TestCodeState = { ok: true, message: null };
 
 export function testCodeMessage(outcome: TestCodeOutcome): string {
   if (outcome.ok) {
-    if (outcome.step === "simulated") return "Test studio only. No text was sent. Enter 000000 within 10 minutes.";
-    return outcome.step === "sent" ? "We texted a code to that number. Enter it within 10 minutes." : "Number verified.";
+    if (outcome.step === "simulated") return "The simulated code is ready. Enter it within 10 minutes.";
+    return outcome.step === "sent" ? "We texted a code to that number. Enter it within 10 minutes." : "Mobile number verified.";
   }
   switch (outcome.reason) {
     case "invalid_number":
     case "invalid_input":
-      return "Check the number and the code, then try again.";
+      return "Enter your mobile number with its area code, then try again.";
     case "rate_limited":
       return "Too many codes for now. Try again in an hour.";
     case "not_owner":
@@ -144,6 +160,6 @@ export function testCodeMessage(outcome: TestCodeOutcome): string {
     case "sender_not_ready":
       return "Number verification is not switched on for this account yet. Nothing was sent.";
     case "unavailable":
-      return "Number verification is unavailable right now. Nothing was sent. Try again later.";
+      return "Hone could not verify your mobile right now. The fault is on Hone's side, not with your number. Try again later, or contact Hone support.";
   }
 }

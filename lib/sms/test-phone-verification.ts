@@ -4,10 +4,10 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveMobileVerificationArmed, resolveMobileVerificationProvider, syntheticMobileVerificationProvider, type MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { loadPhoneHashKeyring } from "./phone-hash-core";
 import { normalizePhoneForSms } from "./phone";
+import { TEST_CODE_LIMITS } from "./sender-picker-copy";
 
-
-export const TEST_VERIFICATION_TTL_SECONDS = 600;
-export const MAX_STARTS_PER_NUMBER_PER_HOUR = 3;
+export const TEST_VERIFICATION_TTL_SECONDS = TEST_CODE_LIMITS.ttlSeconds;
+export const MAX_STARTS_PER_NUMBER_PER_HOUR = TEST_CODE_LIMITS.startsPerNumberPerHour;
 export const MAX_STARTS_PER_STUDIO_PER_HOUR = 5;
 
 const PHONE_DOMAIN = "hone:sms-owner-test-number:v1:";
@@ -33,6 +33,20 @@ export function testPhoneHash(env: Env, e164: string): { hash: string; keyId: st
   if (!ring.ok) return null;
   const key = ring.keyring.keys.find((k) => k.id === ring.keyring.activeKeyId)!;
   return { hash: createHmac("sha256", key.key).update(`${PHONE_DOMAIN}${e164}`).digest("hex"), keyId: key.id };
+}
+
+type UnavailableCause = "suppression_unreadable" | "hash_key_unusable" | "store_error" | "provider_unavailable";
+
+// Security: only fixed codes are logged, never a phone number, hash, key or provider text.
+function logUnavailable(step: "start" | "check" | "consume", cause: UnavailableCause, env: Env): void {
+  const ring = cause === "suppression_unreadable" || cause === "hash_key_unusable" ? loadPhoneHashKeyring(env) : null;
+  console.error(JSON.stringify({
+    event: "sms_owner_verification_unavailable",
+    step,
+    reason: cause,
+    ...(ring && !ring.ok ? { keyring: ring.reason } : {}),
+    timestamp: new Date().toISOString(),
+  }));
 }
 
 export type StartFailure = "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" | "not_allowlisted";
@@ -72,14 +86,23 @@ export async function startOwnerTestVerification(a: {
   } catch {
     suppression = { ok: false };
   }
-  if (!suppression.ok) return { ok: false, reason: "unavailable" };
+  if (!suppression.ok) {
+    logUnavailable("start", "suppression_unreadable", a.env);
+    return { ok: false, reason: "unavailable" };
+  }
   if (suppression.suppressed) return { ok: false, reason: "send_failed" };
   const phone = testPhoneHash(a.env, e164);
-  if (!phone) return { ok: false, reason: "unavailable" };
+  if (!phone) {
+    logUnavailable("start", "hash_key_unusable", a.env);
+    return { ok: false, reason: "unavailable" };
+  }
   const started = await a.store.start({ studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash, hashKeyId: phone.keyId });
   if (started.result === "rate_limited_studio" || started.result === "rate_limited_number") return { ok: false, reason: "rate_limited" };
   if (started.result === "not_owner") return { ok: false, reason: "not_owner" };
-  if (started.result !== "started") return { ok: false, reason: "unavailable" };
+  if (started.result !== "started") {
+    logUnavailable("start", "store_error", a.env);
+    return { ok: false, reason: "unavailable" };
+  }
   let outcome: Awaited<ReturnType<MobileVerificationProvider["start"]>>;
   try {
     outcome = await a.provider.start({ e164 });
@@ -87,7 +110,10 @@ export async function startOwnerTestVerification(a: {
     outcome = "unavailable";
   }
   if (outcome === "started") return { ok: true, verificationId: started.verificationId };
-  return { ok: false, reason: outcome === "rate_limited" ? "rate_limited" : outcome === "refused" ? "send_failed" : "unavailable" };
+  if (outcome === "rate_limited") return { ok: false, reason: "rate_limited" };
+  if (outcome === "refused") return { ok: false, reason: "send_failed" };
+  logUnavailable("start", "provider_unavailable", a.env);
+  return { ok: false, reason: "unavailable" };
 }
 
 export async function checkOwnerTestVerification(a: {
@@ -104,10 +130,16 @@ export async function checkOwnerTestVerification(a: {
   const code = typeof a.code === "string" ? a.code.trim() : "";
   if (!e164 || !CODE.test(code) || !a.verificationId) return { ok: false, reason: "invalid_input" };
   const phone = testPhoneHash(a.env, e164);
-  if (!phone) return { ok: false, reason: "unavailable" };
+  if (!phone) {
+    logUnavailable("check", "hash_key_unusable", a.env);
+    return { ok: false, reason: "unavailable" };
+  }
   const bound = { verificationId: a.verificationId, studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash };
   const open = await a.store.pending(bound);
-  if (open.result === "error") return { ok: false, reason: "unavailable" };
+  if (open.result === "error") {
+    logUnavailable("check", "store_error", a.env);
+    return { ok: false, reason: "unavailable" };
+  }
   if (open.result !== "pending") return { ok: false, reason: open.result };
   let outcome: Awaited<ReturnType<MobileVerificationProvider["check"]>>;
   try {
@@ -117,10 +149,15 @@ export async function checkOwnerTestVerification(a: {
   }
   if (outcome === "rejected") return { ok: false, reason: "wrong_code" };
   if (outcome === "rate_limited") return { ok: false, reason: "too_many_attempts" };
-  if (outcome !== "approved") return { ok: false, reason: "unavailable" };
+  if (outcome !== "approved") {
+    logUnavailable("check", "provider_unavailable", a.env);
+    return { ok: false, reason: "unavailable" };
+  }
   const out = await a.store.approve(bound);
   if (out.result === "verified") return { ok: true };
-  return { ok: false, reason: out.result === "error" ? "unavailable" : out.result };
+  if (out.result !== "error") return { ok: false, reason: out.result };
+  logUnavailable("check", "store_error", a.env);
+  return { ok: false, reason: "unavailable" };
 }
 
 export async function consumeOwnerTestVerification(a: {
@@ -133,8 +170,10 @@ export async function consumeOwnerTestVerification(a: {
 }): Promise<{ ok: true } | { ok: false; reason: "not_verified" }> {
   const e164 = normalizePhoneForSms(a.phone);
   const phone = e164 ? testPhoneHash(a.env, e164) : null;
+  if (e164 && !phone) logUnavailable("consume", "hash_key_unusable", a.env);
   if (!phone || !a.verificationId) return { ok: false, reason: "not_verified" };
   const out = await a.store.consume({ verificationId: a.verificationId, studioId: a.studioId, ownerUserId: a.ownerUserId, phoneHash: phone.hash });
+  if (out.result === "error") logUnavailable("consume", "store_error", a.env);
   return out.result === "consumed" ? { ok: true } : { ok: false, reason: "not_verified" };
 }
 

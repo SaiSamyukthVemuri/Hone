@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
-import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
+import { PICKER_CONSENT_VERSION_TOLL_FREE, pickerConsentFor } from "@/lib/sms/sender-picker-copy";
 const asService = <T>(fn: (q: UserQuery) => Promise<T>): Promise<T> =>
   adminTx(async (q) => {
     await q("set local role service_role");
@@ -62,7 +62,7 @@ describe("the one writer", () => {
     expect(row.consented_at).toBeInstanceOf(Date);
     expect(Object.keys(row).filter((k) => /phone|e164|destination/i.test(k))).toEqual([]);
   });
-  it("HON-250: a v3 (toll-free) consent round-trips with its version and exact wording, distinct from a v2 consent on the same studio", async () => {
+  it("HON-250: a toll-free consent round-trips with its version and exact wording, distinct from a v2 consent on the same studio", async () => {
     const T = await seedStudio("hon250-owner-consent-v3");
     try {
       const write = (tollFree: boolean) => {
@@ -85,7 +85,7 @@ describe("the one writer", () => {
           accepted_clients_opt_in: true,
         });
       }
-      expect(byId.get(v3.consent_id)!.consent_version).toBe("sms_sender_owner_consent_v3");
+      expect(byId.get(v3.consent_id)!.consent_version).toBe(PICKER_CONSENT_VERSION_TOLL_FREE);
       expect(byId.get(v3.consent_id)!.text_test_text).not.toBe(byId.get(v2.consent_id)!.text_test_text);
     } finally {
       await adminQuery(`delete from public.studios where id = $1`, [T.studioId]);

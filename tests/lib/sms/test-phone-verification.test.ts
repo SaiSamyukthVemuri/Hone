@@ -1,12 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   TEST_VERIFICATION_TTL_SECONDS,
   checkOwnerTestVerification,
   consumeOwnerTestVerification,
   startOwnerTestVerification,
-  testPhoneHash,
-} from "@/lib/sms/test-phone-verification";
+  testPhoneHash, type TestVerificationStore } from "@/lib/sms/test-phone-verification";
 import type { MobileVerificationProvider, VerificationCheckOutcome, VerificationStartOutcome } from "@/lib/waitlist/mobile-verification/types";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 const STUDIO = "studio-a";
@@ -200,5 +199,40 @@ describe("Hone generates and stores no code", () => {
     const sql = readFileSync("supabase/migrations/0429_studio_sms_sender_owner_consents.sql", "utf8");
     const t = sql.slice(sql.indexOf("create table public.studio_sms_sender_test_verifications"));
     expect(t.slice(0, t.indexOf(");"))).not.toMatch(/code|attempts/);
+  });
+});
+describe("every unavailable answer logs one safe reason", () => {
+  const logged = async (run: () => Promise<unknown>) => {
+    const spy = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      await run();
+      return spy.mock.calls.map(([line]) => JSON.parse(String(line)) as Record<string, unknown>);
+    } finally {
+      spy.mockRestore();
+    }
+  };
+  const MALFORMED = { SMS_PHONE_HASH_KEYS: "not json", SMS_PHONE_HASH_ACTIVE_KEY: "k1" };
+  const failing = (over: Partial<TestVerificationStore>) => Object.assign(store, over);
+  it.each<[string, () => Promise<unknown>, Record<string, unknown>]>([
+    ["an unreadable STOP state", async () => { suppression = { ok: false }; await start(); }, { step: "start", reason: "suppression_unreadable" }],
+    ["a STOP lookup broken by the key", async () => { suppression = { ok: false }; await start({ env: MALFORMED }); }, { step: "start", reason: "suppression_unreadable", keyring: "keyring_malformed" }],
+    ["a malformed key", () => start({ env: MALFORMED }), { step: "start", reason: "hash_key_unusable", keyring: "keyring_malformed" }],
+    ["a missing key", () => start({ env: {} }), { step: "start", reason: "hash_key_unusable", keyring: "keyring_missing" }],
+    ["a failed write", async () => { failing({ start: async () => ({ result: "error" }) as never }); await start(); }, { step: "start", reason: "store_error" }],
+    ["Verify unavailable at start", async () => { verify.startOutcome = "unavailable"; await start(); }, { step: "start", reason: "provider_unavailable" }],
+    ["Verify unavailable at check", async () => { const v = id(await start()); verify.checkOutcome = "unavailable"; await check(v); }, { step: "check", reason: "provider_unavailable" }],
+    ["a failed read at check", async () => { const v = id(await start()); failing({ pending: async () => ({ result: "error" as const }) }); await check(v); }, { step: "check", reason: "store_error" }],
+  ])("%s", async (_name, run, expected) => {
+    const lines = await logged(run);
+    expect(lines).toHaveLength(1);
+    const { event, timestamp, ...rest } = lines[0]!;
+    expect(event).toBe("sms_owner_verification_unavailable");
+    expect(timestamp).toEqual(expect.any(String));
+    expect(rest).toEqual(expected);
+    expect(JSON.stringify(rest)).not.toMatch(/\d{4}|[0-9a-f]{16}/);
+  });
+  it("an ordinary refusal logs nothing", async () => {
+    expect(await logged(async () => { suppression = { ok: true, suppressed: true }; await start(); })).toEqual([]);
+    expect(await logged(() => start({ phone: "call me" }))).toEqual([]);
   });
 });
