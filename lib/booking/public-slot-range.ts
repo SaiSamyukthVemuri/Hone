@@ -17,6 +17,7 @@ import {
   getStudioWideOverridesSafe,
 } from "@/lib/booking/studio-wide-availability";
 import { isPubliclyBookable } from "@/lib/booking/readiness";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { fetchAllRows } from "@/lib/export/paginate";
@@ -56,26 +57,12 @@ export async function fetchPublicSlotsForDates(params: {
       .select("id", { count: "exact", head: true })
       .eq("studio_id", studio.id)
       .eq("active", true),
-    admin
-      .from("studio_availability_default")
-      .select("is_open,open_time,close_time")
-      .eq("studio_id", studio.id),
+    readOpenStudioWideWeeklyDays(admin, studio.id),
   ]);
   if (servicesRes.error || availabilityRes.error) {
     return { ok: false, error: "Availability could not be read." };
   }
-  const openAvailabilityDaysCount = (
-    (availabilityRes.data ?? []) as Array<{
-      is_open: boolean | null;
-      open_time: string | null;
-      close_time: string | null;
-    }>
-  ).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRes.data);
   if (
     !isPubliclyBookable({
       activeServicesCount: servicesRes.count ?? 0,
@@ -127,6 +114,7 @@ export type PublicRangeContext = {
   bufferMinutes: number | null;
   serviceDurationMinutes: number;
   practitionerCapacityEnabled?: boolean;
+  practitionerHoursEnabled?: boolean;
   practitionerId?: string | null;
   // Constraint: capacity on with no practitioner unions the service's eligible practitioners.
   anyAvailableServiceId?: string | null;
@@ -253,6 +241,8 @@ async function loadScopeSlots(
 ): Promise<SlotsByDate> {
   const tz = ctx.timezone;
   const capacityOn = ctx.practitionerCapacityEnabled === true && ctx.practitionerId != null;
+  const hoursOn =
+    (ctx.practitionerCapacityEnabled === true || ctx.practitionerHoursEnabled === true) && ctx.practitionerId != null;
   const first = sorted[0]!;
   const last = sorted[sorted.length - 1]!;
 
@@ -264,7 +254,7 @@ async function loadScopeSlots(
   let overrides: Array<{ effective_date: string } & Record<string, unknown>>;
   let defaults: Array<{ day_of_week: number } & Record<string, unknown>>;
   try {
-    if (capacityOn) {
+    if (hoursOn) {
       const scoped = await loadScopedAvailability(
         supabase, ctx.studioId, { kind: "practitioner", practitionerId: ctx.practitionerId! }, first, last,
       );

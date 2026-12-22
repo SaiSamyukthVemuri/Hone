@@ -139,6 +139,7 @@ export async function firstVisitSlotsAction(params: {
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+      practitionerHoursEnabled: studio.practitioner_hours_enabled === true,
       practitionerId: params.practitionerId,
       anyAvailableServiceId: anyAvailableUnionServiceId(studio, service.id),
     },

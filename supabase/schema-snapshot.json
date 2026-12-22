@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 339,
+    "count": 340,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "63f70f6385a828d016c44326ee44371a945f9c76acbd8dee997d4c8dda1ed57b"
+    "sha256": "bafdf91126a4f94df66a8ece7be6ffddbdc175c9f859045fd08c4cdb623c1bf7"
   },
   "public": {
     "tables": [
@@ -726,6 +726,7 @@
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
       "set_practitioner_active_locked",
+      "set_practitioner_hours_enabled",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
@@ -779,6 +780,7 @@
       "studio_machines_enable_model_trigger",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
+      "studio_practitioner_hours_on",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sale_tax",

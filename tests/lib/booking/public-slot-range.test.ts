@@ -517,6 +517,38 @@ describe("Any available at a capacity studio shows the union of eligible practit
   });
 });
 
+describe("a chosen practitioner at a studio without capacity mode (individual hours, 0565)", () => {
+  const date = "2026-10-05";
+  const ctx = {
+    studioId: "studio-1", timezone: "America/Toronto", publicBookingHorizonMonths: 3,
+    bufferMinutes: 0, serviceDurationMinutes: 60, practitionerCapacityEnabled: false, practitionerId: "A",
+  };
+  const starts = async (context: Record<string, unknown>) => {
+    const out = await loadPublicSlotsByDate(createAdminClient(), context as never, [date], new Date());
+    if (!out.ok) throw new Error(out.error);
+    return out.byDate[0]?.slots.map((s) => s.start) ?? [];
+  };
+  beforeEach(() => {
+    scenario.defaults = [openDay(1)];
+    scenario.overrides = [];
+    scenario.personalDefaults = [
+      { ...openDay(1), open_time: "10:00", close_time: "13:00", practitioner_id: "A", studio_id: "studio-1" },
+    ];
+    scenario.reservations = [
+      { starts_at: "2026-10-05T15:00:00Z", ends_at: "2026-10-05T16:00:00Z", source_kind: "appointment", source_id: "x", resource_key: "studio-1" },
+    ];
+  });
+  it("switched on: their own hours, and any booking in the studio still blocks the time", async () => {
+    expect(await starts({ ...ctx, practitionerHoursEnabled: true })).toEqual(["2026-10-05T14:00:00.000Z", "2026-10-05T16:00:00.000Z"]);
+  });
+  it("not switched on: the studio's hours, and the saved personal hours are never read", async () => {
+    const off = await starts({ ...ctx, practitionerHoursEnabled: false });
+    expect(off).toHaveLength(7);
+    expect(off).toEqual(await starts({ ...ctx, practitionerId: null }));
+    expect(scopedFilters.some(({ filters }) => filters.some(([key]) => key === "practitioner_id"))).toBe(false);
+  });
+});
+
 describe("the Any available union follows the hold's own capacity-booking switch", () => {
   it("offers the union only when capacity and capacity booking are both on", () => {
     expect(anyAvailableUnionServiceId({ practitioner_capacity_enabled: true, practitioner_capacity_booking_enabled: true }, "svc")).toBe("svc");

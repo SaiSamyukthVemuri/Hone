@@ -20,9 +20,10 @@ import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
 import {
   filterFutureSlots,
-  getAvailableSlots,
   type Slot,
 } from "@/lib/booking/slots";
+import { getPublicSlots, publicRangeContext } from "@/lib/booking/public-slots";
+import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking/public-readiness";
 import {
   isPubliclyBookable,
   UNAVAILABLE_PUBLIC_BOOKING_MESSAGE,
@@ -189,13 +190,7 @@ export async function fetchPublicSlotsAction(params: {
       }
       const dates = Array.from({ length: 7 }, (_, i) => addDays(params.date, i))
         .filter((day) => day <= horizon.maxDateStr);
-      const range = await loadPublicSlotsByDate(admin, {
-        studioId: studio.id,
-        timezone: studio.timezone,
-        publicBookingHorizonMonths: studio.public_booking_horizon_months,
-        bufferMinutes: studio.buffer_minutes,
-        serviceDurationMinutes: service.default_duration_minutes,
-      }, dates);
+      const range = await loadPublicSlotsByDate(admin, publicRangeContext(studio, service.default_duration_minutes, null), dates);
       if (!range.ok) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
       const days = range.scanned.map((date) => ({
         date,
@@ -203,17 +198,12 @@ export async function fetchPublicSlotsAction(params: {
       }));
       return { ok: true, slots: days[0]?.slots ?? [], days };
     }
-    const slots = await getAvailableSlots(
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-      },
+      studio,
       params.date,
       service.default_duration_minutes,
+      null,
     );
     return { ok: true, slots: filterFutureSlots(slots) };
   } catch (err) {
@@ -290,13 +280,7 @@ export async function fetchNextAvailableDateAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    {
-      studioId: studio.id,
-      timezone: studio.timezone,
-      publicBookingHorizonMonths: studio.public_booking_horizon_months,
-      bufferMinutes: studio.buffer_minutes,
-      serviceDurationMinutes: service.default_duration_minutes,
-    },
+    publicRangeContext(studio, service.default_duration_minutes, null),
     dates,
     nowRef,
     { stopAfterFirstMatch: true },
@@ -509,17 +493,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
 
   const dateStr = localDateString(start, studio.timezone);
   try {
-    const slots = await getAvailableSlots(
+    const slots = await getPublicSlots(
       admin,
-      {
-        id: studio.id,
-        timezone: studio.timezone,
-        default_appointment_duration_minutes:
-          studio.default_appointment_duration_minutes,
-        buffer_minutes: studio.buffer_minutes,
-      },
+      studio,
       dateStr,
       service.default_duration_minutes,
+      null,
     );
     const free = slots.some((s) => new Date(s.start).getTime() === start.getTime());
     if (!free) {
@@ -1263,18 +1242,9 @@ async function loadPublicReadiness(
         .select("id", { count: "exact", head: true })
         .eq("studio_id", studioId)
         .eq("active", true),
-      admin
-        .from("studio_availability_default")
-        .select("is_open,open_time,close_time")
-        .eq("studio_id", studioId)
-        .eq("is_open", true),
+      readOpenStudioWideWeeklyDays(admin, studioId),
     ]);
-  const openAvailabilityDaysCount = (availabilityRows ?? []).filter(
-    (d) =>
-      d.is_open === true &&
-      typeof d.open_time === "string" &&
-      typeof d.close_time === "string",
-  ).length;
+  const openAvailabilityDaysCount = countOpenWeeklyDays(availabilityRows);
   return {
     bookable: isPubliclyBookable({
       activeServicesCount: activeServicesCount ?? 0,

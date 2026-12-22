@@ -1,0 +1,8 @@
+{
+  "pr": 2406,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0565_practitioner_hours_switch.sql"],
+  "release_receipt": "01-ops/2406-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The availability, calendar and public slot code reads studios.practitioner_hours_enabled and calls set_practitioner_hours_enabled, which exist only once 0565 is applied."
+}
