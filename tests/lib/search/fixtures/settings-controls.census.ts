@@ -20,7 +20,7 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/messages",
-    label: "Edit template",
+    label: "Edit",
     role: "owner",
     decision: "excluded",
     reason:

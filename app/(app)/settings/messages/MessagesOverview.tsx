@@ -14,8 +14,6 @@ const EDITOR = "/settings/messages/email-templates";
 const STATUS_WORD: Record<ChannelStatus, string> = { on: "On", off: "Off", always: "Always", not_available: "Not available" };
 const STATUS_TONE: Record<ChannelStatus, StatusTone> = { on: "success", off: "neutral", always: "info", not_available: "neutral" };
 
-export type TestSendState = { available: true } | { available: false; reason: string };
-
 function Channel({ name, status }: { name: string; status: ChannelStatus }) {
   return (
     <span className="inline-flex items-center gap-1.5 text-sm">
@@ -36,59 +34,34 @@ function TextStatus({ text }: { text: TextChannel }) {
   );
 }
 
-function TemplateActions({ templateKey, name, test }: { templateKey: TemplateKey; name: string; test: TestSendState }) {
-  const href = `${EDITOR}?template=${templateKey}`;
-  const link = buttonClasses({ variant: "secondary", size: "sm" });
+function EditTemplate({ templateKey, name }: { templateKey: TemplateKey; name: string }) {
   return (
-    <div className="flex flex-wrap items-center gap-2" aria-label={`${name} email`} role="group">
-      <PendingLink href={href} pendingLabel="Opening the email editor…" className={link}>
-        Edit template
-      </PendingLink>
-      <PendingLink href={href} pendingLabel="Opening the email preview…" className={buttonClasses({ variant: "quiet", size: "sm" })}>
-        Preview
-      </PendingLink>
-      {test.available ? (
-        <PendingLink href={href} pendingLabel="Opening test sending…" className={buttonClasses({ variant: "quiet", size: "sm" })}>
-          Send test
-        </PendingLink>
-      ) : (
-        <button type="button" disabled title={test.reason} className={buttonClasses({ variant: "quiet", size: "sm" })}>
-          Send test
-        </button>
-      )}
-    </div>
+    <PendingLink
+      href={`${EDITOR}?template=${templateKey}`}
+      pendingLabel="Opening the email editor…"
+      aria-label={`Edit template: ${name}`}
+      className={buttonClasses({ variant: "secondary", size: "sm" })}
+    >
+      Edit
+    </PendingLink>
   );
 }
 
-function ModeControls({ mode, label, manageHref }: { mode: ModeChoice; label: string; manageHref: string }) {
-  return (
-    <span className="flex w-full flex-col items-start gap-1">
-      <ChannelModeSelect notification={mode.notification} initial={mode.value} label={label} />
-      <TextTest sample={mode.sampleText} />
-      <PendingLink href={manageHref} pendingLabel="Opening text settings…" className="inline-flex min-h-11 items-center text-xs text-fg-muted underline underline-offset-4 pointer-fine:min-h-0">
-        Text setup
-      </PendingLink>
-    </span>
-  );
-}
+const ROW = "grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-start md:gap-6";
 
-const MODE_ROW = "grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,2fr)] md:items-start md:gap-6";
-
-function ModeRow({ id, dataKey, name, actionsName, when, note, mode, label, manageHref, templateKey, test }: {
+function ModeRow({ id, dataKey, name, templateName, when, note, mode, label, templateKey }: {
   id: string;
-  actionsName?: string;
+  templateName?: string;
   dataKey: "data-message" | "data-timing";
   name: string;
   when: ReactNode;
   note?: string | null;
   mode: ModeChoice;
   label: string;
-  manageHref: string;
   templateKey: TemplateKey;
-  test: TestSendState;
 }) {
   return (
-    <li className={MODE_ROW} {...{ [dataKey]: id }}>
+    <li className={ROW} {...{ [dataKey]: id }}>
       <div className="min-w-0">
         <h4 className="text-sm font-medium text-fg">{name}</h4>
         <p className="mt-0.5 text-sm text-fg-muted" data-outcome={dataKey === "data-timing" ? "" : undefined}>
@@ -96,23 +69,26 @@ function ModeRow({ id, dataKey, name, actionsName, when, note, mode, label, mana
         </p>
         {note && <p className="mt-1 text-xs text-fg-muted">{note}</p>}
       </div>
-      <div className="flex min-w-0 flex-col gap-3">
-        <ModeControls mode={mode} label={label} manageHref={manageHref} />
-        <TemplateActions templateKey={templateKey} name={actionsName ?? name} test={test} />
+      <div className="flex min-w-0 flex-col items-start gap-1">
+        <ChannelModeSelect notification={mode.notification} initial={mode.value} label={label} />
+        <TextTest sample={mode.sampleText} />
+      </div>
+      <div className="md:justify-self-end">
+        <EditTemplate templateKey={templateKey} name={templateName ?? name} />
       </div>
     </li>
   );
 }
 
-function Row({ row, test }: { row: MessageRow; test: TestSendState }) {
-  if (row.mode && row.text && row.templateKey) {
+function Row({ row }: { row: MessageRow }) {
+  if (row.mode && row.templateKey) {
     return (
       <ModeRow id={row.id} dataKey="data-message" name={row.name} when={row.when} note={row.note} mode={row.mode}
-        label={`How the ${row.name.toLowerCase()} is sent`} manageHref={row.text.manageHref} templateKey={row.templateKey} test={test} />
+        label={`How the ${row.name.toLowerCase()} is sent`} templateKey={row.templateKey} />
     );
   }
   return (
-    <li className="grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-start md:gap-6" data-message={row.id}>
+    <li className={ROW} data-message={row.id}>
       <div className="min-w-0">
         <h4 className="text-sm font-medium text-fg">{row.name}</h4>
         <p className="mt-0.5 text-sm text-fg-muted">{row.when}</p>
@@ -126,18 +102,14 @@ function Row({ row, test }: { row: MessageRow; test: TestSendState }) {
             <Channel name="Email" status={row.email.status} />
           </span>
         ) : null}
-        {row.text ? <TextStatus text={row.text} /> : <Channel name="Text" status="not_available" />}
+        {row.text && <TextStatus text={row.text} />}
       </div>
       <div className="md:justify-self-end">
-        {row.templateKey && row.email?.status !== "not_available" ? (
-          <TemplateActions templateKey={row.templateKey} name={row.name} test={test} />
+        {row.templateKey ? (
+          <EditTemplate templateKey={row.templateKey} name={row.name} />
         ) : row.manage ? (
           <PendingLink href={row.manage.href} pendingLabel="Opening settings…" className={buttonClasses({ variant: "secondary", size: "sm" })}>
             {row.manage.label}
-          </PendingLink>
-        ) : row.templateKey ? (
-          <PendingLink href={`${EDITOR}?template=${row.templateKey}`} pendingLabel="Opening the email editor…" className={buttonClasses({ variant: "quiet", size: "sm" })}>
-            Edit template
           </PendingLink>
         ) : (
           <p className="text-xs text-fg-muted md:text-right">Not editable yet</p>
@@ -159,7 +131,7 @@ function Section({ id, title, lead, children }: { id: string; title: string; lea
   );
 }
 
-export function MessagesOverview({ overview, test }: { overview: Overview; test: TestSendState }) {
+export function MessagesOverview({ overview }: { overview: Overview }) {
   return (
     <div className="flex flex-col gap-10">
       <div className="flex flex-col gap-1 rounded-lg border border-line px-4 py-3" data-templates-active={overview.templatesActive}>
@@ -176,10 +148,10 @@ export function MessagesOverview({ overview, test }: { overview: Overview; test:
       <Section id="messages-reminders" title="Reminders" lead="Optional. Choose when clients are reminded before an appointment.">
         <ul className="divide-y divide-line">
           {overview.timings.map((timing) => (
-            <ModeRow key={timing.id} id={timing.id} dataKey="data-timing" name={timing.label} actionsName={`Reminder, ${timing.label.toLowerCase()}`} when={timing.outcome} mode={timing.mode}
-              label={`How the reminder ${timing.label.toLowerCase()} is sent`} manageHref={timing.text.manageHref} templateKey={overview.reminderTemplate} test={test} />
+            <ModeRow key={timing.id} id={timing.id} dataKey="data-timing" name={timing.label} templateName={`Reminder, ${timing.label.toLowerCase()}`} when={timing.outcome} mode={timing.mode}
+              label={`How the reminder ${timing.label.toLowerCase()} is sent`} templateKey={overview.reminderTemplate} />
           ))}
-          <Row row={overview.intakeReminder} test={test} />
+          <Row row={overview.intakeReminder} />
         </ul>
         <p className="text-xs text-fg-muted">Texts come from Hone&apos;s shared number and only reach clients who agreed to texts and haven&apos;t replied STOP. Reminder texts wait until 8 am to 9 pm studio time.</p>
       </Section>
@@ -187,7 +159,7 @@ export function MessagesOverview({ overview, test }: { overview: Overview; test:
       <Section id="messages-required" title="Required messages" lead="Sent whenever the event happens, so clients always know where they stand.">
         <ul className="divide-y divide-line">
           {overview.required.map((row) => (
-            <Row key={row.id} row={row} test={test} />
+            <Row key={row.id} row={row} />
           ))}
         </ul>
       </Section>
@@ -195,7 +167,7 @@ export function MessagesOverview({ overview, test }: { overview: Overview; test:
       <Section id="messages-optional" title="Optional messages" lead="Your studio chooses whether these go out.">
         <ul className="divide-y divide-line">
           {overview.optional.map((row) => (
-            <Row key={row.id} row={row} test={test} />
+            <Row key={row.id} row={row} />
           ))}
         </ul>
       </Section>

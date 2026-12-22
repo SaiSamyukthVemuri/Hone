@@ -86,8 +86,31 @@ describe("Client messages overview page", () => {
     const out = await html();
     expect(out).toContain('href="/settings/messages/email-templates?template=booking_confirmation"');
     expect(out).toContain('href="/settings/messages/email-templates?template=appointment_reminder"');
-    expect(out).toContain("Edit template");
-    expect(out).toContain("Preview");
+  });
+
+  it("gives each row one Edit button and keeps preview and test in the editor", async () => {
+    const out = await html();
+    const rows = out.split("<li ").slice(1).map((r) => r.split("</li>")[0]!);
+    expect(rows.length).toBeGreaterThan(8);
+    for (const row of rows) {
+      expect(row.match(/href="\/settings\/messages\/email-templates\?template=/g)?.length ?? 0).toBeLessThanOrEqual(1);
+      expect(row).not.toContain("Send test");
+      expect(row).not.toContain(">Preview<");
+    }
+    expect(out).toContain('aria-label="Edit template: Booking confirmation"');
+    expect(out).toContain("Open Edit to preview an email or send a test.");
+  });
+
+  it("says once that a message without a text choice goes by email only", async () => {
+    const out = await html();
+    expect(out.match(/goes by email only/g)).toHaveLength(1);
+    for (const key of ["appointment_cancelled", "portal_message", "payment_receipt"]) {
+      const row = out.slice(out.indexOf(`data-message="${key}"`)).split("</li>")[0]!;
+      expect(row).toContain("Email");
+      expect(row).not.toContain("Not available");
+    }
+    const waitlist = out.slice(out.indexOf('data-message="waitlist_invitation"')).split("</li>")[0]!;
+    expect(waitlist).toContain("Change texts");
   });
 
   it("never shows an internal column name, a template key as text, or an em dash", async () => {
@@ -97,10 +120,5 @@ describe("Client messages overview page", () => {
       expect(visible).not.toContain(key);
     }
     expect(visible).not.toContain("—");
-  });
-
-  it("disables Send test with the reason when test emails are off", async () => {
-    const out = await html("owner", "https://hone.care");
-    expect(out).toMatch(/<button[^>]*disabled[^>]*title="Test emails are not set up on this site\."[^>]*>Send test<\/button>/);
   });
 });
