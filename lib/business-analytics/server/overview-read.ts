@@ -14,7 +14,7 @@ import { readClientNames } from "./client-names-read";
 import { readReferralSources } from "./referral-sources-read";
 import type { ClientChip, ClientSort } from "../clients-table";
 import type { NameLookup } from "../named-clients";
-import { buildOverview, candidateClientIds, noNextBookingFigure, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
+import { buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
 import { parseOverviewParams, type OverviewParams, type RawParams } from "../overview-params";
 import { resolvePeriod, windowInstants, type PeriodWindow, type ResolvedPeriod } from "../period";
 import type { PriceEvidenceClass } from "../service-value";
@@ -101,11 +101,27 @@ export async function loadNoNextBooking(
   if (practitioner.role !== "owner") return { access: "refused" };
   const supabase = supabaseClient ?? (await createClient());
   const nowIso = now.toISOString();
+  const resolved = resolvePeriod({ kind: "month_to_date", today: localDateString(now, studio.timezone) });
+  if (!resolved.ok) return { access: "granted", figure: { available: false, reason: "read_failed" } };
   const [past, future] = await Promise.all([
     readAppointmentsKeyset(supabase, studio.id, { endUtc: nowIso }),
     readAppointmentsKeyset(supabase, studio.id, { startUtc: nowIso }),
   ]);
-  return { access: "granted", figure: noNextBookingFigure({ followThrough: followThroughFrom(past, future), filter: ALL_PRACTITIONERS, timezone: studio.timezone, nowIso }) };
+  const notRead = readFailure("read_failed");
+  const view = buildOverview({
+    timezone: studio.timezone,
+    currency: null,
+    nowIso,
+    period: resolved.period,
+    filter: ALL_PRACTITIONERS,
+    current: { ok: true, value: { appointments: [], money: notRead } },
+    comparison: notRead,
+    practitioners: [],
+    history: notRead,
+    followThrough: followThroughFrom(past, future),
+    classesRead: CLASSES_READ,
+  });
+  return { access: "granted", figure: view.noNextBooking };
 }
 
 const SUB_MILLISECOND = /\.\d{3}\d*[1-9]/;

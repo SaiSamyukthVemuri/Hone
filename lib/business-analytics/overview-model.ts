@@ -329,19 +329,6 @@ const factsOf = (rows: readonly AssembleAppointment[], timezone: string): VisitF
   return facts;
 };
 
-function clientsBookedAfter(future: readonly AssembleAppointment[], nowIso: string): Set<string> {
-  const nowMs = new Date(nowIso).getTime();
-  return new Set(future.filter((a) => a.status === "confirmed" && new Date(a.startsAt).getTime() > nowMs).map((a) => a.clientId));
-}
-
-export function noNextBookingFigure(args: Pick<OverviewInput, "followThrough" | "filter" | "timezone" | "nowIso">): Figure<{ count: number }> {
-  if (!args.followThrough.ok) return unavailable(args.followThrough.reason);
-  const { past, future } = args.followThrough.value;
-  const visits = visitsOf(factsOf(past, args.timezone), args.filter);
-  const todayLocal = localDateString(new Date(args.nowIso), args.timezone);
-  return { available: true, value: { count: noNextBooking({ visits, clientsWithFutureBooking: clientsBookedAfter(future, args.nowIso), todayLocal }).length } };
-}
-
 function historyFigures(input: OverviewInput, currentData: WindowData): Pick<OverviewView, "returning" | "interval" | "noNextBooking" | "beyondUsual"> {
   const w = input.period.current;
   const tz = input.timezone;
@@ -362,11 +349,13 @@ function historyFigures(input: OverviewInput, currentData: WindowData): Pick<Ove
     interval = { available: true, value: studioInterval(histories) };
   }
 
-  const next = noNextBookingFigure({ followThrough: input.followThrough, filter: input.filter, timezone: tz, nowIso: input.nowIso });
+  let next: Figure<{ count: number }> = failedFollow ?? unavailable("read_failed");
   let beyond: Figure<{ count: number; notEnoughHistory: number }> = failedFollow ?? unavailable("read_failed");
   if (input.followThrough.ok) {
     const seenFacts = visitsOf(factsOf(input.followThrough.value.past, tz), input.filter);
-    const future = clientsBookedAfter(input.followThrough.value.future, input.nowIso);
+    const nowMs = new Date(input.nowIso).getTime();
+    const future = new Set(input.followThrough.value.future.filter((a) => a.status === "confirmed" && new Date(a.startsAt).getTime() > nowMs).map((a) => a.clientId));
+    next = { available: true, value: { count: noNextBooking({ visits: seenFacts, clientsWithFutureBooking: future, todayLocal }).length } };
     const everyone = visitsOf(factsOf(input.followThrough.value.past, tz));
     const counted = new Set(seenFacts.flatMap((v) => (v.clientId === null ? [] : [v.clientId])));
     const histories = clientHistories(everyone.filter((v) => v.clientId !== null && counted.has(v.clientId)), todayLocal);
