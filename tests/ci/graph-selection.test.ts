@@ -36,12 +36,16 @@ const sel = (...files: string[]) => selectBrowserGroups(files) as Sel;
 
 describe("Analytics and the Desk select their own groups; the Dashboard and Checkout are deliberately not narrowed", () => {
   it("the Analytics screens and what only they import select owner_admin", () => {
-    for (const f of ["app/(app)/financials/analytics/charts.tsx", "app/(app)/financials/analytics/page.tsx", "lib/business-analytics/chart-geometry.ts"]) {
+    for (const f of ["app/(app)/financials/analytics/charts.tsx", "app/(app)/financials/analytics/page.tsx", "lib/business-analytics/overview-model.ts"]) {
       const s = sel(f);
       expect(s.extended, f).toBe(false);
       expect(s.groups, f).toEqual(["owner_admin", "smoke"]);
     }
     expect(specsForGroups(sel("app/(app)/financials/analytics/charts.tsx").groups)).toContain("statements-month-navigation.spec.ts");
+  });
+
+  it("the chart maths is shared with the visual kit's charts, so a change to it runs the extended suite", () => {
+    expect(sel("lib/business-analytics/chart-geometry.ts").extended).toBe(true);
   });
 
   it("the Dashboard is NOT narrowed: thirty-one specs in six groups land on it, so it and everything only it reaches stay extended", () => {
@@ -71,15 +75,15 @@ describe("FAIL-SAFE: anything the graph cannot prove still runs the extended sui
     for (const m of ["scripts/import-graph.mjs", "scripts/browser-groups.mjs", "scripts/classify-changes.mjs", "scripts/test-dependencies.mjs"]) {
       expect(sel(m).extended, m).toBe(true);
       expect(sel(m, "app/(app)/calendar/CalendarToolbar.tsx").extended, `${m} + calendar file`).toBe(true);
-      expect(sel("lib/business-analytics/chart-geometry.ts", m).extended, `${m} + analytics file`).toBe(true);
+      expect(sel("lib/business-analytics/overview-model.ts", m).extended, `${m} + analytics file`).toBe(true);
     }
   });
   it("shared infrastructure beside a graph-derived file is still extended", () => {
-    expect(sel("lib/business-analytics/chart-geometry.ts", "lib/supabase/server.ts").extended).toBe(true);
-    expect(sel("lib/business-analytics/chart-geometry.ts", "e2e/helpers/seed.ts").extended).toBe(true);
+    expect(sel("lib/business-analytics/overview-model.ts", "lib/supabase/server.ts").extended).toBe(true);
+    expect(sel("lib/business-analytics/overview-model.ts", "e2e/helpers/seed.ts").extended).toBe(true);
   });
   it("an unattributed file beside a derived one is not cancelled by it", () => {
-    expect(sel("lib/business-analytics/chart-geometry.ts", "lib/finance/client-statement-read.ts").extended).toBe(true);
+    expect(sel("lib/business-analytics/overview-model.ts", "lib/finance/client-statement-read.ts").extended).toBe(true);
   });
   it("a file the graph does not contain (deleted, or not TypeScript) is extended", () => {
     expect(sel("lib/business-analytics/no-such-file.ts").extended).toBe(true);
