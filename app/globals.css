@@ -165,6 +165,25 @@
   --color-danger-solid-active: oklch(44.4% 0.177 26.899); /* red-800 */
 }
 
+/* Data colours, taken from Books and named by meaning (DESIGN.md, "Colour
+ * meanings"). The solid paints dots, lines, bars and segments. The -fg step is
+ * the same hue for words, for the five solids that fall under 4.5:1 on a page
+ * surface; the comparison solid already passes. A word or shape always goes
+ * with the colour. `static` because charts read these from inline styles. */
+@theme static {
+  --color-data-positive: #138466; /* money in, done, on track */
+  --color-data-positive-fg: #0f7055;
+  --color-data-attention: #d99a1e; /* needs a person, spending, near a limit */
+  --color-data-attention-fg: #855609;
+  --color-data-negative: #d6484b; /* over, failed, overdue, refused */
+  --color-data-negative-fg: #b8343a;
+  --color-data-result: #4f6fca; /* result, target, information, booked */
+  --color-data-result-fg: #3f5fbb;
+  --color-data-comparison: #7a5bc2; /* comparison, second series */
+  --color-data-neutral: #9aa0a6; /* nothing to do, the rest */
+  --color-data-neutral-fg: #5f6864;
+}
+
 /* Cards and controls are white on the canvas. Most of the app spells its boxes
  * by hand as a rounded neutral border with no fill, which reads as an outline
  * drawn on the page. `:where()` keeps this at zero specificity in the base

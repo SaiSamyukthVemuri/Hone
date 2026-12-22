@@ -2,14 +2,19 @@
 
 import { useState, type ReactNode } from "react";
 
-import { cx, FOCUS_RING } from "@/components/ui/control-base";
+import { seriesTone } from "@/components/ui/data-tone";
+import { Explain } from "@/components/ui/explain";
 import { fieldControlClass } from "@/components/ui/field";
+import { Panel } from "@/components/ui/panel";
+import { Progress } from "@/components/ui/progress";
+import { RankBars } from "@/components/ui/rank-bars";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
 import { money, shortDate } from "@/lib/practice-finance/format";
 import type { Assumptions, Metric, ModalityKey, Profitability, RankRow } from "@/lib/practice-finance/profitability";
 
+import { BasisBadge } from "./basis-badge";
 import { Notice } from "./bits";
-import { BasisBadge, COLOR, Explain, Panel, Progress, RankBars } from "./charts";
 
 function MetricCard({ title, metric, value, sub }: { title: string; metric: Metric<unknown>; value: string; sub?: ReactNode }) {
   return (
@@ -30,14 +35,16 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
   onDrill: (q: DrillQuery, title: string, total: number) => void;
   period: { start: string; end: string };
 }) {
-  const [perHour, setPerHour] = useState(false);
+  const [basis, setBasis] = useState<"total" | "hour">("total");
+  const perHour = basis === "hour";
   const m = (x: number) => money(x, currency);
   const rank = (rows: readonly RankRow[]) =>
     rows.map((r) => ({
       key: r.key, label: r.label,
       value: perHour ? (r.minutes ? Math.round((r.cents * 60) / r.minutes) : null) : r.cents,
       sub: `${r.visits} visit${r.visits === 1 ? "" : "s"} · ${r.minutes === null ? "Treatment time unavailable" : (r.minutes / 60).toFixed(1) + " treatment hours"}${r.multiplexCents ? ` · MultiPlex ${m(r.multiplexCents)}` : ""}`,
-    })).sort((a, b) => a.value === null ? (b.value === null ? 0 : 1) : b.value === null ? -1 : b.value - a.value);
+    })).sort((a, b) => a.value === null ? (b.value === null ? 0 : 1) : b.value === null ? -1 : b.value - a.value)
+      .map((r, i) => ({ ...r, tone: r.value !== null && r.value < 0 ? ("negative" as const) : seriesTone(i) }));
   const be = p.breakEven.value;
   const eq = p.equipment.value;
   const cn = p.cancellations.value;
@@ -63,7 +70,7 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
               <b className="text-lg">{be.visitsActual} paid visits</b>
               <span className={be.visitsActual >= be.visitsNeeded ? "text-success-fg" : "text-danger-fg"}>{be.visitsActual >= be.visitsNeeded ? `${be.visitsActual - be.visitsNeeded} above break-even` : `${be.visitsNeeded - be.visitsActual} more needed`}</span>
             </div>
-            <Progress shareBp={(be.visitsActual * 10_000) / Math.max(1, be.visitsNeeded)} color={be.visitsActual >= be.visitsNeeded ? COLOR.green : be.visitsActual >= be.visitsNeeded * 0.8 ? COLOR.yellow : COLOR.red} label="Visits against break-even" />
+            <Progress shareBp={(be.visitsActual * 10_000) / Math.max(1, be.visitsNeeded)} tone={be.visitsActual >= be.visitsNeeded ? "positive" : be.visitsActual >= be.visitsNeeded * 0.8 ? "attention" : "negative"} label="Visits against break-even" />
             <p className="text-sm text-fg-muted">Break-even is about {be.visitsNeeded} visits{be.months && be.months > 1 ? ` over these ${be.months} months, or ${Math.ceil(be.visitsNeeded / be.months)} a month` : " for this period"}. Fixed costs are {m(be.fixedCents)} and each visit leaves {m(be.contributionPerVisitCents)} toward them.</p>
           </>
         ) : <p className="text-sm text-fg-muted">{p.breakEven.unavailable}</p>}
@@ -72,9 +79,7 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Where revenue comes from</h2>
-        <span className="flex gap-1" role="group" aria-label="Show totals or per hour">
-          {[false, true].map((h) => <button key={String(h)} type="button" aria-pressed={perHour === h} onClick={() => setPerHour(h)} className={cx("rounded-md border px-2 py-1 text-xs", FOCUS_RING, perHour === h ? "border-accent bg-accent text-on-accent" : "border-line-strong")}>{h ? "Per hour" : "Total"}</button>)}
-        </span>
+        <SegmentedControl kind="buttons" label="Show totals or per hour" value={basis} onChange={setBasis} items={[{ key: "total", label: "Total" }, { key: "hour", label: "Per hour" }]} />
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Panel title="By treatment modality" aside={<BasisBadge basis="actual" />}>
@@ -101,7 +106,7 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
                   <p>Set-aside unavailable because revenue since the first purchase is incomplete.</p>
                 ) : <>
                   <p className="tabular-nums">{m(eq.reserveCents)} toward {m(eq.purchasesCents)} ({Math.min(100, Math.floor((eq.reserveCents * 100) / Math.max(1, eq.purchasesCents)))}%)</p>
-                  <Progress shareBp={(eq.reserveCents * 10_000) / Math.max(1, eq.purchasesCents)} color={COLOR.purple} label="Set-aside toward equipment" />
+                  <Progress shareBp={(eq.reserveCents * 10_000) / Math.max(1, eq.purchasesCents)} tone="comparison" label="Set-aside toward equipment" />
                 </>}
                 <label className="mt-2 flex items-center gap-2 text-xs">Share to set aside
                   <input type="range" min={0} max={25} value={assumptions.reservePercent} onChange={(e) => onAssumptions({ ...assumptions, reservePercent: Number(e.target.value) })} className="flex-1" aria-label="Share of collections to set aside" />

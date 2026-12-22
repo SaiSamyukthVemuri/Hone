@@ -6,7 +6,7 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Donut } from "@/components/practice-finance/charts";
+import { Donut } from "@/components/charts/donut";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import { memoryApi } from "@/preview/financials/memory-api";
@@ -360,7 +360,7 @@ it("shows net refunds separately without inflating the positive share", () => {
   document.body.append(host);
   root = createRoot(host);
   act(() => root!.render(createElement(Donut, {
-    parts: [{ key: "rent", label: "Rent", cents: 10000, color: "red" }, { key: "ppe", label: "PPE", cents: -5000, color: "blue" }],
+    parts: [{ key: "rent", label: "Rent", value: 10000, tone: "result" }, { key: "ppe", label: "PPE", value: -5000, tone: "positive" }],
     total: 5000, format: String, centerLabel: "Total",
   })));
   expect(text()).toContain("Total5000");

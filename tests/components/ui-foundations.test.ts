@@ -206,8 +206,8 @@ describe("StatusPill: shape is shared, meaning is not", () => {
     }
   });
 
-  it("exposes no clinical vocabulary — callers own their own state machines", () => {
-    const code = codeOnly(uiSource("status-pill.tsx"));
+  it.each(["status-pill.tsx", "status-tone.ts"])("%s exposes no clinical vocabulary — callers own their own state machines", (file) => {
+    const code = codeOnly(uiSource(file));
     for (const domainWord of [
       "intake",
       "appointment",
