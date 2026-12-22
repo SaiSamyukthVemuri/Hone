@@ -109,7 +109,7 @@ export function fakeSupabase(rows: () => Rows): unknown {
         select: () => q, eq: (c: string, v: unknown) => (ops.push(["eq", c, v]), q), in: (c: string, v: unknown) => (ops.push(["in", c, v]), q), is: (c: string, v: unknown) => (ops.push(["is", c, v]), q),
         not: (c: string, _o: string, v: unknown) => (ops.push(["not", c, v]), q), gte: (c: string, v: unknown) => (ops.push(["gte", c, v]), q), gt: (c: string, v: unknown) => (ops.push(["gt", c, v]), q), lte: (c: string, v: unknown) => (ops.push(["lte", c, v]), q), lt: (c: string, v: unknown) => (ops.push(["lt", c, v]), q),
         or: () => ((or = true), q), order: (c: string) => (order.push(c), q), limit: (n: number) => ((limit = n), q), range: (a: number, b: number) => ((from = a), (limit = b - a + 1), q),
-        maybeSingle: () => ((single = true), q), single: () => ((single = true), q), then: (res: (v: unknown) => void, rej: (e: unknown) => void) => { try { res(run()); } catch (e) { rej(e); } },
+        maybeSingle: () => ((single = true), q), single: () => ((single = true), q), returns: () => q, then: (res: (v: unknown) => void, rej: (e: unknown) => void) => { try { res(run()); } catch (e) { rej(e); } },
       };
       return q;
     },
