@@ -28,10 +28,22 @@ describe("checkout panel", () => {
   it("shows Collected $225.00, Refunded $40.00, Net $185.00 and no 'Received'", () => {
     const out = checkout(base);
     expect([cell(out, "money-collected"), cell(out, "money-refunded"), cell(out, "money-net")]).toEqual(["$225.00 CAD", "$40.00 CAD", "$185.00 CAD"]);
-    expect(labels(out).slice(0, 4)).toEqual(["Bill total", "Collected", "Refunded", "Net"]);
+    expect(labels(out)).toEqual(["Balance due", "Bill total", "Collected", "Refunded", "Net"]);
     expect(labels(out)).not.toContain("Received");
     expect(labels(out)).toContain("Balance due");
     expect(labels(out)).not.toContain("Still to collect");
+  });
+  it("says part paid, paid in full or refunded only when the ledger says so", () => {
+    const owed: VisitLedger = { ...base, externals: [base.externals[0], { ...base.externals[1], amountCents: 3500 }], refunds: [] };
+    expect(checkout(owed)).toContain("Part paid");
+    expect(checkout(owed)).toMatch(/role="progressbar" aria-label="Share of the bill paid"[^>]*aria-valuenow="82"/);
+    const paid = checkout({ ...base, refunds: [] });
+    expect(paid).toContain("Paid in full");
+    expect(paid).not.toContain("progressbar");
+    const unpaid = checkout({ ...base, cards: [], externals: [], refunds: [] });
+    const refundRunning = checkout({ ...base, refunds: [{ ...base.refunds[0], status: "pending_stripe" }] });
+    const transferWaiting = checkout({ ...base, cards: [], externals: [{ ...base.externals[1], amountCents: 22500, state: "pending_confirmation" }], refunds: [] });
+    for (const out of [checkout(base), unpaid, refundRunning, transferWaiting]) expect(out).not.toMatch(/Paid in full|Part paid|progressbar/);
   });
   it("PRODUCT RULE: a refunded, fully paid visit has Balance due $0.00 on checkout", () => {
     const out = checkout(base);
