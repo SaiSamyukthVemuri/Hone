@@ -106,7 +106,7 @@ export default async function SettingsIndexPage() {
               </h3>
               {descriptions[section.name] && <p className="mt-2 text-sm text-fg-muted">{descriptions[section.name]}</p>}
               <ul className="mt-2 flex flex-wrap gap-x-4">
-                {section.links.slice(0, 2).map(link => <li key={link.href}><PendingLink href={link.href} className={cx(CONTROL_MIN_TOUCH, "pointer-fine:min-h-10 justify-start text-sm font-medium underline-offset-4 hover:underline")}>{link.label}</PendingLink></li>)}
+                {section.links.slice(0, 2).map(link => <li key={link.href}><PendingLink href={link.href} className={cx(CONTROL_MIN_TOUCH, "pointer-fine:min-h-10 justify-start text-sm underline-offset-4 hover:underline")}>{link.label}</PendingLink></li>)}
               </ul>
             </section>
           ))}
