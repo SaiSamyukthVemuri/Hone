@@ -133,7 +133,7 @@ function datesLabel(from: string, to: string): string {
   return from === to ? formatLocalDateLabel(from) : `${formatLocalDateLabel(from)} to ${formatLocalDateLabel(to)}`;
 }
 
-export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
+export function FinancialSpine({ briefing, children }: { briefing: FinancialBriefing; children?: React.ReactNode }) {
   const { calendar, startLocal, todayLocal } = briefing;
   const throughLocal = briefing.endLocalInclusive < todayLocal ? briefing.endLocalInclusive : todayLocal;
   const analytics = `/financials/analytics?period=custom&from=${startLocal}&to=${throughLocal}`;
@@ -195,6 +195,8 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
           <Unknown cause={calendar.completed.cause} />
         )}
       </section>
+
+      {children}
 
       <section className={PANEL}>
         <h2 className="text-sm font-semibold">Where the completed work went</h2>

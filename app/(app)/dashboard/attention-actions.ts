@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { dashboardDismissalsEnabled } from "@/lib/dashboard/dismissals-gate";
 import { loadUnpaidAttention } from "@/lib/dashboard/unpaid-attention";
-import { unpaidToken } from "@/lib/dashboard/unpaid-dismissal";
+import { dismissalTokenOf } from "@/lib/dashboard/unpaid-dismissal";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
 
 export type AttentionActionResult = { ok: true } | { ok: false; code: "refused" | "invalid_item" | "unavailable" };
@@ -34,8 +34,8 @@ async function liveUnpaidToken(
     appointmentId,
   }).catch((): { ok: false } => ({ ok: false }));
   if (!read.ok) return { ok: false, code: "unavailable" };
-  const balance = read.items.find((i) => i.appointmentId === appointmentId)?.balance;
-  return balance?.kind === "owed" ? { ok: true, token: unpaidToken(balance.outstandingCents) } : { ok: false, code: "invalid_item" };
+  const token = dismissalTokenOf(read.items.find((i) => i.appointmentId === appointmentId));
+  return token ? { ok: true, token } : { ok: false, code: "invalid_item" };
 }
 
 function asResult(data: unknown, error: unknown): AttentionActionResult {

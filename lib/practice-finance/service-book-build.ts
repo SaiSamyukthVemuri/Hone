@@ -26,7 +26,7 @@ function valueOf(service: { readonly price_cents: number | null } | null): Visit
   return service.price_cents === null ? { cents: null, reason: "no_list_price" } : { cents: service.price_cents, basis: "list_price" };
 }
 
-// Constraint: a status this rule does not know refuses the whole book rather than leaving a visit out of every total.
+// Constraint: an unknown status refuses the whole book rather than leaving a visit out of every total.
 export function buildServiceBook(input: {
   period: Period;
   now: Date;

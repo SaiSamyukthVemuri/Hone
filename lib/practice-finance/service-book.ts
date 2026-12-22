@@ -45,7 +45,7 @@ export function bucketOf(status: string, startsAt: string, now: Date): VisitBuck
   return Date.parse(startsAt) > now.getTime() ? "upcoming" : "past_open";
 }
 
-// Constraint: booked and completed cents come from lib/finance/practice-money; cancelled and no-show are priced beside them, never inside.
+// Constraint: booked and completed follow lib/finance/practice-money; cancelled and no-show stay outside.
 export function centsIn(v: ServiceVisit, group: ValueGroup): number {
   if (group === "completed") return v.counted.completedCents;
   return group === "cancelled" || group === "no_show" ? v.value.cents ?? 0 : v.counted.bookedCents;
