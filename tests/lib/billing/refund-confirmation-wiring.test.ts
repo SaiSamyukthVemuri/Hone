@@ -13,7 +13,7 @@ describe("refund confirmation wiring", () => {
       const at = src.indexOf(`const handled = await ${handler}(event, ctx);`);
       expect(at).toBeGreaterThan(0);
       const next = src.slice(at, at + 200);
-      expect(next).toMatch(/\n\s*await notifyClientsOfStripeRefundEventSafely\(event, ctx\.studioId\);\n\s*return handled;/);
+      expect(next).toMatch(/\n\s*await confirmRefundToClient\(event, ctx\.studioId\);\n\s*return handled;/);
     }
   });
 

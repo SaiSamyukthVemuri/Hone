@@ -339,13 +339,13 @@ async function handleStripeEvent(
     case "refund.updated":
     case "refund.failed": {
       const handled = await handleRefundStatusEvent(event, ctx);
-      await notifyClientsOfStripeRefundEventSafely(event, ctx.studioId);
+      await confirmRefundToClient(event, ctx.studioId);
       return handled;
     }
     case "charge.refunded": {
       if (paymentWebhookMaintenanceOn()) throw new PaymentWebhookMaintenanceDeferral(event.type);
       const handled = await handleChargeRefunded(event, ctx);
-      await notifyClientsOfStripeRefundEventSafely(event, ctx.studioId);
+      await confirmRefundToClient(event, ctx.studioId);
       return handled;
     }
     case "charge.dispute.created": {
@@ -358,6 +358,12 @@ async function handleStripeEvent(
         ignoredInPhase1: true,
       };
   }
+}
+
+// Constraint: the refund is already recorded; a retry only asks Stripe to redeliver, at most 3 sends (0514).
+async function confirmRefundToClient(event: Stripe.Event, studioId: string | null): Promise<void> {
+  const outcomes = await notifyClientsOfStripeRefundEventSafely(event, studioId);
+  if (outcomes.includes("send_retry")) throw new ClientEmailRetryError();
 }
 
 async function terminalCardRejection(

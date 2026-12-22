@@ -3,6 +3,7 @@ import "server-only";
 import { emailBookingReference, emailPaymentReference } from "@/lib/email/booking-reference";
 import { clientCommunicationName } from "@/lib/clients/identity";
 import { buildRefundConfirmationEmail, type RefundMethod } from "@/lib/email/templates/refund-confirmation";
+import { clientEmailIdempotencyKey } from "@/lib/email/client-email-key";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 
@@ -33,7 +34,8 @@ export type RefundConfirmationOutcome =
   | "suppressed"
   | "claim_failed"
   | "sent"
-  | "send_failed";
+  | "send_failed"
+  | "send_retry";
 
 type Row = Record<string, unknown>;
 type Read = { data: Row | null; error: unknown };
@@ -47,7 +49,7 @@ export type RefundConfirmationDeps = {
   admin: AdminLike;
   now?: () => Date;
   env?: NodeJS.ProcessEnv;
-  send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity }) => Promise<{ ok: boolean }>;
+  send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity; idempotencyKey: string }) => Promise<{ ok: boolean; retryable?: boolean }>;
 };
 
 class ReadFailed extends Error {}
@@ -174,10 +176,14 @@ export async function notifyClientOfRefund(
       : emailPaymentReference(String(payment.id)),
   });
 
+  // Constraint: a timed-out send may have arrived; one provider key keeps its retry from sending twice.
+  const idempotencyKey = clientEmailIdempotencyKey(studioId, REFUND_CONFIRMATION_TEMPLATE_KEY, dedupeKey);
   let sent = false;
+  let retryable = false;
   try {
-    const result = await deps.send({ to, ...email, studioIdentity: studioEmailIdentity(studio as never) });
+    const result = await deps.send({ to, ...email, studioIdentity: studioEmailIdentity(studio as never), idempotencyKey });
     sent = result.ok === true;
+    retryable = !sent && result.retryable === true;
   } catch {
     sent = false;
   }
@@ -187,7 +193,8 @@ export async function notifyClientOfRefund(
     p_dedupe_key: dedupeKey,
     p_sent: sent,
   });
-  return sent ? "sent" : "send_failed";
+  if (sent) return "sent";
+  return retryable ? "send_retry" : "send_failed";
 }
 
 async function defaultDeps(): Promise<RefundConfirmationDeps> {

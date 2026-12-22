@@ -26,8 +26,9 @@ let tables: Record<string, Row[]>;
 let claims: Map<string, string>;
 let claimError: unknown;
 let rpcLog: string[];
-let sent: Array<{ to: string; subject: string; text: string; html: string }>;
+let sent: Array<{ to: string; subject: string; text: string; html: string; idempotencyKey: string }>;
 let sendOk: boolean;
+let sendRetryable: boolean;
 
 // Like the real database: service_role holds nothing on payment_refunds or visit_external_payments (0393), so the email reads
 // them only through 0557's two service-role functions, which this fake mirrors (studio-scoped, no free text).
@@ -95,7 +96,7 @@ function deps(env: NodeJS.ProcessEnv | undefined = ON): RefundConfirmationDeps {
     admin: fakeAdmin() as never,
     env,
     now: () => NOW,
-    send: async (m) => { sent.push(m); return { ok: sendOk }; },
+    send: async (m) => { sent.push(m); return { ok: sendOk, retryable: sendRetryable }; },
   };
 }
 
@@ -121,6 +122,7 @@ beforeEach(() => {
   rpcLog = [];
   sent = [];
   sendOk = true;
+  sendRetryable = false;
 });
 
 const notify = (env?: NodeJS.ProcessEnv) => notifyClientOfRefund({ studioId: STUDIO, refundId: REFUND }, deps(env));
@@ -251,6 +253,15 @@ describe("refund confirmation: only a settled refund, only once", () => {
   it("a card refund requested weeks ago that settled an hour ago is confirmed: the age runs from settlement", async () => {
     tables.payment_refunds = [refundRow({ requested_at: "2026-11-20T00:00:00.000Z", settled_at: "2026-12-17T11:00:00.000Z" })];
     expect(await notify()).toBe("sent");
+  });
+
+  it("a temporary failure is reported as retryable, and its retry carries the same provider key", async () => {
+    sendOk = false;
+    sendRetryable = true;
+    expect(await notify()).toBe("send_retry");
+    sendOk = true;
+    expect(await notify()).toBe("sent");
+    expect(sent.map((m) => m.idempotencyKey)).toEqual(Array(2).fill(`hone-client-email-v1/${STUDIO}/refund_confirmation/refund:${REFUND}`));
   });
 
   it("a refund with no settlement time (settled before 0557 was applied) never sends, by design", async () => {
