@@ -1,0 +1,423 @@
+import { spawnSync } from "node:child_process";
+import { createHmac } from "node:crypto";
+import path from "node:path";
+import { createClient } from "@supabase/supabase-js";
+import type { ReactNode } from "react";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../../e2e/helpers/local-env";
+// @ts-expect-error -- a plain .mjs operator script with no type declarations
+import { compareContinuity } from "../../../scripts/sms-continuity-check.mjs";
+import { adminQuery, closePool, resolveLocalDbUrl } from "../../db/helpers/harness";
+import { EXPECTED, EXPECTED_WAITLIST, RELEASE, type Person, type Stage, type WaitlistPerson } from "./expected";
+import { RECOVERY, runbookSql } from "./runbook-sql";
+import {
+  addClient, AUTH_TOKEN, book, changePhone, fakeProviders, inviteAgain, kindOf, loadWorld, newSid, ORIGIN, reservePhones, saveResult, saveWorld,
+  seedWorld, SHARED_NUMBER, twilioRequest, wordingOf, zoneAtNight, type Kind, type Provider, type World,
+} from "./world";
+
+const STAGE = process.env.REHEARSAL_STAGE as Stage;
+const RELEASE_NOW = RELEASE[STAGE];
+if (!RELEASE_NOW) throw new Error("REHEARSAL_STAGE names no stage");
+const ROOT = path.resolve(__dirname, "../../..");
+
+const session = vi.hoisted(() => ({ userId: "", studioId: "" }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-real-ip": "192.0.2.1" }), cookies: async () => ({ getAll: () => [], get: () => undefined, set: () => undefined }) }));
+vi.mock("next/cache", async (original) => ({ ...(await original<object>()), revalidatePath: () => undefined, revalidateTag: () => undefined }));
+vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh: () => undefined }) }));
+// The reminder job keeps its place in Redis, which no stage has: every run starts fresh and reads the real database.
+vi.mock("@/lib/cron/reminder-scan-coordinator", async (original) => ({
+  ...(await original<object>()),
+  createUpstashReminderScanCoordinator: () => ({
+    acquire: async () => "rehearsal", rotation: async () => ({ version: 1, next: "email24h", known: [] }), checkpoint: async () => null,
+    renew: async () => true, save: async () => true, release: async () => undefined,
+  }),
+}));
+const memberClient = () => {
+  const part = (v: object) => Buffer.from(JSON.stringify(v)).toString("base64url");
+  const claims = `${part({ alg: "HS256", typ: "JWT" })}.${part({ sub: session.userId, role: "authenticated", aud: "authenticated", exp: Math.floor(Date.now() / 1000) + 3600 })}`;
+  // The published secret of every local Supabase stack.
+  const jwt = `${claims}.${createHmac("sha256", "super-secret-jwt-token-with-at-least-32-characters-long").update(claims).digest("base64url")}`;
+  return createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { global: { headers: { Authorization: `Bearer ${jwt}` } }, auth: { persistSession: false } });
+};
+const signedInOwner = async () => {
+  const studio = (await adminQuery("select to_jsonb(s) as s from public.studios s where id = $1", [session.studioId])).rows[0]!.s;
+  const practitioner = (await adminQuery("select to_jsonb(p) as p from public.practitioners p where studio_id = $1 and role = 'owner'", [session.studioId])).rows[0]!.p;
+  return { studio, practitioner };
+};
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => memberClient() }));
+vi.mock("@/lib/supabase/queries", async (original) => ({ ...(await original<object>()), requirePractitionerWithStudio: () => signedInOwner(), getCurrentPractitionerWithStudio: () => signedInOwner() }));
+
+const admin = createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { auth: { persistSession: false, autoRefreshToken: false } });
+let w: World;
+let provider: Provider;
+const found: Record<string, unknown> = {};
+
+const productionEnv = () => {
+  for (const name of ["VERCEL", "VERCEL_ENV", "TWILIO_MESSAGING_SERVICE_SID", "TWILIO_VERIFY_SERVICE_SID", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "HONE_SMS_STUDIO_ALLOWLIST", "HONE_SMS_SHARED_SENDER_COUNTRIES", "OPS_ALERT_EMAILS", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) delete process.env[name];
+  Object.assign(process.env, {
+    NEXT_PUBLIC_SUPABASE_URL: E2E_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: E2E_SERVICE_ROLE_KEY, NEXT_PUBLIC_APP_ORIGIN: ORIGIN,
+    TWILIO_ACCOUNT_SID: `AC${"0".repeat(32)}`, TWILIO_AUTH_TOKEN: AUTH_TOKEN, TWILIO_FROM_NUMBER: SHARED_NUMBER, TWILIO_WEBHOOK_BASE_URL: ORIGIN,
+    RESEND_API_KEY: "re_rehearsal", CRON_SECRET: "rehearsal-cron", APPOINTMENT_SIGNING_SECRET: "rehearsal-appointment", INTAKE_SIGNING_SECRET: "rehearsal-intake", PORTAL_FINGERPRINT_SALT: "rehearsal-salt",
+  });
+};
+
+beforeAll(async () => {
+  productionEnv();
+  provider = fakeProviders(E2E_SUPABASE_URL);
+  w = loadWorld() ?? (await seedWorld());
+  reservePhones(w);
+  session.userId = w.studio.userId;
+  session.studioId = w.studio.studioId;
+  w.times[`${STAGE} start`] = new Date().toISOString();
+  if (RELEASE_NOW === "new") process.env.HONE_SMS_STUDIO_ALLOWLIST = w.studio.studioId;
+  for (const level of ["log", "warn", "error", "info"] as const) vi.spyOn(console, level).mockImplementation(() => undefined);
+});
+afterAll(async () => {
+  saveWorld(w);
+  saveResult(STAGE, found);
+  await closePool();
+});
+
+const person = (name: Person) => {
+  const p = w.people[name];
+  if (!p) throw new Error(`no ${name} yet`);
+  return p;
+};
+const nameFor = (to: string) => Object.entries(w.people).find(([, p]) => p.phone === to)?.[0] ?? Object.entries(w.waitlist).find(([, p]) => p.phone === to)?.[0] ?? "someone else";
+const tally = (kind: string, texts: Provider["texts"]) => {
+  const out: Record<string, number> = {};
+  for (const t of texts) if (kindOf(t.body) === kind) out[nameFor(t.to)] = (out[nameFor(t.to)] ?? 0) + 1;
+  return out;
+};
+const sentOnly = (row: Record<string, number>) => Object.fromEntries(Object.entries(row).filter(([, n]) => n > 0));
+
+async function runReminders() {
+  const { GET } = await import("@/app/api/cron/appointment-reminders/route");
+  const res = await GET(new Request(`${ORIGIN}/api/cron/appointment-reminders`, { headers: { authorization: "Bearer rehearsal-cron" } }));
+  expect(res.status, await res.clone().text()).toBe(200);
+  return provider.take();
+}
+async function confirm(clientId: string, appointment: { id: string; startsAt: Date }) {
+  const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
+  const studio = (await adminQuery("select to_jsonb(s) as s from public.studios s where id = $1", [w.studio.studioId])).rows[0]!.s;
+  const client = (await adminQuery("select phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source from public.clients where id = $1", [clientId])).rows[0]!;
+  return sendBookingConfirmationSmsToClient({ admin, appointmentId: appointment.id, startsAt: appointment.startsAt, timezone: w.timezone, studio, client, intakeUrl: null, manageUrl: `${ORIGIN}/manage/x` } as never);
+}
+async function inbound(from: string, body: string, sid = newSid()) {
+  const { POST } = await import("@/app/api/twilio/inbound-sms/route");
+  const res = await POST(twilioRequest("/api/twilio/inbound-sms", { From: from, To: SHARED_NUMBER, Body: body, MessageSid: sid }));
+  expect(res.status).toBe(200);
+  return /<Message>([\s\S]*)<\/Message>/.exec(await res.text())?.[1] ?? "";
+}
+async function report(callback: string, sid: string, status: string, error?: string) {
+  const url = new URL(callback);
+  const { POST } = await import("@/app/api/twilio/message-status/route");
+  const res = await POST(twilioRequest(url.pathname + url.search, { MessageSid: sid, MessageStatus: status, ...(error ? { ErrorCode: error } : {}) }));
+  expect(res.status).toBe(200);
+}
+
+// The booking form as a client's browser submits it to this release.
+async function agreeOnTheBookingForm(name: Person) {
+  const email = `rehearsal-${name.replace(/_/g, "-")}@harness.local`;
+  const spare = await addClient(w, { consented: false, email: false });
+  await adminQuery("delete from public.clients where id = $1", [spare.id]);
+  const slots = await import("@/app/book/[slug]/actions");
+  const slug = `rehearsal-${w.studio.studioId.slice(0, 8)}`;
+  const next = await slots.fetchNextAvailableDateAction({ slug, serviceId: w.serviceId, fromDate: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10) });
+  if (!next.ok || !next.date) throw new Error(`no open day: ${JSON.stringify(next)}`);
+  const day = await slots.fetchPublicSlotsAction({ slug, serviceId: w.serviceId, date: next.date });
+  if (!day.ok || !day.slots[0]) throw new Error(`no open time: ${JSON.stringify(day)}`);
+  const form = new FormData();
+  const fields: Record<string, string> = { slug, service_id: w.serviceId, starts_at: new Date(day.slots[0].start).toISOString(), client_type: "new", name: "Rehearsal Booker", email, phone: spare.phone, sms_consent: "true" };
+  if (RELEASE_NOW === "new") {
+    const copy = (await import("@/lib/sms/appointment-sms-copy")) as unknown as Record<string, string>;
+    fields[copy.APPOINTMENT_SMS_CONSENT_VERSION_FIELD!] = copy.APPOINTMENT_SMS_CONSENT_VERSION!;
+  }
+  for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  const booked = await slots.publicBookAppointmentAction(form);
+  expect(booked).toMatchObject({ ok: true });
+  const row = (await adminQuery("select id, phone from public.clients where studio_id = $1 and coalesce(email, pending_email) = $2", [w.studio.studioId, email])).rows[0]!;
+  w.people[name] = { id: String(row.id), phone: spare.phone, email };
+  const { texts } = provider.take();
+  return { booked, confirmations: tally("confirmation", texts) };
+}
+
+async function everyone(expected: Partial<Record<Person, number>>) {
+  const people = Object.keys(expected) as Person[];
+  for (const kind of ["confirmation", "24h", "2h"] as const satisfies readonly Kind[]) {
+    for (const name of people) {
+      const appointment = await book(w, person(name).id, kind);
+      if (kind === "confirmation") await confirm(person(name).id, appointment);
+    }
+  }
+  const confirmations = provider.take().texts;
+  const reminders = await runReminders();
+  const again = await runReminders();
+  const texts = [...confirmations, ...reminders.texts];
+  const got = { confirmations: tally("confirmation", texts), reminders_24h: tally("24h", texts), reminders_2h: tally("2h", texts) };
+  const emailed = people.filter((name) => person(name).email !== null && reminders.emails.includes(person(name).email!));
+  Object.assign(found, { ...got, reminder_emails_to: emailed.sort(), numbers_used: [...new Set(texts.map((t) => t.from ?? t.service))], sent_by_a_second_run: again.texts.length });
+
+  const want = sentOnly(expected as Record<string, number>);
+  expect(got).toEqual({ confirmations: want, reminders_24h: want, reminders_2h: want });
+  expect(again.texts, "a second run sends nothing").toEqual([]);
+  expect(new Set(texts.map((t) => `${t.from}|${t.service}`))).toEqual(new Set([`${SHARED_NUMBER}|null`]));
+  // The reminder email goes to everyone with an address, texted or not.
+  expect(emailed.sort()).toEqual(people.filter((name) => person(name).email !== null).sort());
+
+  const wording = Object.fromEntries((["confirmation", "24h", "2h"] as const).map((kind) => [kind, [...new Set(texts.filter((t) => kindOf(t.body) === kind).map((t) => wordingOf(t.body)))].join(" || ")]));
+  found.wording = wording;
+  w.texts ??= wording;
+  expect(wording, "clients read the same words as before the release").toEqual(w.texts);
+
+  for (const t of texts) {
+    const toUs = nameFor(t.to) === "agreed_us_phone";
+    await report(t.callback!, t.sid, "sent");
+    await report(t.callback!, t.sid, toUs ? "undelivered" : "delivered", toUs ? "30034" : undefined);
+  }
+}
+
+async function waitlist(expected: Record<WaitlistPerson, number>) {
+  const { sendWaitlistInvitationSms } = await import("@/lib/waitlist/delivery/sms");
+  const invite = async (name: WaitlistPerson, timezone: string) => {
+    const invitationId = await inviteAgain(w, w.waitlist[name]);
+    const outcome = await sendWaitlistInvitationSms({ admin, studio: { id: w.studio.studioId, name: "Cedar Lane Studio", timezone }, invitationId, invitationUrl: `${ORIGIN}/invitation/x` });
+    return { outcome, texts: provider.take().texts };
+  };
+  const got: Record<string, number> = {};
+  for (const name of Object.keys(expected) as WaitlistPerson[]) {
+    const { texts } = await invite(name, w.timezone);
+    got[name] = texts.length;
+    for (const t of texts) expect([t.from, wordingOf(t.body)]).toEqual([SHARED_NUMBER, "Cedar Lane Studio: you're invited to book a consultation from the waitlist. Choose a time by <when>: <link> Do not reply here except STOP to opt out."]);
+  }
+  const atNight = await invite("answered_yes", zoneAtNight());
+  Object.assign(found, { waitlist: got, waitlist_text_at_3_am: atNight.texts.length });
+  expect(got).toEqual(expected);
+  expect(atNight.texts.length, "only today's application texts a waitlist invitation at night").toBe(RELEASE_NOW === "today" ? 1 : 0);
+}
+
+// What the previous stage left: a reminder that was due and not yet sent, and one another process has claimed and not finished.
+async function acrossTheSwitch(expectedToSend: Record<string, number>) {
+  const claimed = await book(w, person("agreed_no_email").id, "24h");
+  const window = [claimed.id, "reminder_24h", new Date(Date.now()).toISOString(), new Date(Date.now() + 2 * 86_400_000).toISOString()];
+  expect((await adminQuery("select result from public.claim_reminder_sms_send($1, $2, $3, $4)", window)).rows[0]!.result).toBe("claimed");
+  const { texts } = await runReminders();
+  found.sent_first_after_the_switch = tally("24h", texts);
+  expect(tally("24h", texts)).toEqual(expectedToSend);
+  expect(texts.length, "nothing the other release sent goes again").toBe(Object.values(expectedToSend).reduce((a, b) => a + b, 0));
+  await adminQuery("select public.record_sms_result($1, 'reminder_24h', true)", [claimed.id]);
+}
+const leaveOneReminderUnsent = async (...names: Person[]) => {
+  for (const name of names) await book(w, person(name).id, "24h");
+};
+
+const script = (name: string, args: string[], env: Record<string, string> = {}) => {
+  const r = spawnSync(process.execPath, [path.join(ROOT, "scripts", name), ...args], { encoding: "utf8", cwd: ROOT, env: { PATH: process.env.PATH ?? "", HONE_OPS_DB_URL: resolveLocalDbUrl(), ...env } as unknown as NodeJS.ProcessEnv });
+  return { code: r.status, out: r.stdout.trim(), err: r.stderr.trim() };
+};
+
+async function recoverWhatTheOlderReleaseTook(from: string, to: string, person_: Person) {
+  const count = async () => (await adminQuery(runbookSql(RECOVERY.count))).rows as { row_kind: string; stamps_with_no_ledger_stop: string }[];
+  const missing = async () => Number((await count()).find((r) => r.row_kind === "client")!.stamps_with_no_ledger_stop);
+  const before = await missing();
+  const ids = (await adminQuery(runbookSql(RECOVERY.find, { start: from }))).rows.map((r) => String(r.message_sid));
+  const steps: unknown[] = [];
+  for (const sid of ids) {
+    const held = (await adminQuery(runbookSql(RECOVERY.hold, { MessageSid: sid }))).rows[0]!.rows_held;
+    const recorded = (await adminQuery(runbookSql(RECOVERY.record, { To: SHARED_NUMBER, From: person(person_).phone, MessageSid: sid }))).rows[0]!;
+    steps.push({ held: Number(held), recorded: Object.values(recorded)[0] });
+  }
+  const args = ["--studio", w.studio.studioId, "--from", from, "--to", to];
+  const dry = script("sms-consent-gap.mjs", args);
+  const applied = script("sms-consent-gap.mjs", [...args, "--apply"]);
+  const repeated = script("sms-consent-gap.mjs", [...args, "--apply"]);
+  const result = { stops_missing_before: before, message_ids: ids.length, steps, stops_missing_after: await missing(), consents: [dry, applied, repeated].map((r) => (r.code === 0 ? JSON.parse(r.out) : r)) };
+  found.recovery = result;
+  expect(result).toMatchObject({
+    stops_missing_before: 1, message_ids: 1, steps: [{ held: 1, recorded: "recorded" }], stops_missing_after: 0,
+    consents: [{ missing_from_the_ledger: 1, copied: 0 }, { missing_from_the_ledger: 1, copied: 1 }, { missing_from_the_ledger: 0, copied: 0 }],
+  });
+}
+
+async function continuityCheck(phase: "before" | "after", at: string) {
+  const sql = script("sms-continuity-check.mjs", ["sql", "--studio", w.studio.studioId, "--phase", phase, "--at", at]);
+  expect(sql.code, sql.err).toBe(0);
+  return (await adminQuery(sql.out)).rows[0]!.result as Record<string, unknown>;
+}
+
+const stages: Record<Stage, () => Promise<void>> = {
+  "1-today": async () => {
+    for (const name of ["stopped", "stopped_then_started", "started_on_new"] as const) await inbound(person(name).phone, "STOP");
+    found.replies = { STOP: await inbound(person("stopped").phone, "STOP"), START: await inbound(person("stopped_then_started").phone, "START"), HELP: await inbound(person("agreed").phone, "HELP") };
+    await everyone(EXPECTED[STAGE as "1-today"]);
+    await waitlist(EXPECTED_WAITLIST[STAGE as "1-today"]);
+    w.times.check_at = new Date().toISOString();
+    w.before = await continuityCheck("before", w.times.check_at);
+    found.continuity = w.before;
+    await leaveOneReminderUnsent("agreed");
+  },
+  "2-today-after-migrations": async () => {
+    // Taken before anyone does anything new, so only the migrations can have changed it.
+    const { lines } = compareContinuity(w.before, await continuityCheck("after", w.times.check_at!)) as { lines: string[] };
+    found.before_and_after = lines;
+    expect(lines.filter((l) => !l.startsWith("same: ")).map((l) => l.split(" ").slice(0, 2).join(" "))).toEqual([
+      "expected: textable.united_states", "STOP: waitlist.sendable", "expected: due_48h.united_states", "STOP: waitlist",
+    ]);
+    await acrossTheSwitch({ agreed: 1 });
+    person("changed_phone_after_the_apply").phone = await changePhone(person("changed_phone_after_the_apply").id);
+    await inbound(person("stopped_in_the_gap").phone, "STOP");
+    const form = await agreeOnTheBookingForm("agreed_in_the_gap");
+    expect(form.confirmations).toEqual({ agreed_in_the_gap: 1 });
+    await everyone(EXPECTED[STAGE as "2-today-after-migrations"]);
+    await waitlist(EXPECTED_WAITLIST[STAGE as "2-today-after-migrations"]);
+    await leaveOneReminderUnsent("agreed", "agreed_in_the_gap");
+  },
+  "3-new": async () => {
+    // A client who agreed in the gap waits, with no attempt spent, until the consent is copied.
+    await acrossTheSwitch({ agreed: 1 });
+    await recoverWhatTheOlderReleaseTook(w.times["2-today-after-migrations start"]!, w.times["3-new start"]!, "stopped_in_the_gap");
+    const caughtUp = await runReminders();
+    found.sent_after_the_consent_copy = tally("24h", caughtUp.texts);
+    expect(tally("24h", caughtUp.texts)).toEqual({ agreed_in_the_gap: 1 });
+
+    const registered = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER]);
+    const attributed = script("sms-platform-number.mjs", ["--actor", "rehearsal", "--phone", SHARED_NUMBER, "--attribute-legacy-stops"]);
+    found.number_on_record = [registered.out, attributed.out].map((line) => JSON.parse(line));
+    expect(found.number_on_record).toMatchObject([{ result: "registered" }, { result: "attributed" }]);
+
+    found.replies = { STOP: await inbound(person("stopped_on_new").phone, "STOP"), START: await inbound(person("started_on_new").phone, "START"), HELP: await inbound(person("agreed").phone, "HELP") };
+    const form = await agreeOnTheBookingForm("agreed_on_new");
+    expect(form.booked).toMatchObject({ smsConsentNotSaved: false });
+    expect(form.confirmations).toEqual({ agreed_on_new: 1 });
+    await everyone(EXPECTED[STAGE as "3-new"]);
+    await waitlist(EXPECTED_WAITLIST[STAGE as "3-new"]);
+    await settingsPage();
+    await leaveOneReminderUnsent("agreed", "agreed_on_new");
+  },
+  "4-rolled-back": async () => {
+    await acrossTheSwitch({ agreed: 1, agreed_on_new: 1 });
+    await inbound(person("stopped_in_the_rollback").phone, "STOP");
+    await agreeOnTheBookingForm("agreed_in_the_rollback");
+    await everyone(EXPECTED[STAGE as "4-rolled-back"]);
+    await waitlist(EXPECTED_WAITLIST[STAGE as "4-rolled-back"]);
+    await leaveOneReminderUnsent("agreed", "agreed_in_the_rollback");
+  },
+  "5-forward-again": async () => {
+    await acrossTheSwitch({ agreed: 1 });
+    await recoverWhatTheOlderReleaseTook(w.times["4-rolled-back start"]!, w.times["5-forward-again start"]!, "stopped_in_the_rollback");
+    const caughtUp = await runReminders();
+    expect(tally("24h", caughtUp.texts)).toEqual({ agreed_in_the_rollback: 1 });
+    await everyone(EXPECTED[STAGE as "5-forward-again"]);
+    await waitlist(EXPECTED_WAITLIST[STAGE as "5-forward-again"]);
+    // The recorded STOP is the shared number's own, so the client can undo it.
+    await inbound(person("stopped_in_the_rollback").phone, "START");
+    await book(w, person("stopped_in_the_rollback").id, "24h");
+    expect(tally("24h", (await runReminders()).texts)).toEqual({ stopped_in_the_rollback: 1 });
+  },
+  "6-failures": failures,
+};
+
+async function settingsPage() {
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const { default: Page } = await import("@/app/(app)/settings/integrations/text-messaging/page");
+  const look = async () => {
+    const html = renderToStaticMarkup((await Page()) as ReactNode);
+    return {
+      view: /data-setup-view="([a-z_]+)"/.exec(html)?.[1],
+      heading: /<h3[^>]*>([^<]*)</.exec(html)?.[1],
+      number: html.includes("(604) 555-0100"),
+      switches: [...html.matchAll(/aria-pressed="(true|false)" aria-label="([^"]+)"/g)].map((m) => `${m[2]}: ${m[1] === "true" ? "on" : "off"}`),
+      asks: /<form|type="checkbox"|Request|approval/i.test(html),
+    };
+  };
+  const willow = await look();
+  const requests = Number((await adminQuery("select count(*) as n from public.studio_sms_shared_number_requests where studio_id = $1", [w.studio.studioId])).rows[0]!.n);
+  session.userId = w.other.userId;
+  session.studioId = w.other.studioId;
+  const brandNew = await look();
+  session.userId = w.studio.userId;
+  session.studioId = w.studio.studioId;
+  found.settings_page = { willow, requests_on_file: requests, brand_new_canadian_studio: brandNew };
+  expect(willow).toEqual({
+    view: "ready", heading: "Texting enabled", number: true, asks: false,
+    switches: ["Booking confirmations: on", "24-hour reminders: on", "2-hour reminders: on", "Waitlist notifications: on"],
+  });
+  expect(requests).toBe(0);
+  expect(brandNew.view).toBe("setup");
+}
+
+async function failures() {
+  await acrossTheSwitch({});
+  const gate = (env: Record<string, string>) => {
+    const r = script("check-production-env-gates.mjs", [], { VERCEL_ENV: "production", UPSTASH_REDIS_REST_URL: "https://x.invalid", UPSTASH_REDIS_REST_TOKEN: "x", OPS_ALERT_EMAILS: "ops@harness.local", TWILIO_FROM_NUMBER: SHARED_NUMBER, ...env });
+    return r.code;
+  };
+  found.build_check = {
+    listed: gate({ HONE_SMS_STUDIO_ALLOWLIST: w.studio.studioId }),
+    missing: gate({}),
+    empty: gate({ HONE_SMS_STUDIO_ALLOWLIST: "" }),
+    malformed: gate({ HONE_SMS_STUDIO_ALLOWLIST: "cedar-lane" }),
+    number_not_literal: gate({ HONE_SMS_STUDIO_ALLOWLIST: w.studio.studioId, TWILIO_FROM_NUMBER: "604-555-0100" }),
+  };
+  expect(found.build_check).toEqual({ listed: 0, missing: 1, empty: 1, malformed: 1, number_not_literal: 1 });
+
+  // Each fault stops the text without spending it, and the next run sends it once.
+  const recovers = async (name: string, broken: () => void, mended: () => void) => {
+    const reminder = await book(w, person("agreed").id, "24h");
+    const booking = await book(w, person("agreed").id, "confirmation");
+    broken();
+    await confirm(person("agreed").id, booking);
+    const during = await runReminders();
+    mended();
+    const after = await runReminders();
+    const attempts = (await adminQuery("select sms_reminder_24h_send_attempts as n from public.appointments where id = $1", [reminder.id])).rows[0]!.n;
+    const out = { texts_during: during.texts.length, reminder_email_during: during.emails.includes(person("agreed").email!), reminder_after: tally("24h", after.texts), confirmation_after: tally("confirmation", after.texts), attempts };
+    (found.recovers ??= {} as Record<string, unknown>);
+    (found.recovers as Record<string, unknown>)[name] = out;
+    expect(out, name).toEqual({ texts_during: 0, reminder_email_during: true, reminder_after: { agreed: 1 }, confirmation_after: {}, attempts: 1 });
+  };
+  const listed = w.studio.studioId;
+  await recovers("allowlist_missing_at_run_time", () => delete process.env.HONE_SMS_STUDIO_ALLOWLIST, () => (process.env.HONE_SMS_STUDIO_ALLOWLIST = listed));
+  await recovers("permission_read_fails", () => provider.failDatabase.add("sms_send_permission_facts"), () => provider.failDatabase.clear());
+  await recovers("sender_read_fails", () => provider.failDatabase.add("resolve_approved_studio_sms_sender"), () => provider.failDatabase.clear());
+  await recovers("country_read_fails", () => provider.failDatabase.add("studio_payment_jurisdictions"), () => provider.failDatabase.clear());
+
+  // Twilio refuses one person's text; everyone else's goes.
+  const refused = person("agreed_then_changed_phone").phone;
+  provider.answer.set(refused, () => new Response(JSON.stringify({ code: 20429, message: "Too many requests" }), { status: 429 }));
+  await book(w, person("agreed_then_changed_phone").id, "2h");
+  await book(w, person("agreed").id, "2h");
+  const busy = await runReminders();
+  provider.answer.clear();
+  const next = await runReminders();
+  found.twilio_busy = { during: tally("2h", busy.texts), next_run: tally("2h", next.texts) };
+  expect(found.twilio_busy).toEqual({ during: { agreed: 1 }, next_run: { agreed_then_changed_phone: 1 } });
+
+  // A delivery report that arrives out of order never undoes a later one.
+  const t = busy.texts[0]!;
+  await report(t.callback!, t.sid, "delivered");
+  await report(t.callback!, t.sid, "sent");
+  const ledger = (await adminQuery("select status from public.sms_outbound_messages where provider_message_sid = $1", [t.sid])).rows[0]!.status;
+  found.late_report = ledger;
+  expect(ledger).toBe("delivered");
+
+  // Another studio: not listed, paused, and full of its own trouble.
+  const theirs = await addClient(w, { consented: true, studio: w.other });
+  await adminQuery("select public.set_studio_sms_pause($1, true, 'rehearsal', 'rehearsal: another studio is paused')", [w.other.studioId]);
+  await book(w, theirs.id, "24h", w.other);
+  await book(w, person("agreed").id, "24h");
+  const both = await runReminders();
+  found.another_studio = { theirs: both.texts.filter((x) => x.to === theirs.phone).length, ours: tally("24h", both.texts) };
+  expect(found.another_studio).toEqual({ theirs: 0, ours: { agreed: 1 } });
+
+  // Paused by mistake: nothing is spent, and resuming sends what is still due.
+  await recovers("studio_paused", () => spawnPause(true), () => spawnPause(false));
+}
+function spawnPause(on: boolean) {
+  const r = script("sms-studio-pause.mjs", ["--studio", w.studio.studioId, on ? "--pause" : "--resume", "--actor", "rehearsal", "--reason", "rehearsal: paused by mistake"]);
+  expect(r.code, r.err).toBe(0);
+}
+
+describe(`texting continuity, stage ${STAGE} (${RELEASE_NOW === "today" ? "today's application" : "the new application"})`, () => {
+  it("texts exactly the people it should, once each", stages[STAGE]);
+});

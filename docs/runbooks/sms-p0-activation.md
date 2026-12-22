@@ -517,6 +517,38 @@ Each write needs the owner's per-change approval. For each message id:
 A STOP recorded late counts from the moment it is recorded. If that client has already texted START, the STOP blocks them again until they
 send START once more. That is the safe direction.
 
+### Consents the older application took (after the deploy, and after any rollback)
+
+A client who agrees on the booking form of the application before this release is recorded on the client row only. `0409` copied the
+consents that were there when it was applied. One given after that, or while a rollback was live, is not in the ledger, so this release
+sends that client no text. Copy them for each studio on the allowlist, straight after the deploy and before the next reminder run:
+
+```bash
+node scripts/sms-consent-gap.mjs --studio <uuid> --from <when 0409 was applied, or the rollback began> --to <when this release went live>
+```
+
+It prints counts only and changes nothing. With the owner's approval for the write, run it again with `--apply`. It copies the client's own
+consent with its own time, under the same rule as `0409`, and leaves out anyone who has sent STOP. Running it twice copies nothing twice.
+A reminder that was due in between has not been spent: the next run sends it if its window is still open. A booking confirmation is not sent later.
+
+`--to` matters. This release also writes the client row when its ledger write fails (`public_booking_sms_consent_ledger_failed` in the
+logs), and tells that client they get email only. A later `--to` would copy that consent too.
+
+### Compare texting before and after
+
+For each studio that already texts, take one time and use it for both runs:
+
+```bash
+node scripts/sms-continuity-check.mjs sql --studio <uuid> --phase before --at <time>
+node scripts/sms-continuity-check.mjs sql --studio <uuid> --phase after --at <time>
+node scripts/sms-continuity-check.mjs compare before.json after.json
+```
+
+The first two print one read-only statement each. Run the first before `0409` is applied and the second after the deploy and the two
+recoveries above, with `supabase db query --linked`, and keep each result as JSON. They hold counts and switches, no client details.
+The third prints one line for each value and exits 1 on any change that is not on its list. A `STOP` line means do not go on.
+A client who agreed, sent STOP or was archived between the two runs changes a count: name that client's change before accepting it.
+
 ## 7. Rollback
 
 - **Per studio, immediate:** turn the switches off (§4 with `false`). The next cron fire, or the next invitation, sends nothing.
@@ -539,7 +571,7 @@ A STOP taken by this release keeps working after a rollback: its inbound route s
   4. Roll forward. Then list once more from step 1 up to the moment the deploy went live, and record any that arrived in between.
 - **Back to the application before this release after `0409`/`0410` are applied: row-consent rules return** (documented, not changed). Main reads only the client row: row consent and no row stamp means texts. Consent recorded only in the ledger (per purpose, per wording version) is not read. Before this rollback, the operator counts (read-only) the clients whose row shows consent but whose latest ledger consent covers fewer purposes than main would text. If any exist, turn the confirmation and reminder switches off for their studios first.
 - **START does not clear row stamps** (documented, fails closed). A START lifts the STOP in the ledger only. After a rollback to main, a client who sent START stays stopped there until they opt in again.
-- **Bookings taken by main during a rollback need a fresh opt-in afterwards** (documented, fails closed). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until they agree again on the renewal page.
+- **Bookings taken by main during a rollback: copy their consents when you roll forward** (§6, *Consents the older application took*). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until it is copied.
 - **Below this release after `0427` is applied: the operator pause is not read** (documented, not changed). The older application does not call `studio_sms_pause_state`. Before this rollback, turn off every switch (§4) for each paused studio; a paused studio's switches stay off until it is unpaused.
 - **Below this release after `0428` is applied: an email-only choice is not read** (documented, not changed). The older application would text an entry that chose email only. Before this rollback, count (read-only) the `waitlist_sms_reconsent_events` rows with choice `email_only`; if any exist, pause each of those studios with the operator pause (`set_studio_sms_pause`) first; it stops all of that studio's texts until resumed. The studio's own waitlist text setting is not enough: its owner can turn it back on. Rolling `0428` itself back is refused (55000) until those studios are paused, and resuming one after either rollback texts its email-only clients again. Before removing the `0476` lookup or deploying a version that ignores it, pause every studio with sender-bound choices using `set_studio_sms_pause`. Removing the lookup discards the number restriction even though the records remain. Prefer keeping both migrations. Before any separately approved `0428` reversal, export the complete choice history under restricted access. Reapplying the migration cannot restore deleted choices. Keep sends paused until both the choices and sender restrictions have been restored and verified.
 
@@ -552,6 +584,16 @@ A STOP taken by this release keeps working after a rollback: its inbound route s
 - [ ] (SMS-04) A NEW joiner who answers Yes receives exactly one join text. A resubmission and a No receive none, and nobody already waiting receives one.
 - [ ] No duplicate text in any of the above (ledger: one `accepted` per message).
 - [ ] An undelivered text appears as an `sms_delivery_failed` alert.
+
+## 9. Rehearse the release for a studio that already texts (local stack only)
+
+```bash
+E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continuity.mjs --today <checkout of the live application> --out <new folder>
+```
+
+The database must have the migrations production has and none of this release's. The run seeds one Canadian studio on the shared number,
+drives both applications against a fake Twilio, and stops at the first difference from `tests/rehearsal/texting-continuity/expected.ts`.
+It runs the recovery SQL of §6 as printed there, so a change to that SQL is tested by running this again.
 
 ## Known limitations (deliberate, follow-ups)
 
