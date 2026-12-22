@@ -76,7 +76,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
     void (async () => {
       let res: Awaited<ReturnType<typeof loadEditAppointmentAction>>;
       try {
-        res = await loadEditAppointmentAction({ appointmentId, includePrices: showPrices });
+        res = await loadEditAppointmentAction({ appointmentId, showPrices });
       } catch {
         if (req === loadReq.current) setLoadError("Could not load this appointment. Please try again.");
         return;

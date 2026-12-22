@@ -69,14 +69,14 @@ export type LoadEditAppointmentResult = { ok: true; context: EditAppointmentCont
 
 const NOT_EDITABLE = "This appointment has started, finished or been cancelled, so it can no longer be edited.";
 
-export async function loadEditAppointmentAction(input: { appointmentId: string; includePrices?: boolean }): Promise<LoadEditAppointmentResult> {
+export async function loadEditAppointmentAction(input: { appointmentId: string; showPrices?: boolean }): Promise<LoadEditAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
   if (!UUID_RE.test(appointmentId)) return { ok: false, error: "Invalid request." };
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   const isOwner = practitioner.role === "owner";
   // Security: the dashboard must never receive money, so prices are sent only when a screen asks.
-  const withPrices = isOwner && input.includePrices === true;
+  const withPrices = isOwner && input.showPrices === true;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
 

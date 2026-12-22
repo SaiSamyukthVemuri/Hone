@@ -209,7 +209,7 @@ describe("loadEditAppointmentAction", () => {
     }
   });
   it("gives the owner prices and every practitioner", async () => {
-    const r = await loadEditAppointmentAction({ appointmentId: APPT, includePrices: true });
+    const r = await loadEditAppointmentAction({ appointmentId: APPT, showPrices: true });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.context.services.map((s) => s.priceCents)).toEqual([3000, 5000]);
@@ -218,7 +218,7 @@ describe("loadEditAppointmentAction", () => {
   });
   it("gives a practitioner no prices and only themselves", async () => {
     state.role = "practitioner";
-    const r = await loadEditAppointmentAction({ appointmentId: APPT, includePrices: true });
+    const r = await loadEditAppointmentAction({ appointmentId: APPT, showPrices: true });
     if (!r.ok) throw new Error("expected ok");
     expect(r.context.services.every((s) => s.priceCents === null)).toBe(true);
     expect(r.context.customPricing).toBeNull();
