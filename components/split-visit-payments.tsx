@@ -285,7 +285,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       <ul className="flex flex-col divide-y divide-line" aria-label="Payment history" data-testid="split-history">
         {historyLines(ledger).map((l) => (
           <li key={l.key} className="flex items-baseline justify-between gap-3 py-2 text-sm">
-            <span className="min-w-0">{l.label}<StatusPill tone={historyTone(l)} className="ml-2">{historyStatusText(l)}</StatusPill>{l.test && <span className="mt-0.5 block text-xs text-fg-muted" data-testid="split-test-note">{TEST_EXCLUDED_NOTE}</span>}</span>
+            <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">{l.label}<StatusPill tone={historyTone(l)}>{historyStatusText(l)}</StatusPill>{l.test && <span className="mt-0.5 block basis-full text-xs text-fg-muted" data-testid="split-test-note">{TEST_EXCLUDED_NOTE}</span>}</span>
             <span className="flex flex-wrap items-baseline justify-end gap-x-3">
               {l.status === "not_sent" && !unknown && (
                 <button type="button" className={quiet} disabled={busy} data-testid="split-cancel-attempt"

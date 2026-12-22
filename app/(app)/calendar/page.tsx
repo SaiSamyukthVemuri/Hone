@@ -24,6 +24,7 @@ import type {
   RecurringBreakOccurrenceWithRule,
 } from "@/lib/booking/queries";
 import type { Service, StudioTimedBlock } from "@/lib/types/database";
+import { PendingLink } from "@/components/pending-link";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { NowTime } from "./NowLine";

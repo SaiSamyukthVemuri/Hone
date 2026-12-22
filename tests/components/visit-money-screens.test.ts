@@ -90,6 +90,12 @@ describe("visit page (session payment card)", () => {
     expect(cell(render(4000), "visit-money-still_to_collect")).toBe("$40.00 CAD");
     expect(visitPage(base)).not.toContain("Balance due");
   });
+  it("money still owed is the largest figure; with nothing owed it is Net", () => {
+    const largest = (c: number) => [...renderToStaticMarkup(createElement(VisitMoneyBlock, { summary: visitMoneySummary(base), currency: "cad", stillToCollectCents: c }))
+      .matchAll(/<dd class="[^"]*text-2xl[^"]*" data-testid="visit-money-(\w+)"/g)].map((m) => m[1]);
+    expect(largest(4000)).toEqual(["still_to_collect"]);
+    expect(largest(0)).toEqual(["net"]);
+  });
   it("a pending refund is its own line and Net is flagged not final", () => {
     const out = visitPage({ ...base, refunds: [{ ...base.refunds[0], status: "pending_stripe" }] });
     expect(labels(out)).toEqual(["Collected", "Refunded", "Net", "Refund pending"]);

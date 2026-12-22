@@ -74,7 +74,7 @@ function Split({ id }: { id: string }) {
   const [title, l] = LEDGERS[id]!;
   return (
     <Block title={title}>
-      <SplitVisitPayments appointmentId={APPOINTMENT} currency="cad" country="CA" state={{ ledger: l, balance: visitBalance(l) }} clientId="c-0" onChanged={() => undefined} />
+      <form onSubmit={(e) => e.preventDefault()}><SplitVisitPayments appointmentId={APPOINTMENT} currency="cad" country="CA" state={{ ledger: l, balance: visitBalance(l) }} clientId="c-0" onChanged={() => undefined} /></form>
     </Block>
   );
 }

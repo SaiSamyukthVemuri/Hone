@@ -5,19 +5,24 @@ import { StatusPill } from "@/components/ui/status-pill";
 
 export function VisitMoneyBlock({ summary, currency, testId = "visit-money", statement = false, stillToCollectCents = null, entries }: { summary: VisitMoneySummary; currency: PaymentCurrency | null; testId?: string; statement?: boolean; stillToCollectCents?: number | null; entries?: ReadonlyArray<HistoryLine> }) {
   const { rows, notFinalNote } = moneyRows(summary, { statement });
+  const owes = stillToCollectCents !== null && stillToCollectCents > 0;
+  const lead = { label: "self-center font-semibold", amount: "text-right text-2xl font-semibold tracking-tight tabular-nums" };
+  const plain = { label: "font-semibold", amount: "text-right font-medium tabular-nums" };
+  const net = owes ? plain : lead;
+  const due = owes ? lead : plain;
   return (
     <div data-testid={testId} className="flex flex-col gap-2">
       <dl className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm">
         {rows.map((r) => (
           <div key={r.key} className="contents">
-            <dt className={r.key === "net" ? "self-center font-semibold" : "text-fg-muted"}>{r.label}</dt>
-            <dd className={r.key === "net" ? "text-right text-2xl font-semibold tracking-tight tabular-nums" : "text-right font-medium tabular-nums"} data-testid={`${testId}-${r.key}`}>{formatMoney(r.cents, currency)}</dd>
+            <dt className={r.key === "net" ? net.label : "text-fg-muted"}>{r.label}</dt>
+            <dd className={r.key === "net" ? net.amount : plain.amount} data-testid={`${testId}-${r.key}`}>{formatMoney(r.cents, currency)}</dd>
           </div>
         ))}
         {stillToCollectCents !== null && (
           <div className="contents">
-            <dt className="font-semibold">{BALANCE_DUE_LABEL}</dt>
-            <dd className="text-right font-medium tabular-nums" data-testid={`${testId}-still_to_collect`}>{formatMoney(stillToCollectCents, currency)}</dd>
+            <dt className={due.label}>{BALANCE_DUE_LABEL}</dt>
+            <dd className={due.amount} data-testid={`${testId}-still_to_collect`}>{formatMoney(stillToCollectCents, currency)}</dd>
           </div>
         )}
       </dl>
