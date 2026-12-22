@@ -266,6 +266,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],
   "lib/waitlist/client-notices.ts": ["buildWaitlistInvitationReminderEmail", "buildWaitlistWithdrawnEmail"],
+  "app/book/[slug]/signup-actions.ts": ["buildPortalMagicLinkEmail"],
   "app/book/[slug]/waitlist-actions.ts": ["buildNewClientWaitlistClientEmail", "buildNewClientWaitlistStudioEmail"],
   "lib/portal/magic-link.ts": ["buildPortalMagicLinkEmail"],
   "app/portal/login/actions.ts": ["buildPortalMagicLinkEmail"],

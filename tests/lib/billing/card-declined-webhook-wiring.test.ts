@@ -9,6 +9,7 @@ const h = vi.hoisted(() => {
     alerts: [] as Record<string, unknown>[],
     notifies: [] as Record<string, unknown>[],
     notifyThrows: false,
+    notifyOutcome: "sent",
   };
   const makeBuilder = () => {
     let isUpdate = false;
@@ -64,7 +65,7 @@ vi.mock("@/lib/billing/card-declined-email", () => ({
   notifyClientOfCardDeclineSafely: async (signal: Record<string, unknown>) => {
     h.state.notifies.push(signal);
     if (h.state.notifyThrows) throw new Error("notify exploded");
-    return "sent";
+    return h.state.notifyOutcome;
   },
 }));
 vi.mock("@/lib/ops/alerts", () => ({
@@ -72,7 +73,7 @@ vi.mock("@/lib/ops/alerts", () => ({
     h.state.alerts.push(a);
   },
 }));
-const { handlePaymentIntentPaymentFailed } = await import(
+const { handlePaymentIntentPaymentFailed, ClientEmailRetryError } = await import(
   "@/lib/billing/payment-webhook-reconciliation"
 );
 const CTX = { studioId: "stud_1", stripeAccountId: "acct_row", livemode: true };
@@ -100,6 +101,7 @@ beforeEach(() => {
   h.state.alerts = [];
   h.state.notifies = [];
   h.state.notifyThrows = false;
+  h.state.notifyOutcome = "sent";
 });
 describe("payment_failed webhook hands a recorded card decline to the client email", () => {
   it("after the attempt is reconciled to failed", async () => {
@@ -138,5 +140,22 @@ describe("payment_failed webhook hands a recorded card decline to the client ema
     h.state.selectResult = { data: row(), error: null };
     await expect(handlePaymentIntentPaymentFailed(event(), CTX)).resolves.toMatchObject({ attemptId: "att_1", eventType: "payment_intent.payment_failed" });
     expect(h.state.updateCalls[0]).toMatchObject({ status: "failed" });
+  });
+  it("a temporary provider failure asks Stripe to redeliver, after the decline is recorded, and the redelivery hands off again", async () => {
+    h.state.notifyOutcome = "send_retry";
+    const data = row();
+    h.state.selectResult = { data, error: null };
+    await expect(handlePaymentIntentPaymentFailed(event(), CTX)).rejects.toBeInstanceOf(ClientEmailRetryError);
+    expect(h.state.updateCalls).toHaveLength(1);
+    expect(data.status).toBe("failed");
+    h.state.notifyOutcome = "duplicate";
+    await expect(handlePaymentIntentPaymentFailed(event(), CTX)).resolves.toMatchObject({ alreadyFailed: true });
+    expect(h.state.notifies).toHaveLength(2);
+    expect(h.state.updateCalls).toHaveLength(1);
+  });
+  it.each(["send_failed", "claim_failed", "read_failed", "studio_switch_off", "suppressed", "error"])("the final outcome %s never asks for a redelivery", async (outcome) => {
+    h.state.notifyOutcome = outcome;
+    h.state.selectResult = { data: row(), error: null };
+    await expect(handlePaymentIntentPaymentFailed(event(), CTX)).resolves.toMatchObject({ attemptId: "att_1" });
   });
 });

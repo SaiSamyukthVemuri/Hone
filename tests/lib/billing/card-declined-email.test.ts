@@ -226,6 +226,15 @@ describe("notifyClientOfCardDecline: failures never escape", () => {
     expect(s.rpcCalls[1]).toMatchObject({ name: "record_client_email_result", args: { p_sent: false } });
   });
 
+  it("a temporary provider failure is recorded as not sent and reported as retryable, under one provider key for every attempt", async () => {
+    s.sendResult = { ok: false, error: "timeout", retryable: true };
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("send_retry");
+    expect(s.rpcCalls[1]).toMatchObject({ name: "record_client_email_result", args: { p_sent: false } });
+    s.sendResult = { ok: true };
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("sent");
+    expect(s.sends.map((m) => m.idempotencyKey)).toEqual(Array(2).fill("hone-client-email-v1/stud_1/card_declined/card_declined:att_1"));
+  });
+
   it("a thrown send is caught and recorded as not sent", async () => {
     s.sendThrows = true;
     expect(await notifyClientOfCardDecline(decline(), deps())).toBe("send_failed");

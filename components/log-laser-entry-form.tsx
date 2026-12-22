@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import {
   FLUENCE_DEFAULT,
   FLUENCE_MAX,
@@ -78,6 +79,14 @@ export function LogLaserEntryForm({
   const [showSaved, setShowSaved] = useState(false);
   const [pending, startTransition] = useTransition();
 
+  const formRef = useRef<HTMLFormElement>(null);
+  useRegisterVisitSaver("laser-entry", "Laser entry", formRef, () => {
+    const blank = emptyState();
+    const unadded = (Object.keys(blank) as (keyof FormState)[]).some((k) => state[k] !== blank[k]);
+    if (!unadded && !pending) return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    return Promise.resolve<SaveOutcome>({ status: "held", message: "This laser entry is not added yet. Add it or clear it first." });
+  });
+
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setState((s) => ({ ...s, [key]: value }));
   }
@@ -135,6 +144,7 @@ export function LogLaserEntryForm({
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
       className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >

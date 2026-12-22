@@ -4,6 +4,7 @@ import { emailBookingReference, emailPaymentReference } from "@/lib/email/bookin
 import { clientCommunicationName } from "@/lib/clients/identity";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
 import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
+import { clientEmailIdempotencyKey } from "@/lib/email/client-email-key";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
@@ -29,6 +30,7 @@ export type CardDeclineSignal = {
 export type CardDeclineOutcome =
   | "sent"
   | "send_failed"
+  | "send_retry"
   | "not_a_card_decline"
   | "not_a_fee_charge"
   | "not_recorded_failed"
@@ -51,7 +53,7 @@ type AdminLike = {
 export type CardDeclineDeps = {
   admin: AdminLike;
   appOrigin: string;
-  send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity }) => Promise<{ ok: boolean }>;
+  send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity; idempotencyKey: string }) => Promise<{ ok: boolean; retryable?: boolean }>;
 };
 
 class ReadFailed extends Error {}
@@ -178,10 +180,14 @@ export async function notifyClientOfCardDecline(
       : emailPaymentReference(signal.attemptId),
   });
 
+  // Constraint: a timed-out send may have arrived; one provider key keeps its retry from sending twice.
+  const idempotencyKey = clientEmailIdempotencyKey(studioId, CARD_DECLINED_TEMPLATE_KEY, dedupeKey);
   let sent = false;
+  let retryable = false;
   try {
-    const result = await deps.send({ to, ...email, studioIdentity: studioEmailIdentity(studio as never) });
+    const result = await deps.send({ to, ...email, studioIdentity: studioEmailIdentity(studio as never), idempotencyKey });
     sent = result.ok === true;
+    retryable = !sent && result.retryable === true;
   } catch {
     sent = false;
   }
@@ -191,7 +197,8 @@ export async function notifyClientOfCardDecline(
     p_dedupe_key: dedupeKey,
     p_sent: sent,
   });
-  return sent ? "sent" : "send_failed";
+  if (sent) return "sent";
+  return retryable ? "send_retry" : "send_failed";
 }
 
 export async function notifyClientOfCardDeclineSafely(signal: CardDeclineSignal): Promise<CardDeclineOutcome | "error"> {
