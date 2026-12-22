@@ -32,6 +32,7 @@ function makeState() {
     sends: [] as Array<Record<string, unknown>>,
     sendResult: { ok: true } as Record<string, unknown>,
     sendThrows: false,
+    recordResult: { data: true, error: null } as { data: unknown; error: unknown },
   };
 }
 let s = makeState();
@@ -63,7 +64,7 @@ function fakeAdmin() {
     async rpc(name: string, args: Record<string, unknown>) {
       s.rpcCalls.push({ name, args });
       if (name === "claim_client_email_send") return { data: s.claimError ? null : s.claim, error: s.claimError };
-      return { data: null, error: null };
+      return s.recordResult;
     },
   };
 }
@@ -240,6 +241,16 @@ describe("notifyClientOfCardDecline: failures never escape", () => {
     s.sendResult = { ok: true };
     expect(await notifyClientOfCardDecline(decline(), deps())).toBe("sent");
     expect(s.sends.map((m) => m.idempotencyKey)).toEqual(Array(2).fill("hone-client-email-v1/stud_1/card_declined/card_declined:att_1"));
+  });
+
+  it.each([
+    ["the database errors", { data: null, error: { code: "57014" } }],
+    ["the claim is no longer this worker's", { data: false, error: null }],
+  ])("a send whose result is not recorded asks Stripe to come back instead of reporting sent: %s", async (_name, recordResult) => {
+    s.recordResult = recordResult;
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("send_retry");
+    s.sendResult = { ok: false };
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("send_retry");
   });
 
   it("a thrown send is caught and recorded as not sent", async () => {
