@@ -316,7 +316,7 @@ describe("Reference fidelity (1 Nov): names, scope chip, same-route pick and Sta
     const reg = read("lib/settings/nav-registry.ts");
     expect(reg).toMatch(/label: "Studio details"/);
     expect(reg).not.toMatch(/label: "Details"/);
-    expect(reg).toMatch(/label: "Text-message preferences"/);
+    expect(reg).toMatch(/label: "Text messages"/);
     expect(reg).toMatch(/label: "Cancellation and no-show policy"/);
     expect(reg).toMatch(/label: "Personal details"/);
   });

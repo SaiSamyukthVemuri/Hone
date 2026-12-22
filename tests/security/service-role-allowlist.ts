@@ -182,6 +182,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePractitionerWithStudio",
   },
   {
+    path: "app/(app)/settings/studio/text-messages/page.tsx",
+    purpose: "Tell the owner whether the texts they switched on can be sent, and what is left to do.",
+    why: "The resolver, pause and registration reads are service_role only. The page refuses a non-owner before building the admin client, passes only the studio from the session, and performs reads only.",
+    scopeGuard: "requirePractitionerWithStudio",
+  },
+  {
     path: "app/(app)/settings/waitlist/profile-actions.ts",
     purpose:
       "WAIT-04A owner surface — the sole caller of set_waitlist_entry_availability, create_practitioner_waitlist_entry and import_legacy_waitlist_entry (all migration 0193).",
