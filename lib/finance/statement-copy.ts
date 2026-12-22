@@ -8,7 +8,7 @@ export const STATEMENT_OUTSIDE_SCOPE =
   "Money that is not linked to a visit in this month (for example a payment taken for a session with no appointment) is not in this statement.";
 
 export const STATEMENT_ADJUSTMENTS_NOTE =
-  "Waived amounts and full refunds are shown as adjustments. A fully refunded charge is already absent from Collected, and a waived amount was never collected, so nothing is subtracted twice.";
+  "Waived amounts and refunds are shown as adjustments. A single card payment refunded in full is left out of Collected. A split payment stays in Collected after a refund, and the refund is its own line. A waived amount was never collected.";
 
 export const STATEMENT_WRITE_OFFS_NOTE = "Write-offs are not recorded separately in Hone, so none are shown.";
 
