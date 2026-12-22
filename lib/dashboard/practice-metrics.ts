@@ -259,6 +259,7 @@ export async function getPracticeDashboardMetrics(
   const [
     { data: apptRows, error: appointmentsError },
     { data: paymentRows, error: paymentsError },
+    { data: refundRows, error: refundsError },
     procedureRecords,
     { completedRows, firstChartedByAppointment },
   ] = await Promise.all([
@@ -275,16 +276,25 @@ export async function getPracticeDashboardMetrics(
       includeMoney
         ? supabase
             .from("payment_charge_attempts")
-            .select("status, refund_status")
+            .select("id, status, refund_status")
             .eq("studio_id", studioId)
             .eq("stripe_livemode", inferStripeLivemode())
             .gte("created_at", startUtc.toISOString())
             .lt("created_at", endUtc.toISOString())
         : Promise.resolve({ data: null, error: null }),
+      includeMoney
+        ? supabase
+            .from("payment_refunds")
+            .select("attempt_id")
+            .eq("studio_id", studioId)
+            .eq("legacy", false)
+            .eq("status", "succeeded")
+            .gte("requested_at", startUtc.toISOString())
+        : Promise.resolve({ data: null, error: null }),
       getClientProcedureRecords(studioId, { limit: PROCEDURE_RECORD_WINDOW }),
       loadChartTimes(),
     ]);
-  if (appointmentsError || paymentsError) {
+  if (appointmentsError || paymentsError || refundsError) {
     throw new Error("Failed to load practice metrics");
   }
   const chartedWithin24h = summarizeChartedWithin24h(
@@ -317,7 +327,12 @@ export async function getPracticeDashboardMetrics(
     charged: 0,
     refunds: 0,
   };
+  const recordedRefunds = new Map<string, number>();
+  for (const r of (refundRows ?? []) as Array<{ attempt_id: string | null }>) {
+    if (r.attempt_id) recordedRefunds.set(r.attempt_id, (recordedRefunds.get(r.attempt_id) ?? 0) + 1);
+  }
   for (const p of (paymentRows ?? []) as Array<{
+    id: string;
     status: string;
     refund_status: string | null;
   }>) {
@@ -325,7 +340,7 @@ export async function getPracticeDashboardMetrics(
       testPayments.prepared += 1;
     }
     if (p.status === "succeeded") testPayments.charged += 1;
-    if (p.refund_status === "succeeded") testPayments.refunds += 1;
+    testPayments.refunds += recordedRefunds.get(p.id) ?? (p.refund_status === "succeeded" ? 1 : 0);
   }
 
   return {

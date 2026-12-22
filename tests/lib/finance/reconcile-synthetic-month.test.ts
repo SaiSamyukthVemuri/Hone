@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { CA, NOW, STUDIO, US, fakeSupabase, syntheticMonth, type Region, type Rows } from "./fixtures/synthetic-month";
 
@@ -14,6 +14,7 @@ vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
 
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 import { loadOverview } from "@/lib/business-analytics/server/overview-read";
+import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { partialRefundedCents } from "@/lib/finance/statement-document";
@@ -125,5 +126,35 @@ describe("tax in Books over the synthetic month", () => {
   it("a studio that records no tax is never shown a tax figure", async () => {
     use(US);
     expect(await books()).toMatchObject({ taxCollectedCents: null, bottomLineKind: "cash_surplus_tax_inclusive" });
+  });
+});
+
+describe("refund count on the dashboard snapshot", () => {
+  beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-11-30T18:00:00Z"), toFake: ["Date"] }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const refunds = async () => (await getPracticeDashboardMetrics(STUDIO, h.region.timezone, "month", { viewerIsOwner: true })).money?.testPayments.refunds;
+
+  it("counts refunds of split card payments as well as single card payments", async () => {
+    use(CA);
+    expect(await refunds()).toBe(3);
+  });
+
+  it("counts a card payment refunded twice as two refunds, and its own summary fields only once", async () => {
+    use(CA, ["partRefundSplitCard"]);
+    const first = h.rows.payment_refunds[0]!;
+    h.rows.payment_refunds.push({ ...first, id: "second", amount_cents: 1000 });
+    Object.assign(h.rows.payment_charge_attempts[0]!, { refund_status: "succeeded", refund_amount_cents: 5520 });
+    expect(await refunds()).toBe(2);
+  });
+
+  it("leaves out refunds that failed or are pending, copies of single card refunds, and refunds of cash", async () => {
+    use(CA, ["fullRefundSingleCard", "partRefundSplitCard"]);
+    const real = h.rows.payment_refunds.find((r) => r.legacy === false)!;
+    h.rows.payment_refunds.push(
+      { ...real, id: "failed", status: "failed" },
+      { ...real, id: "pending", status: "pending_stripe" },
+      { ...real, id: "cash", attempt_id: null, external_payment_id: "x" },
+    );
+    expect(await refunds()).toBe(2);
   });
 });
