@@ -102,7 +102,7 @@ function fakeAdmin() {
       if (name === "claim_client_email_send") {
         if (claimError) return Promise.resolve({ data: null, error: claimError });
         const st = claims.get(key);
-        if (st === "sent" || st === "claimed") return Promise.resolve({ data: "duplicate", error: null });
+        if (st === "sent" || st === "claimed") return Promise.resolve({ data: st === "sent" ? "duplicate" : "in_flight", error: null });
         if (typeof a.p_suppress_key === "string" && suppress.has(a.p_suppress_key)) return Promise.resolve({ data: "suppressed", error: null });
         claims.set(key, "claimed");
         afterClaim?.();

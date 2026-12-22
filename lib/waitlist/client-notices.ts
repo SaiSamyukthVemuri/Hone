@@ -124,6 +124,7 @@ async function claimSendRecord(
     p_suppress_seconds: claim.suppressSeconds,
   });
   if (res.error) return "claim_failed";
+  if (res.data === "in_flight") return "duplicate";
   if (res.data === "duplicate" || res.data === "suppressed") return res.data;
   if (res.data !== "claimed") return "claim_failed";
   let sent = false;
