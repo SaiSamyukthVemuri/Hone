@@ -1,11 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 import { HOUR_END, HOUR_START, VISIBLE_MINUTES } from "./calendar-constants";
-
-type Props = {
-  tz: string;
-};
 
 function minuteOfDayInTz(tz: string): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -22,7 +19,7 @@ function minuteOfDayInTz(tz: string): number {
   return hNum * 60 + mNum;
 }
 
-export function NowLine({ tz }: Props) {
+function useGridMinute(tz: string): number | null {
   const [minute, setMinute] = useState<number | null>(null);
 
   useEffect(() => {
@@ -34,27 +31,42 @@ export function NowLine({ tz }: Props) {
     return () => window.clearInterval(id);
   }, [tz]);
 
-  if (minute == null) return null;
+  if (minute === null || minute < HOUR_START * 60 || minute >= HOUR_END * 60) return null;
+  return minute;
+}
 
-  const gridTopMinutes = HOUR_START * 60;
-  const gridBottomMinutes = HOUR_END * 60;
-  if (minute < gridTopMinutes || minute >= gridBottomMinutes) return null;
+function topFor(minute: number): string {
+  return `${Math.max(0, Math.min(VISIBLE_MINUTES - 2, minute - HOUR_START * 60))}px`;
+}
 
-  const topPx = minute - gridTopMinutes;
-  const safeTop = Math.max(0, Math.min(VISIBLE_MINUTES - 2, topPx));
+export function NowLine({ tz }: { tz: string }) {
+  const minute = useGridMinute(tz);
+  if (minute === null) return null;
 
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute left-0 right-0 z-20"
-      style={{ top: `${safeTop}px` }}
-    >
-      <div className="flex items-center gap-1">
-        <span className="rounded-sm bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-white shadow-sm dark:bg-neutral-100 dark:text-neutral-900">
-          Now
-        </span>
-        <div className="h-px flex-1 bg-neutral-900 dark:bg-neutral-100" />
+    <>
+      <div aria-hidden data-now-line="" className="pointer-events-none absolute inset-x-0 z-[8] h-0.5 -translate-y-1/2 bg-fg" style={{ top: topFor(minute) }} />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 z-[12]" style={{ top: topFor(minute) }}>
+        <div className="h-0.5 -translate-y-1/2 bg-fg/20" />
+        <span className="absolute left-0 top-0 size-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full bg-fg ring-2 ring-surface" />
       </div>
-    </div>
+    </>
+  );
+}
+
+export function NowTime({ tz, timeFormat }: { tz: string; timeFormat: TimeFormat }) {
+  const minute = useGridMinute(tz);
+  if (minute === null) return null;
+  const clock = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+
+  return (
+    <span
+      aria-hidden
+      data-now-time=""
+      className="pointer-events-none absolute right-0.5 z-[1] -translate-y-1/2 whitespace-nowrap rounded-full bg-fg px-1 py-0.5 text-[10px] font-semibold leading-tight tracking-tight tabular-nums text-on-accent"
+      style={{ top: topFor(minute) }}
+    >
+      {formatClockLabel(clock, timeFormat)}
+    </span>
   );
 }

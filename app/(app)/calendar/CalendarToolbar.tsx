@@ -1,5 +1,7 @@
 import { withDashboardRebook, type RebookOrigin } from "@/lib/calendar/dashboard-rebook";
+import type { ReactNode } from "react";
 import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
 import { CalendarViewToggle } from "./ViewToggle";
 import { CalendarAutoRefresh, type ChangeProbeProps } from "./CalendarAutoRefresh";
 
@@ -18,10 +20,12 @@ type Props = {
   reviewAssignmentsHref?: string;
   hideStepNavOnMobile: boolean;
   changeProbe?: ChangeProbeProps;
+  children?: ReactNode;
 };
 
+const TOOL = buttonClasses({ size: "sm", className: "text-sm" });
 const STEP_LINK =
-  "flex h-9 w-9 items-center justify-center text-lg leading-none hover:bg-neutral-50 dark:hover:bg-neutral-900";
+  "flex h-11 w-11 items-center justify-center text-lg leading-none hover:bg-surface-sunken active:bg-line pointer-fine:h-9 pointer-fine:w-9";
 
 export function CalendarToolbar({
   rebook,
@@ -38,6 +42,7 @@ export function CalendarToolbar({
   reviewAssignmentsHref,
   hideStepNavOnMobile,
   changeProbe,
+  children,
 }: Props) {
   const todayHref = withDashboardRebook(todayUrl, rebook);
   const prevHref = withDashboardRebook(prevUrl, rebook);
@@ -47,7 +52,7 @@ export function CalendarToolbar({
       <CalendarAutoRefresh probe={changeProbe} />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{rangeLabel}</h1>
-        <p className="mt-0.5 text-xs text-neutral-500">{timezone}</p>
+        <p className="mt-0.5 text-xs text-fg-muted">{timezone}</p>
       </div>
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
@@ -65,11 +70,11 @@ export function CalendarToolbar({
             href={todayHref}
             data-testid="calendar-today"
             pendingLabel="Loading calendar…"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className={TOOL}
           >
             Today
           </PendingLink>
-          <div className="flex overflow-hidden rounded-md border border-neutral-300 dark:border-neutral-700">
+          <div className="flex overflow-hidden rounded-md border border-line-strong bg-surface">
             <PendingLink
               href={prevHref}
               aria-label="Previous"
@@ -84,7 +89,7 @@ export function CalendarToolbar({
               aria-label="Next"
               data-testid="calendar-next"
               pendingLabel="Loading calendar…"
-              className={`border-l border-neutral-300 dark:border-neutral-700 ${STEP_LINK}`}
+              className={`border-l border-line-strong ${STEP_LINK}`}
             >
               ›
             </PendingLink>
@@ -95,7 +100,7 @@ export function CalendarToolbar({
           href={upcomingHref}
           data-testid="calendar-upcoming"
           pendingLabel="Opening upcoming…"
-          className="rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className={TOOL}
         >
           Upcoming
         </PendingLink>
@@ -104,11 +109,12 @@ export function CalendarToolbar({
             href={reviewAssignmentsHref}
             data-testid="calendar-review-assignments"
             pendingLabel="Opening review…"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className={TOOL}
           >
             Review practitioner assignments
           </PendingLink>
         )}
+        {children}
       </div>
     </header>
   );

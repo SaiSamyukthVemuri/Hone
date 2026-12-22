@@ -5,7 +5,9 @@ import { DashboardRebookContext, DashboardRebookSummary } from "./dashboard-rebo
 
 import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Button } from "@/components/ui/button";
+import { Presence } from "@/components/motion/presence";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import { type TimeFormat } from "@/lib/booking/tz";
 import type { CalendarRebookSource } from "@/lib/calendar/rebook-source";
 import { CalendarFindTime, type FindTimeService, type CalendarOpening } from "./CalendarFindTime";
@@ -235,16 +237,20 @@ export function CalendarSidebar({
       },
     }}>
     <div className="flex items-start gap-4">
-      {drawerOpen && (
+      <Presence open={drawerOpen} returnFocus={false}>
         <button
           type="button"
           aria-label="Close calendars"
+          data-motion="backdrop"
           data-testid="calendar-sidebar-backdrop"
           onClick={() => setDrawerOpen(false)}
           className="fixed inset-0 z-40 bg-black/30 md:hidden"
         />
-      )}
+      </Presence>
+      <div data-presence={drawerOpen && !isDesktop ? "open" : "static"} className="contents">
       <aside
+        data-motion="drawer"
+        data-motion-from="left"
         id="calendar-sidebar"
         ref={asideRef}
         tabIndex={drawerOpen && !isDesktop ? -1 : undefined}
@@ -256,12 +262,19 @@ export function CalendarSidebar({
         className={asideClass}
       >
         <div className="flex flex-col gap-4 md:sticky md:top-4 md:max-h-[calc(100dvh-8rem)] md:overflow-y-auto md:px-1">
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900" role="group" aria-label="Calendar sidebar mode">
-            <Button size="sm" variant={mode === "browse" ? "secondary" : "quiet"} aria-pressed={mode === "browse"}
-              onClick={() => { setMode("browse"); clearOpening(); leaveRebook(false); }}>Browse</Button>
-            <Button size="sm" variant={mode === "find" ? "secondary" : "quiet"} aria-pressed={mode === "find"}
-              onClick={findTimeMode}>Find time</Button>
-          </div>
+          <SegmentedControl
+            kind="buttons"
+            label="Calendar sidebar mode"
+            className="[&>button]:flex-1"
+            value={mode}
+            onChange={(next) => {
+              if (next === "find") { findTimeMode(); return; }
+              setMode("browse");
+              clearOpening();
+              leaveRebook(false);
+            }}
+            items={[{ key: "browse", label: "Browse" }, { key: "find", label: "Find time" }]}
+          />
           {mode === "find" ? (
             findTime.rebookId && !findTime.rebook
               ? <p role="status" className="text-sm">This previous appointment is unavailable. Open the calendar to start a new booking.</p>
@@ -278,7 +291,7 @@ export function CalendarSidebar({
             selectionParam={selectionParam}
           />
           <section aria-label="Practitioners" data-testid="calendar-sidebar-practitioners">
-            <h2 className="mb-2 text-xs font-medium text-neutral-500">Practitioners</h2>
+            <h2 className="mb-2 text-xs font-medium text-fg-muted">Practitioners</h2>
             <ul className="flex flex-col gap-1">
               {practitioners.map((p) => (
                 <li key={p.id} data-testid="calendar-sidebar-practitioner" data-practitioner-id={p.id}>
@@ -298,8 +311,8 @@ export function CalendarSidebar({
               ))}
             </ul>
           </section>
-          <details open data-testid="calendar-time-insights" className="group rounded-md border border-neutral-200 dark:border-neutral-800">
-            <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-neutral-500">
+          <details open data-testid="calendar-time-insights" className="group rounded-xl border border-line bg-surface">
+            <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-fg-muted">
               Time insights
             </summary>
             <div className="flex flex-col gap-1 px-3 pb-3" title={INSIGHTS_RULE}>
@@ -311,7 +324,7 @@ export function CalendarSidebar({
                 data-minutes={insights.minutes}
                 data-count={insights.count}
                 aria-describedby="time-insights-rule"
-                className="text-base font-semibold tabular-nums"
+                className="text-balance text-lg font-semibold leading-snug tracking-tight tabular-nums"
               >
                 {insights.summary}
               </p>
@@ -324,6 +337,7 @@ export function CalendarSidebar({
           </>}
         </div>
       </aside>
+      </div>
       <div className="flex min-w-0 flex-1 flex-col gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <button
@@ -333,7 +347,7 @@ export function CalendarSidebar({
             aria-expanded={expanded}
             aria-controls="calendar-sidebar"
             onClick={toggleSidebar}
-            className="inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className={buttonClasses({ size: "sm", className: "gap-2 text-sm" })}
           >
             <span aria-hidden="true">☰</span>
             {expanded ? "Hide calendars" : "Calendars"}
