@@ -1,6 +1,5 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPortalSession } from "@/lib/portal/session";
@@ -84,6 +83,5 @@ export async function signConsentFormAction(
     }
   }
 
-  revalidatePath("/portal");
   return { ok: true, signatureId: result.signatureId };
 }

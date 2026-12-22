@@ -16,9 +16,10 @@ export type OneFeeAttempt = {
   stripe_status?: string | null;
   charged_at?: string | null;
   updated_at?: string | null;
+  cancelled_reason?: string | null;
 };
 
-const FREES_THE_APPOINTMENT = new Set<FeeAttemptStateKind>(["failed", "cancelled", "needs_action"]);
+const FREES_THE_APPOINTMENT = new Set<FeeAttemptStateKind>(["failed", "cancelled", "needs_action", "expired"]);
 
 export function attemptBlocksAnotherFee(a: OneFeeAttempt, now: Date): boolean {
   const s = feeAttemptState(
@@ -30,6 +31,8 @@ export function attemptBlocksAnotherFee(a: OneFeeAttempt, now: Date): boolean {
       stripe_charge_id: a.stripe_charge_id ?? null,
       charged_at: a.charged_at ?? null,
       updated_at: a.updated_at ?? null,
+      created_at: a.created_at,
+      cancelled_reason: a.cancelled_reason ?? null,
     },
     now,
   );
