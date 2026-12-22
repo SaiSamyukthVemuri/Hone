@@ -37,9 +37,10 @@ async function readBook(db: SupabaseClient, who: Who, currency: string, period: 
     fetchAllRows<VisitRow>(async (a, b) => {
       const page = await db.from("appointments")
         .select("id, starts_at, ends_at, status, duration_minutes, client_id, practitioner_id, clients(name, preferred_name), service:services(name, price_cents)")
-        .eq("studio_id", studioId).gte("starts_at", from).lt("starts_at", to).order("starts_at").order("id").range(a, b);
+        .eq("studio_id", studioId).gte("starts_at", from).lt("starts_at", to).order("starts_at").order("id").range(a, b)
+        .returns<VisitRow[]>();
       reached = a + (page.data?.length ?? 0);
-      return { data: page.data as unknown as VisitRow[] | null, error: page.error };
+      return page;
     }, { rowKey: (r) => r.id, pageSize: PAGE, maxPages: MAX_BOOK_VISITS / PAGE }),
     db.from("practitioners").select("id, display_name").eq("studio_id", studioId).limit(200),
   ]);
