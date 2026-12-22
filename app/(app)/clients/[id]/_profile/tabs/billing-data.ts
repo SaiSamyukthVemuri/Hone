@@ -8,10 +8,10 @@ import {
   refundPendingCents,
   type StatementDocument,
 } from "@/lib/finance/statement-document";
-import { documentVisitTone, SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
+import { documentVisitTone, SHORT_METHOD_LABEL, type PillTone } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { balanceTaxText, FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitStateLabel } from "@/lib/finance/statement-screen";
+import { balanceTaxText, FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitOwedText, visitStateLabel } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 import { loadOwnerVisitReceiptLinks, type VisitReceiptLinks } from "@/lib/billing/owner-visit-receipt-links";
 
@@ -27,6 +27,7 @@ export type BillingRow = {
   status: string;
   tone: PillTone;
   amount: string | null;
+  balance: string | null;
 };
 
 export type BillingView =
@@ -97,7 +98,6 @@ export function billingViewFromStatement(
 ): Extract<BillingView, { ok: true }> {
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
   const visitRows = doc.visits.map((v) => {
-    const collected = visitCollectedCents(v.lines);
     const recorded = recordedCents(v.lines);
     return {
       sort: { startsAt: v.startsAt, appointmentId: v.appointmentId },
@@ -111,9 +111,10 @@ export function billingViewFromStatement(
         localDate: v.localDate,
         dateLabel: formatLocalDate(v.localDate),
         method: methodText(v.lines),
-        status: visitStateLabel(v.state, collected),
+        status: visitStateLabel(v),
         tone: documentVisitTone(v.state),
         amount: recorded === null ? null : format(recorded),
+        balance: visitOwedText(v, format),
       } satisfies BillingRow,
     };
   });
@@ -132,6 +133,7 @@ export function billingViewFromStatement(
         status: FEE_ITEM_STATE_LABEL[f.state],
         tone: FEE_TONE[f.state],
         amount: recorded === null ? null : format(recorded),
+        balance: null,
       } satisfies BillingRow,
     };
   });

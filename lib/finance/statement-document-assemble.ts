@@ -108,6 +108,7 @@ export function assembleClientInputs(input: AssembleInput): AssembleResult {
 
     const partPaymentRecorded = settlements.some((s) => isCents(s.quotedAmountCents) && COLLECTED_KINDS.includes(classifySettlementRow(s, input.studioCurrency).kind));
     const cardPending = cards.some(cardPaymentPending);
+    const taxUnreadable = settlements.some((s) => s.quotedTax === null);
     const start = new Date(a.startsAt);
     const localDate = localDateString(start, input.timezone);
 
@@ -137,6 +138,7 @@ export function assembleClientInputs(input: AssembleInput): AssembleResult {
       lines,
       ...(partPaymentRecorded ? { partPaymentRecorded } : {}),
       ...(cardPending ? { cardPending } : {}),
+      ...(taxUnreadable ? { taxUnreadable } : {}),
       eligibility,
     });
   }

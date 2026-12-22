@@ -1,8 +1,9 @@
 import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
-import { balanceBreakdown, feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
+import { balanceOwingText, PART_PAID_LABEL, partPaid, type PartPaid, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
+import { balanceBreakdown, feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type UnknownReason, type VisitState, UNKNOWN_REASON_COPY } from "@/lib/finance/statement-document";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { foldForSearch } from "@/lib/clients/name-search";
-import { AMOUNT_KINDS } from "@/lib/finance/statement";
+import { AMOUNT_KINDS, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
 import { DIRECTORY_PAGE_SIZES, type FinderClient } from "@/lib/finance/statement-directory";
 import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
 import { splitCurrency } from "@/lib/finance/statement-money";
@@ -74,18 +75,46 @@ export function finderOptionLine(args: { monthLabel: string; monthVisitCount: nu
   return `${month} · ${detail}`;
 }
 
-export const PART_PAID_LABEL = "Part paid";
-
 export const VISIT_STATE_LABEL: Record<VisitState, string> = {
   paid: "Paid",
-  unknown: "Payment not confirmed",
+  unknown: PAYMENT_NOT_CONFIRMED_LABEL,
   confirmed_unpaid: "Not paid",
   adjusted: "Waived or refunded",
   no_charge: "No charge",
 };
 
-export function visitStateLabel(state: VisitState, collectedCents: number | null): string {
-  return state === "confirmed_unpaid" && (collectedCents ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[state];
+const sumLines = (lines: DocumentVisit["lines"], kind: StatementKind, preBill = true) => lines.reduce((n, l) => n + (l.kind === kind && (preBill || l.preBill !== true) ? l.cents ?? 0 : 0), 0);
+
+export function visitPartPaid(v: DocumentVisit): PartPaid | null {
+  if (v.state !== "confirmed_unpaid" || v.owedCents === null || v.fee.state !== "recorded") return null;
+  const billed = v.lines.some((l) => l.kind === "bill_note");
+  const reducedCents = v.lines.reduce((n, l) => n + (l.kind === "bill_note" ? l.reducedCents ?? 0 : 0), 0);
+  const refundedInBillCents = billed ? sumLines(v.lines, "refunded_card_session", false) : 0;
+  return partPaid({
+    totalCents: v.fee.cents,
+    owedCents: v.owedCents,
+    waivedCents: v.waivedCents,
+    returnedCents: Math.max(0, sumLines(v.lines, "refunded_partial") + refundedInBillCents - reducedCents),
+    unconfirmedCents: v.lines.reduce((n, l) => n + (l.unconfirmedCents ?? 0), 0),
+  });
+}
+
+export type VisitBalanceState = { kind: "part"; partPaid: PartPaid } | { kind: "not_confirmed"; reason: UnknownReason };
+const UNCONFIRMED_MONEY: readonly UnknownReason[] = ["payment_unresolved", "other_currency", "unreadable_record"];
+
+export function visitBalanceState(v: DocumentVisit): VisitBalanceState | null {
+  const part = visitPartPaid(v);
+  if (part) return { kind: "part", partPaid: part };
+  const reason = v.reasons.find((r) => UNCONFIRMED_MONEY.includes(r));
+  return reason ? { kind: "not_confirmed", reason } : null;
+}
+
+export function visitBalanceStatus(b: VisitBalanceState): { label: string; tone: "warning"; reason?: string } {
+  return b.kind === "part" ? { label: PART_PAID_LABEL, tone: "warning" } : { label: PAYMENT_NOT_CONFIRMED_LABEL, tone: "warning", reason: UNKNOWN_REASON_COPY[b.reason] };
+}
+
+export function visitStateLabel(v: DocumentVisit): string {
+  return visitPartPaid(v) ? PART_PAID_LABEL : VISIT_STATE_LABEL[v.state];
 }
 
 export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
@@ -102,7 +131,10 @@ export function visitTaxText(v: DocumentVisit | FeeItem, fmt: (cents: number) =>
 }
 
 export function visitOwedText(v: DocumentVisit, fmt: (cents: number) => string): string | null {
-  return v.owedCents !== null && v.owedCents > 0 ? `Balance due ${fmt(v.owedCents)}` : null;
+  const amount = (c: number) => splitCurrency(fmt(c)).amount;
+  const part = visitPartPaid(v);
+  if (part) return partPaidText(part, amount);
+  return v.owedCents !== null && v.owedCents > 0 ? balanceOwingText(v.owedCents, amount) : null;
 }
 
 export function balanceTaxText(doc: Pick<StatementDocument, "visits" | "balanceDue">, fmt: (cents: number) => string): string | null {
@@ -110,10 +142,15 @@ export function balanceTaxText(doc: Pick<StatementDocument, "visits" | "balanceD
   return b ? formatRecordedTax(b.tax, (c) => splitCurrency(fmt(c)).amount, b.settledCents) : null;
 }
 
+export function moneyLineText(l: StatementMoneyLine, fmt: (cents: number) => string): string {
+  if (l.unconfirmedCents) return `${PAYMENT_NOT_CONFIRMED_LABEL}: ${fmt(l.unconfirmedCents)}`;
+  return `${STATEMENT_METHOD_LABELS[l.kind]}: ${AMOUNT_KINDS.includes(l.kind) && l.cents !== null ? fmt(l.cents) : STATEMENT_NO_TOTAL}`;
+}
+
 export function moneyLineTexts(v: Pick<DocumentVisit | FeeItem, "lines">, fmt: (cents: number) => string): string[] {
   return v.lines
     .filter((l) => l.kind !== "excluded")
-    .map((l) => `${STATEMENT_METHOD_LABELS[l.kind]}: ${AMOUNT_KINDS.includes(l.kind) && l.cents !== null ? fmt(l.cents) : STATEMENT_NO_TOTAL}`);
+    .map((l) => moneyLineText(l, fmt));
 }
 
 export const BALANCE_NOT_ESTABLISHED = "Balance due is not shown yet.";
@@ -144,7 +181,7 @@ export function sameNameClientIds(clients: readonly FinderClient[]): string[] {
   return [...byName.values()].filter((ids) => ids.length > 1).flat();
 }
 
-export const FEE_ITEM_STATE_LABEL = { paid: "Paid", settled: "Waived or refunded", unconfirmed: "Payment not confirmed" } as const;
+export const FEE_ITEM_STATE_LABEL = { paid: "Paid", settled: "Waived or refunded", unconfirmed: PAYMENT_NOT_CONFIRMED_LABEL } as const;
 
 export const STATEMENT_READ_UNAVAILABLE: Record<string, string> = {
   read_failed: "The statement could not be read, so nothing is shown. No figure is guessed. Try again.",
