@@ -7,14 +7,14 @@ async function records({ kind, studioId, clientId }: Props) {
   const db = createAdminClient();
   if (kind === "receipts") {
     const { data, error } = await db.from("payment_charge_attempts")
-      .select("id,amount_cents,currency,charged_at")
+      .select("id,amount_cents,currency,charged_at,visit_bill_id")
       .eq("studio_id", studioId).eq("client_id", clientId)
       .eq("status", "succeeded").eq("stripe_livemode", inferStripeLivemode())
       .not("stripe_payment_intent_id", "is", null).not("charged_at", "is", null)
       .order("charged_at", { ascending: false });
     if (error) throw error;
     return data.map(row => ({
-      kind: "receipt", id: row.id, date: row.charged_at,
+      kind: "receipt", downloadable: row.visit_bill_id === null, id: row.id, date: row.charged_at,
       title: new Intl.NumberFormat("en-CA", { style: "currency", currency: row.currency, currencyDisplay: "code" }).format(row.amount_cents / 100),
     }));
   }
@@ -43,8 +43,8 @@ export async function PortalDocuments(props: Props) {
         const date = new Date(row.date).toLocaleDateString("en-CA", { dateStyle: "medium", timeZone: "UTC" });
         return <li key={row.kind + row.id} className="flex items-center justify-between gap-3 py-3 text-sm">
           <div className="min-w-0 break-words">{row.title}<div className="text-xs text-fg-muted">{date} UTC</div></div>
-          <a download href={`/portal/documents/${row.kind}/${row.id}`} aria-label={`Download ${row.title} from ${date} as PDF`}
-            className="inline-flex min-h-11 shrink-0 items-center underline underline-offset-4">Download PDF</a>
+          {"downloadable" in row && !row.downloadable ? <span className="text-fg-muted">PDF unavailable for this payment</span> : <a download href={`/portal/documents/${row.kind}/${row.id}`} aria-label={`Download ${row.title} from ${date} as PDF`}
+            className="inline-flex min-h-11 shrink-0 items-center underline underline-offset-4">Download PDF</a>}
         </li>;
       })}</ul>}
   </section>;

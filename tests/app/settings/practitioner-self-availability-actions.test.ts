@@ -8,6 +8,7 @@ const scenario = {
   rpcError: null as null | { code: string; message: string },
   ruleScope: ME as string | null,
   ruleReadFails: false,
+  conflictReadFails: false,
 };
 const rpcCalls: { name: string; args: Record<string, unknown> }[] = [];
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -18,9 +19,10 @@ vi.mock("@/lib/supabase/queries", () => ({
   }),
 }));
 vi.mock("@/lib/booking/availability-conflicts", () => ({
-  findPractitionerAvailabilityConflicts: async () => [
-    { startsAt: "2031-09-15T09:00:00.000Z", endsAt: "2031-09-15T10:00:00.000Z" },
-  ],
+  findPractitionerAvailabilityConflicts: async () => {
+    if (scenario.conflictReadFails) throw new Error("availability_conflict_read_failed");
+    return [{ startsAt: "2031-09-15T09:00:00.000Z", endsAt: "2031-09-15T10:00:00.000Z" }];
+  },
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -86,6 +88,7 @@ beforeEach(() => {
   scenario.rpcError = null;
   scenario.ruleScope = ME;
   scenario.ruleReadFails = false;
+  scenario.conflictReadFails = false;
   rpcCalls.length = 0;
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -197,5 +200,9 @@ describe("conflicts with existing appointments are reported, never acted on", ()
     const r = await hours(ME);
     expect(r).toEqual({ ok: true, conflicts: [{ date: expect.any(String), start: "09:00", end: "10:00" }] });
     expect(rpcCalls.map((c) => c.name)).toEqual(["upsert_availability_day_locked"]);
+  });
+  it("a failed conflict check is reported as unchecked, never as no conflicts", async () => {
+    scenario.conflictReadFails = true;
+    expect(await hours(ME)).toEqual({ ok: true, conflictsUnchecked: true });
   });
 });

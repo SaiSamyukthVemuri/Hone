@@ -1,5 +1,6 @@
 "use server";
 
+import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
@@ -16,14 +17,7 @@ import {
 } from "@/lib/rate-limit/public";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
-import {
-  PRACTITIONER_CHOICE_REFUSALS,
-  PRACTITIONER_UNAVAILABLE_MESSAGE,
-  loadPractitionerChoices,
-  parseChosenPractitionerId,
-} from "@/lib/booking/practitioner-choice";
 import { throwIfSlotReadFaulted } from "@/lib/booking/e2e-slot-read-fault";
-import { loadActiveOwners, newBookingEmailRecipients, type StaffRecipient } from "@/lib/booking/new-booking-recipients";
 import {
   filterFutureSlots,
   type Slot,
@@ -143,7 +137,6 @@ export async function fetchPublicSlotsAction(params: {
   serviceId: string;
   date: string;
   week?: boolean;
-  practitionerId?: string | null;
 }): Promise<{ ok: true; slots: Slot[]; days?: { date: string; slots: Slot[] }[] } | { ok: false; error: string }> {
   const slotGate = await limitPublicSlots({
     headers: await headers(),
@@ -188,15 +181,6 @@ export async function fetchPublicSlotsAction(params: {
   }
   if (!service) return { ok: false, error: "Service not found." };
 
-  const chosen = parseChosenPractitionerId(params.practitionerId);
-  if (!chosen.ok) return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-  if (chosen.id) {
-    const offered = await loadPractitionerChoices(admin, studio.id, params.serviceId);
-    if (!offered.some((o) => o.id === chosen.id)) {
-      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-    }
-  }
-
   try {
     throwIfSlotReadFaulted(params.slug);
     if (params.week === true) {
@@ -206,15 +190,7 @@ export async function fetchPublicSlotsAction(params: {
       }
       const dates = Array.from({ length: 7 }, (_, i) => addDays(params.date, i))
         .filter((day) => day <= horizon.maxDateStr);
-      const range = await loadPublicSlotsByDate(
-        admin,
-        publicRangeContext(
-          studio,
-          { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
-          chosen.id,
-        ),
-        dates,
-      );
+      const range = await loadPublicSlotsByDate(admin, publicRangeContext(studio, service.default_duration_minutes, null), dates);
       if (!range.ok) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
       const days = range.scanned.map((date) => ({
         date,
@@ -226,8 +202,8 @@ export async function fetchPublicSlotsAction(params: {
       admin,
       studio,
       params.date,
-      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
-      chosen.id,
+      service.default_duration_minutes,
+      null,
     );
     return { ok: true, slots: filterFutureSlots(slots) };
   } catch (err) {
@@ -243,7 +219,6 @@ export async function fetchNextAvailableDateAction(params: {
   slug: string;
   serviceId: string;
   fromDate: string;
-  practitionerId?: string | null;
 }): Promise<
   { ok: true; date: string | null } | { ok: false; error: string }
 > {
@@ -282,15 +257,6 @@ export async function fetchNextAvailableDateAction(params: {
   }
   if (!service) return { ok: false, error: "Service not found." };
 
-  const chosen = parseChosenPractitionerId(params.practitionerId);
-  if (!chosen.ok) return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-  if (chosen.id) {
-    const offered = await loadPractitionerChoices(admin, studio.id, params.serviceId);
-    if (!offered.some((o) => o.id === chosen.id)) {
-      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-    }
-  }
-
   const today = todayInTz(studio.timezone);
   const horizon = horizonRangeInStudioTz(
     studio.timezone,
@@ -314,11 +280,7 @@ export async function fetchNextAvailableDateAction(params: {
 
   const range = await loadPublicSlotsByDate(
     admin,
-    publicRangeContext(
-      studio,
-      { id: params.serviceId, default_duration_minutes: service.default_duration_minutes },
-      chosen.id,
-    ),
+    publicRangeContext(studio, service.default_duration_minutes, null),
     dates,
     nowRef,
     { stopAfterFirstMatch: true },
@@ -350,6 +312,7 @@ export type PublicBookResult =
         | "booking_steps_required"
         | typeof NEW_CLIENT_WAITLIST_REFUSAL_CODE
         | typeof NEW_CLIENT_ADMISSION_REFUSAL_CODE
+        | "invitation_card_required"
         | "invitation_refused"
         | "invitation_consumed"
         | "invitation_booking_indeterminate"
@@ -363,7 +326,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const slug = trimmed(formData.get("slug"));
   const serviceId = trimmed(formData.get("service_id"));
   const startsAtRaw = trimmed(formData.get("starts_at"));
-  const chosenPractitioner = parseChosenPractitionerId(formData.get("practitioner_id"));
   const name = trimmed(formData.get("name"));
   const email = trimmed(formData.get("email")).toLowerCase();
   const smsConsent = formData.get("sms_consent") === "true";
@@ -529,20 +491,15 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: NEW_CLIENT_MUST_BOOK_CONSULTATION_ERROR };
   }
 
-  if (!chosenPractitioner.ok) {
-    return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-  }
-  const practitionerChoiceId = chosenPractitioner.id;
-  if (practitionerChoiceId) {
-    const offered = await loadPractitionerChoices(admin, studio.id, serviceId);
-    if (!offered.some((o) => o.id === practitionerChoiceId)) {
-      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-    }
-  }
-
   const dateStr = localDateString(start, studio.timezone);
   try {
-    const slots = await getPublicSlots(admin, studio, dateStr, service, practitionerChoiceId);
+    const slots = await getPublicSlots(
+      admin,
+      studio,
+      dateStr,
+      service.default_duration_minutes,
+      null,
+    );
     const free = slots.some((s) => new Date(s.start).getTime() === start.getTime());
     if (!free) {
       return {
@@ -561,6 +518,18 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const normalizedEmail = normalizeEmail(email);
   if (!normalizedEmail) {
     return { ok: false, error: "Enter a valid email address." };
+  }
+
+  // Security: a direct action call must prove the recipient before learning anything about a saved card.
+  if (studio.booking_all_card_mode != null && invitationAuth?.kind === "authorized") {
+    const { data, error } = await admin.rpc("resolve_waitlist_invitation_recipient_identity", {
+      p_raw_token: invitationAuth.rawToken,
+      p_raw_capability: invitationCapability,
+    });
+    const row = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    if (error || row?.result !== "resolved" || typeof row.email !== "string" || normalizeEmail(row.email) !== normalizedEmail) {
+      return { ok: false, code: "invitation_refused", error: "Please reopen your invitation and verify your email." };
+    }
   }
 
   const { data: existingClientRaw, error: lookupErr } = await readWithPreferredName((includePreferred) =>
@@ -608,6 +577,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     invitationAuth?.kind === "authorized" && waitlistBookingCommandEnabled()
       ? invitationAuth
       : null;
+  if (studio.booking_all_card_mode != null && invitationAuth?.kind === "authorized") {
+    if (!invitedCommand) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
+    if (!existingClient || !await verifySavedBookingCard(studio.id, existingClient.id, studio.booking_all_card_mode)) {
+      return { ok: false, code: "invitation_card_required", error: "Save or replace your card in the portal or contact the studio." };
+    }
+  }
   if (invitationAuth?.kind === "authorized" && !invitedCommand) {
     const redeemed = await consumeInvitationForBooking(
       invitationAuth,
@@ -746,8 +721,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     p_referral_source: referralSource,
   };
   const atomicEntryId = redeemedEntryId;
-  const clientChosePractitioner =
-    !invitedCommand && practitionerChoiceId != null && (clientType === "new" || !atomicEntryId);
   const { data: rpcRows, error: rpcErr } = invitedCommand
     ? await admin.rpc("redeem_and_book_waitlist_invitation", {
         p_raw_token: invitedCommand.rawToken,
@@ -766,11 +739,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         p_referral_source: referralSource,
       })
     : clientType === "new"
-    ? await admin.rpc(
-        practitionerChoiceId
-          ? "create_public_appointment_for_new_client_v2"
-          : "create_public_appointment_for_new_client",
-        {
+    ? await admin.rpc("create_public_appointment_for_new_client", {
         ...commitArgs,
         p_client_name: clientName,
         p_client_email: email,
@@ -778,22 +747,19 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         p_sms_consent_at: resolvedClientId ? null : clientSmsConsentAt,
         p_legacy_bridge_waitlist: newClientAdmissionLegacyBridgeWaitlist(studio.slug),
         p_entry_id: atomicEntryId,
-        ...(practitionerChoiceId ? { p_practitioner_id: practitionerChoiceId } : {}),
       })
     : atomicEntryId
     ? await admin.rpc("create_waitlist_public_appointment", {
         ...commitArgs,
         p_entry_id: atomicEntryId,
       })
-    : practitionerChoiceId
-    ? await admin.rpc("create_public_appointment_v2", {
-        ...commitArgs,
-        p_practitioner_id: practitionerChoiceId,
-      })
     : await admin.rpc("create_public_appointment", commitArgs);
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
   const rawCommandResult = (commandRow?.result as string | undefined) ?? null;
 
+  if (rpcErr?.code === "HB071") {
+    return { ok: false, error: "A valid authorized card is required. Please contact the studio for help with this invitation." };
+  }
   if (invitedCommand && rpcErr) {
     if (rpcErr.code === "PGRST202" || rpcErr.code === "42883") {
       console.error(
@@ -881,15 +847,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: archivedClientCollisionError(studio.name) };
   }
 
-  if (
-    !rpcErr &&
-    !invitedCommand &&
-    rawCommandResult !== null &&
-    PRACTITIONER_CHOICE_REFUSALS.has(rawCommandResult)
-  ) {
-    return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-  }
-
   const committedClientId =
     (commandRow?.client_id as string | undefined) ?? resolvedClientId;
   if (!rpcErr && !committedClientId) {
@@ -967,9 +924,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     if (commandResult === "invalid_service") {
       return { ok: false, error: "Service no longer available." };
     }
-    if (PRACTITIONER_CHOICE_REFUSALS.has(commandResult)) {
-      return { ok: false, error: PRACTITIONER_UNAVAILABLE_MESSAGE };
-    }
     logInternalBookingError("public_booking_command_refused", {
       code: failureCode(null, commandResult),
       studioId: studio.id,
@@ -1038,7 +992,11 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
 
   const assignedPractitionerId =
     (commandRow?.practitioner_id as string | null | undefined) ?? null;
-  type AssignedPractitioner = StaffRecipient;
+  type AssignedPractitioner = {
+    id: string;
+    display_name: string | null;
+    email: string | null;
+  };
   const assignedPractitioner: AssignedPractitioner | null = assignedPractitionerId
     ? await postCommit<AssignedPractitioner | null>(
         "public_booking_practitioner_lookup_threw",
@@ -1046,7 +1004,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
         async () => {
           const { data: pr, error: prErr } = await admin
             .from("practitioners")
-            .select("id, user_id, display_name, email")
+            .select("id, display_name, email")
             .eq("id", assignedPractitionerId)
             .eq("studio_id", studio.id)
             .maybeSingle();
@@ -1206,33 +1164,29 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
       manageUrl,
     }),
   );
-  if (studio.notify_practitioner_on_new_booking !== false) {
-    const owners: StaffRecipient[] = clientChosePractitioner
-      ? []
-      : await postCommit<StaffRecipient[]>("public_booking_owner_lookup_threw", [], () =>
-          loadActiveOwners(admin, studio.id),
-        );
-    for (const recipient of newBookingEmailRecipients(assignedPractitioner, owners)) {
-      await postCommit("public_booking_practitioner_email_threw", undefined, () =>
-        sendBookingNotificationToPractitioner({
-        nameReader: admin,
-          appointment: created,
-          service,
-          studio,
-          practitionerName:
-            recipient.display_name?.trim() ||
-            recipient.email ||
-            "Practitioner",
-          practitionerEmail: recipient.email as string,
-          clientName,
-          clientEmail: email,
-          clientPhone,
-          notes,
-          appointmentUrl: `${appOrigin}/calendar/${createdId}`,
-          referralSourceLabel: referralSourceLabel(referralSource),
-        }),
-      );
-    }
+  if (
+    assignedPractitioner?.email &&
+    studio.notify_practitioner_on_new_booking !== false
+  ) {
+    await postCommit("public_booking_practitioner_email_threw", undefined, () =>
+      sendBookingNotificationToPractitioner({
+      nameReader: admin,
+        appointment: created,
+        service,
+        studio,
+        practitionerName:
+          assignedPractitioner.display_name?.trim() ||
+          assignedPractitioner.email ||
+          "Practitioner",
+        practitionerEmail: assignedPractitioner.email as string,
+        clientName,
+        clientEmail: email,
+        clientPhone,
+        notes,
+        appointmentUrl: `${appOrigin}/calendar/${createdId}`,
+        referralSourceLabel: referralSourceLabel(referralSource),
+      }),
+    );
   }
 
   await postCommit("public_booking_revalidate_threw", undefined, () => {

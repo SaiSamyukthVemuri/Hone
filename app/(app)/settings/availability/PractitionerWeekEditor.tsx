@@ -61,6 +61,7 @@ export function PractitionerWeekEditor({
   const [pending, startTransition] = useTransition();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [conflicts, setConflicts] = useState<AvailabilityConflictView[]>([]);
+  const [conflictsUnchecked, setConflictsUnchecked] = useState(false);
   const [editingDow, setEditingDow] = useState<number | null>(null);
   const [draft, setDraft] = useState<{ is_open: boolean; open: string; close: string }>({
     is_open: true,
@@ -81,11 +82,13 @@ export function PractitionerWeekEditor({
   function run(action: () => Promise<AvailabilityActionResult>, okText: string, onOk?: () => void) {
     setMsg(null);
     setConflicts([]);
+    setConflictsUnchecked(false);
     startTransition(async () => {
       const r = await action();
       if (r.ok) {
         setMsg({ ok: true, text: okText });
         setConflicts(r.conflicts ?? []);
+        setConflictsUnchecked(r.conflictsUnchecked === true);
         setEditingDow(null);
         setConfirmResetWeek(false);
         onOk?.();
@@ -187,6 +190,12 @@ export function PractitionerWeekEditor({
           className={`text-sm ${msg.ok ? "text-emerald-600" : "text-red-600"}`}
         >
           {msg.text}
+        </p>
+      )}
+
+      {conflictsUnchecked && (
+        <p role="alert" className="rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100">
+          We couldn’t check for booked appointments outside these hours. Look over the calendar before you rely on the change.
         </p>
       )}
 

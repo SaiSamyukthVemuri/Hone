@@ -6,40 +6,55 @@ import type { Choices, Reminder } from "@/lib/portal/reminder-preferences";
 import { saveReminderChoice } from "./notification-actions";
 import styles from "./portal-home.module.css";
 
+type Status = { key: Reminder; checked: boolean } & (
+  | { phase: "saving" } | { phase: "saved" } | { phase: "failed"; problem: string }
+);
+
 export function PortalNotificationsForm({ clientId, choices, offered, smsNotice }: {
   clientId: string; choices: Choices; offered: Choices; smsNotice: string;
 }) {
-  const [pending, setPending] = useState<{ key: Reminder; checked: boolean } | null>(null);
-  const [message, setMessage] = useState("");
+  const [status, setStatus] = useState<Status | null>(null);
+  const saving = status?.phase === "saving";
   async function change(key: Reminder, checked: boolean) {
-    setPending({ key, checked });
-    setMessage("Saving…");
+    setStatus({ key, checked, phase: "saving" });
     try {
       const result = await saveReminderChoice(clientId, key, checked);
-      setMessage(result.ok ? "Reminder saved." : result.error);
+      setStatus(result.ok ? { key, checked, phase: "saved" }
+        : { key, checked, phase: "failed", problem: `Your change wasn’t saved. ${result.error}` });
     } catch (error) {
-      setMessage(actionFailureMessage(error));
-    } finally {
-      setPending(null);
+      setStatus({ key, checked, phase: "failed", problem: actionFailureMessage(error) });
     }
   }
   function option(key: Reminder, label: string, note: string) {
     if (!offered[key]) return null;
+    const own = status?.key === key ? status : null;
     return (
-      <label className="flex min-h-12 cursor-pointer items-start gap-3 border-t border-[#e8e5de] py-4">
-        <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#141410]"
-          checked={pending?.key === key ? pending.checked : choices[key]} disabled={pending !== null}
-          onChange={(event) => void change(key, event.currentTarget.checked)} />
-        <span><strong className="font-medium">{label}</strong>
-          <span className="mt-1 block text-sm text-[#605e57]">{note}</span></span>
-      </label>
+      <div data-reminder={key} className="border-t border-[#e8e5de] py-4">
+        <label className="flex min-h-12 cursor-pointer items-start gap-3">
+          <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#141410]"
+            checked={own && own.phase !== "failed" ? own.checked : choices[key]} disabled={saving}
+            onChange={(event) => void change(key, event.currentTarget.checked)} />
+          <span><strong className="font-medium">{label}</strong>
+            <span className="mt-1 block text-sm text-[#605e57]">{note}</span></span>
+        </label>
+        <p role="status" className="ml-8 min-h-5 text-sm text-[#605e57]">
+          {own?.phase === "saving" ? "Saving…" : own?.phase === "saved" ? "✓ Saved" : ""}
+        </p>
+        {own?.phase === "failed" && (
+          <div role="alert" className="ml-8 mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-[#883925]">
+            <span>{own.problem}</span>
+            <button type="button" className="min-h-11 font-medium underline underline-offset-4"
+              onClick={() => void change(key, own.checked)}>Try again</button>
+          </div>
+        )}
+      </div>
     );
   }
   return (
     <div className={styles.stack}>
-      <div className="rounded-xl bg-[#f3f1e9] px-5 py-4 text-sm" role="status">
-        {message || "Choose your appointment reminders. Changes save automatically."}
-      </div>
+      <p className="rounded-xl bg-[#f3f1e9] px-5 py-4 text-sm">
+        Choose your appointment reminders. Each change saves on its own.
+      </p>
       <section className={styles.paper}>
         <h2>Appointments</h2>
         <p className="mb-4 text-sm text-[#605e57]">Booking confirmations, changes and cancellations are separate from reminders.</p>

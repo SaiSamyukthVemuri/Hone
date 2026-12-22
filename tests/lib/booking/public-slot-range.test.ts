@@ -26,10 +26,6 @@ const scenario = {
   practitioners: [] as Array<{ id: string; role: string }>,
   servicePractitioners: [] as Array<{ practitioner_id: string }>,
 };
-vi.mock("@/lib/booking/no-preference-slots", () => ({
-  narrowToNoPreference: async (_a: unknown, _s: unknown, _v: unknown, _m: unknown, days: Array<{ slots: unknown[] }>) =>
-    days.filter((d) => d.slots.length > 0),
-}));
 vi.mock("@/lib/booking/queries", () => ({
   getStudioBySlug: async () => scenario.studio,
 }));
@@ -317,7 +313,6 @@ describe("SCH-003 reschedule range preserves the original appointment timeline",
     studioId: "studio-1", timezone: "America/Toronto", publicBookingHorizonMonths: 3,
     bufferMinutes: 0, serviceDurationMinutes: 60, practitionerCapacityEnabled: true,
     practitionerId: "P", excludeReservation: { sourceKind: "appointment" as const, sourceId: "original" },
-    noPreferenceServiceId: null,
   };
   const load = (context = ctx, dates = [date]) => loadPublicSlotsByDate(createAdminClient(), context, dates, new Date());
   const personal = (row: Record<string, unknown>, practitioner_id = "P", studio_id = "studio-1") => ({ ...row, practitioner_id, studio_id });
@@ -386,7 +381,7 @@ it("removes held canonical starts without offering the end of a hold as a new st
   scenario.defaults = [{ ...openDay(1), close_time: "12:00" }];
   const context = {
     studioId: "studio-1", timezone: "UTC", publicBookingHorizonMonths: 3,
-    bufferMinutes: 0, serviceDurationMinutes: 30, noPreferenceServiceId: null,
+    bufferMinutes: 0, serviceDurationMinutes: 30,
   };
   const admin = createAdminClient();
   const baseline = await loadPublicSlotsByDate(admin, context, [date]);
@@ -519,6 +514,38 @@ describe("Any available at a capacity studio shows the union of eligible practit
     scenario.defaults = [openDay(1)];
     expect((await starts({ ...ctx, practitionerCapacityEnabled: false })).length).toBe(8);
     expect(queries.some((q) => q.table === "practitioners")).toBe(false);
+  });
+});
+
+describe("a chosen practitioner at a studio without capacity mode (individual hours, 0565)", () => {
+  const date = "2026-10-05";
+  const ctx = {
+    studioId: "studio-1", timezone: "America/Toronto", publicBookingHorizonMonths: 3,
+    bufferMinutes: 0, serviceDurationMinutes: 60, practitionerCapacityEnabled: false, practitionerId: "A",
+  };
+  const starts = async (context: Record<string, unknown>) => {
+    const out = await loadPublicSlotsByDate(createAdminClient(), context as never, [date], new Date());
+    if (!out.ok) throw new Error(out.error);
+    return out.byDate[0]?.slots.map((s) => s.start) ?? [];
+  };
+  beforeEach(() => {
+    scenario.defaults = [openDay(1)];
+    scenario.overrides = [];
+    scenario.personalDefaults = [
+      { ...openDay(1), open_time: "10:00", close_time: "13:00", practitioner_id: "A", studio_id: "studio-1" },
+    ];
+    scenario.reservations = [
+      { starts_at: "2026-10-05T15:00:00Z", ends_at: "2026-10-05T16:00:00Z", source_kind: "appointment", source_id: "x", resource_key: "studio-1" },
+    ];
+  });
+  it("switched on: their own hours, and any booking in the studio still blocks the time", async () => {
+    expect(await starts({ ...ctx, practitionerHoursEnabled: true })).toEqual(["2026-10-05T14:00:00.000Z", "2026-10-05T16:00:00.000Z"]);
+  });
+  it("not switched on: the studio's hours, and the saved personal hours are never read", async () => {
+    const off = await starts({ ...ctx, practitionerHoursEnabled: false });
+    expect(off).toHaveLength(7);
+    expect(off).toEqual(await starts({ ...ctx, practitionerId: null }));
+    expect(scopedFilters.some(({ filters }) => filters.some(([key]) => key === "practitioner_id"))).toBe(false);
   });
 });
 

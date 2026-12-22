@@ -1,7 +1,6 @@
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
 import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { notFound, redirect } from "next/navigation";
-import { loadPractitionerChoices, type PractitionerChoice } from "@/lib/booking/practitioner-choice";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -11,6 +10,7 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { PublicBookForm } from "./PublicBookForm";
+import { SignedInChoice } from "./SignedInChoice";
 import {
   getNewClientAdmissionMode,
   publicNewClientSurface,
@@ -79,7 +79,8 @@ export default async function PublicBookingPage({
   if (canSignIn) {
     const access = await getCurrentPortalSessionState({ recordVisit: false });
     if (access.kind === "active" && access.session.studioId === studio.id) {
-      redirect(studio.booking_steps_v6_enabled === true ? `/book/${studio.slug}/visit` : "/portal?view=booking");
+      if (studio.booking_steps_v6_enabled !== true) redirect(`/portal?studio=${encodeURIComponent(studio.slug)}&view=booking`);
+      return <SignedInChoice slug={studio.slug} studioName={studio.name} />;
     }
   }
 
@@ -91,16 +92,6 @@ export default async function PublicBookingPage({
     if (card.kind === "ready" && card.policy === firstVisitSetup.cardPolicy) {
       firstVisitSetup.cardConnection = { stripeAccountId: card.stripeAccountId, publishableKey: card.publishableKey };
     }
-  }
-
-  const practitionerChoices: Record<string, PractitionerChoice[]> = {};
-  if (studio.public_practitioner_choice_enabled === true) {
-    const lists = await Promise.all(
-      services.map((svc) => loadPractitionerChoices(admin, studio.id, svc.id)),
-    );
-    services.forEach((svc, i) => {
-      if (lists[i].length > 0) practitionerChoices[svc.id] = lists[i];
-    });
   }
 
   const today = todayInTz(studio.timezone);
@@ -155,7 +146,6 @@ export default async function PublicBookingPage({
               firstVisitSetup={firstVisitSetup}
               studioAddress={studio.address ?? null}
               services={services}
-              practitionerChoices={practitionerChoices}
               defaultDate={today}
               minDate={horizon.minDateStr}
               maxDate={horizon.maxDateStr}

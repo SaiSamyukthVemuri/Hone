@@ -27,14 +27,13 @@ function viewFor(value: unknown, panels: Panels): View {
   return VIEWS.find(view => value === view && panels[view]) ?? "overview";
 }
 
-export function PortalViews({ initialView, panels, header, greeting, contact, count, paymentInTasks, visitBookingHref }: {
+export function PortalViews({ initialView, panels, header, greeting, contact, count, visitBookingHref }: {
   initialView?: string | string[];
   panels: Panels;
   header?: ReactNode;
   greeting?: ReactNode;
   contact?: ReactNode;
   count?: number;
-  paymentInTasks?: boolean;
   visitBookingHref?: string | null;
 }) {
   const initial = viewFor(initialView, panels);
@@ -48,7 +47,7 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
       const url = new URL(window.location.href);
       const recordsAnchor = ["#forms-to-sign", "#portal-tasks", "#portal-payment", "#add-card"].includes(url.hash);
       const cardAnchor = url.hash === "#portal-payment" || url.hash === "#add-card";
-      const next = cardAnchor && !paymentInTasks && panels.payments
+      const next = cardAnchor && panels.payments
         ? "payments" : recordsAnchor ? "records" : viewFor(url.searchParams.get("view"), panels);
       setVisited(previous => previous.has(next) ? previous : new Set([...previous, next]));
       setView(next);
@@ -65,7 +64,7 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
       window.removeEventListener("popstate", onNavigate);
       window.removeEventListener("hashchange", onNavigate);
     };
-  }, [panels, paymentInTasks]);
+  }, [panels]);
 
   useLayoutEffect(() => {
     const id = target.current;

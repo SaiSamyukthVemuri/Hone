@@ -2,6 +2,7 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { chartingRolloutEnabledFor, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
 const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 20_000;
@@ -10,11 +11,11 @@ async function seedZeroMachineStudio() {
   const seed = await seedE2eStudio();
   // Every test here is about a studio the rollout does NOT reach. Other workers may enroll their own studios; this one must answer off.
   if (await chartingRolloutEnabledFor(seed.studioId)) throw new Error("precondition: the charting rollout must be off for this studio");
-  const member = await seedE2eMember(seed);
+  const member = await seedE2eMember(seed, { chartingView: "current" });
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, seed.studioId, `Synthetic Client ${seed.studioId.slice(0, 4)}`, `client-${seed.studioId.slice(0, 8)}@example.test`]);
   for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === "dectro-apilus:xcell-pur")) {
-    await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
+    await publishMachineContractFixture(c);
   }
   const machines = await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [seed.studioId]);
   expect(machines[0]!.n, "the studio starts with ZERO machines of any kind").toBe(0);
@@ -45,6 +46,14 @@ async function noOverflow(page: Page) {
 const pill = (page: Page, label: string) => page.locator("button", { hasText: new RegExp(`^${label}$`) }).and(page.locator(":not([data-testid^='machine-mode-'])")).first();
 const draft = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
 const modality = (page: Page) => page.getByTestId("modality-select");
+const chart = (page: Page) => page.getByTestId("charting-view-root");
+async function switchChartingView(page: Page, view: "current" | "new") {
+  const toggle = page.getByTestId("charting-view-toggle");
+  await expect(toggle).toBeVisible();
+  await toggle.click();
+  await expect(chart(page)).toHaveAttribute("data-charting-view", view, { timeout: T });
+  await expect(toggle).toHaveAttribute("aria-checked", String(view === "new"));
+}
 async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
   await modality(page).selectOption("Multiplex");
@@ -87,7 +96,7 @@ for (const device of DEVICES) {
     if (device.viewport) test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
     const narrowOnly: typeof test = device.name !== "desktop 1280" ? test : DECLARE_NOTHING;
     test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== device.only, `runs in the ${device.only} project`); });
-    test("pill from the first visit, type and switch modes, save, reopen, next visit; no New View toggle", async ({ page }) => {
+    test("MultiPlex draft survives Classic and New, saves, reopens and recalls on the next visit", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
@@ -99,7 +108,7 @@ for (const device of DEVICES) {
       await expect(modality(page).locator('option[value="Multiplex"]')).toHaveText("MultiPlex");
       await pill(page, "Blend").click();
       await expect(modality(page).locator('option[value="Multiplex"]'), "Blend has no MultiPlex").toHaveCount(0);
-      await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);
+      await expect(chart(page)).toHaveAttribute("data-charting-view", "current");
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");
@@ -124,6 +133,14 @@ for (const device of DEVICES) {
       await inputs.nth(3).fill(V.flashDur);
       await inputs.nth(4).fill(V.flashInt);
       await inputs.nth(5).fill(V.pulses);
+      for (const view of ["new", "current"] as const) {
+        await switchChartingView(page, view);
+        await expect(modality(page)).toHaveValue("Multiplex");
+        await expect(inputs).toHaveCount(7);
+        for (const [index, value] of Object.values(V).entries()) await expect(inputs.nth(index)).toHaveValue(value);
+        expect(await blocksOf(sessionId)).toHaveLength(0);
+        await noOverflow(page);
+      }
       await pill(page, "Blend").click();
       await chooseMultiplex(page);
       await expect(inputs.nth(1)).toHaveValue(V.slowDur);
@@ -245,16 +262,20 @@ for (const device of DEVICES) {
 }
 test.describe("a studio with the rollout OFF", () => {
   test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "chromium", "chromium project only"); });
-  test("gets MultiPlex and NO New View toggle", async ({ page }) => {
+  test("offers the same MultiPlex choice in Classic and New outside the machine rollout", async ({ page }) => {
     const s = await seedZeroMachineStudio();
     await loginByMagicLink(page, s.member.email);
     await startSession(page, s.clientId);
-    await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);
+    await expect(chart(page)).toHaveAttribute("data-charting-view", "current");
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await pill(page, "Thermolysis").click();
     await expect(modality(page).locator('option[value="Multiplex"]')).toHaveCount(1, { timeout: T });
     await expect(page.getByTestId("mode-multiplex")).toHaveCount(0);
-    await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);
+    await switchChartingView(page, "new");
+    await expect(modality(page).locator('option[value="Multiplex"]')).toHaveCount(1);
+    await expect(page.getByTestId("mode-multiplex")).toHaveCount(0);
+    await switchChartingView(page, "current");
+    await expect(modality(page).locator('option[value="Multiplex"]')).toHaveCount(1);
   });
 });
 for (const device of [

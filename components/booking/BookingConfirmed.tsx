@@ -6,7 +6,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 
 // Security: a booking session never opens the portal; a first visit gets the usual one-time email link.
-export type ConfirmedPortalAccess = { kind: "session" } | { kind: "email"; email: string; studioSlug: string } | null;
+export type ConfirmedPortalAccess = { kind: "session"; studioSlug: string } | { kind: "email"; email: string; studioSlug: string } | null;
 
 export function BookingConfirmed({
   serviceName,
@@ -62,7 +62,7 @@ export function BookingConfirmed({
       ) : null}
       <div className="flex flex-wrap gap-3">
         {portal?.kind === "session" ? (
-          <Link href="/portal" className={buttonClasses({ variant: "primary" })}>Go to client portal</Link>
+          <Link href={`/portal?studio=${encodeURIComponent(portal.studioSlug)}`} className={buttonClasses({ variant: "primary" })}>Go to client portal</Link>
         ) : portal?.kind === "email" && !sent ? (
           <Button type="button" variant="primary" pending={pending} onClick={sendPortalLink}>Go to client portal</Button>
         ) : null}

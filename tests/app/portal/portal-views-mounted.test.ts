@@ -49,14 +49,13 @@ it("uses browser history and leaves the right navigation item current", () => {
   expect(host.querySelector('[aria-current="page"]')?.textContent).toBe("Overview");
   expect(document.activeElement?.id).toBe("view-overview");
 });
-it.each([true, false])("opens the payment form from #add-card (authorization pending=%s)", paymentInTasks => {
+it("opens Payment methods from #add-card, the card's only home", () => {
   history.replaceState(null, "", "/portal#add-card");
-  const card = createElement("div", { id: "portal-payment" }, "Add a card");
-  act(() => root.render(createElement(PortalViews, { paymentInTasks, panels: {
+  act(() => root.render(createElement(PortalViews, { panels: {
     overview: { label: "Overview", body: "Welcome" },
-    records: { label: "Forms", body: paymentInTasks ? card : "Your forms" },
-    payments: { label: "Payments", body: paymentInTasks ? "Your receipts" : card },
+    records: { label: "Forms", body: "Your forms" },
+    payments: { label: "Payments", body: createElement("section", { id: "portal-payment" }, "Payment methods") },
   } })));
   expect(document.activeElement?.id).toBe("portal-payment");
-  expect(host.querySelector('[aria-current="page"]')?.textContent).toBe(paymentInTasks ? "Forms" : "Payments");
+  expect(host.querySelector('[aria-current="page"]')?.textContent).toBe("Payments");
 });

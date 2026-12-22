@@ -308,7 +308,7 @@ async function SterilePrint({
           <FieldLine
             label="Expiry date"
             value={
-              r.expiry_date && !isSupplyDiscarded(r.date_discarded)
+              r.expiry_date && !isSupplyDiscarded(r.date_discarded) && r.used_up_on == null
                 ? `${dateOnly(r.expiry_date)}${supplyExpiryPrintMarker(r.expiry_date, today)}`
                 : dateOnly(r.expiry_date)
             }
@@ -318,6 +318,9 @@ async function SterilePrint({
               label="Date discarded"
               value={dateOnly(r.date_discarded)}
             />
+          )}
+          {r.used_up_on != null && (
+            <FieldLine label="Date used up" value={dateOnly(r.used_up_on)} />
           )}
           {r.notes && <FieldLine label="Notes" value={r.notes} />}
           <p className="text-[11px] text-neutral-500">

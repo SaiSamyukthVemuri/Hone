@@ -108,29 +108,6 @@ afterAll(async () => {
   await closePool();
 });
 
-
-/**
- * HON-146 (0566): an active, eligible colleague. No preference is bookable only
- * while someone eligible can take the service, so the attribution cases below
- * keep one practitioner working while the owner is gone.
- */
-async function addActiveColleague(s: Studio): Promise<string> {
-  const id = randomUUID();
-  const user = randomUUID();
-  const email = `colleague-${id.slice(0, 8)}@harness.local`;
-  await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [user, email]);
-  await adminQuery(
-    `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active)
-     values ($1, $2, $3, 'Colleague', $4, 'practitioner', true)`,
-    [id, s.studioId, user, email],
-  );
-  await adminQuery(
-    `insert into public.service_practitioners (studio_id, service_id, practitioner_id)
-     values ($1, $2, $3) on conflict (service_id, practitioner_id) do nothing`,
-    [s.studioId, s.serviceId, id],
-  );
-  return id;
-}
 describe("success — the appointment and its audit row are created together", () => {
   it("creates a confirmed appointment with server-derived values", async () => {
     const row = await book(A, at(3, 10));
@@ -366,10 +343,9 @@ describe("the caller cannot request privileged behaviour", () => {
     }
   });
 
-  it("assigns server-side, by the resolver's rule (HON-146, 0566), whoever the caller is", async () => {
+  it("assigns the single active owner", async () => {
     const s = await seedPublicStudio("owner-assign");
-    // A second, non-owner practitioner competes on the same terms: equal load
-    // and no prior assignment, so the deterministic tie-break (the lower id) decides.
+    // A second, non-owner practitioner must never be chosen.
     const other = randomUUID();
     const otherUser = randomUUID();
     await adminQuery(`insert into auth.users (id,email) values ($1,$2)`, [
@@ -383,12 +359,12 @@ describe("the caller cannot request privileged behaviour", () => {
     );
     const r = await book(s, at(9, 10));
     expect(r.result).toBe("created");
-    expect(r.practitioner_id).toBe([s.ownerId, other].sort()[0]);
+    expect(r.practitioner_id).toBe(s.ownerId);
   });
 
   // NOTE: a studio with no active owner is covered by the regression block
-  // below — it must still BOOK while someone eligible can take the service
-  // (assigned to them, HON-146), and is refused when nobody can.
+  // below — it must still BOOK (with a null practitioner), which is what the
+  // pre-0170 route did. Refusing was a silent visitor-facing regression.
 });
 
 describe("atomicity", () => {
@@ -607,22 +583,19 @@ describe("regressions from adversarial review", () => {
   it("preserves pre-0170 behaviour: a studio with no active owner can still book", async () => {
     // The old route inserted `practitioner_id: owner?.id ?? null` and SUCCEEDED.
     // Refusing here would take public booking down while the page still offers
-    // slots, so a null practitioner must remain bookable — while someone eligible
-    // can take the service (HON-146; the case with nobody is pinned below).
+    // slots, so a null practitioner must remain bookable.
     const s = await seedPublicStudio("no-active-owner");
-    const colleague = await addActiveColleague(s);
-    await adminQuery(`update public.practitioners set active = false where studio_id = $1 and role = 'owner'`, [
+    await adminQuery(`update public.practitioners set active = false where studio_id = $1`, [
       s.studioId,
     ]);
     const r = await book(s, at(5, 10));
     expect(r.result).toBe("created");
-    // HON-146 (0566): the booking goes to the practitioner who can take it.
-    expect(r.practitioner_id).toBe(colleague);
+    expect(r.practitioner_id).toBeNull();
     const a = await adminQuery(
       `select practitioner_id, status from public.appointments where id = $1`,
       [r.appointment_id],
     );
-    expect(a.rows[0].practitioner_id).toBe(colleague);
+    expect(a.rows[0].practitioner_id).toBeNull();
     expect(a.rows[0].status).toBe("confirmed");
   });
 
@@ -693,146 +666,122 @@ describe("practitioner attribution is resolved by the command, under the lock", 
     expect(a.rows[0].practitioner_id).toBe(ownerB);
   });
 
-  it("with no active owner it still books, assigned to the practitioner who can take it (HON-146)", async () => {
+  it("returns a NULL practitioner when no active owner remains, and still books", async () => {
     const s = await seedPublicStudio("owner-gone");
-    const colleague = await addActiveColleague(s);
-    await adminQuery(`update public.practitioners set active=false where studio_id=$1 and role='owner'`, [
+    await adminQuery(`update public.practitioners set active=false where studio_id=$1`, [
       s.studioId,
     ]);
     const r = await book(s, at(12, 10));
     expect(r.result).toBe("created");
-    expect(r.practitioner_id).toBe(colleague);
-  });
-
-  it("HON-146 (0566): with NO active practitioner at all nobody can take the service, so it is refused and writes nothing", async () => {
-    const s = await seedPublicStudio("nobody-active");
-    await adminQuery(`update public.practitioners set active=false where studio_id=$1`, [s.studioId]);
-    const r = await book(s, at(12, 12));
-    expect(r.result).toBe("time_unavailable");
-    expect(r.appointment_id).toBeNull();
-    const n = await adminQuery(`select count(*)::int n from public.appointments where studio_id = $1`, [s.studioId]);
-    expect(n.rows[0].n).toBe(0);
+    expect(r.practitioner_id).toBeNull();
   });
 });
 
-describe("HON-146 (0566): a No-preference booking on a capacity-off studio is assigned the resolver's pick", () => {
-  // Sam, 5 Dec: "assign 'No preference' bookings to an eligible practitioner who
-  // can actually take the full service." The pick is 0222's any-available rule:
-  // the lowest 7-day load, then the oldest last public assignment, then the id
-  // (a deterministic tie-break among equals, NOT a priority). Owners compete on
-  // the same terms as everyone else; nobody is the default.
-  //
-  // This replaces 0170's "exactly one active owner, otherwise NULL" on
-  // capacity-off studios. That rule refused to invent a winner by creation
-  // order; this one does not either: creation and insertion order never decide.
+describe("owner ambiguity — exactly one active owner, otherwise NULL", () => {
+  // The schema does not guarantee one active owner per studio. An earlier
+  // revision used `order by created_at asc limit 1`, silently inventing a
+  // product rule ("the oldest active owner receives all public bookings") that
+  // nothing declares and that would decide attribution, the notification
+  // recipient and the client-facing name by row creation order. The pre-0170
+  // route used `.maybeSingle()`, which errors on multiple rows and left the
+  // practitioner null — i.e. it already treated ambiguity as "no practitioner".
 
-  async function addOwner(studioId: string, label: string, opts: { createdAt?: string; id?: string } = {}) {
-    const id = opts.id ?? randomUUID();
+  async function addOwner(studioId: string, label: string, createdAt?: string) {
+    const id = randomUUID();
     const user = randomUUID();
-    const email = `${label}-${user.slice(0, 8)}@harness.local`;
+    const email = `${label}-${id.slice(0, 8)}@harness.local`;
     await adminQuery(`insert into auth.users (id,email) values ($1,$2)`, [user, email]);
     await adminQuery(
       `insert into public.practitioners (id,studio_id,user_id,display_name,email,role,active,created_at)
        values ($1,$2,$3,$4,$5,'owner',true, coalesce($6::timestamptz, now()))`,
-      [id, studioId, user, `Owner ${label}`, email, opts.createdAt ?? null],
+      [id, studioId, user, `Owner ${label}`, email, createdAt ?? null],
     );
     return id;
   }
-  // An id that sorts after any random one, so "lowest id" can never be it by chance.
-  const highId = () => `ffffffff-ffff-4fff-bfff-${randomUUID().slice(-12)}`;
-  const lowest = (ids: string[]) => [...ids].sort()[0];
 
-  it("a studio whose only practitioner is the owner: the owner, exactly as before", async () => {
-    const s = await seedPublicStudio("owners-one");
-    const r = await book(s, at(13, 12));
-    expect(r.result).toBe("created");
-    expect(r.practitioner_id).toBe(s.ownerId);
-    // ...and again: one practitioner takes every booking, whatever the load.
-    const again = await book(s, at(13, 14));
-    expect(again.practitioner_id).toBe(s.ownerId);
-  });
-
-  it("no active owner, one colleague working: the colleague", async () => {
+  it("ZERO active owners -> books with a NULL practitioner", async () => {
     const s = await seedPublicStudio("owners-zero");
-    const colleague = await addActiveColleague(s);
-    await adminQuery(`update public.practitioners set active=false where studio_id=$1 and role='owner'`, [
+    await adminQuery(`update public.practitioners set active=false where studio_id=$1`, [
       s.studioId,
     ]);
     const r = await book(s, at(13, 10));
     expect(r.result).toBe("created");
-    expect(r.practitioner_id).toBe(colleague);
+    expect(r.practitioner_id).toBeNull();
   });
 
-  it("two active owners: equal load picks by id; the next booking goes to the less-loaded one", async () => {
+  it("EXACTLY ONE active owner -> assigns that owner", async () => {
+    const s = await seedPublicStudio("owners-one");
+    const r = await book(s, at(13, 12));
+    expect(r.result).toBe("created");
+    expect(r.practitioner_id).toBe(s.ownerId);
+  });
+
+  it("TWO active owners -> books with a NULL practitioner, never an arbitrary winner", async () => {
     const s = await seedPublicStudio("owners-two");
     const second = await addOwner(s.studioId, "second");
-    const first = await book(s, at(13, 14));
-    expect(first.result, "two owners must not fail the booking").toBe("created");
-    expect(first.practitioner_id).toBe(lowest([s.ownerId, second]));
-    const next = await book(s, at(13, 16));
-    expect(next.practitioner_id).toBe(first.practitioner_id === s.ownerId ? second : s.ownerId);
+    const r = await book(s, at(13, 14));
+    expect(r.result, "ambiguity must not fail the booking").toBe("created");
+    expect(r.practitioner_id, "no owner may be arbitrarily chosen").toBeNull();
+    expect(r.practitioner_id).not.toBe(s.ownerId);
+    expect(r.practitioner_id).not.toBe(second);
   });
 
   it("created_at ordering does NOT decide the winner", async () => {
-    // An OLDER owner whose id sorts last: the oldest must not win on age.
+    // The defective rule was `order by created_at asc limit 1`. Seed a SECOND
+    // owner that is deliberately OLDER than the first; the result must still be
+    // null, not the older row.
     const s = await seedPublicStudio("owners-created-at");
-    const older = await addOwner(s.studioId, "older", { createdAt: "2020-01-01T00:00:00Z", id: highId() });
+    const older = await addOwner(s.studioId, "older", "2020-01-01T00:00:00Z");
     const r = await book(s, at(13, 16));
     expect(r.result).toBe("created");
-    expect(r.practitioner_id, "the oldest owner must NOT win").toBe(s.ownerId);
+    expect(r.practitioner_id, "the oldest owner must NOT win").toBeNull();
     expect(r.practitioner_id).not.toBe(older);
   });
 
   it("insertion order does NOT decide the winner", async () => {
     const s = await seedPublicStudio("owners-insert-order");
-    const a = await addOwner(s.studioId, "a", { id: highId() });
+    const a = await addOwner(s.studioId, "a");
     const b = await addOwner(s.studioId, "b");
     const r = await book(s, at(13, 18));
-    expect(r.practitioner_id).toBe(lowest([s.ownerId, a, b]));
-    expect(r.practitioner_id).not.toBe(a);
+    expect(r.practitioner_id).toBeNull();
+    expect([s.ownerId, a, b]).not.toContain(r.practitioner_id);
   });
 
-  it("a deactivated practitioner is never picked", async () => {
+  it("deactivating back down to one owner restores assignment", async () => {
     const s = await seedPublicStudio("owners-back-to-one");
     const extra = await addOwner(s.studioId, "extra");
+    expect((await book(s, at(14, 10))).practitioner_id).toBeNull();
     await adminQuery(`update public.practitioners set active=false where id=$1`, [extra]);
     const r = await book(s, at(14, 12));
     expect(r.practitioner_id).toBe(s.ownerId);
   });
 
-  it("a non-owner practitioner takes bookings on the same terms as the owner", async () => {
+  it("a non-owner practitioner never counts toward the owner set", async () => {
     const s = await seedPublicStudio("owners-with-member");
-    const member = await addActiveColleague(s);
-    const first = await book(s, at(14, 14));
-    const second = await book(s, at(14, 16));
-    expect([first.practitioner_id, second.practitioner_id].sort()).toEqual([s.ownerId, member].sort());
-  });
-
-  it("three active owners: three bookings spread across all three by load", async () => {
-    const s = await seedPublicStudio("owners-three");
-    const b = await addOwner(s.studioId, "b");
-    const c = await addOwner(s.studioId, "c");
-    const got = [];
-    for (const h of [10, 12, 14]) got.push((await book(s, at(15, h))).practitioner_id);
-    expect([...got].sort()).toEqual([s.ownerId, b, c].sort());
-  });
-
-  it("the pick is stamped, so a tie on load goes to the one assigned longest ago", async () => {
-    const s = await seedPublicStudio("owners-stamp");
-    const second = await addOwner(s.studioId, "second");
-    const first = await book(s, at(16, 10));
-    const stamped = await adminQuery(
-      `select id, last_public_assignment_at is not null as stamped from public.practitioners where studio_id=$1 and active order by id`,
-      [s.studioId],
+    const user = randomUUID();
+    const member = randomUUID();
+    const email = `member-${member.slice(0, 8)}@harness.local`;
+    await adminQuery(`insert into auth.users (id,email) values ($1,$2)`, [user, email]);
+    await adminQuery(
+      `insert into public.practitioners (id,studio_id,user_id,display_name,email,role,active)
+       values ($1,$2,$3,'Member',$4,'practitioner',true)`,
+      [member, s.studioId, user, email],
     );
-    expect(stamped.rows.filter((r) => r.stamped).map((r) => r.id)).toEqual([first.practitioner_id]);
-    // Cancel it: loads are equal again (0), so the never-assigned owner wins the tie.
-    await adminQuery(`update public.appointments set status='cancelled' where id=$1`, [first.appointment_id]);
-    const next = await book(s, at(16, 12));
-    expect(next.practitioner_id).toBe(first.practitioner_id === s.ownerId ? second : s.ownerId);
+    const r = await book(s, at(14, 14));
+    expect(r.practitioner_id, "one OWNER plus a member is still unambiguous").toBe(s.ownerId);
+  });
+
+  it("THREE active owners -> NULL (the bounded limit 2 still detects ambiguity)", async () => {
+    // The resolution reads at most two rows, because the decision only
+    // distinguishes zero / one / more-than-one. Three must behave like two.
+    const s = await seedPublicStudio("owners-three");
+    await addOwner(s.studioId, "b");
+    await addOwner(s.studioId, "c");
+    const r = await book(s, at(15, 10));
+    expect(r.result).toBe("created");
+    expect(r.practitioner_id).toBeNull();
   });
 });
-
 
 describe("precision — public booking accepts ONLY exact-millisecond instants", () => {
   // Postgres keeps microseconds; a browser ISO string never does. An earlier

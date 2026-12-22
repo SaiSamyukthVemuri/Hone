@@ -14,7 +14,10 @@ export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { e
     startTransition(async () => {
       const fd = new FormData();
       fd.set("enabled", String(next));
-      const r = await setPractitionerHoursEnabledAction(fd);
+      const r = await setPractitionerHoursEnabledAction(fd).catch(() => ({
+        ok: false as const,
+        error: "Could not save this setting. Check your connection and try again.",
+      }));
       if (!r.ok) {
         setOn(!next);
         setError(r.error);
@@ -41,10 +44,9 @@ export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { e
           <span id="practitioner-hours-help" className="text-sm text-neutral-500">
             Each practitioner can set their own weekly hours, days off and one-off
             changes. The calendar, staff booking, rescheduling and online booking
-            use them. With No preference, a client is offered a time only when
-            someone who offers the service is working, and is booked with them.
-            Bookings, blocked time and breaks still apply to the whole studio.
-            Turning this off keeps saved hours but stops using them.
+            with a chosen practitioner use them. Bookings, blocked time and breaks
+            still apply to the whole studio. Turning this off keeps saved hours but
+            stops using them.
           </span>
         </span>
       </label>
@@ -54,7 +56,7 @@ export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { e
         </p>
       )}
       {error && (
-        <p role="status" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-red-600">
           {error}
         </p>
       )}
