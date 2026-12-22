@@ -98,9 +98,28 @@ export async function deliverWelcomeEmail(
 const onboardingStatus = (result: StudioWelcomeResult): "sent" | "not_sent" | "failed" =>
   result === "sent" ? "sent" : result === "not_configured" ? "not_sent" : "failed";
 
+const welcomeResult = (result: StudioWelcomeResult): WelcomeEmailResult =>
+  result === "sent" ? "sent" : result === "not_configured" ? "not_configured" : "failed";
+
+export async function deliverRenewedOwnerWelcome(
+  admin: ReturnType<typeof createAdminClient>,
+  params: OwnerWelcomeParams,
+): Promise<WelcomeEmailResult> {
+  // Constraint: an email still owed must leave from its queue, or the five-minute job sends it a second time.
+  const owed = await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin));
+  if (owed === "none") return deliverWelcomeEmail(admin, params);
+  const attempt = await claimWelcomeEmailAttempt(admin, params.studioId);
+  if (attempt.error) markError("claim", "write_failed");
+  if (attempt.attemptId) {
+    const rec = await recordWelcomeEmailResult(admin, params.studioId, attempt.attemptId, onboardingStatus(owed));
+    if (rec.error) markError("stamp", "write_failed");
+  }
+  return welcomeResult(owed);
+}
+
 export async function welcomeNewAdminStudio(
   admin: ReturnType<typeof createAdminClient>,
-  params: OwnerWelcomeParams & { plan: PlanKey; onboarding: boolean },
+  params: OwnerWelcomeParams & { plan: PlanKey },
 ): Promise<WelcomeEmailResult> {
   let owed: { error: unknown } | null = null;
   try {
@@ -112,12 +131,12 @@ export async function welcomeNewAdminStudio(
     markError("owe", "write_failed");
     return "failed";
   }
-  const attempt = params.onboarding ? await claimWelcomeEmailAttempt(admin, params.studioId) : null;
-  if (attempt?.error) markError("claim", "write_failed");
+  const attempt = await claimWelcomeEmailAttempt(admin, params.studioId);
+  if (attempt.error) markError("claim", "write_failed");
   const result = await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin));
-  if (attempt?.attemptId) {
+  if (attempt.attemptId) {
     const rec = await recordWelcomeEmailResult(admin, params.studioId, attempt.attemptId, onboardingStatus(result));
     if (rec.error) markError("stamp", "write_failed");
   }
-  return result === "sent" ? "sent" : result === "not_configured" ? "not_configured" : "failed";
+  return welcomeResult(result);
 }

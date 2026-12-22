@@ -6,6 +6,8 @@ import {
 import { isUserId, decideBillingEvent } from "./webhook";
 import { matchesBillingMode } from "./billing-mode";
 import type { BillingStripeClient, createBillingStripeClient } from "./billing-client";
+import type { BillingOperatorAlert, UnappliedInvoiceReason } from "./paid-studio-alert";
+import type { RenewalVoidScope } from "./renewal-voids";
 
 type Client = ReturnType<typeof createBillingStripeClient>;
 export type PaidInvoiceCommand = {
@@ -25,6 +27,10 @@ type ScheduleCommand = {
   p_subscription: string; p_customer: string; p_attempt: string; p_user: string; p_cancel_at: string | null; p_event_at: string;
 };
 
+export type CancellationCommand = {
+  p_subscription: string; p_customer: string; p_attempt: string; p_user: string; p_reason: string | null;
+};
+
 function scheduledEnd(sub: Awaited<ReturnType<BillingStripeClient["retrieveSubscription"]>>): string | null {
   const end = sub.cancel_at ?? (sub.cancel_at_period_end ? sub.items[0]?.current_period_end ?? null : null);
   return end === null ? null : new Date(end * 1000).toISOString();
@@ -34,6 +40,13 @@ function unmatched(event: string, attempt: string, subscription: string): void {
   console.error(JSON.stringify({ event, attempt_id: attempt, subscription_id: subscription, timestamp: new Date().toISOString() }));
 }
 
+export type BillingInvoiceHooks = {
+  recordCancellation?: (command: CancellationCommand) => Promise<boolean>;
+  recordSchedule?: (command: ScheduleCommand) => Promise<boolean>;
+  reportUnrecognized?: (alert: BillingOperatorAlert) => Promise<boolean>;
+  reconcileVoids?: (scope: RenewalVoidScope) => Promise<void>;
+};
+
 export async function acceptBillingInvoice(
   raw: string,
   signature: string,
@@ -41,25 +54,36 @@ export async function acceptBillingInvoice(
     Pick<Client, "readInvoice">,
   env: SubscriptionEnv,
   apply: (command: PaidInvoiceCommand) => Promise<string>,
-  recordCancellation?: (command: { p_subscription: string; p_customer: string; p_attempt: string; p_user: string }) => Promise<boolean>,
-  recordSchedule?: (command: ScheduleCommand) => Promise<boolean>,
+  hooks: BillingInvoiceHooks = {},
 ): Promise<number> {
+  const { recordCancellation, recordSchedule, reportUnrecognized, reconcileVoids } = hooks;
   let event;
   try {
     event = client.constructEvent(raw, signature);
   } catch {
     return 400;
   }
-  if (
-    !matchesBillingMode(env, event.livemode) ||
-    (event.account && event.account !== env.HONE_BILLING_ACCOUNT_ID)
-  )
+  if (event.account && event.account !== env.HONE_BILLING_ACCOUNT_ID) {
+    console.error(JSON.stringify({
+      event: "billing_webhook_other_account", stripe_event_id: event.id, account_id: event.account, timestamp: new Date().toISOString(),
+    }));
     return 200;
+  }
+  if (!matchesBillingMode(env, event.livemode)) {
+    // Constraint: a live event can carry real money, so a test key must leave it with Stripe to retry.
+    if (event.livemode) {
+      console.error(JSON.stringify({ event: "billing_webhook_live_event_under_test_key", timestamp: new Date().toISOString() }));
+      return 503;
+    }
+    return 200;
+  }
   if (event.type === "customer.subscription.deleted" && event.object.id && recordCancellation) {
     const sub = await client.retrieveSubscription(event.object.id);
     const { hone_attempt_id: attempt, hone_user_id: user } = sub.metadata;
     if (sub.id === event.object.id && matchesBillingMode(env, sub.livemode) && sub.status === "canceled" && isUserId(attempt) && isUserId(user)) {
-      const recorded = await recordCancellation({ p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user });
+      const recorded = await recordCancellation({
+        p_subscription: sub.id, p_customer: sub.customer, p_attempt: attempt, p_user: user, p_reason: sub.cancellation_reason,
+      });
       if (recorded === false) unmatched("billing_subscription_cancel_unmatched", attempt, sub.id);
     }
     return 200;
@@ -92,17 +116,37 @@ export async function acceptBillingInvoice(
   const subscription = await client.retrieveSubscription(invoice.subscription);
   const attempt = subscription.metadata.hone_attempt_id;
   const plan = planForPriceId(invoice.price ?? "", env);
+  const firstOrRenewal = invoice.reason === "subscription_create" || invoice.reason === "subscription_cycle";
+  // Constraint: a paid invoice Hone does not apply leaves no row, so the stored alert is its only record.
+  const acknowledge = async (reason: UnappliedInvoiceReason): Promise<number> => {
+    if (invoice.status !== "paid" || !firstOrRenewal || !reportUnrecognized) return 200;
+    const stored = await reportUnrecognized({
+      event: "paid_invoice_not_applied_for_operator",
+      stripeEventId: event.id,
+      details: { attempt_id: attempt && isUserId(attempt) ? attempt : null, subscription_id: subscription.id, invoice_id: invoice.id, reason },
+    });
+    return stored ? 200 : 503;
+  };
   if (
     !attempt ||
     !isUserId(attempt) ||
-    !plan ||
     subscription.id !== invoice.subscription ||
     !invoice.customer ||
-    subscription.customer !== invoice.customer ||
-    invoice.currency !== "usd" ||
-    invoice.total !== PLANS[plan].unitAmount
+    subscription.customer !== invoice.customer
   )
-    return 200;
+    return plan || (attempt && isUserId(attempt)) ? acknowledge("subscription_not_recognized") : 200;
+  const unrecognized = !plan ? "unrecognized_price" : invoice.currency !== "usd" ? "unrecognized_currency"
+    : invoice.total !== PLANS[plan].unitAmount ? "unrecognized_amount" : null;
+  if (unrecognized) {
+    if (invoice.status !== "paid" || !firstOrRenewal || !reportUnrecognized) return 200;
+    const stored = await reportUnrecognized({
+      event: "paid_invoice_unrecognized_for_operator",
+      stripeEventId: event.id,
+      details: { attempt_id: attempt, subscription_id: subscription.id, invoice_id: invoice.id, reason: unrecognized },
+    });
+    return stored ? 200 : 503;
+  }
+  if (!plan) return 200;
   const decision = decideBillingEvent({
     event,
     subscription,
@@ -115,7 +159,7 @@ export async function acceptBillingInvoice(
   });
   if (decision.kind !== "apply" || !matchesBillingMode(env, subscription.items[0].price.livemode) ||
       (invoice.reason === "subscription_create" && decision.entitlement.plan !== plan))
-    return 200;
+    return acknowledge("subscription_not_recognized");
   const paid =
     invoice.status === "paid" &&
     invoice.amountPaid === invoice.total &&
@@ -135,9 +179,10 @@ export async function acceptBillingInvoice(
     event.type === "invoice.payment_failed"
   )
     kind = "renewal_failed";
-  else return 200;
+  else if (invoice.reason === "subscription_create" && paid && subscription.status === "incomplete") return 503;
+  else return acknowledge(paid ? "subscription_status" : "not_fully_collected");
   const restart = subscription.metadata.hone_restart_id;
-  if (restart && !isUserId(restart)) return 200;
+  if (restart && !isUserId(restart)) return acknowledge("restart_not_recognized");
   const result = await apply({
     ...(restart ? { p_restart: restart } : {}),
     p_event: event.id,
@@ -151,14 +196,22 @@ export async function acceptBillingInvoice(
     p_event_at: new Date(event.created * 1000).toISOString(),
   });
   if (result === "retry_after_initial") return 503;
+  // Constraint: "duplicate" can be the retry of a delivery that failed after the renewal was stored, so this step runs again.
+  if (reconcileVoids && kind !== "initial_paid" && (result === "recorded" || result === "duplicate")) {
+    await reconcileVoids({
+      attempt, subscription: subscription.id, customer: invoice.customer, eventId: event.id, live: invoice.live,
+    });
+  }
   if (kind === "initial_paid" && (recordSchedule || recordCancellation)) {
     const current = await client.retrieveSubscription(subscription.id);
     if (current.id !== subscription.id || !matchesBillingMode(env, current.livemode)) return 200;
     if (current.status === "canceled") {
       if (recordCancellation) {
-        await recordCancellation({
+        const recorded = await recordCancellation({
           p_subscription: current.id, p_customer: invoice.customer, p_attempt: attempt, p_user: decision.entitlement.userId,
+          p_reason: current.cancellation_reason,
         });
+        if (!recorded && result === "held") return 503;
       }
     } else if (recordSchedule) {
       await recordSchedule({

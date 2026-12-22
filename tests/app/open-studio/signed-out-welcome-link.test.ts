@@ -95,6 +95,7 @@ beforeEach(() => {
   S.reconcile = null;
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://localhost:54321");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", ORIGIN);
 });

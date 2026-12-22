@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, asUser, closePool, enableFrontDesk, seedStudio, type SeededStudio } from "./helpers/harness";
+import { adminQuery, asRole, asUser, closePool, enableFrontDesk, seedStudio, verifyAuthUser, type SeededStudio } from "./helpers/harness";
 
 // 0390: the per-studio Front Desk switch and admin-granted receptionist seats, proved on the real migrated database. Synthetic values only.
 // The seat is STUDIO CAPACITY; one rule everywhere (invite, accept, reactivate): active receptionists + pending receptionist invitations + 1 <= limit.
@@ -18,6 +18,7 @@ const authUser = async (label: string) => {
   const email = `${label}-${id.slice(0, 8)}@harness.local`;
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [id, email]);
   users.push(id);
+  await verifyAuthUser(id);
   return { id, email };
 };
 const invite = (email: string, studioId = S.studioId) =>

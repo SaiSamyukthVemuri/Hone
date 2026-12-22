@@ -6,7 +6,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool } from "./helpers/harness";
+import { adminQuery, closePool, verifyAuthUser } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -22,6 +22,7 @@ async function authUser() {
   const user = randomUUID();
   const email = user + "@example.test";
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
+  await verifyAuthUser(user);
   return { user, email };
 }
 const claim = async (user: string, plan: Plan, country: string | null) =>

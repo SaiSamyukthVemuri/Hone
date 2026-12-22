@@ -1,7 +1,7 @@
-import type { Metadata } from "next";
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
 import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";

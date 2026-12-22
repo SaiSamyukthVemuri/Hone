@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertMayMutateFrontDeskRollout } from "./helpers/rollout-mutation-guard";
-import { adminQuery, adminTx, closePool, userQuery } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, userQuery, verifyAuthUser } from "./helpers/harness";
 import { PLANS, type PlanKey } from "@/lib/subscriptions/plans";
 import type { InvitationRole } from "@/lib/types/database";
 
@@ -27,6 +27,7 @@ async function authUser(address = email()) {
     "insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())",
     [id, address],
   );
+  await verifyAuthUser(id);
   return id;
 }
 

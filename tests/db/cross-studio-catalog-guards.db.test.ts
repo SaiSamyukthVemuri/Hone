@@ -71,13 +71,13 @@ describe("HON-44 catalog: exposed SECURITY DEFINER functions are bound to an ide
           where n.nspname not in ('pg_catalog','information_schema','pg_toast') and p.prokind = 'f'),
        words as (select distinct f.oid, w[1] as word from fn f, regexp_matches(f.prosrc, '[[:alnum:]_]+', 'g') w),
        base as (select proname from fn where prosrc ~* 'auth\\.uid\\(\\)|auth\\.jwt\\(\\)|request\\.jwt'),
-       h1 as (select distinct f.proname from fn f join words w on w.oid = f.oid join base b on w.word = b.proname),
-       h2 as (select distinct f.proname from fn f join words w on w.oid = f.oid
-                join (select proname from base union select proname from h1) b on w.word = b.proname)
+       word as materialized (select distinct f.oid, f.proname, w.word from fn f, regexp_split_to_table(f.prosrc, '\\W+') w(word)),
+       h1 as (select distinct proname from word where word in (select proname from base)),
+       h2 as (select distinct proname from word where word in (select proname from base union select proname from h1))
        select f.proname from fn f
         where f.nspname = 'public' and f.prosecdef and f.ret <> 'trigger' and (f.anon or f.auth)
           and f.proname not in (select proname from base)
-          and not exists (select 1 from words w join h2 b on w.word = b.proname where w.oid = f.oid)
+          and not exists (select 1 from word w where w.oid = f.oid and w.word in (select proname from h2))
         order by 1`,
     );
     expect(r.rows.map((x: { proname: string }) => x.proname)).toEqual([]);

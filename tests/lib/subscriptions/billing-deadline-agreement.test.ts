@@ -5,7 +5,7 @@ import { formatBillingDeadline } from "@/lib/subscriptions/billing-deadline";
 import { subscriptionEmail, type Notice } from "@/lib/subscriptions/notice-email";
 import { ENV_ON, SOLO_PRICE } from "./helpers/fake-billing-client";
 
-// HON-89 (Sam, 7 Dec): the owner banner shows the renewal deadline exactly as the payment-failed email and Settings,
+// HON-89: the owner banner shows the renewal deadline exactly as the payment-failed email and Settings,
 // Subscription do: the same deadline field, the same formatter and the studio's time zone. The Settings page half is in
 // tests/app/settings/subscription-cancel-period-end.test.ts, pinned to the same DEADLINE and SHOWN text.
 export const DEADLINE = "2026-12-14T19:40:00Z";

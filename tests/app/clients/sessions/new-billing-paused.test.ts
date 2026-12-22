@@ -17,7 +17,9 @@ vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { id: "practitioner", role: runtime.role }, studio: { id: "studio", timezone: "UTC" } }),
   getClientById: async () => ({ client: { id: "client", name: "Client" }, sessions: [] }),
 }));
-vi.mock("@/lib/sessions/last-treatment-loader", () => ({ loadLastChartedTreatment: async () => ({ treatment: null, unavailable: false }) }));
+vi.mock("@/lib/sessions/last-treatment-loader", () => ({
+  loadLastChartedTreatment: async () => ({ treatment: null, unavailable: false }),
+}));
 vi.mock("@/lib/subscriptions/owner-billing", () => ({ readOwnerBilling: runtime.readOwnerBilling }));
 
 import NewSessionPage from "@/app/(app)/clients/[id]/sessions/new/page";

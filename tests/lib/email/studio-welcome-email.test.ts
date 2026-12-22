@@ -8,7 +8,8 @@ import {
   deliverStudioWelcome, drainStudioWelcomes, welcomeRecipientAllowed, WELCOME_PRODUCTION_ORIGIN, type StudioWelcomeClaim,
 } from "@/lib/email/send-studio-welcome";
 
-// Sam (6 Dec, #1878): ONE branded "Welcome to Hone" email per studio, for paid and operator-made studios. Studio name, plan, a
+// ONE branded "Welcome to Hone" email per studio, for paid studios and for operator-made studios
+// created with guided onboarding on (one created with it off gets none). Studio name, plan, a
 // setup or login link from the deployment's own origin, and the support contact. For an operator-made studio the link IS the owner
 // invitation's acceptance page: they must still accept.
 const origin = "https://twin.example.test";
@@ -32,7 +33,7 @@ describe("Welcome to Hone email", () => {
     // opens whichever studio the owner's browser has selected.
     expect(mail.link).toBe(origin + "/open-studio?studio=" + STUDIO);
     for (const part of [mail.text, mail.html]) {
-      expect(part).toContain("Plan: Studio, US$99 a month (Up to 3 practitioners · 1 receptionist).");
+      expect(part).toContain("Plan: Studio, $99 USD/month (Up to 3 practitioners · 1 receptionist).");
       expect(part).toContain(origin + "/open-studio?studio=" + STUDIO);
       expect(part).toContain("hello@hone.care");
       expect(part).toContain("Finish setting up");
@@ -48,7 +49,7 @@ describe("Welcome to Hone email", () => {
     expect(mail.link).toBe(origin + "/accept-invitation?studio=" + STUDIO);
     expect(mail.text).toContain("Accept your invitation: " + origin + "/accept-invitation?studio=" + STUDIO);
     expect(mail.text).toContain("Plan: Solo (1 practitioner · no receptionist).");
-    expect(mail.text).not.toContain("US$");
+    expect(mail.text).not.toMatch(/USD|\$\d/);
     expect(mail.text).toContain("confirm Hone's current Terms of Service and Privacy Policy");
   });
 

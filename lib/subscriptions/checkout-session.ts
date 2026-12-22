@@ -27,7 +27,8 @@ export type CheckoutRefusal =
   | "price_currency"
   | "price_interval"
   | "price_amount"
-  | "price_mode_mismatch";
+  | "price_mode_mismatch"
+  | "price_currency_options";
 
 export type CheckoutResult =
   | { ok: true; sessionId: string; url: string; reused: boolean }
@@ -74,6 +75,7 @@ export function priceRefusal(
     return "price_not_recurring";
   }
   if (price.currency !== plan.currency) return "price_currency";
+  if (price.currency_options.some((c) => c !== price.currency)) return "price_currency_options";
   if (
     price.recurring.interval !== plan.interval ||
     price.recurring.interval_count !== 1

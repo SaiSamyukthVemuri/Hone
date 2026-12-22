@@ -1,7 +1,15 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { adminQuery, adminTx, asRole, closePool, seedStudio, userQuery } from "./helpers/harness";
+import {
+  adminQuery,
+  adminTx,
+  asRole,
+  closePool,
+  seedStudio,
+  userQuery,
+  verifyAuthUser,
+} from "./helpers/harness";
 
 afterAll(async () => {
   await closePool();
@@ -13,6 +21,7 @@ const freshEmail = () => `inv0447-${randomUUID().slice(0, 8)}@harness.local`;
 async function newUser(email: string): Promise<string> {
   const id = randomUUID();
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [id, email]);
+  await verifyAuthUser(id);
   return id;
 }
 
@@ -131,6 +140,66 @@ describe("0447 expired is final, like accepted and revoked (HON-169)", () => {
     await adminQuery(`select public.expire_pending_invitations($1, $2)`, [a.studioId, email]);
     const fresh = await invite(a.studioId, email);
     expect([await status(old), await status(fresh)]).toEqual(["expired", "pending"]);
+  });
+});
+
+describe("inviting again after an invitation lapsed", () => {
+  const end = (user: string, id: string, studioId: string) => userQuery(
+    user,
+    `update public.pending_invitations set status = 'revoked'
+      where id = $1 and studio_id = $2 and status = 'pending' and expires_at <= now() returning id`,
+    [id, studioId],
+  );
+  const inviteAs = (user: string, studioId: string, email: string, invitedBy: string) => userQuery(
+    user,
+    `insert into public.pending_invitations (studio_id, email, role, display_name, invited_by) values ($1, $2, 'practitioner', 'Invited', $3)`,
+    [studioId, email, invitedBy],
+  );
+
+  it("an owner ends their own studio's lapsed invitation and invites the same address, under row security", async () => {
+    const a = await seedStudio("inv0447own1");
+    const b = await seedStudio("inv0447own2");
+    const email = freshEmail();
+    const old = await invite(a.studioId, email, past());
+    expect((await end(b.userId, old, a.studioId)).rowCount).toBe(0);
+    expect(await status(old)).toBe("pending");
+    expect((await end(a.userId, old, a.studioId)).rowCount).toBe(1);
+    await inviteAs(a.userId, a.studioId, email, a.practitionerId);
+    const rows = await q<{ status: string; live: boolean }>(
+      `select status, expires_at > now() as live from public.pending_invitations where studio_id = $1 and email = $2 order by created_at`,
+      [a.studioId, email],
+    );
+    expect(rows).toEqual([{ status: "revoked", live: false }, { status: "pending", live: true }]);
+  });
+
+  it("an open invitation is not ended by the same statement", async () => {
+    const a = await seedStudio("inv0447own3");
+    const open = await invite(a.studioId, freshEmail());
+    expect((await end(a.userId, open, a.studioId)).rowCount).toBe(0);
+    expect(await status(open)).toBe("pending");
+  });
+
+  it("two operators sending a new owner invitation at once leave exactly one", async () => {
+    const a = await seedStudio("inv0447op");
+    const email = freshEmail();
+    await adminQuery(`update public.studios set owner_email = $2 where id = $1`, [a.studioId, email]);
+    await adminQuery(
+      `insert into public.pending_invitations (studio_id, email, role, expires_at) values ($1, $2, 'owner', now() - interval '1 day')`,
+      [a.studioId, email],
+    );
+    // Committed calls as the service role: asRole rolls back, which would hide the second insert's collision.
+    const asService = (sql: string) => adminTx(async (x) => {
+      await x("set local role service_role");
+      return (await x(sql, [a.studioId, email])).rows[0].r as unknown;
+    });
+    const send = async () => {
+      await asService(`select public.expire_pending_invitations($1, $2) as r`);
+      return asService(`select public.hone_admin_invite_studio_owner($1, $2, 'Owner', false) as r`);
+    };
+    const results = await Promise.allSettled([send(), send()]);
+    expect(results.filter((r) => r.status === "fulfilled" && r.value === "invited")).toHaveLength(1);
+    const rows = await q<{ status: string }>(`select status from public.pending_invitations where studio_id = $1 and role = 'owner' order by status`, [a.studioId]);
+    expect(rows.map((r) => r.status)).toEqual(["expired", "pending"]);
   });
 });
 

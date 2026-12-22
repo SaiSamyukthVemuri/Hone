@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 381,
+    "count": 386,
     "last": "0576_studio_sms_shared_number_requests.sql",
-    "sha256": "638ff0447517e8ba215fb8d393a2aafb268dde5c16fd926e3014eaf18beba8b9"
+    "sha256": "d5fcae4f5634a245299506b52c9db9b49b020b6899dd69b74945abb6c74ea175"
   },
   "public": {
     "tables": [
@@ -561,6 +561,7 @@
       "hone_set_cancel_schedule",
       "hone_signup_currency",
       "hone_stamp_signup_consent",
+      "hone_stuck_email_counts",
       "hone_studio_name_is_reserved",
       "hone_studio_slug_is_reserved",
       "hone_sync_included_desk",
@@ -704,6 +705,7 @@
       "purge_expired_studio_sms_test_verifications",
       "read_hone_billing_provider_ids",
       "read_hone_paid_signup_content",
+      "read_hone_renewal_invoices_to_reconcile",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",
       "read_waitlist_followups",
@@ -753,7 +755,10 @@
       "record_email_result",
       "record_email_sweep_run",
       "record_hone_cancel_schedule",
+      "record_hone_renewal_invoice_voided",
+      "record_hone_renewal_invoice_written_off",
       "record_hone_subscription_canceled",
+      "record_hone_subscription_ended",
       "record_keeping_audit_actor",
       "record_keeping_audit_probe_lot",
       "record_keeping_audit_row",

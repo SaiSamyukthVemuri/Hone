@@ -51,9 +51,17 @@ describe("the configured key decides the mode, and nothing else does", () => {
   it("the billing client accepts a test or a live secret key and refuses anything else", () => {
     const base = { HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture" };
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture" })).not.toThrow();
-    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture" })).not.toThrow();
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture", HONE_BILLING_ACCOUNT_ID: "acct_fixture" })).not.toThrow();
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture" })).toThrow();
     expect(() => createBillingStripeClient({ ...base })).toThrow(/not set/);
+  });
+
+  it("G13: a live key needs the billing account id; a test key does not", () => {
+    const base = { HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture" };
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture" })).toThrow(/HONE_BILLING_ACCOUNT_ID/);
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture", HONE_BILLING_ACCOUNT_ID: "" })).toThrow(/HONE_BILLING_ACCOUNT_ID/);
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture", HONE_BILLING_ACCOUNT_ID: "acct_fixture" })).not.toThrow();
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture" })).not.toThrow();
   });
 });
 

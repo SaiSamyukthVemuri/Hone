@@ -94,6 +94,7 @@ describe("/signup page and middleware", () => {
 describe("owner signup", () => {
   beforeEach(() => {
     createClientMock.mockReset();
+    vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
     vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   });
   afterEach(() => vi.unstubAllEnvs());

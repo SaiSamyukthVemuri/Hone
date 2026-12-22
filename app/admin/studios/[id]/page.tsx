@@ -13,11 +13,16 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ResendWelcomeButton } from "./ResendWelcomeButton";
 import { BookingPageReviewSection } from "./booking-page-review";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import {
+  OWNER_INVITE_LABELS,
+  ownerInviteEnded,
+  ownerInviteStatus,
+  type OwnerInviteRow,
+  type OwnerInviteStatus,
+} from "@/lib/studios/owner-invite-status";
 import { loadStudioActivity } from "@/lib/admin/studio-activity";
 import { loadStaffSignIns } from "@/lib/admin/staff-sign-in";
 import { StaffSignInSection, StudioActivitySection } from "./activity-sections";
-
-type OwnerInviteStatus = "accepted" | "pending" | "none";
 
 type StudioDetail = {
   id: string;
@@ -61,7 +66,7 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
       .maybeSingle(),
     admin
       .from("pending_invitations")
-      .select("status")
+      .select("*")
       .eq("studio_id", id)
       .eq("role", "owner"),
     admin
@@ -98,17 +103,6 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
   };
   const s = studioRes.data as StudioRaw;
 
-  const inviteStatuses = ((invitesRes.data ?? []) as { status: string }[]).map(
-    (i) => i.status,
-  );
-  const ownerInviteStatus: OwnerInviteStatus = inviteStatuses.includes(
-    "accepted",
-  )
-    ? "accepted"
-    : inviteStatuses.includes("pending")
-      ? "pending"
-      : "none";
-
   const serviceCount = s.services?.[0]?.count ?? 0;
   const availabilityCount = s.studio_availability_default?.[0]?.count ?? 0;
   const requiredDone =
@@ -137,7 +131,7 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
     availability_count: availabilityCount,
     appointment_count: s.appointments?.[0]?.count ?? 0,
     imported_memory_count: s.imported_treatment_memories?.[0]?.count ?? 0,
-    owner_invite_status: ownerInviteStatus,
+    owner_invite_status: ownerInviteStatus((invitesRes.data ?? []) as OwnerInviteRow[], new Date(), (s.practitioners?.[0]?.count ?? 0) > 0),
     onboarding: {
       enabled:
         (flagRes.data as { onboarding_v2_enabled?: boolean } | null)
@@ -167,12 +161,8 @@ export default async function AdminStudioPage({
   const activityReport = loadStudioActivity(admin, id);
   const signInReport = loadStaffSignIns(admin, id);
 
-  const inviteLabel =
-    studio.owner_invite_status === "accepted"
-      ? "Accepted"
-      : studio.owner_invite_status === "pending"
-        ? "Pending"
-        : "None";
+  const inviteLabel = OWNER_INVITE_LABELS[studio.owner_invite_status];
+  const renewInvitation = studio.practitioner_count === 0 && ownerInviteEnded(studio.owner_invite_status);
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
@@ -293,11 +283,12 @@ export default async function AdminStudioPage({
           </Row>
         </div>
         <div className="mt-3">
-          <ResendWelcomeButton studioId={studio.id} />
+          <ResendWelcomeButton studioId={studio.id} renew={renewInvitation} />
         </div>
         <p className="mt-2 text-xs text-neutral-500">
-          Sends the owner welcome email again and re-records the outcome.
-          Delivery/opened status is not tracked.
+          {renewInvitation
+            ? "The owner can no longer accept the last invitation. This makes a new one for the same email and sends it once."
+            : "Sends the owner welcome email again and re-records the outcome. Delivery/opened status is not tracked."}
         </p>
       </section>
 

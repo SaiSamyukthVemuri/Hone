@@ -18,13 +18,18 @@ export interface PlanChoice {
   readonly href: string;
 }
 
+const ALL_PLAN_CHOICES: readonly PlanChoice[] = PLAN_KEYS.map((plan) => ({
+  plan,
+  label: `Choose ${PLANS[plan].label}`,
+  href: `${SIGNUP_PATH}?plan=${plan}`,
+}));
+
 export function getPlanChoices(env: SubscriptionEnv): readonly PlanChoice[] {
-  if (!isSelfServeCheckoutEnabled(env)) return [];
-  return PLAN_KEYS.map((plan) => ({
-    plan,
-    label: `Choose ${PLANS[plan].label}`,
-    href: `${SIGNUP_PATH}?plan=${plan}`,
-  }));
+  return isSelfServeCheckoutEnabled(env) ? ALL_PLAN_CHOICES : [];
+}
+
+export function signedInBuyerPlanChoices(): readonly PlanChoice[] {
+  return ALL_PLAN_CHOICES;
 }
 
 export function selectedPlanFromQuery(

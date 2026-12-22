@@ -1,5 +1,6 @@
 import "server-only";
 import { redactCredentials } from "@/lib/logging/webhook-secret";
+import { createHash } from "node:crypto";
 import { safeLog } from "@/lib/logging/safe-log";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { routeOperatorOnly } from "@/lib/ops/operator-only";
@@ -24,6 +25,7 @@ export type OpsAlertInput = {
   manualFeeAttemptId?: string | null;
   route?: string | null;
   safeDetails?: Record<string, unknown>;
+  dedupeKey?: string;
 };
 
 const MAX_MESSAGE_LEN = 2000;
@@ -33,6 +35,11 @@ export const redactSafeDetails = redactOpsAlertDetails;
 function truncate(str: string, max: number): string {
   if (str.length <= max) return str;
   return str.slice(0, max - 14) + "...[truncated]";
+}
+
+function dedupedAlertId(event: string, key: string): string {
+  const h = createHash("sha256").update(`hone-ops-alert:${event}:${key}`, "utf8").digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }
 
 function structuredConsoleLog(payload: Record<string, unknown>): void {
@@ -102,6 +109,7 @@ async function persistAndNotify(
     const admin = createAdminClient();
     const routed = routeOperatorOnly({ ...input, safeDetails: redacted });
     const insert = admin.from("ops_alerts").insert({
+      ...(input.dedupeKey ? { id: dedupedAlertId(input.event, input.dedupeKey) } : {}),
       severity: input.severity,
       event: input.event,
       message,
@@ -115,6 +123,7 @@ async function persistAndNotify(
       safe_details: routed.safeDetails,
     });
     const { error } = await (signal ? insert.abortSignal(signal) : insert);
+    if (input.dedupeKey && error?.code === "23505") return true;
     persisted = !error;
     duplicate = error?.code === "23505";
     if (error) {

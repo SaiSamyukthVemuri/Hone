@@ -19,8 +19,9 @@ export async function processSubscriptionChange(id: string | null) {
   const change: SubscriptionChange = claim.data;
   const client = createBillingStripeClient(process.env);
   if (isCancelChange(change)) {
+    // Constraint: Stripe echoes in whole seconds and 0430 refuses an older event, so stamp the second Hone asked in.
+    const at = new Date(Math.floor(Date.now() / 1000) * 1000).toISOString();
     const result = await client.applyCancelSchedule(change);
-    const at = new Date().toISOString();
     if (result.outcome === "canceled") {
       const ended = await db.rpc("record_hone_subscription_canceled", {
         p_subscription: change.subscription, p_customer: change.customer,

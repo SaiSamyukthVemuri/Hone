@@ -933,7 +933,7 @@ export type TreatmentImage = {
 
 };
 
-export type InvitationStatus = "pending" | "accepted" | "revoked";
+export type InvitationStatus = "pending" | "accepted" | "revoked" | "expired";
 
 export type PendingInvitation = {
   id: string;
@@ -945,6 +945,7 @@ export type PendingInvitation = {
   status: InvitationStatus;
   created_at: string;
   accepted_at: string | null;
+  expires_at?: string;
 };
 
 export type ClientPinnedNote = {

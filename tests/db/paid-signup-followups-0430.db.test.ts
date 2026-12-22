@@ -14,7 +14,7 @@
 import { randomUUID } from "node:crypto";
 import { Pool, type PoolClient } from "pg";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool, enableFrontDesk, resolveLocalDbUrl, userQuery } from "./helpers/harness";
+import { adminQuery, closePool, enableFrontDesk, resolveLocalDbUrl, userQuery, verifyAuthUser } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -30,6 +30,7 @@ async function authUser() {
   const user = randomUUID();
   const email = user + "@example.test";
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
+  await verifyAuthUser(user);
   return { user, email };
 }
 

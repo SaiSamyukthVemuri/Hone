@@ -130,18 +130,20 @@ describe("draining a paid studio's signup email", () => {
 
 describe("after a billing invoice is applied (webhook)", () => {
   const initial = { p_kind: "initial_paid", p_attempt: ATTEMPT } as PaidInvoiceCommand;
+  const record = async () => true;
+  const notHeld = async () => "already_provisioned";
 
   it.each(["provisioned", "bound_existing", "already_provisioned", "duplicate"])("drains this attempt's email after %s", async (result) => {
     const drain = vi.fn(async () => "settled" as const);
-    await alertAfterBillingApply(initial, result, drain);
+    await alertAfterBillingApply(initial, result, drain, record, notHeld);
     expect(drain).toHaveBeenCalledWith(ATTEMPT);
   });
 
-  it("does nothing for a renewal, a restart or a refused command", async () => {
+  it("drains no email for a renewal, a restart or a refused command", async () => {
     const drain = vi.fn(async () => "settled" as const);
-    await alertAfterBillingApply({ ...initial, p_kind: "renewal_paid" }, "recorded", drain);
-    await alertAfterBillingApply({ ...initial, p_restart: "restart-1" }, "restarted", drain);
-    await alertAfterBillingApply(initial, "refused", drain);
+    await alertAfterBillingApply({ ...initial, p_kind: "renewal_paid" }, "recorded", drain, record, notHeld);
+    await alertAfterBillingApply({ ...initial, p_restart: "restart-1" }, "restarted", drain, record, notHeld);
+    await alertAfterBillingApply(initial, "refused", drain, record, notHeld);
     expect(drain).not.toHaveBeenCalled();
   });
 
@@ -149,25 +151,42 @@ describe("after a billing invoice is applied (webhook)", () => {
     const store = memoryStore();
     const one = oneEmailPerStudio();
     const drain = (attempt: string | null) => drainPaidSignupAlert(attempt, { store, send: one.send, origin: ORIGIN });
-    await Promise.all([alertAfterBillingApply(initial, "provisioned", drain), alertAfterBillingApply(initial, "duplicate", drain)]);
-    await alertAfterBillingApply(initial, "already_provisioned", drain);
+    await Promise.all([alertAfterBillingApply(initial, "provisioned", drain, record, notHeld), alertAfterBillingApply(initial, "duplicate", drain, record, notHeld)]);
+    await alertAfterBillingApply(initial, "already_provisioned", drain, record, notHeld);
     await drain(null);
     expect(one.sent).toHaveLength(1);
   });
 
-  it("a HELD purchase (0424) raises one operator alert naming only the attempt, and drains no email", async () => {
+  it("a HELD purchase (0424) records one operator alert naming the attempt, subscription and invoice, and drains no email", async () => {
     const drain = vi.fn(async () => "settled" as const);
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await alertAfterBillingApply(initial, "held", drain);
+    const stored = vi.fn<(alert: unknown) => Promise<boolean>>(async () => true);
+    const held = { ...initial, p_event: "evt_held", p_subscription: "sub_held", p_invoice: "in_held" };
+    await alertAfterBillingApply(held, "held", drain, stored, notHeld);
     expect(drain).not.toHaveBeenCalled();
-    expect(log).toHaveBeenCalledTimes(1);
-    const line = JSON.parse(String(log.mock.calls[0][0]));
-    expect(line).toMatchObject({ event: "paid_signup_held_for_operator", ops_alert: true, attempt_id: ATTEMPT });
-    expect(Object.keys(line).sort()).toEqual(["attempt_id", "event", "ops_alert", "severity", "timestamp"]);
-    log.mockRestore();
+    expect(stored.mock.calls).toEqual([[{
+      event: "paid_signup_held_for_operator",
+      stripeEventId: "evt_held",
+      details: { attempt_id: ATTEMPT, subscription_id: "sub_held", invoice_id: "in_held" },
+    }]]);
+  });
+
+  it("a HELD alert that cannot be stored fails the delivery, so Stripe redelivers it", async () => {
+    const drain = vi.fn(async () => "settled" as const);
+    await expect(alertAfterBillingApply(initial, "held", drain, async () => false, notHeld)).rejects.toThrow("billing_alert_unavailable");
+    await expect(alertAfterBillingApply(initial, "held", drain, async () => { throw new Error("boom"); }, notHeld)).rejects.toThrow("boom");
+  });
+
+  it("a duplicate of a purchase still held records the alert again; when the hold cannot be read the delivery fails", async () => {
+    const drain = vi.fn(async () => "settled" as const);
+    const stored = vi.fn(async () => true);
+    await alertAfterBillingApply(initial, "duplicate", drain, stored, async () => "held");
+    expect(stored).toHaveBeenCalledTimes(1);
+    expect(drain).not.toHaveBeenCalled();
+    await expect(alertAfterBillingApply(initial, "duplicate", drain, stored, async () => { throw new Error("billing_store_unavailable"); }))
+      .rejects.toThrow("billing_store_unavailable");
   });
 
   it("an email failure never changes the webhook's answer", async () => {
-    await expect(alertAfterBillingApply(initial, "provisioned", async () => { throw new Error("boom"); })).resolves.toBeUndefined();
+    await expect(alertAfterBillingApply(initial, "provisioned", async () => { throw new Error("boom"); }, record, notHeld)).resolves.toBeUndefined();
   });
 });

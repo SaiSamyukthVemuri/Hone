@@ -13,9 +13,15 @@
     "supabase/migrations/0430_paid_signup_another_studio_and_period_end_cancel.sql",
     "supabase/migrations/0437_paid_signup_team_invitations_and_page_review.sql",
     "supabase/migrations/0444_paid_signup_studio_country.sql",
-    "supabase/migrations/0481_paid_signup_expired_operator_invitations.sql"
+    "supabase/migrations/0445_owner_subscription_notice_claim.sql",
+    "supabase/migrations/0475_welcome_email_queue_backoff.sql",
+    "supabase/migrations/0481_paid_signup_expired_operator_invitations.sql",
+    "supabase/migrations/0505_stripe_payment_cancel_notice.sql",
+    "supabase/migrations/0526_voided_renewal_invoices.sql",
+    "supabase/migrations/0535_invitation_link_verified_ownership.sql",
+    "supabase/migrations/0536_paid_signup_verified_ownership.sql"
   ],
   "release_receipt": "01-ops/1878-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "Migration 0437 requires apply before the app ships. The 2026-12-13 Stripe batch record attests that production applied and verified the exact migration bytes carried here. Country-aware claim commands require 0444, which is already applied. 0481 must be applied after 0447 and before this deployment, so expired operator invitations cannot block or capture a paid signup, and expired invitations hold no team or Front Desk seat."
+  "deploy_before_apply_reason": "0387 through 0445 are already recorded as applied. 0447, 0481, 0475, 0505, 0526, 0535 and 0536 must be applied, in that order, before this app deploys: without them, renewing an owner invitation fails, and once billing is on, cancellation and renewal webhooks cannot record their results."
 }

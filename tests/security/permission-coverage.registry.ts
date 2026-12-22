@@ -237,6 +237,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",
     saveStudioDetailsAction: "owner?(requireOnboardingOwner)",
+    confirmStudioTimezoneAction: "owner?(requireOnboardingOwner)",
     skipPaymentsAction: "owner?(requireOnboardingOwner)",
     completeOnboardingAction: "owner?(requireOnboardingOwner)",
     dismissOnboardingAction: "owner?(requireOnboardingOwner)",
@@ -609,6 +610,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
+    sendNewOwnerInvitationAction: "not_staff(platform_admin)+admin",
     markBookingPageReviewedAction: "not_staff(platform_admin)+admin",
   },
   "app/admin/studios/new/actions.ts": {
@@ -940,6 +942,7 @@ export const RPC_NAMES: readonly string[] = [
   "claim_waitlist_invitation_sms",
   "claim_waitlist_join_ack_sms",
   "claim_welcome_email_attempt",
+  "complete_session_chart",
   "claim_owner_signup_alerts",
   "claim_studio_signup_alert",
   "claim_due_signup_alerts",
@@ -980,6 +983,7 @@ export const RPC_NAMES: readonly string[] = [
   "ensure_visit_bill",
   "expire_hone_checkout",
   "expire_new_client_waitlist_invitation",
+  "expire_pending_invitations",
   "export_waitlist_decline_answers",
   "activate_verified_studio_sms_sender",
   "fail_studio_sms_provisioning",
@@ -1041,6 +1045,7 @@ export const RPC_NAMES: readonly string[] = [
   "record_email_result",
   "read_hone_paid_signup_content",
   "record_hone_subscription_canceled",
+  "record_hone_subscription_ended",
   "record_new_client_waitlist_conversion",
   "record_platform_demo_request",
   "record_platform_early_access_signup",
@@ -1192,6 +1197,10 @@ export const RPC_NAMES: readonly string[] = [
   "owe_studio_welcome_email",
   "record_hone_cancel_schedule",
   "claim_hone_another_studio",
+  // 0526: the webhook's renewal read, voided-renewal and written-off records, all service-role only.
+  "read_hone_renewal_invoices_to_reconcile",
+  "record_hone_renewal_invoice_voided",
+  "record_hone_renewal_invoice_written_off",
   // Codex review fixes on #1878 (7 Dec): the welcome email's frozen message, and the admin path's owner check-and-invite
   // under the owner lock paid provisioning holds.
   "freeze_studio_welcome_email",
@@ -1285,6 +1294,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_waitlist_invitation_sms: "--sD",
   claim_waitlist_join_ack_sms: "--sD",
   claim_welcome_email_attempt: "--sD",
+  complete_session_chart: "-u-D",
   claim_owner_signup_alerts: "--sD",
   claim_studio_signup_alert: "--sD",
   claim_due_signup_alerts: "--sD",
@@ -1398,6 +1408,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_email_result: "--sD",
   read_hone_paid_signup_content: "--sD",
   record_hone_subscription_canceled: "--sD",
+  record_hone_subscription_ended: "--sD",
   record_new_client_waitlist_conversion: "--sD",
   record_platform_demo_request: "--sD",
   record_platform_early_access_signup: "--sD",
@@ -1536,9 +1547,13 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   finish_studio_welcome_email: "--sD",
   owe_studio_welcome_email: "--sD",
   record_hone_cancel_schedule: "--sD",
+  read_hone_renewal_invoices_to_reconcile: "--sD",
+  record_hone_renewal_invoice_voided: "--sD",
+  record_hone_renewal_invoice_written_off: "--sD",
   claim_hone_another_studio: "--sD",
   freeze_studio_welcome_email: "--sD",
   hone_admin_invite_studio_owner: "--sD",
+  expire_pending_invitations: "--sD",
 };
 export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",

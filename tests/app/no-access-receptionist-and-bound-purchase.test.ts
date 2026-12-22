@@ -90,6 +90,7 @@ beforeEach(() => {
   S.paid = false;
   S.paidAsked = [];
   S.memberships = [];
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
 });
@@ -172,7 +173,12 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     expect(text).toContain("Where is your studio?");
     expect(text).toContain("Canada Your clients are charged in CAD.");
     expect(text).toContain("United States Your clients are charged in USD.");
-    expect(text).toContain("Your Hone subscription is billed in US dollars either way.");
+    expect(text).toContain("Your Hone subscription is billed in US dollars (USD) either way.");
+    // The plan step names USD on both prices before the owner confirms, for Canadian and US studios alike.
+    const plans = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(plans).toContain("Solo · $49 USD/month");
+    expect(plans).toContain("Studio · $99 USD/month");
+    expect(plans).not.toContain("CAD/month");
   });
 
   it("a purchase refused for a missing country says why", async () => {

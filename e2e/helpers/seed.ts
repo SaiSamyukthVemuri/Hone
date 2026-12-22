@@ -63,6 +63,12 @@ export async function sql<T = Record<string, unknown>>(
   }
 }
 
+// Only fixtures exercising the saved Classic layout opt in. New practitioners
+// otherwise have no preference and must receive the application default.
+export function syntheticClassicView() {
+  return { user_metadata: { charting_view: "current" } };
+}
+
 /**
  * Switches the Front Desk on for a studio with `seats` receptionist seats, as the platform admin commands would (0390). Since 0390 a receptionist cannot
  * be invited, accepted, reactivated or act without it, so seedE2eStudio does it for every fixture studio.

@@ -29,7 +29,6 @@ const PARAMS = {
   plan: "solo" as const,
   invited: true,
   origin: "http://localhost:3000",
-  onboarding: true,
 };
 
 function adminWith(owe: () => Promise<{ data: unknown; error: unknown }>) {

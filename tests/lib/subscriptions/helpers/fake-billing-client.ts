@@ -15,6 +15,7 @@ export const STUDIO_PRICE = "price_testStudio123";
 
 export const ENV_ON: SubscriptionEnv = {
   HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture",
+  HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture",
   HONE_SELF_SERVE_CHECKOUT_ENABLED: "true",
   HONE_STRIPE_PRICE_SOLO: SOLO_PRICE,
   HONE_STRIPE_PRICE_STUDIO: STUDIO_PRICE,
@@ -29,6 +30,7 @@ export function price(over: Partial<BillingPrice> = {}): BillingPrice {
     type: "recurring",
     livemode: false,
     recurring: { interval: "month", interval_count: 1 },
+    currency_options: ["usd"],
     ...over,
   };
 }
@@ -45,6 +47,7 @@ export function subscription(
     livemode: false,
     cancel_at_period_end: false,
     cancel_at: null,
+    cancellation_reason: null,
     metadata: { hone_user_id: "11111111-1111-4111-8111-111111111111", hone_plan: "solo" },
     items: [
       {

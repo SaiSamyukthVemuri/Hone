@@ -60,8 +60,22 @@ describe("resolving a held purchase replays the subscription's latest cancellati
     expect(r.exitCode).toBe(0);
   });
 
-  it("a cancellation completed during the hold is recorded as canceled, not as a schedule", async () => {
+  it.each(["bind", "new_studio"])("blocks %s if Stripe canceled while held", async (action) => {
     const d = deps(sub({ status: "canceled" }));
+    expect(await resolveHeldSignup({ ...bind, action }, d)).toMatchObject({ outcome: "subscription_canceled", exitCode: 2 });
+    expect(d.resolve).not.toHaveBeenCalled();
+  });
+
+  it("a stale active search cannot override a canceled subscription", async () => {
+    const d = deps(sub({ status: "canceled" }));
+    d.findSubscription.mockResolvedValue([sub()]);
+    expect(await resolveHeldSignup({ ...bind, subscription: undefined }, d)).toMatchObject({ outcome: "subscription_canceled" });
+    expect(d.resolve).not.toHaveBeenCalled();
+  });
+
+  it("records cancellation between the precheck and resolution", async () => {
+    const d = deps(sub({ status: "canceled" }));
+    d.retrieveSubscription.mockResolvedValueOnce(sub());
     const r = await resolveHeldSignup(bind, d);
     expect(d.recordCancellation).toHaveBeenCalledWith({ p_subscription: "sub_held", p_customer: "cus_held", p_attempt: ATTEMPT, p_user: USER });
     expect(d.recordSchedule).not.toHaveBeenCalled();
@@ -100,7 +114,7 @@ describe("resolving a held purchase replays the subscription's latest cancellati
 
 describe("nothing is replayed when the hold was not resolved to a studio", () => {
   it.each(["refused", "released"])("%s: no Stripe read after the RPC and no recorder call", async (outcome) => {
-    const d = deps(sub({ status: "canceled" }), outcome);
+    const d = deps(sub(), outcome);
     const r = await resolveHeldSignup(bind, d);
     expect(d.retrieveSubscription).toHaveBeenCalledTimes(1);
     expect(d.recordCancellation).not.toHaveBeenCalled();
@@ -108,11 +122,13 @@ describe("nothing is replayed when the hold was not resolved to a studio", () =>
     expect(r.exitCode).toBe(outcome === "released" ? 0 : 1);
   });
 
-  it("release reads nothing from Stripe", async () => {
-    const d = deps(sub(), "released");
+  it("release checks Stripe first and replays nothing", async () => {
+    const d = { ...deps(sub({ status: "canceled" }), "released"), live: false, readReleasePayments: vi.fn(async () => [{ collected: 4900 }]) };
     const r = await resolveHeldSignup({ attempt: ATTEMPT, action: "release", actor: "ops" }, d);
-    expect(d.retrieveSubscription).not.toHaveBeenCalled();
-    expect(d.findSubscription).not.toHaveBeenCalled();
+    expect(d.findSubscription).toHaveBeenCalledTimes(1);
+    expect(d.readReleasePayments).toHaveBeenCalledTimes(1);
+    expect(d.recordCancellation).not.toHaveBeenCalled();
+    expect(d.recordSchedule).not.toHaveBeenCalled();
     expect(r).toMatchObject({ outcome: "released", exitCode: 0 });
   });
 });

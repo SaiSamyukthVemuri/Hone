@@ -10,7 +10,7 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { hostedInvoiceUrl } from "@/lib/subscriptions/hosted-invoice-url";
 import { readOwnerBilling, readOwnerProviderIds } from "@/lib/subscriptions/owner-billing";
-import { billingRuntimeEnabled, parsePlanKey } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled, parsePlanKey, restartCheckoutAllowed } from "@/lib/subscriptions/plans";
 import { matchesBillingMode } from "@/lib/subscriptions/billing-mode";
 
 const billingPath = "/settings/subscription";
@@ -106,6 +106,7 @@ export async function changeSubscription(studioId: string, version: string | nul
 
 export async function restartSubscription(studioId: string) {
   await requireOwnerBilling(studioId);
+  if (!restartCheckoutAllowed(process.env)) redirect(billingPath + "?error=restart");
   const db = await createClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) redirect("/login");

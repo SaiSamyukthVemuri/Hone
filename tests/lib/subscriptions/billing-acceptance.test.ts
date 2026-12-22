@@ -14,6 +14,7 @@ import { getPlanChoices } from "@/lib/subscriptions/plan-selection";
 
 const LIST = "HONE_BILLING_ACCEPTANCE_EMAILS";
 const FLAG = "HONE_SELF_SERVE_CHECKOUT_ENABLED";
+const SECRET = { HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture" };
 const buyer = "buyer+acceptance@example.test";
 
 describe("parseBillingAcceptanceEmails", () => {
@@ -53,7 +54,12 @@ describe("parseBillingAcceptanceEmails", () => {
 });
 
 describe("checkoutAllowedFor", () => {
-  const listed = { [LIST]: buyer };
+  const listed = { ...SECRET, [LIST]: buyer };
+
+  it("admits no one, listed or public, without a webhook signing secret", () => {
+    expect(checkoutAllowedFor({ [LIST]: buyer }, buyer)).toBe(false);
+    expect(checkoutAllowedFor({ [FLAG]: "true" }, buyer)).toBe(false);
+  });
 
   it("admits a listed email with the public flag off, whatever its case or whitespace", () => {
     expect(checkoutAllowedFor(listed, buyer)).toBe(true);
@@ -68,14 +74,14 @@ describe("checkoutAllowedFor", () => {
   });
 
   it("admits no one when the list is unset, empty or malformed", () => {
-    expect(checkoutAllowedFor({}, buyer)).toBe(false);
-    expect(checkoutAllowedFor({ [LIST]: "" }, buyer)).toBe(false);
-    expect(checkoutAllowedFor({ [LIST]: `${buyer},not-an-email` }, buyer)).toBe(false);
+    expect(checkoutAllowedFor(SECRET, buyer)).toBe(false);
+    expect(checkoutAllowedFor({ ...SECRET, [LIST]: "" }, buyer)).toBe(false);
+    expect(checkoutAllowedFor({ ...SECRET, [LIST]: `${buyer},not-an-email` }, buyer)).toBe(false);
   });
 
   it("admits anyone with an email once public signup is on, exactly as today", () => {
-    expect(checkoutAllowedFor({ [FLAG]: "true" }, "other@example.test")).toBe(true);
-    expect(checkoutAllowedFor({ [FLAG]: "TRUE" }, "other@example.test")).toBe(false);
+    expect(checkoutAllowedFor({ ...SECRET, [FLAG]: "true" }, "other@example.test")).toBe(true);
+    expect(checkoutAllowedFor({ ...SECRET, [FLAG]: "TRUE" }, "other@example.test")).toBe(false);
   });
 
   it("ignores the list outside Production on Vercel", () => {
@@ -100,9 +106,9 @@ describe("billingRuntimeEnabled", () => {
   });
 
   it("kill switch: unsetting the list returns every gate to today's off state", () => {
-    const on = { [LIST]: buyer };
+    const on = { ...SECRET, [LIST]: buyer };
     expect([billingRuntimeEnabled(on), checkoutAllowedFor(on, buyer)]).toEqual([true, true]);
-    const off = { [LIST]: undefined };
+    const off = { ...SECRET, [LIST]: undefined };
     expect([billingRuntimeEnabled(off), checkoutAllowedFor(off, buyer), isSelfServeCheckoutEnabled(off)])
       .toEqual([false, false, false]);
   });
@@ -112,7 +118,7 @@ describe("HONE_BILLING_RUNTIME_ENABLED (billing stays live for paid studios)", (
   const RUNTIME = "HONE_BILLING_RUNTIME_ENABLED";
 
   it("keeps billing running with the list unset and public signup off, and refuses every checkout", () => {
-    const env = { [RUNTIME]: "true" };
+    const env = { ...SECRET, [RUNTIME]: "true" };
     expect(billingRuntimeEnabled(env)).toBe(true);
     expect(checkoutAllowedFor(env, buyer)).toBe(false);
     expect(checkoutAllowedFor({ ...env, [LIST]: "" }, buyer)).toBe(false);

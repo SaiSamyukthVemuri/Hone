@@ -218,6 +218,20 @@ export async function enableFrontDesk(studioId: string, seats = 5): Promise<void
   );
 }
 
+// 0535/0536: an account proves it owns its email by a confirmed email AND an auth identity for that email marked
+// email_verified, as GoTrue records after an email code, link or Google sign-in. Fixtures that link an invitation or
+// start a paid signup call this.
+export async function verifyAuthUser(userId: string, query: UserQuery = adminQuery): Promise<void> {
+  await query("update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now()) where id = $1", [userId]);
+  await query(
+    `insert into auth.identities (provider_id, user_id, identity_data, provider)
+     select u.id::text, u.id, jsonb_build_object('sub', u.id::text, 'email', u.email, 'email_verified', true), 'email'
+     from auth.users u where u.id = $1
+     on conflict do nothing`,
+    [userId],
+  );
+}
+
 export async function seedStudio(
   label: string,
   opts: { verifiedPaymentJurisdiction?: boolean; frontDesk?: boolean } = {},

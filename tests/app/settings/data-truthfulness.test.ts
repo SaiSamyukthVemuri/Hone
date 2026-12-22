@@ -135,6 +135,7 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/(app)/settings/subscription/actions.ts",
       "app/(app)/settings/subscription/invoice-history.tsx",
       "app/(app)/settings/subscription/page.tsx",
+      "app/(app)/settings/subscription/payment-recovery.tsx",
       "app/(app)/settings/subscription/subscription-controls.tsx",
       "app/(app)/settings/team/InviteForm.tsx",
       "app/(app)/settings/team/actions.ts",

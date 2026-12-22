@@ -3,7 +3,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
-import { PLANS, PLAN_KEYS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
+import { planPriceLabel, PLANS, PLAN_KEYS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 import type { SoloImpact } from "@/lib/subscriptions/owner-billing";
 import { changeSubscription } from "./actions";
 
@@ -12,9 +12,10 @@ function Confirm({ cancel, disabled, label }: { cancel: boolean; disabled: boole
   return <Button variant={cancel ? "danger" : "primary"} type="submit" pending={pending} disabled={disabled}>{label}</Button>;
 }
 
-export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed, periodEnd }: {
+export function SubscriptionControls({ kind, studioId, studioName, current, version, soloImpact, proposed, periodEnd, owed }: {
   kind: "tier" | "cancel"; studioId: string; studioName: string; current: PlanKey; version: string | null; soloImpact: SoloImpact | null;
   periodEnd?: string | null;
+  owed?: boolean;
   proposed?: PlanKey | null;
 }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -37,14 +38,15 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
       <form onSubmit={() => dialog.current?.close()} action={changeSubscription.bind(null, studioId, version)} className="space-y-5">
         <div className="space-y-2"><h3 id={title} className="text-lg font-semibold">{cancel ? "Cancel at the end of this billing period?" : "Change tier"}</h3>
           <p className="text-sm text-fg-muted">{cancel
-            ? studioName + " keeps full access for your whole team until " + (periodEnd ?? "the end of the current billing period") + ". No further renewals are charged, and you can undo the cancellation until then."
+            ? (owed ? "Your subscription ends " + (periodEnd ? "on " + periodEnd : "at the end of the current billing period")
+              : studioName + " keeps full access for your whole team until " + (periodEnd ?? "the end of the current billing period")) + ". No further renewals are charged, and you can undo the cancellation until then."
             : "Choose a monthly tier for " + studioName + ". Your owner account uses one practitioner seat."}</p></div>
         {cancel ? <><input type="hidden" name="target" value="cancel"/><input type="hidden" name="confirm" value="cancel-at-period-end"/></> :
           <fieldset className="space-y-2"><legend className="sr-only">Monthly tiers</legend>
             {PLAN_KEYS.map(key => {
               return <label key={key} className={'flex items-start gap-3 rounded-lg border p-3 ' + (selected === key ? 'border-fg bg-surface-sunken' : 'border-line')}>
                 <input className="mt-1" name="target" value={key} type="radio" checked={selected === key} onChange={() => setSelected(key)}/>
-                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && " · Current"}</strong><span>US${PLANS[key].unitAmount / 100}/month</span></span>
+                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && " · Current"}</strong><span>{planPriceLabel(key)}</span></span>
                 <span className="mt-1 block text-fg-muted">{teamAllowance(key)}</span>
                 </span>
               </label>;

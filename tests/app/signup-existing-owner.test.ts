@@ -76,6 +76,7 @@ const form = (fields: Record<string, string>) => {
 };
 
 beforeEach(() => {
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   S.user = { id: "u1", email: "owner-1@example.test" };
   S.memberships = [];
@@ -91,6 +92,7 @@ describe("/signup for a signed-in account", () => {
     S.billing.s1 = { plan: "solo", status: "active" };
     const html = await render({ plan: "studio" });
     expect(html).toContain("You already have a Hone studio");
+    expect(html.replace(/<!-- -->/g, "")).toContain("You chose the Studio plan · $99 USD/month.");
     expect(html).toContain("Open Twin Solo Studio");
     expect(html).toContain("Change Twin Solo Studio to Studio");
     // Both choices name the studio and carry the selected plan to the action.

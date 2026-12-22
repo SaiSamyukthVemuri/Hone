@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import type { CancelChange, TierChange } from "./subscription-change";
 import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
-import { readBillingInvoices, readBillingProfile } from "./billing-overview";
+import { readBillingInvoices, readBillingProfile, readPaymentRecovery } from "./billing-overview";
 import { isBillingLive } from "./billing-mode";
 
 export interface BillingPrice {
@@ -13,6 +13,23 @@ export interface BillingPrice {
   type: string;
   livemode: boolean;
   recurring: { interval: string; interval_count: number } | null;
+  currency_options: string[];
+}
+
+// Constraint: Stripe's default price read hides currency_options, so every billing price read expands them.
+const PRICE_READ = { expand: ["currency_options"] };
+
+function billingPrice(p: Stripe.Price): BillingPrice {
+  return {
+    id: p.id,
+    active: p.active,
+    currency: p.currency,
+    unit_amount: p.unit_amount,
+    type: p.type,
+    livemode: p.livemode,
+    recurring: p.recurring ? { interval: p.recurring.interval, interval_count: p.recurring.interval_count } : null,
+    currency_options: Object.keys(p.currency_options ?? {}),
+  };
 }
 
 export interface BillingSubscriptionItem {
@@ -34,6 +51,7 @@ export interface BillingSubscription {
   livemode: boolean;
   cancel_at_period_end: boolean;
   cancel_at: number | null;
+  cancellation_reason: string | null;
   metadata: Record<string, string>;
   items: BillingSubscriptionItem[];
 }
@@ -132,6 +150,9 @@ export function createBillingStripeClient(
     throw new Error("Kappa requires a Stripe test-mode billing key.");
   }
   const live = isBillingLive(env);
+  if (live && !env.HONE_BILLING_ACCOUNT_ID) {
+    throw new Error("Live subscription billing requires HONE_BILLING_ACCOUNT_ID.");
+  }
   const webhookSecret = env.HONE_BILLING_WEBHOOK_SECRET;
   const stripe = new Stripe(secret, {
     apiVersion: BILLING_STRIPE_API_VERSION,
@@ -157,6 +178,7 @@ export function createBillingStripeClient(
   return {
     billingProfile: (customer: string, subscription: string) => readBillingProfile(stripe, customer, subscription, live),
     billingInvoices: (customer: string, subscription: string, after?: string) => readBillingInvoices(stripe, customer, subscription, live, after),
+    paymentRecovery: (customer: string, subscription: string, invoice: string) => readPaymentRecovery(stripe, customer, subscription, invoice, live),
 
     async applyOwnerChange(change: TierChange): Promise<"applied" | "refused"> {
       const sub = await ownedSubscription(change);
@@ -176,7 +198,7 @@ export function createBillingStripeClient(
       if (current === target) return "applied";
       if (sub.status !== "active" || sub.cancel_at || sub.cancel_at_period_end || sub.pending_update || sub.schedule ||
           current !== change.plan) return "refused";
-      const price = await stripe.prices.retrieve(priceId);
+      const price = billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
       if (priceRefusal(price, priceId, PLANS[target], live)) throw new Error("Unexpected tier price");
       const updated = await updateSubscription(sub.id, {
         items: [{ id: item.id, price: priceId, quantity: 1 }],
@@ -224,6 +246,7 @@ export function createBillingStripeClient(
         customer: idOf(inv.customer),
         reason: inv.billing_reason,
         status: inv.status,
+        created: inv.created,
         currency: inv.currency,
         total: inv.total,
         amountPaid: inv.amount_paid,
@@ -313,21 +336,7 @@ export function createBillingStripeClient(
     },
 
     async retrievePrice(priceId: string) {
-      const p = await stripe.prices.retrieve(priceId);
-      return {
-        id: p.id,
-        active: p.active,
-        currency: p.currency,
-        unit_amount: p.unit_amount,
-        type: p.type,
-        livemode: p.livemode,
-        recurring: p.recurring
-          ? {
-              interval: p.recurring.interval,
-              interval_count: p.recurring.interval_count,
-            }
-          : null,
-      };
+      return billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
     },
 
     async retrieveSubscription(subscriptionId: string) {
@@ -339,6 +348,7 @@ export function createBillingStripeClient(
         livemode: s.livemode,
         cancel_at_period_end: s.cancel_at_period_end,
         cancel_at: s.cancel_at ?? null,
+        cancellation_reason: s.cancellation_details?.reason ?? null,
         metadata: stringMap(s.metadata),
         items: s.items.data.map((item) => ({
           price: {

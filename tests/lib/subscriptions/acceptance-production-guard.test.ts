@@ -15,8 +15,10 @@ const buyer = "buyer+acceptance@example.test";
 const LIST = { HONE_BILLING_ACCEPTANCE_EMAILS: buyer } as const;
 const TEST_KEY = { HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_abc" } as const;
 const LIVE_KEY = { HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_abc" } as const;
-const PRODUCTION = { VERCEL: "1", VERCEL_ENV: "production", NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" } as const;
+const SECRET = { HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture" } as const;
+const PRODUCTION = { ...SECRET, VERCEL: "1", VERCEL_ENV: "production", NEXT_PUBLIC_APP_ORIGIN: "https://hone.care" } as const;
 const STAGING = {
+  ...SECRET,
   VERCEL: "1",
   VERCEL_ENV: "production",
   NEXT_PUBLIC_APP_ORIGIN: "https://staging.hone.care",

@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
   invite: { data: "invited", error: null } as { data: unknown; error: { message: string } | null },
   user: { id: "operator-1", email: "operator@example.test" } as { id: string; email: string } | null,
   admin: true,
-  welcome: vi.fn<(...args: unknown[]) => Promise<string>>(async () => "sent"),
+  send: vi.fn(async () => ({ data: { id: "email-1" }, error: null })),
 }));
 
 function matches(row: Row, f: Filter): boolean {
@@ -60,6 +60,10 @@ function builder(table: string) {
       h.writes.push({ table, op: "insert", value });
       return b;
     },
+    upsert: (value: Row, options?: unknown) => {
+      h.writes.push({ table, op: "upsert", value: { value, options } });
+      return b;
+    },
     delete: () => {
       deleting = true;
       h.writes.push({ table, op: "delete", value: null });
@@ -77,6 +81,22 @@ function builder(table: string) {
   };
   return b;
 }
+
+// The welcome email's own commands (0141, 0430). The real send-welcome module runs against them; only the provider is fake.
+const WELCOME_RPC: Record<string, (args: Row) => unknown> = {
+  owe_studio_welcome_email: () => true,
+  claim_welcome_email_attempt: () => "attempt-1",
+  record_welcome_email_result: () => true,
+  claim_studio_welcome_email: (args) => {
+    const studio = (h.tables.studios ?? []).find((s) => s.id === args.p_studio);
+    return {
+      studio: args.p_studio, studio_name: studio?.name, plan: "studio", source: "admin", recipient: studio?.owner_email,
+      owner_name: "Test Owner", invited: true, delivery_key: "key-1", lease: "lease-1",
+    };
+  },
+  freeze_studio_welcome_email: (args) => args.p_payload,
+  finish_studio_welcome_email: () => true,
+};
 
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => {
@@ -101,6 +121,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         return { then: (ok: (v: unknown) => unknown) => Promise.resolve(r).then(ok) };
       }
       h.writes.push({ table: "rpc:" + fn, op: "rpc", value: args });
+      if (fn in WELCOME_RPC) return Promise.resolve({ data: WELCOME_RPC[fn](args as Row), error: null });
       return { single: async () => h.rpc(fn, args) };
     },
   }),
@@ -109,9 +130,14 @@ vi.mock("@/lib/admin", () => ({ isAdmin: () => h.admin }));
 vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: (e: Record<string, unknown>) => h.log(e) }));
 vi.mock("@/lib/analytics/server", () => ({ captureServerEvent: vi.fn() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
-vi.mock("@/lib/email/send-welcome", () => ({ welcomeNewAdminStudio: h.welcome }));
+vi.mock("@/lib/email/client", () => ({
+  FROM_ADDRESS: "Hone <hello@example.test>",
+  getResendTransport: () => ({ emails: { send: h.send } }),
+}));
 
 const OWNER = "new.owner@example.test";
+// Outside production the welcome email goes only to this provider test domain, so a send here is not refused earlier.
+const INBOX = "delivered+new-owner@resend.dev";
 
 function form(over: Record<string, string | null> = {}) {
   const base: Record<string, string | null> = {
@@ -144,6 +170,7 @@ async function run(fd: FormData): Promise<string> {
 
 const inserts = (table: string) => h.writes.filter((w) => w.table === table && w.op === "insert");
 const invites = () => h.writes.filter((w) => w.table === "pending_invitations" && w.op === "invite");
+const welcomeWrites = () => h.writes.filter((w) => w.table.replace("rpc:", "") in WELCOME_RPC);
 
 beforeEach(() => {
   h.tables = {};
@@ -155,7 +182,7 @@ beforeEach(() => {
   h.ownerState = { owned_studios: 0, open_attempt: false, paid_attempt: false };
   h.ownerStateError = null;
   h.invite = { data: "invited", error: null };
-  h.welcome.mockClear();
+  h.send.mockClear();
   h.rpc.mockReset();
   h.rpc.mockResolvedValue({
     data: { out_result: "initialized", out_payment_country: "US", out_payment_currency: "usd" },
@@ -181,23 +208,40 @@ describe("admin new studio: what one submission writes", () => {
     expect(invites()[0].value).toEqual({ p_studio: "studios-1", p_email: OWNER, p_display_name: "Test Owner", p_second_studio: false });
   });
 
-  // Sam (6 Dec, #1878): every operator-made studio owes its owner ONE Welcome to Hone email, whatever its onboarding mode,
-  // with the plan agreed and the acceptance link (the owner is invited, not yet joined). Sent after the invitation exists.
-  it.each([[false], [true]])("the Welcome to Hone email is owed once, after the invitation (guided onboarding: %s)", async (v2) => {
-    await run(form(v2 ? { enable_onboarding_v2: "on" } : {}));
-    expect(h.welcome).toHaveBeenCalledTimes(1);
-    expect(h.welcome.mock.calls[0][1]).toEqual({
-      studioId: "studios-1", ownerDisplayName: "Test Owner", ownerEmail: OWNER, studioName: "Test Studio",
-      plan: "studio", invited: true, origin: "https://app.example.test", onboarding: v2,
-    });
+  // The form says "Leave off to create the studio silently". An owed row would be sent later by the five-minute job, so
+  // with the box off none may be recorded either.
+  it("guided onboarding off: the studio and invitation are created, no email is sent and none is owed", async () => {
+    expect(await run(form({ owner_email: INBOX }))).toMatch(/created=studios-1$/);
+    expect(invites()).toHaveLength(1);
+    expect(h.send).not.toHaveBeenCalled();
+    expect(welcomeWrites()).toEqual([]);
+  });
+
+  it("guided onboarding on: ONE Welcome to Hone email is owed, sent and recorded, after the invitation", async () => {
+    expect(await run(form({ owner_email: INBOX, enable_onboarding_v2: "on" }))).toMatch(/created=studios-1$/);
+    expect(welcomeWrites().map((w) => [w.table, w.value])).toEqual([
+      ["rpc:owe_studio_welcome_email", { p_studio: "studios-1", p_plan: "studio" }],
+      ["rpc:claim_welcome_email_attempt", { p_studio_id: "studios-1" }],
+      ["rpc:claim_studio_welcome_email", { p_studio: "studios-1" }],
+      ["rpc:freeze_studio_welcome_email", expect.objectContaining({ p_studio: "studios-1" })],
+      ["rpc:finish_studio_welcome_email", { p_studio: "studios-1", p_lease: "lease-1", p_sent: true }],
+      ["rpc:record_welcome_email_result", { p_studio_id: "studios-1", p_attempt_id: "attempt-1", p_status: "sent" }],
+    ]);
+    const order = h.writes.map((w) => w.table);
+    expect(order.indexOf("rpc:owe_studio_welcome_email")).toBeGreaterThan(order.indexOf("pending_invitations"));
+    expect(h.send).toHaveBeenCalledTimes(1);
+    expect(h.send).toHaveBeenCalledWith(
+      expect.objectContaining({ to: INBOX, subject: "Welcome to Hone, Test Studio" }),
+      { idempotencyKey: "hone-studio-welcome/key-1" },
+    );
   });
 
   it("no studio, no welcome email: a refused or failed setup owes nothing", async () => {
     h.invite = { data: null, error: { message: "invite failed" } };
-    await run(form());
+    await run(form({ enable_onboarding_v2: "on" }));
     h.admin = false;
-    await run(form());
-    expect(h.welcome).not.toHaveBeenCalled();
+    await run(form({ enable_onboarding_v2: "on" }));
+    expect(welcomeWrites()).toEqual([]);
   });
 
   it("a currency the server did not confirm deletes the studio and invites no one", async () => {
@@ -249,10 +293,10 @@ describe("admin new studio: what one submission writes", () => {
     ["a refusal", { data: "refused", error: null }],
   ])("a failed invitation (%s) deletes the studio it just created", async (_label, answer) => {
     h.invite = answer;
-    expect(await run(form())).toMatch(/error=/);
+    expect(await run(form({ enable_onboarding_v2: "on" }))).toMatch(/error=/);
     expect(h.tables.studios ?? []).toHaveLength(0);
     expect(invites()).toHaveLength(0);
-    expect(h.welcome).not.toHaveBeenCalled();
+    expect(welcomeWrites()).toEqual([]);
   });
 
   it("a second submission for an owner with a pending invitation creates nothing (mixed case)", async () => {
@@ -277,6 +321,34 @@ describe("admin new studio: what one submission writes", () => {
 // HON-87 (Sam, 6 Dec): a second studio for the same owner is never a side effect. When the email already owns a studio,
 // or has an open, held or paid self-serve purchase, the action refuses UNLESS the operator explicitly confirms a second
 // studio; with that confirmation it proceeds and records it. There is no permanent one-studio limit.
+// The operator picked the studio's timezone on the form, so the owner is not asked to confirm it again in onboarding.
+// A paid studio gets no such row (tests/migrations/paid-provisioning-leaves-timezone.test.ts), so its owner still is.
+describe("admin new studio: the operator's timezone counts as confirmed", () => {
+  const premarks = () => h.writes.filter((w) => w.table === "studio_onboarding" && w.op === "upsert");
+
+  it("marks the new studio's onboarding timezone step done, before the owner is invited", async () => {
+    await run(form({ enable_onboarding_v2: "on" }));
+    expect(premarks()).toEqual([
+      {
+        table: "studio_onboarding",
+        op: "upsert",
+        value: { value: { studio_id: "studios-1", completed_steps: ["timezone"] }, options: { onConflict: "studio_id" } },
+      },
+    ]);
+    const order = h.writes.map((w) => w.table);
+    expect(order.indexOf("studio_onboarding")).toBeGreaterThan(order.indexOf("studios"));
+    expect(order.indexOf("studio_onboarding")).toBeLessThan(order.indexOf("pending_invitations"));
+  });
+
+  it("writes nothing to onboarding when no studio is created", async () => {
+    h.failInsert = "studios";
+    await run(form());
+    h.admin = false;
+    await run(form());
+    expect(premarks()).toEqual([]);
+  });
+});
+
 describe("admin new studio: an owner who already has a studio or a purchase", () => {
   it.each([
     ["an owned studio", { owned_studios: 1, open_attempt: false, paid_attempt: false }],
@@ -311,12 +383,12 @@ describe("admin new studio: an owner who already has a studio or a purchase", ()
   // studio, and the studio just made is deleted: no second studio as a side effect, no welcome email.
   it("a purchase that appeared after the page's check: the studio just made is deleted and the operator is asked to confirm", async () => {
     h.invite = { data: "needs_confirmation", error: null };
-    const out = await run(form());
+    const out = await run(form({ enable_onboarding_v2: "on" }));
     expect(out).toMatch(/^REDIRECT \/admin\/studios\/new\?error=/);
     expect(decodeURIComponent(out)).toMatch(/second studio/i);
     expect(h.tables.studios ?? []).toHaveLength(0);
     expect(invites()).toHaveLength(0);
-    expect(h.welcome).not.toHaveBeenCalled();
+    expect(welcomeWrites()).toEqual([]);
     const failed = h.log.mock.calls.map((c) => c[0]).find((e) => e.outcome === "failed");
     expect(failed?.metadata).toMatchObject({ reason: "owner_needs_confirmation" });
   });

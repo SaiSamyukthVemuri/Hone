@@ -52,6 +52,16 @@ export function teamAllowance(plan: PlanKey): string {
   return `${practitioners} · ${reception}`;
 }
 
+export function planPriceLabel(plan: PlanKey): string {
+  return `$${PLANS[plan].unitAmount / 100} USD/month`;
+}
+
+export function subscriptionMoney(cents: number, currency = "usd"): string {
+  const abs = Math.abs(cents);
+  const amount = `${cents < 0 ? "-" : ""}$${Math.trunc(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+  return `${amount} ${currency.toUpperCase()}`;
+}
+
 export const PLAN_KEYS: readonly PlanKey[] = ["solo", "studio"];
 
 const PRICE_ID_SHAPE = /^price_[A-Za-z0-9]+$/;
@@ -87,6 +97,21 @@ function keyIsLive(env: SubscriptionEnv): boolean {
 // Security: AUD1878-01, test-mode billing never runs on Hone's production address.
 function testBillingAtProductionAddress(env: SubscriptionEnv): boolean {
   return servesCanonicalProductionHost(env) && !keyIsLive(env);
+}
+
+// Security: owners get notices only with a live key at the production address; else one test inbox.
+export function subscriptionNoticesToOwners(env: SubscriptionEnv): boolean {
+  return keyIsLive(env) && servesCanonicalProductionHost(env);
+}
+
+const TEST_INBOX = /^[^\s@,;<>]+@resend\.dev$/i;
+
+// Security: test inbox must be @resend.dev or an exact allowlist entry; unset allowlist fails closed.
+export function subscriptionTestInboxAllowed(env: SubscriptionEnv, address: string | null | undefined): boolean {
+  const a = (address ?? "").trim().toLowerCase();
+  if (!a || /[\s,;<>]/.test(a)) return false;
+  if (TEST_INBOX.test(a)) return true;
+  return (env.HONE_BILLING_TEST_RECIPIENT_ALLOWLIST ?? "").split(",").some((x) => x.trim().toLowerCase() === a);
 }
 
 // Constraint: public pages read only this flag, never the acceptance list.
@@ -129,11 +154,17 @@ export function billingRuntimeEnabled(env: SubscriptionEnv): boolean {
   return signupPageOpen(env) || env.HONE_BILLING_RUNTIME_ENABLED === "true";
 }
 
+// Constraint: without the signing secret every payment event is refused, so a buyer would pay and get no studio.
+function canReceivePaymentEvents(env: SubscriptionEnv): boolean {
+  return /^whsec_\S+$/.test(env.HONE_BILLING_WEBHOOK_SECRET ?? "");
+}
+
 export function restartCheckoutAllowed(env: SubscriptionEnv): boolean {
-  return billingRuntimeEnabled(env) && !testBillingAtProductionAddress(env);
+  return canReceivePaymentEvents(env) && billingRuntimeEnabled(env) && !testBillingAtProductionAddress(env);
 }
 
 export function checkoutAllowedFor(env: SubscriptionEnv, email: string | null | undefined): boolean {
+  if (!canReceivePaymentEvents(env)) return false;
   if (isSelfServeCheckoutEnabled(env)) return true;
   const normalized = (email ?? "").trim().toLowerCase();
   return normalized !== "" && acceptanceEmails(env).has(normalized);

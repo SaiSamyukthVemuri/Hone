@@ -7,7 +7,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool } from "./helpers/harness";
+import { adminQuery, closePool, verifyAuthUser } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -21,6 +21,7 @@ async function newUser() {
     "insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())",
     [user, email],
   );
+  await verifyAuthUser(user);
   return { user, email };
 }
 

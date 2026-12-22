@@ -197,6 +197,14 @@ it.each([
   },
 );
 
+it("with no webhook signing secret, claims nothing and sends no one to an existing checkout", async () => {
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "");
+  hooks.billing.mockReturnValue(fakeBilling());
+  hooks.rpc.mockResolvedValue({ data: { ...attempt(), url: checkoutUrl, session: "cs_test" } });
+  await expect(submit()).rejects.toThrow(/^redirect \/no-access$/);
+  expect(hooks.rpc).not.toHaveBeenCalled();
+});
+
 it("reuses a bound checkout and refuses to start a different plan alongside it", async () => {
   const stripe = fakeBilling();
   hooks.billing.mockReturnValue(stripe);

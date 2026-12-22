@@ -13,6 +13,7 @@ export type OwnerBilling = {
   cancel_at?: string | null;
   deadline: string | null;
   overdue: boolean;
+  written_off?: boolean;
 };
 
 export type ProviderIds = { customer: string; subscription: string; invoice: string | null };

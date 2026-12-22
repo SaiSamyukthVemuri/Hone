@@ -1,5 +1,6 @@
 "use server";
 
+import { verifyDeskBookingCard } from "@/lib/booking/verify-saved-card";
 import { BILLING_LOCK_STAFF_MESSAGE, isBillingLockError } from "@/lib/subscriptions/lock-message";
 import { verifyDeskBookingCard } from "@/lib/booking/verify-saved-card";
 import { revalidatePath } from "next/cache";

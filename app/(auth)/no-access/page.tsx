@@ -9,6 +9,7 @@ import {
   isSelfServeCheckoutEnabled,
   PLAN_KEYS,
   parsePlanKey,
+  planPriceLabel,
   PLANS,
   teamAllowance,
 } from "@/lib/subscriptions/plans";
@@ -185,7 +186,7 @@ export default async function NoAccessPage({
                   <input type="radio" name="plan" value={key} defaultChecked={plan === key} required />
                   <span>
                     <strong>
-                      {PLANS[key].label} · US${PLANS[key].unitAmount / 100}/month
+                      {PLANS[key].label} · {planPriceLabel(key)}
                     </strong>
                     <span className="block text-sm">{teamAllowance(key)}</span>
                   </span>

@@ -112,6 +112,7 @@ export function fakeResendLedgerPath(
 ): string | null {
   const raw = env.HONE_E2E_FAKE_RESEND_LEDGER;
   if (!raw || !isE2eFakeResendEnabled(env)) return null;
+  // Security: Reject traversal before resolve normalizes it, even when the checkout lives under TMPDIR.
   if (!path.isAbsolute(raw) || raw.split(path.sep).includes("..")) return null;
   const resolved = path.resolve(raw);
   const roots = [os.tmpdir(), "/tmp", "/var/tmp"].map((r) => path.resolve(r) + path.sep);
