@@ -107,6 +107,7 @@ export async function loadFinderClients(
 }
 
 export const LAST_VISIT_MAX_CLIENTS = 40;
+const LAST_VISIT_PARALLEL = 10;
 
 export type LastVisitsRead =
   | { access: "refused" }
@@ -123,18 +124,25 @@ export async function loadLastVisitDates(
   if (clientIds.length > LAST_VISIT_MAX_CLIENTS) return { access: "granted", ok: false };
   const supabase = supabaseClient ?? (await createClient());
   const lastVisit: Record<string, string | null> = {};
-  for (const id of clientIds) {
-    const { data, error } = await supabase
-      .from("appointments")
-      .select("starts_at")
-      .eq("studio_id", studio.id)
-      .eq("client_id", id)
-      .eq("status", "completed")
-      .order("starts_at", { ascending: false })
-      .limit(1);
-    if (error) return { access: "granted", ok: false };
-    const row = ((data ?? []) as unknown as { starts_at: string }[])[0];
-    lastVisit[id] = row ? localDateString(new Date(row.starts_at), studio.timezone) : null;
+  for (let from = 0; from < clientIds.length; from += LAST_VISIT_PARALLEL) {
+    const group = clientIds.slice(from, from + LAST_VISIT_PARALLEL);
+    const reads = await Promise.all(
+      group.map((id) =>
+        supabase
+          .from("appointments")
+          .select("starts_at")
+          .eq("studio_id", studio.id)
+          .eq("client_id", id)
+          .eq("status", "completed")
+          .order("starts_at", { ascending: false })
+          .limit(1),
+      ),
+    );
+    for (const [i, { data, error }] of reads.entries()) {
+      if (error) return { access: "granted", ok: false };
+      const row = ((data ?? []) as unknown as { starts_at: string }[])[0];
+      lastVisit[group[i]] = row ? localDateString(new Date(row.starts_at), studio.timezone) : null;
+    }
   }
   return { access: "granted", ok: true, lastVisit };
 }
