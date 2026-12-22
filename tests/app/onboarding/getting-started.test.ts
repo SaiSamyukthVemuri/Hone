@@ -158,6 +158,14 @@ describe("steps a new studio has not done are never marked done", () => {
     expect(item({ bookingPage: { state: "ready" } }, "booking-page").status).toBe("done");
   });
 
+  it("a studio closed to new clients reads as a choice to review, not as unfinished setup", () => {
+    expect(item({ bookingPage: { state: "closed" } }, "booking-page")).toMatchObject({
+      status: "review",
+      explanation: "This studio is not accepting new clients, so they cannot book from this page.",
+      href: "/settings/booking/link",
+    });
+  });
+
   it("a failed check asks the owner to look, and is neither done nor to-do", () => {
     expect(item({ bookingPage: { state: "unknown" } }, "booking-page").status).toBe("review");
   });

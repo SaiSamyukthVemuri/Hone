@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 let services: unknown[] = [];
 let days: unknown[] = [];
 let availabilityError: { code: string } | null = null;
+let admission: { ok: boolean; mode?: string } = { ok: true, mode: "open" };
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from(table: string) {
@@ -18,6 +19,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/booking/queries", () => ({ getActiveServices: async () => services }));
+vi.mock("@/lib/booking/new-client-admission", () => ({ getNewClientAdmissionMode: async () => admission }));
 vi.mock("@/lib/consent/launch-readiness", () => ({
   CONSENT_SETTINGS_HREF: "/settings/consent",
   getTreatmentConsentReadiness: async () => ({ ok: true, ready: true }),
@@ -35,6 +37,7 @@ beforeEach(() => {
   services = [CONSULT];
   days = [OPEN];
   availabilityError = null;
+  admission = { ok: true, mode: "open" };
 });
 
 describe("whether a new client can use the booking page", () => {
@@ -59,6 +62,24 @@ describe("whether a new client can use the booking page", () => {
 
   it("is blocked without a booking link", async () => {
     expect((await read(null)).bookingPage).toMatchObject({ state: "blocked", href: "/settings/booking/link" });
+  });
+
+  it("a studio that is closed to new clients is not told to add what only they need", async () => {
+    services = [TREATMENT];
+    admission = { ok: true, mode: "closed" };
+    const s = await read();
+    expect(s.bookingPage).toEqual({ state: "closed" });
+    expect(s.nextStepSignalsAvailable).toBe(true);
+    expect((await read(null)).bookingPage).toMatchObject({ state: "blocked", href: "/settings/booking/link" });
+  });
+
+  it.each([
+    ["a waitlist studio", { ok: true, mode: "waitlist" }],
+    ["a studio whose setting could not be read", { ok: false }],
+  ])("%s still needs the consultation service", async (_name, setting) => {
+    services = [TREATMENT];
+    admission = setting;
+    expect((await read()).bookingPage).toMatchObject({ state: "blocked", href: "/settings/services" });
   });
 
   it("a failed availability read is unknown, and withholds the next-step card", async () => {

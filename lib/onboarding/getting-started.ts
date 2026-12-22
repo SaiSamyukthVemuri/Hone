@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getActiveServices } from "@/lib/booking/queries";
+import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { bookingPageSignal, type BookingPageSignal } from "@/lib/booking/new-client-readiness";
 import { getStudioWideDefaultsSafe } from "@/lib/booking/studio-wide-availability";
 import {
@@ -150,6 +151,13 @@ export function buildGettingStarted(
               "Booking page available",
               "Couldn't check your opening hours just now. Open Availability to confirm.",
               "/settings/availability",
+            )
+          : s.bookingPage.state === "closed"
+          ? review(
+              "booking-page",
+              "Booking page available",
+              "This studio is not accepting new clients, so they cannot book from this page.",
+              "/settings/booking/link",
             )
           : auto(
               "booking-page",
@@ -492,7 +500,9 @@ export async function getGettingStartedSignals(
     (b) => (b.electrolysis_entries?.length ?? 0) >= EMBEDDED_ROW_CEILING,
   );
 
-  const bookingPage = bookingPageSignal({ slug: studio.slug, services: { ok: true, services }, availability });
+  const setup = bookingPageSignal({ slug: studio.slug, services: { ok: true, services }, availability });
+  const admission = setup.state === "blocked" && studio.slug?.trim() ? await getNewClientAdmissionMode(studio) : null;
+  const bookingPage: BookingPageSignal = admission?.ok && admission.mode === "closed" ? { state: "closed" } : setup;
 
   const nextStepSignalsAvailable =
     bookingPage.state !== "unknown" &&

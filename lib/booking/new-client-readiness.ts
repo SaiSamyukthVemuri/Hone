@@ -197,6 +197,7 @@ function bookableHoursBlockerKeys({ services, availability }: BookingEvidence): 
 export type BookingPageSignal =
   | { state: "ready" }
   | { state: "blocked"; label: string; href: string }
+  | { state: "closed" }
   | { state: "unknown" };
 
 export function bookingPageSignal(evidence: BookingEvidence & { slug: string | null }): BookingPageSignal {
