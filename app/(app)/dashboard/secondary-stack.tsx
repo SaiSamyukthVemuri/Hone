@@ -271,7 +271,7 @@ function BirthdaysThisMonth({
         </span>
         {isToday && (
           <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${accent.badge}`}
+            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${accent.badge}`}
           >
             Today
           </span>
