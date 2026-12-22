@@ -238,8 +238,89 @@ export default async function WaitlistSettingsPage({
   const supabase = await createClient();
 
   const rangeFrom = (pageNumber - 1) * SECTION_PAGE_SIZE;
-  const sectionReads = await timed("waitlist.domain", () => Promise.all(
-    SECTIONS.map(async ({ status }) => {
+  const now = Date.now();
+  const summaryStart = periodStart(now, SUMMARY_PERIOD_DAYS);
+  const declineAnswersOn = waitlistDeclineAnswersEnabled();
+
+  async function readAllowance() {
+    const { data: serviceRows, error: servicesError } = await supabase
+      .from("services")
+      .select("id, name, modality, active")
+      .eq("studio_id", studio.id)
+      .order("name");
+    if (servicesError) {
+      console.error(
+        JSON.stringify({
+          event: "waitlist_composer_services_read_failed",
+          studioId: studio.id,
+          code: dbErrorCode(servicesError),
+          timestamp: new Date().toISOString(),
+        }),
+      );
+    }
+    const bookableServices = (
+      servicesError
+        ? []
+        : ((serviceRows ?? []) as Array<{
+            id: string;
+            name: string;
+            modality: string | null;
+            active: boolean | null;
+          }>)
+    )
+      .filter((s) =>
+        isBookableByNewClient({
+          name: s.name,
+          modality: s.modality,
+          active: s.active === true,
+        }),
+      )
+      .map((s) => ({ id: s.id, name: s.name, modality: s.modality ?? null }));
+    const allowanceService = bookableServices[0];
+    const allowance = allowanceService
+      ? await estimateWindowCapacityAction({
+          serviceId: allowanceService.id,
+          windowDays: DEFAULT_BOOKING_WINDOW_DAYS,
+          allowedWeekdays: null,
+        })
+      : null;
+    return { bookableServices, allowanceService, allowance };
+  }
+
+  async function readFollowUpDetails() {
+    const followUps = declineAnswersOn ? await readFollowUps(studio.id, practitioner.user_id) : null;
+    const openRows = followUps?.kind === "ok" ? followUps.rows : [];
+    const [followUpContacts, linkable, outbox] = await Promise.all([
+      followUps?.kind === "ok" ? loadReplyContacts(studio.id, [...new Set(followUps.rows.map((r) => r.entryId))]) : null,
+      loadLinkableAppointments(supabase, studio.id, openRows, studio.timezone ?? "UTC"),
+      loadOutboxCounts(
+        studio.id,
+        openRows.flatMap((r) => (r.invitationId ? [r.invitationId] : [])),
+      ),
+    ]);
+    return { followUps, followUpContacts, linkable, outbox };
+  }
+
+  async function readInviteAdmission() {
+    const admissionForInvites = await getNewClientAdmissionMode(studio);
+    return { admissionForInvites, invitesBlockedKind: await invitedBookingRefusalKind(admissionForInvites) };
+  }
+
+  const [
+    sectionReads,
+    { bookableServices, allowanceService, allowance },
+    attention,
+    declined,
+    declineEmail,
+    { followUps, followUpContacts, linkable, outbox },
+    { admissionForInvites, invitesBlockedKind },
+    replies,
+    openInvitations,
+    summaryCommand,
+    summaryOutcomes,
+    declineRecords,
+  ] = await timed("waitlist.domain", () => Promise.all([
+    Promise.all(SECTIONS.map(async ({ status }) => {
       const listed = visibleSections.some((section) => section.status === status) || (!focusedStatus && currentView === "responses");
       const from = focusedStatus === status ? rangeFrom : 0;
       const query = supabase
@@ -256,8 +337,29 @@ export default async function WaitlistSettingsPage({
         ? query.range(from, from + SECTION_PAGE_SIZE - 1)
         : query);
       return { status, res, from };
-    }),
-  ));
+    })),
+    readAllowance(),
+    loadNeedsAttention(supabase, studio.id),
+    loadDeclinedAttention(supabase, studio.id),
+    loadDeclineEmailStatus(studio.id, practitioner.user_id),
+    readFollowUpDetails(),
+    readInviteAdmission(),
+    waitlistTimesFeedbackEnabled()
+      ? countTimesFeedback(studio.id, practitioner.user_id)
+      : ({ kind: "unknown" } as const),
+    supabase
+      .from("new_client_waitlist_invitations")
+      .select("expires_at", { count: "exact" })
+      .eq("studio_id", studio.id)
+      .is("redeemed_at", null)
+      .is("expired_at", null)
+      .is("released_at", null)
+      .is("declined_at", null)
+      .limit(EXPIRY_SUMMARY_PAGE),
+    loadCommandCounts(supabase, studio.id, summaryStart),
+    loadOutcomeCounts(supabase, studio.id, summaryStart, new Date(now).toISOString()),
+    loadDeclineRecords(supabase, studio.id),
+  ]));
 
   const failed = sectionReads.find(({ res }) => res.error || res.count === null);
   if (failed) {
@@ -291,19 +393,76 @@ export default async function WaitlistSettingsPage({
   }
   const rows = SECTIONS.flatMap(({ status }) => bySection.get(status)?.rows ?? []);
   const active = SECTIONS.reduce((n, { status }) => n + (bySection.get(status)?.total ?? 0), 0);
-  const now = Date.now();
+  const cycleIds = rows
+    .filter((r) => r.status === "invited" || r.status === "released")
+    .map((r) => r.id);
 
-  const preferenceRead =
+  const viewDeclined = firstParam(params.view) === DECLINED_VIEW;
+  const declinedTotal = declinedCount(declineRecords);
+  const allDeclined = declineRecords.kind === "ok" ? latestDeclinePerPerson(declineRecords.rows) : [];
+  const declinedWindow = declinedPageWindow(allDeclined.length, firstParam((params as Record<string, string | string[] | undefined>)[DECLINED_PAGE_PARAM]));
+
+  async function readDeclinedView() {
+    if (!viewDeclined || declineRecords.kind !== "ok") return null;
+    const pageRows = allDeclined.slice(declinedWindow.from, declinedWindow.to);
+    const shownIds = pageRows.map((r) => r.entry_id);
+    const [facts, contacts] = await Promise.all([
+      loadDeclinedEntryFacts(supabase, studio.id, shownIds),
+      loadReplyContacts(studio.id, shownIds),
+    ]);
+    const list = declinedPeople({ kind: "ok", rows: pageRows }, facts);
+    const covered = new Set(followUps?.kind === "ok" ? followUps.rows.filter((r) => r.kind === "decline").map((r) => r.invitationId) : []);
+    const need = list.map((p) => p.invitationId).filter((id) => !covered.has(id));
+    const placed = list.flatMap((p) => {
+      const f = facts?.get(p.entryId);
+      return f && typeof f.joinedAt === "string" && (SECTION_STATUSES as readonly string[]).includes(f.status)
+        ? [{ id: p.entryId, status: f.status, joinedAt: f.joinedAt }]
+        : [];
+    });
+    const [scoped, entryPages] = await Promise.all([
+      declineAnswersOn ? loadScopedFollowUps(studio.id, practitioner.user_id, need) : undefined,
+      facts !== null ? loadEntryQueuePages(supabase, studio.id, placed, SECTION_PAGE_SIZE) : null,
+    ]);
+    return { list, factsUnreadable: facts === null, contacts, scoped, entryPages };
+  }
+
+  const [preferenceRead, cycleReads, declinedView] = await Promise.all([
     rows.length === 0
       ? null
-      : await supabase
+      : supabase
           .from("new_client_waitlist_entry_preferences")
           .select("entry_id,preference,confirmed_at")
           .eq("studio_id", studio.id)
           .in(
             "entry_id",
             rows.map((r) => r.id),
-          );
+          ),
+    cycleIds.length === 0
+      ? null
+      : Promise.all([
+          supabase
+            .from("new_client_waitlist_invitations")
+            .select("entry_id,expires_at,delivery_disposition")
+            .eq("studio_id", studio.id)
+            .in("entry_id", cycleIds)
+            .is("redeemed_at", null)
+            .is("expired_at", null)
+            .is("released_at", null)
+            .is("declined_at", null),
+          supabase
+            .from("new_client_waitlist_invitations")
+            .select("entry_id")
+            .eq("studio_id", studio.id)
+            .in("entry_id", cycleIds)
+            .not("redeemed_at", "is", null),
+        ]),
+    readDeclinedView(),
+  ]);
+  const declinedList = declinedView?.list ?? [];
+  const declinedFactsUnreadable = declinedView?.factsUnreadable ?? false;
+  const declinedContacts = declinedView?.contacts ?? null;
+  const declinedScoped = declinedView?.scoped;
+  const declinedEntryPages = declinedView?.entryPages ?? null;
 
   const preferenceByEntry: Map<string, StoredAvailability> | null = (() => {
     if (preferenceRead === null) return new Map();
@@ -333,48 +492,6 @@ export default async function WaitlistSettingsPage({
     return map;
   })();
 
-  const { data: serviceRows, error: servicesError } = await supabase
-    .from("services")
-    .select("id, name, modality, active")
-    .eq("studio_id", studio.id)
-    .order("name");
-  if (servicesError) {
-    console.error(
-      JSON.stringify({
-        event: "waitlist_composer_services_read_failed",
-        studioId: studio.id,
-        code: dbErrorCode(servicesError),
-        timestamp: new Date().toISOString(),
-      }),
-    );
-  }
-  const bookableServices = (
-    servicesError
-      ? []
-      : ((serviceRows ?? []) as Array<{
-          id: string;
-          name: string;
-          modality: string | null;
-          active: boolean | null;
-        }>)
-  )
-    .filter((s) =>
-      isBookableByNewClient({
-        name: s.name,
-        modality: s.modality,
-        active: s.active === true,
-      }),
-    )
-    .map((s) => ({ id: s.id, name: s.name, modality: s.modality ?? null }));
-
-  const allowanceService = bookableServices[0];
-  const allowance = allowanceService
-    ? await estimateWindowCapacityAction({
-        serviceId: allowanceService.id,
-        windowDays: DEFAULT_BOOKING_WINDOW_DAYS,
-        allowedWeekdays: null,
-      })
-    : null;
   const allowanceText = allowance && allowance.ok ? allowanceHeadline(allowance, allowance.outstandingScope) : null;
   const allowanceAsOf = new Intl.DateTimeFormat("en-US", {
     hour: "numeric",
@@ -382,28 +499,10 @@ export default async function WaitlistSettingsPage({
     timeZone: studio.timezone ?? "UTC",
   }).format(new Date());
 
-  const cycleIds = rows
-    .filter((r) => r.status === "invited" || r.status === "released")
-    .map((r) => r.id);
   const deliveryByEntry = new Map<string, InvitationDeliveryState>();
   const expiryByEntry = new Map<string, string>();
-  const attention = await loadNeedsAttention(supabase, studio.id);
-  const declined = await loadDeclinedAttention(supabase, studio.id);
-  const declineEmail = await loadDeclineEmailStatus(studio.id, practitioner.user_id);
-  const declineAnswersOn = waitlistDeclineAnswersEnabled();
-  const followUps = declineAnswersOn ? await readFollowUps(studio.id, practitioner.user_id) : null;
-  const followUpOpenRows = followUps?.kind === "ok" ? followUps.rows : [];
-  const followUpContacts =
-    followUps?.kind === "ok" ? await loadReplyContacts(studio.id, [...new Set(followUps.rows.map((r) => r.entryId))]) : null;
-  const linkable = await loadLinkableAppointments(supabase, studio.id, followUpOpenRows, studio.timezone ?? "UTC");
-  const outbox = await loadOutboxCounts(
-    studio.id,
-    followUpOpenRows.flatMap((r) => (r.invitationId ? [r.invitationId] : [])),
-  );
   const fuParam = firstParam(params.fu);
   const followUpNotice = fuParam === "done" || fuParam === "already" || fuParam === "refused" || fuParam === "failed" ? fuParam : null;
-  const admissionForInvites = await getNewClientAdmissionMode(studio);
-  const invitesBlockedKind = await invitedBookingRefusalKind(admissionForInvites);
   const invitesBlockedByAdmission = invitesBlockedKind !== null;
   const invitesClosedInvitedOnly =
     admissionForInvites.ok && admissionForInvites.mode === "closed" && !invitesBlockedByAdmission;
@@ -411,28 +510,9 @@ export default async function WaitlistSettingsPage({
     invitesBlockedKind === "closed"
       ? INVITE_ADMISSION_CLOSED_BANNER_COPY
       : INVITE_ADMISSION_UNREADABLE_COPY;
-  const replies = waitlistTimesFeedbackEnabled()
-    ? await countTimesFeedback(studio.id, practitioner.user_id)
-    : ({ kind: "unknown" } as const);
   let cycleByEntry: Map<string, { elapsed: boolean; redeemed: boolean }> | null = new Map();
-  if (cycleIds.length > 0) {
-    const [live, redeemed] = await Promise.all([
-      supabase
-        .from("new_client_waitlist_invitations")
-        .select("entry_id,expires_at,delivery_disposition")
-        .eq("studio_id", studio.id)
-        .in("entry_id", cycleIds)
-        .is("redeemed_at", null)
-        .is("expired_at", null)
-        .is("released_at", null)
-        .is("declined_at", null),
-      supabase
-        .from("new_client_waitlist_invitations")
-        .select("entry_id")
-        .eq("studio_id", studio.id)
-        .in("entry_id", cycleIds)
-        .not("redeemed_at", "is", null),
-    ]);
+  if (cycleReads !== null) {
+    const [live, redeemed] = cycleReads;
 
     if (live.error || redeemed.error) {
       console.error(
@@ -475,15 +555,7 @@ export default async function WaitlistSettingsPage({
 
   let studioExpiries: string[] | null = null;
   {
-    const all = await supabase
-      .from("new_client_waitlist_invitations")
-      .select("expires_at", { count: "exact" })
-      .eq("studio_id", studio.id)
-      .is("redeemed_at", null)
-      .is("expired_at", null)
-      .is("released_at", null)
-      .is("declined_at", null)
-      .limit(EXPIRY_SUMMARY_PAGE);
+    const all = openInvitations;
     if (all.error || !Array.isArray(all.data) || typeof all.count !== "number" || all.count !== all.data.length) {
       if (all.error) {
         console.error(
@@ -502,44 +574,7 @@ export default async function WaitlistSettingsPage({
   const expirySummaryLine =
     studioExpiries === null ? null : summaryText(expirySummary(studioExpiries, studio.timezone, now));
 
-  const viewDeclined = firstParam(params.view) === DECLINED_VIEW;
-  const summaryStart = periodStart(now, SUMMARY_PERIOD_DAYS);
-  const [summaryCommand, summaryOutcomes] = await Promise.all([
-    loadCommandCounts(supabase, studio.id, summaryStart),
-    loadOutcomeCounts(supabase, studio.id, summaryStart, new Date(now).toISOString()),
-  ]);
   const bookingSummary = buildInvitationBookingSummary({ periodStartIso: summaryStart, command: summaryCommand, outcomes: summaryOutcomes });
-  const declineRecords = await loadDeclineRecords(supabase, studio.id);
-  const declinedTotal = declinedCount(declineRecords);
-  let declinedList: ReturnType<typeof declinedPeople> = [];
-  let declinedFactsUnreadable = false;
-  let declinedContacts: Awaited<ReturnType<typeof loadReplyContacts>> | null = null;
-  let declinedScoped: Awaited<ReturnType<typeof loadScopedFollowUps>> | undefined;
-  let declinedEntryPages: Map<string, number> | null = null;
-  const allDeclined = declineRecords.kind === "ok" ? latestDeclinePerPerson(declineRecords.rows) : [];
-  const declinedWindow = declinedPageWindow(allDeclined.length, firstParam((params as Record<string, string | string[] | undefined>)[DECLINED_PAGE_PARAM]));
-  if (viewDeclined && declineRecords.kind === "ok") {
-    const pageRows = allDeclined.slice(declinedWindow.from, declinedWindow.to);
-    const shownIds = pageRows.map((r) => r.entry_id);
-    const facts = await loadDeclinedEntryFacts(supabase, studio.id, shownIds);
-    declinedFactsUnreadable = facts === null;
-    declinedList = declinedPeople({ kind: "ok", rows: pageRows }, facts);
-    declinedContacts = await loadReplyContacts(studio.id, shownIds);
-    if (declineAnswersOn) {
-      const covered = new Set(followUps?.kind === "ok" ? followUps.rows.filter((r) => r.kind === "decline").map((r) => r.invitationId) : []);
-      const need = declinedList.map((p) => p.invitationId).filter((id) => !covered.has(id));
-      declinedScoped = await loadScopedFollowUps(studio.id, practitioner.user_id, need);
-    }
-    if (facts !== null) {
-      const placed = declinedList.flatMap((p) => {
-        const f = facts.get(p.entryId);
-        return f && typeof f.joinedAt === "string" && (SECTION_STATUSES as readonly string[]).includes(f.status)
-          ? [{ id: p.entryId, status: f.status, joinedAt: f.joinedAt }]
-          : [];
-      });
-      declinedEntryPages = await loadEntryQueuePages(supabase, studio.id, placed, SECTION_PAGE_SIZE);
-    }
-  }
 
   const waitingCount = (bySection.get("waiting")?.total ?? 0) + (bySection.get("claimed")?.total ?? 0);
   const historyCount = (bySection.get("released")?.total ?? 0) + (bySection.get("expired")?.total ?? 0);
