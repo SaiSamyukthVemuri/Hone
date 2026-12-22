@@ -212,7 +212,8 @@ Twilio Console, never typed from memory. This is a production write: it needs th
    **If either is missing or differs, do not provision any studio.** The list is append-only: a wrong entry is reported, not edited.
 4. Name the shared number as the sender of every pre-stack STOP (owner decision, 11 Dec 2026, decision 2b). Before this stack the shared number
    was Hone's only sender, so 0410's backfilled STOPs (sender unknown) were all sent to it. Until this step they block every number and
-   no START lifts them; after it they block the shared number only, and a START to it restores those clients. Use exactly the value of
+   no START lifts them; after it they block the shared number only, and a START to it lifts the STOP. That alone does not bring their texts
+   back: they must also agree again (§6). Use exactly the value of
    `TWILIO_FROM_NUMBER`: the shared fallback refuses to send from any other number once one is named, and the name cannot be changed.
 
    ```bash
@@ -520,8 +521,14 @@ Each write needs the owner's per-change approval. For each message id:
    as `p_phone_hashes`, `p_active_key_id` and `p_key_ids`. No script prints them for a real number, so that case needs a small reviewed tool first.
 4. Run the count again. A stamp that still has no ledger STOP keeps blocking its row. Leave it, and report how many are left.
 
-A client who sent STOP before this release and START after it stays on email. `0409` copies no consent over a STOP, so they must agree
-again on the booking form, and the reply to START says texts cannot be turned back on from there. START does undo a STOP this release took.
+A client who sent STOP before this release and START after it stays on email: `0409` copies no consent over a STOP. The reply says texts
+cannot be turned back on from there. To get texts again they need both of these, in either order:
+
+- a START to the shared number, sent after §2a step 4 has run (one sent earlier lifts nothing);
+- their own new yes: the text box on the booking form, or the link the studio emails with **Request text consent** on the client's
+  Messages tab. That button needs an email address on file and an earlier text consent, and shows only once the START has lifted the STOP.
+
+Nobody at the studio can record the yes for them. START alone does undo a STOP this release took.
 
 A STOP recorded late counts from the moment it is recorded. If that client has already texted START, the STOP blocks them again until they
 send START once more. That is the safe direction.
@@ -584,7 +591,7 @@ A STOP taken by this release keeps working after a rollback: its inbound route s
 - **START does not clear row stamps** (documented, fails closed). A START lifts the STOP in the ledger only. After a rollback to main, a client who sent START stays stopped there until they opt in again.
 - **Bookings taken by main during a rollback: copy their consents when you roll forward** (§6, *Consents the older application took*). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until it is copied.
 - **Below this release after `0427` is applied: the operator pause is not read** (documented, not changed). The older application does not call `studio_sms_pause_state`. Before this rollback, turn off every switch (§4) for each paused studio; a paused studio's switches stay off until it is unpaused.
-- **Below this release after `0428` is applied: an email-only choice is not read** (documented, not changed). The older application would text an entry that chose email only. Before this rollback, count (read-only) the `waitlist_sms_reconsent_events` rows with choice `email_only`; if any exist, pause each of those studios with the operator pause (`set_studio_sms_pause`) first; it stops all of that studio's texts until resumed. The studio's own waitlist text setting is not enough: its owner can turn it back on. Rolling `0428` itself back is refused (55000) until those studios are paused, and resuming one after either rollback texts its email-only clients again. Before removing the `0476` lookup or deploying a version that ignores it, pause every studio with sender-bound choices using `set_studio_sms_pause`. Removing the lookup discards the number restriction even though the records remain. Prefer keeping both migrations. Before any separately approved `0428` reversal, export the complete choice history under restricted access. Reapplying the migration cannot restore deleted choices. Keep sends paused until both the choices and sender restrictions have been restored and verified.
+- **Below this release after `0428` is applied: an email-only choice is not read** (documented, not changed). The older application would text an entry that chose email only. Before this rollback, count (read-only) the `waitlist_sms_reconsent_events` rows with choice `email_only`; if any exist, pause each of those studios with the operator pause (`set_studio_sms_pause`) first; it stops all of that studio's texts in this release until resumed. The application before this release does not read the pause (above), so also turn every texting switch of that studio off, and check them while the older application is live. The studio's own waitlist text setting is not enough: its owner can turn it back on. Rolling `0428` itself back is refused (55000) until those studios are paused, and resuming one after either rollback texts its email-only clients again. Before removing the `0476` lookup or deploying a version that ignores it, pause every studio with sender-bound choices using `set_studio_sms_pause`. Removing the lookup discards the number restriction even though the records remain. Prefer keeping both migrations. Before any separately approved `0428` reversal, export the complete choice history under restricted access. Reapplying the migration cannot restore deleted choices. Keep sends paused until both the choices and sender restrictions have been restored and verified.
 
 ## 8. Willow acceptance (real device, the Willow owner)
 

@@ -18,5 +18,5 @@
   ],
   "release_receipt": "01-ops/2421-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "The application uses schema that 0463, 0464, 0476, 0513 and 0576 add. Before rolling the application back past this release, count the recorded email-only waitlist choices and pause each affected studio with set_studio_sms_pause; the studio waitlist text setting is not enough because the owner can turn it back on."
+  "deploy_before_apply_reason": "The application uses schema that 0463, 0464, 0476, 0513 and 0576 add. Before rolling the application back past this release, count the recorded email-only waitlist choices, pause each affected studio with set_studio_sms_pause and also turn every texting switch of that studio off, because the application before this release does not read the pause; check the switches while it is live, since the studio waitlist text setting is not enough because the owner can turn it back on."
 }
