@@ -28,7 +28,7 @@ export function StatusPill({ children, tone = "neutral", className }: Props) {
     <span
       className={cx(
         "inline-flex h-fit flex-none items-center rounded-full px-2 py-0.5",
-        "text-[10px] font-medium uppercase tracking-wider",
+        "text-[11px] font-medium leading-4",
         TONE[tone],
         className,
       )}
