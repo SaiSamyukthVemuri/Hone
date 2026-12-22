@@ -95,7 +95,7 @@ function rendersLabel(route: string, label: string): boolean {
   const l = escapeRegExp(collapse(label));
   return [
     new RegExp(`>\\s*${l}\\s*<`),
-    new RegExp(`(?:label|title|legend)="${l}"`),
+    new RegExp(`(?:label|title)="${l}"`),
     new RegExp(`(?:label|title):\\s*"${l}"`),
   ].some((re) => re.test(src));
 }
@@ -244,7 +244,6 @@ function extractLabels(src: string): string[] {
   const patterns = [
     /<span className="text-sm font-medium">([\s\S]*?)<\/span>/g,
     /<label[^>]*className="[^"]*text-sm font-medium[^"]*"[^>]*>([\s\S]*?)<\/label>/g,
-    /\blegend="([^"]+)"/g,
   ];
   for (const re of patterns) {
     for (const m of src.matchAll(re)) {

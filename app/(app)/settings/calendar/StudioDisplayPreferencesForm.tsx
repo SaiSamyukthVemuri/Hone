@@ -69,7 +69,7 @@ export function StudioDisplayPreferencesForm({
     <form onSubmit={handleSubmit}>
       <Panel title="Calendar" headingLevel={3} className="gap-5">
         <div id="birthday-color" className="flex scroll-mt-24 flex-col gap-1.5">
-          <OptionGroup legend="Birthday reminder color" className="flex flex-wrap gap-2">
+          <OptionGroup legend={<span className="text-sm font-medium">Birthday reminder color</span>} className="flex flex-wrap gap-2">
             {BIRTHDAY_REMINDER_COLORS.map((opt) => (
               <Option
                 key={opt.value}
@@ -96,7 +96,7 @@ export function StudioDisplayPreferencesForm({
         </div>
 
         <div id="time-format" className="flex scroll-mt-24 flex-col gap-1.5">
-          <OptionGroup legend="Time format" className="flex flex-wrap gap-2">
+          <OptionGroup legend={<span className="text-sm font-medium">Time format</span>} className="flex flex-wrap gap-2">
             {TIME_FORMAT_OPTIONS.map((opt) => (
               <Option
                 key={opt.value}

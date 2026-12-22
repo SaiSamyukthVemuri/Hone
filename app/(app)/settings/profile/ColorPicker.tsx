@@ -43,7 +43,7 @@ export function ColorPicker({ initialColor }: Props) {
 
   return (
     <Card as="section" id="calendar-color" padded={false} className="flex scroll-mt-24 flex-col gap-2 rounded-xl p-4" aria-label="Calendar color">
-      <OptionGroup legend="Calendar color" className="-mx-1 flex flex-wrap">
+      <OptionGroup legend={<span className="text-sm font-medium">Calendar color</span>} className="-mx-1 flex flex-wrap">
           {PRACTITIONER_COLORS.map((c) => {
             const isSelected = c.token === selected;
             return (
