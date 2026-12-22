@@ -86,7 +86,7 @@ function sharedAnswers(facts: SetupFacts): Array<[SetupStepId, Answer]> {
     texting === "paused" ? ["action_required", PAUSED]
     : shared !== "approved" ? ["not_started"]
     : texting === "on" ? ["active"]
-    : ["in_progress", "Texts start once Hone switches them on for your studio."];
+    : ["in_progress", "Hone approved your studio. The status above says what is left."];
   return [["details", details], ["approval", approval[shared]], ["enabled", enabled]];
 }
 

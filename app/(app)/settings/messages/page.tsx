@@ -22,7 +22,7 @@ export default async function ClientMessagesPage() {
       <SettingsViewHeading title="Client messages" scope={STUDIO_WIDE_SCOPE}>
         Every email and text your studio sends to clients, and when. Texts are set up under{" "}
         <PendingLink href="/settings/integrations/text-messaging" pendingLabel="Opening text-message setup…" className="underline">
-          Text-message setup
+          Text messages
         </PendingLink>
         .
       </SettingsViewHeading>

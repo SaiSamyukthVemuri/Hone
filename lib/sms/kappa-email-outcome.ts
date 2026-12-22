@@ -1,6 +1,6 @@
 import {
   channelMode,
-  REMINDER_TEXT_REFUSALS,
+  reminderTextRefused,
   SMS_PRE_PROVIDER_ERRORS,
   smsRefusedBeforeHandoff,
   type ModeNotification,
@@ -11,7 +11,7 @@ import type { SmsSendResult } from "@/lib/sms/send-appointment";
 // Constraint: the same two rules the booking page and the reminder job use to hand a text over to email.
 function handsOverToEmail(kind: ModeNotification, outcome: Exclude<SmsSendResult, { ok: true }>): boolean {
   if (kind === "confirmation") return smsRefusedBeforeHandoff(outcome);
-  if (outcome.skipped) return REMINDER_TEXT_REFUSALS.has(outcome.reason);
+  if (outcome.skipped) return reminderTextRefused(outcome.reason);
   return !("possiblySent" in outcome && outcome.possiblySent === true) && SMS_PRE_PROVIDER_ERRORS.has(outcome.error);
 }
 

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({
-  sender: vi.fn(), resolve: vi.fn(), pause: vi.fn(), country: vi.fn(), reading: vi.fn(), registration: vi.fn(), listed: vi.fn(),
+  sender: vi.fn(), resolve: vi.fn(), pause: vi.fn(), country: vi.fn(), reading: vi.fn(), registration: vi.fn(), listed: vi.fn(), request: vi.fn(),
 }));
 vi.mock("@/lib/sms/sender-status", async (orig) => ({ ...(await orig<Record<string, unknown>>()), readOwnStudioSmsSender: m.sender }));
 vi.mock("@/lib/sms/studio-sender", () => ({ resolveStudioSmsSender: m.resolve }));
@@ -10,13 +10,14 @@ vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: m.country }))
 vi.mock("@/lib/sms/sender-approval-read", () => ({ readOwnSenderReading: m.reading }));
 vi.mock("@/lib/sms/kappa-carrier-review", () => ({ readSimulatedRegistration: m.registration }));
 vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySendSms: m.listed }));
+vi.mock("@/lib/sms/shared-number-setup", () => ({ readSharedNumberSetup: m.request }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake" }));
 import { textingOverview } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 
 const NUMBER = "+16045550100";
-const read = (shared?: Parameters<typeof readTextingFacts>[0]["shared"]) =>
-  readTextingFacts({ session: {} as never, admin: {} as never, studio: { id: "s-1", send_confirmation_sms: true }, shared });
+const read = () =>
+  readTextingFacts({ session: {} as never, admin: {} as never, studio: { id: "s-1", send_confirmation_sms: true } });
 
 beforeEach(() => {
   vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
@@ -29,6 +30,7 @@ beforeEach(() => {
   m.country.mockResolvedValue("CA");
   m.reading.mockResolvedValue({ approval: "approved", texting: "none", reason: null });
   m.listed.mockReturnValue(false);
+  m.request.mockResolvedValue({ kind: "not_requested" });
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -56,9 +58,10 @@ describe("readTextingFacts", () => {
     expect(draft.state).toBe("details_needed");
     expect(draft.steps[0].link?.href).toBe("/settings/integrations/text-messaging");
   });
-  it("uses the shared-number state it is given, else the studio list", async () => {
-    expect((await read({ kind: "declined", reason: null })).shared.kind).toBe("declined");
+  it("reads the studio's request, and a studio on Hone's list is approved whatever its request says", async () => {
     expect((await read()).shared.kind).toBe("not_requested");
+    m.request.mockResolvedValue({ kind: "declined", reason: null });
+    expect((await read()).shared.kind).toBe("declined");
     m.listed.mockReturnValue(true);
     expect((await read()).shared.kind).toBe("approved");
   });

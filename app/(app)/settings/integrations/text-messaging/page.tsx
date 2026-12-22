@@ -2,17 +2,18 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
-import { PendingLink } from "@/components/pending-link";
 import {
   OwnerOnlyNotice,
   SettingsViewHeading,
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
-import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
+import { TextingOverviewCard } from "@/components/sms/TextingOverviewCard";
+import { TextMessagesParts } from "@/components/sms/TextMessagesParts";
 import { NumberChoice } from "./NumberChoice";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
 import { SetupProgress } from "./SetupSteps";
+import { SharedNumberReview } from "./SharedNumberReview";
 import { SharedNumberSetup } from "./SharedNumberSetup";
 import type { SetupFacts } from "./setup-steps";
 import { TollFreeVerification } from "./TollFreeVerification";
@@ -22,7 +23,6 @@ import { TextSimulator } from "./TextSimulator";
 import { readSimulatorVisits } from "./simulator-visits";
 import { isSyntheticSender, onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { readSimulatedRegistration } from "@/lib/sms/kappa-carrier-review";
-import { SIMULATED_REGISTRATION_COPY } from "./simulator-copy";
 import { createCustomerProfileStore, customerProfileStatusLine } from "@/lib/sms/customer-profile";
 import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
@@ -30,11 +30,9 @@ import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { ownerTextingConfigured, ownerTextingEligible, projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
-import { readSharedNumberSetup, type SharedNumberState } from "@/lib/sms/shared-number-setup";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
-import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
-import { outboundSmsDeliveryAuthorized } from "@/lib/sms/twilio";
+import { textingOverview } from "@/lib/sms/texting-overview";
+import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import {
   presentSenderStatus,
   readOwnStudioSmsSender,
@@ -46,9 +44,8 @@ export default async function TextMessagingSetupPage() {
     return <OwnerOnlyNotice>Only studio owners can view the text-message sending number.</OwnerOnlyNotice>;
   }
 
-  const smsRead = await createClient().then((supabase) =>
-    readOwnStudioSmsSender(supabase, studio.id),
-  );
+  const session = await createClient();
+  const smsRead = await readOwnStudioSmsSender(session, studio.id);
 
   const provider = pickerProviderKind(process.env);
   const admin = createAdminClient();
@@ -60,11 +57,12 @@ export default async function TextMessagingSetupPage() {
   ]);
   const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
   const country = jurisdiction.ok ? jurisdiction.jurisdiction.country : null;
-  const [identity, sharedRead] = await Promise.all([
+  const [identity, texting] = await Promise.all([
     readStudioSmsIdentity(admin, studio.id),
-    country === "CA" ? readSharedNumberSetup(admin, studio.id) : null,
+    readTextingFacts({ session, admin, studio }),
   ]);
-  const shared: SharedNumberState = reading.texting === "shared" ? { kind: "approved" } : (sharedRead ?? { kind: "not_requested" });
+  const { shared } = texting;
+  const overview = textingOverview(texting);
   const status = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
   const view = status.status === "provisioning" && recovery
     ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
@@ -83,30 +81,10 @@ export default async function TextMessagingSetupPage() {
   const simulated = onSyntheticKappa() && isSyntheticSender(sender?.phone_number ?? null);
   const simulatedLocalReview = simulated && sender?.status === "active" && !tollFree && !["approved", "paused", "unknown"].includes(reading.approval);
   const registration = simulatedLocalReview ? await readSimulatedRegistration(admin, studio.id, sender.phone_number) : null;
-  const step = registration === "Draft" || registration === "Needs changes" ? SIMULATED_REGISTRATION_COPY[registration] : null;
-  const simulatorVisits = simulated && sender?.status === "active" && reading.approval === "approved"
-    ? await createClient().then((supabase) => readSimulatorVisits(supabase, studio))
-    : null;
-  const owner = smsRead.ok
-    ? projectOwnerTextingState({
-        sender: sender ? { status: sender.status, phoneNumber: sender.phone_number } : null,
-        approval: reading.approval,
-        profile: profileStatus,
-        gates: {
-          eligible: ownerTextingEligible(reading.texting),
-          consent: studio.send_confirmation_sms || studio.send_24h_sms_reminders || studio.send_2h_sms_reminders,
-          configured: ownerTextingConfigured({
-            sender: sender ? { status: sender.status, phoneNumber: sender.phone_number } : null,
-            approval: reading.approval,
-            allowlisted: studioMaySendSms(studio.id),
-          }),
-          productionAuthorized: simulated || outboundSmsDeliveryAuthorized(),
-        },
-      })
-    : undefined;
+  const simulatorVisits = overview.sendingFrom && texting.delivery === "practice" ? await readSimulatorVisits(session, studio) : null;
 
   const offersChoice = country === "CA" && !recovery && (view.tone === "none" || view.tone === "retired");
-  const textingOn = offersChoice ? shared.kind === "approved" && (reading.texting === "shared" || onSyntheticKappa()) : owner?.state === "active";
+  const textingOn = overview.state === "active" || overview.state === "practice";
   const facts: SetupFacts = {
     country,
     path: offersChoice ? "shared" : "own",
@@ -134,21 +112,10 @@ export default async function TextMessagingSetupPage() {
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE}>
-        The sending number for {studio.name}. Which messages are sent is chosen
-        under{" "}
-        <PendingLink
-          href="/settings/studio/text-messages"
-          pendingLabel="Loading settings…"
-          className="underline"
-        >
-          Studio &gt; Text-message preferences
-        </PendingLink>
-        .
+        The number {studio.name} texts clients from.
       </SettingsViewHeading>
-      <SmsSenderStatusCard
-        view={step ? { ...view, tone: step.tone, headline: step.headline, detail: step.detail, recovery: "none" } : view}
-        owner={owner && step ? { ...owner, label: step.label, instruction: step.instruction } : owner}
-      />
+      <TextMessagesParts current="number" />
+      <TextingOverviewCard overview={overview} />
       <SetupProgress key={`setup-${studio.id}`} facts={facts}>
         {verificationOpen && profile !== "error" ? (
           <BusinessProfile
@@ -167,6 +134,7 @@ export default async function TextMessagingSetupPage() {
           <NumberChoice shared={<SharedNumberSetup state={shared} prefill={prefill} timezone={studio.timezone} />} own={ownNumber} />
         ) : ownNumber}
       </SetupProgress>
+      {onSyntheticKappa() && shared.kind === "awaiting_approval" ? <SharedNumberReview /> : null}
       {simulatorVisits ? <TextSimulator visits={simulatorVisits} /> : null}
     </section>
   );

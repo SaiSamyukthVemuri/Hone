@@ -5,7 +5,7 @@ import { isSyntheticSender, onSyntheticKappa } from "./kappa-simulation";
 import { readOwnSenderReading } from "./sender-approval-read";
 import { pickerProviderKind } from "./sender-picker";
 import { isTollFreeNumber, readOwnStudioSmsSender, type SenderApproval } from "./sender-status";
-import type { SharedNumberState } from "./shared-number-setup";
+import { readSharedNumberSetup } from "./shared-number-setup";
 import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsCountry } from "./studio-country";
 import { readStudioSmsPauseState } from "./studio-pause";
@@ -47,12 +47,12 @@ export async function readTextingFacts(input: {
   session: SupabaseClient;
   admin: SupabaseClient;
   studio: { id: string } & TextingFacts["switches"];
-  shared?: SharedNumberState;
 }): Promise<TextingFacts> {
   const { session, admin, studio } = input;
-  const shared: SharedNumberState = input.shared ?? { kind: studioMaySendSms(studio.id) ? "approved" : "not_requested" };
   try {
-    const [read, resolution, pause, country] = await Promise.all([
+    const [shared, read, resolution, pause, country] = await Promise.all([
+      // Constraint: Hone's list approves on its own; a request on a listed studio never lowers it.
+      studioMaySendSms(studio.id) ? { kind: "approved" as const } : readSharedNumberSetup(admin, studio.id),
       readOwnStudioSmsSender(session, studio.id),
       resolveStudioSmsSender(admin, studio.id),
       readStudioSmsPauseState(admin, studio.id),
