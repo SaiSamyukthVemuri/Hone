@@ -1,6 +1,5 @@
 import type { MachineProfile } from "./profile-contract";
-import { LEGACY_MACHINE_PROFILE_ID, XCELL_PUR_NAME } from "./legacy-machine";
-import { UNSPECIFIED_MACHINE_LABEL } from "./unspecified-machine";
+import { LEGACY_MACHINE_PROFILE_ID, UNSPECIFIED_MACHINE_LABEL, XCELL_PUR_NAME } from "./legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
 
 // Constraint: the name stored on an auto-registered xCell Pur unit; the unique index on it refuses a second one.
