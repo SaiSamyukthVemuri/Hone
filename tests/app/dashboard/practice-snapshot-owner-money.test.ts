@@ -16,11 +16,11 @@ const base: Omit<PracticeDashboardMetrics, "money"> = {
   } as PracticeDashboardMetrics["actions"],
   chartedWithin24h: { completedCount: 0, chartedWithin24hCount: 0 },
 };
-async function render(metrics: PracticeDashboardMetrics): Promise<string> {
+async function render(metrics: PracticeDashboardMetrics, livemode = false): Promise<string> {
   const { renderToStaticMarkup } = await import("react-dom/server");
   const { PracticeSnapshot } = await import("@/app/(app)/dashboard/practice-snapshot");
   return renderToStaticMarkup(
-    PracticeSnapshot({ metrics, selectedDay: "2026-10-20", todayLocal: "2026-10-20" }) as never,
+    PracticeSnapshot({ metrics, livemode, selectedDay: "2026-10-20", todayLocal: "2026-10-20" }) as never,
   );
 }
 describe("HON-44 practice snapshot money is owner-only", () => {
@@ -28,6 +28,12 @@ describe("HON-44 practice snapshot money is owner-only", () => {
     const html = await render({ ...base, money: null });
     expect(html).toContain("Appointments this week");
     expect(html).not.toMatch(/Service value|service value|Payments charged|Refunds|\$/);
+  });
+  it.each([["test", false], ["live", true]])("in %s mode the Payments card makes no claim about money collected, because the dashboard tile already shows it", async (_mode, livemode) => {
+    const html = await render({ ...base, money: { bookedValueCents: 24000, completedValueCents: 12000, testPayments: { charged: 3, refunds: 1 } } as PracticeDashboardMetrics["money"] }, livemode);
+    expect(html).toContain("Payments");
+    expect(html).toContain(livemode ? "Payments charged" : "Test payments charged");
+    expect(html).not.toMatch(/collected revenue|not enabled yet/i);
   });
   it("the page requests money only for the owner", () => {
     const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");

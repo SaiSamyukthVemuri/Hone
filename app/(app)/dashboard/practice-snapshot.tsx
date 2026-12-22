@@ -118,9 +118,6 @@ export function PracticeSnapshot({
           <Card title="Payments">
             <Stat label="Live payments" value={livemode ? "On" : "Off"} />
             {!livemode && <Stat label="Test payments" value="Available" />}
-            {!livemode && (
-              <Stat label="Collected revenue" value="Not enabled yet" />
-            )}
             <div className="mt-1 border-t border-line pt-2">
               <p className="text-xs font-medium text-fg-muted">
                 {livemode ? "Live payments" : "Test mode only"} (
@@ -135,11 +132,6 @@ export function PracticeSnapshot({
                 value={money.testPayments.refunds}
               />
             </div>
-            {!livemode && (
-              <p className="text-xs text-fg-muted">
-                Collected revenue will appear after live payments are enabled.
-              </p>
-            )}
           </Card>
         )}
       </div>
