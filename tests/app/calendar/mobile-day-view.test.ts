@@ -46,7 +46,8 @@ describe("mobile navigation: today / prev day / next day / week strip", () => {
     expect(MOBILE).toMatch(/router\.push\(withDashboardRebook\(withSelection\(`\/calendar\?day=\$\{addDays/);
   });
   it("page anchors the week to ?day= and computes the initial selected day (tz-safe strings)", () => {
-    expect(PAGE).toMatch(/params\.day \?\? params\.week \?\? startOfWeek\(today\)/);
+    expect(PAGE).toMatch(/day \?\? week \?\? startOfWeek\(today\)/);
+    expect(PAGE).toMatch(/const day = calendarDateParam\(params\.day\)/);
     expect(PAGE).toMatch(/const initialSelectedDate =/);
   });
 });
