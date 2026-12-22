@@ -229,4 +229,12 @@ describe("0506 studio email branding and templates", () => {
     const policies = await adminQuery(`select policyname from pg_policies where schemaname='storage' and tablename='objects' and (qual ilike '%studio-email-assets%' or with_check ilike '%studio-email-assets%')`);
     expect(policies.rows).toEqual([]);
   });
+
+  it("a first design-only publish also publishes the default wording, so the design reaches sent emails", async () => {
+    const { revision } = await brandingRow();
+    await asUser(studio.userId, (q) => q(`select * from public.save_studio_email_branding($1,$2,$3,null)`, [studio.studioId, revision, { designKey: "soft_colour" }]));
+    const r = await asUser(studio.userId, (q) => q(`select version, state, source, content from public.publish_email_template_draft($1,'portal_message',0,0,$2)`, [studio.studioId, revision + 1]));
+    expect(r.rows).toEqual([{ version: 1, state: "published", source: "restore_default", content: null }]);
+    expect((await brandingRow()).settings).toEqual({ designKey: "soft_colour" });
+  });
 });
