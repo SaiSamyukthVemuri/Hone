@@ -122,6 +122,11 @@ describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
     expect(page).toMatch(/new Set\(visibleAppointments\.map\(\(a\) => a\.client_id\)\)/);
     expect((page.match(/boundaryCrossers/g) ?? []).length).toBe(3);
   });
+  it("shows only when another day is selected, because the tiles already say today's figures, and today never reads for it", () => {
+    expect(page).toMatch(/\{!viewingToday && <SummaryStrip\b/);
+    expect(page.match(/<SummaryStrip\b/g)).toHaveLength(1);
+    expect(page).toMatch(/const boundaryRowsPromise = viewingToday\s*\? null\s*: timed\("dashboard\.boundary"/);
+  });
   it("a failed boundary read says Unavailable, never an undercount", () => {
     expect(page).toMatch(/boundaryCrossers === null\s*\?\s*"Unavailable"/);
     expect(page).toMatch(/getBoundaryCrossingAppointments\(studio\.id, startUtc\)\)?\.catch\(\s*\(\) => null/);
