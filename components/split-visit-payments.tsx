@@ -262,6 +262,9 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
                   Cancel this card payment
                 </button>
               )}
+              {l.status === "expired" && (
+                <a href="#split-add-payment" className="text-sm underline" data-testid="split-prepare-new">Prepare a new charge</a>
+              )}
               {l.status === "refund_needs_review" && (
                 <button type="button" className="text-sm underline" disabled={busy} data-testid="split-mark-reviewed"
                   onClick={async () => { setBusy(true); try { apply(await markRefundReviewedAction(form({ refund_id: l.key.slice(7) }))); } finally { setBusy(false); } }}>
@@ -284,7 +287,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       </ul>
 
       {!unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0) && (
-        <fieldset className="flex flex-col gap-3" disabled={busy}>
+        <fieldset id="split-add-payment" className="flex flex-col gap-3" disabled={busy}>
           <legend className="text-sm font-semibold">Add a payment</legend>
           <div role="radiogroup" aria-label="How was it paid?" className="flex flex-wrap gap-2">
             {([["card", "Card"], ["paid_cash", "Cash"], [country === "US" ? "paid_other_external" : "paid_e_transfer", country === "US" ? "Transfer or other" : "E-transfer"]] as [Tender, string][]).map(([v, label]) => (

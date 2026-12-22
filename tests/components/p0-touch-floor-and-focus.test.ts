@@ -48,12 +48,14 @@ describe("charting chips and probe actions meet the touch floor (UX-CHART-02)", 
   it("probe Change, Clear and Done are at least 44 by 44 on a coarse pointer", () => {
     const src = read("components/probe-picker.tsx");
     for (const label of ["Change", "Clear", "Done"]) {
-      const at = src.indexOf(`\n          ${label}\n        </button>`);
+      const at = src.search(new RegExp(`\\n\\s+${label}\\n\\s+</button>`));
       expect(at, label).toBeGreaterThan(0);
       const tag = src.slice(src.lastIndexOf("<button", at), at);
-      expect(tag, label).toMatch(/PROBE_TEXT_ACTION/);
+      expect(tag, label).toMatch(/PROBE_ACTION/);
     }
-    expect(src).toMatch(/PROBE_TEXT_ACTION =\s*"[^"]*min-h-11 min-w-11 pointer-fine:min-h-0 pointer-fine:min-w-0/);
+    const recipe = src.slice(src.indexOf("const PROBE_ACTION = cx("), src.indexOf(");", src.indexOf("const PROBE_ACTION = cx(")));
+    expect(recipe).toMatch(/CONTROL_MIN_TOUCH/);
+    expect(recipe).toMatch(/min-w-11 [^"]*pointer-fine:min-w-0/);
   });
 });
 
