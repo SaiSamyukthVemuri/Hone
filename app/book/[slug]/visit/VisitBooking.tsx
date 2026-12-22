@@ -2,12 +2,20 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button, buttonClasses } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
+import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { ErrorState } from "@/components/ui/feedback-state";
+import { Option, OptionGroup } from "@/components/ui/option";
+import { Skeleton } from "@/components/ui/skeleton";
 import { addDays } from "@/lib/booking/tz";
 import type { Slot } from "@/lib/booking/slots";
 import { holdPortalSlotAction, loadPortalVisitWeekAction, type PortalVisitWeekResult } from "@/app/portal/rebook-actions";
 import { StepCard } from "./VisitShell";
 import { dueTodayLine } from "@/lib/booking/visit-display";
+
+const TIME_GRID = "grid grid-cols-2 gap-2 sm:grid-cols-3";
+const CHOICE = cx("min-h-[44px] cursor-pointer rounded-md border border-line-strong bg-surface text-fg tabular-nums hover:border-neutral-400 aria-pressed:border-accent aria-pressed:bg-accent aria-pressed:text-on-accent disabled:cursor-not-allowed", FOCUS_RING, UI_TRANSITION);
+const CARDS_UP_TO = 5;
 
 export type VisitService = { id: string; name: string; durationMinutes: number };
 
@@ -16,6 +24,7 @@ function dayParts(date: string) {
   return {
     weekday: d.toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" }),
     day: d.getUTCDate(),
+    short: d.toLocaleDateString("en-CA", { month: "short", day: "numeric", timeZone: "UTC" }),
     long: d.toLocaleDateString("en-CA", { weekday: "long", month: "long", day: "numeric", timeZone: "UTC" }),
   };
 }
@@ -57,10 +66,7 @@ export function VisitBooking({
       const r = await loadPortalVisitWeekAction({ serviceId, weekStart });
       if (!live) return;
       setAvailability({ serviceId, weekStart, result: r });
-      if (!r.ok) {
-        setError(r.error);
-        return;
-      }
+      if (!r.ok) return;
       const first = r.days.find((d) => d.slots.length > 0);
       setDate((current) => (r.days.some((d) => d.date === current && d.slots.length > 0) ? current : first?.date ?? r.days[0]?.date ?? weekStart));
     });
@@ -121,6 +127,12 @@ export function VisitBooking({
               <p className="text-xs text-fg-muted">{service?.durationMinutes} minutes</p>
             </div>
           </div>
+        ) : services.length <= CARDS_UP_TO ? (
+          <OptionGroup legend="Treatment" hideLegend className="grid gap-2">
+            {services.map((s) => (
+              <Option key={s.id} kind="radio" name="treatment" value={s.id} label={s.name} description={`${s.durationMinutes} min`} checked={s.id === serviceId} onChange={() => { setServiceId(s.id); setPicked(null); }} />
+            ))}
+          </OptionGroup>
         ) : (
           <label className="text-[13px] font-semibold">
             Treatment
@@ -149,7 +161,7 @@ export function VisitBooking({
               ‹
             </Button>
             <strong className="text-sm">
-              {dayParts(weekStart).long.split(",")[1]?.trim()} to {dayParts(addDays(weekStart, 6)).long.split(",")[1]?.trim()}
+              {dayParts(weekStart).short} to {dayParts(addDays(weekStart, 6)).short}
             </strong>
             <Button size="sm" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate || loading} onClick={() => changeWeek(addDays(weekStart, 7))}>
               ›
@@ -173,7 +185,7 @@ export function VisitBooking({
                   setDate(d);
                   setPicked(null);
                 }}
-                className={buttonClasses({ variant: selected ? "primary" : "secondary", className: "flex-col !px-1 py-2" })}
+                className={cx(CHOICE, "flex flex-col items-center justify-center px-1 py-2 disabled:border-line disabled:bg-transparent disabled:text-fg-muted")}
               >
                 <span className="text-[11px]">{p.weekday}</span>
                 <span className="text-lg font-bold">{p.day}</span>
@@ -183,18 +195,23 @@ export function VisitBooking({
         </div>
         <h3 className="text-[15px] font-semibold">{dayParts(date).long}</h3>
         {days == null || loading ? (
-          <p className="text-sm text-fg-muted" role="status">Loading times…</p>
+          <div role="status" className={TIME_GRID}>
+            <span className="sr-only">Loading times…</span>
+            {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-11" />)}
+          </div>
+        ) : result && !result.ok ? (
+          <ErrorState title={result.error} retry={{ onRetry: () => setReload((n) => n + 1) }} />
         ) : slots.length === 0 ? (
           <p className="text-sm text-fg-muted">No times this day. Try another day or the next week.</p>
         ) : (
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+          <div className={TIME_GRID}>
             {slots.map((slot) => (
               <button
                 key={slot.start}
                 type="button"
                 aria-pressed={picked?.start === slot.start}
                 onClick={() => setPicked(slot)}
-                className={buttonClasses({ variant: picked?.start === slot.start ? "primary" : "secondary" })}
+                className={cx(CHOICE, "px-3 text-sm font-medium")}
               >
                 {slot.startLabel}
               </button>
@@ -202,9 +219,11 @@ export function VisitBooking({
           </div>
         )}
         <div className="flex flex-col gap-3 border-t border-line pt-4">
-          <p className="text-sm text-fg-muted">
-            {service ? `${service.durationMinutes} min · ` : ""}
-            {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."}
+          <p className="flex flex-col gap-0.5">
+            <span className={picked ? "text-lg font-medium leading-snug tracking-tight tabular-nums" : "text-sm text-fg-muted"}>
+              {picked ? `${dayParts(date).long} · ${picked.startLabel}` : "Choose a time to continue."}
+            </span>
+            {service && <span className="text-sm text-fg-muted">{service.name} · {service.durationMinutes} min</span>}
           </p>
           <p className="text-sm font-semibold" aria-live="polite">
             {result?.ok ? result.dueLine : dueTodayLine(null)}

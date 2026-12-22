@@ -85,6 +85,10 @@ function priceTail(s: Service): string {
   return s.price_cents != null ? ` · $${(s.price_cents / 100).toFixed(0)}` : "";
 }
 
+export function formatServiceDetail(s: Service): string {
+  return `${s.default_duration_minutes} min${priceTail(s)}`;
+}
+
 export function formatServiceLabel(s: Service): string {
   const duration = `${s.default_duration_minutes} min`;
   const price = priceTail(s);

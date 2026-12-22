@@ -163,10 +163,6 @@
     "outlineNone": 2,
     "bareFocus": 0
   },
-  "app/book/[slug]/PublicBookForm.tsx": {
-    "outlineNone": 2,
-    "bareFocus": 0
-  },
   "components/add-pricing-form.tsx": {
     "outlineNone": 3,
     "bareFocus": 6
