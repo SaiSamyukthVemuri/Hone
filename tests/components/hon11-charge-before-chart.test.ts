@@ -56,6 +56,7 @@ describe("HON-11: Dashboard checkout charges a saved card before the visit is ch
     expect(openChart).not.toHaveBeenCalled();
     getContext.mockResolvedValue(noChart);
     openChart.mockResolvedValue({ ok: false, reason: "stop" });
+    await act(async () => { await new Promise(r => setTimeout(r, 750)); });
     await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("Continue to card"))!.click());
     expect(complete).toHaveBeenCalledTimes(1);
     await flush();

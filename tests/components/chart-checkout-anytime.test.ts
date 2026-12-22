@@ -94,7 +94,10 @@ async function renderChart(entry: ChartCheckoutEntry | null, resultAppointmentId
 }
 
 const buttons = (label: string) => [...host.querySelectorAll("button")].filter(b => b.textContent === label);
-const click = (el: HTMLElement) => act(async () => { el.click(); });
+const click = async (el: HTMLElement) => {
+  if (el.getAttribute("aria-disabled") === "true") await act(async () => { await new Promise(r => setTimeout(r, 750)); });
+  await act(async () => { el.click(); });
+};
 async function typeDraft(value: string) {
   const input = host.querySelector<HTMLInputElement>('[data-testid="draft"]')!;
   await act(async () => {
