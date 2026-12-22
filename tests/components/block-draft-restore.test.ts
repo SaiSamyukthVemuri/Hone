@@ -20,6 +20,7 @@ import { ChartingViewContext } from "@/components/charting-view-context";
 import { ChartingVisitSaveProvider, useVisitSave, type SectionResult } from "@/components/charting-visit-save";
 import { EndIdentityForm } from "@/components/end-identity-form";
 import { BlockDraftScope } from "@/components/block-draft-scope";
+import { keptDraftLines } from "@/components/kept-block-draft";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { endBlockDrafts, enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
 import { writeBlockDraft, type StoredBlockDraft } from "@/lib/sessions/block-draft-store";
@@ -139,6 +140,24 @@ describe.each(["new", "current"] as const)("unsaved settings-block text in the %
     await open(view, { blocks: [block()] });
     expect(q("kept-block-draft")!.dataset.restorable).toBe("false");
     expect(q("kept-block-draft-text")!.textContent).toContain(TEXT);
+  });
+});
+
+describe("the values shown to copy", () => {
+  const lines = (over: Partial<typeof EMPTY_BLOCK_SETUP_DRAFT>) =>
+    Object.fromEntries(keptDraftLines({ ...EMPTY_BLOCK_SETUP_DRAFT, ...over }).map((l) => [l.label, l.value]));
+
+  it.each(["thermo", "blend"])("lists the pulse settings and machine frequency typed in %s", (mode) => {
+    expect(lines({ mode, pulseCount: "3", pulseDelay: "0.7", machineFrequency: "27.12 MHz" })).toMatchObject({
+      "Thermolysis pulse count": "3", "Pulse delay (s)": "0.7", "Machine frequency": "27.12 MHz",
+    });
+  });
+
+  it("leaves out a delay the form was not showing, and pulses in a mode that has none", () => {
+    expect(lines({ mode: "thermo" })).toMatchObject({ "Thermolysis pulse count": "1" });
+    expect(lines({ mode: "thermo" })).not.toHaveProperty("Pulse delay (s)");
+    expect(lines({ mode: "galv" })).not.toHaveProperty("Thermolysis pulse count");
+    expect(lines({})).toEqual({});
   });
 });
 

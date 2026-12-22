@@ -12,6 +12,7 @@ import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
 import type { BlockSetupDraft } from "@/lib/sessions/block-setup-draft";
 import { formatAreaLabel } from "@/lib/sessions/block-areas";
 import { NUMBING_OPTIONS, toleranceLabel } from "@/lib/sessions/clinical-response";
+import { groupsForMode } from "@/lib/sessions/mode-scope";
 
 const PLAIN_FIELDS: ReadonlyArray<[keyof BlockSetupDraft, string]> = [
   ["customAreaDetail", "Specifics"],
@@ -21,6 +22,7 @@ const PLAIN_FIELDS: ReadonlyArray<[keyof BlockSetupDraft, string]> = [
   ["galvanicMa", "Galvanic mA"],
   ["thermolysisDurationSeconds", "Thermolysis duration (s)"],
   ["thermolysisIntensityPercent", "Thermolysis intensity %"],
+  ["machineFrequency", "Machine frequency"],
   ["probeLotNumber", "Probe lot/batch number"],
   ["hairsTreated", "Hairs treated"],
   ["minutes", "Minutes performed"],
@@ -31,6 +33,7 @@ const PLAIN_FIELDS: ReadonlyArray<[keyof BlockSetupDraft, string]> = [
 ];
 
 export function keptDraftLines(d: BlockSetupDraft): Array<{ label: string; value: string }> {
+  const pulses = groupsForMode(d.mode).pulse ? d.pulseCount : "";
   const lines = [
     { label: "Areas", value: d.areas.map(formatAreaLabel).join(", ") },
     { label: "Mode", value: ELECTROLYSIS_MODES.find((m) => m.value === d.mode)?.label ?? "" },
@@ -40,6 +43,8 @@ export function keptDraftLines(d: BlockSetupDraft): Array<{ label: string; value
     { label: "Observations", value: d.observationChips.join(", ") },
     { label: "Client tolerance", value: d.toleranceRating ? toleranceLabel(Number(d.toleranceRating)) : "" },
     ...PLAIN_FIELDS.map(([name, label]) => ({ label, value: String(d[name] ?? "") })),
+    { label: "Thermolysis pulse count", value: pulses },
+    { label: "Pulse delay (s)", value: Number(pulses) > 1 ? d.pulseDelay : "" },
   ];
   return lines.filter((l) => l.value.trim() !== "");
 }
