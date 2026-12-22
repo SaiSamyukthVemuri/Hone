@@ -3,7 +3,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { resolvePeriodRange, type ReportingPeriod } from "@/lib/booking/reporting-period";
-import { addDays } from "@/lib/booking/tz";
+import { addDays, formatLocalDateLabel } from "@/lib/booking/tz";
 import { resolvePeriod } from "@/lib/business-analytics/period";
 import { summarizeCalendar } from "@/lib/finance/financial-briefing-model";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, prefetch() {} }), usePathname: () => "/financials" }));
@@ -43,8 +43,21 @@ describe("the Financials landing sends each money question to the page that answ
       expect(q).toEqual({ period: "custom", from, to: today });
       const resolved = resolvePeriod({ kind: q.period!, from: q.from, to: q.to, today });
       expect(resolved.ok && resolved.period.current).toMatchObject({ startLocal: from, lastLocal: today });
-      expect(section).toContain(from === today ? `>${today}<` : `>${from} to ${today}<`);
+      expect(section).toContain(from === today ? `>${formatLocalDateLabel(today)}<` : `>${formatLocalDateLabel(from)} to ${formatLocalDateLabel(today)}<`);
     }
+  });
+
+  it.each<[ReportingPeriod, string]>([
+    ["today", "Nov 19, 2026<"], ["week", "Nov 15, 2026 to Nov 21, 2026<"], ["month", "Nov 1, 2026 to Nov 30, 2026<"],
+  ])("%s: the dates shown read as dates, %s, and one day is said once", (period, shown) => {
+    const { html } = render(period);
+    const text = html.replace(/<a [^>]*>/g, "<a>");
+    expect(text).toContain(`<p class="text-sm text-fg">${shown}`);
+    expect(text).not.toMatch(/\d{4}-\d{2}-\d{2}/);
+  });
+
+  it("the completed work panel shows its count and promises nothing", () => {
+    expect(render("week").html).not.toMatch(/not on this screen/);
   });
 
   it("the first panel lands on the part of Analytics that goes from service value to collected", () => {

@@ -4,6 +4,7 @@ import { PendingContainerLink } from "@/components/pending-link";
 import { INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
 import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
+import { formatLocalDateLabel } from "@/lib/booking/tz";
 import type { FinancialBriefing } from "@/lib/finance/financial-briefing";
 import {
   PAST_STILL_CONFIRMED_IS_A_RECORD_STATE,
@@ -128,11 +129,15 @@ function FigureLink({ href, label, detail }: { href: string; label: string; deta
   );
 }
 
+function datesLabel(from: string, to: string): string {
+  return from === to ? formatLocalDateLabel(from) : `${formatLocalDateLabel(from)} to ${formatLocalDateLabel(to)}`;
+}
+
 export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
   const { calendar, startLocal, todayLocal } = briefing;
   const throughLocal = briefing.endLocalInclusive < todayLocal ? briefing.endLocalInclusive : todayLocal;
   const analytics = `/financials/analytics?period=custom&from=${startLocal}&to=${throughLocal}`;
-  const dates = startLocal === throughLocal ? startLocal : `${startLocal} to ${throughLocal}`;
+  const dates = datesLabel(startLocal, throughLocal);
   return (
     <div className="flex w-full max-w-[920px] flex-col gap-4">
       <header className="flex flex-col gap-4">
@@ -155,7 +160,7 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
         </nav>
 
         <p className="text-sm text-fg">
-          {briefing.startLocal} to {briefing.endLocalInclusive}
+          {datesLabel(startLocal, briefing.endLocalInclusive)}
           <span className="text-fg-muted"> · studio time, {briefing.timezone}</span>
         </p>
       </header>
@@ -189,9 +194,6 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
         ) : (
           <Unknown cause={calendar.completed.cause} />
         )}
-        <p className="text-sm text-fg">
-          What this work was worth is not on this screen yet.
-        </p>
       </section>
 
       <section className={PANEL}>
