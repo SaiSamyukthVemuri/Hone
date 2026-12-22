@@ -25,6 +25,7 @@ import {
 import { buttonClasses } from "@/components/ui/button";
 import { CONTROL_COMPACT_FINE_POINTER, CONTROL_MIN_TOUCH, FOCUS_RING, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS, PRESS_TRANSITION, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 
+const FIELD_FLOOR_AND_RING = cx("min-h-11 pointer-fine:min-h-0", FOCUS_RING);
 const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
 
 type LastService = {
@@ -621,7 +622,7 @@ export function QuickBookDrawer({
                     placeholder="Find existing client"
                     autoComplete="off"
                     autoCapitalize="none"
-                    className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                    className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                   />
                   {clientMatches.length === 0 ? (
                     <p className="rounded-md border border-dashed border-neutral-300 px-3 py-3 text-xs text-neutral-500 dark:border-neutral-700">
@@ -634,7 +635,7 @@ export function QuickBookDrawer({
                           <button
                             type="button"
                             onClick={() => setSelectedClient(c)}
-                            className={cx("flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm", NAV_ROW_FEEDBACK)}
+                            className={cx("min-h-11 pointer-fine:min-h-0 flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm", NAV_ROW_FEEDBACK)}
                           >
                             <div className="min-w-0 flex-1">
                               <div className="truncate font-medium">{clientDisplayName(c)}</div>
@@ -674,7 +675,7 @@ export function QuickBookDrawer({
                       placeholder="Full name"
                       autoComplete="off"
                       required
-                      className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                      className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                     />
                   </label>
                   <div className="grid grid-cols-2 gap-2">
@@ -688,7 +689,7 @@ export function QuickBookDrawer({
                         onChange={(e) => setNewClientEmail(e.target.value)}
                         placeholder="name@example.com"
                         autoComplete="off"
-                        className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                        className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                       />
                     </label>
                     <label className="flex flex-col gap-1">
@@ -701,7 +702,7 @@ export function QuickBookDrawer({
                         onChange={(e) => setNewClientPhone(e.target.value)}
                         placeholder="555-0100"
                         autoComplete="off"
-                        className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                        className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                       />
                     </label>
                   </div>
@@ -715,7 +716,7 @@ export function QuickBookDrawer({
                       onChange={(e) => setNewClientPronouns(e.target.value)}
                       placeholder="she/her"
                       autoComplete="off"
-                      className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                      className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                     />
                   </label>
                   {newClientError && (
@@ -783,7 +784,7 @@ export function QuickBookDrawer({
               aria-label="Service"
               value={serviceId}
               onChange={(e) => setServiceId(e.target.value)}
-              className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+              className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
             >
               {rebook && !firstServiceId && <option value="">Choose an active service</option>}
               {serviceGroups.map((group) =>
@@ -825,7 +826,7 @@ export function QuickBookDrawer({
                 value={target}
                 onChange={(e) => setTarget(e.target.value)}
                 aria-label="Practitioner"
-                className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
               >
                 {!target && <option value="">Choose a practitioner</option>}
                 {eligible.map((p) => (
@@ -886,7 +887,7 @@ export function QuickBookDrawer({
                       setOverrideLocalTime(e.target.value);
                       markOverrideExplicit();
                     }}
-                    className={cx("w-40 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                    className={cx("w-40 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                   />
                 </label>
                 {overrideDurationMinutes !== "" && (
@@ -909,7 +910,7 @@ export function QuickBookDrawer({
                         setOverrideDurationMinutes(e.target.value);
                         markOverrideExplicit();
                       }}
-                      className={cx("w-28 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+                      className={cx("w-28 rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm tabular-nums focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
                     />
                   </label>
                 )}
@@ -991,7 +992,7 @@ export function QuickBookDrawer({
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             placeholder="Anything to remember about this session?"
-            className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FOCUS_RING)}
+            className={cx("rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm placeholder:text-neutral-400 focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950 dark:focus:border-neutral-100", FIELD_FLOOR_AND_RING)}
           />
         </section>
 

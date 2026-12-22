@@ -104,7 +104,7 @@ export function ChartCompletionControl({ sessionId, clientId, timezone, complete
         </form>
       )}
       {error && (
-        <p role="alert" className="text-danger">
+        <p role="alert" className="text-danger-fg">
           {error}
         </p>
       )}

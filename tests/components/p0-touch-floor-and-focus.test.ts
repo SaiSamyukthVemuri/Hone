@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import postcss, { type AtRule } from "postcss";
 import { describe, expect, it } from "vitest";
@@ -91,7 +91,7 @@ describe("every Charting V11 control meets the touch floor and shows focus", () 
   });
 
   it("a small button is 44px wide too", () => {
-    const rules = matching(chart("new", "<button data-control>×</button>"), touch());
+    const rules = matching(chart("new", "<button data-control>×</button>"), workspaceRules().filter((r) => r.media === "(pointer: coarse)"));
     expect(rules.some((r) => r.declarations["min-width"] === "2.75rem")).toBe(true);
   });
 
@@ -193,6 +193,13 @@ describe("small correctness fixes", () => {
     expect(src).not.toMatch(/text-danger(?![-\w])/);
     expect(src).toMatch(/text-danger-fg/);
     expect(read("app/globals.css")).toMatch(/--color-danger-fg:/);
+  });
+
+  it("no screen colours an error with the token that does not exist", () => {
+    const files = readdirSync(join(ROOT, "app"), { recursive: true, encoding: "utf8" }).map((f) => `app/${f}`)
+      .concat(readdirSync(join(ROOT, "components"), { recursive: true, encoding: "utf8" }).map((f) => `components/${f}`))
+      .filter((f) => f.endsWith(".tsx"));
+    expect(files.filter((f) => /\btext-danger(?![-\w])/.test(read(f)))).toEqual([]);
   });
 
   it("the setup runbook names the page that holds the timezone (ONB-04)", () => {
