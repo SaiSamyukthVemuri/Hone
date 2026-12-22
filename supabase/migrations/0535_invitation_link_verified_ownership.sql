@@ -2,7 +2,7 @@
 -- is confirmed AND either an auth identity for that email is marked email_verified, or a sign-in session proved the
 -- inbox (GoTrue's admin createUser never marks the identity verified). A refused link leaves the invitation pending.
 -- Existing memberships are untouched.
--- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is applied)
+-- ORDER: apply this BEFORE the application change ships
 -- Proved in tests/db/signup-guards-0535-0536.db.test.ts.
 begin;
 set local lock_timeout = '5s';
