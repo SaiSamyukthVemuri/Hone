@@ -3,6 +3,7 @@ import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { markTwilioEgress, readTwilioEgress } from "./helpers/twilio-egress";
 import { E2E_US_TOLL_FREE_STUDIO_ID } from "./helpers/local-env";
+import { displayTextNumber } from "@/lib/sms/texting-overview";
 
 const SETUP = "/settings/integrations/text-messaging";
 const TOLL_FREE = /^\+1(800|833|844|855|866|877|888)\d{7}$/;
@@ -16,7 +17,7 @@ async function liveSenders(studioId: string): Promise<Sender[]> {
   );
 }
 
-async function carrierAnswers(studioId: string, status: "pending" | "rejected", missing: string | null): Promise<void> {
+async function carrierAnswers(studioId: string, status: "pending" | "rejected" | "approved", missing: string | null): Promise<void> {
   const [sender] = await liveSenders(studioId);
   const [existing] = await sql<{ updated_at: string | null }>(
     `select updated_at::text as updated_at from public.studio_sms_sender_registrations
@@ -69,7 +70,7 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
     ).toEqual([{ payment_country: "US" }]);
   });
 
-  test("details, pick a number, verify, the carrier's answer, and a resubmission on the same number", async ({ page }) => {
+  test("details, pick a number, verify, refused, sent again on the same number, and approved", async ({ page }) => {
     test.setTimeout(120_000);
     const egress = markTwilioEgress();
     const inquiries = await watchVerificationForm(page);
@@ -143,6 +144,20 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
     expect(await liveSenders(s.studioId), "the resubmission keeps the same number and buys nothing new").toEqual([
       expect.objectContaining({ phone_number: chosen }),
     ]);
+
+    await carrierAnswers(s.studioId, "pending", null);
+    await page.goto(SETUP);
+    await expect(page.getByRole("heading", { name: "Request submitted" })).toBeVisible();
+    await expect(page.getByTestId("texting-settings"), "no texting before the approval").toHaveCount(0);
+
+    await carrierAnswers(s.studioId, "approved", null);
+    const [approved] = await liveSenders(s.studioId);
+    const [live] = await sql<{ result: string }>(`select public.activate_verified_studio_sms_sender($1, $2, $3) as result`, [s.studioId, approved!.id, approved!.phone_number]);
+    expect(live!.result).toBe("activated");
+    await page.goto(SETUP);
+    await expect(page.getByTestId("texting-settings").getByText(displayTextNumber(chosen!)).first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open the approval form" })).toHaveCount(0);
+
     const provisioning = readTwilioEgress(egress).filter((r) => !/\/Messages\.json$/.test(r.path ?? ""));
     expect(provisioning, "no number search, purchase or verification reached Twilio").toEqual([]);
   });
