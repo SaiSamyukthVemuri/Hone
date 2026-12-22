@@ -54,6 +54,7 @@ describe("tax evidence from Hone's recorded tax columns", () => {
   });
   it("a fee does not hide a session payment with no recorded tax", () => {
     expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, untaxedCardCents: 13800 }, { grossCollectedCents: 13800, refundsCents: 0, feeCollectedCents: 2500 })).toBeNull();
+    expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 11300, taxCents: 1300, untaxedCardCents: 7500 }, { grossCollectedCents: 13800, refundsCents: 0, feeCollectedCents: 2500 })).toBeNull();
   });
   it("evidence that doesn't add up to the Statement's amount is not trusted", () => {
     expect(recordedVisitTax({ ...NO_TAX_EVIDENCE, taxedAmountCents: 22600, taxCents: 2600 }, { grossCollectedCents: 11300, refundsCents: 0 })).toBeNull();

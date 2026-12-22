@@ -12,11 +12,12 @@ vi.mock("@/lib/supabase/server", () => ({
         ? columns.includes("status") ? "appointments" : "completed"
         : table === "sessions" ? columns.includes("clients(") ? "procedure_sessions" : "linked_sessions"
         : table === "session_blocks" ? columns.includes("sort_order") ? "procedure_blocks" : "charted_blocks"
-        : table === "practitioners" ? "procedure_practitioners" : "payments";
+        : table === "practitioners" ? "procedure_practitioners"
+        : table === "payment_refunds" ? "payment_refunds" : "payments";
       if (fixture.fail === key) return { data: null, error: { message: "synthetic private row diagnostic" } };
       if (fixture.empty) return { data: [], error: null };
       const rows: Record<string, unknown[]> = {
-        appointments: [], payments: [], procedure_blocks: [], procedure_practitioners: [],
+        appointments: [], payments: [], payment_refunds: [], procedure_blocks: [], procedure_practitioners: [],
         completed: [{ id: "appointment", ends_at: "2026-10-20T10:00:00Z" }],
         linked_sessions: [{ id: "session", appointment_id: "appointment" }],
         charted_blocks: [{ session_id: "session", created_at: "2026-10-20T11:00:00Z" }],
@@ -40,7 +41,7 @@ import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 beforeEach(() => { fixture.fail = ""; fixture.capped = ""; fixture.empty = false; fixture.studios = []; });
 describe("DAT-002 metrics read failure is unknown, never zero activity", () => {
   it.each([
-    "appointments", "payments", "completed", "linked_sessions", "charted_blocks",
+    "appointments", "payments", "payment_refunds", "completed", "linked_sessions", "charted_blocks",
     "procedure_sessions", "procedure_blocks", "procedure_practitioners",
   ])("refuses a partial snapshot when %s fails", async (key) => {
     fixture.fail = key;

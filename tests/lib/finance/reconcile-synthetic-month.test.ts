@@ -131,6 +131,20 @@ describe("tax in Books over the synthetic month", () => {
     use(US);
     expect(await books()).toMatchObject({ taxCollectedCents: null, bottomLineKind: "cash_surplus_tax_inclusive" });
   });
+
+  it("a refund still being checked keeps the tax unknown even when the recorded refunds equal the payment", async () => {
+    use(CA, ["fullRefundSplitCard"]);
+    expect((await books()).taxUnknownFor).toEqual([]);
+    h.rows.payment_refund_reviews.push({ id: "review", studio_id: STUDIO, appointment_id: "fullRefundSplitCard", attempt_id: "k-fullRefundSplitCard", amount_cents: 11300, currency: "cad", resolved_at: null });
+    expect((await books()).taxUnknownFor).toEqual(["fullRefundSplitCard"]);
+  });
+
+  it("a fee refunded in full beside a taxed payment leaves that payment's tax as recorded", async () => {
+    use(CA, ["card", "fullRefundSingleCard"]);
+    const refunded = h.rows.payment_charge_attempts.find((r) => r.id === "k-fullRefundSingleCard")!;
+    h.rows.payment_charge_attempts = [h.rows.payment_charge_attempts[0]!, { ...refunded, id: "fee", charge_reason: "no_show_fee", appointment_id: "card", session_id: null, amount_cents: 5000, refund_amount_cents: 5000, tax_settings_id: null, subtotal_cents: null, tax_cents: null }];
+    expect(await books()).toMatchObject({ grossCollectedCents: 16300, refundsCents: 5000, taxCollectedCents: 1300, taxUnknownFor: [] });
+  });
 });
 
 describe("refund count on the dashboard snapshot", () => {
