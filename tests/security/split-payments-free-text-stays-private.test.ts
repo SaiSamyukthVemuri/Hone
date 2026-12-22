@@ -120,7 +120,7 @@ describe("owner-written free text on money records stays private", () => {
   it("the refund count beside service value reads only the payment each refund belongs to, after the owner check", () => {
     const figures = read("lib/finance/practice-money.ts");
     const reads = [...figures.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\s*\.select\("([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
-    expect(reads).toEqual([["payment_refunds", "attempt_id"]]);
+    expect(reads).toEqual([["payment_refunds", "id, attempt_id"]]);
     expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeGreaterThan(-1);
     expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeLessThan(figures.indexOf('.from("'));
   });
