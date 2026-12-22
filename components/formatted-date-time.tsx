@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { useStudioZone } from "@/components/studio-clock";
-import { formatInZone, type ZonedFormat } from "@/lib/booking/tz";
+import { formatInZone, zoneLabel, type ZonedFormat } from "@/lib/booking/tz";
+import { isUsableTimeZone } from "@/lib/desk/time";
 
 type Format = "datetime" | "date" | "time" | "weekday-date";
 
@@ -10,6 +11,7 @@ type Props = {
   iso: string;
   format?: Format;
   className?: string;
+  timeZone?: string;
   clock?: "studio" | "device";
 };
 
@@ -37,7 +39,16 @@ function textOf(at: Date, format: Format, zone: string | null): string {
   return formatInZone(at, zone, undefined, optionsFor(format));
 }
 
-export function FormattedDateTime({ iso, format = "datetime", className, clock = "studio" }: Props) {
+function namedZoneText(at: Date, format: Format, timeZone: string): string {
+  const withTime = format === "datetime" || format === "time";
+  if (Number.isNaN(at.getTime()) || !isUsableTimeZone(timeZone)) {
+    return at.toLocaleString([], withTime ? { ...optionsFor(format), timeZoneName: "short" } : optionsFor(format));
+  }
+  const text = formatInZone(at, timeZone, undefined, optionsFor(format));
+  return withTime ? `${text} ${zoneLabel(at, timeZone)}` : text;
+}
+
+export function FormattedDateTime({ iso, format = "datetime", className, timeZone, clock = "studio" }: Props) {
   const studioZone = useStudioZone();
   const zone = clock === "studio" ? studioZone : null;
   const [text, setText] = useState("");
@@ -47,8 +58,9 @@ export function FormattedDateTime({ iso, format = "datetime", className, clock =
       setText("");
       return;
     }
-    setText(textOf(new Date(iso), format, zone));
-  }, [iso, format, zone]);
+    const at = new Date(iso);
+    setText(timeZone ? namedZoneText(at, format, timeZone) : textOf(at, format, zone));
+  }, [iso, format, timeZone, zone]);
 
   return (
     <span className={className} suppressHydrationWarning>

@@ -61,7 +61,7 @@ export default async function ManageAppointmentPage({
                   {result.summary.serviceName}
                 </SummaryRow>
                 <SummaryRow label="When">
-                  <FormattedDateTime iso={result.summary.startsAt} />
+                  <FormattedDateTime iso={result.summary.startsAt} timeZone={result.summary.studioTimezone} />
                 </SummaryRow>
                 <SummaryRow label="Where">
                   {result.summary.studioName}

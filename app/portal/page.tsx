@@ -67,6 +67,11 @@ export const metadata: Metadata = { title: "Client portal", robots: { index: fal
 
 type PortalSearchParams = { arrival?: string | string[]; view?: string | string[]; studio?: string | string[] };
 
+async function readCardState(studioId: string, clientId: string) {
+  const activeCard = await readActiveCardForStudioClient(studioId, clientId).catch(() => undefined);
+  return { activeCard, chargeInFlight: activeCard ? await readCardChargeInFlight(studioId, clientId) : false };
+}
+
 export default async function PortalHomePage({ searchParams }: { searchParams?: Promise<PortalSearchParams> }) {
   const params = (await searchParams) ?? {};
   const studioSlug = typeof params.studio === "string" ? params.studio.trim() : "";
@@ -106,6 +111,11 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     signatureRead,
     recentVisits,
     intakeRead,
+    { activeCard, chargeInFlight },
+    publishableKeyResolution,
+    rebookServices,
+    bookingWindow,
+    rebookBookable,
   ] = await Promise.all([
     getPublishedPortalPresentation(session.studioId),
     getPortalUpcomingAppointments(session.studioId, session.clientId),
@@ -120,6 +130,11 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     ).catch(() => null),
     getRecentPortalVisits(session.studioId, session.clientId),
     getLatestIntakeResponsesForPortal(session.studioId, session.clientId).catch(() => null),
+    readCardState(session.studioId, session.clientId),
+    resolveStudioPublishableKey(session.studioId),
+    getPortalBookableServices(session.studioId, session.clientId),
+    getPortalBookingWindow(session.studioId),
+    getPortalBookingReadiness(session.studioId),
   ]);
   const consentFormsUnavailable =
     consentTemplatesCheck.status === "unavailable" || signatureRead == null || intakeRead == null;
@@ -147,10 +162,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const unsignedConsentTemplates = consentTemplates.filter((t) => outstandingById.get(t.id) === true);
   const signedConsentTemplates = consentTemplates.filter((t) => outstandingById.get(t.id) === false);
 
-  const activeCard = await readActiveCardForStudioClient(
-    session.studioId,
-    session.clientId,
-  ).catch(() => undefined);
   const cardAuthTemplate =
     consentTemplates.find((t) => t.form_type === "card_authorization") ??
     null;
@@ -166,10 +177,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     cardAuthTemplate != null &&
     cardAuthSignatureSummary != null &&
     cardAuthSignatureSummary.template_version !== cardAuthTemplate.version;
-  const [publishableKeyResolution, chargeInFlight] = await Promise.all([
-    resolveStudioPublishableKey(session.studioId),
-    activeCard ? readCardChargeInFlight(session.studioId, session.clientId) : Promise.resolve(false),
-  ]);
   const stripeLivemode = inferStripeLivemode();
   const repliesByMessageId = new Map<string, typeof replies>();
   for (const r of replies) {
@@ -237,11 +244,6 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
     || hasUnreviewedMessages
     || hasCardTask;
 
-  const [rebookServices, bookingWindow, rebookBookable] = await Promise.all([
-    getPortalBookableServices(session.studioId, session.clientId),
-    getPortalBookingWindow(session.studioId),
-    getPortalBookingReadiness(session.studioId),
-  ]);
   const rebookReadFailed =
     rebookServices == null || bookingWindow == null || rebookBookable == null;
   const visitBookingHref = !rebookReadFailed && rebookBookable && rebookServices.length > 0
@@ -632,7 +634,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                   className="text-[14px]"
                   style={{ color: "#3F3F3F" }}
                 >
-                  <time dateTime={nextAppointment.startsAt}><FormattedDateTime iso={nextAppointment.startsAt} /></time>
+                  <time dateTime={nextAppointment.startsAt}><FormattedDateTime iso={nextAppointment.startsAt} timeZone={studio.timezone} /></time>
                 </p>
               </div>
               {nextAppointment.manageToken && (
@@ -683,7 +685,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                           className="text-[13px]"
                           style={{ color: "#3F3F3F" }}
                         >
-                          <time dateTime={appt.startsAt}><FormattedDateTime iso={appt.startsAt} /></time>
+                          <time dateTime={appt.startsAt}><FormattedDateTime iso={appt.startsAt} timeZone={studio.timezone} /></time>
                         </p>
                       </div>
                       {appt.manageToken && (

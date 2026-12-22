@@ -13,6 +13,19 @@ export function formatInZone(d: Date, tz: string, locale: string | undefined, op
   return new Intl.DateTimeFormat(locale, { ...options, timeZone: zone }).format(at);
 }
 
+// Constraint: a browser with old rules knows the wrong short name too, so it says the offset instead.
+export function zoneLabel(d: Date, tz: string): string {
+  const clock: ZonedFormat = { dateStyle: "short", timeStyle: "short" };
+  const own = new Intl.DateTimeFormat("en-CA", { ...clock, timeZone: tz }).format(d);
+  if (own === formatInZone(d, tz, "en-CA", clock)) {
+    const parts = new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: "numeric", timeZoneName: "short" }).formatToParts(d);
+    return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+  }
+  const minutes = tzOffsetMinutes(d, tz);
+  const size = Math.abs(minutes);
+  return `GMT${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${size % 60}` : ""}`;
+}
+
 const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
 function partsFormatterFor(tz: string): Intl.DateTimeFormat {
   let f = PARTS_FORMATTERS.get(tz);
