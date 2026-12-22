@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
 import { PendingLink } from "@/components/pending-link";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 import {
   ANALYTICS_ACCESS_NOTE,
   ANALYTICS_TITLE,
@@ -218,15 +219,6 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
   const currencyWord = view.currency ? view.currency.toUpperCase() : null;
   const prevCount = view.previousSeries.available ? view.previousSeries.value.points.length : null;
   const curCount = view.series.available ? view.series.value.points.length : null;
-  const toggle = (series: "money" | "visits", label: string) => (
-    <PendingLink
-      href={`${OVERVIEW_PATH}${overviewQuery(params, { series })}`}
-      aria-current={(series === "money") === chartIsMoney ? "true" : undefined}
-      className={cx("inline-flex items-center rounded-lg px-3 text-sm", CONTROL_MIN_TOUCH, FOCUS_RING, (series === "money") === chartIsMoney ? "bg-surface font-semibold shadow-[0_1px_3px_#0002]" : "text-fg-muted")}
-    >
-      {label}
-    </PendingLink>
-  );
   return (
     <div className="space-y-8">
       <header className="space-y-5" data-statement-header={print ? "" : undefined}>
@@ -316,10 +308,17 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
           {print ? null : (
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl font-semibold tracking-tight text-fg">{chartIsMoney ? "Collected over time" : "Completed visits over time"}</h2>
-              <div className="inline-flex gap-1 rounded-xl bg-surface-sunken p-1" role="group" aria-label="Chart shows">
-                {toggle("money", "Money")}
-                {toggle("visits", "Visits")}
-              </div>
+              <SegmentedControl
+                kind="links"
+                as="group"
+                label="Chart shows"
+                currentIs="true"
+                current={params.series}
+                items={[
+                  { key: "money", label: "Money", href: `${OVERVIEW_PATH}${overviewQuery(params, { series: "money" })}` },
+                  { key: "visits", label: "Visits", href: `${OVERVIEW_PATH}${overviewQuery(params, { series: "visits" })}` },
+                ]}
+              />
             </div>
           )}
           {print ? <h2 className="text-xl font-semibold tracking-tight text-fg">{chartIsMoney ? "Collected over time" : "Completed visits over time"}</h2> : null}
