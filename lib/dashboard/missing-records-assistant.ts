@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/server";
 export type MissingRecordType =
   | "unfinished"
   | "charting"
+  | "chart_open"
   | "aftercare"
   | "probe_lot"
   | "intake";
@@ -21,7 +22,7 @@ export type MissingRecordItem = {
   reason: string;
   date: string | null;
   href: string;
-  actionLabel: "Chart appointment" | "Review session" | "Open client" | "Finish visit";
+  actionLabel: "Chart appointment" | "Review session" | "Open client" | "Finish visit" | "Finish chart";
   chip: string;
   sessionId?: string | null;
   appointmentId?: string | null;
@@ -50,6 +51,7 @@ export type RecordedSession = {
   hasTreatmentArea: boolean;
   aftercareMarked: boolean;
   probeLotMissing: boolean;
+  chartOpen?: boolean;
 };
 
 export type IncompleteIntake = {
@@ -128,6 +130,22 @@ export function buildMissingRecordsAssistant(
 
   for (const s of input.sessions) {
     const sessionHref = `${clientHref(s.clientId)}/sessions/${s.sessionId}`;
+    if (s.chartOpen) {
+      candidates.push({
+        id: `chart_open:${s.sessionId}`,
+        type: "chart_open",
+        priority: 2,
+        clientId: s.clientId,
+        clientName: s.clientName,
+        reason: "Treatment is charted but the chart is not finished.",
+        date: s.startedAt,
+        href: sessionHref,
+        actionLabel: "Finish chart",
+        chip: "Chart open",
+        sessionId: s.sessionId,
+        appointmentId: null,
+      });
+    }
     if (s.hasTreatmentArea && !s.aftercareMarked) {
       candidates.push({
         id: `aftercare:${s.sessionId}`,
@@ -208,15 +226,31 @@ export function buildMissingRecordsAssistant(
   };
 }
 
+export const CHART_OPEN_GRACE_MS = 4 * 60 * 60 * 1000;
+
+export function chartIsOpen(
+  row: { started_at: string; chart_completed_at: string | null; chart_completion_tracked: boolean | null },
+  hasTreatmentArea: boolean,
+  nowMs: number,
+): boolean {
+  if (!row.chart_completion_tracked || row.chart_completed_at !== null || !hasTreatmentArea) return false;
+  const started = Date.parse(row.started_at);
+  return Number.isFinite(started) && started + CHART_OPEN_GRACE_MS <= nowMs;
+}
+
 const SESSION_SCAN_CAP = 120;
 const COMPLETED_APPT_CAP = 100;
 const COMPLETED_WINDOW_DAYS = 30;
 
 type SessionScanRow = {
+  modality: "laser" | "electrolysis";
+  laser_entries: Array<{ deleted_at: string | null }> | null;
   id: string;
   client_id: string;
   started_at: string;
   aftercare_and_risks_explained_at: string | null;
+  chart_completed_at: string | null;
+  chart_completion_tracked: boolean | null;
   client:
     | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }
     | { id: string; name: string; preferred_name?: string | null; archived_at: string | null }[]
@@ -257,7 +291,7 @@ export async function getMissingRecordsAssistant(
         supabase
           .from("sessions")
           .select(
-            `id, client_id, started_at, aftercare_and_risks_explained_at, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
+            `id, client_id, started_at, aftercare_and_risks_explained_at, chart_completed_at, chart_completion_tracked, modality, laser_entries(deleted_at), client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at)`,
           )
           .eq("studio_id", studioId),
       )
@@ -432,16 +466,20 @@ export async function getMissingRecordsAssistant(
     }));
 
   const recordedSessions: RecordedSession[] = sessions.map((s) => {
-    const blocks = blocksBySession.get(s.row.id) ?? [];
+    const blocks = s.row.modality === "laser" ? [] : blocksBySession.get(s.row.id) ?? [];
+    const hasTreatmentArea = s.row.modality === "laser"
+      ? s.row.laser_entries?.some(entry => entry.deleted_at === null) === true
+      : blocks.length > 0;
     const lotsMissing = blocks.filter((b) => !b.probe_lot_number?.trim()).length;
     return {
       sessionId: s.row.id,
       clientId: s.row.client_id,
       clientName: s.client ? clientDisplayName(s.client) : "Client",
       startedAt: s.row.started_at,
-      hasTreatmentArea: blocks.length > 0,
+      hasTreatmentArea,
       aftercareMarked: s.row.aftercare_and_risks_explained_at != null,
       probeLotMissing: blocks.length > 0 && lotsMissing > 0,
+      chartOpen: chartIsOpen(s.row, hasTreatmentArea, Date.parse(nowUtcIso)),
     };
   });
 

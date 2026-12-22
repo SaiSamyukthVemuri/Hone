@@ -22,6 +22,7 @@ function appointmentState(status: string | null): VisitState | null {
 export function visitStates(input: {
   appointmentStatus: string | null;
   chartedCount: number;
+  chartComplete?: boolean;
   chartUnit: "block" | "entry";
   paymentBadge: string | null;
   amountDue: string | null;
@@ -31,7 +32,9 @@ export function visitStates(input: {
   const badge = input.paymentBadge;
   return {
     appointment: appointmentState(input.appointmentStatus),
-    chart: n > 0 ? { done: true, label: `Charted · ${n} ${unit}` } : { done: false, label: "Not charted yet" },
+    chart: input.chartComplete === true ? { done: true, label: `Chart complete · ${n} ${unit}` }
+      : input.chartComplete === false && n > 0 ? { done: false, label: `Chart open · ${n} ${unit}` }
+      : n > 0 ? { done: true, label: `Charted · ${n} ${unit}` } : { done: false, label: "Not charted yet" },
     payment: badge === null ? null
       : badge === "Payment due" && input.amountDue ? { done: false, label: `Due · ${input.amountDue}` }
       : { done: SETTLED.has(badge), label: badge },

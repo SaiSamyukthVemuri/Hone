@@ -1,14 +1,15 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0516_link_chart_to_appointment.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0516_link_chart_to_appointment.down.sql", "utf8");
 const body = up.slice(up.indexOf("as $$"), up.lastIndexOf("$$;"));
 
 describe("0516 link a standalone chart to an appointment (HELD)", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0516")).toBe(true);
+  it("is the only migration that carries its number", () => {
+    expect(countVersion("0516")).toBe(1);
+    expect(fileForVersion("0516")).toBe("0516_link_chart_to_appointment.sql");
   });
 
   it("wraps both directions in a transaction with a lock timeout", () => {

@@ -6,6 +6,11 @@ import { readInChunks } from "./in-chunks";
 export type MoneyHandling = "counted" | "unavailable" | "quote" | "not_money" | "not_checked";
 
 export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling: MoneyHandling; note: string; plain?: string }> = [
+  { table: "practice_expenses", form: "Books expenses", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
+  { table: "practice_recurring_expenses", form: "Books recurring expenses", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
+  { table: "practice_external_income", form: "Books external income", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
+  { table: "practice_budgets", form: "Books budgets", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
+  { table: "practice_finance_settings", form: "Books finance settings", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "payment_charge_attempts", form: "session card payment (succeeded)", handling: "counted", note: "amount minus a readable succeeded refund" },
   { table: "payment_charge_attempts", form: "card payment in flight (pending_stripe)", handling: "unavailable", note: "money may or may not have moved" },
   { table: "payment_charge_attempts", form: "refund succeeded, amount unreadable", handling: "unavailable", note: "AO1: not 'no refund'" },

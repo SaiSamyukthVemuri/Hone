@@ -71,3 +71,38 @@ describe("Charting V11: session photo upload from the chart", () => {
     expect(page).toMatch(/<div id="chart-photos"[\s\S]*?<SessionPhotoUpload clientId=\{id\} sessionId=\{session\.id\} \/>/);
   });
 });
+
+it("retains a failed photo across another selection, retries only its original ID, and clears on visit change", async () => {
+  const { act } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { uploadTreatmentImageAction } = await import("@/app/(app)/clients/[id]/images/actions");
+  const upload = vi.mocked(uploadTreatmentImageAction);
+  upload.mockRejectedValueOnce(new Error("lost reply")).mockResolvedValueOnce({ ok: true }).mockRejectedValue(new Error("offline"));
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const el = document.createElement("div");
+  const root = createRoot(el);
+  const show = (sessionId: string) => act(() => root.render(h(SessionPhotoUpload, { clientId: "c", sessionId })));
+  async function pick(name: string) {
+    const input = el.querySelector("input")!;
+    Object.defineProperty(input, "files", { configurable: true, value: [new File(["x"], name, { type: "image/png" })] });
+    await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  }
+  try {
+    await show("one");
+    await pick("first.png");
+    await pick("second.png");
+    expect(el.textContent).toContain("Retry 1 photo");
+    await act(async () => { el.querySelector("button")!.click(); });
+    expect(upload).toHaveBeenCalledTimes(3);
+    const ids = upload.mock.calls.map(([fd]) => fd.get("uploadId"));
+    expect(ids[2]).toBe(ids[0]);
+    expect(ids[2]).not.toBe(ids[1]);
+    await show("two");
+    expect(el.textContent).not.toContain("Retry");
+    expect(el.textContent).not.toContain("first.png");
+  } finally {
+    await act(() => root.unmount());
+    vi.unstubAllGlobals();
+    upload.mockReset();
+  }
+});

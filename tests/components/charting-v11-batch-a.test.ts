@@ -97,7 +97,7 @@ describe("Charting V11 batch A", () => {
     expect(chartPaymentBadge("settled_waived")).toBe("Waived");
     expect(chartPaymentBadge("free")).toBe("No payment due");
     expect(chartPaymentBadge("processing")).toBe("Processing");
-    expect(chartPaymentBadge("refunded")).toBe("Refunded");
+    expect(chartPaymentBadge("refunded")).toBe("Partly refunded");
     expect(chartPaymentBadge("refunded_full")).toBe("Refunded");
     expect(chartPaymentBadge("refund_pending")).toBe("Refund pending");
     expect(chartPaymentBadge("unavailable")).toBeNull();

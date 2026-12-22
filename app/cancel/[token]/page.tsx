@@ -115,6 +115,7 @@ export default async function CancelAppointmentPage({
                 }
                 waitlistBookingSlug={result.summary.waitlistBookingSlug}
                 rescheduleEnabled={result.summary.rescheduleEnabled}
+                portalHref={result.summary.portalHref}
               />
             </>
           ) : result.code === "cancellation_disabled" ? (

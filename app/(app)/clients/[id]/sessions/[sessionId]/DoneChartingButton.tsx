@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, useTransition, type MouseEvent } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,8 @@ type Props = {
   doneHref: string;
   aftercareExplained: boolean;
   markAction: (formData: FormData) => Promise<MarkResult>;
+  completeAction?: (fd: FormData) => Promise<MarkResult>;
+  clientId?: string;
   label?: string;
   beforeDone?: () => Promise<string | null>;
 };
@@ -24,6 +27,8 @@ export function DoneChartingButton({
   markAction,
   label = "Done charting",
   beforeDone,
+  completeAction,
+  clientId,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -44,8 +49,32 @@ export function DoneChartingButton({
     onClose: close,
   });
 
+  const finishing = useRef(false);
   function proceed() {
-    router.push(doneHref);
+    if (!completeAction) {
+      router.push(doneHref);
+      return;
+    }
+    if (finishing.current) return;
+    finishing.current = true;
+    startTransition(async () => {
+      const fd = new FormData();
+      fd.set("session_id", sessionId);
+      fd.set("client_id", clientId ?? "");
+      const fallback = "Could not confirm chart completion. Check the chart before trying again.";
+      try {
+        const result = await completeAction(fd);
+        if (result.ok) {
+          router.push(doneHref);
+          return;
+        }
+        setNotice(result.error ?? fallback);
+      } catch {
+        setNotice(fallback);
+      }
+      finishing.current = false;
+      close();
+    });
   }
 
   function onDoneClick(e: MouseEvent<HTMLButtonElement>) {
@@ -88,7 +117,7 @@ export function DoneChartingButton({
       </Button>
       {notice && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{notice}</p>}
 
-      {open && (
+      {open && createPortal(
         <div
           role="dialog"
           aria-modal="true"
@@ -139,7 +168,8 @@ export function DoneChartingButton({
               </Button>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );

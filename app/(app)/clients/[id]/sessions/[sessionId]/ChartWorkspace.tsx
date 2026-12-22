@@ -168,6 +168,7 @@ export function ChartPaymentDetails({ needsAttention, children }: {
 }
 
 export type ChartFinish = {
+  completion?: { clientId: string; action: (fd: FormData) => Promise<{ ok: true } | { ok: false; error: string }> };
   sessionId: string;
   doneHref: string;
   aftercareExplained: boolean;
@@ -192,6 +193,8 @@ export function FinishChartButton({ finish, view }: { finish: ChartFinish; view:
       aftercareExplained={finish.aftercareExplained}
       markAction={markAftercareExplainedAction}
       beforeDone={saveFirst}
+      completeAction={finish.completion?.action}
+      clientId={finish.completion?.clientId}
       label="Finish chart"
     />
   );

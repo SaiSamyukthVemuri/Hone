@@ -1,7 +1,7 @@
 import { test, expect, type Page, type Request } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   getSessionPaymentAttemptRows,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
@@ -121,7 +121,7 @@ test("iPhone: Checkout completes via accessible dialog → in-place checkout →
   // no service row, and relied on sessions.price_paid_cents to populate an
   // editable amount field — the historical fallback that is now retired,
   // because a past payment is not an authority for what to charge today.
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "mobile-complete",
     appointmentStatus: "confirmed",
     bookedService: { name: "Mobile Completion Service", priceCents: 22500 },
@@ -291,7 +291,7 @@ test("iPhone: Cancel in the confirm dialog sends NO request (appointment stays c
   page,
 }) => {
   const egress = installEgressMonitors(page);
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "mobile-cancel",
     appointmentStatus: "confirmed",
   });
@@ -323,7 +323,7 @@ test("iPhone: Mark no-show via the accessible dialog (separate copy); zero provi
   page,
 }) => {
   const egress = installEgressMonitors(page);
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "mobile-noshow",
     appointmentStatus: "confirmed",
   });

@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => undefined, replace: () => undefined }) }));
+const push = vi.hoisted(() => vi.fn());
+vi.mock("@/app/(app)/records/actions", () => ({ markAftercareExplainedAction: vi.fn() }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => undefined, replace: () => undefined }) }));
 const editStarted = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ editSessionStartedAtAction: editStarted }));
 const upload = vi.hoisted(() => vi.fn());
@@ -77,4 +79,79 @@ describe("Finish chart never silently loses a chart-page entry (Codex on #2295)"
     await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
     expect(await statuses()).toEqual(["held"]);
   });
+});
+
+it.each(["retry", "discard"])("holds completion after failure until explicit %s", async (choice) => {
+  upload.mockRejectedValueOnce(new Error("lost reply")).mockResolvedValueOnce({ ok: true });
+  await mount(h(SessionPhotoUpload, { clientId: "c1", sessionId: "s1" }));
+  const input = host.querySelector<HTMLInputElement>('input[type="file"]')!;
+  Object.defineProperty(input, "files", { value: [new File(["x"], "a.jpg", { type: "image/jpeg" })] });
+  await act(async () => { input.dispatchEvent(new Event("change", { bubbles: true })); });
+  expect(await statuses()).toEqual(["held"]);
+  if (choice === "retry") {
+    await click("Retry 1 photo");
+    expect(upload.mock.calls[1][0].get("uploadId")).toBe(upload.mock.calls[0][0].get("uploadId"));
+  } else {
+    await click("Discard retries");
+    expect(await statuses()).toEqual(["held"]);
+    await click("Keep retries");
+    expect(await statuses()).toEqual(["held"]);
+    await click("Discard retries");
+    await click("Confirm discard");
+    expect(upload).toHaveBeenCalledTimes(1);
+  }
+  expect(await statuses()).toEqual(["nothing"]);
+});
+
+it("navigates only after the tracked chart is confirmed for this client and session", async () => {
+  const { FinishChartButton } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace");
+  const action = vi.fn<(fd: FormData) => Promise<{ ok: true } | { ok: false; error: string }>>()
+    .mockResolvedValueOnce({ ok: false, error: "Save a treatment first." })
+    .mockResolvedValueOnce({ ok: true });
+  await mount(h(FinishChartButton, { view: "classic", finish: {
+    sessionId: "s1", doneHref: "/sessions", aftercareExplained: true, completion: { clientId: "c1", action },
+  } }));
+  const finish = host.querySelector("button")!;
+  await act(async () => finish.click());
+  expect(action).toHaveBeenCalledTimes(1);
+  expect(Object.fromEntries(action.mock.calls[0]![0])).toEqual({ session_id: "s1", client_id: "c1" });
+  expect(push).not.toHaveBeenCalled();
+  expect(host.textContent).toContain("Save a treatment first.");
+  await act(async () => finish.click());
+  expect(action).toHaveBeenCalledTimes(2);
+  expect(push).toHaveBeenCalledExactlyOnceWith("/sessions");
+});
+
+it("holds a date-only consultation revision until the edit is cancelled", async () => {
+  const note = {
+    id: "n1", client_id: "c1", studio_id: "s", practitioner_id: "p", kind: "consultation" as const,
+    body: "Original", areas: [], occurred_at: "2026-03-10T00:00:00Z", created_at: "2026-03-10T00:00:00Z",
+    author_name: "P", is_superseded: false, supersedes_note_id: null,
+  };
+  await mount(h(ClinicalNotesSection, { clientId: "c1", variant: "compact", sections: [{ ...section, notes: [note], total: 1 }], addAction: noop, reviseAction: noop }));
+  await click("Revise current");
+  expect(await statuses()).toEqual(["nothing"]);
+  await act(async () => type(host.querySelector<HTMLInputElement>("input[type=date]")!, "2025-03-03"));
+  expect(await statuses()).toEqual(["held"]);
+  await click("Cancel");
+  expect(await statuses()).toEqual([]);
+});
+
+it("retains a newer next-visit edit when an older save finishes", async () => {
+  const { NextVisitNoteForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm");
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  const action = vi.fn(async (fd: FormData) => { expect(fd.get("session_id")).toBe("s1"); await wait; return { ok: true as const, cleared: false }; });
+  await mount(h(NextVisitNoteForm, { sessionId: "s1", clientId: "c1", initialNote: "", action }));
+  const field = host.querySelector("textarea")!;
+  await act(async () => type(field, "first"));
+  let saving!: ReturnType<NonNullable<Api>["saveVisit"]>;
+  await act(async () => { saving = api!.saveVisit(); });
+  await act(async () => type(field, "newer"));
+  await act(async () => { release(); await saving; });
+  expect((await saving)?.[0].outcome.status).toBe("held");
+  expect(field.value).toBe("newer");
+  expect(await statuses()).toEqual(["saved"]);
+  expect(action.mock.calls[1][0].get("expected_next_session_note")).toBe("first");
+  expect(action.mock.calls[1][0].get("next_session_note")).toBe("newer");
 });

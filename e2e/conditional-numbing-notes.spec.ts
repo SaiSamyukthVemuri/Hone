@@ -23,7 +23,7 @@ async function openForm(page: Page, clientId: string, sessionId: string) {
 test("numbing notes: hidden by default, conditional reveal, draft-preserving toggle, exact round-trip, truthful clear @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   await test.step("1: field hidden initially (Not recorded default)", async () => {
@@ -76,7 +76,7 @@ test("numbing notes: hidden by default, conditional reveal, draft-preserving tog
   });
 });
 test("blank/whitespace numbing note saves as NULL (no placeholder) @390px", async ({ page }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   await openForm(page, clientId, sessionId);
