@@ -35,6 +35,7 @@ export async function signTreatmentImagesTogether(
 ): Promise<Map<string, SignedPhotoUrls>> {
   const urls = new Map<string, SignedPhotoUrls>();
   if (input.imageIds.length === 0) return urls;
+  const alerts: Array<Promise<void>> = [];
   try {
     const supabase = await createClient();
     const { data, error } = await supabase
@@ -59,14 +60,14 @@ export async function signTreatmentImagesTogether(
         verified.push({ id: row.id, path: row.storage_path });
         continue;
       }
-      await recordOpsAlert({
+      alerts.push(recordOpsAlert({
         severity: "critical",
         event: "treatment_image_sign_rejected_invalid_path",
         message: `signer rejected row: ${pathCheck.reason}`,
         studioId,
         route: alertRoute,
         safeDetails: { imageId: row.id, reason: pathCheck.reason },
-      });
+      }));
     }
 
     const originals = await signTogether(verified.map((v) => v.path));
@@ -81,23 +82,24 @@ export async function signTreatmentImagesTogether(
       const previewUrl = originals.get(v.path) ?? null;
       urls.set(v.id, { previewUrl, thumbUrl: null });
       if (previewUrl) continue;
-      await recordOpsAlert({
+      alerts.push(recordOpsAlert({
         severity: "warning",
         event: "treatment_image_sign_failed",
         message: "Treatment image signed-URL creation failed.",
         studioId,
         route: alertRoute,
         safeDetails: { imageId: v.id, bucket: TREATMENT_IMAGES_BUCKET },
-      });
+      }));
     }
     const thumbs = await signTogether([...thumbPaths.values()]);
     for (const [id, thumbPath] of thumbPaths) {
       urls.set(id, { previewUrl: urls.get(id)?.previewUrl ?? null, thumbUrl: thumbs.get(thumbPath) ?? null });
     }
-    return urls;
   } catch {
-    return urls;
+    // Constraint: a failed read or signing call shows photos without pictures, never a broken tab.
   }
+  await Promise.allSettled(alerts);
+  return urls;
 }
 
 export async function signTreatmentImageUrl(

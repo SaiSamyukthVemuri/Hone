@@ -14,9 +14,10 @@ const h = vi.hoisted(() => ({
   missing: new Set<string>(),
   storageDown: false,
   alerts: [] as Array<Record<string, unknown>>,
+  alertGate: null as Promise<void> | null,
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: Record<string, unknown>) => { h.alerts.push(a); } }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: Record<string, unknown>) => { h.alerts.push(a); await h.alertGate; } }));
 vi.mock("@/lib/supabase/queries", () => ({ getSessionBlockAreasByBlockIds: async () => new Map() }));
 vi.mock("@/lib/consent/queries", () => ({ getPhotoConsentStateForClient: async () => null }));
 vi.mock("@/app/(app)/clients/[id]/images/photo-sessions", () => ({ loadPhotoSessions: async () => [] }));
@@ -78,6 +79,7 @@ beforeEach(() => {
   h.requests = []; h.signed = []; h.ttls = []; h.alerts = [];
   h.missing = new Set();
   h.storageDown = false;
+  h.alertGate = null;
 });
 
 describe("the Photos tab signs its photos together", () => {
@@ -123,5 +125,19 @@ describe("the Photos tab signs its photos together", () => {
     const photos = await load();
     expect(photos.map((p) => [p.previewUrl, p.thumbUrl])).toEqual([[null, null], [null, null], [null, null]]);
     expect(h.alerts).toHaveLength(3);
+  });
+  it("sends its alerts together while it signs, and waits for them before it answers", async () => {
+    h.rows = [row(1, { storage_path: `${STUDIO}/99999999-9999-4999-8999-999999999999/${imageId(1)}.jpg` }), row(2), row(3), row(4)];
+    h.missing = new Set([pathOf(2), pathOf(3)]);
+    let release: () => void = () => {};
+    h.alertGate = new Promise<void>((resolve) => { release = resolve; });
+    let done = false;
+    const photos = load().finally(() => { done = true; });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(h.alerts).toHaveLength(3);
+    expect(h.signed).toEqual([pathOf(4), thumbOf(4)]);
+    expect(done).toBe(false);
+    release();
+    expect((await photos).map((p) => p.thumbUrl)).toEqual([null, null, null, `https://storage.test/${thumbOf(4)}`]);
   });
 });
