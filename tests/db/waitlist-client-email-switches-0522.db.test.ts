@@ -135,6 +135,28 @@ describe("the reminder on a migrated database, as the service role", () => {
     expect(sent.map((m) => m.to)).toEqual([email]);
   });
 
+  it("a request to leave stops the emails until the owner keeps the person on the waitlist", async () => {
+    await switches(A, true);
+    const { entryId, invitationId } = await seedInvited(A);
+    const asked = async () => (await asRole("service_role", async (q) => [
+      ...(await q(`select withdrawal_requested as r from public.read_waitlist_invitation_for_client_email($1,$2)`, [A.studioId, invitationId])).rows,
+      ...(await q(`select withdrawal_requested as r from public.read_waitlist_entry_for_client_email($1,$2)`, [A.studioId, entryId])).rows,
+    ])).map((x: { r: boolean }) => x.r);
+    const { d } = deps(dueClock());
+    const remind = () => sendWaitlistInvitationReminder({ studioId: A.studioId, invitationId }, d);
+    const [f] = (await adminQuery(
+      `insert into public.waitlist_followups (studio_id, entry_id, kind) values ($1,$2,'withdrawal') returning id`, [A.studioId, entryId])).rows;
+    expect(await asked()).toEqual([true, true]);
+    expect(await remind()).toBe("client_requested");
+    await adminQuery(`update public.waitlist_followups set status = 'removed', closed_at = now() where id = $1`, [f.id]);
+    expect(await asked()).toEqual([true, true]);
+    await adminQuery(`update public.waitlist_followups set status = 'kept' where id = $1`, [f.id]);
+    expect(await asked()).toEqual([false, false]);
+    expect(await remind()).toBe("sent");
+    await adminQuery(`insert into public.waitlist_followups (studio_id, entry_id, kind) values ($1,$2,'withdrawal')`, [A.studioId, entryId]);
+    expect(await asked()).toEqual([true, true]);
+  });
+
   it("the list pages in order, and leaves out reminded, undelivered and switched-off invitations", async () => {
     await switches(A, true);
     await switches(B, false);

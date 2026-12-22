@@ -77,7 +77,7 @@ as $$
                   where n.entry_id = i.entry_id and n.studio_id = i.studio_id and n.id <> i.id and n.issued_at >= i.issued_at),
          e.status, e.email,
          exists (select 1 from public.waitlist_followups f
-                  where f.entry_id = i.entry_id and f.studio_id = i.studio_id and f.kind = 'withdrawal')
+                  where f.entry_id = i.entry_id and f.studio_id = i.studio_id and f.kind = 'withdrawal' and f.status <> 'kept')
     from public.new_client_waitlist_invitations i
     join public.new_client_waitlist_entries e on e.id = i.entry_id and e.studio_id = i.studio_id
    where p_studio_id is not null and p_invitation_id is not null
@@ -101,7 +101,7 @@ as $$
          exists (select 1 from public.new_client_waitlist_invitations r
                   where r.entry_id = e.id and r.studio_id = e.studio_id and r.redeemed_at is not null),
          exists (select 1 from public.waitlist_followups f
-                  where f.entry_id = e.id and f.studio_id = e.studio_id and f.kind = 'withdrawal'),
+                  where f.entry_id = e.id and f.studio_id = e.studio_id and f.kind = 'withdrawal' and f.status <> 'kept'),
          (select w.id from public.new_client_waitlist_invitations w
            where w.entry_id = e.id and w.studio_id = e.studio_id and w.released_at = e.released_at
            order by w.issued_at desc, w.id limit 1)

@@ -41,7 +41,7 @@ const SERVICE_ROLE_DENIED = new Set(["new_client_waitlist_entries", "new_client_
 const TERMINAL = ["redeemed_at", "expired_at", "released_at", "declined_at", "closed_at"];
 const invitationsOf = (entryId: unknown, studioId: unknown) => tables.new_client_waitlist_invitations.filter((i) => i.entry_id === entryId && i.studio_id === studioId);
 const askedToLeave = (entryId: unknown, studioId: unknown) =>
-  tables.waitlist_followups.some((f) => f.entry_id === entryId && f.studio_id === studioId && f.kind === "withdrawal");
+  tables.waitlist_followups.some((f) => f.entry_id === entryId && f.studio_id === studioId && f.kind === "withdrawal" && f.status !== "kept");
 const reads: Record<string, (a: Record<string, unknown>) => Row[]> = {
   read_waitlist_invitation_for_client_email: (a) => {
     const i = tables.new_client_waitlist_invitations.find((x) => x.id === a.p_invitation_id && x.studio_id === a.p_studio_id);
