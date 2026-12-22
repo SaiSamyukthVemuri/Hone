@@ -49,20 +49,24 @@ describe("the texting settings card", () => {
     expect(heading()).toBe(text);
     expect(host.querySelector("[data-step-check]") !== null).toBe(check);
   });
-  it("saves at once: the studio's three texts together, the waitlist on its own", async () => {
+  it("saves at once, and sends only the switch that was pressed", async () => {
     await show("on", SOME);
     await press("24-hour reminders");
-    expect(Object.fromEntries(calls.studio.mock.calls[0]![0] as FormData)).toEqual({ send_confirmation_sms: "true", send_24h_sms_reminders: "true", send_2h_sms_reminders: "true" });
+    expect(Object.fromEntries(calls.studio.mock.calls[0]![0] as FormData)).toEqual({ send_24h_sms_reminders: "true" });
     await press("Waitlist notifications");
     expect(Object.fromEntries(calls.waitlist.mock.calls[0]![0] as FormData)).toEqual({ send_waitlist_invitation_sms: "true" });
     expect(calls.studio).toHaveBeenCalledTimes(1);
   });
-  it("tells a screen reader that a switch saved, and nothing before it did", async () => {
+  it("says on the page which switch changed and to what, and nothing before it saved", async () => {
     await show("on", SOME);
-    const said = () => host.querySelector('[role="status"].sr-only')!.textContent;
+    const status = host.querySelector('[role="status"]')!;
+    expect(status.classList.contains("sr-only")).toBe(false);
+    const said = () => status.textContent;
     expect(said()).toBe("");
     await press("24-hour reminders");
     expect(said()).toBe("24-hour reminders on. Saved.");
+    await press("24-hour reminders");
+    expect(said()).toBe("24-hour reminders off. Saved.");
     calls.studio.mockResolvedValue({ ok: false, error: "No." });
     await press("24-hour reminders");
     expect(said()).toBe("");

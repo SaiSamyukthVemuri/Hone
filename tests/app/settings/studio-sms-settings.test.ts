@@ -52,9 +52,15 @@ describe("setStudioSmsSettingsAction", () => {
     }
     expect(state.updates).toEqual([]);
   });
-  it("a partial or malformed submission is refused, never read as false", async () => {
-    for (const bad of [
-      { send_confirmation_sms: "true" },
+  it("writes only the switches that were sent, so one left out keeps its stored value", async () => {
+    const r = await setStudioSmsSettingsAction(form({ send_2h_sms_reminders: "false" }));
+    expect(r).toEqual({ ok: true });
+    expect(state.updates).toEqual([{ id: "studio-a", patch: { send_2h_sms_reminders: false } }]);
+  });
+  it("an empty or malformed submission is refused, never read as false", async () => {
+    for (const bad of <Record<string, string>[]>[
+      {},
+      { sms_enabled: "on" },
       { ...ALL, send_2h_sms_reminders: "yes" },
       { ...ALL, send_24h_sms_reminders: "" },
     ]) {
