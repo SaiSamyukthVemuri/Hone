@@ -134,7 +134,6 @@ describe("which email still goes out", () => {
   });
   it("text with email fallback and no number: the reminder goes by email instead", () => {
     expect(reminderTextRefused("no_approved_sender")).toBe(true);
-    expect(reminderTextRefused("sender_read_failed")).toBe(true);
     expect(line(unset({ switches: FALLBACK }), "reminder_24h")).toBe("The email goes out instead.");
   });
   it("a fenced site refuses before the number check, and that refusal does hand the reminder to email", () => {

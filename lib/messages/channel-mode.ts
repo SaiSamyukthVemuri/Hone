@@ -157,6 +157,8 @@ const REMINDER_TEXT_NOT_REFUSED: ReadonlySet<string> = new Set([
   "reminder_superseded",
   "reminder_claim_unavailable",
   "quiet_hours_deferred",
+  "permission_read_failed",
+  "sender_read_failed",
 ]);
 
 export function reminderTextRefused(reason: string): boolean {

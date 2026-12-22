@@ -114,11 +114,11 @@ describe("reminderEmailHeldForText", () => {
     const stale = { starts_at: START, client: consenting, sms_reminder_24h_fallback_due_at: "2026-12-17T10:00:00Z", sms_reminder_24h_fallback_starts_at: "2026-12-19T17:00:00Z" };
     expect(reminderEmailHeldForText(fallbackStudio, stale, "24h")).toBe(true);
   });
-  it("hands over on every refusal, never on a claim conflict, a deferral or a reminder that no longer applies", () => {
-    for (const kept of ["not_claimed", "already_delivered", "not_confirmed", "outside_window", "not_found", "invalid_input", "reminder_superseded", "reminder_claim_unavailable", "quiet_hours_deferred"]) {
+  it("hands over on every refusal, never on a claim conflict, a deferral, a failed read the next run retries, or a reminder that no longer applies", () => {
+    for (const kept of ["not_claimed", "already_delivered", "not_confirmed", "outside_window", "not_found", "invalid_input", "reminder_superseded", "reminder_claim_unavailable", "quiet_hours_deferred", "permission_read_failed", "sender_read_failed"]) {
       expect(reminderTextRefused(kept), kept).toBe(false);
     }
-    for (const refused of ["studio_toggle_off", "client_opted_out", "client_no_consent", "invalid_phone", "non_production_deployment", "phone_opted_out", "suppression_check_failed", "no_approved_sender", "sender_read_failed", "destination_blocked", "stopped", "no_consent_for_purpose", "needs_fresh_consent", "needs_renewed_consent", "permission_read_failed"]) {
+    for (const refused of ["studio_toggle_off", "client_opted_out", "client_no_consent", "invalid_phone", "non_production_deployment", "phone_opted_out", "suppression_check_failed", "no_approved_sender", "destination_blocked", "stopped", "no_consent_for_purpose", "needs_fresh_consent", "needs_renewed_consent"]) {
       expect(reminderTextRefused(refused), refused).toBe(true);
     }
   });

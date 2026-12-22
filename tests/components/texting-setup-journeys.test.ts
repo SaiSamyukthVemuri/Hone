@@ -129,6 +129,17 @@ describe("the shared number request", () => {
     expect(host.querySelector("form")).toBeNull();
     expect(calls.refresh).toHaveBeenCalledTimes(1);
   });
+  it("a decline after a request made in the same tab shows its reason and the form again", async () => {
+    calls.request.mockResolvedValue({ ok: true, message: "Sent." });
+    await show(setup({ kind: "not_requested" }));
+    for (const name of ["confirmIdentity", "consentClientsOptIn", "consentSharedNumber"]) await tick(name);
+    await press("Ask Hone to approve");
+    await show(setup({ kind: "awaiting_approval", requestedAt: "2026-12-21T02:00:00Z" }));
+    await show(setup({ kind: "declined", reason: "Fix the name." }));
+    expect(host.textContent).toContain("Fix the name.");
+    expect(host.textContent).not.toContain("Waiting for Hone's approval");
+    expect(button("Ask Hone again")).toBeTruthy();
+  });
   it.each<[SharedNumberState, string, boolean]>([
     [{ kind: "awaiting_approval", requestedAt: "2026-12-21T02:00:00Z" }, "You sent your request on December 20, 2026.", false],
     [{ kind: "approved" }, "Approved", false],

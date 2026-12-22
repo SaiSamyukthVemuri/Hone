@@ -11,7 +11,14 @@ import { useSetupForm } from "./use-setup-form";
 
 const IDLE: SharedNumberActionState = { ok: false, message: null };
 
-export function SharedNumberSetup({ state, prefill, timezone }: { state: SharedNumberState; prefill: StudioDetailsPrefill; timezone: string }) {
+type SetupProps = { state: SharedNumberState; prefill: StudioDetailsPrefill; timezone: string };
+
+// Constraint: an answer belongs to one request, so each new server state starts a fresh form.
+export function SharedNumberSetup(props: SetupProps) {
+  return <SharedNumberPanel key={props.state.kind} {...props} />;
+}
+
+function SharedNumberPanel({ state, prefill, timezone }: SetupProps) {
   const router = useRouter();
   const [answer, request, pending] = useActionState(requestSharedNumberAction, IDLE);
   const accepted = answer.ok;
