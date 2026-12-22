@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 338,
+    "count": 339,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "d8ee9a5c12d72cd9c87e0d2a4212d75d5821712788da3860c3f17dda7c5553f7"
+    "sha256": "c2e586d6c97803706f12ca211ddf43b686d82158bf621c301bdc156ecb3dfdaf"
   },
   "public": {
     "tables": [
@@ -167,6 +167,7 @@
       "treatment_area_create_claims",
       "treatment_goals",
       "treatment_images",
+      "treatment_photo_gallery_details",
       "treatment_plan_stages",
       "treatment_plans",
       "treatment_reading_change_events",
@@ -366,6 +367,7 @@
       "create_studio_tax",
       "create_taxed_session_charge_attempt",
       "create_treatment_image_metadata",
+      "create_treatment_image_with_details",
       "create_waitlist_invitation_batch",
       "create_waitlist_public_appointment",
       "current_first_visit_card_signature",
@@ -740,6 +742,7 @@
       "set_studio_tax_settings",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
+      "set_treatment_image_details",
       "set_treatment_image_note",
       "set_updated_at",
       "set_updated_at_now",
