@@ -91,6 +91,7 @@
 .paper { padding: clamp(1rem, 2.5vw, 1.7rem); }
 .paper > h2 { margin-bottom: .7rem; }
 .stack { display: grid; gap: 1rem; }
+.stack > .appointments { grid-column: auto; }
 .disclosure { border-top: 1px solid #e5e2da; padding: .3rem 0; }
 .footer { justify-content: space-between; gap: .7rem; flex-wrap: wrap; margin-top: 2rem; border-top: 1px solid #dcd9d1; padding: 1.2rem 0 2rem; color: #605e57; font-size: .78rem; }
 .skip { position:absolute; top:0; left:0; z-index:3; background:#fff; padding:.65rem; transform:translateY(-150%); }
