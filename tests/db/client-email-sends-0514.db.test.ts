@@ -25,11 +25,11 @@ async function row(studioId: string, template: string, dedupe: string) {
 }
 
 describe("0514 claim_client_email_send / record_client_email_result", () => {
-  it("claims once; a second claim of the same key while in flight or after a send is a duplicate", async () => {
+  it("claims once; a second claim is told it is in flight, and after a send that it is a duplicate", async () => {
     const s = await seedStudio("ces-once");
     const key = `card_declined:${randomUUID()}`;
     expect(await claim(s.studioId, "card_declined", key)).toBe("claimed");
-    expect(await claim(s.studioId, "card_declined", key)).toBe("duplicate");
+    expect(await claim(s.studioId, "card_declined", key)).toBe("in_flight");
     expect(await record(s.studioId, "card_declined", key, true)).toBe(true);
     expect(await claim(s.studioId, "card_declined", key)).toBe("duplicate");
     expect(await row(s.studioId, "card_declined", key)).toMatchObject({ status: "sent", attempts: 1 });
@@ -40,6 +40,7 @@ describe("0514 claim_client_email_send / record_client_email_result", () => {
     const key = `card_declined:${randomUUID()}`;
     const results = await Promise.all(Array.from({ length: 6 }, () => claim(s.studioId, "card_declined", key)));
     expect(results.filter((r) => r === "claimed")).toHaveLength(1);
+    expect(results.filter((r) => r === "in_flight")).toHaveLength(5);
   });
 
   it("a failed send may be retried, at most three attempts in all", async () => {

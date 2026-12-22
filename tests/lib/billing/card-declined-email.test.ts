@@ -206,6 +206,13 @@ describe("notifyClientOfCardDecline: when it stays silent", () => {
     expect(s.rpcCalls.map((c) => c.name)).toEqual(["claim_client_email_send"]);
   });
 
+  it("another delivery holds the claim: nothing sends here, and Stripe is asked to come back in case that one fails", async () => {
+    s.claim = "in_flight";
+    expect(await notifyClientOfCardDecline(decline(), deps())).toBe("send_retry");
+    expect(s.sends).toHaveLength(0);
+    expect(s.rpcCalls.map((c) => c.name)).toEqual(["claim_client_email_send"]);
+  });
+
   it("the claim store is missing or fails (migration not applied): nothing sends", async () => {
     s.claimError = { code: "PGRST202", message: "function not found" };
     expect(await notifyClientOfCardDecline(decline(), deps())).toBe("claim_failed");
