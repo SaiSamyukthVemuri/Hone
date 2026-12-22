@@ -6,7 +6,6 @@ import type { SharedNumberState } from "./shared-number-setup";
 
 export const TEXT_NUMBER_HREF = "/settings/integrations/text-messaging";
 export const TEXT_MESSAGES_HREF = "/settings/studio/text-messages";
-const CLIENT_MESSAGES_HREF = "/settings/messages";
 const COUNTRY_HREF = "/settings/payments/country";
 
 export type TextingRoute =
@@ -331,13 +330,6 @@ const MESSAGE_COPY: Record<ModeNotification, { label: string; when: string; emai
   },
 };
 
-// Constraint: with no sending number the reminder job holds the fallback email for clients who agreed to texts.
-function reminderEmailHeld(facts: TextingFacts, id: ModeNotification): boolean {
-  const noNumber = facts.route.kind === "none" || facts.route.kind === "unreadable";
-  const reachesNumberCheck = facts.delivery === "live" || facts.delivery === "not_connected";
-  return id !== "confirmation" && noNumber && reachesNumberCheck && channelMode(facts.switches, id) === "sms_email_fallback";
-}
-
 function emailLine(facts: TextingFacts, id: ModeNotification, delivers: boolean): string {
   const { emailName } = MESSAGE_COPY[id];
   switch (channelMode(facts.switches, id)) {
@@ -350,7 +342,6 @@ function emailLine(facts: TextingFacts, id: ModeNotification, delivers: boolean)
     case "both":
       return "The email goes to every client with an email address.";
     case "sms_email_fallback":
-      if (reminderEmailHeld(facts, id)) return "Clients who agreed to texts get no reminder right now. Other clients get the email.";
       if (!delivers) return "The email goes out instead.";
       return id === "confirmation"
         ? "The email goes out only when the text can't be sent."
@@ -386,21 +377,12 @@ function messageLines(facts: TextingFacts, delivers: boolean): TextMessageLine[]
 export function textingOverview(facts: TextingFacts): TextingOverview {
   const anyOn = messageLines(facts, false).some((message) => message.textOn);
   const { standing, headline, summary, steps } = decide(facts, anyOn);
-  const held = (Object.keys(MESSAGE_COPY) as ModeNotification[]).some((id) => reminderEmailHeld(facts, id));
   return {
     ...standing,
     headline,
     summary,
     ...numberAndApproval(facts, standing.sendingFrom),
-    steps: held
-      ? [
-          ...steps,
-          you("Set your reminders to Email and text, so every client is still reminded by email.", {
-            href: CLIENT_MESSAGES_HREF,
-            label: "Open Client messages",
-          }),
-        ]
-      : steps,
+    steps,
     messages: messageLines(facts, standing.delivers),
   };
 }

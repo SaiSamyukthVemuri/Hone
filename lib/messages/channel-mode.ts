@@ -146,12 +146,19 @@ export function reminderEmailHeldForText(
   return Boolean(client && clientMayReceiveSmsReminder(client) && phonePassesSmsReadPattern(client.phone));
 }
 
-export const REMINDER_TEXT_REFUSALS: ReadonlySet<string> = new Set([
-  "studio_toggle_off",
-  "client_opted_out",
-  "client_no_consent",
-  "invalid_phone",
-  "non_production_deployment",
-  "phone_opted_out",
-  "suppression_check_failed",
+// Constraint: the text may still go, or the reminder no longer applies; every other skip is a refusal.
+const REMINDER_TEXT_NOT_REFUSED: ReadonlySet<string> = new Set([
+  "not_claimed",
+  "already_delivered",
+  "not_confirmed",
+  "outside_window",
+  "not_found",
+  "invalid_input",
+  "reminder_superseded",
+  "reminder_claim_unavailable",
+  "quiet_hours_deferred",
 ]);
+
+export function reminderTextRefused(reason: string): boolean {
+  return !REMINDER_TEXT_NOT_REFUSED.has(reason);
+}

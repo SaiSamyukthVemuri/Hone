@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { REMINDER_TEXT_REFUSALS } from "@/lib/messages/channel-mode";
+import { reminderTextRefused } from "@/lib/messages/channel-mode";
 import { SENDER_STATUSES, type SenderApproval } from "@/lib/sms/sender-status";
 import type { SharedNumberState } from "@/lib/sms/shared-number-setup";
 import { textingOverview, type TextingFacts, type TextingState } from "@/lib/sms/texting-overview";
@@ -132,15 +132,13 @@ describe("which email still goes out", () => {
     expect(line(unset({ switches: FALLBACK }), "confirmation")).toBe("The email goes out instead.");
     expect(line(own({ switches: FALLBACK }), "confirmation")).toMatch(/only when the text can't be sent/);
   });
-  it("text with email fallback and no number: the reminder job holds the email, so the owner is told and given the fix", () => {
-    expect(REMINDER_TEXT_REFUSALS.has("no_approved_sender")).toBe(false);
-    expect(REMINDER_TEXT_REFUSALS.has("sender_read_failed")).toBe(false);
-    const facts = unset({ switches: FALLBACK });
-    expect(line(facts, "reminder_24h")).toMatch(/get no reminder right now/);
-    expect(textingOverview(facts).steps.at(-1)?.link?.href).toBe("/settings/messages");
+  it("text with email fallback and no number: the reminder goes by email instead", () => {
+    expect(reminderTextRefused("no_approved_sender")).toBe(true);
+    expect(reminderTextRefused("sender_read_failed")).toBe(true);
+    expect(line(unset({ switches: FALLBACK }), "reminder_24h")).toBe("The email goes out instead.");
   });
   it("a fenced site refuses before the number check, and that refusal does hand the reminder to email", () => {
-    expect(REMINDER_TEXT_REFUSALS.has("non_production_deployment")).toBe(true);
+    expect(reminderTextRefused("non_production_deployment")).toBe(true);
     expect(line(unset({ switches: FALLBACK, delivery: "held_on_this_site" }), "reminder_24h")).toBe("The email goes out instead.");
   });
   it("waitlist emails do not depend on the text", () => {

@@ -42,6 +42,8 @@ const h = vi.hoisted(() => {
     lostClaims: new Set<string>(),
     forceQuietSkip: false,
     phoneSuppressed: false,
+    noSender: false,
+    ledgerPurposes: ["appointment_confirmations", "appointment_reminders"],
     windowClosesAtDispatch: false,
     dispatchDenied: false,
     prefs: [] as Array<{ reminder: string; enabled: boolean }>,
@@ -217,10 +219,11 @@ const h = vi.hoisted(() => {
       }
       // Constraint: once HON-93 and the 0410 ledger reach the send path, a text needs an approved sender and ledger consent.
       if (fn === "resolve_approved_studio_sms_sender") {
+        if (state.noSender) return Promise.resolve({ data: [], error: null });
         return Promise.resolve({ data: [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+15550001111" }], error: null });
       }
       if (fn === "sms_send_permission_facts") {
-        const purposes = ["appointment_confirmations", "appointment_reminders"];
+        const purposes = state.ledgerPurposes;
         return Promise.resolve({ data: { phone: args?.p_phone ?? null, purposes, unworded_consent: false, keywords: [] }, error: null });
       }
       if (fn === "begin_appointment_sms_message") {
@@ -338,6 +341,8 @@ beforeEach(() => {
   s.lostClaims = new Set();
   s.forceQuietSkip = false;
   s.phoneSuppressed = false;
+  s.noSender = false;
+  s.ledgerPurposes = ["appointment_confirmations", "appointment_reminders"];
   s.windowClosesAtDispatch = false;
   s.dispatchDenied = false;
   s.prefs = [];
@@ -513,6 +518,30 @@ describe("Codex finding: a later refusal after the provider was already asked", 
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.due24).not.toBeNull();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+});
+
+describe("a text refused before the provider always leaves the client an email", () => {
+  it("a studio with no sending number: the client who agreed to texts gets the email, once", async () => {
+    h.state.noSender = true;
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("an agreement that does not cover reminders: the client gets the email, once", async () => {
+    h.state.ledgerPurposes = ["appointment_confirmations"];
+    await run();
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("control: with an earlier provider attempt, a missing number releases no email", async () => {
+    h.APPT.sms_reminder_24h_send_attempts = 1;
+    h.state.noSender = true;
+    await run();
+    expect(h.state.emailSends).toEqual([]);
   });
 });
 
