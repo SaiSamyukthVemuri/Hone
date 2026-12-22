@@ -303,6 +303,7 @@ export type Appointment = {
   confirmation_send_attempts: number;
   reminder_24h_send_attempts: number;
   reminder_2h_send_attempts: number;
+  reminder_generation: number;
   no_show_email_send_attempts: number;
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;

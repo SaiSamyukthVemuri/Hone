@@ -62,26 +62,24 @@ describe("at most one email per appointment per window", () => {
     expect(PASS).toMatch(
       /const emailType: ClaimableEmailType =\s*\n?\s*opts\.kind === "24h" \? "reminder_24h" : "reminder_2h";/,
     );
-    expect(PASS).toMatch(/const claimOutcome = await claimEmailSendOutcome\(admin, appt\.id, emailType\)/);
-    expect(PASS).toMatch(/if \(claimOutcome === "unavailable"\) return "claim_unavailable";/);
-    expect(PASS).toMatch(/const claimed = claimOutcome === "claimed";/);
-    expect(PASS).toMatch(/if \(!claimed\)/);
+    // SMS-03: the email claim is the generation-aware claim on the same reminder_24h / reminder_2h slot.
+    expect(PASS).toMatch(/const claimOutcome = await claimAppointmentReminder\(admin, \{\s*appointmentId: appt\.id, channel: "email", kind: emailType,/);
+    expect(PASS).toMatch(/if \(claimOutcome\.result === "unavailable"\) return "claim_unavailable";/);
+    expect(PASS).toMatch(/if \(claimOutcome\.result !== "claimed"\) \{/);
   });
 
   it("has exactly ONE claim call and ONE success-recording call site", () => {
-    expect(PASS.match(/claimEmailSendOutcome\(/g) ?? []).toHaveLength(1);
+    expect(PASS.match(/claimAppointmentReminder\(/g) ?? []).toHaveLength(1);
     expect(
-      PASS.match(/recordEmailResult\(admin, appt\.id, emailType, result\.ok\)/g) ?? [],
+      PASS.match(/recordAppointmentReminder\(admin, held, result\.ok\)/g) ?? [],
     ).toHaveLength(1);
   });
 
   it("has exactly ONE provider send per iteration: reminder OR standalone, never both", () => {
-    // Two mutually exclusive branches assigning the same `result`.
-    expect(PASS).toMatch(/let result: EmailSendResult;/);
-    expect(PASS).toMatch(/if \(wantsReminder\) \{/);
-    expect(PASS).toMatch(/result = await sendFn\(\{/);
-    expect(PASS).toMatch(/result = await sendIntakeReminderToClient\(\{/);
-    expect(PASS.match(/result = await /g) ?? []).toHaveLength(2);
+    expect(PASS).toMatch(/let dispatch: \(\) => Promise<EmailSendResult>;/);
+    expect(PASS).toMatch(/if \(wantsReminder\) \{[\s\S]*?dispatch = \(\) => sendFn\(\{[\s\S]*?\} else \{\s*dispatch = \(\) => sendIntakeReminderToClient\(\{/);
+    expect(PASS.match(/dispatch\(\)/g) ?? []).toHaveLength(1);
+    expect(PASS.indexOf("const result = await dispatch()")).toBeGreaterThan(PASS.lastIndexOf("reminderClaimIsCurrent("));
   });
 });
 
@@ -103,7 +101,7 @@ describe("the six-case law", () => {
     expect(PASS).toMatch(/if \(!wantsReminder && !intakeEnabled\) return;/);
     const case6 = PASS.indexOf("if (!wantsReminder && !intakeEnabled) return;");
     expect(case6).toBeGreaterThan(-1);
-    const claimAt = PASS.indexOf("claimEmailSendOutcome(");
+    const claimAt = PASS.indexOf("claimAppointmentReminder(");
     expect(claimAt).toBeGreaterThan(-1);
     expect(case6).toBeLessThan(claimAt);
     expect(case6).toBeLessThan(PASS.indexOf("readLatestIntake("));
@@ -115,7 +113,7 @@ describe("the six-case law", () => {
     expect(PASS).toMatch(/if \(probe\?\.status !== "in_progress"\) \{[\s\S]*?stats\.skipped \+= 1;[\s\S]*?return;/);
     const probeAt = PASS.indexOf("const probe = await readLatestIntake(");
     expect(probeAt).toBeGreaterThan(-1);
-    const claimAt = PASS.indexOf("claimEmailSendOutcome(");
+    const claimAt = PASS.indexOf("claimAppointmentReminder(");
     expect(claimAt).toBeGreaterThan(-1);
     expect(probeAt).toBeLessThan(claimAt);
   });
@@ -132,7 +130,7 @@ describe("the six-case law", () => {
 
   it("a CASE 4 -> 5 flip after the claim sends nothing and clears the claim", () => {
     expect(PASS).toMatch(
-      /if \(!wantsReminder && !intakeIncomplete\) \{[\s\S]*?await recordEmailResult\(admin, appt\.id, emailType, false\);[\s\S]*?stats\.skipped \+= 1;[\s\S]*?return;/,
+      /if \(!wantsReminder && !intakeIncomplete\) \{[\s\S]*?await recordAppointmentReminder\(admin, held, false\);[\s\S]*?stats\.skipped \+= 1;[\s\S]*?return;/,
     );
   });
 });
@@ -144,7 +142,7 @@ describe("nothing is inferred from an earlier cron query", () => {
   it("re-reads appointment status after the claim and before the decision", () => {
     expect(PASS).toMatch(/\.from\("appointments"\)\s*\n?\s*\.select\("status, starts_at"\)/);
     expect(PASS).toMatch(/if \(!fresh \|\| fresh\.status !== "confirmed"\)/);
-    const claimAt = PASS.indexOf("claimEmailSendOutcome(");
+    const claimAt = PASS.indexOf("claimAppointmentReminder(");
     const statusAt = PASS.indexOf('.select("status, starts_at")');
     expect(claimAt).toBeGreaterThan(-1);
     expect(statusAt).toBeGreaterThan(claimAt);
@@ -222,7 +220,7 @@ describe("retry and exhaustion semantics are preserved", () => {
   });
 
   it("records the provider outcome and alerts on exhaustion", () => {
-    expect(PASS).toMatch(/await recordEmailResult\(admin, appt\.id, emailType, result\.ok\)/);
+    expect(PASS).toMatch(/await recordAppointmentReminder\(admin, held, result\.ok\)/);
     expect(PASS).toMatch(/await alertIfReminderExhausted\(\{/);
   });
 
