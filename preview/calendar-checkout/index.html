@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Calendar and checkout preview</title>
+    <script>
+      (() => {
+        const Real = Date;
+        const start = Real.now();
+        const base = Real.parse("2026-11-17T15:40:00Z");
+        const now = () => base + (Real.now() - start);
+        window.Date = class extends Real {
+          constructor(...a) { if (a.length) super(...a); else super(now()); }
+          static now() { return now(); }
+        };
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="./main.tsx"></script>
+  </body>
+</html>
