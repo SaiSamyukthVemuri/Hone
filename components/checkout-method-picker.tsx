@@ -1,5 +1,6 @@
 "use client";
 
+import { Option, OptionGroup } from "@/components/ui/option";
 import { PRACTITIONER_METHODS, SETTLEMENT_ACTION_LABEL, type SettlementMethod } from "@/lib/billing/settlement-types";
 
 export type CheckoutMethod = "stripe" | SettlementMethod;
@@ -21,26 +22,23 @@ export function CheckoutMethodPicker({
   const methods = offered.filter(m => !omit.includes(m));
   if (showStripe && !waiverOnly) methods.unshift("stripe");
   return (
-    <fieldset className="min-w-0" disabled={disabled}>
-      <legend className="text-sm font-medium">Payment method or outcome</legend>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {methods.map(option => (
-          <button
+    <OptionGroup legend="Payment method or outcome" disabled={disabled} className="grid grid-cols-2 gap-2">
+      {methods.map(option => {
+        const card = option === "stripe";
+        return (
+          <Option
             key={option}
-            type="button"
-            aria-pressed={method === option}
-            disabled={option === "stripe" && Boolean(stripeUnavailable)}
-            title={option === "stripe" ? stripeUnavailable : undefined}
-            data-testid={`settlement-open-${option}`}
+            kind="button"
+            label={card ? "Card" : option === "waived" ? "Waive fee" : SETTLEMENT_ACTION_LABEL[option]}
+            description={card && !stripeUnavailable && savedCard ? <span data-testid="checkout-saved-card">Saved card: {savedCard}</span> : undefined}
+            disabledReason={card ? stripeUnavailable : undefined}
+            selected={method === option}
             onClick={() => onSelect(option)}
-            className="inline-flex min-h-[44px] items-center rounded-md border border-neutral-300 px-3 text-sm font-medium hover:bg-neutral-50 aria-pressed:border-neutral-900 aria-pressed:bg-neutral-900 aria-pressed:text-white disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-700 dark:hover:bg-neutral-900 dark:aria-pressed:border-white dark:aria-pressed:bg-white dark:aria-pressed:text-neutral-900"
-          >
-            {option === "stripe" ? "Card" : option === "waived" ? "Waive fee" : SETTLEMENT_ACTION_LABEL[option]}
-          </button>
-        ))}
-      </div>
-      {showStripe && !waiverOnly && !stripeUnavailable && savedCard && <p data-testid="checkout-saved-card" className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">Saved card: {savedCard}</p>}
-      {showStripe && !waiverOnly && stripeUnavailable && <p className="mt-2 text-xs text-neutral-600 dark:text-neutral-400">{stripeUnavailable}</p>}
-    </fieldset>
+            data-testid={`settlement-open-${option}`}
+            className={card || methods.length === 1 ? "col-span-2" : undefined}
+          />
+        );
+      })}
+    </OptionGroup>
   );
 }

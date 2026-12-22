@@ -73,9 +73,9 @@ export function Option(props: OptionProps) {
   );
 }
 
-export function OptionGroup({ legend, hideLegend = false, children, className }: { legend: ReactNode; hideLegend?: boolean; children: ReactNode; className?: string }) {
+export function OptionGroup({ legend, hideLegend = false, disabled, children, className }: { legend: ReactNode; hideLegend?: boolean; disabled?: boolean; children: ReactNode; className?: string }) {
   return (
-    <fieldset className="min-w-0">
+    <fieldset disabled={disabled} className={cx("min-w-0", UI_TRANSITION, disabled && "opacity-60")}>
       <legend className={hideLegend ? "sr-only" : "pb-2 text-sm font-medium text-fg"}>{legend}</legend>
       <div className={className ?? "grid gap-2 sm:grid-cols-2"}>{children}</div>
     </fieldset>
