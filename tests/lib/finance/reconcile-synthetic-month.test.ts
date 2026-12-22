@@ -18,7 +18,7 @@ import { loadOverview } from "@/lib/business-analytics/server/overview-read";
 import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
-import { partialRefundedCents } from "@/lib/finance/statement-document";
+import { partialRefundedCents, refundPendingCents } from "@/lib/finance/statement-document";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { buildOverview } from "@/lib/practice-finance/overview";
 import { readRevenueBook } from "@/lib/practice-finance/repository";
@@ -66,7 +66,7 @@ async function clientStatements() {
   return Promise.all(november.map(async (a) => {
     const r = await loadOwnerClientStatement({ practitioner: owner, studio: studio(), clientId: a.client_id, monthParam: undefined, viewParam: "history", now: NOW } as never);
     if (!r.ok) throw new Error("client statement not available");
-    return statementMoneySummary(r.document.totals, partialRefundedCents(r.document));
+    return statementMoneySummary(r.document.totals, partialRefundedCents(r.document), r.document.awaiting.length, refundPendingCents(r.document));
   }));
 }
 
