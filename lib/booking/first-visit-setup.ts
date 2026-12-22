@@ -2,6 +2,7 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { buildConsentTemplateSnapshot } from "@/lib/consent/template-snapshot";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
 import { effectiveBookingRequirement, type BookingConsentTemplate } from "@/lib/booking/required-steps-rules";
 import {
   parseBookingCardPolicy,
@@ -19,6 +20,7 @@ export type FirstVisitSetup = {
   cardPolicy: BookingCardPolicy;
   intakePolicy: BookingIntakePolicy;
   policyText: string | null;
+  policyHash?: string;
 };
 
 type TemplateRow = Omit<BookingConsentTemplate, "templateHash">;
@@ -45,6 +47,9 @@ export function firstVisitSetupFrom(
     cardPolicy,
     intakePolicy: parseBookingIntakePolicy(studio.booking_intake_policy),
     policyText: policyText || null,
+    ...(policyText
+      ? { policyHash: buildPolicySnapshot({ cancellationPolicyText: studio.cancellation_policy_text, noShowPolicyText: studio.no_show_policy_text }).policySnapshotHash }
+      : {}),
   };
 }
 
