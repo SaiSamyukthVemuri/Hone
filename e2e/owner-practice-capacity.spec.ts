@@ -1215,3 +1215,107 @@ test("a practitioner cannot read Waitlist analytics by navigating directly", asy
   await expect(page.getByRole("heading", { name: "From invitation to booking" })).toHaveCount(0);
   await expect(page.getByRole("form", { name: "Consultation capacity" })).toHaveCount(0);
 });
+
+async function seedFollowUps() {
+  const studio = await seedE2eStudio();
+  const practitionerId = await getOwnerPractitionerId(studio.studioId);
+  const treatment = await newService(studio.studioId, `E2E Follow ${studio.runId}`, "laser");
+  const visit = async (clientId: string, daysAgo: number, status: "completed" | "cancelled", serviceId = treatment) => {
+    const rows = await sql<{ id: string }>(
+      `insert into public.appointments
+         (id, studio_id, client_id, practitioner_id, service_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status, cancelled_at, cancelled_by)
+       values (gen_random_uuid(), $1, $2, $3, $4, now() - ($5 || ' days')::interval, now() - ($5 || ' days')::interval + interval '60 min', 60, 0,
+               now() - ($5 || ' days')::interval + interval '60 min', $6, case when $6 = 'cancelled' then now() - ($5 || ' days')::interval end, case when $6 = 'cancelled' then 'client' end) returning id`,
+      [studio.studioId, clientId, practitionerId, serviceId, String(daysAgo), status],
+    );
+    return rows[0]!.id;
+  };
+  const overdue = `Overdue Olive ${studio.runId}`;
+  const cancelled = `Cancelled Cam ${studio.runId}`;
+  const booked = `Booked Bree ${studio.runId}`;
+  const overdueId = await newClient(studio.studioId, overdue);
+  for (const d of [100, 80, 60]) await visit(overdueId, d, "completed");
+  const cancelledId = await newClient(studio.studioId, cancelled);
+  const cancelledVisitId = await visit(cancelledId, 5, "cancelled");
+  await sql(
+    `insert into public.appointment_audit (appointment_id, actor_type, actor_id, action, details)
+     values ($1, 'client', null, 'cancelled', jsonb_build_object('source', 'public_token', 'follow_up_allowed', false))`,
+    [cancelledVisitId],
+  );
+  const bookedId = await newClient(studio.studioId, booked);
+  await visit(bookedId, 90, "completed");
+  await seedFutureWithService(studio.studioId, practitionerId, bookedId, treatment, 9);
+  return { studio, overdue, cancelled, booked, overdueId, visit };
+}
+
+const FOLLOW_UP_URL = "/dashboard/capacity?view=follow-up";
+
+for (const viewport of [{ width: 1440, height: 900 }, { width: 810, height: 1080 }, PHONE]) {
+  test(`the owner sees who to follow up and why, and rebooks from the list at ${viewport.width}px`, async ({ page }) => {
+    const s = await seedFollowUps();
+    await page.setViewportSize(viewport);
+    await loginAsOwner(page, s.studio);
+    await page.goto("/dashboard/capacity");
+    await page.getByRole("navigation", { name: "Practice capacity view" }).getByRole("link", { name: "Follow up" }).click();
+    await page.waitForURL("**/dashboard/capacity?view=follow-up");
+    const rows = page.locator("[data-follow-up]");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.filter({ hasText: s.overdue })).toContainText("Usually every 20 days.");
+    await expect(rows.filter({ hasText: s.cancelled })).toContainText("Cancelled, not rebooked");
+    await expect(rows.filter({ hasText: s.cancelled })).toContainText("They did not say it is OK to contact them about it.");
+    await expect(rows.filter({ hasText: s.booked })).toHaveCount(0);
+    const size = await page.locator("main").evaluate((main) => ({ width: main.clientWidth, scrollWidth: main.scrollWidth }));
+    expect(size.scrollWidth).toBeLessThanOrEqual(size.width + 1);
+    await page.getByTestId("follow-up-tile-overdue").click();
+    await expect(rows).toHaveCount(1);
+    await page.getByRole("link", { name: `Rebook ${s.overdue}` }).click();
+    await page.waitForURL("**/calendar?**");
+    await expect(page.getByRole("heading", { name: `Rebook ${s.overdue}` })).toBeVisible();
+  });
+}
+
+test("rebooking after a consultation without treatment waits for the service to be chosen", async ({ page }) => {
+  const s = await seedFollowUps();
+  const consultation = await newService(s.studio.studioId, `E2E Consult ${s.studio.runId}`, "consultation");
+  const name = `Consulted Cleo ${s.studio.runId}`;
+  await s.visit(await newClient(s.studio.studioId, name), 12, "completed", consultation);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loginAsOwner(page, s.studio);
+  await page.goto(FOLLOW_UP_URL);
+  await expect(page.locator("[data-follow-up]").filter({ hasText: name })).toContainText("No treatment visit since.");
+  await page.getByRole("link", { name: `Rebook ${name}` }).click();
+  await page.waitForURL("**/calendar?**");
+  await expect(page.getByRole("heading", { name: `Rebook ${name}` })).toBeVisible();
+  const find = page.getByRole("region", { name: "Find time" });
+  await expect(find.getByLabel("Service")).toHaveValue("");
+  await expect(find.getByRole("button", { name: "Search availability" })).toBeDisabled();
+  await page.getByRole("button", { name: /^Open quick-book draft for / }).last().press("Enter");
+  const drawer = page.getByRole("dialog", { name: "New appointment" });
+  await expect(drawer.getByText(name, { exact: true })).toBeVisible();
+  await expect(drawer.getByRole("combobox").first()).toHaveValue("");
+  await expect(drawer.getByRole("button", { name: "Book appointment", exact: true })).toBeDisabled();
+});
+
+test("a practitioner cannot read the follow-up list by navigating directly", async ({ page }) => {
+  await loginByMagicLink(page, member.email);
+  await page.goto(FOLLOW_UP_URL);
+  await expect(page.getByText("Only studio owners can see practice capacity.")).toBeVisible();
+  await expect(page.locator("[data-follow-up]")).toHaveCount(0);
+});
+
+const dismissals: typeof test = process.env.HONE_DASHBOARD_DISMISSALS_ENABLED === "true" ? test : (test.skip as unknown as typeof test);
+dismissals("a dismissed client stays hidden after a reload and can be put back", async ({ page }) => {
+  const s = await seedFollowUps();
+  await loginAsOwner(page, s.studio);
+  await page.goto(FOLLOW_UP_URL);
+  const row = page.locator(`[data-follow-up="${s.overdueId}"]`);
+  await page.getByRole("button", { name: `Dismiss ${s.overdue}` }).click();
+  await expect(row).toHaveCount(0);
+  await expect(page.getByRole("link", { name: "Hidden 1" })).toBeVisible();
+  await page.reload();
+  await expect(page.locator("[data-follow-up]")).toHaveCount(1);
+  await expect(row).toHaveCount(0);
+  await page.getByRole("link", { name: "Hidden 1" }).click();
+  await page.getByRole("button", { name: `Put ${s.overdue} back on the list` }).click();
+  await expect(page.getByRole("link", { name: "To follow up 2" })).toBeVisible();
+});

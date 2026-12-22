@@ -3,6 +3,7 @@ import {
   PAYMENT_E2E_APP_ORIGIN,
   PAYMENT_WEB_SERVER_ENV,
 } from "./e2e-payment/helpers/payment-env";
+import { withFailureSummary } from "./e2e/reporters/with-failure-summary";
 
 // Mobile-completion browser E2E lane (Chloe workflow fix).
 //
@@ -33,7 +34,7 @@ import {
 // on its own runner; locally a per-worktree derived port. reuseExistingServer is
 // ALWAYS false, so this lane never adopts an already-running server - it starts
 // its own or fails loudly.
-export default defineConfig({
+export default withFailureSummary(defineConfig({
   // E2E SCHEMA PREFLIGHT. Refuses to run when the local Supabase stack's applied
   // migrations do not match the migrations THIS checkout defines. Every browser
   // lane reaches the same stack (local-env's endpoints are literals), so a
@@ -83,4 +84,4 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 300_000,
   },
-});
+}));

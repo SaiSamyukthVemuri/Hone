@@ -2,13 +2,23 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import type { OverviewReads, PracticeFinanceApi } from "@/components/practice-finance/api";
+import type { CategoryRulesApi, OverviewReads, PracticeFinanceApi } from "@/components/practice-finance/api";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
 import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 import { readOutstandingAction, readServiceBookAction } from "./overview-actions";
+import { applyExpenseRulesAction, dismissRuleSuggestionAction, loadExpenseRulesAction, removeExpenseRuleAction, saveExpenseRuleAction, undoExpenseRulesAction } from "./rules-actions";
+
+const rules: CategoryRulesApi = {
+  load: () => loadExpenseRulesAction(),
+  save: (input) => saveExpenseRuleAction(input),
+  remove: (input) => removeExpenseRuleAction(input),
+  dismiss: (input) => dismissRuleSuggestionAction(input),
+  apply: (changes) => applyExpenseRulesAction(changes),
+  undo: (runId) => undoExpenseRulesAction(runId),
+};
 
 const shownBefore = new WeakSet<OverviewReads>();
 const SETTLE_MS = 15_000;
@@ -29,6 +39,7 @@ export function BooksClient({ data, reads, studioId }: { data: PracticeFinanceDa
   const api: PracticeFinanceApi = {
     loadServiceBook: (start, end) => readServiceBookAction(studioId, start, end),
     loadOutstanding: () => readOutstandingAction(studioId),
+    rules,
     saveExpense: (input) => saveExpenseAction(input),
     voidExpense: (id) => voidExpenseAction(id),
     reconcileCurrency: (input) => reconcileCurrencyAction(input),

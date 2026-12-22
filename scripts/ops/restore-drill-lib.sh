@@ -27,6 +27,31 @@ compare_objects_projection() {
   return 0
 }
 
+# The drill's own short record: which phase it reached and whether it cleaned up.
+# scripts/ops/rehearsal-preflight.mjs reads it before the next run. Fixed words
+# only: never a log line, an error text or a path. A record that cannot be
+# written never changes the drill's result, so callers add "|| true". The process
+# number lets the preflight tell a drill that is running from one that was killed.
+#   write_run_record <project> <RUNNING|PASS|FAIL> <phase> <cleanup> <commit>
+write_run_record() {
+  local base="${XDG_STATE_HOME:-}" dir
+  [ -n "$base" ] || base="${HOME:-/nonexistent}/.local/state"
+  dir="$base/hone/rehearsals"
+  mkdir -p "$dir" 2>/dev/null || return 1
+  printf 'project=%s\nresult=%s\nphase=%s\ncleanup=%s\npid=%s\nhead=%s\nat=%s\n' \
+    "$1" "$2" "$3" "$4" "$$" "$5" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" 2>/dev/null >"$dir/.$1.$$" || return 1
+  mv -f "$dir/.$1.$$" "$dir/$1.txt" 2>/dev/null
+}
+
+# clean, left-behind or unknown: what Docker still holds for a project.
+stack_cleanup_state() {
+  local filter="label=com.supabase.cli.project=$1" c v n
+  c="$(docker ps -aq --filter "$filter" 2>/dev/null)" \
+    && v="$(docker volume ls -q --filter "$filter" 2>/dev/null)" \
+    && n="$(docker network ls -q --filter "$filter" 2>/dev/null)" || { echo unknown; return 0; }
+  if [ -z "$c$v$n" ]; then echo clean; else echo left-behind; fi
+}
+
 # The negative control (the rebuilt project BEFORE any row is loaded) must prove
 # "signed in, and the data is absent". Its log must contain, in the check's own
 # words: a successful sign-in, the control line, and ONE miss line naming

@@ -197,6 +197,8 @@ const DASHBOARD = "app/(app)/dashboard";
 
 /** The checkout window opened on purpose for one client. Its row words are checked above. */
 const CHECKOUT = "components/appointment-checkout-cell.tsx";
+/** Opens the same window from End of day. The button itself is checked like any other file. */
+const CHECKOUT_BUTTON = "components/checkout-button.tsx";
 /** Server modules that compare amounts to decide "paid" or "not fully paid". They send words and keys only. */
 const DECIDES_ON_THE_SERVER = ["lib/dashboard/other-money-forms.ts", "lib/dashboard/unpaid-attention.ts", "lib/dashboard/unpaid-dismissal.ts"];
 /** What dashboard files may take from the billing code: words, a rule and an on/off switch. */
@@ -251,7 +253,7 @@ function dashboardFiles(): string[] {
   const seen = new Set(sourceFiles(DASHBOARD));
   const queue = [...seen];
   for (let rel = queue.shift(); rel; rel = queue.shift()) {
-    if (rel === CHECKOUT) continue;
+    if (rel === CHECKOUT || rel === CHECKOUT_BUTTON) continue;
     for (const specifier of scan(rel, readFileSync(path.join(ROOT, rel), "utf8")).imports) {
       const target = resolveLocal(specifier, rel);
       if (target && inScope(target) && !seen.has(target)) {
@@ -282,7 +284,7 @@ describe("no dashboard source can bring studio money back", () => {
       `${DASHBOARD}/page.tsx`, `${DASHBOARD}/practice-snapshot.tsx`, `${DASHBOARD}/secondary-stack.tsx`, `${DASHBOARD}/needs-attention-panel.tsx`,
       `${DASHBOARD}/capacity/page.tsx`, `${DASHBOARD}/unfinished/page.tsx`, `${DASHBOARD}/onboarding/OnboardingWizard.tsx`,
       "lib/dashboard/practice-metrics.ts", "lib/dashboard/needs-attention-model.ts", "lib/dashboard/needs-attention-visibility.ts", "lib/dashboard/todo-model.ts",
-      "components/appointment-prep-memory-card.tsx", ...exempt,
+      "components/appointment-prep-memory-card.tsx", `${DASHBOARD}/end-of-day/end-of-day-screen.tsx`, CHECKOUT_BUTTON, ...exempt,
     ]) expect(files).toContain(rel);
   });
 

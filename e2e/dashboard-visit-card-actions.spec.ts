@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { signInAsDesk } from "./helpers/desk";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import {
   getE2eServiceId,
@@ -173,4 +174,44 @@ test("a pinned note saves while the last visit details are still loading, and su
   release();
   await expect(row.getByTestId("dashboard-memory-full")).toContainText("27.12 MHz", { timeout: T });
   await expect(row.getByText(message, { exact: true })).toBeVisible();
+});
+test("End of day: a past visit is listed under its client, opens at the right place, and leaves the list once it is resolved", async ({ page }) => {
+  const studio = await seedE2eStudio();
+  const { clientId, name } = await seedE2eDashboardClient(studio, { label: "End of day" });
+  const { appointmentId } = await seedE2eTodayAppointment(studio, { clientId, startsMinutesFromNow: -40, endsMinutesFromNow: -10, withService: true });
+  await loginAsOwner(page, studio);
+  await page.goto("/dashboard/end-of-day");
+  const visit = page.getByTestId("closeout-open").getByTestId("closeout-visit").filter({ hasText: name });
+  await expect(visit).toContainText("Not marked completed or no-show", { timeout: T });
+  await visit.getByRole("link", { name: /^Open visit/ }).click();
+  await expect(page).toHaveURL(new RegExp(`/calendar/${appointmentId}`), { timeout: T });
+  await sql("update public.appointments set status = 'completed' where id = $1", [appointmentId]);
+  await page.goto("/dashboard/end-of-day");
+  await expect(visit).toContainText("Chart missing", { timeout: T });
+  await expect(visit.getByRole("link", { name: /^Start chart/ })).toHaveAttribute("href", `/clients/${clientId}/sessions/new?appointment_id=${appointmentId}`);
+  await sql("update public.appointments set status = 'no_show' where id = $1", [appointmentId]);
+  await page.reload();
+  await expect(page.getByTestId("closeout-finished")).toBeVisible({ timeout: T });
+  await expect(page.getByTestId("closeout-open")).toHaveCount(0);
+});
+test("End of day: another practitioner's visits stay out of a practitioner's own list, and reception cannot open it", async ({ page, browser, baseURL }) => {
+  const studio = await seedE2eStudio();
+  const { clientId, name } = await seedE2eDashboardClient(studio, { label: "Owner visit" });
+  await seedE2eTodayAppointment(studio, { clientId, startsMinutesFromNow: -40, endsMinutesFromNow: -10, withService: true });
+  const member = await seedE2eMember(studio);
+  await loginByMagicLink(page, member.email);
+  await page.goto("/dashboard/end-of-day");
+  await expect(page.getByText("No visits on this day")).toBeVisible({ timeout: T });
+  await expect(page.getByText(name)).toHaveCount(0);
+  await expect(page.getByText("The studio owner checks those", { exact: false })).toBeVisible();
+  const context = await browser.newContext({ baseURL: baseURL ?? undefined });
+  try {
+    const desk = await context.newPage();
+    await signInAsDesk(desk, studio);
+    await desk.goto("/dashboard/end-of-day");
+    await expect(desk).not.toHaveURL(/end-of-day/, { timeout: T });
+    await expect(desk.getByText(name)).toHaveCount(0);
+  } finally {
+    await context.close();
+  }
 });

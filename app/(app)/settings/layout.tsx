@@ -3,6 +3,7 @@ import { getSettingsNavigation } from "@/lib/settings/nav-registry";
 import { buildSettingsOverview } from "@/lib/settings/overview";
 import { getOnboardingRow } from "@/lib/onboarding/state";
 import { SettingsShell } from "@/components/settings/settings-shell";
+import { SetupReturnBar } from "@/components/onboarding/setup-return-bar";
 
 export default async function SettingsLayout({
   children,
@@ -28,6 +29,7 @@ export default async function SettingsLayout({
       studioName={studio.name}
       roleLabel={role === "owner" ? "Owner" : "Practitioner"}
     >
+      {role === "owner" && <SetupReturnBar />}
       {children}
     </SettingsShell>
   );

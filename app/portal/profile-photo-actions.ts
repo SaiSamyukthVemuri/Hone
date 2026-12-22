@@ -38,7 +38,7 @@ export async function changeProfilePhoto(form: FormData) {
       revalidatePath("/portal");
       revalidatePath(`/clients/${session.clientId}`);
     });
-    await drainProfilePhotos().catch(() => undefined);
+    await drainProfilePhotos({ pages: 1 }).catch(() => undefined);
     return { error: null };
   } catch {
     return failure;

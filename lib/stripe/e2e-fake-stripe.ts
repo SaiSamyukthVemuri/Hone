@@ -1,5 +1,6 @@
 import "server-only";
 import Stripe from "stripe";
+import { fakeDepositReads } from "@/lib/stripe/e2e-fake-deposits";
 import {
   appendFakeCallToLedger,
   readFakeOutcome,
@@ -338,6 +339,7 @@ async function synthPaymentIntent(run: string, opts: RequestOpts, params?: Creat
 
 export function createFakeStripe(): Stripe {
   const fake = {
+    ...fakeDepositReads,
     paymentIntents: {
       create: async (params: CreatePiParams, opts?: RequestOpts) =>
         synthPaymentIntent(runId(), opts, params),

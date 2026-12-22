@@ -80,14 +80,22 @@ describe("source pins: gate OFF never calls the three commands", () => {
       expect(gate, name).toBeLessThan(body.indexOf(".rpc("));
     }
   });
-  it("the resolver checks the gate before it reads the owner's dismissals, and it is the only caller of the store", () => {
+  it("the dashboard resolver, the duplicate review and the follow-up read check the gate before they read the owner's dismissals, and are the only callers of the store", () => {
     const gate = stack.indexOf("if (!dashboardDismissalsEnabled())");
     const call = stack.indexOf("await loadMyDismissals(");
     expect(gate).toBeGreaterThan(-1);
     expect(call).toBeGreaterThan(gate);
     expect(stack.split("loadMyDismissals(").length - 1).toBe(1);
     const callers = execFileSync("grep", ["-rl", "loadMyDismissals", "app", "lib"], { encoding: "utf8" }).split("\n").filter(Boolean).sort();
-    expect(callers).toEqual(["app/(app)/dashboard/secondary-stack.tsx", "lib/dashboard/attention-dismissal-store.ts"]);
+    expect(callers).toEqual(["app/(app)/dashboard/secondary-stack.tsx", "lib/clients/duplicate-review-read.ts", "lib/dashboard/attention-dismissal-store.ts", "lib/retention/follow-up-read.ts"]);
+    const duplicates = read("lib/clients/duplicate-review-read.ts");
+    expect(duplicates).toContain("const rememberingOn = dashboardDismissalsEnabled();");
+    expect(duplicates).toContain("rememberingOn ? loadMyDismissals(studioId) : null");
+    expect(duplicates.split("loadMyDismissals(").length - 1).toBe(1);
+    const followUp = read("lib/retention/follow-up-read.ts");
+    expect(followUp).toContain("const hidingOn = dashboardDismissalsEnabled();");
+    expect(followUp).toContain("hidingOn ? loadMyDismissals(studio.id) : null");
+    expect(followUp.split("loadMyDismissals(").length - 1).toBe(1);
   });
   it("the panel only offers Dismiss, the Dismissed view and the note when the gate says so", () => {
     const panel = read("app/(app)/dashboard/needs-attention-panel.tsx");

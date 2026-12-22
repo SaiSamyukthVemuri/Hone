@@ -29,6 +29,7 @@ export default function robots(): MetadataRoute.Robots {
           "/manage/",
           "/getting-started",
           "/notifications",
+          "/message-preview",
           "/login",
           "/no-access",
           "/accept-invitation",

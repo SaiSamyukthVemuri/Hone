@@ -12,6 +12,8 @@ import { type TimeFormat } from "@/lib/booking/tz";
 import type { CalendarRebookSource } from "@/lib/calendar/rebook-source";
 import { CalendarFindTime, type FindTimeService, type CalendarOpening } from "./CalendarFindTime";
 import { OpeningContext } from "./CalendarOpeningPreview";
+import { CalendarCheckTime, CheckTimeBanner, type CheckTimeStart } from "./CalendarCheckTime";
+import { CheckTimeContext, useCheckTime } from "./check-time-context";
 import { CalendarMiniMonth } from "./CalendarMiniMonth";
 import { INSIGHTS_RULE, type TimeInsightsModel } from "@/lib/calendar/time-insights";
 import {
@@ -80,7 +82,7 @@ export function CalendarSidebar({
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
   const startInFinder = Boolean(findTime.rebookId) || search.get("find") === "1";
-  const [mode, setMode] = useState<"browse" | "find">(startInFinder ? "find" : "browse");
+  const [mode, setMode] = useState<"browse" | "find" | "check">(startInFinder ? "find" : "browse");
   const [opening, setOpening] = useState<CalendarOpening | null>(null);
   const [booking, setBooking] = useState(false);
   const [searchVersion, setSearchVersion] = useState(0);
@@ -169,11 +171,16 @@ export function CalendarSidebar({
     startTransition(() => router.replace(`${pathname}?${params.toString()}`, { scroll: false }));
   }
 
-  function findTimeMode() {
-    setMode("find");
+  const showPanel = useCallback((next: "find" | "check") => {
+    setMode(next);
     if (isDesktop) setOpen(true);
     else setDrawerOpen(true);
-  }
+  }, [isDesktop]);
+  const findTimeMode = () => showPanel("find");
+  const showCheck = useCallback(() => showPanel("check"), [showPanel]);
+  const checkTime = useCheckTime(showCheck);
+  const [checkStart, setCheckStart] = useState<CheckTimeStart | null>(null);
+  const openCheck = (start: CheckTimeStart | null) => { setCheckStart(start); showCheck(); };
 
   function selectOpening(result: CalendarOpening) {
     setOpening(result);
@@ -236,6 +243,7 @@ export function CalendarSidebar({
         leaveRebook(true);
       },
     }}>
+    <CheckTimeContext.Provider value={checkTime.grid}>
     <div className="flex items-start gap-4">
       <Presence open={drawerOpen} returnFocus={false}>
         <button
@@ -276,12 +284,16 @@ export function CalendarSidebar({
             }}
             items={[{ key: "browse", label: "Browse" }, { key: "find", label: "Find time" }]}
           />
-          {mode === "find" ? (
+          {mode === "check" ? (
+            <CalendarCheckTime key={searchVersion} {...findTime} practitioners={practitioners} viewerId={viewerId} shownIds={selectedIds} today={today} anchorDate={selectedDate ?? anchorDate}
+              start={checkStart} onLeave={checkTime.stopPicking} canPick={checkTime.canPick} onSelect={selectOpening} onBack={findTimeMode}
+              onPickOnCalendar={(onPick) => { checkTime.startPicking(onPick); setDrawerOpen(false); }} />
+          ) : mode === "find" ? (
             findTime.rebookId && !findTime.rebook
               ? <p role="status" className="text-sm">This previous appointment is unavailable. Open the calendar to start a new booking.</p>
               : <>{findTime.clientName && <p className="text-sm font-medium">Rebook for {findTime.clientName}</p>}
                 <CalendarFindTime key={view === "month" ? `${searchVersion}:${selectedDate}` : searchVersion} {...findTime} practitioners={practitioners} viewerId={viewerId} today={today}
-                  anchorDate={selectedDate ?? anchorDate} selected={opening} onSelect={selectOpening} onClear={clearOpening} /></>
+                  anchorDate={selectedDate ?? anchorDate} selected={opening} onSelect={selectOpening} onClear={clearOpening} onExplain={openCheck} /></>
           ) : <>
           <CalendarMiniMonth
             timeGrid={view === "week" && search.get("layout") === "grid"}
@@ -353,12 +365,17 @@ export function CalendarSidebar({
             <span aria-hidden="true">☰</span>
             {expanded ? "Hide calendars" : "Calendars"}
           </button>
-          <Button size="sm" variant="primary" onClick={() => { clearOpening(); leaveRebook(true); findTimeMode(); }}>+ Appointment</Button>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" onClick={() => openCheck(null)}>Check a time</Button>
+            <Button size="sm" variant="primary" onClick={() => { clearOpening(); leaveRebook(true); findTimeMode(); }}>+ Appointment</Button>
+          </div>
         </div>
+        {checkTime.picking && <CheckTimeBanner canPick={checkTime.canPick} onCancel={checkTime.stopPicking} />}
         {rebook && <DashboardRebookSummary rebook={rebook} />}
         {children}
       </div>
     </div>
+    </CheckTimeContext.Provider>
     </OpeningContext.Provider>
     </DashboardRebookContext.Provider>
   );

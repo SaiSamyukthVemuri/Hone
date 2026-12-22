@@ -18,6 +18,7 @@ import { RECURRING_FREQUENCIES } from "@/lib/practice-finance/recurring";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
+import { CategoryRules } from "./category-rules";
 
 function download(name: string, text: string) {
   const blob = new Blob([`\ufeff${text}`], { type: "text/csv;charset=utf-8" });
@@ -106,6 +107,7 @@ export function ExpensesPanel({
         </select>
         <Button onClick={() => download(`expenses-${start}-to-${end}.csv`, expenseLedgerCsv(visible, (e) => (e.receiptId ? `receipts/${e.incurredOn}-${e.id.slice(0, 8)}` : null), categories))}>Download CSV</Button>
       </div>
+      <CategoryRules api={api.rules} expenses={expenses} categories={categories} currency={currency} onExpenses={(upsert) => onChange({ upsert })} />
       {message ? <Notice tone={message.tone}>{message.text}</Notice> : null}
       <p className="text-sm text-fg-muted">{visible.length} expense{visible.length === 1 ? "" : "s"}, {money(counted, currency)} in operating costs{missing ? `. ${missing} without a receipt.` : "."}</p>
 

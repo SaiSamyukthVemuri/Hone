@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
+import { trackJobRun } from "@/lib/ops/job-health/track";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { recordReminderSchedulerHealthAlert } from "@/lib/cron/reminder-heartbeat";
 import { checkRetentionHealthForCron } from "@/lib/waitlist/retention-run";
@@ -43,6 +44,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
+  const job = trackJobRun("calendar-reconcile");
   const startedAt = Date.now();
   const deadlineMs = startedAt + ROUTE_BUDGET_MS;
   try {
@@ -57,12 +59,12 @@ export async function GET(req: Request) {
 
     if (run.coordinatorSkipped === "held") {
       await emitRouteSignal("info", "calendar_reconcile_skipped_held", { outcome: "skipped_held", coordinator: "main", duration_ms: Date.now() - startedAt });
-      return NextResponse.json({ ok: true, outcome: "skipped_held", coordinator_skipped: "held" }, { status: 202 });
+      return job.answer(NextResponse.json({ ok: true, outcome: "skipped_held", coordinator_skipped: "held" }, { status: 202 }));
     }
 
     if (run.coordinatorSkipped === "unavailable") {
       await emitRouteSignal("warning", "calendar_reconcile_coordinator_unavailable", { outcome: "degraded", coordinator: "main", duration_ms: Date.now() - startedAt });
-      return NextResponse.json({ ok: false, outcome: "degraded", coordinator_skipped: "unavailable" }, { status: 200 });
+      return job.answer(NextResponse.json({ ok: false, outcome: "degraded", coordinator_skipped: "unavailable" }, { status: 200 }));
     }
 
     let metricsPruned = 0;
@@ -105,7 +107,7 @@ export async function GET(req: Request) {
       }),
     );
 
-    return NextResponse.json({
+    return job.answer(NextResponse.json({
       ok: outcome === "ok",
       outcome,
       duration_ms: completedAt - startedAt,
@@ -138,7 +140,7 @@ export async function GET(req: Request) {
         deferred: deadRows.deferred,
         cursor: deadRows.cursor,
       },
-    });
+    }));
   } catch (err) {
     await recordOpsAlert({
       severity: "critical",
@@ -157,7 +159,7 @@ export async function GET(req: Request) {
       });
     } catch {
     }
-    return NextResponse.json({ ok: false, error: "cron_failed" }, { status: 500 });
+    return job.answer(NextResponse.json({ ok: false, error: "cron_failed" }, { status: 500 }));
   } finally {
     try {
       await recordReminderSchedulerHealthAlert();
@@ -173,5 +175,6 @@ export async function GET(req: Request) {
     }
 
     await checkRetentionHealthForCron("/api/cron/calendar-reconcile");
+    await job.finish();
   }
 }

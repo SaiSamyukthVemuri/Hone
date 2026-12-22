@@ -56,6 +56,16 @@ describe("booking another visit from the dashboard", () => {
     expect(calls.replace).toHaveBeenCalledWith(origin.dashboardHref);
     expect(calls.refresh).not.toHaveBeenCalled();
   });
+  it("after a finished consultation keeps the client and waits for a service to be chosen", async () => {
+    await mount({...origin, serviceId: null});
+    expect(host.textContent).toContain("Mo");
+    expect(calls.slots).not.toHaveBeenCalled();
+    expect(button("Book appointment").disabled).toBe(true);
+    const select = [...host.querySelectorAll("select")].find(s => [...s.options].some(o => o.value === "treatment"))!;
+    expect(select.value).toBe("");
+    await act(async () => { select.value = "treatment"; select.dispatchEvent(new Event("change", {bubbles: true})); });
+    expect(calls.slots).toHaveBeenCalledWith({serviceId: "treatment", date: "2040-02-05", practitionerId: "practitioner"});
+  });
   it("keeps a lost slot in the drawer, shows the error, and clears the attempted time", async () => {
     calls.book.mockResolvedValue({ok: false, error: "That time was just taken."});
     await mount();

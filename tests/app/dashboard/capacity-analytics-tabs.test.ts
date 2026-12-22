@@ -18,8 +18,26 @@ vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ href, children, className }: { href: string; children: unknown; className?: string }) =>
     ({ $$typeof: Symbol.for("react.transitional.element"), type: "a", key: null, ref: null, props: { href, className, children }, _owner: null, _store: {} }),
 }));
+vi.mock("@/lib/retention/follow-up-read", () => ({ loadFollowUps: async () => ({ access: "refused" }) }));
 const { default: Page } = await import("@/app/(app)/dashboard/capacity/page");
 const render = async () => renderToStaticMarkup((await Page()) as ReactElement);
+
+const followUp = async () => (await Page({ searchParams: Promise.resolve({ view: "follow-up" }) })) as ReactElement;
+
+describe("the Follow up view of the Capacity page", () => {
+  it("is linked from Capacity and replaces the figures", async () => {
+    h.role = "owner";
+    expect(await render()).toContain('href="/dashboard/capacity?view=follow-up"');
+    const { renderToReadableStream } = await import("react-dom/server.browser");
+    const html = await new Response(await renderToReadableStream(await followUp())).text();
+    expect(html).toContain("Follow up</h1>");
+    expect(html).not.toContain("Future treatment booking depth");
+  });
+  it("is refused to a practitioner like the rest of the page", async () => {
+    h.role = "practitioner";
+    expect(renderToStaticMarkup(await followUp())).toContain("Only studio owners can see practice capacity.");
+  });
+});
 
 describe("the Capacity page carries the Analytics tabs, so there is a way back", () => {
   it("shows the Analytics sections with Capacity as the current one", async () => {

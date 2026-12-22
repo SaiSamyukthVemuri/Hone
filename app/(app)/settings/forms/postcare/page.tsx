@@ -1,4 +1,6 @@
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
 import {
   OwnerOnlyNotice,
   SettingsViewHeading,
@@ -24,6 +26,9 @@ export default async function PostcarePage() {
         postcare is sent manually or automatically after completed appointments.
         You write the clinical content; Hone never invents medical advice.
       </SettingsViewHeading>
+      <PendingLink href="/message-preview" pendingLabel="Loading the preview…" className={buttonClasses({ className: "w-fit" })}>
+        See every message a client gets
+      </PendingLink>
       <PostcareSettingsForm
         initial={{
           postcare_aftercare_text: studio.postcare_aftercare_text ?? "",

@@ -32,4 +32,5 @@ export const PAYMENT_WEB_SERVER_ENV: Record<string, string> = {
   ...E2E_WEB_SERVER_ENV,
   HONE_E2E_FAKE_STRIPE: "1",
   HONE_E2E_RUN_ID: PAYMENT_E2E_RUN_ID,
+  HONE_STRIPE_DEPOSITS_ENABLED: "true",
 };

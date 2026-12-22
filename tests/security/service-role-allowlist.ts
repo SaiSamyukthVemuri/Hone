@@ -1124,6 +1124,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "studio_id: input.studioId",
   },
   {
+    path: "lib/ops/job-health/alerts.ts",
+    purpose: "Job health: read ops_alerts to raise one alert per job problem, and close it when the job works again.",
+    why: "Runs from cron routes after their CRON_SECRET check, and from the admin job health page after requirePlatformAdmin. It reads only the job events it names, writes nothing unless HONE_JOB_HEALTH_ALERTS_ENABLED is exactly true, and closes only its own alerts and the reminder scheduler's state alerts. Alerts carry a job name, times and counts, never a studio, client or id.",
+    scopeGuard: "STATE_EVENTS",
+  },
+  {
+    path: "lib/ops/job-health/measure.ts",
+    purpose: "Job health: count the work each daily job left behind.",
+    why: "Read-only, and called only by a cron route after its CRON_SECRET check. The queues it counts are readable by service_role alone. It returns one number and an outcome word; no studio, client, lead, path or id leaves it.",
+    scopeGuard: "PHOTO_COUNT_LIMIT",
+  },
+  {
     path: "lib/ops/alerts.ts",
     purpose: "Append-only operator ops-alert log.",
     why: "Written from any surface (including session-less paths); details are redacted (redactSafeDetails) to keep PII/secrets out. Write-only, no cross-studio read.",

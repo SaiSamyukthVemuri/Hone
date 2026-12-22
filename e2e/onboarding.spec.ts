@@ -80,8 +80,9 @@ test.describe("onboarding v2 — flag OFF (default) is unchanged", () => {
     await expect(
       page.getByRole("heading", { name: "Finish setting up your studio" }),
     ).toHaveCount(0);
-    // The legacy getting-started dashboard link still renders (its "N of M
-    // steps complete" text is unique to that card, unlike the header menu link).
+    // The dashboard still names setup progress: the setup guide card while a
+    // needed step is left, else the getting-started link. Both say "N of M
+    // steps complete", which the header menu link does not.
     await expect(
       page.getByText(/\d+ of \d+ steps complete/).first(),
     ).toBeVisible();
@@ -690,5 +691,47 @@ test.describe("onboarding v2 — the wizard agrees with the canonical new-client
     await expect(readyRow).toBeVisible();
     await expect(readyRow.getByRole("link", { name: "Set up" })).toHaveCount(0);
     await expect(page.getByText("Get your booking page ready")).toHaveCount(0);
+  });
+});
+
+test.describe("setup guide: one next step, opened directly", () => {
+  test("the dashboard opens the first unfinished step, and the settings page leads on to the next one", async ({ page }) => {
+    // The default seed has a service, hours and a slug, but no live treatment consent form and no policies.
+    const seed = await seedE2eStudio();
+    await loginAsOwner(page, seed);
+
+    const card = page.getByTestId("setup-guide-card");
+    await expect(card.getByText("Next: Policies")).toBeVisible();
+    await card.getByRole("button", { name: "Set up consent" }).click();
+    await expect(page).toHaveURL(/\/settings\/consent\?setup=policies$/);
+
+    const bar = page.getByTestId("setup-return-bar");
+    await bar.getByRole("button", { name: "Next step" }).click();
+    await expect(bar.getByText(/^Not finished yet\./)).toBeVisible();
+    await expect(page).toHaveURL(/\/settings\/consent\?setup=policies$/);
+
+    await sql(
+      `insert into public.consent_form_templates
+         (studio_id, title, description, body, form_type, version, status, is_live)
+       values ($1, 'Treatment consent', 'E2E treatment consent', 'E2E treatment consent body', 'treatment_consent', 1, 'active', true)`,
+      [seed.studioId],
+    );
+    await bar.getByRole("button", { name: "Next step" }).click();
+    await expect(page).toHaveURL(/\/settings\/forms\/cancellation-policy\?setup=policies$/);
+
+    await sql(
+      `update public.studios
+          set cancellation_policy_text = 'E2E cancellation policy', no_show_policy_text = 'E2E no-show policy'
+        where id = $1`,
+      [seed.studioId],
+    );
+    await bar.getByRole("button", { name: "Next step" }).click();
+    // Payments come next where this environment can connect Stripe, and are passed over where it cannot.
+    await expect(page).toHaveURL(/\?setup=(payments|messages)$/);
+
+    await page.goto("/getting-started");
+    const guide = page.getByTestId("setup-guide");
+    await expect(guide.locator('[data-step="policies"]')).toContainText("Done");
+    await expect(guide.locator('[data-step="test_booking"]')).toContainText("To do");
   });
 });

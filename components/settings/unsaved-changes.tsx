@@ -18,9 +18,10 @@ export const UNSAVED_CHANGES_MESSAGE = "You have unsaved changes. If you leave, 
 
 type Guard = {
   setDirty: (key: string, dirty: boolean) => void;
+  isDirty: () => boolean;
 };
 
-const NOOP: Guard = { setDirty: () => undefined };
+const NOOP: Guard = { setDirty: () => undefined, isDirty: () => false };
 const GuardContext = createContext<Guard>(NOOP);
 
 export function isLeavingNavigation(
@@ -89,7 +90,9 @@ export function UnsavedChangesProvider({
     };
   }, []);
 
-  const value = useMemo<Guard>(() => ({ setDirty }), [setDirty]);
+  const isDirty = useCallback(() => dirtyKeys.current.size > 0, []);
+
+  const value = useMemo<Guard>(() => ({ setDirty, isDirty }), [setDirty, isDirty]);
   function leave() {
     const href = leaving;
     setLeaving(null);
@@ -115,6 +118,10 @@ export function UnsavedChangesProvider({
       />
     </GuardContext.Provider>
   );
+}
+
+export function useHasUnsavedChanges(): () => boolean {
+  return useContext(GuardContext).isDirty;
 }
 
 export function useUnsavedChangesGuard(key: string, dirty: boolean): void {

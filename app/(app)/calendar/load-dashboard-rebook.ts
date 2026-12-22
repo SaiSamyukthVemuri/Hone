@@ -2,6 +2,7 @@ import "server-only";
 import { isReportingPeriod } from "@/lib/booking/reporting-period";
 import { formatTimeForStudio, localDateString, type TimeFormat } from "@/lib/booking/tz";
 import type { DashboardRebook } from "@/lib/calendar/dashboard-rebook";
+import { consultationDone } from "@/lib/calendar/rebook-source";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { dashboardDayHref } from "@/lib/dashboard/day-navigation";
@@ -14,6 +15,8 @@ type Source = {
   id: string;
   client_id: string;
   service_id: string | null;
+  status: string;
+  service: { name: string; modality: string | null } | null;
   practitioner_id: string | null;
   starts_at: string;
   ends_at: string;
@@ -32,7 +35,7 @@ export async function loadDashboardRebook(
   const db = await createClient();
   const { data: source, error } = await readWithPreferredName(includePreferred =>
     db.from("appointments")
-      .select(`id, client_id, service_id, practitioner_id, starts_at, ends_at,
+      .select(`id, client_id, service_id, status, practitioner_id, starts_at, ends_at, service:services(name, modality),
         client:clients!appointments_client_same_studio_fk(name, ${preferredNameColumn(includePreferred)}archived_at)`)
       .eq("studio_id", studio.id)
       .eq("id", appointmentId)
@@ -68,7 +71,7 @@ export async function loadDashboardRebook(
     period,
     clientId: source.client_id,
     clientName: clientDisplayName(source.client),
-    serviceId: source.service_id,
+    serviceId: consultationDone(source.status, source.service) ? null : source.service_id,
     practitionerId: source.practitioner_id,
     durationMinutes: Math.round((Date.parse(source.ends_at) - Date.parse(source.starts_at)) / 60000),
     dashboardHref: `${dashboard}#appointment-${source.id}`,

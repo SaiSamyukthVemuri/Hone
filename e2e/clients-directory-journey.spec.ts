@@ -2,11 +2,12 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   getOwnerPractitionerId,
   seedConfirmedAppointment,
+  seedE2eMember,
   seedE2eStudio,
   sql,
   type E2eSeed,
 } from "./helpers/seed";
-import { loginAsOwner } from "./helpers/flows";
+import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 const T = 20_000;
 const PAGE_SIZE = 25;
 async function seedDirectory(): Promise<E2eSeed> {
@@ -234,5 +235,95 @@ test.describe("clients directory: one real click journey (HON-58)", () => {
       expect(await top(row)).toBeCloseTo(rowTop, 0);
       await expect(filter(page, "No upcoming appointment")).toBeChecked();
     });
+  });
+});
+async function seedDuplicates() {
+  const seed = await seedE2eStudio();
+  const rows = await sql<{ id: string; name: string }>(
+    `insert into public.clients (id, studio_id, name, phone, email, date_of_birth)
+     select gen_random_uuid(), $1, v.name, v.phone, v.email, v.dob::date
+       from (values ('Twice Tess', '(604) 555-0142', 'tess-' || $2 || '@harness.local', '1990-01-02'),
+                    ('twice  tess', '+1 604 555 0143', null, '1990-01-02'),
+                    ('Parent Pat', '604-555-0150', null, '1980-03-04'),
+                    ('Child Cody', '6045550150', null, '2012-05-06'),
+                    ('Only Olga', '604-555-0160', null, '1990-01-02')) as v(name, phone, email, dob)
+     returning id, name`,
+    [seed.studioId, seed.runId],
+  );
+  const id = (name: string) => rows.find((r) => r.name === name)!.id;
+  const start = new Date(Date.now() + 3 * 86_400_000);
+  start.setUTCMinutes(0, 0, 0);
+  await seedConfirmedAppointment(seed.studioId, await getOwnerPractitionerId(seed.studioId), id("Twice Tess"), start.toISOString(), new Date(start.getTime() + 3_600_000).toISOString());
+  return { seed, id };
+}
+const pairs = (page: Page) => page.locator("[data-duplicate]");
+test.describe("possible duplicate clients", () => {
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 810, height: 1080 }, { width: 390, height: 844 }]) {
+    test(`the owner compares two records side by side at ${viewport.width}px`, async ({ page }) => {
+      const { seed, id } = await seedDuplicates();
+      await page.setViewportSize(viewport);
+      await loginAsOwner(page, seed);
+      await page.goto("/clients");
+      await page.getByRole("link", { name: "Possible duplicates" }).click();
+      await page.waitForURL("**/clients/duplicates");
+      await expect(pairs(page)).toHaveCount(2, { timeout: T });
+      const tess = pairs(page).nth(0);
+      await expect(tess).toContainText("Same name and date of birth.");
+      await expect(tess).toContainText("Ends in 0142");
+      await expect(tess).toContainText("Born 1990");
+      await expect(tess).not.toContainText(`tess-${seed.runId}`);
+      await expect(pairs(page).nth(1)).toContainText("Often family");
+      await expect(pairs(page).nth(1).getByRole("link", { name: /^Archive / })).toHaveCount(0);
+      await expect(page.locator("main")).not.toContainText("Only Olga");
+      await expect(tess.getByRole("link", { name: /^Archive / })).toHaveCount(1);
+      const size = await page.locator("main").evaluate((main) => ({ width: main.clientWidth, scrollWidth: main.scrollWidth }));
+      expect(size.scrollWidth).toBeLessThanOrEqual(size.width + 1);
+      await tess.getByRole("link", { name: /^Archive / }).click();
+      await page.waitForURL(`**/clients/${id("twice  tess")}/edit#client-archive`);
+      await expect(page.getByRole("heading", { name: "Archive this client" })).toBeVisible({ timeout: T });
+    });
+  }
+  test("a practitioner cannot compare clients by navigating directly", async ({ page }) => {
+    const { seed } = await seedDuplicates();
+    const member = await seedE2eMember(seed);
+    await loginByMagicLink(page, member.email);
+    await page.goto("/clients/duplicates");
+    await expect(page.getByText("Only studio owners can review possible duplicates.")).toBeVisible({ timeout: T });
+    await expect(pairs(page)).toHaveCount(0);
+  });
+  test("a first visit booked with a saved client's email is listed, and the record with the email is not offered for archive", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    const email = `bea-${seed.runId}@harness.local`;
+    await sql("insert into public.clients (studio_id, name, phone, email) values ($1, 'Back Bea', '604-555-0171', $2)", [seed.studioId, email]);
+    const [booked] = await sql<{ id: string }>(
+      "insert into public.clients (studio_id, name, phone, first_visit_isolated_at, pending_email) values ($1, 'Back Bea', '604-555-0172', now(), $2) returning id",
+      [seed.studioId, email],
+    );
+    const start = new Date(Date.now() + 3 * 86_400_000);
+    start.setUTCMinutes(0, 0, 0);
+    await seedConfirmedAppointment(seed.studioId, await getOwnerPractitionerId(seed.studioId), booked!.id, start.toISOString(), new Date(start.getTime() + 3_600_000).toISOString());
+    await loginAsOwner(page, seed);
+    await page.goto("/clients/duplicates");
+    await expect(pairs(page)).toHaveCount(1, { timeout: T });
+    await expect(pairs(page)).toContainText("One booked a first visit with the other's email. Same name.");
+    await expect(pairs(page)).toContainText("Has the only email");
+    await expect(pairs(page)).toContainText("Has a visit booked");
+    await expect(pairs(page).getByRole("link", { name: /^Archive / })).toHaveCount(0);
+    await expect(page.locator("main")).not.toContainText(email);
+  });
+  const remembers: typeof test = process.env.HONE_DASHBOARD_DISMISSALS_ENABLED === "true" ? test : (test.skip as unknown as typeof test);
+  remembers("a pair kept separate stays off the list after a reload, and can be reviewed again", async ({ page }) => {
+    const { seed } = await seedDuplicates();
+    await loginAsOwner(page, seed);
+    await page.goto("/clients/duplicates");
+    const family = pairs(page).filter({ hasText: "Often family" });
+    await family.getByRole("button", { name: /^Keep .* separate$/ }).click();
+    await expect(family).toHaveCount(0);
+    await expect(page.getByRole("link", { name: "Kept separate 1" })).toBeVisible({ timeout: T });
+    await page.reload();
+    await expect(pairs(page)).toHaveCount(1, { timeout: T });
+    await page.getByRole("link", { name: "Kept separate 1" }).click();
+    await page.getByRole("button", { name: /^Review .* again$/ }).click();
+    await expect(page.getByRole("link", { name: "To review 2" })).toBeVisible({ timeout: T });
   });
 });

@@ -15,6 +15,7 @@ type Props = {
   reviewAvailable?: boolean;
   reviewedAtIso?: string | null;
   reviewedByName?: string | null;
+  changesSummary?: string | null;
 };
 
 export function IntakeReviewForm({
@@ -25,6 +26,7 @@ export function IntakeReviewForm({
   reviewAvailable = true,
   reviewedAtIso = null,
   reviewedByName = null,
+  changesSummary = null,
 }: Props) {
   const router = useRouter();
   const [notes, setNotes] = useState(initialNotes ?? "");
@@ -102,7 +104,7 @@ export function IntakeReviewForm({
       : error;
 
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
+    <div id="intake-review" className="flex scroll-mt-20 flex-col gap-3 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
       <h2 className="text-sm font-medium uppercase tracking-wider text-neutral-500">
         Practitioner notes
       </h2>
@@ -154,6 +156,15 @@ export function IntakeReviewForm({
         </p>
       )}
 
+      {changesSummary && (
+        <p className="text-sm text-fg" data-testid="intake-review-changes">
+          {changesSummary}{" "}
+          <a href="#intake-changes" className="inline-flex min-h-11 items-center font-medium underline underline-offset-2">
+            See what changed
+          </a>
+        </p>
+      )}
+
       <div className="flex flex-wrap gap-2">
         <button
           type="button"
@@ -186,7 +197,7 @@ export function IntakeReviewForm({
       <ConfirmDialog
         open={confirmOpen}
         title="Mark this intake reviewed?"
-        description="Hone will record you as the reviewer and stamp the current time. This is kept as part of the client's clinical record."
+        description={`${changesSummary ? `${changesSummary} ` : ""}Hone will record you as the reviewer and stamp the current time. This is kept as part of the client's clinical record.`}
         confirmLabel="Mark reviewed"
         busyLabel="Marking reviewed…"
         pending={isPending}

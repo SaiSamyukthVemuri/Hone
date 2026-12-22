@@ -20,8 +20,36 @@ export function filterFutureSlots(
   slots: ReadonlyArray<Slot>,
   now: Date = new Date(),
 ): Slot[] {
-  const nowMs = now.getTime();
-  return slots.filter((s) => new Date(s.start).getTime() > nowMs);
+  return slots.filter((s) => isFutureStart(new Date(s.start).getTime(), now));
+}
+
+export function isFutureStart(startMs: number, now: Date = new Date()): boolean {
+  return startMs > now.getTime();
+}
+
+export type StartRefusal =
+  | { kind: "studio_closed" }
+  | { kind: "no_working_hours" }
+  | { kind: "before_opening"; openTime: string }
+  | { kind: "past_closing"; closeTime: string }
+  | {
+      kind: "busy";
+      cause: "overlap" | "clear_time_after" | "clear_time_before";
+      sourceKind: string | undefined;
+      start: number;
+      end: number;
+      clearFrom: number;
+    }
+  | { kind: "short_gap_before_closing"; closingStart: number }
+  | { kind: "start_not_offered"; openTime: string };
+
+export type DayEvaluation = {
+  slots: Slot[];
+  refusalsAt: (startMs: number) => StartRefusal[];
+};
+
+function closedDay(kind: "studio_closed" | "no_working_hours"): DayEvaluation {
+  return { slots: [], refusalsAt: () => [{ kind }] };
 }
 
 type StudioRow = {
@@ -104,6 +132,7 @@ export function pickDayWindow(
 export type ProtectedInterval = {
   start: number;
   end: number;
+  busyEnd: number;
   sourceKind: string | undefined;
 };
 
@@ -127,7 +156,7 @@ export function protectedIntervals(
       const actualEnd = new Date(r.ends_at).getTime();
       const protectedEnd =
         r.source_kind === "appointment" ? actualEnd + bufferMs : actualEnd;
-      return { start, end: protectedEnd, sourceKind: r.source_kind };
+      return { start, end: protectedEnd, busyEnd: actualEnd, sourceKind: r.source_kind };
     });
 }
 
@@ -141,6 +170,12 @@ export function reservationWindowStartUtc(
 }
 
 export async function getAvailableSlots(
+  ...args: Parameters<typeof evaluateAvailableSlots>
+): Promise<Slot[]> {
+  return (await evaluateAvailableSlots(...args)).slots;
+}
+
+export async function evaluateAvailableSlots(
   supabase: SupabaseClient,
   studio: StudioRow,
   dateStr: string,
@@ -148,7 +183,7 @@ export async function getAvailableSlots(
   excludeReservation?: ReservationExclusion,
   practitionerId?: string | null,
   options?: SlotPackingOptions,
-): Promise<Slot[]> {
+): Promise<DayEvaluation> {
   const tz = studio.timezone;
   const capacityOn =
     studio.practitioner_capacity_enabled === true &&
@@ -167,7 +202,7 @@ export async function getAvailableSlots(
     .gte("ends_on", dateStr);
   if (blockoutsError) throw new Error("availability_read_failed:blockouts");
   if (blockouts && (blockouts as BlockoutRow[]).length > 0) {
-    return [];
+    return closedDay("studio_closed");
   }
 
   let window: DayWindow = { isOpen: false, openTime: null, closeTime: null };
@@ -239,7 +274,7 @@ export async function getAvailableSlots(
   }
 
   const { isOpen, openTime, closeTime } = window;
-  if (!isOpen || !openTime || !closeTime) return [];
+  if (!isOpen || !openTime || !closeTime) return closedDay("no_working_hours");
 
   const windowStartUtc = utcInstantFromLocal(dateStr, "00:00", tz);
   const windowEndUtc = new Date(windowStartUtc.getTime() + 36 * 3600 * 1000);
@@ -256,7 +291,7 @@ export async function getAvailableSlots(
     : reservationBase.eq("studio_id", studio.id));
   if (reservationsError) throw new Error("availability_read_failed:reservations");
 
-  return buildDaySlots({
+  return evaluateDaySlots({
     dateStr,
     tz,
     duration,
@@ -281,7 +316,11 @@ export type DaySlotInput = {
   options?: SlotPackingOptions;
 };
 
-export function buildDaySlots({
+export function buildDaySlots(input: DaySlotInput): Slot[] {
+  return evaluateDaySlots(input).slots;
+}
+
+export function evaluateDaySlots({
   dateStr,
   tz,
   duration,
@@ -291,7 +330,7 @@ export function buildDaySlots({
   reservations,
   excludeReservation,
   options,
-}: DaySlotInput): Slot[] {
+}: DaySlotInput): DayEvaluation {
   const durationMs = duration * 60_000;
   const bufferMs = buffer * 60_000;
 
@@ -330,12 +369,26 @@ export function buildDaySlots({
     preciseMs.add(closingAnchorMs);
   }
 
-  const isOfferable = (startMs: number): boolean => {
-    if (startMs < openStartMs) return false;
-    if (startMs + durationMs > closeMs) return false;
+  const ruleRefusals = (startMs: number): StartRefusal[] => {
+    const refusals: StartRefusal[] = [];
+    if (startMs < openStartMs) refusals.push({ kind: "before_opening", openTime });
+    if (startMs + durationMs > closeMs) refusals.push({ kind: "past_closing", closeTime });
     const protectedEndMs = startMs + durationMs + bufferMs;
-    return !conflicts.some((c) => startMs < c.end && protectedEndMs > c.start);
+    for (const c of conflicts) {
+      if (!(startMs < c.end && protectedEndMs > c.start)) continue;
+      refusals.push({
+        kind: "busy",
+        cause: startMs >= c.busyEnd ? "clear_time_after"
+          : startMs + durationMs <= c.start ? "clear_time_before" : "overlap",
+        sourceKind: c.sourceKind,
+        start: c.start,
+        end: c.busyEnd,
+        clearFrom: c.end,
+      });
+    }
+    return refusals;
   };
+  const isOfferable = (startMs: number): boolean => ruleRefusals(startMs).length === 0;
 
   const dominanceActive =
     options?.packAgainstClosingEdge === true &&
@@ -367,5 +420,16 @@ export function buildDaySlots({
     });
   }
 
-  return slots;
+  const offeredMs = new Set(slots.map((slot) => Date.parse(slot.start)));
+  return {
+    slots,
+    refusalsAt: (startMs) => {
+      if (offeredMs.has(startMs)) return [];
+      const refusals = ruleRefusals(startMs);
+      if (refusals.length > 0) return refusals;
+      return startMs === suppressedMs
+        ? [{ kind: "short_gap_before_closing", closingStart: closingAnchorMs }]
+        : [{ kind: "start_not_offered", openTime }];
+    },
+  };
 }

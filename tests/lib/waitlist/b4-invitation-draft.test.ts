@@ -865,6 +865,9 @@ describe("this module is UNREACHABLE from the application", () => {
     // Synthetic Kappa's text simulator calls the same owner invite action; every other build refuses it before any read.
     ...["BusinessProfile.tsx", "SharedNumberReview.tsx", "SyntheticVerification.tsx", "TextSimulator.tsx", "TollFreeVerification.tsx", "page.tsx", "simulator-actions.ts", "simulator-visits.ts"]
       .map((file) => `app/(app)/settings/integrations/text-messaging/${file}`),
+    // The owner's review page for a cancelled time: the same composer, and an action that delegates to inviteToBookAction.
+    "app/(app)/waitlist/opening/[appointmentId]/actions.ts",
+    "app/(app)/waitlist/opening/[appointmentId]/page.tsx",
   ];
 
   it("no prototype entry point is reachable from the SHIPPED APPLICATION, at ANY depth", { timeout: 30_000 }, () => {

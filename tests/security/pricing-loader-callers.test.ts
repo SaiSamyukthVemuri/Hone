@@ -32,6 +32,7 @@ export const PINNED_CALLERS: Record<string, string[]> = {
     "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", // chart Checkout buttons: shown only for an owner on a completed visit that still owes; decides nothing
     "app/(app)/dashboard/page.tsx",
     "app/(app)/quick-checkout-actions.ts",
+    "lib/closeout/end-of-day-read.ts", // End of day list: called only for an owner viewer (role read on the server by the page); shows which visits are unpaid, no amounts; decides nothing
   ],
 };
 

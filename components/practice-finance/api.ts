@@ -3,6 +3,7 @@ import type { CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch } from "@/lib/practice-finance/data";
 import type { ExpenseFormInput, PracticeExpense } from "@/lib/practice-finance/expense";
 import type { ExternalIncome, ExternalIncomeInput } from "@/lib/practice-finance/income";
+import type { RuleBook, RuleChange, RuleInput } from "@/lib/practice-finance/category-rules";
 import type { OutstandingRead } from "@/lib/practice-finance/outstanding";
 import type { RecurringExpense } from "@/lib/practice-finance/recurring";
 import type { ServiceBookRead } from "@/lib/practice-finance/service-book";
@@ -23,6 +24,17 @@ export type ImportInput = { clientRequestId: string; source: string; expenses: E
 export type Done = { ok: true } | { ok: false; message: string };
 
 export type OverviewReads = { readonly service: Promise<ServiceBookRead>; readonly owed: Promise<OutstandingRead> };
+export type RuleBookResult = { ok: true; book: RuleBook } | { ok: false; message: string };
+export type ApplyRulesResult = { ok: true; updated: PracticeExpense[]; leftAlone: number; complete: boolean; book: RuleBook | null } | { ok: false; message: string };
+
+export interface CategoryRulesApi {
+  load(): Promise<RuleBookResult>;
+  save(input: RuleInput & { id?: string; revision?: number }): Promise<RuleBookResult>;
+  remove(input: { id: string; revision: number }): Promise<RuleBookResult>;
+  dismiss(input: { vendor: string; categoryKey: string }): Promise<RuleBookResult>;
+  apply(changes: readonly RuleChange[]): Promise<ApplyRulesResult>;
+  undo(runId: string): Promise<ApplyRulesResult>;
+}
 
 type ImportInputs = Parameters<typeof import("@/lib/practice-finance/notion-import").planImport>[0];
 export interface PracticeFinanceApi {
@@ -37,6 +49,7 @@ export interface PracticeFinanceApi {
   exportForAccountant(range: { from: string; to: string }): Promise<{ ok: boolean; message?: string }>;
   reconcileCurrency(input: { kind: "expense" | "income" | "recurring"; id: string; amount: string }): Promise<{ ok: true; expense?: PracticeExpense; income?: ExternalIncome } | { ok: false; message: string }>;
   bulkCategorize(ids: string[], categoryKey: string): Promise<{ ok: true; updated: PracticeExpense[] } | { ok: false; message: string }>;
+  readonly rules: CategoryRulesApi;
   saveCategories(set: CategorySet): Promise<{ ok: true; set: CategorySet } | { ok: false; message: string }>;
   saveBudgets(plan: BudgetPlan): Promise<Done>;
   saveIncome(input: { clientRequestId: string; form: ExternalIncomeInput }): Promise<{ ok: true; income: ExternalIncome } | { ok: false; errors?: Partial<Record<keyof ExternalIncomeInput, string>>; message?: string }>;

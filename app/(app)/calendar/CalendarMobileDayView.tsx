@@ -21,6 +21,7 @@ import { QuickBookDrawer, type QuickBookClient } from "./QuickBookDrawer";
 import { DrawerLayer } from "./DrawerLayer";
 import { QuickBlockDrawer, type QuickBlockDraft } from "./QuickBlockDrawer";
 import { DragActionChooser, type DragRangeDraft } from "./DragActionChooser";
+import { useCalendarTimePick } from "./check-time-context";
 import { TimedBlockEditDrawer } from "./TimedBlockEditDrawer";
 import { reconcileEditingBlock } from "@/lib/calendar/reconcile-editing-block";
 import { MobileDayTimeline } from "./MobileDayTimeline";
@@ -121,6 +122,7 @@ export function CalendarMobileDayView({
     window.addEventListener(MINI_PICK_EVENT, onPick);
     return () => window.removeEventListener(MINI_PICK_EVENT, onPick);
   }, [days]);
+  const pickTime = useCalendarTimePick();
   const [draft, setDraft] = useState<{
     localDate: string;
     localTime: string;
@@ -295,8 +297,9 @@ export function CalendarMobileDayView({
           returnTo={returnTo}
           showPractitioner={practitionerCapacityEnabled}
           blockScopeNames={blockScopeNames}
-          onBookAt={(localTime) =>
-            setDraft({ localDate: day.date, localTime })
+          onBookAt={(localTime) => pickTime
+            ? pickTime({ date: day.date, localTime })
+            : setDraft({ localDate: day.date, localTime })
           }
           onEditBlock={(block) => setEditingBlock(block)}
         />

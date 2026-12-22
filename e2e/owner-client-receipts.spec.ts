@@ -202,3 +202,23 @@ test("non-owners and owners of another client or studio cannot download these re
     await outsiderPage.close();
   }
 });
+
+test("the insurer receipt follows its switch", async ({ page }) => {
+  await loginAsOwner(page, studio);
+  await page.goto(statement());
+  const link = page.getByRole("link", { name: "Receipt for an insurer" });
+  const path = `/financials/statements/${client.clientId}/reimbursement`;
+  if (process.env.HONE_REIMBURSEMENT_RECEIPT_ENABLED !== "true") {
+    await expect(receipts(page)).toBeVisible();
+    await expect(link).toHaveCount(0);
+    await page.goto(path);
+    await expect(page.getByRole("article", { name: "Itemized treatment receipt" })).toHaveCount(0);
+    await expect(page.getByLabel("Receipt dates")).toHaveCount(0);
+    return;
+  }
+  await link.click();
+  await expect(page).toHaveURL(new RegExp(`${path}$`));
+  await page.goto(`${path}?from=2024-12-01&to=2025-02-28`);
+  await expect(page.getByLabel("Receipt dates")).toBeVisible();
+  await expect(page.getByText(otherClient.name)).toHaveCount(0);
+});

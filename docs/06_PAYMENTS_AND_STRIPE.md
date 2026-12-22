@@ -87,7 +87,7 @@ Canonical posture: [docs/16 header](./16_LIVE_PAYMENTS_READINESS.md) ·
   A second occurrence or a new site is a **deliberate review event** (update the allowlist/count + add a docs/13 decision) — exactly like the money-movement discipline.
 - **Unknown / unclassified Stripe writes (hard-FAIL):** a catch-all matches any Stripe write **shape** — a `stripe.<…>.<write-verb>` chain (`create`/`update`/`delete`/`cancel`/`confirm`/`capture`/`finalize`/`void`/`expire`/`reject`/`attach`/`detach`/…) or a browser `confirmSetup`/`confirmPayment`/`confirmCardPayment` — and subtracts every occurrence already accounted for by a classified rule. Any residual (a new verb, a new namespace, or a write in a new file) **fails the gate and names the offending file/method**. Comments are stripped first so a prose mention never trips it; read-only `.retrieve`/`.list` are excluded by construction.
 
-**Read-only Stripe calls** (not writes, not gated): `paymentIntents.retrieve` (`session-payment-charge.ts`), `paymentMethods.retrieve` + `accounts.retrieve` (`app/api/stripe/webhook/route.ts`), `accounts.retrieve` (`lib/stripe/account.ts`).
+**Read-only Stripe calls** (not writes, not gated): `payouts.list` + `payouts.retrieve` + `balanceTransactions.list` (`lib/billing/deposit-read.ts`, section 4e), `paymentIntents.retrieve` (`session-payment-charge.ts`), `paymentMethods.retrieve` + `accounts.retrieve` (`app/api/stripe/webhook/route.ts`), `accounts.retrieve` (`lib/stripe/account.ts`).
 
 This is a **source gate only** — no runtime payment behavior changed, no live-mode guard touched, **live payments remain disabled**.
 
@@ -388,6 +388,28 @@ Operations reliability hardening before live payments. Payment failures that nee
 ### Ops-alert message redaction (PR #285)
 
 Payment/Stripe `recordOpsAlert` call sites (webhook handler failures, refund unknown-outcome, reconciliation criticals, etc.) are safe by default: `recordOpsAlert` now **centrally redacts the message** via `redactOpsAlertMessage` (`lib/ops/redact.ts`) before the stderr log, the `ops_alerts` row, the admin page, and the critical email — scrubbing Stripe secret/restricted keys (`sk_`/`rk_`), webhook secrets (`whsec_`), client secrets (`pi_…_secret_…`), plus emails / phones / Bearer tokens / JWTs / signed URLs / storage paths. It **preserves** non-secret Stripe object ids (`pi_`/`ch_`/`re_`/`cus_`/…) and UUIDs so reconciliation context survives, and the typed `stripe_payment_intent_id` / `stripe_event_id` columns are untouched. No payment behavior / Stripe gate / live-mode change. See docs/03 §ops_alerts.
+
+## 4e. Deposits: how one Stripe payout was worked out
+
+Owner only, behind `HONE_STRIPE_DEPOSITS_ENABLED=true` (off by default, and off means no tab and no Stripe call).
+The Deposits tab beside Statements lists the studio's Stripe payouts. Opening one shows client payments, refunds,
+fees, adjustments, the unresolved amount and the deposit.
+
+- **Source.** `payouts.list`, `payouts.retrieve` and `balanceTransactions.list({ payout })`, read when the screen
+  opens, always on the studio's own connected account. Nothing is stored and nothing is written to Stripe.
+- **Every cent.** The lines plus the unresolved amount always equal the deposit. A kind of entry Hone does not know, an
+  entry whose amount, fee and net disagree, an entry in another currency and a total that differs from the deposit are
+  each listed. `lib/billing/deposit.ts` holds the rule for every entry type; a new Stripe SDK type fails the typecheck
+  until someone places it.
+- **Manual and instant payouts.** Stripe does not say what is in them, so the full amount is unresolved.
+- **Check against Hone.** Each payment and refund is compared with `payment_charge_attempts`, `payment_refunds` and
+  `payment_refund_reviews`. A payment Hone never recorded is listed; it is not added to income. A refund still waiting
+  for the owner's confirmation is listed as known, not as missing. A refund that failed after its deposit went out, and
+  one of several refunds that returned a whole payment (stored on the payment, with no refund id), are explained and not
+  counted as problems.
+- **Not income.** Statements, Analytics and Books never read a deposit. Books still takes processing fees as a typed
+  expense, so do not feed these fees into it as well.
+- **Not Hone's own billing.** Subscriptions live on Hone's platform account. This code never reads that account.
 
 ## 5. Webhook configuration
 

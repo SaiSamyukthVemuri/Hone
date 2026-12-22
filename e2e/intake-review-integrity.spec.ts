@@ -220,6 +220,47 @@ test.describe("F-CLIN-004 intake review integrity", () => {
   });
 
   // -------------------------------------------------------------------------
+  // B2. A second intake shows what changed, and the first one is not altered
+  // -------------------------------------------------------------------------
+  test("B2. a new intake shows the changed answers, and marking it reviewed leaves the previous record alone", async ({
+    page,
+  }) => {
+    const { clientId } = await seedE2eClient(seed);
+    const previousId = await seedE2eIntake(seed.studioId, clientId, "reviewed", {
+      medical_conditions: ["pcos"], latex_allergy: "no",
+    });
+    const currentId = await seedE2eIntake(seed.studioId, clientId, "submitted", {
+      medical_conditions: ["pcos", "pregnancy"], latex_allergy: "no",
+    });
+    const previousBefore = await getIntakeRow(previousId);
+    const currentBefore = await getIntakeRow(currentId);
+
+    await loginAsOwner(page, seed);
+    for (const viewport of [DESKTOP, MOBILE]) {
+      await page.setViewportSize(viewport);
+      await page.goto(`/clients/${clientId}/intake`);
+      await expect(page.getByTestId("intake-changes-summary")).toHaveText("1 answer changed since the intake reviewed before this one.");
+      await expect(page.getByTestId("intake-change-medical_conditions")).toContainText("Added: Pregnancy or breastfeeding");
+      await expect(page.getByTestId("intake-change-latex_allergy")).toHaveCount(0);
+      await assertNoHorizontalOverflow(page);
+    }
+
+    await page.getByRole("link", { name: "Go to Mark reviewed" }).click();
+    await expect(page.getByTestId("intake-mark-reviewed")).toBeInViewport();
+    await page.getByTestId("intake-mark-reviewed").click();
+    await expect(page.getByTestId("confirm-dialog")).toContainText("1 answer changed since the intake reviewed before this one.");
+    await page.getByTestId("confirm-dialog-confirm").click();
+    await expect(page.getByTestId("intake-reviewed-state")).toBeVisible();
+    await expect(page.getByTestId("intake-change-medical_conditions")).toBeVisible();
+
+    expect(await getIntakeRow(previousId)).toEqual(previousBefore);
+    const currentAfter = await getIntakeRow(currentId);
+    expect(currentAfter?.status).toBe("reviewed");
+    expect(currentAfter?.responses).toEqual(currentBefore?.responses);
+    expect(currentAfter?.submitted_at).toBe(currentBefore?.submitted_at);
+  });
+
+  // -------------------------------------------------------------------------
   // C. Same-studio cross-client FORGED request
   // -------------------------------------------------------------------------
   test("C. a forged same-studio cross-client review fails safely and changes neither intake", async ({

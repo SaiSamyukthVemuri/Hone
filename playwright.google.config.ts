@@ -1,5 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 import { GOOGLE_E2E_APP_ORIGIN, GOOGLE_WEB_SERVER_ENV } from "./e2e-google/helpers/google-env";
+import { withFailureSummary } from "./e2e/reporters/with-failure-summary";
 
 // Dedicated synthetic-Google browser E2E lane. Physically isolated from the
 // ordinary browser-e2e lane (mirrors playwright.payment.config.ts):
@@ -14,7 +15,7 @@ import { GOOGLE_E2E_APP_ORIGIN, GOOGLE_WEB_SERVER_ENV } from "./e2e-google/helpe
 // is fail-closed, so no real Google request can leave this lane. PORT: 3111 in CI
 // (pinned by HONE_E2E_PORT) on its OWN runner; locally a per-worktree derived
 // port (TEST-PORT-01). reuseExistingServer:false is unchanged.
-export default defineConfig({
+export default withFailureSummary(defineConfig({
   // E2E SCHEMA PREFLIGHT. Refuses to run when the local Supabase stack's applied
   // migrations do not match the migrations THIS checkout defines. Every browser
   // lane reaches the same stack (local-env's endpoints are literals), so a
@@ -47,4 +48,4 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 300_000,
   },
-});
+}));

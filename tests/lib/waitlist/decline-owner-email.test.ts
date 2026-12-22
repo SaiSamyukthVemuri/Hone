@@ -344,8 +344,16 @@ describe("failure, retry, and no duplicates", () => {
   it("never throws, even when the database client does", async () => {
     const boom = { from: () => { throw new Error("synthetic"); } } as unknown as SupabaseClient;
     const spy = vi.spyOn(console, "error").mockImplementation(() => {});
-    await expect(dispatchDeclineOwnerEmail({ admin: boom })).resolves.toEqual({ sent: 0, failed: 0, cancelled: 0, skipped: 0, remaining: 0 });
+    await expect(dispatchDeclineOwnerEmail({ admin: boom })).resolves.toEqual({ sent: 0, failed: 0, cancelled: 0, skipped: 0, remaining: -1 });
     expect(spy).toHaveBeenCalled();
+  });
+  it("a queue that could not be read leaves an unknown number, not zero", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "update", "eq", "gte", "lt", "or", "order", "limit", "gt"]) q[m] = () => q;
+    q.then = (resolve: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: "57014" } }).then(resolve);
+    const down = { from: () => q } as unknown as SupabaseClient;
+    expect(await dispatchDeclineOwnerEmail({ admin: down, now: () => NOW })).toMatchObject({ sent: 0, failed: 0, remaining: -1 });
   });
 });
 describe("what is written and logged", () => {

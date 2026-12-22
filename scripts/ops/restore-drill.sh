@@ -75,12 +75,22 @@ for p in 56520 56521 56522 56523 56524 56527 56529 8683; do
   if (exec 3<>"/dev/tcp/127.0.0.1/$p") 2>/dev/null; then fail "port $p is already in use"; fi
 done
 
+HEAD_SHA="$(git -C "$REPO_ROOT" rev-parse HEAD)"
+PHASE=start
+FINISHED=0
+phase() { PHASE="$1"; write_run_record "$PROJECT_ID" RUNNING "$PHASE" pending "$HEAD_SHA" || true; }
+
 cleanup() {
-  log "stopping and deleting the drill stack (volumes included)"
+  local result=FAIL
+  log "stopping and deleting the drill stack (volumes included)" || true # a closed terminal must not skip the cleanup
   $CLI stop --workdir "$WORK" --no-backup >/dev/null 2>&1 || true
   rm -rf "$WORK"
+  # Not $?: after a signal it is the last command's status, usually 0.
+  if [ "$FINISHED" = 1 ]; then result=PASS; PHASE=done; fi
+  write_run_record "$PROJECT_ID" "$result" "$PHASE" "$(stack_cleanup_state "$PROJECT_ID")" "$HEAD_SHA" || true
 }
 trap cleanup EXIT
+phase start
 
 APP_CHECK="${RESTORE_DRILL_APP_CHECK:-}"
 if [ -n "$APP_CHECK" ] && [ ! -x "$APP_CHECK" ]; then fail "RESTORE_DRILL_APP_CHECK is not executable: $APP_CHECK"; fi
@@ -149,6 +159,7 @@ log "starting drill stack $PROJECT_ID from $(git -C "$REPO_ROOT" rev-parse --sho
 start_stack before
 KEY="$(service_key)"; [ -n "$KEY" ] || fail "no service-role key from the drill stack"
 
+phase seed
 log "seeding synthetic rows"
 psql_q -f - <"$REPO_ROOT/scripts/ops/restore-drill-seed.sql" >"$EVIDENCE/seed.log"
 
@@ -166,6 +177,7 @@ objects_projection >"$EVIDENCE/objects-meta-before.txt"
 log "manifest before: $(wc -l <"$EVIDENCE/manifest-before.txt") tables"
 
 # --- 2. back up: rows (logical) and object bytes (separately) -------------
+phase backup
 TB=$(date +%s)
 log "exporting rows (public, every auth table, storage metadata)"
 # Two dumps on purpose: when pg_dump gets any --table, it ignores --schema,
@@ -192,10 +204,12 @@ done
 BACKUP_SECONDS=$(( $(date +%s) - TB ))
 
 # --- 3. disaster: destroy the project, volumes included -------------------
+phase destroy
 log "destroying the drill project (stop --no-backup)"
 $CLI stop --workdir "$WORK" --no-backup >/dev/null 2>&1
 
 # --- 4. restore into a NEW project built from migrations ------------------
+phase rebuild
 TR=$(date +%s)
 log "starting a fresh project from migrations"
 start_stack after
@@ -212,6 +226,7 @@ if [ -n "$APP_CHECK" ]; then
   log "negative control: $APP_NEGATIVE; $(grep -m1 '^app check ' "$EVIDENCE/app-check-pre-restore.log" | cut -c1-600 || true)"
   NEG_SECONDS=$(( $(date +%s) - TN ))
 fi
+phase restore
 log "loading rows"
 {
   echo "begin;"
@@ -238,6 +253,7 @@ done
 RESTORE_SECONDS=$(( $(date +%s) - TR - NEG_SECONDS ))
 
 # --- 5. verify -------------------------------------------------------------
+phase verify
 mkdir -p "$WORK/verify"
 for i in 1 2 3; do
   curl -fsS "$API/storage/v1/object/$BUCKET/$PREFIX/synthetic-$i.png" \
@@ -294,3 +310,4 @@ fi
 } | tee "$EVIDENCE/summary.txt"
 log "evidence: $EVIDENCE"
 [ "$RESULT" = PASS ]
+FINISHED=1

@@ -51,6 +51,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/calendar/check-practitioner/actions.ts": {
     reassignOpenAppointmentAction: "owner(self)+admin",
   },
+  "app/(app)/calendar/check-time-actions.ts": {
+    checkCalendarTimeAction: "staff",
+  },
   "app/(app)/calendar/edit-appointment-actions.ts": {
     loadEditAppointmentAction: "staff+admin",
     loadEditSlotsAction: "staff+admin",
@@ -74,6 +77,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     deleteClientPricingAction: "owner(self)",
     addClientTagAction: "staff",
     removeClientTagAction: "staff",
+  },
+  "app/(app)/clients/duplicates/actions.ts": {
+    keepSeparateAction: "owner(self)",
+    reviewAgainAction: "owner(self)",
   },
   "app/(app)/clients/[id]/booking-actions.ts": {
     fetchSlotsForClientBookingAction: "staff",
@@ -221,6 +228,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     dismissAttentionAction: "staff",
     restoreAttentionAction: "staff",
   },
+  "app/(app)/dashboard/capacity/follow-up-actions.ts": {
+    dismissFollowUpAction: "owner(self)",
+    deferFollowUpAction: "owner(self)",
+    restoreFollowUpAction: "owner(self)",
+  },
   "app/(app)/dashboard/onboarding-actions.ts": {
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",
@@ -277,6 +289,14 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/financials/books/overview-actions.ts": {
     readOutstandingAction: "owner(self)",
     readServiceBookAction: "owner(self)",
+  },
+  "app/(app)/financials/books/rules-actions.ts": {
+    applyExpenseRulesAction: "owner(self)",
+    dismissRuleSuggestionAction: "owner(self)",
+    loadExpenseRulesAction: "owner(self)",
+    removeExpenseRuleAction: "owner(self)",
+    saveExpenseRuleAction: "owner(self)",
+    undoExpenseRulesAction: "owner(self)",
   },
   "app/(app)/financials/books/export.zip/route.ts": {
     GET: "owner(self)",
@@ -537,6 +557,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/waitlist/window-capacity-actions.ts": {
     estimateWindowCapacityAction: "owner(self)+admin",
   },
+  "app/(app)/waitlist/opening/[appointmentId]/actions.ts": {
+    inviteForOpeningAction: "owner(self)",
+  },
   "app/(auth)/accept-invitation/actions.ts": {
     acceptInvitationAction: "not_staff(auth)+admin",
     acceptChosenInvitationAction: "not_staff(auth)+admin",
@@ -659,6 +682,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   // HON-108: read-only GET. Returns only whether the signed-in owner's own studio has finished the Getting started
   // checklist; a non-owner gets 403 before any read. Writes nothing; no-store.
+  "app/(app)/getting-started/actions.ts": {
+    continueSetupAction: "owner(self)",
+    finishSetupAction: "owner(self)",
+  },
   "app/api/getting-started/status/route.ts": {
     GET: "owner(self)",
   },

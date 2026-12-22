@@ -3,6 +3,8 @@ import { notFound, redirect } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { NAV_ROW_FOCUS, cx, tabIndicatorClass } from "@/components/ui/control-base";
+import { DUPLICATES_PATH } from "@/lib/clients/duplicate-review";
+import { followUpHref } from "@/lib/retention/follow-up-page";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
@@ -147,12 +149,21 @@ export default async function ClientsPage({
               : "Find a client and get back to their treatment history."}
           </p>
         </div>
-        <PendingLink
-          href="/clients/new"
-          className={buttonClasses({ variant: "primary" })}
-        >
-          + Add client
-        </PendingLink>
+        <div className="flex flex-wrap items-center gap-2">
+          {practitioner.role === "owner" && (
+            <>
+              <PendingLink href={DUPLICATES_PATH} className={buttonClasses({ variant: "quiet" })}>
+                Possible duplicates
+              </PendingLink>
+              <PendingLink href={followUpHref()} className={buttonClasses()}>
+                Follow up
+              </PendingLink>
+            </>
+          )}
+          <PendingLink href="/clients/new" className={buttonClasses({ variant: "primary" })}>
+            + Add client
+          </PendingLink>
+        </div>
       </div>
 
       <ViewTabs current={view} counts={{ [view]: identityRows.length, [archived ? "active" : "archived"]: otherViewCount }} />

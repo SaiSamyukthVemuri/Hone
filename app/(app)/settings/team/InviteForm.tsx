@@ -8,6 +8,8 @@ import { invitePractitionerAction } from "./actions";
 import { fieldControlClass } from "@/components/ui/field";
 import { CopyButton } from "@/components/copy-button";
 import { FRONT_DESK_FULL_MESSAGE, FRONT_DESK_OFF_MESSAGE } from "@/lib/team-seats/errors";
+import { RoleAccessPreview } from "@/components/team/role-access-preview";
+import type { RoleAccessByRole } from "@/lib/team/role-access";
 
 type Status =
   | { kind: "idle" }
@@ -24,9 +26,11 @@ export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
 export function InviteForm({
   seats = null,
   receptionistInvites = "unknown",
+  roleAccess,
 }: {
   seats?: TeamSeats | null;
   receptionistInvites?: ReceptionistInvites;
+  roleAccess?: RoleAccessByRole | null;
 }) {
   const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
   const canInvitePractitioner = !seats || hasTeamSeat(seats, "practitioner");
@@ -148,6 +152,7 @@ export function InviteForm({
           </span>
         )}
       </label>
+      {roleAccess !== undefined && <RoleAccessPreview access={roleAccess && roleAccess[role]} />}
       <div className="flex items-center gap-3">
         <button
           type="submit"

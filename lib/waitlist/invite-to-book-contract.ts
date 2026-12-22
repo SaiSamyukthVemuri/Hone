@@ -110,6 +110,9 @@ export const ESTIMATE_UNREADABLE_COPY = "Couldn\u2019t check availability. Pleas
 export const PENDING_OWNER_REVIEW_COPY =
   "This person has a response waiting for your review. Follow up below before inviting them again.";
 
+export const OPENING_TAKEN_COPY =
+  "No invitation was created: this consultation no longer fits the freed time. Reload to see what is left.";
+
 export const PREVIOUSLY_DECLINED_COPY =
   "No invitation was created: they already said this window didn't work. Change the dates or days and send a different window.";
 
@@ -160,7 +163,7 @@ export const INVITE_ADMISSION_UNREADABLE_COPY =
 
 export function invitationNoticeFor(
   outcome: InvitationOutcome | null,
-  reason?: "malformed_submission" | "admission_closed" | "admission_unreadable",
+  reason?: "malformed_submission" | "admission_closed" | "admission_unreadable" | "opening_taken",
 ): InvitationNotice {
   if (outcome === null) {
     return {
@@ -172,7 +175,9 @@ export function invitationNoticeFor(
             ? INVITE_ADMISSION_CLOSED_COPY
             : reason === "admission_unreadable"
               ? INVITE_ADMISSION_UNREADABLE_COPY
-              : "No invitation was created.",
+              : reason === "opening_taken"
+                ? OPENING_TAKEN_COPY
+                : "No invitation was created.",
       invitationExists: false,
     };
   }

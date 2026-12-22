@@ -3,6 +3,7 @@ import {
   PAYMENT_E2E_APP_ORIGIN,
   PAYMENT_WEB_SERVER_ENV,
 } from "./e2e-payment/helpers/payment-env";
+import { withFailureSummary } from "./e2e/reporters/with-failure-summary";
 
 // Dedicated payment browser E2E lane (PR #419). Physically isolated from the
 // ordinary browser-e2e lane:
@@ -22,7 +23,7 @@ import {
 // reuseExistingServer:false already kept this lane from sharing a server and is
 // unchanged. iPad viewport on chromium (not the webkit iPad preset) so the job
 // reuses the already-installed chromium.
-export default defineConfig({
+export default withFailureSummary(defineConfig({
   // E2E SCHEMA PREFLIGHT. Refuses to run when the local Supabase stack's applied
   // migrations do not match the migrations THIS checkout defines. Every browser
   // lane reaches the same stack (local-env's endpoints are literals), so a
@@ -82,4 +83,4 @@ export default defineConfig({
     reuseExistingServer: false,
     timeout: 300_000,
   },
-});
+}));

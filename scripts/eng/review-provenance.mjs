@@ -87,15 +87,24 @@ export function reviewCompletionAtHead(facts) {
     (c) => c.isReviewRequest && (c.requestedCommit === null || shaMatches(c.requestedCommit, head)),
   );
 
+  const codexAtHead = issues.map((c) => c.reviewState).filter((s) => s && shaMatches(s.commit, head));
+  const running = codexAtHead.some((s) => s.running);
+
   let status;
   let reason;
-  if (usable.length === 0) {
+  if (running && freshFindings.length === 0) {
+    status = "REQUESTED_UNANSWERED";
+    reason = "the trusted reviewer says its review of this head is still running";
+  } else if (usable.length === 0) {
     if (unauthorizedEvidence.length > 0) {
       status = UNKNOWN;
       reason = `a verdict names this head but its actor is not the trusted reviewer (${unauthorizedEvidence[0].reason})`;
     } else if (incompleteAtHead.length > 0) {
       status = UNKNOWN;
       reason = `a trusted review object exists at this head but states no verdict (${incompleteAtHead[0].reason})`;
+    } else if (codexAtHead.some((s) => !s.running)) {
+      status = UNKNOWN;
+      reason = "the trusted reviewer finished at this head but does not say it is clean; read its findings on GitHub";
     } else if (requestsAtHead.length > 0) {
       status = "REQUESTED_UNANSWERED";
       reason = "a review was requested for this head and no usable verdict for this head exists yet";
@@ -117,6 +126,7 @@ export function reviewCompletionAtHead(facts) {
   return {
     status,
     reason,
+    running,
     evidence: usable,
     staleEvidence,
     unauthorizedEvidence,

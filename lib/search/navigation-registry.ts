@@ -42,6 +42,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     defaultShortcut: true,
   },
   {
+    id: "end-of-day",
+    title: "End of day",
+    category: "Navigation",
+    href: "/dashboard/end-of-day",
+    description: "What is left from each visit today, and where to finish it",
+    keywords: ["end of day", "close the day", "wrap up", "day checklist", "left to finish"],
+    visibility: "practitioner",
+    priority: 15,
+  },
+  {
     id: "clients",
     title: "Clients",
     category: "Navigation",
@@ -51,6 +61,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     visibility: "practitioner",
     priority: 20,
     defaultShortcut: true,
+  },
+  {
+    id: "client-duplicates",
+    title: "Possible duplicates",
+    category: "Navigation",
+    href: "/clients/duplicates",
+    description: "Client records that may be the same person",
+    keywords: ["possible duplicates", "duplicate clients", "duplicates", "same person", "double record"],
+    visibility: "owner",
+    priority: 25,
   },
   {
     id: "calendar",
@@ -151,6 +171,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     ],
     visibility: "owner",
     priority: 95,
+  },
+  {
+    id: "client-follow-up",
+    title: "Follow up",
+    category: "Navigation",
+    href: "/dashboard/capacity?view=follow-up",
+    description: "Clients with nothing booked, and why",
+    keywords: ["follow up", "client follow up", "overdue clients", "cancelled not rebooked", "clients to rebook"],
+    visibility: "owner",
+    priority: 96,
   },
   {
     id: "financials",
@@ -427,6 +457,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["postcare", "post care", "aftercare", "after care", "warning signs", "product recommendations", "review link", "follow up"],
     visibility: "owner",
     priority: 390,
+  },
+  {
+    id: "message-preview",
+    title: "Message preview",
+    category: "Settings",
+    href: "/message-preview",
+    description: "Which emails and texts a client gets for one visit, and when",
+    keywords: ["message preview", "messages", "what do clients get", "client messages", "reminders", "confirmation", "preview messages", "when do texts go"],
+    visibility: "owner",
+    priority: 395,
   },
   {
     id: "settings-policies",
@@ -1007,6 +1047,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   },
   {
     route: "/admin/ops-alerts",
+    reason: "Platform operations surface, cross-studio.",
+  },
+  {
+    route: "/admin/job-health",
     reason: "Platform operations surface, cross-studio.",
   },
   {

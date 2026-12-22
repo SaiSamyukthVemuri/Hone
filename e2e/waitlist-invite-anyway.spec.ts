@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
+import { randomUUID } from "node:crypto";
+import { getOwnerPractitionerId, getStudioTimezone, seedConfirmedAppointment, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
@@ -135,3 +136,49 @@ for (const [label, viewport] of [
     });
   });
 }
+
+test.describe("a cancelled time is offered to the waitlist", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+  test("cancelling shows who fits, sends nothing by itself, and Review and invite sends one invitation", async ({ page }) => {
+    test.setTimeout(180_000);
+    const seed = await seedE2eStudio();
+    const fits = await seedWaiting(seed, "opening-fit");
+    const invited = await seedWaiting(seed, "opening-invited");
+    const [service] = await sql<{ id: string }>(`select id from public.services where studio_id = $1 and active limit 1`, [seed.studioId]);
+    const admitted = await sql<{ result: string }>(
+      `select * from public.admit_new_client_waitlist_entry($1,$2,$3,$4,current_date,current_date + 13,null,72,2147483647)`,
+      [seed.studioId, await ownerId(seed), invited.id, service!.id],
+    );
+    expect(admitted[0]!.result).toBe("admitted");
+    const clientId = randomUUID();
+    await sql("insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)", [clientId, seed.studioId, "Opening Client", `opening-client-${seed.runId}@harness.local`]);
+    const [at] = await sql<{ s: string }>(`select (((now() at time zone $1)::date + 2)::timestamp + interval '14 hours') at time zone $1 as s`, [await getStudioTimezone(seed.studioId)]);
+    const start = new Date(at!.s);
+    const apptId = await seedConfirmedAppointment(seed.studioId, await getOwnerPractitionerId(seed.studioId), clientId, start.toISOString(), new Date(start.getTime() + 3_600_000).toISOString());
+    const mark = markResendLedger();
+    await loginAsOwner(page, seed);
+    await page.goto(`/calendar/${apptId}`);
+    await expect(page.getByRole("button", { name: "Cancel appointment", exact: true })).toBeVisible({ timeout: T });
+    await expect(page.getByRole("heading", { name: "Time freed up" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Cancel appointment", exact: true }).click();
+    await page.getByTestId("confirm-dialog-confirm").click();
+    await expect(page.getByTestId("opening-counts")).toBeVisible({ timeout: T });
+    await expect(page.getByTestId("opening-reasons")).toContainText("Already invited: 1 person");
+    expect(await liveInvitations(fits.id)).toBe(0);
+    expect(readResendLedger(mark, { to: fits.email })).toHaveLength(0);
+
+    await page.getByTestId("opening-review").click();
+    const row = page.getByTestId("opening-fits").locator("li[data-entry-id]");
+    await expect(row).toHaveCount(1, { timeout: T });
+    await expect(row).toContainText(fits.name);
+    await row.locator("summary").first().click();
+    const composer = row.getByTestId("invite-composer");
+    await expect(composer.getByTestId("composer-service")).toHaveValue(service!.id);
+    await expect(composer.getByTestId("composer-capacity")).toContainText("You can invite", { timeout: T });
+    await composer.getByTestId("composer-send").click();
+    await expect(page.getByTestId("invite-outcome").first()).toBeVisible({ timeout: 60_000 });
+    await expect.poll(() => liveInvitations(fits.id), { timeout: T }).toBe(1);
+    expect(readResendLedger(mark, { to: fits.email })).toHaveLength(1);
+    await expect(row).toHaveCount(0, { timeout: T });
+  });
+});

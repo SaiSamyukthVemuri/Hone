@@ -54,6 +54,28 @@ export type GettingStartedSignals = {
   nextStepSignalsAvailable: boolean;
 };
 
+export const SETUP_GUIDE_COVERS: ReadonlySet<string> = new Set([
+  "studio-profile",
+  "services",
+  "booking-page",
+  "test-booking",
+  "treatment-consent",
+  "emails-review",
+  "test-payments",
+  "payments-used",
+  "payment-mode",
+  "legal-approved",
+  "stripe-connect",
+]);
+
+export function withoutSetupGuideItems(checklist: GettingStarted): GettingStarted {
+  const sections = checklist.sections
+    .map((section) => ({ ...section, items: section.items.filter((i) => !SETUP_GUIDE_COVERS.has(i.key)) }))
+    .filter((section) => section.items.length > 0);
+  const counted = sections.flatMap((section) => section.items).filter((i) => i.status !== "review");
+  return { sections, autoDone: counted.filter((i) => i.status === "done").length, autoTotal: counted.length };
+}
+
 export function isGettingStartedComplete(
   checklist: Pick<GettingStarted, "autoDone" | "autoTotal">,
 ): boolean {

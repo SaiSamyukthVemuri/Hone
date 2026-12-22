@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
+import { trackJobRun } from "@/lib/ops/job-health/track";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { recordReminderSchedulerHealthAlert } from "@/lib/cron/reminder-heartbeat";
 import { checkRetentionHealthForCron } from "@/lib/waitlist/retention-run";
@@ -40,6 +41,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
 
+  const job = trackJobRun("materialize-recurring-breaks");
   const startedAt = Date.now();
   try {
     const admin = createAdminClient();
@@ -60,10 +62,10 @@ export async function GET(req: Request) {
           duration_ms: Date.now() - startedAt,
         },
       });
-      return NextResponse.json(
+      return job.answer(NextResponse.json(
         { ok: false, error: "cron_failed" },
         { status: 500 },
-      );
+      ));
     }
 
     const rules = (data ?? []) as RuleRow[];
@@ -118,12 +120,12 @@ export async function GET(req: Request) {
       });
     }
 
-    return NextResponse.json({
+    return job.answer(NextResponse.json({
       ok: failures.length === 0,
       rules_processed: rules.length,
       succeeded,
       failures,
-    });
+    }));
   } catch (err) {
     await recordOpsAlert({
       severity: "critical",
@@ -135,10 +137,10 @@ export async function GET(req: Request) {
         duration_ms: Date.now() - startedAt,
       },
     });
-    return NextResponse.json(
+    return job.answer(NextResponse.json(
       { ok: false, error: "cron_failed" },
       { status: 500 },
-    );
+    ));
   } finally {
     try {
       await recordReminderSchedulerHealthAlert();
@@ -154,5 +156,6 @@ export async function GET(req: Request) {
     }
 
     await checkRetentionHealthForCron("/api/cron/materialize-recurring-breaks");
+    await job.finish();
   }
 }

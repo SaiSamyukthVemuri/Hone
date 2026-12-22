@@ -1,6 +1,7 @@
 import { after } from "next/server";
 import { getPostHogClient } from "@/lib/posthog-server";
 import { KNOWN_MODALITIES } from "@/lib/types/database";
+import { isSetupStepKey, SETUP_STEP_KEYS } from "@/lib/onboarding/setup-guide";
 import {
   resolveDistinctId,
   validateRole,
@@ -15,6 +16,8 @@ const PROPERTY_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
   source: (v) => v === "practitioner_ui" || v === "public_booking",
   provider: (v) => v === "magic_link",
   livemode: (v) => typeof v === "boolean",
+  setup_step: (v) => isSetupStepKey(v),
+  setup_steps_done: (v) => Number.isInteger(v) && Number(v) >= 0 && Number(v) <= SETUP_STEP_KEYS.length,
 };
 const ALLOWED_EVENT_PROPERTIES = new Set(Object.keys(PROPERTY_SHAPES));
 
@@ -28,6 +31,8 @@ const SUPPORTED_SERVER_EVENTS: ReadonlySet<string> = new Set([
   "payment_refunded",
   "public_appointment_booked",
   "session_started",
+  "setup_guide_completed",
+  "setup_step_opened",
   "stripe_account_connected",
   "studio_created",
   "user_signed_in",

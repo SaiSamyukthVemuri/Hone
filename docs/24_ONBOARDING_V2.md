@@ -321,6 +321,28 @@ pick none and answer `ambiguous`, and the app sends the person to the chooser
 another studio's membership, so a second studio's invitation always waits for
 its own explicit acceptance (HON-212, operator decision 9 Dec 2026).
 
+### Setup guide (every studio, owner only)
+
+`lib/onboarding/setup-guide.ts` joins the existing checks into seven steps in a fixed order:
+studio details, services, hours, policies, payments, messages, first test booking. It adds no
+readiness rule of its own: booking facts come from `getNewClientReadiness`, launch facts from
+`launch-completion.ts`, payment facts from `deriveConnectCapability` and `resolveStudioPlatform`.
+
+- **Where.** Top of `/getting-started`; a dashboard card while a needed step is left; and a
+  "Next step" bar on a settings page opened from the guide (`?setup=<step>`).
+- **Next step.** The first step that is unfinished and can be finished today. A step that waits
+  on Stripe or on another step, is not available, or could not be read is shown but never offered.
+- **Payments** are optional unless the studio requires a card to book. Then the guide is not
+  finished until `readFirstVisitCard` says a card can be saved. With no live card authorization
+  form (or more than one), Policies is the next step and opens Consent forms. A failed check
+  shows "Could not check".
+- **Nothing to offer.** When no step can be finished, the page names and links the step that
+  holds setup up.
+- **One list.** While the guide shows, `/getting-started` hides the older rows it covers
+  (`SETUP_GUIDE_COVERS`) and the older count.
+- **The wizard keeps its order.** While it is open the dashboard card is hidden, and
+  `/getting-started` offers the wizard's own unfinished step.
+
 ## 8. Analytics event catalogue
 
 Server-side only, opaque-id, allowlisted properties (`lib/analytics/server.ts`):
@@ -330,6 +352,15 @@ Server-side only, opaque-id, allowlisted properties (`lib/analytics/server.ts`):
 | `studio_created` | studio | `studio_id` | `createStudioWithOwnerInvite` |
 | `onboarding_wizard_started` | user | `studio_id` | `acknowledgeWelcomeAction` |
 | `onboarding_wizard_completed` | user | `studio_id` | `completeOnboardingAction` |
+| `setup_step_opened` | studio | `studio_id`, `setup_step`, `setup_steps_done` | `continueSetupAction` |
+| `setup_guide_completed` | studio | `studio_id`, `setup_steps_done` | `finishSetupAction` |
+
+`setup_step` is one of seven fixed words (`studio`, `services`, `hours`, `policies`,
+`payments`, `messages`, `test_booking`) and `setup_steps_done` is a number from 0 to 7.
+Neither event names a person. `setup_step_opened` counts only the guide's main button and the
+**Next step** bar. The other links in the guide, and the booking page (it opens in a new tab),
+are not counted. An owner can press **Go to dashboard** more than once, so
+count `setup_guide_completed` once per studio.
 
 `stripe_account_connected` (existing) already serves as the "stripe connected"
 signal. Deferred (not yet emitted): `service_created`,

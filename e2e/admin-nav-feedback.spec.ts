@@ -3,7 +3,7 @@ import { seedOperatorAuthUser } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 import { settled } from "./helpers/settled";
-const NAMES = ["Overview", "New studio", "Rollouts", "Ops alerts", "Exit to app", "Sign out"] as const;
+const NAMES = ["Overview", "New studio", "Rollouts", "Ops alerts", "Job health", "Exit to app", "Sign out"] as const;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 async function loginOperator(page: Page): Promise<void> {
@@ -99,11 +99,11 @@ async function checkAll(page: Page) {
     await focusRing(page, row, name);
   }
 }
-test("desktop: the six admin header controls show hover, pressed and focus and are 44px tall", async ({ page }) => {
+test("desktop: the seven admin header controls show hover, pressed and focus and are 44px tall", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await checkAll(page);
 });
-test("390 px: the six admin header controls show hover, pressed and focus, and the header does not scroll sideways", async ({ page }) => {
+test("390 px: the seven admin header controls show hover, pressed and focus, and the header does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await checkAll(page);
   const { overflow, culprits } = await page.evaluate(() => {

@@ -5,6 +5,8 @@ import { PendingContainerLink } from "@/components/pending-link";
 import type { NewClientReadiness } from "@/lib/booking/new-client-readiness";
 import { BookingSetupCard } from "./BookingSetupCard";
 import { SetupStateNotice } from "./setup-state-notice";
+import { SetupGuideCard } from "@/components/onboarding/setup-guide";
+import { loadDashboardSetupGuide } from "@/lib/onboarding/setup-guide-read";
 import { buildSetupCardState } from "@/lib/dashboard/setup-card-model";
 import { STAFF_MANAGED_UNKNOWN } from "@/lib/dashboard/staff-managed";
 import { getClientBirthdaysForMonth } from "@/lib/clients/birthday-queries";
@@ -150,6 +152,12 @@ export async function SecondaryStack({
   const setupCard = buildSetupCardState({ isOwner, readiness, studio });
 
   const setupComplete = isGettingStartedComplete(gettingStarted);
+  const appointmentsKnown = gettingStartedSignals.nextStepSignalsAvailable || gettingStartedSignals.appointments > 0;
+  const setupGuide = await loadDashboardSetupGuide({ role: isOwner ? "owner" : "practitioner" }, studio, {
+    readiness,
+    activeServices: gettingStartedSignals.activeServices,
+    appointments: appointmentsKnown ? gettingStartedSignals.appointments : null,
+  });
 
   const linkRow = cx("flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-xl border border-line bg-surface px-4 py-3 text-sm", INTERACTIVE_CARD);
   const financialsLink = practiceMetrics && (
@@ -200,18 +208,19 @@ export async function SecondaryStack({
         </div>
         <div className="flex min-w-0 flex-col gap-4">
 
-        <SetupStateNotice state={setupCard} />
+        {setupGuide && <SetupGuideCard guide={setupGuide} />}
+        {!(setupGuide && setupCard.kind === "finish_launch") && <SetupStateNotice state={setupCard} />}
         {isOwner &&
           readiness &&
           readiness.status !== "ready" &&
           setupCard.kind !== "paused_by_owner" && (
-            <BookingSetupCard readiness={readiness} staffManaged={staffManaged} />
+            setupGuide ? null : <BookingSetupCard readiness={readiness} staffManaged={staffManaged} />
           )}
         </div>
       </div>
 
       {isOwner && !onboardingV2On && !setupComplete && (
-        <Link
+        setupGuide ? null : <Link
           href="/getting-started"
           className={cx("flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3", INTERACTIVE_CARD)}
         >

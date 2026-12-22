@@ -296,6 +296,8 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   // Needs attention unpaid reminders are OFF unless the outer process turns them on (lib/dashboard/unpaid-gate.ts, HON-65). Forwarded
   // only when set, so every ordinary run is the gate-OFF proof.
   ...(process.env.HONE_DASHBOARD_UNPAID_ENABLED === "true" ? { HONE_DASHBOARD_UNPAID_ENABLED: "true" } : {}),
+  // The insurer receipt is OFF unless the outer process turns it on (lib/finance/reimbursement-receipt-gate.ts).
+  ...(process.env.HONE_REIMBURSEMENT_RECEIPT_ENABLED === "true" ? { HONE_REIMBURSEMENT_RECEIPT_ENABLED: "true" } : {}),
   // MPX-03's synthetic machine profile, forwarded on EXACTLY the same terms as
   // HONE_PERF_TIMING above and for the same reason: webServer.env REPLACES
   // process.env, so a variable the Next server must see has to be listed here.

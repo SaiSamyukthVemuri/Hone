@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
 import { execFileSync } from "node:child_process";
-import { collectionEvidence, evidence, verdictEvidence, UNKNOWN } from "./evidence.mjs";
+import { actorAuthority, AUTHORIZED, collectionEvidence, evidence, verdictEvidence, UNKNOWN } from "./evidence.mjs";
 
 export { UNKNOWN };
 
@@ -16,6 +16,10 @@ const REVIEWED_COMMIT = /Reviewed commit:\*\*\s*`([0-9a-f]{7,40})`/;
 const CLEAN_VERDICT = /Didn't find any major issues/i;
 
 const REVIEW_REQUEST = /@codex\s+review/i;
+
+const CODEX_STATE = /<!-- codex-review-state:v1 (\{.*?\}) -->/;
+
+const FULL_SHA = /^[0-9a-f]{40}$/;
 
 const SHA_IN_TEXT = /`([0-9a-f]{7,40})`/;
 
@@ -82,10 +86,23 @@ export function projectReview(r) {
   };
 }
 
+function codexState(body) {
+  try {
+    const review = JSON.parse(body.match(CODEX_STATE)?.[1] ?? "null")?.code_review;
+    if (!FULL_SHA.test(review?.commit_sha) || !["running", "completed"].includes(review.status)) return null;
+    return { commit: review.commit_sha, running: review.status === "running", findings: review.has_any_findings ?? null };
+  } catch {
+    return null;
+  }
+}
+
 export function projectIssueComment(c) {
   const body = String(c.body ?? "");
-  const verdictCommit = body.match(REVIEWED_COMMIT)?.[1] ?? null;
-  const isRequest = REVIEW_REQUEST.test(body);
+  const fromCodex = actorAuthority(c.user).authority === AUTHORIZED;
+  const reviewState = fromCodex ? codexState(body) : null;
+  const saysClean = reviewState !== null && !reviewState.running && reviewState.findings === false;
+  const verdictCommit = body.match(REVIEWED_COMMIT)?.[1] ?? (saysClean ? reviewState.commit : null);
+  const isRequest = !fromCodex && REVIEW_REQUEST.test(body);
   return {
     id: c.id,
     author: c.user?.login ?? UNKNOWN,
@@ -100,9 +117,10 @@ export function projectIssueComment(c) {
             sourceId: c.id,
             user: c.user,
             reviewedCommit: verdictCommit,
-            clean: CLEAN_VERDICT.test(body),
+            clean: saysClean || CLEAN_VERDICT.test(body),
             hasBody: body.trim().length > 0,
           }),
+    reviewState,
     isReviewRequest: isRequest,
     requestedCommit: isRequest ? (body.match(SHA_IN_TEXT)?.[1] ?? null) : null,
   };
@@ -114,6 +132,9 @@ export function projectCheckRun(c) {
     status: c.status ?? UNKNOWN,
     conclusion: c.conclusion ?? null,
     headSha: c.head_sha ?? null,
+    startedAt: c.started_at ?? null,
+    app: c.app?.slug ?? null,
+    suiteId: c.check_suite?.id ?? null,
   };
 }
 

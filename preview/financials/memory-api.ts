@@ -12,6 +12,7 @@ import { planRecurring, recurringFrequencyValid } from "@/lib/practice-finance/r
 
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 
+import { memoryRules } from "./memory-rules";
 import { paymentsFrom, type SyntheticVisit } from "./synthetic";
 import { syntheticReads } from "./synthetic-overview";
 
@@ -20,8 +21,9 @@ const SAMPLE_READ = { vendor: "Sanis Health Inc.", date: "2026-12-12", total: "9
 export type Live = { expenses: () => readonly PracticeExpense[]; categories: () => CategorySet; income: () => readonly ExternalIncome[] };
 
 export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticVisit[], live: Live, log: (s: string) => void, overview: Pick<PracticeFinanceApi, "loadServiceBook" | "loadOutstanding"> = syntheticReads(data, visits, data.studio.practitionerCount > 1)): PracticeFinanceApi {
-  const getExpenses = live.expenses;
   let savedCategories: CategorySet = data.categories;
+  const ruled = memoryRules(live.expenses, () => savedCategories, log);
+  const getExpenses = ruled.current;
   const seen = new Map<string, PracticeExpense>();
   const batchSeen = new Map<string, { expenses: PracticeExpense[]; income: ExternalIncome[] }>();
   const reader = fixtureReceiptReader({ sample: SAMPLE_READ }, () => "sample");
@@ -30,6 +32,7 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
   return {
     loadServiceBook: overview.loadServiceBook,
     loadOutstanding: overview.loadOutstanding,
+    rules: ruled.api,
     async saveExpense({ id, clientRequestId, form }) {
       const v = validateExpense(form, data.studio.currency, data.todayLocal, savedCategories);
       if (!v.ok) return { ok: false, errors: v.errors, ...(v.lineErrors ? { lineErrors: v.lineErrors } : {}) };
@@ -37,6 +40,8 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
       if (again && !id) return { ok: true, expense: again };
       const expense = make(v.draft, id);
       if (!id) seen.set(clientRequestId, expense);
+      else if (getExpenses().find((e) => e.id === id)?.categoryKey !== expense.categoryKey) ruled.ownerMoved(id, expense.categoryKey);
+      ruled.put(expense);
       log(id ? "Simulated: expense updated" : "Simulated: expense saved");
       return { ok: true, expense };
     },
@@ -79,6 +84,7 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
     async bulkCategorize(ids, key) {
       if (!isCategoryKey(key, savedCategories)) return { ok: false, message: "Choose a current category." };
       const updated = getExpenses().filter((e) => ids.includes(e.id) && e.voidedAt === null && !(e.lines && e.lines.length >= 2)).map((e) => ({ ...e, categoryKey: key }));
+      for (const e of updated) { ruled.put(e); ruled.ownerMoved(e.id, key); }
       log(`Simulated: ${updated.length} expenses moved`);
       return { ok: true, updated };
     },

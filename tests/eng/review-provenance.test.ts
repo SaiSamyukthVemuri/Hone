@@ -170,6 +170,20 @@ describe("verdict authority", () => {
     const src = readFileSync(path.resolve(__dirname, "../../scripts/eng/evidence.mjs"), "utf8");
     expect(src.replace(/^\s*(\/\/|\*|\/\*).*$/gm, "")).not.toMatch(/author_association/);
   });
+  it("Codex's own summary comment is a verdict or a running review, never a request; anyone else's copy of it is neither", () => {
+    const summary = (code_review: Raw, user: Raw = { id: 199175422, type: "Bot", login: "chatgpt-codex-connector[bot]" }) =>
+      reviewCompletionAtHead(reviewFacts({ issues: [{ id: 1, user, body: `<!-- codex-review-state:v1 ${JSON.stringify({ code_review })} -->\nComment "@codex review".` }] }));
+    const clean = summary({ commit_sha: HEAD_A, status: "completed", has_any_findings: false });
+    expect(clean.status).toBe("COMPLETE_CLEAN");
+    expect(clean.requestsAtHead).toBe(0);
+    expect(summary({ commit_sha: HEAD_A, status: "running", has_any_findings: null }).reason).toMatch(/still running/);
+    expect(summary({ commit_sha: HEAD_A, status: "completed", has_any_findings: true }).status).toBe(UNKNOWN);
+    expect(summary({ commit_sha: "b".repeat(40), status: "completed", has_any_findings: false }).status).toBe("NONE");
+    const copied = summary({ commit_sha: HEAD_A, status: "completed", has_any_findings: false }, { id: 1, type: "User", login: "someone" });
+    expect(copied.status).not.toBe("COMPLETE_CLEAN");
+    expect(copied.evidence).toEqual([]);
+    expect(summary({ commit_sha: HEAD_A, status: "running", has_any_findings: null }, { id: 1, type: "User", login: "someone" }).running).toBe(false);
+  });
   it("both surfaces normalize into ONE verdict shape", () => {
     const facts = reviewFacts({ issues: [S.trusted_issue_comment], reviews: [S.trusted_review_clean] });
     const vs = collectVerdicts(facts);

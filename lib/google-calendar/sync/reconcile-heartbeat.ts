@@ -67,7 +67,8 @@ export function reconcileHeartbeatFromRun(
   };
 }
 
-const heartbeat = createHeartbeatKey<ReconcileHeartbeat>("gcal_reconcile:last_run", 60 * 60 * 24 * 7);
+export const RECONCILE_HEARTBEAT_KEY = "gcal_reconcile:last_run";
+const heartbeat = createHeartbeatKey<ReconcileHeartbeat>(RECONCILE_HEARTBEAT_KEY, 60 * 60 * 24 * 7);
 export const recordReconcileRun = heartbeat.record;
 export const readReconcileHeartbeat = heartbeat.read;
 

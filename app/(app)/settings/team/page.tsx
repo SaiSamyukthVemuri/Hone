@@ -37,6 +37,7 @@ import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { countUpcomingByPractitioner } from "@/lib/appointments/upcoming-count";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
+import { readRoleAccess } from "@/lib/team/role-access-live";
 
 function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
@@ -77,12 +78,13 @@ export default async function TeamSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, seats, receptionists, receptionistInvites] = await Promise.all([
+  const [practitioners, invitations, seats, receptionists, receptionistInvites, roleAccess] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
     getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
     readReceptionistInvites(studio.id),
+    readRoleAccess(studio),
   ]);
 
   const removableIds = practitioners.filter((p) => p.role !== "owner" && p.id !== practitioner.id).map((p) => p.id);
@@ -119,7 +121,7 @@ export default async function TeamSettingsPage() {
             <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted or revoked.</p>
           </div>
         )}
-        <InviteForm seats={seats} receptionistInvites={receptionistInvites} />
+        <InviteForm seats={seats} receptionistInvites={receptionistInvites} roleAccess={roleAccess} />
       </section>
 
       <PendingInvitations invitations={invitations} />

@@ -3,8 +3,9 @@ import { Redis } from "@upstash/redis";
 import { CRON_INTERVAL_MINUTES } from "@/lib/cron/reminder-schedule";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { jobHealthAlertsOn } from "@/lib/ops/job-health/switch";
 
-const HEARTBEAT_KEY = "reminder_cron:last_success";
+export const REMINDER_HEARTBEAT_KEY = "reminder_cron:last_success";
 const HEARTBEAT_TTL_SECONDS = 60 * 60 * 24;
 
 export const REMINDER_FUTURE_TOLERANCE_MINUTES = 5;
@@ -196,7 +197,7 @@ export async function recordReminderRunSuccess(
     ).toISOString();
     await redis.eval(
       HEARTBEAT_MERGE_LUA,
-      [HEARTBEAT_KEY],
+      [REMINDER_HEARTBEAT_KEY],
       [
         JSON.stringify(heartbeat),
         String(HEARTBEAT_TTL_SECONDS),
@@ -211,7 +212,7 @@ export async function readReminderHeartbeat(): Promise<ReminderHeartbeat | null>
   try {
     const redis = getRedis();
     if (!redis) return null;
-    const raw = await redis.get<ReminderHeartbeat | string>(HEARTBEAT_KEY);
+    const raw = await redis.get<ReminderHeartbeat | string>(REMINDER_HEARTBEAT_KEY);
     if (!raw) return null;
     const hb = typeof raw === "string" ? (JSON.parse(raw) as ReminderHeartbeat) : raw;
     return hb && typeof hb.at === "string" ? hb : null;
@@ -451,6 +452,15 @@ function reminderSchedulerAlertMessage(
     : `The external appointment-reminder scheduler is failing its cadence contract: ${cause}. Appointment reminders may be delayed or stopped. ${remedy}`;
 }
 
+async function openSchedulerAlerts(admin: ReturnType<typeof createAdminClient>): Promise<{ severity: string }[]> {
+  const { data, error } = await admin
+    .from("ops_alerts")
+    .select("severity")
+    .in("event", [REMINDER_SCHEDULER_DEGRADED_EVENT, REMINDER_SCHEDULER_STALE_EVENT, REMINDER_SCHEDULER_MISSING_EVENT])
+    .is("resolved_at", null);
+  return error ? [] : (data ?? []);
+}
+
 export async function recordReminderSchedulerHealthAlert(
   nowMs: number = Date.now(),
 ): Promise<ReminderSchedulerHealthAlertResult> {
@@ -472,7 +482,9 @@ export async function recordReminderSchedulerHealthAlert(
       .select("id, severity")
       .eq("event", event)
       .is("resolved_at", null);
-    const severities = (existing ?? [])
+    // Constraint: an open alert stands for the whole outage only while recovery closes these alerts.
+    const sameOutage = jobHealthAlertsOn() ? await openSchedulerAlerts(admin) : [];
+    const severities = [...(existing ?? []), ...sameOutage]
       .map((row) => (row as { severity?: string }).severity)
       .filter((s): s is ReminderAlertSeverity => s === "warning" || s === "critical");
     if (severities.length > 0) {

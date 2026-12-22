@@ -67,7 +67,7 @@ describe("R18-1: what posthog-node puts on the wire", () => {
     "appointment_booked", "card_on_file_saved", "client_created",
     "onboarding_wizard_completed", "onboarding_wizard_started",
     "payment_charge_executed", "payment_refunded", "public_appointment_booked",
-    "session_started", "stripe_account_connected", "studio_created", "user_signed_in",
+    "session_started", "setup_guide_completed", "setup_step_opened", "stripe_account_connected", "studio_created", "user_signed_in",
   ])("supported event %s still reaches the wire", async (event) => {
     await capture(event, { studio_id: STUDIO });
     expect(wire.map((entry) => entry.body).join("\n")).toContain(`"event":"${event}"`);
@@ -86,6 +86,8 @@ describe("R18-1: what posthog-node puts on the wire", () => {
       ["an unknown modality", { studio_id: STUDIO, modality: `client ${CLIENT}` }],
       ["a string where a boolean belongs", { studio_id: STUDIO, is_new_session: "yes" as unknown as boolean }],
       ["an unknown provider", { provider: "password:hunter2" }],
+      ["free text in setup_step", { studio_id: STUDIO, setup_step: "Example Studio hours" }],
+      ["an id in setup_steps_done", { studio_id: STUDIO, setup_steps_done: CLIENT }],
     ];
     const UNSUPPORTED = [
       "client_created_abc123def456",

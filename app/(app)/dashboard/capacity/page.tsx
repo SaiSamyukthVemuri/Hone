@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { Suspense } from "react";
 
 import { INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
@@ -10,11 +11,16 @@ import {
   type OwnerCapacityBriefing,
 } from "@/lib/dashboard/owner-capacity";
 import type { Fact } from "@/lib/dashboard/owner-capacity-model";
+import { isFollowUpView, parseFollowUpParams, type FollowUpParams } from "@/lib/retention/follow-up-page";
+import { loadFollowUps } from "@/lib/retention/follow-up-read";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import type { Practitioner, Studio } from "@/lib/types/database";
+
+import { CapacityViews, FollowUpHeader, FollowUpScreen, FollowUpSkeleton } from "./follow-up-screen";
 
 export const metadata = { title: "Practice capacity" };
 
-export default async function PracticeCapacityPage() {
+export default async function PracticeCapacityPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
     return (
@@ -24,13 +30,33 @@ export default async function PracticeCapacityPage() {
     );
   }
 
+  const raw = (await searchParams) ?? {};
+  if (isFollowUpView(raw)) {
+    const params = parseFollowUpParams(raw);
+    return (
+      <div className="space-y-6">
+        <AnalyticsTabs current="Capacity" />
+        <CapacityViews current="follow-up" />
+        <FollowUpHeader />
+        <Suspense fallback={<FollowUpSkeleton />}>
+          <FollowUps practitioner={practitioner} studio={studio} params={params} />
+        </Suspense>
+      </div>
+    );
+  }
+
   const briefing = await getOwnerCapacityBriefing(studio);
   return (
     <div className="space-y-6">
       <AnalyticsTabs current="Capacity" />
+      <CapacityViews current="capacity" />
       <CapacityBriefing briefing={briefing} />
     </div>
   );
+}
+
+async function FollowUps({ practitioner, studio, params }: { practitioner: Practitioner; studio: Studio; params: FollowUpParams }) {
+  return <FollowUpScreen read={await loadFollowUps(practitioner, studio, new Date())} params={params} />;
 }
 
 function Figure({

@@ -3,6 +3,8 @@ import { PendingLink } from "@/components/pending-link";
 import { MonthPickerInput } from "./month-picker-input";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
 import { SEGMENT_TRACK, segmentClass as sharedSegmentClass } from "@/components/ui/segmented-control";
+import { depositsHref } from "@/lib/billing/deposit";
+import { depositsEnabled } from "@/lib/billing/deposits-gate";
 import { shiftYearMonth, STATEMENT_MIN_MONTH, type YearMonth } from "@/lib/finance/statement-period";
 import type { PillTone } from "@/lib/finance/statement-methods";
 import { STATEMENT_TABS, tabHref, type StatementsTab } from "@/lib/finance/statement-screen";
@@ -16,7 +18,7 @@ export const SUMMARY_TONE = "border border-line bg-surface";
 export const SEGMENT_GROUP = SEGMENT_TRACK;
 export const segmentClass = (active: boolean) => sharedSegmentClass(active);
 
-export function StatementsTabs({ active, month }: { active: StatementsTab; month: YearMonth }) {
+export function StatementsTabs({ active, month }: { active: StatementsTab | "deposits"; month: YearMonth }) {
   return (
     <nav aria-label="Statements" className={SEGMENT_GROUP}>
       {STATEMENT_TABS.map((t) => (
@@ -24,6 +26,11 @@ export function StatementsTabs({ active, month }: { active: StatementsTab; month
           {t.label}
         </PendingLink>
       ))}
+      {depositsEnabled() ? (
+        <PendingLink href={depositsHref(month)} aria-current={active === "deposits" ? "page" : undefined} className={segmentClass(active === "deposits")}>
+          Deposits
+        </PendingLink>
+      ) : null}
     </nav>
   );
 }

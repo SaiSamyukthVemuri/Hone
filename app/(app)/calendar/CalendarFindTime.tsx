@@ -18,7 +18,7 @@ export type { CalendarOpening };
 
 export function CalendarFindTime({
   services, practitioners, isOwner, viewerId, today, anchorDate, timeFormat, rebook, selected,
-  onSelect, onClear,
+  onSelect, onClear, onExplain,
 }: {
   services: ReadonlyArray<FindTimeService>;
   practitioners: ReadonlyArray<{ id: string; name: string }>;
@@ -31,6 +31,7 @@ export function CalendarFindTime({
   selected: CalendarOpening | null;
   onSelect: (opening: CalendarOpening) => void;
   onClear: () => void;
+  onExplain?: (search: { serviceId: string; practitionerId: string; date: string }) => void;
 }) {
   const preferred = practitioners.find((p) => p.id === rebook?.practitionerId);
   const [serviceId, setServiceId] = useState(rebook?.serviceId ?? services[0]?.id ?? "");
@@ -237,6 +238,7 @@ export function CalendarFindTime({
         {[...days.values()].some((items) => items.length > limit) &&
           <Button size="sm" onClick={() => setLimit(limit + 8)}>Show more times</Button>}
       </section>}
+      {onExplain && <Button size="sm" variant="quiet" onClick={() => onExplain({ serviceId, practitionerId: person, date: fromDate })}>Why is a time missing?</Button>}
     </section>
   );
 }

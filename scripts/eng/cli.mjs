@@ -2,6 +2,8 @@
 
 import { collectFacts, UNKNOWN } from "./github-facts.mjs";
 import { reviewCompletionAtHead, ciAtHead, summarize } from "./review-provenance.mjs";
+import { DEFAULT_EVIDENCE_DIR, isFolder, readReadiness, recordedPullRequests } from "./readiness-read.mjs";
+import { renderHtml, renderText } from "./readiness-render.mjs";
 
 const DIM = "[2m";
 const RESET = "[0m";
@@ -11,9 +13,16 @@ function usage() {
 eng - read delivery state for one pull request, at its exact head
 
   npm run eng -- status <pr> [--json]
+  npm run eng -- readiness [<pr> ...] [--html | --json] [--evidence <folder>]
 
-Reports GitHub facts only. It does not decide release readiness, does not
-record findings, and cannot merge.
+status reports GitHub facts only. It does not decide release readiness, does
+not record findings, and cannot merge.
+
+readiness lists what each pull request still lacks at its exact commit, and
+prints a page with --html. With no number it shows every pull request that has
+an evidence file. It cannot approve, merge or write anything, and its exit code
+only says whether everything could be read.
+See docs/engineering/release-readiness.md.
 `);
 }
 
@@ -93,8 +102,45 @@ function renderHuman(facts) {
   return out.join("\n");
 }
 
+function runReadiness(argv) {
+  const formats = { "--html": "html", "--json": "json" };
+  let format = "text";
+  let chosenDir = null;
+  const prs = [];
+  for (let i = 0; i < argv.length; i += 1) {
+    if (Object.hasOwn(formats, argv[i])) format = formats[argv[i]];
+    else if (argv[i] === "--evidence" && argv[i + 1]) chosenDir = argv[++i];
+    else if (/^[1-9]\d*$/.test(argv[i])) prs.push(Number(argv[i]));
+    else {
+      usage();
+      return 2;
+    }
+  }
+  if (chosenDir !== null && !isFolder(chosenDir)) {
+    console.error(`There is no evidence folder at ${chosenDir}. Nothing was read.`);
+    return 2;
+  }
+  const evidenceDir = chosenDir ?? DEFAULT_EVIDENCE_DIR;
+  const wanted = prs.length ? [...new Set(prs)] : recordedPullRequests(evidenceDir);
+  if (!wanted.length) {
+    console.error(`Name a pull request. There are no evidence files in ${evidenceDir}.`);
+    return 2;
+  }
+  const reports = wanted.map((pr) => readReadiness({ pr, evidenceDir }));
+  const now = new Date();
+  if (format === "json") console.log(JSON.stringify({ readAt: now.toISOString(), reports }, null, 2));
+  else console.log(format === "html" ? renderHtml(reports, now) : renderText(reports, now));
+  return reports.some((r) => r.error || !r.complete) ? 3 : 0;
+}
+
 if (process.argv[1] && process.argv[1].endsWith("cli.mjs")) {
   const argv = process.argv.slice(2);
+  if (argv[0] === "readiness") {
+    process.exitCode = runReadiness(argv.slice(1));
+  } else runStatus(argv);
+}
+
+function runStatus(argv) {
   const json = argv.includes("--json");
   const args = argv.filter((a) => !a.startsWith("--"));
   const [command, pr] = args;

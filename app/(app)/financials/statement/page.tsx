@@ -1,3 +1,5 @@
+import { isDepositId } from "@/lib/billing/deposit";
+import { depositsEnabled } from "@/lib/billing/deposits-gate";
 import { type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { localDateString } from "@/lib/booking/tz";
@@ -12,13 +14,14 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 import { loadFinderState } from "../statements/finder-data";
 import { StatementsTabs } from "../statements/statements-chrome";
+import { DepositsScreen } from "./deposits/deposits-screen";
 import { StatementView } from "./statement-view";
 
 export const dynamic = "force-dynamic";
 
 export const metadata = { title: "Money statement" };
 
-export default async function StatementPage({ searchParams }: { searchParams: Promise<{ month?: string | string[]; page?: string | string[] }> }) {
+export default async function StatementPage({ searchParams }: { searchParams: Promise<{ month?: string | string[]; page?: string | string[]; view?: string | string[]; after?: string | string[] }> }) {
   const { practitioner, studio } = await timed("statements.identity", () => requirePractitionerWithStudio());
   if (practitioner.role !== "owner") {
     return (
@@ -31,6 +34,13 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
   const sp = await searchParams;
   const current = yearMonthOf(localDateString(new Date(), studio.timezone));
   const { month, fellBack } = resolveStatementMonth(sp.month, current);
+  if (sp.view === "deposits" && depositsEnabled()) {
+    return (
+      <div className="bg-surface min-[1140px]:-mx-[45px]">
+        <DepositsScreen viewer={practitioner} studioId={studio.id} month={month} after={isDepositId(sp.after) ? sp.after : null} />
+      </div>
+    );
+  }
   const notice = fellBack ? STATEMENT_MONTH_NOTICE : null;
 
   async function readMonth() {

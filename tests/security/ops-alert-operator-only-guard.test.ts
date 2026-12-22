@@ -147,6 +147,7 @@ describe("ops_alerts is written operator-only when it carries money or a client 
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",
       "lib/ops/alerts.ts",
+      "lib/ops/job-health/alerts.ts",
       "lib/sms/allowlist-alarm.ts",
       "lib/waitlist/retention-health.ts",
     ]);

@@ -3,11 +3,12 @@ import { getCalendarRebookSource } from "@/lib/calendar/rebook-source";
 const { createClient } = vi.hoisted(() => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/server", () => ({ createClient }));
 const id = "12345678-1234-4234-8234-123456789012";
-function scopedAppointment(studio: string, active: boolean, archived: string | null) {
+function scopedAppointment(studio: string, active: boolean, archived: string | null, status = "completed", modality = "electrolysis") {
   const record: Record<string, unknown> = {
     id, studio_id: studio, "client.studio_id": studio, "client.archived_at": archived,
     "service.studio_id": studio, "service.active": active,
     client_id: "client", service_id: "service", duration_minutes: 45, practitioner_id: "previous",
+    status, service: { id: "service", name: "Visit", modality },
   };
   let visible = true;
   const query = {
@@ -24,6 +25,14 @@ describe("rebooking from a previous appointment", () => {
     expect(await getCalendarRebookSource("studio", id)).toEqual({
       clientId: "client", serviceId: "service", durationMinutes: 45, practitionerId: "previous",
     });
+  });
+  it("leaves the service to be chosen after a finished consultation, and only then", async () => {
+    scopedAppointment("studio", true, null, "completed", "consultation");
+    expect(await getCalendarRebookSource("studio", id)).toMatchObject({ clientId: "client", serviceId: "" });
+    for (const status of ["cancelled", "confirmed", "no_show"]) {
+      scopedAppointment("studio", true, null, status, "consultation");
+      expect(await getCalendarRebookSource("studio", id)).toMatchObject({ serviceId: "service" });
+    }
   });
   it("excludes another studio's booking, an inactive service and an archived client", async () => {
     scopedAppointment("other", true, null);

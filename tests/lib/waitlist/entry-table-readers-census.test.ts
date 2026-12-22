@@ -10,6 +10,7 @@ const KNOWN: Record<string, number> = {
   "app/(app)/settings/waitlist/over-invite/page.tsx": 1,
   "app/(app)/settings/waitlist/page.tsx": 1,
   "lib/business-analytics/server/waitlist-read.ts": 1,
+  "lib/waitlist/cancellation-opening-read.ts": 1,
   "lib/waitlist/decline-visibility-read.ts": 2,
   "lib/waitlist/declined-attention.ts": 1,
   "lib/waitlist/entry-search.ts": 3,
@@ -38,7 +39,7 @@ const found = (): Record<string, number> => {
   return r;
 };
 describe("readers of the waitlist entry table", () => {
-  it("are exactly the known ones, with their counts (17 reads in 14 files)", () => {
+  it("are exactly the known ones, with their counts (17 reads in 14 files today)", () => {
     expect(found()).toEqual(KNOWN);
     expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(17);
   });

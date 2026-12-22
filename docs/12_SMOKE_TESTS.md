@@ -548,6 +548,10 @@ In a test studio with practitioner capacity enabled, open Calendar as the owner.
 
 On an enabled **test** receptionist desk, open Month and compare the count for one practitioner with the selected date’s agenda. Open a visit and check the displayed name, service, phone and email against the test client. Switch to Week and Day, then search the same date range for a service the selected practitioners offer. Try a noon-or-later preference and select an existing test client. Verify the picker shows the preferred name for a client who supplied one, the regular name for a client without one, and a masked contact hint. Search by surname and confirm that the same display name appears on the booking and in the agenda. Previewing an opening must leave the schedule unchanged. Confirm once and check the appointment time and practitioner on the schedule. Use a second tab to check that a taken opening cannot be booked again.
 
+## Message preview
+
+In a test studio, sign in as the owner and open Settings, then Postcare, then See every message a client gets. Choose a service, a way of booking, a date and a time, and check that each message, its time and its channel change with the choices. Turn a reminder email off in Email settings, reload the preview and confirm it says Off. Confirm no message was sent. Sign in as a practitioner who is not the owner and confirm the page refuses.
+
 ## 7. Calendar block smoke (PR #139 + #140)
 
 1. As an active non-owner practitioner (if available; otherwise the owner), open `/calendar`.

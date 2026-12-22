@@ -19,7 +19,7 @@ export type SubmittedInvitation = {
 
 export type InviteOutcomeResult =
   | { outcome: InvitationOutcome }
-  | { outcome: null; reason: "malformed_submission" | "admission_closed" | "admission_unreadable" };
+  | { outcome: null; reason: "malformed_submission" | "admission_closed" | "admission_unreadable" | "opening_taken" };
 
 export const OUTCOME_ENTRY_FIELD = COMPOSER_FIELD_NAMES.entryId;
 

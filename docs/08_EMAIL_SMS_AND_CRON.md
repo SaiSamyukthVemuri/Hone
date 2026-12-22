@@ -30,6 +30,10 @@ Prior to PR #160 the confirmation template also rendered a hardcoded "Please arr
 
 The threading lives in `lib/email/send-appointment.ts`: the booking action selects `services(name, default_duration_minutes, pre_care_instructions)`, threads `preCareInstructions: service?.pre_care_instructions ?? null` into the template props, and the template's conditional block does the rest. Reminder templates use the same shape and were already on the editable-only path before PR #160; the file `tests/lib/email/prep-instructions.test.ts` pins both behaviors.
 
+### Message preview
+
+`/message-preview` (owner only) shows which messages a client gets for a chosen service, way of booking, date and time. It sends nothing. `lib/message-preview/journey.ts` works the answer out from the same gates and windows the senders use. `tests/lib/message-preview/` runs the real booking, waitlist, reminder, aftercare and card receipt code against a fake email and text provider and fails when the preview says something else. A new place that sends an email or text, a new template, or a new studio message setting also fails there until it is placed in the preview or listed as not part of a visit.
+
 ### Email send tracking
 
 Appointment rows carry attempt counters and stamped timestamps:
@@ -309,6 +313,25 @@ Routes:
 | `/api/cron/materialize-recurring-breaks` | Active, mutating | **Yes, daily** | Daily rolling-horizon refresh for recurring break occurrences. For every active `studio_recurring_break_rules` row, materializes missing occurrences from today (in the studio's local tz) through today + ~186 days (covers the 6-month maximum public booking horizon). The underlying RPC uses `ON CONFLICT DO NOTHING` so repeated runs are idempotent. **If this is not scheduled, recurring-break availability drifts: the studio's break windows stop appearing on public booking and the calendar as the rolling horizon advances.** |
 | `/api/cron/no-show-check` | **Disabled (non-mutating)** | **No** | The previous implementation auto-flipped confirmed appointments to no_show after `starts_at + 30min`. That heuristic was unsafe (treatment sessions run long; no manual-complete UI existed) and the route is now non-mutating. The first safe no-show path is the practitioner-initiated `mark_appointment_no_show` RPC via the calendar lifecycle UI. **Do not re-enable this cron without a deliberate PR following the design constraints in `app/api/cron/no-show-check/route.ts` source comments.** |
 
+### What each background job guarantees, and why there is no separate queue
+
+Checked against the code on 2026-12-22. Work that must not be lost is a row in Postgres, saved with the record it belongs to. The schedule decides when that row is looked at again, so a job recovers only as often as it runs.
+
+| Job | Runs | Taken once | Retry | After a crash | Studios kept apart |
+|---|---|---|---|---|---|
+| Appointment reminders | Every 15 minutes | `claim_email_send` / `claim_reminder_sms_send`, one conditional update per message | 3 attempts while the reminder is still due, then an alert | A claim older than 5 minutes can be taken again | Each row carries its studio |
+| Google Calendar sync | Daily; switched off today | `FOR UPDATE SKIP LOCKED`, a claim token and a unique operation key | 8 attempts, then `dead`. The backoff is 5 seconds to 6 hours, but the next try waits for the next daily run | The 5 minute lease ends and the next run takes the job again | Foreign key on connection and studio |
+| New lead emails | At once, then with the reminders and daily | `FOR UPDATE SKIP LOCKED` and a claim token | 5 attempts with backoff, within 20 hours of the first, one provider key | The 2 minute lease ends, the old worker is refused | No studio data |
+| Waitlist answer emails to owners | At once, then daily at 10:00 UTC | Conditional update on status and attempt number | At most one, at the next daily run, with one provider key. **None for an answer given between 10:00 and 11:00 UTC**: it is more than 23 hours old by the next run and is marked failed | The same single daily retry, if the claim is at least 10 minutes old by then | Recipient is checked against the row's studio |
+| Waitlist invitation batches | **No schedule.** Only for up to 20 seconds when the owner confirms | Lease in the database | The owner can resend refused or unconfirmed invitations | **Nothing takes the rest up again.** Invitations not reached in those 20 seconds, or left by a crash, stay waiting. #2348 prepares the schedule; turning it on is a separate step | Claims are limited to the owner's own batch |
+| Stripe events | When Stripe sends one | `claim_stripe_event` | Stripe sends it again | The claim is released, or expires after 5 minutes | Studio is resolved before the claim |
+| Profile photo deletion | Daily, when switched on | Deleting twice is harmless; the queue row is removed once | Every run, each file once per run | The queue row stays until the deletion is recorded | One studio's failing or slow files do not hold up another's, up to the limit below |
+| Recurring breaks, note draft clean-up, stuck fee check | Daily | Safe to run twice | Next daily run | Next daily run starts again | Each rule or fee is handled on its own |
+
+**Photo deletion.** The job took the ten oldest files a day for all studios together, so ten files that kept failing stopped every later one. It now deletes ten at a time for up to 40 seconds a run, gives each file 3 seconds, and steps over files that already failed in that run. A file that runs out of time stays queued for the next run. If the 40 seconds end with files still waiting, the answer carries `stoppedEarly: true` and one `profile_photo_deletion_budget_spent` line is logged. The database lists at most the 100 oldest files, so if 100 or more keep failing, by error or by never answering, newer ones still wait; the job answers 500 in that case. `HONE_PROFILE_PHOTO_DELETION_SWEEP_ENABLED` still decides whether it runs at all.
+
+**Supabase Queues and PGMQ were compared and not added.** Supabase Queues is built on the PGMQ extension (PostgreSQL licence). It gives a message to one reader for a set time and can archive it. It has no worker of its own, and its guide and README describe no duplicate key and no dead letter queue, so Hone would keep the code it has now and add an extension, a migration and a second place where work lives. It would also not make jobs run more often: that limit is the schedule, not the storage. Look again if a job needs many workers, or if a backlog keeps growing while its job runs on time.
+
 ### `CRON_SECRET`
 
 Every `/api/cron/*` route validates `Authorization: Bearer $CRON_SECRET` before doing anything. Missing or wrong secret → `401`. Generate with `openssl rand -hex 32`. Required in production.
@@ -404,6 +427,31 @@ no named owner to call when it stops.
 Never record a credential, token, or the `CRON_SECRET` in this table.
 
 *(Point-in-time note; supervised live session payments are now live for approved studios — see [docs/production/current-state.md](./production/current-state.md). Unrelated to this change.)*
+
+### Job health: did it run, and is it keeping up
+
+`/admin/job-health` (Hone admins only) shows the reminder job and all eight daily Vercel jobs. It reads records that already exist and adds no scheduler, cron route, table or paid service. Code: `lib/ops/job-health/`.
+
+**Records.** Reminders, Google Calendar sync and the Google Calendar check use the Upstash heartbeats they already write. Each daily route also keeps its last 14 runs in Upstash for 30 days: start time, finish time, an outcome word and one count. Three more times per job do not expire: when it was first watched, its last good run and the last time its queue was empty. No studio, client or id is stored. A record that cannot be written or read never changes what the job does or answers.
+
+| State | Meaning |
+| --- | --- |
+| Did not run | A daily job has no run for 26 hours (Vercel can start one up to an hour late). This includes a job that was switched off, because its route still runs every day. Or reminders fail the scheduler check above. |
+| Failed | The last run failed, or started and did not finish within 15 minutes. An email job also counts as failed when it had emails to send and none went out, or when a new lead email was refused for good. |
+| Falling behind | It runs, but more work is left than when the pile began and more than half of its peak is still there, or five runs in a row never emptied the queue. An empty queue is always quiet. |
+| Running now | It started less than 15 minutes ago. This raises no alert and closes none. |
+| Not counted | The last run worked, but the work it left could not be counted. This is never shown as working, and an open falling behind alert stays open. |
+| Not known | The records could not be read. Nothing is shown as working, and no alert is raised or closed. |
+
+Profile photo deletion, new lead emails, waitlist answers and both calendar jobs report what they left behind. Work that waits for a later retry counts as left behind. The stuck fee check, note draft cleanup and recurring breaks have no queue to count, so they can only show as missed or failed.
+
+**Alerts are off by default.** Only `HONE_JOB_HEALTH_ALERTS_ENABLED=true` turns them on. Then every daily job checks all jobs when it finishes:
+
+- Each problem these checks find raises one alert: `job_health_not_running` (critical, so it emails `OPS_ALERT_EMAILS`), `job_health_failing` or `job_health_behind` (warnings, no email). It is not raised when the job already has its own alert for that problem, or when a person resolved it and the job has not worked (or its queue has not been empty) since. For a missed job, the same problem means no run since then.
+- Quiet reminders keep their own `reminder_scheduler_*` alert. While this switch is on, one outage raises one critical alert even as it goes from stale to missing, and a milder one closes when a worse one replaces it. If a person resolves it while reminders are still quiet, the next check raises it again, as before.
+- When the job works again or is switched off, the alert closes itself with a note that says which. This also closes open `reminder_scheduler_*` alerts, which otherwise stay open until a person resolves them. Records of single failed runs (`cron_route_failed`, `reminder_scan_incomplete`) are never closed.
+
+**Limits.** The checks run only when a daily job runs or someone opens the page. If every Vercel cron stops, no alert fires, but the page shows it.
 
 ### Disinfectant discard reminders — read-time only (PR #280)
 

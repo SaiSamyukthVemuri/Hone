@@ -37,8 +37,24 @@ alone brings back `treatment_images` rows that point at missing bytes.
 - Run it on its own, never alongside a full local suite or another reset.
 
 ```bash
+node scripts/ops/rehearsal-preflight.mjs --target restore-drill   # read-only; run it first
 scripts/ops/restore-drill.sh /path/to/evidence-dir
 ```
+
+**Which phase failed, and was it cleaned up?** The drill keeps one short record
+per user account, `~/.local/state/hone/rehearsals/hone-restore-drill.txt` (under
+`XDG_STATE_HOME` when set): result, phase, cleanup, process number, commit and
+time. The phases are `start`, `seed`, `backup`, `destroy`, `rebuild`,
+`restore`, `verify` and `done`. `PASS` is written only after the last comparison
+matched; a drill that is interrupted is `FAIL` at the phase it was in. Cleanup is
+`clean` only when Docker reports no container, volume or network left for the
+drill's project. It never holds log text; the logs stay in the evidence folder.
+
+The preflight shows this record as `Last run that started`. A drill that refuses
+to start (a busy port, a hosted URL) prints why and leaves the older record as it
+is. While a drill is running under your account the preflight answers
+`HOLD at running`; a drill under another account shows only through its ports and
+containers.
 
 ## Application readability (DR-01A)
 

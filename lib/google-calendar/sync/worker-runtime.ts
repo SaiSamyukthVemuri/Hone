@@ -357,6 +357,7 @@ export type WorkerRouteObservers = {
 export type WorkerRouteOptions = {
   runtime?: WorkerRoutePorts;
   observers?: Partial<WorkerRouteObservers>;
+  onAccepted?: () => void;
   now?: () => number;
   budgetMs?: number;
 };
@@ -475,6 +476,7 @@ export async function handleWorkerRoute(
   if (url && Array.from(url.searchParams.keys()).length > 0) {
     return { status: 400, body: { ok: false, error: "unexpected_query" } };
   }
+  opts.onAccepted?.();
 
   const now = opts.now ?? Date.now;
   const startedAt = now();

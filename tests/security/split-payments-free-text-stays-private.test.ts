@@ -45,6 +45,7 @@ const HANDLERS = [
   "lib/billing/visit-payments.ts",
   "app/(app)/visit-payment-actions.ts",
   "lib/billing/billed-visits.ts",
+  "lib/billing/deposit-read.ts",
   "lib/billing/owner-recorded-payment-receipts.ts",
   "lib/billing/payment-receipt-view.ts",
   "lib/finance/statement-money-read.ts",
@@ -93,6 +94,7 @@ describe("owner-written free text on money records stays private", () => {
     expect(readers).toEqual([
       SESSION_TIMELINE_DATA,
       "lib/billing/billed-visits.ts",
+      "lib/billing/deposit-read.ts",
       "lib/billing/owner-recorded-payment-receipts.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
@@ -124,6 +126,12 @@ describe("owner-written free text on money records stays private", () => {
     expect(reads).toEqual([["payment_refunds", "id, attempt_id"]]);
     expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeGreaterThan(-1);
     expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeLessThan(figures.indexOf('.from("'));
+  });
+
+  it("the deposit reader selects only ids, amounts and states from the refund ledger", () => {
+    const selects = [...read("lib/billing/deposit-read.ts").matchAll(/from\("payment_refunds"\)\.select\("([^"]*)"/g)].map((m) => m[1] ?? "");
+    expect(selects).toEqual(["attempt_id, amount_cents, currency, status, stripe_refund_status, stripe_refund_id"]);
+    for (const cols of selects) expect(cols).not.toMatch(FREE_TEXT);
   });
 
   it("the owner receipt readers project payment evidence without owner-written text", () => {

@@ -45,6 +45,15 @@ describe("dashboard rebooking on the regular calendar", () => {
     expect(calls.eq.mock.calls).toEqual([["studio_id", studio.id], ["id", id]]);
     expect(calls.select).toHaveBeenCalledWith(expect.stringContaining("clients!appointments_client_same_studio_fk"));
   });
+  it("leaves the service to be chosen after a finished consultation, and only then", async () => {
+    const consultation = { name: "First visit", modality: "consultation" };
+    calls.maybeSingle.mockResolvedValue({ data: { ...source, status: "completed", service: consultation }, error: null });
+    expect(await load()).toMatchObject({ clientId: "person", serviceId: null });
+    for (const over of [{ status: "cancelled", service: consultation }, { status: "completed", service: { name: "Treatment", modality: "electrolysis" } }, { status: "completed", service: null }]) {
+      calls.maybeSingle.mockResolvedValue({ data: { ...source, ...over }, error: null });
+      expect(await load()).toMatchObject({ serviceId: "service" });
+    }
+  });
   it("ignores arbitrary return paths and distinguishes no next visit from an unavailable read", async () => {
     expect(await load(id, "https://other.example")).toMatchObject({
       dashboardHref: `/dashboard?day=2030-01-15#appointment-${id}`, next: null,

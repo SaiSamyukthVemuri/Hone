@@ -57,6 +57,8 @@ import { IntakeResendCard } from "./IntakeResendCard";
 import { computeIntakeLinkStatus } from "@/lib/intake/link-status";
 import { IntakeHistoryList } from "./IntakeHistoryList";
 import { NoneAnswerSummary } from "./NoneAnswerSummary";
+import { IntakeChanges } from "./IntakeChanges";
+import { changeSummary, compareIntakes, earlierIntakeToCompare } from "@/lib/intake/compare-intakes";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
 function optionLabel(q: Question, value: string): string {
@@ -191,6 +193,11 @@ export default async function ClientIntakePage({
   const responses = (intake.responses ?? {}) as Record<string, unknown>;
   const viewingNonLatest = latest != null && intake.id !== latest.id;
 
+  const reviewAvailable = catalogue.kind !== "invalid";
+  const earlier = earlierIntakeToCompare(history, intake);
+  const comparison = earlier ? compareIntakes(earlier.intake, intake) : null;
+  const changesSummary = earlier && comparison ? changeSummary(comparison, earlier) : null;
+
   const historyRows = history.map((h) => ({
     id: h.id,
     status: h.status,
@@ -237,6 +244,15 @@ export default async function ClientIntakePage({
             </>
           )}
         </p>
+        {intake.status !== "in_progress" && (
+          <p className="text-sm text-neutral-600" data-testid="intake-changes-line">
+            {changesSummary ? (
+              <a href="#intake-changes" className="inline-flex min-h-11 items-center font-medium underline underline-offset-2">
+                {changesSummary}
+              </a>
+            ) : "There is no earlier submitted intake to compare with."}
+          </p>
+        )}
         {viewingNonLatest && (
           <p className="rounded-md border border-neutral-300 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
             You are viewing a previous intake.{" "}
@@ -304,6 +320,16 @@ export default async function ClientIntakePage({
           </p>
         </div>
       )}
+
+      {earlier && comparison && intake.status !== "in_progress" ? (
+        <IntakeChanges
+          clientId={id}
+          status={intake.status}
+          earlier={earlier}
+          comparison={comparison}
+          reviewAvailable={reviewAvailable}
+        />
+      ) : null}
 
       <AllergiesSummary responses={responses} />
 
@@ -403,8 +429,9 @@ export default async function ClientIntakePage({
         clientId={id}
         initialNotes={intake.practitioner_notes}
         status={intake.status}
-        reviewAvailable={catalogue.kind !== "invalid"}
+        reviewAvailable={reviewAvailable}
         reviewedAtIso={intake.reviewed_at}
+        changesSummary={reviewAvailable && intake.status === "submitted" ? changesSummary : null}
         reviewedByName={
           reviewer ? reviewer.display_name || reviewer.email : null
         }

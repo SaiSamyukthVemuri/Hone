@@ -1,10 +1,11 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
 import { fieldControlClass, FieldLabel } from "@/components/ui/field";
 import { createCategory, incomeChoices, KIND_LABEL, PAYMENT_METHODS, pickableCategories, type CategorySet, type ExpenseKind } from "@/lib/practice-finance/categories";
+import { ruleFor, ruleTarget, type CategoryRule } from "@/lib/practice-finance/category-rules";
 import { findExpenseDuplicates, type ExpenseDuplicateHit } from "@/lib/practice-finance/duplicates";
 import { canRecoverTax, validateExpense, type ExpenseFormInput, type LineInput, type PracticeExpense, type TaxPolicy } from "@/lib/practice-finance/expense";
 import { money, shortDate } from "@/lib/practice-finance/format";
@@ -112,7 +113,19 @@ export function ExpenseForm({
   startWithReceipt?: boolean;
   initialReceipt?: { id: string; label: string } | null;
 }) {
-  const [form, setForm] = useState<ExpenseFormInput>(editing ? formFromExpense(editing) : { ...blankForm(todayLocal), ...(initialReceipt ? { receiptId: initialReceipt.id } : {}) });
+  const [typed, setForm] = useState<ExpenseFormInput>(editing ? formFromExpense(editing) : { ...blankForm(todayLocal), ...(initialReceipt ? { receiptId: initialReceipt.id } : {}) });
+  const [rules, setRules] = useState<readonly CategoryRule[]>([]);
+  const [categoryChosen, setCategoryChosen] = useState(editing !== null);
+  const loadRules = api.rules.load;
+  useEffect(() => {
+    if (editing) return;
+    let live = true;
+    loadRules().then((r) => { if (live && r.ok) setRules(r.book.rules); }, () => undefined);
+    return () => { live = false; };
+  }, [editing, loadRules]);
+  const rule = categoryChosen || (typed.lines ?? []).length > 0 ? null : ruleFor(typed.vendor, rules);
+  const ruleCategory = rule ? ruleTarget(rule, categories) : null;
+  const form = useMemo(() => (ruleCategory ? { ...typed, categoryKey: ruleCategory } : typed), [typed, ruleCategory]);
   const [lineErrors, setLineErrors] = useState<readonly string[]>([]);
   const [errors, setErrors] = useState<Partial<Record<keyof ExpenseFormInput, string>>>({});
   const [readFields, setReadFields] = useState<ReadonlyArray<keyof ExpenseFormInput>>([]);
@@ -134,8 +147,8 @@ export function ExpenseForm({
 
   const receiptLock = useRef(false);
   const [uploading, setUploading] = useState(false);
-  const latestForm = useRef(form);
-  useLayoutEffect(() => { latestForm.current = form; }, [form]);
+  const latestForm = useRef(typed);
+  useLayoutEffect(() => { latestForm.current = typed; }, [typed]);
 
   async function onReceipt(file: File) {
     if (busy || receiptLock.current || scheduleLock.current) return;
@@ -148,9 +161,9 @@ export function ExpenseForm({
       setReceiptPreview(r.previewUrl);
       const attachment = { receiptId: r.receiptId, receiptSha256: r.sha256 };
       // Constraint: Never replace edits made while the receipt was in flight with extracted values.
-      if (r.read.status === "read" && latestForm.current === form) {
-        const review = reviewFromReceipt(r.read.fields, currency, { ...form, ...attachment });
-        setForm((current) => current === form ? review.form : { ...current, ...attachment });
+      if (r.read.status === "read" && latestForm.current === typed) {
+        const review = reviewFromReceipt(r.read.fields, currency, { ...typed, ...attachment });
+        setForm((current) => current === typed ? review.form : { ...current, ...attachment });
         setReadFields(review.readFields);
         setWarnings(review.warnings);
         setReceiptStatus("Receipt saved. Check each highlighted field against the receipt before saving.");
@@ -252,7 +265,10 @@ export function ExpenseForm({
         {(form.lines ?? []).length >= 2 ? (
           <div className="flex flex-col gap-1.5 text-sm"><span className="font-medium">Category</span><span className="text-fg-muted">Split across {(form.lines ?? []).length} categories below.</span></div>
         ) : (
-          <CategoryPicker value={form.categoryKey} onChange={(k) => set("categoryKey", k)} categories={categories} onCategories={onCategories} api={api} error={errors.categoryKey} />
+          <div className="flex flex-col gap-1.5">
+            <CategoryPicker value={form.categoryKey} onChange={(k) => { setCategoryChosen(true); set("categoryKey", k); }} categories={categories} onCategories={onCategories} api={api} error={errors.categoryKey} />
+            <span role="status" className="text-xs text-fg-muted">{rule && ruleCategory ? `Chosen by your rule for ${rule.vendor}. You can change it.` : ""}</span>
+          </div>
         )}
         <FieldLabel label="How you paid">
           <select value={form.paymentMethod} onChange={(e) => set("paymentMethod", e.target.value)} className={fieldControlClass()}>
@@ -285,7 +301,7 @@ export function ExpenseForm({
             </div>
           ))}
           <div className="flex flex-wrap items-center gap-2">
-            <Button size="sm" onClick={() => setForm((f) => ({ ...f, lines: (f.lines ?? []).length === 0 ? [{ categoryKey: f.categoryKey, amount: f.total, tax: f.tax }, { categoryKey: f.categoryKey, amount: "", tax: "" }] : [...(f.lines ?? []), { categoryKey: f.categoryKey, amount: "", tax: "" }] }))}>Add a part</Button>
+            <Button size="sm" onClick={() => setForm((f) => ({ ...f, lines: (f.lines ?? []).length === 0 ? [{ categoryKey: form.categoryKey, amount: f.total, tax: f.tax }, { categoryKey: form.categoryKey, amount: "", tax: "" }] : [...(f.lines ?? []), { categoryKey: f.categoryKey, amount: "", tax: "" }] }))}>Add a part</Button>
             {(form.lines ?? []).length > 0 ? <Button size="sm" variant="quiet" onClick={() => setForm((f) => ({ ...f, lines: [] }))}>Don&apos;t split</Button> : null}
           </div>
           {err("lines")}

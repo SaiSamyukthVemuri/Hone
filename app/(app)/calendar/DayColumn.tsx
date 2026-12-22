@@ -1,6 +1,7 @@
 "use client";
 
 import { CalendarOpeningMarker } from "./CalendarOpeningPreview";
+import { useCalendarTimePick } from "./check-time-context";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { appointmentLanes, calendarCollisionGroups, timedBlockCollisionId, calendarGroupNeedsChooser } from "@/lib/calendar/appointment-lanes";
 import type { Service, StudioTimedBlock } from "@/lib/types/database";
@@ -188,6 +189,7 @@ export function DayColumn({
     };
   }, []);
   const [draft, setDraft] = useState<QuickBookDraft | null>(null);
+  const pickTime = useCalendarTimePick();
   const [editingBlock, setEditingBlock] = useState<StudioTimedBlock | null>(null);
   useEffect(() => {
     setEditingBlock((cur) => reconcileEditingBlock(cur, timedBlocks));
@@ -257,9 +259,10 @@ export function DayColumn({
       const totalMinutes = HOUR_START * 60 + minutesFromGridTop;
       const snapped = snapMinutesFloor(totalMinutes);
       if (snapped < HOUR_START * 60 || snapped >= HOUR_END * 60) return;
-      setDraft({ localDate: date, localTime: minutesToHHMM(snapped) });
+      if (pickTime) pickTime({ date, localTime: minutesToHHMM(snapped), practitionerId: teamColumn?.practitionerId });
+      else setDraft({ localDate: date, localTime: minutesToHHMM(snapped) });
     },
-    [date],
+    [date, pickTime, teamColumn?.practitionerId],
   );
 
   const openDraftFromDrag = useCallback(
@@ -334,7 +337,7 @@ export function DayColumn({
     const startY = dragState.startY;
     setDragState(null);
     const distance = Math.abs(finalY - startY);
-    if (distance < DRAG_THRESHOLD_PX) {
+    if (pickTime || distance < DRAG_THRESHOLD_PX) {
       openDraftAtY(startY);
       return;
     }

@@ -193,6 +193,12 @@ const PAGES: PageCase[] = [
     refusal: "redirect:/no-access",
   },
   {
+    path: "/admin/job-health",
+    load: () => import("@/app/admin/job-health/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
     path: "/admin/ops-alerts",
     load: () => import("@/app/admin/ops-alerts/page") as never,
     props: () => ({}),

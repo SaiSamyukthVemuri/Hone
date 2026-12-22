@@ -24,6 +24,11 @@ Upstream: wesbos/freshbos @ 80e65030bbfa26f36030f5687bbed747009303db (MIT). Hone
 
 - `components/practice-finance/vendor/camera-capture.tsx` (53 lines)
 
+## Studied, no code copied
+
+- Category rules: Actual Budget (MIT). Taken as ideas: a rule names a vendor by exact name or by words, the most specific rule wins, and repeated choices can suggest a rule. Hone differs: a suggestion never becomes a rule by itself, and nothing moves without a preview.
+- Rules, suggestions turned down, moves and undo are stored as append-only entries in `practice_finance_audit` (`entity` is `expense`). The newest entry for a rule is its current state, so there is no rules table and no migration. Owner corrections are read from `practice_expense_events`.
+
 ## New, written for Hone (70 files, 7175 lines)
 
 - `app/(app)/financials/books/actions.ts` (319 lines)

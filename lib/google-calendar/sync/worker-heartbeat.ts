@@ -21,7 +21,8 @@ export type WorkerHeartbeat = {
   by_code?: Record<string, number>;
 };
 
-const heartbeat = createHeartbeatKey<WorkerHeartbeat>("gcal_worker:last_run", 60 * 60 * 24);
+export const WORKER_HEARTBEAT_KEY = "gcal_worker:last_run";
+const heartbeat = createHeartbeatKey<WorkerHeartbeat>(WORKER_HEARTBEAT_KEY, 60 * 60 * 24);
 
 export const recordWorkerRun = heartbeat.record;
 

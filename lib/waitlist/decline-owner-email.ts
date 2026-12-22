@@ -219,6 +219,7 @@ export async function dispatchDeclineOwnerEmail(deps: Deps, scope: { invitationI
     for (;;) {
       const { data, error } = await eligible(after, false).order("id", { ascending: true }).limit(DECLINE_OWNER_EMAIL_BATCH_SIZE);
       if (error || !Array.isArray(data)) {
+        summary.remaining = -1;
         log("decline_owner_email_read_failed", { code: "read_error" });
         break;
       }
@@ -246,6 +247,7 @@ export async function dispatchDeclineOwnerEmail(deps: Deps, scope: { invitationI
     }
     if (summary.failed > 0) log("decline_owner_email_failures", { failed: summary.failed });
   } catch {
+    summary.remaining = -1;
     log("decline_owner_email_dispatch_threw", { code: "unknown" });
   }
   return summary;

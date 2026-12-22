@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { SetupGuidePanel } from "@/components/onboarding/setup-guide";
+import { loadSetupGuide } from "@/lib/onboarding/setup-guide-read";
 import {
   buildGettingStarted,
   checklistLinkDestination,
   legacyChecklistMayOfferNextStep,
   nextSetupStep,
+  withoutSetupGuideItems,
   getGettingStartedSignals,
   type ChecklistItem,
 } from "@/lib/onboarding/getting-started";
@@ -62,19 +65,22 @@ const FIRST_CONSULTATION = [
 
 export default async function GettingStartedPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  const signals = await getGettingStartedSignals(
-    { id: studio.id, name: studio.name, slug: studio.slug },
-    practitioner.display_name?.trim() || practitioner.email,
-    { viewerIsOwner: practitioner.role === "owner" },
-  );
-  const checklist = buildGettingStarted(signals);
-  const nextStep = legacyChecklistMayOfferNextStep({
+  const [signals, guide] = await Promise.all([
+    getGettingStartedSignals(
+      { id: studio.id, name: studio.name, slug: studio.slug },
+      practitioner.display_name?.trim() || practitioner.email,
+      { viewerIsOwner: practitioner.role === "owner" },
+    ),
+    loadSetupGuide(practitioner, studio).catch(() => null),
+  ]);
+  const everything = buildGettingStarted(signals);
+  const checklist = guide ? withoutSetupGuideItems(everything) : everything;
+  const legacyMayOffer = legacyChecklistMayOfferNextStep({
     isOwner: practitioner.role === "owner",
     onboardingV2Enabled: studio.onboarding_v2_enabled,
     signalsAvailable: signals.nextStepSignalsAvailable,
-  })
-    ? nextSetupStep(checklist)
-    : null;
+  });
+  const nextStep = legacyMayOffer && (!guide || guide.complete) ? nextSetupStep(checklist) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -84,10 +90,14 @@ export default async function GettingStartedPage() {
         </h1>
         <p className="mt-1 text-sm text-neutral-500">
           A setup and readiness checklist for {studio.name}.{" "}
-          {checklist.autoDone} of {checklist.autoTotal} detectable steps
-          complete. Items marked Review are guidance to walk through once.
+          {guide
+            ? null
+            : `${checklist.autoDone} of ${checklist.autoTotal} detectable steps complete. `}
+          Items marked Review are guidance to walk through once.
         </p>
       </div>
+
+      {guide ? <SetupGuidePanel guide={guide} /> : null}
 
       {nextStep ? (
         <section

@@ -4,6 +4,8 @@ import {
   SettingsViewHeading,
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
+import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
 import { EmailSettingsForm } from "../EmailSettingsForm";
 import { noShowEmailFlagOn } from "@/lib/email/no-show-email-flag";
 
@@ -22,6 +24,9 @@ export default async function StudioEmailPage() {
         title="Email notifications"
         scope={STUDIO_WIDE_SCOPE}
       />
+      <PendingLink href="/message-preview" pendingLabel="Loading the preview…" className={buttonClasses({ className: "w-fit" })}>
+        See every message a client gets
+      </PendingLink>
       <EmailSettingsForm
         noShowEmailAvailable={noShowEmailFlagOn()}
         initial={{

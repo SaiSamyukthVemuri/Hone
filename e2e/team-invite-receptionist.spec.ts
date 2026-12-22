@@ -34,6 +34,25 @@ test.describe("Team settings: receptionist invitations", () => {
       "revoked",
     );
   });
+  test("the owner sees what each role can do before creating the invite", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    await switchOnFrontDesk(seed.studioId);
+    await loginAsOwner(page, seed);
+    await openTeam(page);
+    const preview = page.getByTestId("role-access-preview");
+    const area = (id: string) => preview.locator(`[data-area="${id}"]`);
+    const role = page.locator("select").filter({ has: page.locator('option[value="receptionist"]') });
+    await expect(preview).toHaveAttribute("data-role", "practitioner", { timeout: T });
+    await expect(area("payments")).toHaveAttribute("data-level", "no");
+    await area("scheduling").locator("summary").click();
+    await expect(area("scheduling").getByText("Only with themselves")).toBeVisible();
+    await role.selectOption("receptionist");
+    await expect(preview).toHaveAttribute("data-role", "receptionist");
+    for (const id of ["clinical", "photos", "payments", "reports", "settings"]) await expect(area(id)).toHaveAttribute("data-level", "no");
+    await role.selectOption("owner");
+    await expect(preview.getByText("An owner cannot be removed on this page.")).toBeVisible();
+    await expect(area("settings")).toHaveAttribute("data-level", "yes");
+  });
   test("the front desk list shows an existing receptionist and Deactivate removes their access", async ({ page }) => {
     const seed = await seedE2eStudio();
     const ownerId = (await sql<{ id: string }>(`select id from public.practitioners where studio_id = $1 and role = 'owner'`, [seed.studioId]))[0]!.id;

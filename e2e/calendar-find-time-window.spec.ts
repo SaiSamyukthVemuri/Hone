@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { addDays } from "../lib/booking/tz";
+import { addDays, localDateString, utcInstantFromLocal } from "../lib/booking/tz";
 import { monthDayLabel } from "../app/(app)/calendar/calendar-format";
 import { loginAsOwner } from "./helpers/flows";
 import { getE2eServiceId, seedE2eDashboardClient, seedE2eMember, seedE2eStudio, seedE2eTodayAppointment, sql } from "./helpers/seed";
@@ -118,4 +118,44 @@ test("Find time: the 7-day window is stated and checked beside the field, weeks 
   await expect(results.getByRole("button")).toHaveCount(1);
   await expect(results.getByText(/Continue from/)).toHaveCount(0);
   expect(await written(studio.studioId), "a search creates nothing").toEqual(before);
+});
+
+test("Check a time: a taken time is explained without naming the client, and the nearest time opens in booking", async ({ page }) => {
+  test.setTimeout(120_000);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const studio = await seedE2eStudio();
+  const client = await seedE2eDashboardClient(studio, { label: "Unnamed client" });
+  const [{ timezone }] = (await sql<{ timezone: string }>("select timezone from public.studios where id = $1", [studio.studioId])) as [{ timezone: string }];
+  await sql("update public.studios set buffer_minutes = 15 where id = $1", [studio.studioId]);
+  await sql("update public.studio_availability_default set is_open = true, open_time = '09:00', close_time = '17:00' where studio_id = $1", [studio.studioId]);
+  const serviceId = await getE2eServiceId(studio.studioId);
+  await sql("update public.services set default_duration_minutes = 45 where id = $1", [serviceId]);
+  const day = addDays(localDateString(new Date(), timezone), 1);
+  const minutesUntil = (time: string) => Math.round((utcInstantFromLocal(day, time, timezone).getTime() - Date.now()) / 60_000);
+  await seedE2eTodayAppointment(studio, { clientId: client.clientId, startsMinutesFromNow: minutesUntil("13:00"), endsMinutesFromNow: minutesUntil("14:00"), withService: true });
+  const before = await written(studio.studioId);
+
+  await loginAsOwner(page, studio);
+  await page.goto(`/calendar?view=week&day=${day}`);
+  await page.getByRole("button", { name: "Check a time" }).click();
+  const panel = page.getByRole("region", { name: "Check a time" });
+  await expect(panel).toBeVisible({ timeout: T });
+  await panel.getByLabel("Service").selectOption(serviceId);
+  await panel.getByLabel("Date").fill(day);
+  await panel.getByLabel("Time").fill("13:20");
+  await panel.getByRole("button", { name: "Check this time" }).click();
+  await expect(panel.getByText("Another appointment is here")).toBeVisible({ timeout: T });
+  await expect(panel).not.toContainText("Unnamed client");
+
+  await panel.getByRole("button", { name: "Choose on the calendar" }).click();
+  await expect(page.getByText("Choose the time you want to check on the calendar.")).toBeVisible();
+  await page.getByRole("button", { name: `Open quick-book draft for ${day}` }).press("Enter");
+  await expect(page.getByRole("dialog", { name: "New appointment" })).toHaveCount(0);
+  await expect(panel.getByText("Before working hours")).toBeVisible({ timeout: T });
+  await expect(panel.getByText(/^9:00 AM/)).toBeVisible();
+
+  await panel.getByRole("button", { name: "Show on calendar" }).click();
+  await page.getByRole("button", { name: "Book this time" }).click();
+  await expect(page.getByRole("dialog", { name: "New appointment" })).toBeVisible({ timeout: T });
+  expect(await written(studio.studioId), "checking a time writes nothing").toEqual(before);
 });

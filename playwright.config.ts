@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { defineConfig, devices } from "@playwright/test";
 import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
+import { withFailureSummary } from "./e2e/reporters/with-failure-summary";
 
 // Browser E2E lane (PR #227). One browser (Chromium), one core flow
 // (the treatment-memory loop), against a LOCAL Next dev server and
@@ -19,7 +20,7 @@ import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./e2e/helpers/local-env";
 const recoveryMailbox = process.env.HONE_E2E_PORTAL_RECOVERY_MAILBOX ??= `success+portal-${randomUUID()}@harness.local`;
 const signupMailbox = process.env.HONE_E2E_PORTAL_SIGNUP_MAILBOX ??= `success+portal-signup-${randomUUID()}@harness.local`;
 
-export default defineConfig({
+export default withFailureSummary(defineConfig({
   // E2E SCHEMA PREFLIGHT. Refuses to run when the local Supabase stack's applied
   // migrations do not match the migrations THIS checkout defines. Every browser
   // lane reaches the same stack (local-env's endpoints are literals), so a
@@ -123,4 +124,4 @@ export default defineConfig({
     // and server startup to finish; the selected test deadlines stay intact.
     timeout: 600_000,
   },
-});
+}));
