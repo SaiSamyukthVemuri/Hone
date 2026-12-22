@@ -39,7 +39,7 @@ export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { resul
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-sm text-fg-muted">Treatment money is dated by the visit, as on Statements. Expenses are dated by the receipt.</p>
+        <p className="text-sm text-fg-muted">Treatment money is dated by the visit, as on Statements. Expenses are dated by the receipt. Card disputes are not taken off. Check Stripe.</p>
         {pnl.columns.length > 1 ? (
           <label className="flex items-center gap-2 text-sm">
             <input type="checkbox" checked={monthly} onChange={(e) => setMonthly(e.target.checked)} className={cx("h-5 w-5", FOCUS_RING)} />
