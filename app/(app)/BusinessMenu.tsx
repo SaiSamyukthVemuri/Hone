@@ -57,7 +57,7 @@ export function BusinessMenu() {
         aria-current={current ? "page" : undefined}
         onClick={() => setOpen(!open)}
         className={cx(
-          "flex items-center gap-1 rounded-md px-3 py-2",
+          "flex min-h-11 items-center gap-1 rounded-md px-3 py-2 pointer-fine:min-h-0",
           current
             ? `bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100 ${NAV_ROW_FOCUS}`
             : NAV_ROW_FEEDBACK,
@@ -95,7 +95,7 @@ export function BusinessMenu() {
                 aria-current={here ? "page" : undefined}
                 onClick={here ? () => setOpen(false) : undefined}
                 className={cx(
-                  "flex min-h-[40px] items-center rounded-md px-3 py-2",
+                  "flex min-h-11 items-center rounded-md px-3 py-2 pointer-fine:min-h-10",
                   here ? `bg-neutral-100 dark:bg-neutral-800 ${NAV_ROW_FOCUS}` : NAV_ROW_FEEDBACK,
                 )}
               >
