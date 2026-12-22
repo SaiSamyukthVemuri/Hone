@@ -10,7 +10,7 @@ test.describe("hashed appointment token resolves on the public surfaces", () => 
   test("manage / cancel / reschedule all resolve via the minted token", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     await bookAppointment(page, seed);
     const clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
     expect(clientId).toBeTruthy();

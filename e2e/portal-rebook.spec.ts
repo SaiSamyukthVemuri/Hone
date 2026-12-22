@@ -71,7 +71,7 @@ test.describe("portal rebooking", () => {
   test("an all-caught-up returning client books, and it lands in their upcoming list", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const clientId = await seedClient(seed.studioId, "Returning");
     await seedSubmittedIntake(seed.studioId, clientId);
     await establishPortalSession(page, seed.studioId, clientId);
@@ -130,7 +130,7 @@ test.describe("portal rebooking", () => {
     await expect(appointments.getByText(seed.serviceName).first()).toBeVisible();
   });
   test("a client WITH pending tasks also sees the booking card", async ({ page }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const clientId = await seedClient(seed.studioId, "Busy");
     await establishPortalSession(page, seed.studioId, clientId);
     await page.goto("/portal");
@@ -140,8 +140,8 @@ test.describe("portal rebooking", () => {
   test("cross-studio isolation: a portal client of studio B is never offered studio A", async ({
     page,
   }) => {
-    const studioA = await seedE2eStudio(undefined, "legacy");
-    const studioB = await seedE2eStudio(undefined, "legacy");
+    const studioA = await seedE2eStudio(undefined, { booking: "legacy" });
+    const studioB = await seedE2eStudio(undefined, { booking: "legacy" });
     const clientB = await seedClient(studioB.studioId, "Studio B Client");
     const serviceA = await serviceIdFor(studioA.studioId);
     await establishPortalSession(page, studioB.studioId, clientB);
@@ -182,7 +182,7 @@ test.describe("portal rebooking", () => {
     await expect(page.getByTestId("portal-rebook")).toHaveCount(0);
   });
   test("an archived client cannot reach the booking card", async ({ page }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const clientId = await seedClient(seed.studioId, "Archived");
     await establishPortalSession(page, seed.studioId, clientId);
     await page.goto("/portal");

@@ -74,7 +74,7 @@ function addDays(dateStr: string, n: number): string {
  * nothing and "Next available" must genuinely jump.
  */
 async function seedBlockedStudio(blockedDays: number) {
-  const seed = await seedE2eStudio(undefined, "legacy");
+  const seed = await seedE2eStudio(undefined, { booking: "legacy" });
   const today = (
     await sql<{ d: string }>(
       `select to_char((now() at time zone (select timezone from public.studios where id = $1))::date, 'YYYY-MM-DD') as d`,

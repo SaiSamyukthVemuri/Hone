@@ -44,7 +44,7 @@ const slotButtons = (page: Page) =>
 
 test.describe("UI-03 the reschedule submit explains itself", () => {
   test("no time picked: the button is disabled AND says what to do", async ({ page }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const token = await bookAndTokenise(page, seed);
     await page.goto(`/reschedule/${token}`);
 
@@ -63,7 +63,7 @@ test.describe("UI-03 the reschedule submit explains itself", () => {
   });
 
   test("picking a time clears the reason and enables the control", async ({ page }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const token = await bookAndTokenise(page, seed);
     await page.goto(`/reschedule/${token}`);
     await expect(submitBtn(page)).toBeVisible({ timeout: T });
@@ -84,7 +84,7 @@ test.describe("UI-03 the reschedule submit explains itself", () => {
   test("the hint contributes NO layout to the button — measured by removing it", async ({
     page,
   }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const token = await bookAndTokenise(page, seed);
     await page.goto(`/reschedule/${token}`);
 
@@ -156,7 +156,7 @@ test.describe("UI-03 the reschedule submit explains itself", () => {
     page,
   }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const token = await bookAndTokenise(page, seed);
     await page.goto(`/reschedule/${token}`);
 

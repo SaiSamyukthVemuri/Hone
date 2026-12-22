@@ -54,7 +54,7 @@ for (const device of [
     for (const profile of REAL) {
       for (const mode of profile.modes.filter((m) => m.availability === "active" && (process.env.HON8_ALL_MODES === "1" || ["flash", "blend"].includes(m.key)))) {
         test(`[${PATH_LABEL}] ${profile.model} / ${mode.key}: select, record, save, reload, history, next visit`, async ({ page }) => {
-          const seed = await seedE2eStudio();
+          const seed = await seedE2eStudio(undefined, { chartingView: "current" });
           const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
           const plan = planContractPublication();
           const mine = plan.publish.filter((c) => c.p_machine_profile_id === profile.profileId);

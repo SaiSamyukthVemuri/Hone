@@ -3,7 +3,7 @@ import { loginAsOwner } from "../e2e/helpers/flows";
 import { markResendLedger, readResendLedger } from "../e2e/helpers/resend-ledger";
 import { captureActionPosts, replayAction } from "./helpers/action-replay";
 import {
-  seedEligiblePaymentWithLogin,
+  seedClassicPaymentWithLogin,
   idempotencySelectorForAttempt,
   cleanupPaymentScenario,
   adminQuery,
@@ -41,7 +41,7 @@ const blocks = async (sessionId: string) => (await adminQuery(
 test.beforeAll(async () => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({
+  seed = await seedClassicPaymentWithLogin({
     label: "charge-before-chart", appointmentStatus: "confirmed", bookedService: { name: "Charge Before Chart", priceCents: 22500 },
   });
   // Uncharted visit: the fixture's chart is set aside. The saved card is an OLD one (saved months before this visit).

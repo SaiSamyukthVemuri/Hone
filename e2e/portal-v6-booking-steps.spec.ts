@@ -157,7 +157,7 @@ test.describe("Portal V6 booking steps", () => {
   });
 
   test("with the flag off, the visit page sends the client back to the booking page", async ({ page }) => {
-    const seed = await seedE2eStudio(undefined, "legacy");
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const clientId = await seedReturningClient(seed.studioId);
     await signIn(page, seed.studioId, clientId);
     await page.goto(`/book/${seed.slug}/visit`);

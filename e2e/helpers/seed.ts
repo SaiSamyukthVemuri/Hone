@@ -63,9 +63,15 @@ export async function sql<T = Record<string, unknown>>(
   }
 }
 
+// Only fixtures exercising the saved Classic layout opt in. New practitioners
+// otherwise have no preference and must receive the application default.
+export function syntheticClassicView() {
+  return { user_metadata: { charting_view: "current" } };
+}
+
 export async function seedE2eStudio(
   studioId: string = randomUUID(),
-  booking: "default" | "legacy" = "default",
+  options: { chartingView?: "current"; booking?: "legacy" } = {},
 ): Promise<E2eSeed> {
   const runId = randomUUID().slice(0, 8);
   const slug = `e2e-studio-${runId}`;
@@ -85,7 +91,7 @@ export async function seedE2eStudio(
     `insert into public.studios
        (id, name, owner_email, slug, timezone, buffer_minutes,
         default_appointment_duration_minutes, booking_steps_v6_enabled)
-     values ($1, $2, $3, $4, $5, 0, 30, ${booking === "legacy" ? "false" : "default"})`,
+     values ($1, $2, $3, $4, $5, 0, 30, ${options.booking === "legacy" ? "false" : "default"})`,
     [studioId, studioName, ownerEmail, slug, timezoneWithLocalMorning()],
   );
 
@@ -124,7 +130,10 @@ export async function seedE2eStudio(
       Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email: ownerEmail, email_confirm: true }),
+    body: JSON.stringify({
+      email: ownerEmail, email_confirm: true,
+      ...(options.chartingView ? syntheticClassicView() : {}),
+    }),
   });
   if (!response.ok) {
     throw new Error(
@@ -174,7 +183,7 @@ export async function seedE2eMember(
   // A fake-Resend mode prefix for the member's address (e.g. "success+"). The
   // lane defaults the fake to `reject`, so a spec that needs the member's mail
   // ACCEPTED asks for it here. Default: nothing, exactly as before.
-  options: { recipientModePrefix?: string } = {},
+  options: { recipientModePrefix?: string; chartingView?: "current" } = {},
 ): Promise<{ email: string; displayName: string; practitionerId: string }> {
   const uniq = randomUUID().slice(0, 8);
   const email = `${options.recipientModePrefix ?? ""}e2e-member-${seed.runId}-${uniq}@harness.local`;
@@ -191,7 +200,10 @@ export async function seedE2eMember(
       Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email, email_confirm: true }),
+    body: JSON.stringify({
+      email, email_confirm: true,
+      ...(options.chartingView ? syntheticClassicView() : {}),
+    }),
   });
   if (!response.ok) {
     throw new Error(
