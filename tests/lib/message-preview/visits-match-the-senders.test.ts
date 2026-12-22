@@ -144,6 +144,7 @@ const SWITCHES = [
   ["both on", {}],
   ["email off", { send_confirmation_emails: false }],
   ["text off", { send_confirmation_sms: false }],
+  ["email as backup", { confirmation_email_fallback: true }],
   ["both off", { send_confirmation_emails: false, send_confirmation_sms: false }],
 ] as const;
 const PATHS = ["online_new", "portal_return", "studio_booked", "waitlist_invited"] as const;

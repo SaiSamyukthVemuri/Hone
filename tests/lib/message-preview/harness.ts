@@ -71,6 +71,7 @@ export function query(table: string) {
   b.in = (c: string, v: unknown[]) => where((r) => v.includes(read(r, c)));
   b.filter = () => b;
   b.lt = (c: string, v: unknown) => where((r) => comparable(read(r, c)) < comparable(v));
+  b.gt = (c: string, v: unknown) => where((r) => comparable(read(r, c)) > comparable(v));
   b.gte = (c: string, v: unknown) => where((r) => comparable(read(r, c)) >= comparable(v));
   b.lte = (c: string, v: unknown) => where((r) => comparable(read(r, c)) <= comparable(v));
   b.or = (expr: string) => where((r) => matchesPostgrestOr(expr, r as never));
@@ -99,6 +100,8 @@ const claim = (row: Row, prefix: string): boolean => {
   return true;
 };
 
+const reminderPrefix = (a: Row) => `${a.p_channel === "sms" ? "sms_" : ""}${a.p_kind}`;
+
 const prospect = () => {
   const client = related("clients", IDS.client)!;
   return { phone: client.phone, sms_consent_at: client.sms_consent_at, sms_opted_out_at: client.sms_opted_out_at, mobile_verified_at: null };
@@ -124,7 +127,22 @@ const RPC: Record<string, (a: Row) => unknown> = {
     if (start < Date.parse(String(a.p_window_start)) || start > Date.parse(String(a.p_window_end))) return [{ result: "outside_window", starts_at: row.starts_at }];
     return [{ result: claim(row, `sms_${a.p_sms_type}`) ? "claimed" : "not_claimed", starts_at: row.starts_at }];
   },
+  claim_appointment_reminder_v2: (a) => {
+    const row = appointment(a.p_appointment_id);
+    const start = Date.parse(String(row.starts_at));
+    if (start < Date.parse(String(a.p_window_start)) || start > Date.parse(String(a.p_window_end))) return [{ result: "outside_window" }];
+    return [claim(row, reminderPrefix(a)) ? { result: "claimed", starts_at: row.starts_at, generation: 1, claim_token: "synthetic" } : { result: "not_claimed" }];
+  },
+  appointment_reminder_claim_is_current: () => true,
+  record_appointment_reminder_v2: (a) => { settle(appointment(a.p_appointment_id), reminderPrefix(a), a.p_success === true); return null; },
+  resolve_approved_studio_sms_sender: () => [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+15550001111" }],
   record_sms_result: (a) => { settle(appointment(a.p_appointment_id), `sms_${a.p_sms_type}`, a.p_success === true); return null; },
+  mark_reminder_email_fallback_due: (a) => {
+    const row = appointment(a.p_appointment_id);
+    if (row.starts_at !== a.p_starts_at) return false;
+    Object.assign(row, { [`sms_reminder_${a.p_kind}_fallback_due_at`]: new Date().toISOString(), [`sms_reminder_${a.p_kind}_fallback_starts_at`]: a.p_starts_at });
+    return true;
+  },
   begin_appointment_sms_message: () => IDS.message,
   settle_sms_message: () => "settled",
   claim_waitlist_join_ack_sms: () => waitlistClaim(),
@@ -155,7 +173,7 @@ export const admin = {
   from: query,
   rpc: (fn: string, args: Row = {}) => {
     const run = RPC[fn];
-    const answer: Answer = run ? { data: run(args), error: null } : { data: null, error: { code: "PGRST202", message: `no ${fn}` } };
+    const answer: Answer = run ? { data: run(args), error: null } : { data: null, error: { code: "PGRST202", message: `Could not find the function public.${fn}(p) in the schema cache` } };
     const p = Promise.resolve(answer) as Promise<Answer> & { abortSignal?: () => Promise<Answer> };
     p.abortSignal = () => p;
     return p;
@@ -224,6 +242,10 @@ export const BASE_STUDIO: JourneyStudio & Row = {
   client_reschedule_enabled: true,
   client_portal_enabled: true,
   studio_managed_appointments: false,
+  confirmation_email_fallback: false,
+  reminder_24h_email_fallback: false,
+  reminder_2h_email_fallback: false,
+  send_card_declined_email: false,
 };
 
 export type Case = Omit<Partial<JourneyInput>, "studio"> & { studio?: Row };
@@ -232,7 +254,7 @@ export function inputFor(c: Case = {}): JourneyInput {
   return {
     admission: "open", invitedMayBook: true, path: "studio_booked",
     startsAtMs: Date.parse("2027-01-13T16:00:00.000Z"), nowMs: Date.parse("2027-01-04T15:00:00.000Z"),
-    intake: "none", agreedToTexts: true, textsHeld: false,
+    intake: "none", agreedToTexts: true, textsHeld: false, canAsk: { toSign: true, recordedReceipt: true },
     ...c,
     service: { name: "Consultation", modality: "consultation", hasPreCare: true, ...c.service },
     studio: { ...BASE_STUDIO, ...c.studio } as JourneyStudio,

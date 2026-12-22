@@ -39,9 +39,9 @@ const found = (): Record<string, number> => {
   return r;
 };
 describe("readers of the waitlist entry table", () => {
-  it("are exactly the known ones, with their counts (17 reads in 14 files today)", () => {
+  it("are exactly the known ones, with their counts (18 reads in 15 files today)", () => {
     expect(found()).toEqual(KNOWN);
-    expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(17);
+    expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(18);
   });
   it("the scan is not vacuous: its pattern matches the spellings in use and refuses other tables", () => {
     const m = (s: string) => (s.match(TABLE_READ) ?? []).length;

@@ -81,6 +81,7 @@ const promised = (s: JourneyStep): Seen => ({
 
 const off = { send_24h_reminders: false, send_2h_reminders: false };
 const noTexts = { send_24h_sms_reminders: false, send_2h_sms_reminders: false };
+const emailAsBackup = { reminder_24h_email_fallback: true, reminder_2h_email_fallback: true };
 const start = (iso: string) => ({ startsAtMs: Date.parse(iso) });
 
 const CASES: Array<[string, harness.Case]> = [
@@ -110,6 +111,14 @@ const CASES: Array<[string, harness.Case]> = [
   ["booked on the minute the job runs", { ...start("2027-01-13T17:00:00.000Z"), nowMs: Date.parse("2027-01-12T17:15:00.000Z") }],
   ["booked while the second reminder is already due", { ...start("2027-01-13T17:00:00.000Z"), nowMs: Date.parse("2027-01-13T15:05:00.000Z") }],
   ["booked while a moved text is already due", { ...start("2027-01-13T13:30:00.000Z"), nowMs: Date.parse("2027-01-13T13:05:00.000Z") }],
+  ["email as backup, client agreed to texts", { studio: emailAsBackup }],
+  ["email as backup, client did not agree to texts", { studio: emailAsBackup, agreedToTexts: false }],
+  ["email as backup, texts held", { studio: emailAsBackup, textsHeld: true }],
+  ["email as backup, texts held, second text moved", { ...start("2027-01-13T13:30:00.000Z"), studio: emailAsBackup, textsHeld: true }],
+  ["email as backup, texts held, first text moved earlier", { ...start("2027-01-14T02:30:00.000Z"), studio: emailAsBackup, textsHeld: true }],
+  ["email as backup, no time for the second text", { ...start("2027-01-13T13:00:00.000Z"), studio: emailAsBackup }],
+  ["email as backup, booked after the last text", { ...start("2027-01-14T02:30:00.000Z"), studio: emailAsBackup, nowMs: Date.parse("2027-01-13T02:05:00.000Z") }],
+  ["email as backup, booked one hour before", { ...start("2027-01-13T16:00:00.000Z"), studio: emailAsBackup, nowMs: Date.parse("2027-01-13T15:05:00.000Z") }],
   ["booked one hour before", { ...start("2027-01-13T16:00:00.000Z"), nowMs: Date.parse("2027-01-13T15:05:00.000Z") }],
 ];
 
@@ -118,6 +127,7 @@ describe("the preview matches the reminder job", () => {
     const input = inputFor(c);
     const journey = buildJourney(input);
     if (!journey.open) throw new Error("expected an open path");
+    if (input.textsHeld) vi.stubEnv("VERCEL_ENV", "preview");
     seed(input);
     world.tables.appointments = [appointmentRow(new Date(input.startsAtMs).toISOString())];
     if (input.intake === "none") world.tables.client_intake_forms = [{ id: "form-1", studio_id: IDS.studio, client_id: IDS.client, status: "in_progress", deleted_at: null, created_at: "2026-09-01T00:00:00.000Z" }];

@@ -5,6 +5,7 @@ import type { AccessItemId } from "@/lib/team/role-access";
 type Rule = readonly [RegExp, AccessItemId | "own"];
 
 export const GATE_RULES: readonly Rule[] = [
+  [/^components\/onboarding\/staff-welcome-action/, "own"],
   [/^app\/\(app\)\/(e2e-fault|page-studio-actions|charting-view-actions|open-record-in-studio)/, "own"],
   [/^app\/api\/notifications|^app\/\(app\)\/notifications/, "own"],
   [/getting-started\/actions|^app\/\(app\)\/message-preview/, "settings-studio"],
@@ -26,6 +27,8 @@ export const GATE_RULES: readonly Rule[] = [
   [/ClientPricingAction|updateSessionPriceAction/, "payments-history"],
   [/sessions\/\[sessionId\]\/payment-actions/, "payments-take"],
   [/removeClientPinnedNoteAction|updateExposureIncidentRecordAction/, "clinical-restricted"],
+  [/link-visit-actions/, "clinical-link"],
+  [/\/consent-request-actions/, "clinical-ask"],
   [/images\/page|SignedUrlAction|signed-url/, "photos-see"],
   [/\/images\/actions/, "photos-change"],
   [/clients\/\[id\]\/intake\//, "clinical-forms"],

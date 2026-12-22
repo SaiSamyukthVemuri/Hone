@@ -7,7 +7,7 @@ import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import type { ChannelView, JourneyView as View, StepView } from "@/lib/message-preview/copy";
 
-const TONE: Record<ChannelView["status"], StatusTone> = { Sent: "success", "You send it": "info", Off: "neutral", "Not sent": "neutral" };
+const TONE: Record<ChannelView["status"], StatusTone> = { Sent: "success", Backup: "info", "You send it": "info", Off: "neutral", "Not sent": "neutral" };
 
 function Channel({ channel }: { channel: ChannelView }) {
   return (

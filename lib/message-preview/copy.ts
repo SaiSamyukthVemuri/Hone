@@ -6,7 +6,7 @@ import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
 export type ChannelView = {
   label: "Email" | "Text" | "Email and text";
-  status: "Sent" | "You send it" | "Off" | "Not sent";
+  status: "Sent" | "Backup" | "You send it" | "Off" | "Not sent";
   detail: string;
   link: { href: string; label: string } | null;
 };
@@ -42,12 +42,15 @@ const TITLE: Record<StepId, string> = {
   reminder_2h: "Second reminder",
   aftercare: "Aftercare",
   card_receipt: "Card receipt",
+  card_declined: "Card declined",
   studio_moves: "You move the visit",
   client_moves: "The client picks a new time",
   studio_cancels: "You cancel the visit",
   client_cancels: "The client cancels online",
   no_show: "The client does not come",
   intake_request: "Request for an updated intake form",
+  consent_request: "Request to sign consent forms",
+  recorded_receipt: "Receipt for a payment you recorded",
 };
 
 const WHEN: Record<StepId, string> = {
@@ -58,12 +61,15 @@ const WHEN: Record<StepId, string> = {
   reminder_2h: "About 2 hours before",
   aftercare: "When you mark the visit complete",
   card_receipt: "Each time a card charge goes through, also for a missed or cancelled visit",
+  card_declined: "When the card is declined for a late cancel or a missed visit",
   studio_moves: "Right away",
   client_moves: "Right away, as a new confirmation",
   studio_cancels: "Right away",
   client_cancels: "Only your studio is told",
   no_show: "Nobody is told",
   intake_request: "When you ask for one on the client's page",
+  consent_request: "When you ask for it on the client's page",
+  recorded_receipt: "When you email it from the receipt",
 };
 
 const CLOSED: Record<ClosedPath, { title: string; description: string; link: { href: string; label: string } | null }> = {
@@ -102,6 +108,7 @@ function notSent(reason: NotSentReason, step: JourneyStep, label: "Email" | "Tex
     case "time_zone": return no("Your studio's time zone could not be read.", { href: "/settings/studio/details", label: "Studio details" });
     case "too_late": return no("The time for this has already passed.");
     case "no_aftercare_text": return no("Write your aftercare text first.", AFTERCARE_SETTINGS);
+    case "not_offered": return no("Not available in your studio yet.");
     case "waitlist_not_open": return no("Your booking page does not offer the waitlist now.", WAITLIST_SETTINGS);
     case "client_cannot_move": return no("Clients cannot change the time online.", SELF_SERVICE_SETTINGS);
     case "client_cannot_cancel": return no("Clients cannot cancel online.", SELF_SERVICE_SETTINGS);
@@ -110,6 +117,7 @@ function notSent(reason: NotSentReason, step: JourneyStep, label: "Email" | "Tex
 
 function channelView(channel: Channel, step: JourneyStep, label: "Email" | "Text", c: CopyContext): ChannelView {
   if (channel.kind === "not_sent") return { label, ...notSent(channel.reason, step, label, c) };
+  if (channel.kind === "backup") return { label, status: "Backup", detail: "Goes only if Hone cannot send the text.", link: null };
   if (channel.kind === "press") {
     return {
       label,
@@ -149,7 +157,9 @@ function needs(step: JourneyStep, c: CopyContext): string[] {
         ? "Text needs a mobile number, a yes to texts on the waitlist form, and no STOP reply."
         : "Text needs a mobile number, the client's agreement to texts, and no STOP reply.",
       `${tries(step)} If it is not clear whether the text went, Hone does not try again, so nobody is texted twice.`,
-      step.email.kind === "goes" ? "If the text cannot go, the email still goes on its own." : "If the text cannot go, no email takes its place.",
+      step.email.kind === "goes" ? "If the text cannot go, the email still goes on its own."
+        : step.email.kind === "backup" ? "If Hone cannot send the text, the email goes in its place. If the phone company refuses the text, no email goes."
+          : "If the text cannot go, no email takes its place.",
     );
   }
   if (step.clientCanTurnOff && (step.email.kind === "goes" || step.text.kind === "goes")) out.push("The client can turn this reminder off.");
@@ -171,7 +181,7 @@ function stepView(step: JourneyStep, c: CopyContext): StepView {
     when: saidBelow ? null : WHEN[step.id],
     channels: same ? [{ ...email, label: "Email and text" }] : [email, channelView(step.text, step, "Text", c)],
     includes: includes(step),
-    gap: step.text.kind === "goes" && step.email.kind !== "goes" ? "If the text cannot go, the client gets nothing." : null,
+    gap: step.text.kind === "goes" && step.email.kind === "not_sent" ? "If the text cannot go, the client gets nothing." : null,
     needs: needs(step, c),
   };
 }

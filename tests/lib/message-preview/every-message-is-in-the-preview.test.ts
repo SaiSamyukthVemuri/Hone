@@ -24,6 +24,8 @@ const STEP_FOR_BUILDER: Record<string, StepId> = {
   buildWaitlistInvitationSms: "waitlist_invitation",
   buildPaymentReceiptEmail: "card_receipt",
   renderReceiptEmail: "card_receipt",
+  buildCardDeclinedEmail: "card_declined",
+  buildConsentRequestEmail: "consent_request",
 };
 
 const APPOINTMENT_EMAILS = "lib/email/send-appointment.ts";
@@ -38,6 +40,7 @@ const STEPS_FOR_SENDER: Record<string, StepId[]> = {
   [`${APPOINTMENT_EMAILS} sendIntakeUpdateRequestToClient`]: ["intake_request"],
   "lib/email/notify-appointment-moved.ts notifyAppointmentMoved": ["studio_moves"],
   "lib/billing/payment-receipt.ts sendPaymentChargeReceipt": ["card_receipt"],
+  "lib/billing/recorded-receipt-email.ts sendRecordedPaymentReceipt": ["recorded_receipt"],
   "lib/sms/send-appointment.ts sendWithLedgerRow": ["confirmation", "reminder_24h", "reminder_2h"],
   "app/book/[slug]/waitlist-actions.ts sendClientAcknowledgement": ["waitlist_join"],
   "lib/waitlist/delivery/join-ack-sms.ts sendWaitlistJoinAckSms": ["waitlist_join"],
@@ -47,18 +50,25 @@ const STEPS_FOR_SENDER: Record<string, StepId[]> = {
 
 const SENDER_NOT_PART_OF_A_VISIT: Record<string, string> = {
   "app/(app)/clients/[id]/portal-messages-actions.ts createPortalMessageAction": "tells the client a portal message is waiting",
+  "app/(app)/clients/[id]/sms-consent-request-actions.ts requestSmsConsentFormAction": "asks the client to agree to texts, not about a visit",
+  "app/(app)/settings/messages/email-templates/actions.ts sendTestEmailAction": "a test the owner sends to themselves",
   "app/(app)/settings/team/actions.ts sendInvitationEmail": "goes to a new team member",
+  "app/api/cron/subscription-emails/route.ts GET": "goes to the studio owner about their Hone subscription",
   "app/book/[slug]/signup-actions.ts requestBookingSignupAction": "a sign-in link the client asks for",
   "app/book/[slug]/waitlist-actions.ts submitToDurableWaitlist": "goes to the studio",
   "app/book/[slug]/waitlist-actions.ts submitViaStudioNotification": "goes to the studio",
   "app/portal/login/actions.ts requestPortalMagicLinkAction": "a sign-in link the client asks for",
   "app/portal/portal-message-actions.ts createPortalMessageReplyAction": "goes to the studio",
+  "lib/email/client.ts getResendTransport": "the shared way out for emails",
   "lib/email/new-client-waitlist-send.ts attempt": "the shared way out for waitlist emails",
+  [`${APPOINTMENT_EMAILS} sendWithIdempotencyKey`]: "the shared way out for emails",
   [`${APPOINTMENT_EMAILS} sendEmailSafely`]: "the shared way out for emails",
   [`${APPOINTMENT_EMAILS} sendBookingNotificationToPractitioner`]: "goes to the studio",
   [`${APPOINTMENT_EMAILS} sendNoShowFollowupToClient`]: "has no caller",
+  "lib/email/send-studio-welcome.ts deliverStudioWelcome": "goes to a new studio owner",
   "lib/email/send-welcome.ts deliverWelcomeEmail": "goes to a new studio owner",
   "lib/ops/alert-email.ts notifyCriticalOpsAlert": "goes to the Hone team",
+  "lib/platform-alerts/signup-alert.ts sendOne": "goes to the Hone team",
   "lib/platform-leads/alert-delivery.ts cancellableTransport": "goes to the Hone team",
   "lib/portal/magic-link.ts issuePortalMagicLink": "a sign-in link the client asks for",
   "lib/waitlist/decline-owner-email.ts sendOne": "goes to the studio",
@@ -70,7 +80,9 @@ const NOT_PART_OF_A_VISIT: Record<string, string> = {
   buildNewClientWaitlistStudioEmail: "goes to the studio",
   buildWaitlistDeclineOwnerEmail: "goes to the studio",
   buildInvitationEmail: "goes to a new team member",
-  buildWelcomeEmail: "goes to a new studio owner",
+  buildStudioWelcomeEmail: "goes to a new studio owner",
+  renderSystemEmail: "the frame for the team invitation",
+  renderLockedEmail: "the frame for a code or a sign-in link the client asks for",
   buildPortalMagicLinkEmail: "a sign-in link the client asks for",
   buildWaitlistRecipientProofEmail: "a code the client asks for",
   buildPortalMessageNotificationEmail: "tells the client a portal message is waiting",
@@ -79,6 +91,7 @@ const NOT_PART_OF_A_VISIT: Record<string, string> = {
 };
 
 const NOT_A_MESSAGE_SWITCH = [
+  "email_templates_activated_at",
   "send_no_show_followup",
   "notify_practitioner_on_new_booking",
   "postcare_warning_signs_text",

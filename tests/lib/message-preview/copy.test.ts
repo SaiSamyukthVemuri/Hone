@@ -23,6 +23,23 @@ describe("what the preview says", () => {
     expect(textOnly.gap).toBe("If the text cannot go, the client gets nothing.");
   });
 
+  it("shows the email as a backup when the studio chose that, and only where the text can go", () => {
+    const backup = { confirmation_email_fallback: true };
+    const s = steps({ studio: backup }).confirmation!;
+    expect(s.channels[0]).toEqual({ label: "Email", status: "Backup", detail: "Goes only if Hone cannot send the text.", link: null });
+    expect(s.gap).toBeNull();
+    expect(s.needs).toContain("If Hone cannot send the text, the email goes in its place. If the phone company refuses the text, no email goes.");
+    expect(steps({ studio: backup, agreedToTexts: false }).confirmation!.channels[0]!.status).toBe("Sent");
+  });
+
+  it("shows the declined card email only where the studio has it, and what the owner can ask for only where it is on", () => {
+    expect(steps({}).card_declined!.channels[0]).toMatchObject({ status: "Not sent", detail: "Not available in your studio yet." });
+    expect(steps({ studio: { send_card_declined_email: true } }).card_declined!.channels[0]!.status).toBe("Sent");
+    const none = steps({ canAsk: { toSign: false, recordedReceipt: false } });
+    expect([none.consent_request, none.recorded_receipt]).toEqual([undefined, undefined]);
+    expect([steps({}).consent_request, steps({}).recorded_receipt].map((s) => s!.channels[0]!.status)).toEqual(["You send it", "You send it"]);
+  });
+
   it("names the consent each channel needs", () => {
     const s = steps({ path: "waitlist_invited" });
     expect(s.confirmation!.needs.join(" ")).toMatch(/Email needs an email address on file\..*Text needs a mobile number, the client's agreement to texts, and no STOP reply\./);

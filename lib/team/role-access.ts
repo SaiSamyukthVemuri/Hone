@@ -53,6 +53,8 @@ export const ACCESS_AREAS = [
       { id: "clinical-chart", label: "Read and write treatment records and notes", staff: "everyone" },
       { id: "clinical-forms", label: "Read health forms and consent", staff: "everyone" },
       { id: "clinical-logs", label: "Keep sterile, disinfectant and incident records", staff: "everyone" },
+      { id: "clinical-link", label: "Link a chart to its visit", staff: "owner" },
+      { id: "clinical-ask", label: "Ask a client by email to sign consent forms", staff: "owner" },
       { id: "clinical-restricted", label: "Read past exposure incidents, or remove a pinned note", staff: "owner" },
     ],
   },

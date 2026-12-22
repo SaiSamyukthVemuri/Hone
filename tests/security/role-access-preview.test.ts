@@ -6,6 +6,7 @@ import { ACCESS_AREAS, type AccessItemId, type AccessLevel, type RoleAccessByRol
 import { draftScope } from "@/lib/note-drafts/scope";
 import { COMPOSER_FIELD_NAMES as INVITE } from "@/lib/waitlist/b4-invitation-draft";
 import { DESK_GATES, GATE_RULES, itemForGate } from "@/tests/helpers/role-access-gates";
+import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 import { LIMITS, limitsProvedBy, type ProvedLimit } from "@/tests/helpers/role-access-limits";
 import { IDS, STUDIO, navigation, refuseNetwork, session, signInAs, type SessionRole } from "@/tests/helpers/role-session";
 import { censusPaths, decisionOf } from "./permission-census";
@@ -58,6 +59,10 @@ function booking(extra: Record<string, string> = {}): FormData {
 }
 
 const move = (extra: Record<string, unknown> = {}) => ({ appointmentId: IDS.record, expectedStartsAt: "2030-01-01T15:00:00.000Z", expectedEndsAt: "2030-01-01T16:00:00.000Z", localDate: "2030-01-02", localTime: "15:00", mode: "available_slot", outsideAvailabilityConfirmed: false, ...extra });
+const visitEdit = () => ({
+  appointmentId: IDS.record, localDate: "2030-01-02", localTime: "15:00", durationMinutes: 60, serviceId: null, practitionerId: null, notesChanged: false, notes: null, outsideAvailabilityConfirmed: false,
+  expected: { startsAt: "2030-01-01T15:00:00.000Z", endsAt: "2030-01-01T16:00:00.000Z", serviceId: null, practitionerId: null, notesFingerprint: "a".repeat(32) },
+});
 const timeBlock = (extra: Record<string, string> = {}) => form({ date: "2030-01-01", start_local: "09:00", end_local: "10:00", ...extra });
 const clinicalNote = () => form({ kind: "consultation", areas: "", occurred_at: "" });
 const NOTE_DRAFT = { clientId: IDS.record, kind: "budget", target: "current" };
@@ -110,7 +115,39 @@ const INPUT: Record<string, () => unknown[][]> = {
   readOutstandingAction: () => [[IDS.studio]],
   importHistoryAction: () => [[IDS.studio, "2020-01-01", "2020-01-31"]],
   retryUnknownDeliveriesAction: () => [[null, form({ confirmRetryUnknown: "on" })]],
+  loadEditSlotsAction: () => [[{ appointmentId: IDS.record, localDate: "2030-01-02", durationMinutes: 60, practitionerId: IDS.practitioner }]],
+  editAppointmentAction: () => [[visitEdit()]],
+  emailRecordedPaymentReceipt: () => [[{ result: null }, form({ source: "settlement", [PAGE_STUDIO_PARAM]: IDS.studio })]],
+  openOwnerBilling: () => [[IDS.studio]],
+  updateBillingCard: () => [[IDS.studio]],
+  payOutstandingInvoice: () => [[IDS.studio]],
+  restartSubscription: () => [[IDS.studio]],
+  loadOlderInvoices: () => [[IDS.studio, "in_synthetic"]],
+  changeSubscription: () => [[IDS.studio, null, form({ target: "cancel", confirm: "cancel-at-period-end" })]],
+  completeStaffWelcome: () => [["practitioner", IDS.practitioner]],
+  answerSimulatedReviewAction: () => [["number", "Approved"]],
+  sendSimulatedTextAction: () => [[{ appointmentId: IDS.record, kind: "confirmation", carrier: "accepts" }]],
+  simulateDeliveryAction: () => [["not-a-receipt", "delivered"]],
+  simulateReplyAction: () => [[IDS.record, "STOP"]],
+  answerSharedNumberReviewAction: () => [["approved"]],
 };
+
+// Some actions refuse everybody unless the build is set up for them, and two of these setups exclude each other.
+const SETUPS: readonly (readonly [RegExp, Record<string, string>])[] = [
+  [/text-messaging\/simulator-actions/, { KAPPA_OWNER_ACCEPTANCE: "true" }],
+  [/text-messaging\/actions\.ts#refresh/, { HONE_SMS_PROVISIONING_LIVE: "true", TWILIO_ACCOUNT_SID: "AC" + "1".repeat(32), TWILIO_AUTH_TOKEN: "synthetic" }],
+];
+
+async function withSetup<T>(id: string, run: () => Promise<T>): Promise<T> {
+  const setup = SETUPS.find(([pattern]) => pattern.test(id))?.[1] ?? {};
+  const before = Object.keys(setup).map((key) => [key, process.env[key]] as const);
+  Object.assign(process.env, setup);
+  try {
+    return await run();
+  } finally {
+    for (const [key, value] of before) if (value === undefined) delete process.env[key]; else process.env[key] = value;
+  }
+}
 
 const QUERY: Record<string, string> = {
   "app/(app)/dashboard/prep-memory/route.ts#GET": "appointment_id=" + IDS.record,
@@ -185,7 +222,7 @@ const SWITCHED_ON = { google_calendar_connection_enabled: true, onboarding_v2_en
 
 async function openAs(role: SessionRole, gate: Gate): Promise<Reach> {
   signInAs(role, { studio: SWITCHED_ON });
-  const outcome = await describeOutcome(gate.open);
+  const outcome = await withSetup(gate.id, () => describeOutcome(gate.open));
   return { reached: [...new Set(session.touched)], outcome };
 }
 
@@ -215,6 +252,9 @@ beforeAll(async () => {
   vi.stubEnv("HONE_STRIPE_DEPOSITS_ENABLED", "true");
   vi.stubEnv("HONE_REIMBURSEMENT_RECEIPT_ENABLED", "true");
   vi.stubEnv("HONE_NOTE_DRAFTS_STUDIO_IDS", IDS.studio);
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+  vi.stubEnv("HONE_CONSENT_REQUEST_EMAIL_ENABLED", "true");
+  vi.stubEnv("HONE_STAFF_ONBOARDING_ENABLED", "true");
   refuseNetwork();
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "warn").mockImplementation(() => {});

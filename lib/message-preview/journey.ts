@@ -6,6 +6,7 @@ import { MAX_ATTEMPTS } from "@/lib/cron/reminder-candidate-query";
 import { CRON_INTERVAL_MINUTES, REMINDER_WINDOW_MINUTES, type ReminderKind } from "@/lib/cron/reminder-schedule";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { shouldAutoSendPostcare } from "@/app/(app)/calendar/postcare-auto-send";
+import { channelMode, reminderFallbackOn } from "@/lib/messages/channel-mode";
 import { passesConsentGate } from "@/lib/sms/consent-gate";
 import { planReminderSend, type ReminderPlan } from "@/lib/sms/reminder-quiet-hours";
 import type { BookingPath, IntakeState } from "@/lib/message-preview/choices";
@@ -27,6 +28,10 @@ export const MESSAGE_SETTINGS = [
   "postcare_aftercare_text",
   "client_cancellation_enabled",
   "client_reschedule_enabled",
+  "confirmation_email_fallback",
+  "reminder_24h_email_fallback",
+  "reminder_2h_email_fallback",
+  "send_card_declined_email",
 ] as const satisfies ReadonlyArray<keyof Studio>;
 
 export type JourneyStudio = Pick<Studio, "id" | "timezone" | (typeof MESSAGE_SETTINGS)[number]> & {
@@ -45,6 +50,7 @@ export type JourneyInput = {
   intake: IntakeState;
   agreedToTexts: boolean;
   textsHeld: boolean;
+  canAsk: { toSign: boolean; recordedReceipt: boolean };
 };
 
 export type ClosedPath = "studio_managed" | "new_clients_waitlist" | "new_clients_closed" | "admission_unknown" | "portal_off" | "consultation_first" | "time_passed";
@@ -59,6 +65,7 @@ export type NotSentReason =
   | "time_zone"
   | "too_late"
   | "no_aftercare_text"
+  | "not_offered"
   | "waitlist_not_open"
   | "client_cannot_move"
   | "client_cannot_cancel";
@@ -67,6 +74,7 @@ export type SendWindow = { firstMs: number; lastMs: number };
 
 export type Channel =
   | { kind: "goes"; window: SendWindow | null; moved: "later" | "earlier" | null }
+  | { kind: "backup" }
   | { kind: "press"; reason: "consultation" | null }
   | { kind: "not_sent"; reason: NotSentReason };
 
@@ -78,12 +86,15 @@ export type StepId =
   | "reminder_2h"
   | "aftercare"
   | "card_receipt"
+  | "card_declined"
   | "studio_moves"
   | "client_moves"
   | "studio_cancels"
   | "client_cancels"
   | "no_show"
-  | "intake_request";
+  | "intake_request"
+  | "consent_request"
+  | "recorded_receipt";
 
 export type JourneyStep = {
   id: StepId;
@@ -139,8 +150,11 @@ function syntheticClient(input: JourneyInput) {
   };
 }
 
+const textGate = (input: JourneyInput, smsType: SmsType) =>
+  passesConsentGate({ studio: input.studio, client: { ...syntheticClient(input), sms_opt_out_source: null }, smsType });
+
 function appointmentText(input: JourneyInput, smsType: SmsType): Channel {
-  const gate = passesConsentGate({ studio: input.studio, client: syntheticClient(input), smsType });
+  const gate = textGate(input, smsType);
   if (!gate.ok) return notSent(gate.reason === "studio_toggle_off" ? "switch_off" : "no_consent");
   return input.textsHeld ? notSent("texts_held") : goes();
 }
@@ -177,9 +191,26 @@ function intakeAfterBooking(input: JourneyInput, confirmationEmail: Channel): In
   }
   if (input.path === "online_new" || input.path === "waitlist_invited") return { linkInConfirmation: true, openAtReminder: true, finished: false, formFirst: false };
   if (input.intake === "finished") return { linkInConfirmation: false, openAtReminder: false, finished: true, formFirst: false };
-  const textPasses = passesConsentGate({ studio: input.studio, client: syntheticClient(input), smsType: "confirmation" }).ok;
+  const textPasses = textGate(input, "confirmation").ok;
   const linked = input.path === "portal_return" ? policy !== "not_requested" : confirmationEmail.kind === "goes" || textPasses;
   return { linkInConfirmation: linked, openAtReminder: linked || input.intake === "unfinished", finished: false, formFirst: false };
+}
+
+function confirmationEmail(input: JourneyInput, text: Channel): Channel {
+  if (!input.studio.send_confirmation_emails) return notSent("switch_off");
+  return channelMode(input.studio, "confirmation") === "sms_email_fallback" && text.kind === "goes" ? { kind: "backup" } : goes();
+}
+
+// Constraint: in this mode the job holds the email until the text is refused or its last run has passed.
+function backupReminderEmail(input: JourneyInput, kind: ReminderKind, text: Channel): Channel {
+  if (text.kind === "goes") return { kind: "backup" };
+  const plan = planReminderSend(kind, input.startsAtMs, input.studio.timezone);
+  if (!plan) return notSent("time_zone");
+  const handOverMs = Math.ceil(Math.max(plan.dueUntilMs, plan.nominalMs) / TICK) * TICK;
+  const last = handOverMs < input.startsAtMs ? { firstMs: handOverMs, lastMs: handOverMs } : null;
+  const refused = input.textsHeld ? fromNow(textWindow(plan), input.nowMs) : null;
+  if (refused) return goes({ firstMs: refused.firstMs, lastMs: last?.lastMs ?? refused.lastMs });
+  return last && last.firstMs >= input.nowMs ? goes(last) : notSent("too_late");
 }
 
 function step(id: StepId, email: Channel, text: Channel, extra: Partial<JourneyStep> = {}): JourneyStep {
@@ -191,10 +222,13 @@ function reminder(input: JourneyInput, kind: ReminderKind, intakeOpen: boolean):
   const wanted = (kind === "24h" ? studio.send_24h_reminders : studio.send_2h_reminders) === true;
   const carriesIntake = intakeOpen && studio.send_intake_reminders !== false;
   const window = fromNow(emailReminderWindow(kind, input.startsAtMs), input.nowMs);
+  const text = reminderText(input, kind);
+  const waitsForText = reminderFallbackOn(studio, kind) && !(text.kind === "not_sent" && text.reason === "no_consent");
   const email = !wanted && !carriesIntake
     ? notSent("switch_off")
+    : waitsForText ? backupReminderEmail(input, kind, text)
     : window ? goes(window) : notSent("too_late");
-  return step(kind === "24h" ? "reminder_24h" : "reminder_2h", email, reminderText(input, kind), {
+  return step(kind === "24h" ? "reminder_24h" : "reminder_2h", email, text, {
     emailIsIntakeOnly: !wanted && email.kind === "goes",
     carriesIntake,
     carriesPreCare: wanted && input.service.hasPreCare,
@@ -233,9 +267,9 @@ export function buildJourney(input: JourneyInput): Journey {
 
   const { studio, service } = input;
   const selfService = clientSelfServicePolicyFromStudio(studio);
-  const confirmationEmail = studio.send_confirmation_emails ? goes() : notSent("switch_off");
   const confirmationText = appointmentText(input, "confirmation");
-  const intake = intakeAfterBooking(input, confirmationEmail);
+  const emailed = confirmationEmail(input, confirmationText);
+  const intake = intakeAfterBooking(input, emailed);
 
   const before: JourneyStep[] = [];
   if (input.path === "waitlist_invited") {
@@ -248,21 +282,22 @@ export function buildJourney(input: JourneyInput): Journey {
     );
   }
   before.push(
-    step("confirmation", confirmationEmail, confirmationText, { carriesIntake: intake.linkInConfirmation, carriesPreCare: service.hasPreCare, formDoneFirst: intake.formFirst }),
+    step("confirmation", emailed, confirmationText, { carriesIntake: intake.linkInConfirmation, carriesPreCare: service.hasPreCare, formDoneFirst: intake.formFirst }),
     reminder(input, "24h", intake.openAtReminder),
     reminder(input, "2h", intake.openAtReminder),
   );
 
   const never = notSent("never_by_text");
   const nobody = notSent("nobody_told");
+  const press: Channel = { kind: "press", reason: null };
   return {
     open: true,
     before,
-    after: [step("aftercare", aftercareEmail(input), never), step("card_receipt", goes(), never)],
+    after: [step("aftercare", aftercareEmail(input), never), step("card_receipt", goes(), never), step("card_declined", studio.send_card_declined_email === true ? goes() : notSent("not_offered"), never)],
     changes: [
       step("studio_moves", goes(), never),
       selfService.reschedule
-        ? step("client_moves", confirmationEmail, confirmationText, { carriesIntake: !intake.finished, carriesPreCare: service.hasPreCare })
+        ? step("client_moves", emailed, confirmationText, { carriesIntake: !intake.finished, carriesPreCare: service.hasPreCare })
         : step("client_moves", notSent("client_cannot_move"), notSent("client_cannot_move")),
       step("studio_cancels", goes(), never),
       selfService.cancellation
@@ -270,6 +305,10 @@ export function buildJourney(input: JourneyInput): Journey {
         : step("client_cancels", notSent("client_cannot_cancel"), notSent("client_cannot_cancel")),
       step("no_show", nobody, nobody),
     ],
-    onRequest: [step("intake_request", { kind: "press", reason: null }, never)],
+    onRequest: [
+      step("intake_request", press, never),
+      ...(input.canAsk.toSign ? [step("consent_request", press, never)] : []),
+      ...(input.canAsk.recordedReceipt ? [step("recorded_receipt", press, never)] : []),
+    ],
   };
 }

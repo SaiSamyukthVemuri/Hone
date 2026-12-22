@@ -9,11 +9,13 @@ import { PageHeader } from "@/components/ui/page-header";
 import { getNewClientAdmissionMode, invitedBookingRefusalKind } from "@/lib/booking/new-client-admission";
 import { getActiveServices } from "@/lib/booking/queries";
 import { resolveTimeFormat, utcInstantFromLocal } from "@/lib/booking/tz";
+import { consentRequestEmailEnabled } from "@/lib/consent/consent-request-gate";
 import { dateBounds, readChoices } from "@/lib/message-preview/choices";
 import { describeJourney } from "@/lib/message-preview/copy";
 import { buildJourney } from "@/lib/message-preview/journey";
 import { isValidTimeZone } from "@/lib/studios/new-studio";
 import { outboundSmsFence } from "@/lib/sms/twilio";
+import { inferStripeLivemode } from "@/lib/stripe/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import type { Studio } from "@/lib/types/database";
 import { JourneyChoices } from "./JourneyChoices";
@@ -57,6 +59,7 @@ async function Preview({ studio, search }: { studio: Studio; search: Search }) {
     intake: choices.intake,
     agreedToTexts: choices.agreedToTexts,
     textsHeld: !outboundSmsFence().allowed,
+    canAsk: { toSign: consentRequestEmailEnabled(), recordedReceipt: !inferStripeLivemode() },
   });
   const view = describeJourney(journey, choices.path, { timezone: studio.timezone, timeFormat: resolveTimeFormat(studio) });
   return (
