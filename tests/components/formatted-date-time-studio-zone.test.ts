@@ -59,6 +59,7 @@ describe("every page that states a visit time passes the studio zone", () => {
     ["app/cancel/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\}([^>]*)\/>/g, "result.summary.studioTimezone", 1],
     ["app/reschedule/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\}([^>]*)\/>/g, "result.summary.studioTimezone", 1],
     ["app/portal/page.tsx", /<FormattedDateTime iso=\{(?:nextAppointment|appt)\.startsAt\}([^>]*)\/>/g, "studio.timezone", 2],
+    ["app/(app)/calendar/upcoming/page.tsx", /<FormattedDateTime iso=\{a\.starts_at\}([^>]*)\/>/g, "studio.timezone", 1],
   ])("%s", (path, call, zone, count) => {
     const props = [...readFileSync(path, "utf8").matchAll(call)].map((m) => m[1].trim());
     expect(props).toEqual(Array(count).fill(`timeZone={${zone}}`));
