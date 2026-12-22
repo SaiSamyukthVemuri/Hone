@@ -1,4 +1,5 @@
 @import "tailwindcss";
+@import "./motion.css";
 
 /* Force Tailwind 4's `dark:` variant to a class-based selector that is
  * not currently applied anywhere. Without this, Tailwind v4's default
@@ -221,9 +222,7 @@
 :root {
   --hone-duration-press: 120ms; /* acknowledgement — must feel instant */
   --hone-duration-ui: 180ms; /* ordinary visual state change */
-  /* Reserved for the Drawer/Sheet primitive in UI2. Declared here so overlay
-   * timing is decided once, with the other two, rather than invented later. */
-  --hone-duration-overlay: 240ms;
+  --hone-duration-overlay: 240ms; /* dialogs, sheets and drawers opening */
 }
 
 /* Shared transitions for components/ui/*. Scoped to marker classes rather than
@@ -245,7 +244,7 @@
    * used these markers carries either property, so no shipped control changes
    * appearance from this line alone. */
   transition-property: color, background-color, border-color, box-shadow,
-    opacity, scale, transform;
+    opacity, scale, transform, rotate, translate;
   transition-timing-function: ease-out;
 }
 .hone-transition-press {
@@ -259,6 +258,16 @@
  * state change. 1ms (not 0) so transitionend still fires for anything that
  * ever listens for it. The skeleton stops pulsing entirely. */
 @media (prefers-reduced-motion: reduce) {
+  :root {
+    --hone-duration-press: 1ms;
+    --hone-duration-ui: 1ms;
+    --hone-duration-overlay: 1ms;
+  }
+  .marketing-surface {
+    --hone-duration-press: 120ms;
+    --hone-duration-ui: 180ms;
+    --hone-duration-overlay: 240ms;
+  }
   .hone-transition-press,
   .hone-transition-ui {
     transition-duration: 1ms;
