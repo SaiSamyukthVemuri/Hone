@@ -218,12 +218,12 @@ describe("Settings > Messages > Email templates", () => {
     expect(send.sendEmailSafely).not.toHaveBeenCalled();
   });
 
-  it("the test email's sender name is the studio name the email shows", async () => {
+  it("the test email comes from the same sender name as real emails, while the design shows its own name", async () => {
     vi.stubEnv("HONE_EMAIL_TEST_RECIPIENTS", "qa-inbox@test.example");
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://staging.example");
     await sendTestEmailAction({ templateKey: "appointment_reminder", designKey: "minimal", source: "studio", recipientIndex: 0, branding: { displayName: "Northside" } });
     const arg = send.sendEmailSafely.mock.calls[0][0];
-    expect(arg.studioIdentity.displayName).toBe("Northside");
+    expect(arg.studioIdentity.displayName).toBe("Synthetic Studio");
     expect(arg.html).toContain(">Northside</span>");
   });
 

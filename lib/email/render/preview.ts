@@ -80,5 +80,5 @@ export function renderPreview(input: {
     now,
     assetOrigin: input.assetOrigin,
   });
-  return { ...email, senderName: theme.displayName };
+  return { ...email, senderName: data.studio.name };
 }

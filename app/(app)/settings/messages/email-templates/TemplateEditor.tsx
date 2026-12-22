@@ -416,6 +416,7 @@ export function TemplateEditor(props: {
                 onChange={(e) => editBranding({ displayName: e.target.value.trim() ? e.target.value : null })}
               />
             </FieldLabel>
+            <p className="text-xs text-fg-muted">Shown inside the email. The sender stays {props.studio.name}.</p>
             <div className="flex flex-col gap-2">
               <span className="text-xs font-medium text-fg-muted">Logo</span>
               <div className="flex flex-wrap items-center gap-3">
