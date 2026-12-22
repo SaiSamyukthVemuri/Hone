@@ -193,8 +193,11 @@ describe("who can read a record", () => {
 
     const deskUser = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [deskUser, `desk-${deskUser.slice(0, 8)}@harness.local`]);
-    await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)`,
-      [B.studioId, deskUser]);
+    // Constraint: from 0390 on, seat triggers refuse a front desk row; this test is about who reads a record, so they are skipped here.
+    await adminTx(async (q) => {
+      await q("set local session_replication_role = replica");
+      await q(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)`, [B.studioId, deskUser]);
+    });
     expect(await read(deskUser)).toEqual([]);
 
     other = await seedStudio("policy-other");
