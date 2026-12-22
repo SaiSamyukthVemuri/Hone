@@ -36,7 +36,7 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
-const draft = { id: "intake-1", status: "in_progress", requested_at: null, intake_link_send_count: 1 };
+const draft = { id: "intake-1", status: "in_progress", deleted_at: null, requested_at: null, intake_link_send_count: 1 };
 
 describe("viewing an intake inline does not mark it sent", () => {
   it("the portal shows the outstanding intake without stamping a send", async () => {
