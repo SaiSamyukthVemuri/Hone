@@ -1,11 +1,10 @@
 import type { AttentionItem, AttentionClient, NeedsAttention } from "./needs-attention-model";
 import type { DashboardTodoItem } from "./todo-model";
 import { attentionIdentity, safeToken, type AttentionIdentity } from "./attention-identity";
-import { isDismissed, unpaidStaysDismissed, type StoredDismissal } from "./attention-dismissal";
+import { isDismissed, type StoredDismissal } from "./attention-dismissal";
 
 export type DismissedRow = {
   itemKey: string;
-  instanceToken: string;
   who: string;
   label: string;
   detail: string | null;
@@ -14,13 +13,8 @@ export type DismissedRow = {
   actionLabel: string;
 };
 
-export const unpaidToken = (cents: number): string => `c${Math.max(0, Math.trunc(cents))}`;
-const centsOfToken = (token: string): number | null => (/^c\d{1,12}$/.test(token) ? Number(token.slice(1)) : null);
-
 export function itemIdentity(item: AttentionItem): AttentionIdentity | null {
-  if (item.kind === "unpaid") {
-    return item.balance?.kind === "owed" ? { itemKey: item.id, instanceToken: unpaidToken(item.balance.outstandingCents) } : null;
-  }
+  if (item.kind === "unpaid" && !item.stamp) return null;
   const id = attentionIdentity(item, item.stamp);
   return id.instanceToken === "unstamped" ? null : id;
 }
@@ -31,16 +25,8 @@ export function studioIdentity(item: DashboardTodoItem): AttentionIdentity | nul
   return raw === "" ? null : { itemKey: item.id, instanceToken: safeToken(raw) };
 }
 
-function hidden(item: AttentionItem, dismissals: ReadonlyArray<StoredDismissal>): boolean {
-  if (item.kind === "unpaid") {
-    if (item.balance?.kind !== "owed") return false;
-    const live = item.balance.outstandingCents;
-    return dismissals.some((d) => {
-      if (d.itemKey !== item.id) return false;
-      const was = centsOfToken(d.instanceToken);
-      return was !== null && unpaidStaysDismissed(was, live);
-    });
-  }
+function hidden(item: AttentionItem, dismissals: ReadonlyArray<StoredDismissal>, hiddenUnpaidKeys: ReadonlySet<string>): boolean {
+  if (item.kind === "unpaid") return hiddenUnpaidKeys.has(item.id);
   const id = itemIdentity(item);
   return id !== null && isDismissed(id, dismissals);
 }
@@ -48,18 +34,16 @@ function hidden(item: AttentionItem, dismissals: ReadonlyArray<StoredDismissal>)
 export function applyDismissals(
   needs: NeedsAttention,
   dismissals: ReadonlyArray<StoredDismissal>,
+  hiddenUnpaidKeys: ReadonlySet<string>,
 ): { shown: NeedsAttention; dismissed: DismissedRow[] } {
   const dismissed: DismissedRow[] = [];
   const clients: AttentionClient[] = [];
   for (const card of needs.clients) {
     const keep: AttentionItem[] = [];
     for (const item of card.items) {
-      if (hidden(item, dismissals)) {
-        const id = itemIdentity(item)!;
-        const stored = dismissals.find((d) => d.itemKey === item.id);
+      if (hidden(item, dismissals, hiddenUnpaidKeys)) {
         dismissed.push({
-          itemKey: id.itemKey,
-          instanceToken: stored?.instanceToken ?? id.instanceToken,
+          itemKey: item.id,
           who: card.clientName,
           label: item.label,
           detail: item.detail,
@@ -77,7 +61,6 @@ export function applyDismissals(
     if (id !== null && isDismissed(id, dismissals)) {
       dismissed.push({
         itemKey: id.itemKey,
-        instanceToken: id.instanceToken,
         who: item.subject.label,
         label: item.reason,
         detail: item.detail,
