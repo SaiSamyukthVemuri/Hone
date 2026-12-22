@@ -251,7 +251,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "HON-93: alert the operator once per studio per UTC day when a studio that texted in the last 30 days is refused only by HONE_SMS_STUDIO_ALLOWLIST.",
     why:
       "Runs only from the appointment SMS send path after the allowlist refused that studio, and only in production. Every read is scoped to " +
-      "that one studio id: one sms_outbound_messages existence check over the last 30 days, and one ops_alerts read of its own event for " +
+      "that one studio id: one check over the last 30 days that an appointment of its has a text-sent time, and one ops_alerts read of its own event for " +
       "that studio since UTC midnight to dedupe. The alert carries the studio id and the refusal reason only, never a phone number or client. " +
       "It never throws and never changes the refusal.",
     scopeGuard: "input.studioId",

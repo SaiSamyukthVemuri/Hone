@@ -10,8 +10,8 @@ export const ALLOWLIST_ALARM_MESSAGE =
   "Add the studio named in this alert's details back to the allowlist, or confirm it should stop texting.";
 
 const RECENT_SEND_DAYS = 30;
-// Constraint: "reached" is the provider-holds-it set that sms_outbound_messages_sid_when_reached_ck names.
-const REACHED_STATUSES = ["accepted", "queued", "sending", "sent", "delivered", "undelivered", "failed"] as const;
+// Constraint: read here, not from sms_outbound_messages: 0206 lets no application role read that table.
+const SENT_COLUMNS = ["sms_confirmation_sent_at", "sms_reminder_24h_sent_at", "sms_reminder_2h_sent_at"] as const;
 
 export type AllowlistAlarmOutcome =
   | "alerted"
@@ -38,11 +38,10 @@ export async function alarmActiveStudioNotAllowlisted(
     if ((await readStudioSmsPauseState(admin, input.studioId)) === "paused") return "studio_paused";
     const since = new Date(now.getTime() - RECENT_SEND_DAYS * 86_400_000).toISOString();
     const sent = await admin
-      .from("sms_outbound_messages")
+      .from("appointments")
       .select("id")
       .eq("studio_id", input.studioId)
-      .in("status", [...REACHED_STATUSES])
-      .gte("created_at", since)
+      .or(SENT_COLUMNS.map((c) => `${c}.gte."${since}"`).join(","))
       .limit(1);
     if (sent.error || !Array.isArray(sent.data)) return "unreadable";
     if (sent.data.length === 0) return "no_recent_sends";

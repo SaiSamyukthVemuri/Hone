@@ -1,8 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 import { Client } from "pg";
-import { adminQuery, closePool, resolveLocalDbUrl } from "./helpers/harness";
+vi.unmock("@/lib/sms/studio-allowlist");
+import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
+import { alarmActiveStudioNotAllowlisted } from "@/lib/sms/allowlist-alarm";
+import { adminQuery, closePool, resolveLocalDbUrl, seedStudio } from "./helpers/harness";
 
 // HON-93 / migration 0513: the allowlist alarm's insert is its daily claim. Synthetic ids only; run on an owned stack.
 const UP = readFileSync("supabase/migrations/0513_sms_allowlist_alarm_daily_claim.sql", "utf8");
@@ -94,5 +97,27 @@ describe("0513: one allowlist alarm per studio per UTC day", () => {
     await adminQuery(`delete from public.ops_alerts where safe_details->>'studio_id' = $1 and created_at = '2026-12-18T11:00:00Z'`, [id]);
     expect(await runFile(UP)).toBe("");
     expect(await insertOn(null, EVENT, id, "2026-12-18T12:00:00Z")).toBe("23505");
+  });
+});
+
+describe("the alarm itself, with the database role the application has", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  it("raises once for a studio that texted and is left off the list, and not for one that never texted", async () => {
+    vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", E2E_SUPABASE_URL);
+    vi.stubEnv("SUPABASE_SERVICE_ROLE_KEY", E2E_SERVICE_ROLE_KEY);
+    vi.stubEnv("VERCEL_ENV", "production");
+    vi.stubEnv("OPS_ALERT_EMAILS", "");
+    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", randomUUID());
+    const texting = await seedStudio("allowlist-alarm");
+    const quiet = await seedStudio("allowlist-alarm-quiet");
+    studios.push(texting.studioId, quiet.studioId);
+    const client = await adminQuery(`insert into public.clients (studio_id, name) values ($1, 'Alarm client') returning id`, [texting.studioId]);
+    await adminQuery(
+      `insert into public.appointments (studio_id, client_id, practitioner_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status, sms_reminder_24h_sent_at)
+       values ($1, $2, $3, now() + interval '1 day', now() + interval '1 day 30 minutes', 30, 0, now() + interval '1 day 30 minutes', 'confirmed', now())`,
+      [texting.studioId, client.rows[0]!.id, texting.practitionerId],
+    );
+    const alarm = (studioId: string) => alarmActiveStudioNotAllowlisted({ studioId, textingEnabled: true });
+    expect([await alarm(texting.studioId), await alarm(texting.studioId), await alarm(quiet.studioId)]).toEqual(["alerted", "already_alerted_today", "no_recent_sends"]);
   });
 });
