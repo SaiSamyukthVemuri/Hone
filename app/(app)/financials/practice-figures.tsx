@@ -126,7 +126,7 @@ function StillOwed({
 }) {
   return (
     <section data-testid="practice-still-owed" className={PANEL}>
-      <SectionLabel as="h2">Still owed</SectionLabel>
+      <SectionLabel as="h2">Outstanding payments</SectionLabel>
       {owed.ok ? (
         <>
           {owed.items.length === 0 ? (
