@@ -220,6 +220,7 @@ export const BROWSER_GROUPS = {
       "practitioner-reassignment-studio-b.spec.ts",
       "practitioner-schedule-owner.spec.ts",
       "practitioner-schedule-studio-b.spec.ts",
+      "my-availability.spec.ts",
     ],
   },
   marketing: {
