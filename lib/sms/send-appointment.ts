@@ -32,6 +32,7 @@ import {
   type ConsentGateInput,
 } from "./consent-gate";
 import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
+import { isSmsDestinationInScope } from "./phone";
 import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderRefusal, type StudioSenderResolution } from "./studio-sender";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
@@ -400,6 +401,10 @@ async function sendReminder(
     await alarmIfAllowlistRefused(args.studio.id, sender.reason);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
+  // Constraint: before the claim, so a phone this sender never texts spends nothing and is no failure alert.
+  if (!isSmsDestinationInScope(gate.normalizedPhone, smsDestinationScope(sender))) {
+    return { ok: false, skipped: true, reason: "outside_sender_scope" };
+  }
 
   const readPermission = () => checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
@@ -701,6 +706,10 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   if (!sender.ok) {
     await alarmIfAllowlistRefused(args.studio.id, sender.reason);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
+  }
+  // Constraint: before the claim, so a phone this sender never texts spends nothing and is no failure alert.
+  if (!isSmsDestinationInScope(gate.normalizedPhone, smsDestinationScope(sender))) {
+    return { ok: false, skipped: true, reason: "outside_sender_scope" };
   }
 
   const readPermission = () => checkAppointmentSmsPermission(args.admin, {
