@@ -15,6 +15,7 @@ import {
   shouldIgnoreLiveModeEvent,
 } from "@/lib/billing/payment-webhook-reconciliation";
 import {
+  ClientEmailRetryError,
   PaymentDeclineCleanupRetryError,
   PaymentOriginalBindingPendingError,
 } from "@/lib/billing/payment-webhook-reconciliation";
@@ -184,7 +185,8 @@ export async function POST(req: Request): Promise<Response> {
       logInternal("stripe_webhook_maintenance_deferred", { eventType: err.eventType });
     } else if (
       !(err instanceof PaymentOriginalBindingPendingError) &&
-      !(err instanceof PaymentDeclineCleanupRetryError)
+      !(err instanceof PaymentDeclineCleanupRetryError) &&
+      !(err instanceof ClientEmailRetryError)
     ) {
       logInternal("stripe_webhook_handler_failed", {
         eventId: event.id,

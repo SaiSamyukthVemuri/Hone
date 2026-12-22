@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 
 // 0557 (HON-311): source contract. Behaviour is proved on a real database by tests/db/refund-email-read-0557.db.test.ts.
 const up = readFileSync("supabase/migrations/0557_refund_settled_at_and_email_read.sql", "utf8");
@@ -8,10 +7,6 @@ const down = readFileSync("supabase/rollbacks/0557_refund_settled_at_and_email_r
 const READS = ["read_payment_refund_for_email(uuid, uuid)", "read_payment_refund_ids_for_email(uuid, text[])"];
 
 describe("0557 refund settlement time and the refund email's read", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0557")).toBe(true);
-  });
-
   it("orders its apply before the application and wraps both directions in a transaction", () => {
     expect(up).toContain("-- ORDER: apply BEFORE the application change ships");
     for (const f of [up, down]) {

@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { editSessionStartedAtAction } from "./actions";
 
@@ -26,10 +27,20 @@ export function EditSessionStartedAt({
   const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
   const [pending, startTransition] = useTransition();
+  const [base, setBase] = useState(startedAtIso);
 
   useEffect(() => {
+    if (open) return;
     setValue(toDateTimeLocalString(startedAtIso));
-  }, [startedAtIso]);
+    setBase(startedAtIso);
+  }, [startedAtIso, open]);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  useRegisterVisitSaver("session-started-at", "Session start time", rootRef, () => {
+    const edited = open && value !== toDateTimeLocalString(startedAtIso);
+    if (!edited && !pending) return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    return Promise.resolve<SaveOutcome>({ status: "held", message: "The new start time is not saved yet. Save it or cancel it first." });
+  });
 
   function handleCancel() {
     setOpen(false);
@@ -53,6 +64,7 @@ export function EditSessionStartedAt({
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
     fd.set("new_started_at", local.toISOString());
+    fd.set("expected_started_at", base);
 
     startTransition(async () => {
       const result = await editSessionStartedAtAction(fd);
@@ -67,15 +79,18 @@ export function EditSessionStartedAt({
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-baseline gap-3 text-sm text-neutral-500">
+    <div ref={rootRef} className="flex flex-col gap-2">
+      <div data-recorded-start-line="" className="flex flex-wrap items-baseline gap-3 text-sm text-neutral-500">
         <span>
           Started <FormattedDateTime iso={startedAtIso} />
         </span>
         {!open && (
           <button
             type="button"
-            onClick={() => setOpen(true)}
+            onClick={() => {
+              setBase(startedAtIso);
+              setOpen(true);
+            }}
             className="text-xs font-medium text-neutral-700 hover:underline dark:text-neutral-300"
           >
             Edit time

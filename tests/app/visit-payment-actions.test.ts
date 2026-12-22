@@ -20,6 +20,7 @@ const S = vi.hoisted(() => ({
   injectAttempt: false,
   liveDeployment: false,
   refundNotices: [] as unknown[],
+  steps: [] as unknown[],
 }));
 vi.mock("@/lib/billing/refund-confirmation-email", () => ({
   notifyClientOfRefundSafely: async (a: unknown) => { S.refundNotices.push(a); return "disabled"; },
@@ -37,7 +38,7 @@ vi.mock("@/lib/billing/visit-payments", () => ({
     return { ok: true, ledger: S.injectAttempt && S.attemptReadable ? { ...l, cards: [...l.cards, { kind: "card", id: "44444444-4444-4444-8444-444444444444", amountCents: 10000, status: "succeeded", at: "t", platformFeeCents: null, test: S.attemptMode !== true }] } : S.ledger };
   },
   readRefundRow: async (studioId: string, id: string) => ({ id, studioId, attemptId: "44444444-4444-4444-8444-444444444444", amountCents: 4000, status: "pending_stripe", source: "hone" }),
-  callCommand: async (fn: string, args: Record<string, unknown>) => { S.commandCalls.push([fn, args]); return S.command; },
+  callCommand: async (fn: string, args: Record<string, unknown>) => { S.commandCalls.push([fn, args]); S.steps.push(fn); return S.command; },
 }));
 vi.mock("@/lib/billing/payment-partial-refund", () => ({
   refundCardPaymentPartial: async (a: unknown) => { S.refundCalls.push(a); return S.refundOutcome; },
@@ -76,11 +77,13 @@ import {
   getSplitStateAction, startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction,
 } from "@/app/(app)/visit-payment-actions";
 import { commandNote } from "@/lib/billing/visit-payments-core";
+vi.mock("@/lib/billing/prepared-charge-expiry", async (actual) => ({ ...(await actual<object>()), isPreparedChargeExpired: () => false, expireStalePreparedCharges: async (_admin: unknown, scope: unknown) => { S.steps.push(["expire", scope]); return { ok: true, expired: 0 }; } }));
 const APPT = "22222222-2222-4222-8222-222222222222";
 const SUB = "33333333-3333-4333-8333-333333333333";
 const PAY = "44444444-4444-4444-8444-444444444444";
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 beforeEach(() => {
+  S.steps = [];
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
   S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundNotices = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
@@ -127,6 +130,26 @@ describe("amounts and ids are parsed strictly; the studio comes from the session
     const out = await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "50", submission_id: SUB }));
     expect(out).toMatchObject({ ok: true, code: "already_recorded" });
     expect(out.note.tone).toBe("info");
+  });
+});
+describe("an expired prepared card charge frees its amount before another tender", () => {
+  it("records the expiry of the visit's stale card preparations before recording cash", async () => {
+    const out = await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "50", submission_id: SUB }));
+    expect(out).toMatchObject({ ok: true, code: "recorded" });
+    expect(S.steps).toEqual([
+      ["expire", { studioId: "11111111-1111-4111-8111-111111111111", appointmentId: APPT, chargeReason: "session_payment" }],
+      "record_visit_external_payment",
+    ]);
+  });
+  it("expires stale card preparations across the whole visit, not only the newest chart, before preparing another card payment", async () => {
+    const out = await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "50.00", submission_id: SUB, expected_currency: "cad" }));
+    expect(out).toMatchObject({ ok: true });
+    expect(S.steps).toEqual([["expire", { studioId: "11111111-1111-4111-8111-111111111111", appointmentId: APPT, chargeReason: "session_payment" }]]);
+    expect(S.inserts).toHaveLength(1);
+  });
+  it("expires nothing for a malformed request", async () => {
+    await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "0", submission_id: SUB }));
+    expect(S.steps).toEqual([]);
   });
 });
 describe("transfers and refunds", () => {

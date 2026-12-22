@@ -132,6 +132,7 @@ export async function sendEmailSafely(opts: {
   icsContent?: string;
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
   studioIdentity?: StudioEmailIdentity;
+  idempotencyKey?: string;
 }): Promise<EmailSendResult> {
   const transport = getResendTransport();
   if (!transport) {
@@ -180,7 +181,9 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    const sendPromise = transport.emails.send(payload);
+    const sendPromise = opts.idempotencyKey
+      ? transport.emails.send(payload, { idempotencyKey: opts.idempotencyKey })
+      : transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
         reject(new Error("__timeout__")),
@@ -391,6 +394,7 @@ export async function sendBookingConfirmationToClient(params: {
   treatmentTimeLine: string | null;
   appBaseUrl: string;
   nameReader?: unknown;
+  returningClientMatch?: boolean;
 }): Promise<EmailSendResult> {
   if (!params.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
@@ -416,6 +420,7 @@ export async function sendBookingConfirmationToClient(params: {
     rescheduleUrl: links.rescheduleUrl,
     intakeUrl: params.intakeUrl,
     portalLoginUrl: portalLoginUrlForStudio(params.studio),
+    returningClientMatch: params.returningClientMatch === true,
     preCareInstructions: params.service?.pre_care_instructions ?? null,
     treatmentTimeLine: params.treatmentTimeLine,
     bookingReference: emailBookingReference(params.appointment.id),
