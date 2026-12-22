@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { areaPathD, barLayout, drawnValues, isolatedPoints, lineLayout, linePathD, niceAxis, segmentShares, truncateLabel } from "@/lib/business-analytics/chart-geometry";
+import { areaPathD, barLayout, drawnValues, isolatedPoints, lineLayout, linePathD, niceAxis, ringPartAt, segmentShares, truncateLabel } from "@/lib/business-analytics/chart-geometry";
 describe("axis", () => {
   it("is zero-based and covers the data in at most the requested steps", () => {
     for (const m of [1, 7, 99, 100, 101, 2499, 2500, 2501, 123456, 0.4]) {
@@ -123,5 +123,17 @@ describe("the axis is scaled from what is drawn", () => {
     expect(drawnValues(values, -2)).toEqual([]);
     const axis = niceAxis(5, 4);
     expect(lineLayout(values, axis, 3, 300, 100).length).toBe(drawnValues(values, 3).length);
+  });
+});
+describe("the ring part under a point", () => {
+  const quarters = segmentShares(["a", "b", "c", "d"].map((key) => ({ key, value: 1 })));
+  it("starts at twelve o'clock and goes clockwise", () => {
+    expect(ringPartAt(quarters, 1, -5)).toBe("a");
+    expect(ringPartAt(quarters, 5, 1)).toBe("b");
+    expect(ringPartAt(quarters, -1, 5)).toBe("c");
+    expect(ringPartAt(quarters, -5, -1)).toBe("d");
+  });
+  it("an empty ring has no part", () => {
+    expect(ringPartAt([], 1, 1)).toBeNull();
   });
 });
