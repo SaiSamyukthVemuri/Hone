@@ -1,6 +1,6 @@
 "use client";
 
-import { deviceModelLabel, machineModelLabel, machineUnitLabel, shownUnitName } from "@/lib/machines/display-name";
+import { machineModelLabel, machineUnitLabel, shownUnitName } from "@/lib/machines/display-name";
 import { recordedSummary } from "@/lib/machines/recorded-count";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -332,7 +332,7 @@ function MachineFirstSetupPanelImpl({
   const chosenModel = legacyChosen
     ? (legacyMachine?.label ?? null)
     : chosen
-      ? deviceModelLabel(chosen.device, chosen.profile)
+      ? machineModelLabel(chosen.profile)
       : Boolean(blockId) && savedDeviceId !== null
         ? `${unitNames[savedDeviceId] ?? "Saved machine"} (no longer available)`
         : null;
@@ -538,7 +538,7 @@ function MachineFirstSetupPanelImpl({
       )}
       {scope && nativeLocked && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
-          {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has Apilus XCell readings. Add a new area to chart another machine."}
+          {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has Apilus XCell Pur readings. Add a new area to chart another machine."}
         </p>
       )}
 
@@ -862,7 +862,7 @@ function PersistenceStatus({
 
 function suggestedUnitLabel(
   suggested: { deviceId: string; displayName: string },
-  selectable: ReadonlyArray<{ device: { deviceId: string; displayName: string; isUnspecified?: boolean }; profile: Parameters<typeof machineUnitLabel>[1] }>,
+  selectable: ReadonlyArray<{ device: { deviceId: string; displayName: string }; profile: Parameters<typeof machineUnitLabel>[1] }>,
 ): string {
   const live = selectable.find((s) => s.device.deviceId === suggested.deviceId);
   return live ? machineUnitLabel(live.device, live.profile) : suggested.displayName;

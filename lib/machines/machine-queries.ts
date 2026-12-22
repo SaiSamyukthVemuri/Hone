@@ -3,7 +3,6 @@ import { dbErrorCode, dbFailureCode } from "@/lib/logging/error-class";
 import { shownUnitName } from "./display-name";
 import type { ReadingValue } from "./profile-contract";
 import type { StudioDevice } from "./selection";
-import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
 
 export type MachineDbError = {
   message: string;
@@ -174,21 +173,6 @@ export async function machinesByIds(
       retiredAt: r.retired_at,
     })),
   };
-}
-
-// Constraint: null means the read failed, so a caller names the machine generically instead of guessing a model.
-export async function unspecifiedMachineIds(db: MachineDb): Promise<ReadonlySet<string> | null> {
-  try {
-    const { data, error } = await db
-      .from("studio_machines")
-      .select("id")
-      .eq("is_unspecified", true)
-      .eq("machine_profile_id", XCELL_PUR_PROFILE_ID)
-      .limit(200);
-    return error ? null : new Set(((data ?? []) as Array<{ id: string }>).map((r) => r.id));
-  } catch {
-    return null;
-  }
 }
 
 export async function listStudioMachines(

@@ -2,8 +2,8 @@ import { currentProfile, type MachineProfile } from "./profile-contract";
 
 export const LEGACY_MACHINE_PROFILE_ID = "dectro-apilus:xcell";
 
-// Constraint: no registered unit means the model is unknown, so this name never says Pur or Pro (HON-81).
-export const UNSPECIFIED_XCELL_LABEL = "Apilus XCell";
+// Constraint: owner decision 22 Dec 2026, every xCell record is an Apilus XCell Pur, registered or not (HON-81).
+export const XCELL_PUR_NAME = "Apilus XCell Pur";
 
 export const LEGACY_MACHINE_OPTION_VALUE = "legacy:xcell";
 
@@ -16,7 +16,7 @@ export function legacyMachineOffer(
   if (!entry) return null;
   return {
     profileId: entry.profileId,
-    label: UNSPECIFIED_XCELL_LABEL,
+    label: XCELL_PUR_NAME,
   };
 }
 

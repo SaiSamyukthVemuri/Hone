@@ -1,6 +1,6 @@
 import { chronology, type ChronologyEntry } from "@/lib/machines/capture-chronology";
 import { readingsInContractOrder, recordedUnitLabel } from "@/lib/machines/charting";
-import { deviceModelLabel } from "@/lib/machines/display-name";
+import { machineModelLabel } from "@/lib/machines/display-name";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { findMode, modeFields, recordedProfile } from "@/lib/machines/profile-contract";
 import type { MachineMode, MachineProfile } from "@/lib/machines/profile-contract";
@@ -47,7 +47,6 @@ export function recordedFieldLabels(
 export function latestMachineSetup(
   readings: readonly RecordedReading[],
   catalogue: readonly MachineProfile[],
-  isUnspecified: (reading: Pick<RecordedReading, "deviceId" | "profileId">) => boolean = () => false,
 ): MachineSetupSummary | null {
   if (readings.length === 0) return null;
   const entries = chronology(readings);
@@ -84,5 +83,5 @@ export function latestMachineSetup(
         value: unit ? `${formatRecordedValue(r)} ${unit}` : formatRecordedValue(r),
       };
     });
-  return { machine: profile ? deviceModelLabel({ isUnspecified: isUnspecified(latest) }, profile) : null, readings: out };
+  return { machine: profile ? machineModelLabel(profile) : null, readings: out };
 }

@@ -237,7 +237,7 @@ describe("xCell Pur: the publication plan and the existing workflow are unchange
     expect(sliceViolations(pending, { acceptDeviceConfirmed: true }).some((v) => /verification pending-evidence/.test(v.reason))).toBe(true);
   });
   it("keeps the existing unit-less xCell offer on its profile, named without a variant (HON-81)", () => {
-    expect(legacyMachineOffer(MACHINE_CATALOGUE)).toEqual({ profileId: "dectro-apilus:xcell", label: "Apilus XCell" });
+    expect(legacyMachineOffer(MACHINE_CATALOGUE)).toEqual({ profileId: "dectro-apilus:xcell", label: "Apilus XCell Pur" });
   });
   it("is a different profile from Senior and Junior 3G, whose published contracts it does not touch", () => {
     expect(pur.profileId).not.toMatch(/senior|junior/);

@@ -871,7 +871,7 @@ describe("a saved area that already holds xCell Pur readings takes no native mac
     expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
     expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
     expect(sel.value).toBe("legacy:xcell");
-    expect(host!.textContent).toContain("This area already has Apilus XCell readings");
+    expect(host!.textContent).toContain("This area already has Apilus XCell Pur readings");
   });
   it("NEGATIVE CONTROL: the same pick on an area WITHOUT legacy readings is written", async () => {
     await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });

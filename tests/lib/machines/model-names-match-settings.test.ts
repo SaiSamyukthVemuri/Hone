@@ -4,15 +4,14 @@ import { describe, expect, it } from "vitest";
 import { MachinePriorSetup } from "../../../components/machines/machine-prior-setup";
 import { savedBlockMachineLabel } from "../../../lib/machines/block-machine-label";
 import { MACHINE_CATALOGUE } from "../../../lib/machines/catalogue";
-import { machineModelLabel, machineUnitLabel } from "../../../lib/machines/display-name";
+import { machineModelLabel, machineUnitLabel, shownUnitName } from "../../../lib/machines/display-name";
 import { legacyMachineOffer } from "../../../lib/machines/legacy-machine";
 import { listStudioMachines, machinesByIds, type MachineDb, type RecordedReading } from "../../../lib/machines/machine-queries";
-import type { StudioDevice } from "../../../lib/machines/selection";
 import { STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "../../../lib/machines/studio-machine-settings";
 import { XCELL_PUR_PROFILE_ID } from "../../../lib/machines/xcell-pur";
 
-// HON-81 (Chloe, 27 Nov): the chart and Settings use the same Apilus model names, and a record with no
-// registered unit never guesses whether it was a Pur or a Pro.
+// HON-81 (Chloe, 27 Nov): the chart and Settings use the same Apilus model names. Owner decision, 22 Dec 2026:
+// every existing xCell entry is an Apilus xCell Pur and is shown with that name.
 const latest = (id: string) => MACHINE_CATALOGUE.filter((p) => p.profileId === id).at(-1)!;
 const pur = latest(XCELL_PUR_PROFILE_ID);
 
@@ -33,9 +32,9 @@ describe("chart model names match Settings", () => {
   });
 });
 
-describe("the unit-less xCell route is generic, offered and saved alike", () => {
-  it("is offered for a new area as Apilus XCell, with no variant", () => {
-    expect(legacyMachineOffer(MACHINE_CATALOGUE)).toEqual({ profileId: "dectro-apilus:xcell", label: "Apilus XCell" });
+describe("the unit-less xCell route is an xCell Pur, offered and saved alike", () => {
+  it("is offered for a new area as Apilus XCell Pur", () => {
+    expect(legacyMachineOffer(MACHINE_CATALOGUE)).toEqual({ profileId: "dectro-apilus:xcell", label: "Apilus XCell Pur" });
   });
 
   it("reopens a saved unit-less block with the same name it was offered under", () => {
@@ -44,7 +43,7 @@ describe("the unit-less xCell route is generic, offered and saved alike", () => 
       { studio_machine_id: null, machine_profile_id: "dectro-apilus:xcell" },
       { scope: null, devices: [], catalogue: MACHINE_CATALOGUE, legacyMachine: offer },
     );
-    expect(label).toBe("Apilus XCell");
+    expect(label).toBe("Apilus XCell Pur");
   });
 });
 
@@ -97,24 +96,22 @@ describe("stored unit names are read with their Settings name", () => {
   });
 });
 
-describe("a record made with no registered machine never names a Pur (MultiPlex placeholder)", () => {
-  const placeholder: StudioDevice = {
-    deviceId: "u9", studioId: "s1", profileId: XCELL_PUR_PROFILE_ID, profileVersion: pur.version,
-    displayName: "Machine not specified", installedOptions: [], retiredAt: null, isUnspecified: true,
-  };
+describe("a record made with no registered machine is an xCell Pur (MultiPlex placeholder)", () => {
+  const PLACEHOLDER = "Machine not specified";
 
-  it("the picker label is generic, while a registered Pur keeps its name", () => {
-    expect(machineUnitLabel(placeholder, pur)).toBe("Machine not specified · Apilus XCell");
-    expect(machineUnitLabel({ ...placeholder, displayName: "Room 2", isUnspecified: false }, pur)).toBe("Room 2 · Apilus XCell Pur");
+  it("the picker shows the model once, and a registered Pur keeps its own name", () => {
+    expect(machineUnitLabel({ displayName: PLACEHOLDER }, pur)).toBe("Apilus XCell Pur");
+    expect(machineUnitLabel({ displayName: "Room 2" }, pur)).toBe("Room 2 · Apilus XCell Pur");
   });
 
-  it("the previous treatment card is generic", () => {
+  it("the previous treatment card and its unit name say Apilus XCell Pur once", () => {
     const reading = {
       captureId: "c1", deviceId: "u9", profileId: pur.profileId, profileVersion: pur.version, modeKey: pur.modes[0]!.key, groupKey: "g1", channels: [], revision: 1,
       fieldKey: "k", nativeUnit: null, decimals: 0, value: { kind: "text", value: "x" }, recordedAt: null, stageKey: null,
     } as unknown as RecordedReading;
-    const html = renderToStaticMarkup(createElement(MachinePriorSetup, { readings: [reading], catalogue: MACHINE_CATALOGUE, unitNames: { u9: "Machine not specified" } }));
-    expect(html).toContain("Apilus XCell");
-    expect(html).not.toContain("Apilus XCell Pur");
+    const unit = shownUnitName(PLACEHOLDER, XCELL_PUR_PROFILE_ID);
+    const html = renderToStaticMarkup(createElement(MachinePriorSetup, { readings: [reading], catalogue: MACHINE_CATALOGUE, unitNames: { u9: unit } }));
+    expect(html.match(/Apilus XCell Pur/g)).toHaveLength(1);
+    expect(html).not.toContain(PLACEHOLDER);
   });
 });

@@ -76,7 +76,7 @@ describe("one xCell, one name", () => {
     const renamed: Record<string, string> = {
       "dectro-apilus:senior-3g": "Apilus Senior 3G",
       "dectro-apilus:junior-3g": "Apilus Junior 3G",
-      "dectro-apilus:xcell": "Apilus XCell",
+      "dectro-apilus:xcell": "Apilus XCell Pur",
     };
     for (const p of MACHINE_CATALOGUE.filter((x) => x.profileId !== XCELL_PUR_PROFILE_ID)) {
       const expected = renamed[p.profileId] ?? `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;
