@@ -247,7 +247,7 @@ export function MobileDayTimeline({
                   {label}
                   {scope && <span data-block-scope="" className="font-normal"> · {scope}</span>}
                 </div>
-                <div className="truncate text-[10px] tabular-nums opacity-70">
+                <div className="truncate text-[10px] tabular-nums opacity-90">
                   {timeRangeLabel(
                     formatTimeForStudio(start, tz, timeFormat),
                     formatTimeForStudio(end, tz, timeFormat),
@@ -288,7 +288,7 @@ export function MobileDayTimeline({
                 {label}
                 {scope && <span data-block-scope="" className="font-normal"> · {scope}</span>}
               </span>
-              <span className="truncate text-[10px] tabular-nums opacity-70">
+              <span className="truncate text-[10px] tabular-nums opacity-90">
                 {timeRangeLabel(
                   formatTimeForStudio(start, tz, timeFormat),
                   formatTimeForStudio(end, tz, timeFormat),
@@ -375,7 +375,7 @@ export function MobileDayTimeline({
                 />
               )}
               {showService && (
-                <div className="truncate text-[10px] opacity-70">
+                <div className="truncate text-[10px] opacity-90">
                   {serviceName}
                 </div>
               )}
