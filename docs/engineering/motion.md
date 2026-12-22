@@ -97,6 +97,9 @@ import { Presence } from "@/components/motion/presence";
 
 - When it closes, the last content stays for the exit, but it is inert, hidden from assistive tech and no longer
   `aria-modal` at once, and focus is back on the opener. Never wait for the exit before running an action.
+- A panel, sheet, menu or native `<dialog>` fades in at its final size and place. It scales or slides only on the way
+  out, when it is inert. So a 44px control is 44px from the first frame it can be pressed, and a press cannot land on
+  something that was still moving. A drawer slides in from its edge.
 - It takes no space of its own, but it is a `<div>`: do not put it directly inside a `<ul>`, `<tr>` or `<p>`.
 - With a portal, put it inside: `createPortal(<Presence>…</Presence>, document.body)`.
 - If the parent mounts the component only while it is open, the parent must hold the `Presence`, or there is no exit.

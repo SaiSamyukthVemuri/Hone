@@ -109,6 +109,36 @@ describe("base rules for controls", () => {
   });
 });
 
+describe("a layer that opens", () => {
+  const ruleOf = (d: Declaration): string => {
+    let p: unknown = d.parent;
+    while (p && (p as Rule).type !== "rule") p = (p as Rule).parent;
+    return flat((p as Rule | undefined)?.selector ?? "");
+  };
+  const entering = (prop: string) => {
+    const found: Array<{ selector: string }> = [];
+    css.walkDecls(prop, (d) => { if (around(d).includes("@starting-style") && /data-motion|dialog/.test(ruleOf(d))) found.push({ selector: ruleOf(d) }); });
+    return found;
+  };
+  it("never enters smaller than it is, so a 44px control inside is 44px from its first frame", () => {
+    expect(entering("opacity").length).toBeGreaterThanOrEqual(2);
+    expect(entering("scale").map((d) => d.selector)).toEqual([]);
+  });
+  it("only a side drawer and a notice travel in: a dialog, sheet or menu is where it will stay before it can be pressed", () => {
+    const moved = entering("translate").map((d) => /data-motion="(\w+)"/.exec(d.selector)?.[1] ?? d.selector);
+    expect([...new Set(moved)].sort()).toEqual(["drawer", "toast"]);
+  });
+  it("reopened while it was still leaving, it is back at full size at once", () => {
+    const props = new Map(declared("transition-property").map((d) => [d.selector, d.value]));
+    expect(props.get('[data-presence="open"] :is([data-motion="panel"], [data-motion="menu"], [data-motion="sheet"])')).toBe("opacity");
+    expect(props.get(":where(dialog[open]):where(:not(.marketing-surface *))")).toBe("opacity");
+  });
+  it("takes no press while it leaves, which is the only time a dialog, sheet or menu moves", () => {
+    const inert = declared("pointer-events").filter((d) => d.value === "none").map((d) => d.selector);
+    expect(inert).toEqual(expect.arrayContaining(['[data-presence="closing"]', expect.stringContaining("dialog:not([open])")]));
+  });
+});
+
 describe("limits", () => {
   it("animates paint, not layout: native disclosure height is the only exception", () => {
     const layout = /(^|[\s,])(height|width|top|left|right|bottom|margin|padding|inset|grid-template-rows|max-height|all)(?=[\s,]|$)/;

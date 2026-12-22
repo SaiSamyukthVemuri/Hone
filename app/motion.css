@@ -162,8 +162,10 @@
  *   static   on screen since the page or component first rendered, never enters
  *   open     opened after that, so it enters
  *   closing  already inert, leaving
- * Each moving part names itself with data-motion. Sheets and drawers travel a
- * short way from their own edge, so focus never lands far off screen. */
+ * Each moving part names itself with data-motion. A panel, menu or sheet holds
+ * controls, so it fades in at its final size and place: nothing in it is ever
+ * smaller or elsewhere while it can be pressed. A drawer travels a short way from
+ * its own edge. The rest of the movement is on the way out, when all is inert. */
 @media not print {
   [data-presence] [data-motion] {
     transition-property: opacity, scale, translate;
@@ -172,6 +174,10 @@
   }
   [data-presence] :is([data-motion="menu"], [data-motion="toast"]) {
     transition-duration: var(--hone-duration-ui);
+  }
+  [data-presence="open"]
+    :is([data-motion="panel"], [data-motion="menu"], [data-motion="sheet"]) {
+    transition-property: opacity;
   }
   [data-motion="menu"] {
     transform-origin: top;
@@ -213,14 +219,8 @@
     [data-presence="open"] [data-motion] {
       opacity: 0;
     }
-    [data-presence="open"] :is([data-motion="panel"], [data-motion="menu"]) {
-      scale: 0.98;
-    }
     [data-presence="open"] [data-motion="toast"] {
       translate: 0 0.5rem;
-    }
-    [data-presence="open"] [data-motion="sheet"] {
-      translate: 0 1.5rem;
     }
     [data-presence="open"] [data-motion="drawer"] {
       translate: 1.5rem 0;
@@ -236,12 +236,6 @@
       translate: none;
       scale: 0.98;
     }
-    @starting-style {
-      [data-presence="open"] [data-motion="sheet"] {
-        translate: none;
-        scale: 0.98;
-      }
-    }
   }
 }
 
@@ -249,12 +243,11 @@
  * closing dialog out of the top layer at once, so there it closes instantly. */
 @media not print {
   :where(dialog[open]):where(:not(.marketing-surface *)) {
-    transition-property: opacity, scale;
+    transition-property: opacity;
     transition-duration: var(--hone-duration-overlay);
     transition-timing-function: ease-out;
     @starting-style {
       opacity: 0;
-      scale: 0.98;
     }
   }
   :where(dialog[open]):where(:not(.marketing-surface *))::backdrop {
