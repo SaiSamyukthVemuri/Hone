@@ -4,7 +4,7 @@ import type { PracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics"
 vi.mock("@/components/pending-link", () => ({
   PendingLink: ({ children }: { children: unknown }) => children,
 }));
-const base: Omit<PracticeDashboardMetrics, "money"> = {
+const base: PracticeDashboardMetrics = {
   period: "week",
   periodLabel: "this week",
   appointments: {
@@ -23,19 +23,15 @@ async function render(metrics: PracticeDashboardMetrics, livemode = false): Prom
     PracticeSnapshot({ metrics, livemode, selectedDay: "2026-10-20", todayLocal: "2026-10-20" }) as never,
   );
 }
-describe("HON-44 practice snapshot money is owner-only", () => {
-  it("renders no service value or payment figures without a money object", async () => {
-    const html = await render({ ...base, money: null });
+describe("HON-44 the practice snapshot shows no money, and its read stays owner-only", () => {
+  it("renders no service value or payment figures, also when a caller passes them", async () => {
+    const money = { bookedValueCents: 12000, completedValueCents: 12000, testPayments: { charged: 1, refunds: 1 } };
+    const html = await render({ ...base, money } as PracticeDashboardMetrics);
     expect(html).toContain("Appointments this week");
+    expect(html).not.toContain("120");
     expect(html).not.toMatch(/Service value|service value|Payments charged|Refunds|\$/);
   });
-  it.each([["test", false], ["live", true]])("in %s mode the Payments card makes no claim about money collected, because the dashboard tile already shows it", async (_mode, livemode) => {
-    const html = await render({ ...base, money: { bookedValueCents: 24000, completedValueCents: 12000, testPayments: { charged: 3, refunds: 1 } } as PracticeDashboardMetrics["money"] }, livemode);
-    expect(html).toContain("Payments");
-    expect(html).toContain(livemode ? "Payments charged" : "Test payments charged");
-    expect(html).not.toMatch(/collected revenue|not enabled yet/i);
-  });
-  it("the page requests money only for the owner", () => {
+  it("the page requests the studio metrics only for the owner", () => {
     const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
     expect(page).toMatch(
       /(?<![!\w])isOwner\s*\?\s*(?:timed\("dashboard\.practice-metrics",\s*\(\)\s*=>\s*)?getPracticeDashboardMetrics\(\s*studio\.id,\s*studio\.timezone,\s*period,\s*\{\s*viewerIsOwner:\s*true,?\s*\}\s*\)\)?\s*:\s*Promise\.resolve\(null\)/,

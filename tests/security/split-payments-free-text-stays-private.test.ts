@@ -95,7 +95,7 @@ describe("owner-written free text on money records stays private", () => {
       "lib/billing/owner-recorded-payment-receipts.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
-      "lib/dashboard/practice-metrics.ts",
+      "lib/finance/practice-money.ts",
       "lib/finance/statement-money-read.ts",
       "lib/practice-finance/repository.ts",
     ]);
@@ -108,11 +108,12 @@ describe("owner-written free text on money records stays private", () => {
     for (const cols of selects) expect(cols).not.toMatch(FREE_TEXT);
   });
 
-  it("the dashboard's refund count reads only the payment each refund belongs to, and only when money may be shown", () => {
-    const dashboard = read("lib/dashboard/practice-metrics.ts");
-    const reads = [...dashboard.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\s*\.select\("([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
+  it("the refund count beside service value reads only the payment each refund belongs to, after the owner check", () => {
+    const figures = read("lib/finance/practice-money.ts");
+    const reads = [...figures.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\s*\.select\("([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
     expect(reads).toEqual([["payment_refunds", "attempt_id"]]);
-    expect(dashboard).toMatch(/includeMoney\s*\?\s*supabase\s*\.from\("payment_refunds"\)/);
+    expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeGreaterThan(-1);
+    expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeLessThan(figures.indexOf('.from("'));
   });
 
   it("the owner receipt readers project payment evidence without owner-written text", () => {

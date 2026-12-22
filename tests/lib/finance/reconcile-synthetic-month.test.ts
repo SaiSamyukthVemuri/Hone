@@ -15,9 +15,9 @@ vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 import { SOURCES_COLLECTED_NOTE } from "@/lib/business-analytics/copy";
 import { loadOverview } from "@/lib/business-analytics/server/overview-read";
-import { getPracticeDashboardMetrics } from "@/lib/dashboard/practice-metrics";
 import { loadOwnerClientStatement } from "@/lib/finance/owner-client-statement";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
+import { loadPracticeMoneyFigures } from "@/lib/finance/practice-money";
 import { partialRefundedCents, refundPendingCents } from "@/lib/finance/statement-document";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { buildOverview } from "@/lib/practice-finance/overview";
@@ -147,10 +147,10 @@ describe("tax in Books over the synthetic month", () => {
   });
 });
 
-describe("refund count on the dashboard snapshot", () => {
+describe("refund count beside the service value figures", () => {
   beforeEach(() => { vi.useFakeTimers({ now: new Date("2026-11-30T18:00:00Z"), toFake: ["Date"] }); });
   afterEach(() => { vi.useRealTimers(); });
-  const refunds = async () => (await getPracticeDashboardMetrics(STUDIO, h.region.timezone, "month", { viewerIsOwner: true })).money?.testPayments.refunds;
+  const refunds = async () => (await loadPracticeMoneyFigures(STUDIO, h.region.timezone, "month", { viewerIsOwner: true })).refunds;
 
   it("counts refunds of split card payments as well as single card payments", async () => {
     use(CA);
