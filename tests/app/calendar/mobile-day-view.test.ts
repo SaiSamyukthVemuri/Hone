@@ -100,7 +100,7 @@ describe("mobile cards + create flow reuse existing paths (no new server actions
 });
 describe("month view tapping a date preserves the EXACT date (not the week start)", () => {
   it("page consumes ?day= as the selected day (already wired), anchoring the containing week", () => {
-    expect(PAGE).toMatch(/params\.day \?\? params\.week \?\? startOfWeek\(today\)/);
+    expect(PAGE).toMatch(/day \?\? week \?\? startOfWeek\(today\)/);
   });
 });
 describe("mobile + chooser (Book / Block) and block-time reuse", () => {
