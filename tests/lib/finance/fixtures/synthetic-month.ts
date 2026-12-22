@@ -66,7 +66,8 @@ export function fakeSupabase(rows: () => Rows): unknown {
   return {
     from: (table: string) => {
       const ops: Op[] = [];
-      let limit = 1000, from = 0, single = false, order: string[] = [], or = false;
+      const order: string[] = [];
+      let limit = 1000, from = 0, single = false, or = false;
       const cmp = (a: unknown, b: unknown) => (/^\d{4}-\d\d-\d\dT/.test(String(a)) ? Date.parse(String(a)) - Date.parse(String(b)) : String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
       const run = () => {
         if (or) throw new Error("fake: paging is not supported");

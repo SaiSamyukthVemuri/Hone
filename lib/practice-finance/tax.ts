@@ -18,7 +18,7 @@ export type VisitMoney = {
   readonly unresolvedCount?: number;
 };
 
-// Constraint: tax is known only when recorded rows cover every cent of the visit; fees are never taxed (0446) and money returned in full keeps no tax.
+// Constraint: rows must cover every cent; fees are never taxed (0446); money returned in full keeps none.
 export function recordedVisitTax(e: VisitTaxEvidence | undefined, visit: VisitMoney): number | null {
   const fees = visit.feeCollectedCents ?? 0;
   const collected = visit.grossCollectedCents - fees;
