@@ -1,0 +1,32 @@
+import { describe, expect, it } from "vitest";
+// @ts-expect-error -- a plain .mjs operator script with no type declarations
+import { parseRehearsalArgs, releaseMigrations } from "../../scripts/rehearse-texting-continuity.mjs";
+import { EXPECTED, EXPECTED_WAITLIST } from "../db/rehearsal/texting-continuity/expected";
+import { RECOVERY, runbookSql } from "../db/rehearsal/texting-continuity/runbook-sql";
+
+const LOCAL = { E2E_SUPABASE_URL: "http://127.0.0.1:57701", HONE_LOCAL_DB_URL: "postgresql://postgres:postgres@127.0.0.1:57702/postgres" };
+
+describe("the texting rehearsal", () => {
+  it("runs only against a stack on this machine", () => {
+    const argv = ["--today", "/a/today", "--out", "/a/out"];
+    expect(parseRehearsalArgs(argv, LOCAL)).toEqual({ today: "/a/today", out: "/a/out" });
+    expect(parseRehearsalArgs(argv, { ...LOCAL, HONE_LOCAL_DB_URL: "postgresql://postgres:x@db.example.com:5432/postgres" }).error).toMatch(/refused/);
+    expect(parseRehearsalArgs(argv, { ...LOCAL, E2E_SUPABASE_URL: "https://project.example.com" }).error).toMatch(/refused/);
+    expect(parseRehearsalArgs(argv, {}).error).toMatch(/required/);
+    expect(parseRehearsalArgs(["--out", "/a/out"], LOCAL).error).toMatch(/--today/);
+  });
+  it("applies what the new checkout adds, in order", () => {
+    expect(releaseMigrations(["0001_a.sql"], ["0003_c.sql", "0001_a.sql", "0002_b.sql", "README.md"])).toEqual(["0002_b.sql", "0003_c.sql"]);
+  });
+  it("runs each recovery statement as the runbook prints it", () => {
+    expect(runbookSql(RECOVERY.count)).toMatch(/^(with|select)\b/i);
+    expect(runbookSql(RECOVERY.find, { start: "2026-12-22T06:00:00Z" })).toContain("2026-12-22T06:00:00Z");
+    expect(runbookSql(RECOVERY.hold, { MessageSid: "SM1" })).toContain("record_sms_stop_holds('SM1'");
+    expect(() => runbookSql(RECOVERY.find)).toThrow(/still has/);
+    expect(() => runbookSql("a heading the runbook does not have")).toThrow(/no longer says/);
+  });
+  it("never expects a text to someone who said no", () => {
+    for (const [stage, people] of Object.entries(EXPECTED)) expect([stage, people.no_consent, people.stopped]).toEqual([stage, 0, 0]);
+    for (const [stage, people] of Object.entries(EXPECTED_WAITLIST)) expect([stage, people.answered_no]).toEqual([stage, 0]);
+  });
+});

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import {
-  WAITLIST_SMS_RETRY_DELAY_MS,
-  sendWaitlistInvitationSms,
-} from "@/lib/waitlist/delivery/sms";
+import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
+import { SMS_RETRY_DELAY_MS } from "@/lib/waitlist/delivery/retry";
 import { invitationExpiryLabel } from "@/lib/waitlist/delivery/policy";
+import type { WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
 import { pagedSource } from "@/tests/lib/sms/helpers/postgrest-pages";
+import { permissionRpc, TEST_STUDIO_SENDER, withRowStampFacts } from "@/tests/lib/sms/helpers/permission-facts";
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -18,6 +18,7 @@ const SID = `SM${"5e".repeat(16)}`;
 const TOKEN = "t".repeat(43);
 const URL_ = `https://hone.care/invitation/${TOKEN}`;
 const EXPIRES = "2026-10-09T17:00:00.000Z";
+const NOON_TORONTO = "2026-10-08T16:00:00.000Z";
 type Claim = Record<string, unknown>;
 const target = (over: Claim = {}): Claim => ({
   result: "claimed",
@@ -37,6 +38,7 @@ const h: {
   optedOutClients: Candidate[];
   prospectCandidates: Candidate[];
   lookupFails: boolean;
+  keywords: Array<{ sender: string | null; last_stop_at: string | null; last_start_at: string | null }>;
 } = {
   claim: { data: [target()], error: null },
   settle: "ok",
@@ -44,6 +46,7 @@ const h: {
   optedOutClients: [],
   prospectCandidates: [],
   lookupFails: false,
+  keywords: [],
 };
 function admin(): SupabaseClient {
   const clients = pagedSource(() => h.optedOutClients, { fail: () => h.lookupFails });
@@ -54,6 +57,11 @@ function admin(): SupabaseClient {
       return clients.query();
     },
     rpc(fn: string, args: Record<string, unknown>) {
+      const permission = permissionRpc(fn, args);
+      if (permission && fn === "sms_send_permission_facts") {
+        return Promise.resolve({ data: { ...(permission.data as object), keywords: withRowStampFacts(h.keywords, args.p_row_stop_at) }, error: null }) as never;
+      }
+      if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
       if (fn === "claim_waitlist_invitation_sms") return Promise.resolve(h.claim);
       if (fn === "settle_sms_message") {
@@ -67,17 +75,17 @@ function admin(): SupabaseClient {
   } as unknown as SupabaseClient;
 }
 const sleeps: number[] = [];
-const send = () =>
+const send = (timezone: string | null = "America/Toronto") =>
   sendWaitlistInvitationSms({
     admin: admin(),
-    studio: { id: "studio-1", name: "Willow", timezone: "America/Toronto" },
+    studio: { id: "studio-1", name: "Maple", timezone },
     invitationId: "inv-1",
     invitationUrl: URL_,
     sleep: async (ms) => {
       sleeps.push(ms);
     },
   });
-const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_WEBHOOK_BASE_URL"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_WEBHOOK_BASE_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 let logs: string[] = [];
@@ -95,6 +103,9 @@ beforeEach(() => {
   h.optedOutClients = [];
   h.prospectCandidates = [];
   h.lookupFails = false;
+  h.keywords = [];
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date(NOON_TORONTO));
   sleeps.length = 0;
   alerts.length = 0;
   logs = [];
@@ -104,6 +115,7 @@ beforeEach(() => {
   vi.spyOn(console, "error").mockImplementation((...a: unknown[]) => void logs.push(a.join(" ")));
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
   for (const k of ENV_KEYS) {
@@ -118,12 +130,14 @@ describe("an eligible prospect is texted once, with the secure link and the emai
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
     const body = form().get("Body")!;
-    expect(body).toContain("Willow");
+    expect(body).toContain("Maple");
     expect(body).toContain(URL_);
     expect(body).toContain(invitationExpiryLabel(new Date(EXPIRES), "America/Toronto"));
     expect(body).toMatch(/STOP/);
     expect(form().get("To")).toBe("+16045550199");
     expect(form().get("StatusCallback")).toBe(`https://hone.care/api/twilio/message-status?m=${ROW}`);
+    expect(form().get("MessagingServiceSid")).toBe(TEST_STUDIO_SENDER.messaging_service_sid);
+    expect(form().get("From")).toBe(TEST_STUDIO_SENDER.phone_number);
     expect(settled()).toEqual([
       expect.objectContaining({ p_message_id: ROW, p_outcome: "accepted", p_provider_message_sid: SID }),
     ]);
@@ -167,6 +181,7 @@ describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded wit
   }
   it("a preview deployment is fenced and recorded as such", async () => {
     process.env.VERCEL_ENV = "preview";
+    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     expect(await send()).toEqual({ state: "skipped", reason: "non_production_deployment" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -185,6 +200,7 @@ describe("eligibility is prospectMayReceiveSms's, and every 'no' is recorded wit
   });
   it("THE PRODUCTION FENCE: an eligible, unverified prospect on a preview is never texted", async () => {
     process.env.VERCEL_ENV = "preview";
+    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     h.claim = { data: [target({ mobile_verified_at: null })], error: null };
     expect(await send()).toEqual({ state: "skipped", reason: "non_production_deployment" });
     expect(fetchMock).not.toHaveBeenCalled();
@@ -211,7 +227,7 @@ describe("provider failures", () => {
     fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
     expect(await send()).toEqual({ state: "accepted" });
     expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(sleeps).toEqual([WAITLIST_SMS_RETRY_DELAY_MS]);
+    expect(sleeps).toEqual([SMS_RETRY_DELAY_MS]);
     expect(settled()).toHaveLength(1);
   });
   it("a connection that never opened is tried once more, then recorded refused", async () => {
@@ -229,6 +245,44 @@ describe("provider failures", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sleeps).toEqual([]);
     expect(settled()).toEqual([expect.objectContaining({ p_outcome: "unknown" })]);
+  });
+});
+describe("permission is read again before the one retry", () => {
+  const sendWithWait = (onWait: () => void, textChoice?: () => Promise<WaitlistTextChoice>) =>
+    sendWaitlistInvitationSms({
+      admin: admin(),
+      studio: { id: "studio-1", name: "Maple", timezone: "America/Toronto" },
+      invitationId: "inv-1",
+      invitationUrl: URL_,
+      sleep: async () => onWait(),
+      ...(textChoice ? { textChoice } : {}),
+    });
+  const rateLimitedOnce = () => fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+  const expectNoSecondTry = (reason: string) => {
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(settled()).toEqual([expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: reason })]);
+    expect(alerts).toEqual([]);
+  };
+  it("a STOP that arrives during the wait: no second provider call, recorded skipped (opted_out)", async () => {
+    rateLimitedOnce();
+    const r = await sendWithWait(() => {
+      h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: "2026-10-08T16:00:00.500Z", last_start_at: null }];
+    });
+    expect(r).toEqual({ state: "skipped", reason: "opted_out" });
+    expectNoSecondTry("opted_out");
+  });
+  it("an email-only choice made during the wait: no second provider call, recorded skipped (no_consent)", async () => {
+    rateLimitedOnce();
+    let emailOnly = false;
+    const r = await sendWithWait(() => { emailOnly = true; }, async () => ({ ok: true, emailOnly }));
+    expect(r).toEqual({ state: "skipped", reason: "no_consent" });
+    expectNoSecondTry("no_consent");
+  });
+  it("a STOP check that cannot be read after the wait fails closed", async () => {
+    rateLimitedOnce();
+    const r = await sendWithWait(() => { h.lookupFails = true; });
+    expect(r).toEqual({ state: "skipped", reason: "suppression_check_failed" });
+    expectNoSecondTry("suppression_check_failed");
   });
 });
 describe("a text that did not go raises ONE ops alert; every other outcome raises none", () => {
@@ -332,10 +386,36 @@ describe("STOP is phone-wide and wins over any recorded consent (0208)", () => {
       expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "suppression_check_failed" }),
     ]);
   });
-  it("the row's own STOP still wins before the phone-wide read", async () => {
+  it("the row's own stamp, with no ledger STOP to explain it, still blocks the text", async () => {
     h.claim = { data: [target({ sms_opted_out_at: STOPPED_AT })], error: null };
     expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
-    expect(h.rpcs.map((c) => c.fn)).not.toContain("waitlist_prospect_suppression_candidates");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+describe("owner decision, 11 Dec 2026: the invitation follows the per-number STOP and START", () => {
+  const STOPPED_AT = "2026-09-20T10:00:00.000Z";
+  const OTHER_STUDIO_NUMBER = "+15550009999";
+  it("a STOP to another studio's number, which stamped this entry, does not block this studio's text", async () => {
+    h.claim = { data: [target({ sms_opted_out_at: STOPPED_AT })], error: null };
+    h.keywords = [{ sender: OTHER_STUDIO_NUMBER, last_stop_at: STOPPED_AT, last_start_at: null }];
+    expect(await send()).toEqual({ state: "accepted" });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+  it("a STOP to this studio's own number blocks it; a later START to that number restores it", async () => {
+    h.claim = { data: [target({ sms_opted_out_at: STOPPED_AT })], error: null };
+    h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: STOPPED_AT, last_start_at: null }];
+    expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: STOPPED_AT, last_start_at: "2026-09-21T10:00:00.000Z" }];
+    expect(await send()).toEqual({ state: "accepted" });
+  });
+  it("a START to another number does not lift a STOP to this studio's number", async () => {
+    h.claim = { data: [target({ sms_opted_out_at: STOPPED_AT })], error: null };
+    h.keywords = [
+      { sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: STOPPED_AT, last_start_at: null },
+      { sender: OTHER_STUDIO_NUMBER, last_stop_at: null, last_start_at: "2026-09-21T10:00:00.000Z" },
+    ];
+    expect(await send()).toEqual({ state: "skipped", reason: "opted_out" });
   });
 });
 describe("a practitioner-recorded consent is texted like any recorded consent (D4(2))", () => {
@@ -355,7 +435,7 @@ describe("MSG-007 success-path log privacy", () => {
     const { expectMinimumNecessary } = await import("@/tests/lib/sms/helpers/log-capture");
     const r = await sendWaitlistInvitationSms({
       admin: admin(),
-      studio: { id: "5e1d2c3b-4a59-4687-9a8b-7c6d5e4f3a2b", name: "Synthetic Studio" },
+      studio: { id: "5e1d2c3b-4a59-4687-9a8b-7c6d5e4f3a2b", name: "Synthetic Studio", timezone: "America/Toronto" },
       invitationId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
       invitationUrl: URL_,
       sleep: async () => undefined,
@@ -376,7 +456,7 @@ describe("MSG-007 success-path log privacy", () => {
     h.claim = { data: [target({ sms_opted_out_at: "2026-09-03T00:00:00Z" })], error: null };
     await sendWaitlistInvitationSms({
       admin: admin(),
-      studio: { id: "5e1d2c3b-4a59-4687-9a8b-7c6d5e4f3a2b", name: "Synthetic Studio" },
+      studio: { id: "5e1d2c3b-4a59-4687-9a8b-7c6d5e4f3a2b", name: "Synthetic Studio", timezone: "America/Toronto" },
       invitationId: "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d",
       invitationUrl: URL_,
       sleep: async () => undefined,
@@ -385,5 +465,60 @@ describe("MSG-007 success-path log privacy", () => {
     expect(logs.map((l) => JSON.parse(l) as Record<string, unknown>)).toContainEqual(
       expect.objectContaining({ event: "waitlist_invitation_sms", outcome: "skipped", reason: "opted_out" }),
     );
+  });
+});
+
+describe("quiet hours: an invitation issued outside 8 AM to 9 PM in the studio's timezone gets its email only, no text (owner, 13 Dec)", () => {
+  for (const [label, at] of [
+    ["23:00", "2026-10-09T03:00:00.000Z"],
+    ["07:59", "2026-10-08T11:59:00.000Z"],
+    ["21:00 exactly", "2026-10-09T01:00:00.000Z"],
+  ] as const) {
+    it(`${label} Toronto -> no text, recorded skipped (quiet_hours), never sent later`, async () => {
+      vi.setSystemTime(new Date(at));
+      expect(await send()).toEqual({ state: "skipped", reason: "quiet_hours" });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(settled()).toEqual([expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: "quiet_hours" })]);
+    });
+  }
+  for (const [label, at] of [
+    ["08:00", "2026-10-08T12:00:00.000Z"],
+    ["20:59", "2026-10-09T00:59:00.000Z"],
+  ] as const) {
+    it(`${label} Toronto -> sent`, async () => {
+      vi.setSystemTime(new Date(at));
+      expect(await send()).toEqual({ state: "accepted" });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+    });
+  }
+  it("the window is the studio's own: noon in Toronto is 09:00 in Vancouver (sent), 23:00 Toronto is 20:00 Vancouver (sent)", async () => {
+    vi.setSystemTime(new Date("2026-10-09T03:00:00.000Z"));
+    expect(await send("America/Vancouver")).toEqual({ state: "accepted" });
+  });
+  for (const tz of [null, "", "Not/AZone"]) {
+    it(`a studio with no usable timezone (${JSON.stringify(tz)}) is never texted: treated as quiet`, async () => {
+      expect(await send(tz)).toEqual({ state: "skipped", reason: "quiet_hours" });
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
+  }
+});
+
+describe("a texts agreement covers only the number it named", () => {
+  const sendWith = (agreementSender: string) =>
+    sendWaitlistInvitationSms({
+      admin: admin(),
+      studio: { id: "studio-1", name: "Maple", timezone: "America/Toronto" },
+      invitationId: "inv-1",
+      invitationUrl: URL_,
+      textChoice: async () => ({ ok: true, emailOnly: false, agreementSender }),
+    });
+  it("an agreement naming another number: no text, recorded skipped (no_consent)", async () => {
+    expect(await sendWith("+15550002222")).toEqual({ state: "skipped", reason: "no_consent" });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: "no_consent" })]);
+  });
+  it("an agreement naming the number the studio sends from now: sent", async () => {
+    expect((await sendWith(TEST_STUDIO_SENDER.phone_number)).state).toBe("accepted");
+    expect(form().get("From")).toBe(TEST_STUDIO_SENDER.phone_number);
   });
 });

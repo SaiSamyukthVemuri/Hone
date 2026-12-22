@@ -1,0 +1,89 @@
+import { describe, expect, it } from "vitest";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { createOwnerConsentRecorder } from "@/lib/sms/owner-consent";
+import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
+import { consentDisclosures, consentNotes, SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
+import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
+
+const RECORDED: Record<SetupPath, { version: string; clientsOptIn: string; second: string }> = {
+  shared: { version: SHARED_NUMBER_CONSENT_VERSION, clientsOptIn: SHARED_NUMBER_CONSENT_WORDING.clientsOptIn, second: SHARED_NUMBER_CONSENT_WORDING.sharedNumber },
+  dedicated: { version: pickerConsentFor(false).version, clientsOptIn: pickerConsentFor(false).wording.clientsOptIn, second: pickerConsentFor(false).wording.testText },
+  toll_free: { version: pickerConsentFor(true).version, clientsOptIn: pickerConsentFor(true).wording.clientsOptIn, second: pickerConsentFor(true).wording.testText },
+};
+const PATHS = Object.keys(RECORDED) as SetupPath[];
+
+describe("HON-250: an owner consent's version names exactly one wording", () => {
+  it("each path has its own version, new since the wording changed", () => {
+    expect(PATHS.map((path) => RECORDED[path].version)).toEqual(["sms_sender_owner_consent_v6", "sms_sender_owner_consent_v7", "sms_sender_owner_consent_v8"]);
+  });
+
+  it.each(PATHS)("%s: the record is every word the owner was shown, within the writer's limit", (path) => {
+    const { version, clientsOptIn, second } = RECORDED[path];
+    expect(version).toMatch(/^sms_sender_owner_consent_v[0-9]{1,4}$/);
+    const shown = [SETUP_CONSENT[path].clientsOptIn.statement, SETUP_CONSENT[path].second.statement, ...consentNotes(path), ...consentDisclosures(path)];
+    for (const sentence of shown) expect(`${clientsOptIn} ${second}`).toContain(sentence);
+    const words = `${clientsOptIn} ${second}`.replaceAll("Shown under Learn more: ", "").replaceAll("Shown under the boxes: ", "");
+    expect(words.length).toBe(shown.join(" ").length);
+    for (const text of [clientsOptIn, second]) expect(text.length).toBeLessThanOrEqual(2000);
+  });
+
+  it.each(PATHS)("%s: each text is the ticked sentence first, then plainly what sat inside Learn more", (path) => {
+    const parts = [[RECORDED[path].clientsOptIn, SETUP_CONSENT[path].clientsOptIn], [RECORDED[path].second, SETUP_CONSENT[path].second]] as const;
+    for (const [text, { statement, more }] of parts) {
+      const [ticked, behind, ...rest] = text.split(" Shown under Learn more: ");
+      expect(ticked.startsWith(statement)).toBe(true);
+      expect(behind).toBe(more.join(" "));
+      expect(rest).toEqual([]);
+    }
+    expect(RECORDED.dedicated.second).toContain("may apply. Shown under the boxes: Client texts start once the phone carrier approves the number. Shown under Learn more:");
+  });
+
+  it.each(PATHS)("%s: no disclosure the owner used to agree to is lost", (path) => {
+    const { clientsOptIn, second } = RECORDED[path];
+    expect(clientsOptIn).toMatch(/Your studio is the sender/);
+    expect(clientsOptIn).toMatch(/only text clients who agreed/);
+    expect(clientsOptIn).toMatch(/booking form.*waitlist form.*consent given outside Hone/);
+    expect(clientsOptIn).toMatch(/never for marketing\..*only about appointments and your waitlist/);
+    expect(`${clientsOptIn} ${second}`).toMatch(/replies STOP/);
+    expect(`${clientsOptIn} ${second}`).toMatch(/HELP/);
+    expect(`${clientsOptIn} ${second}`).not.toMatch(/twilio|A2P|campaign|carrier's API|—/i);
+  });
+
+  it("the second statement says what is particular to each number", () => {
+    expect(RECORDED.shared.second).toMatch(/shared and texts Canadian mobiles only.*every studio using it.*Hone reviews your request before any text goes out, and sends no test text/);
+    expect(RECORDED.dedicated.second).toMatch(/one test text to my mobile.*Message and data rates may apply.*once the phone carrier approves.*must be your own/);
+    expect(RECORDED.toll_free.second).toMatch(/No texts go to clients until the phone carrier approves.*no test text.*still go out by email/);
+    expect(RECORDED.toll_free.second).not.toMatch(/shared/i);
+  });
+
+  it("the recorder sends a toll-free consent's version and exact wording to the database writer unchanged", async () => {
+    const calls: Array<{ fn: string; args: Record<string, unknown> }> = [];
+    const admin = {
+      rpc: async (fn: string, args: Record<string, unknown>) => {
+        calls.push({ fn, args });
+        return { data: [{ result: "recorded", consent_id: "c-1" }], error: null };
+      },
+    } as unknown as SupabaseClient;
+    const { version, wording } = pickerConsentFor(true);
+    const out = await createOwnerConsentRecorder(admin).record({
+      studioId: "s-1",
+      ownerUserId: "u-1",
+      version,
+      text: wording,
+      acceptedTestText: true,
+      acceptedClientsOptIn: true,
+      action: "connect",
+      smsDisplayName: "Maple Studio",
+      helpContact: "help@maple.example",
+    });
+    expect(out).toEqual({ ok: true, consentId: "c-1" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].fn).toBe("record_studio_sms_sender_owner_consent");
+    expect(calls[0].args).toMatchObject({
+      p_consent_version: "sms_sender_owner_consent_v8",
+      p_text_test_text: wording.testText,
+      p_text_clients_opt_in: wording.clientsOptIn,
+      p_action: "connect",
+    });
+  });
+});

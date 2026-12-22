@@ -4,6 +4,7 @@ import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { IntakeWizard } from "./IntakeWizard";
 import { loadIntakeForToken } from "@/lib/intake/load-for-token";
+import { StudioLinkHeader } from "@/components/sms/StudioLinkHeader";
 
 export const metadata: Metadata = {
   robots: { index: false, follow: false },
@@ -28,6 +29,7 @@ export default async function IntakePage({
     >
       <section className="px-6 py-12 md:px-12 md:py-20 lg:px-16">
         <div className="mx-auto flex max-w-[640px] flex-col gap-10">
+          {result.ok && <StudioLinkHeader studioName={result.studioDisplayName} purpose="intake" />}
           <div>
             <EyebrowCaption>Health intake</EyebrowCaption>
             {result.ok ? (
@@ -69,7 +71,7 @@ export default async function IntakePage({
           )}
         </div>
       </section>
-      <MarketingFooter />
+      <MarketingFooter variant="studio-link" />
     </main>
   );
 }

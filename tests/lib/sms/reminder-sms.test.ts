@@ -12,6 +12,7 @@ import {
   send2hReminderSmsToClient,
   type SendReminderInput,
 } from "@/lib/sms/send-appointment";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -43,9 +44,22 @@ const h: {
   attemptNumber: 1, sentAt: null, laterClaim: null, recordError: false, readMode: "row", attemptReads: [],
   rpcs: [],
 };
+let afterLedger: "stop" | "unavailable" | "paused" | "pause_unreadable" | null = null;
 function admin(): SupabaseClient {
   return {
     rpc(fn: string, args: Record<string, unknown>) {
+      const ledgerBegun = h.rpcs.some(c => c.fn === "begin_appointment_sms_message");
+      if (fn === "studio_sms_pause_state" && ledgerBegun && afterLedger === "paused") return Promise.resolve({ data: { paused: true }, error: null });
+      if (fn === "studio_sms_pause_state" && ledgerBegun && afterLedger === "pause_unreadable") return Promise.resolve({ data: null, error: { message: "synthetic outage" } });
+      if (fn === "sms_send_permission_facts" && args.p_studio_id && ledgerBegun && (afterLedger === "stop" || afterLedger === "unavailable")) {
+        if (afterLedger === "unavailable") return Promise.resolve({ data: null, error: { message: "synthetic outage" } });
+        return Promise.resolve({ data: {
+          phone: args.p_phone, purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false,
+          keywords: [{ sender: "+15550001111", last_stop_at: "2026-12-11T00:00:00Z", last_start_at: null }],
+        }, error: null });
+      }
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
       if (fn === "claim_reminder_sms_send") {
         return Promise.resolve(
@@ -139,6 +153,7 @@ beforeEach(() => {
   h.claim = { result: "claimed", starts_at: START };
   h.begin = { data: LEDGER_ROW, error: null };
   h.settle = "ok";
+  afterLedger = null;
   h.rpcs = []; h.attemptNumber = 1; h.sentAt = null; h.laterClaim = null; h.recordError = false; h.readMode = "row"; h.attemptReads = [];
   alerts.length = 0;
   manageFor.length = 0;
@@ -757,4 +772,44 @@ describe("MSG-007 success-path log privacy", () => {
       expect.objectContaining({ event: "sms_sent", smsType: "confirmation", messageSid: SID }),
     );
   });
+});
+
+describe("permission and the studio pause are read again after the ledger wait, right before the send", () => {
+  const confirm = () =>
+    sendBookingConfirmationSmsToClient({
+      admin: admin(),
+      appointmentId: "appt-1",
+      startsAt: new Date(START),
+      timezone: "America/Vancouver",
+      studio: { id: "studio-1", name: "Example Studio", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true },
+      client: { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+    });
+  const senders = [
+    ["confirmation", confirm],
+    ["24h reminder", () => send24hReminderSmsToClient(input())],
+    ["2h reminder", () => send2hReminderSmsToClient(input())],
+  ] as const;
+  const changes = [
+    ["stop", "stopped", "opted_out"],
+    ["unavailable", "permission_read_failed", "suppression_check_failed"],
+    ["paused", "no_approved_sender", "no_approved_sender"],
+    ["pause_unreadable", "sender_read_failed", "sender_read_failed"],
+  ] as const;
+  for (const [label, sendText] of senders) {
+    it.each(changes)(`${label} rechecks consent after the ledger wait and before dispatch on %s: no provider call, recorded skipped, never sent`, async (change, reason, ledgerReason) => {
+      afterLedger = change;
+      expect(await sendText()).toEqual({ ok: false, skipped: true, reason });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(recorded()).toEqual([false]);
+      expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: ledgerReason })]);
+      expect(alerts).toEqual([]);
+    });
+    it(`${label}, control: nothing changed after the first check, so it is sent once`, async () => {
+      expect(await sendText()).toMatchObject({ ok: true, messageSid: SID });
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(recorded()).toEqual([true]);
+    });
+  }
 });

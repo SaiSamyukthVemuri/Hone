@@ -21,6 +21,10 @@ type Props = {
 
 const navItem = "flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm hover:bg-surface-sunken focus-visible:outline-2";
 const selected = "border-l-2 border-fg bg-surface-sunken font-medium";
+function linkOwns(link: OverviewSection["links"][number], pathname: string): boolean {
+  return link.href === pathname || pathname.startsWith(link.href + "/") || (link.controls ?? []).some((control) => control.href === pathname);
+}
+
 const shellControl = cx(CONTROL_MIN_TOUCH, "min-w-[44px] pointer-fine:min-h-10");
 
 export function SettingsShell({ sections, reachable = [], studioName, roleLabel, children }: Props) {
@@ -40,9 +44,9 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
   const heldPopup = useRef(false);
 
   const section = sections.find(group => group.links.some(link => link.href === pathname + hash)) ??
-    sections.find(group => group.links.some(link => link.href === pathname || pathname.startsWith(link.href + "/")));
+    sections.find(group => group.links.some(link => linkOwns(link, pathname)));
   const current = section?.links.find(link => link.href === pathname + hash) ??
-    section?.links.find(link => link.href === pathname || pathname.startsWith(link.href + "/"));
+    section?.links.find(link => linkOwns(link, pathname));
 
   useEffect(() => {
     const root = grid.current;

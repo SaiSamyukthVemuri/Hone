@@ -19,8 +19,9 @@ describe("Settings overview", () => {
     const sections = buildSettingsOverview(items, { isOwner: true, googleCalendarEnabled: false });
     const results = links(sections);
     const urls = results.map((l) => l.href);
+    const reachable = results.flatMap((l) => [l.href, ...(l.controls ?? []).map((c) => c.href)]);
     for (const item of items) {
-      for (const leaf of item.children.length ? item.children : [item]) expect(urls).toContain(leaf.href);
+      for (const leaf of item.children.length ? item.children : [item]) expect(reachable).toContain(leaf.href);
     }
     expect(results.find((l) => l.href === "/settings/services")?.keywords).toContain("colour picker");
     expect(results.find((l) => l.href === "/settings/booking/window")?.keywords).toContain("buffer");
@@ -32,6 +33,16 @@ describe("Settings overview", () => {
     const destinations = [...urls, ...controls.map((control) => control.href)];
     expect(new Set(destinations).size).toBe(destinations.length);
     expect(sections.map(({ name }) => name)).not.toContain("Other settings");
+  });
+  it("has one Text messages entry, found by what it sends", async () => {
+    const items = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
+    const messages = buildSettingsOverview(items, { isOwner: true, googleCalendarEnabled: false }).find((s) => s.name === "Messages")!;
+    expect(messages.links.map((l) => l.label)).toEqual(["Email notifications", "Text messages"]);
+    const texts = messages.links.find((l) => l.label === "Text messages")!;
+    expect(texts.href).toBe("/settings/integrations/text-messaging");
+    expect(texts.controls).toEqual([]);
+    expect(texts.keywords).toContain("text reminders");
+    expect(JSON.stringify(messages)).not.toContain("/settings/studio/text-messages");
   });
   it("only ships role-visible pages and search vocabulary, including flag-gated personal integrations", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });

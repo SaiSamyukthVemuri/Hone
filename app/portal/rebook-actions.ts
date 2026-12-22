@@ -69,9 +69,15 @@ import { loadPendingBookingSteps } from "@/lib/booking/required-steps";
 import { parseBookingIntakePolicy } from "@/lib/booking/card-slot-contract";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
+import { recordSmsConsent } from "@/lib/sms/consent-ledger-store";
+import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentWording } from "@/lib/sms/appointment-sms-copy";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
 import { parseReferralSource, type ReferralSourceValue } from "@/lib/booking/referral-source";
 import { bookingPolicyAcceptance } from "@/lib/booking/policy-acceptance";
+
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -142,6 +148,7 @@ type PortalBookingContext = {
   firstVisit: boolean;
   scopedFirstVisit: boolean;
   firstVisitHoldId: string | null;
+  clientSmsOptOutSource: string | null;
 };
 
 async function resolvePortalBookingContext(allowFirstVisit = false, holdId: string | null = null): Promise<
@@ -163,7 +170,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
+      .select(`${preferredNameColumn(includePreferred)}id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source, archived_at, awaiting_first_booking${scoped ? ", pending_email, first_visit_match_client_id" : ""}`)
       .eq("id", clientId)
       .eq("studio_id", studioId)
       .maybeSingle(),
@@ -176,6 +183,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
+    sms_opt_out_source?: string | null;
     archived_at: string | null;
     awaiting_first_booking?: boolean | null;
     pending_email?: string | null;
@@ -236,6 +244,7 @@ async function resolvePortalBookingContext(allowFirstVisit = false, holdId: stri
       firstVisit: clientRow.awaiting_first_booking === true,
       scopedFirstVisit: scoped,
       firstVisitHoldId,
+      clientSmsOptOutSource: clientRow.sms_opt_out_source ?? null,
     },
   };
 }
@@ -498,6 +507,7 @@ export async function bookAnotherAppointmentAction(
     clientPhone,
     clientSmsConsentAt,
     clientSmsOptedOutAt,
+    clientSmsOptOutSource,
   } = resolved.ctx;
 
   const stepsRequired = studio.booking_steps_v6_enabled === true || resolved.ctx.scopedFirstVisit;
@@ -562,7 +572,12 @@ export async function bookAnotherAppointmentAction(
       marketingConsent = parseMarketingConsent(marketing);
     }
     const smsFingerprint = formData.get("sms_phone_fingerprint");
-    if (smsFingerprint !== null) {
+    // Security: consent counts only for the wording shown now; another version records nothing.
+    const smsWordingShown = formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD) === APPOINTMENT_SMS_CONSENT_VERSION;
+    if (smsFingerprint !== null && !smsWordingShown) {
+      logRebookError("portal_rebook_sms_consent_version_mismatch", { studioId: studio.id });
+    }
+    if (smsFingerprint !== null && smsWordingShown) {
       const currentFingerprint = await firstBookingSmsFingerprint(admin, {
         phone: clientPhone,
         sms_consent_at: clientSmsConsentAt,
@@ -841,6 +856,26 @@ export async function bookAnotherAppointmentAction(
   if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
   else confirmationEmailStatus = await sendClientConfirmation();
 
+  const firstVisitSmsConsentAt = (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? null;
+  if (smsPhone && firstVisitSmsConsentAt) {
+    const agreedPhone = smsPhone;
+    await postCommit("portal_rebook_sms_consent_ledger_threw", undefined, async () => {
+      const recorded = await recordSmsConsent(admin, {
+        studioId: studio.id,
+        clientId,
+        agreedPhone: normalizePhoneForSms(agreedPhone) ?? "",
+        purposes: SMS_CONSENT_PURPOSES,
+        wordingText: appointmentSmsConsentWording(await resolveStudioSmsName(admin, studio)),
+        wordingVersion: APPOINTMENT_SMS_CONSENT_VERSION,
+        source: "public_booking",
+      });
+      // Constraint: before 0409 is applied the stamped client row is the consent record, as on the booking page.
+      if (!recorded.ok && !recorded.notApplied) {
+        logRebookError("portal_rebook_sms_consent_ledger_failed", { studioId: studio.id, code: recorded.code });
+      }
+    });
+  }
+
   await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
@@ -852,6 +887,7 @@ export async function bookAnotherAppointmentAction(
         phone: clientPhone,
         sms_consent_at: (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? clientSmsConsentAt,
         sms_opted_out_at: clientSmsOptedOutAt,
+        sms_opt_out_source: clientSmsOptOutSource,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,

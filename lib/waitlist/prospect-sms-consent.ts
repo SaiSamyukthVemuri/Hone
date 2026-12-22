@@ -1,3 +1,4 @@
+
 import type { SuppressionCandidate } from "@/lib/sms/suppression";
 import type { WaitlistCommitPoint } from "@/lib/waitlist/join-profile";
 
@@ -108,6 +109,18 @@ export function prospectMayReceiveSms(record: {
   if (record.sms_opted_out_at) return false;
   return Boolean(record.sms_consent_at);
 }
+
+export function waitlistSmsEligibilitySkip(record: {
+  sms_consent_at: string | null;
+  sms_opted_out_at: string | null;
+  mobile_verified_at?: string | null;
+}): "opted_out" | "no_consent" | null {
+  if (record.sms_consent_at && record.sms_opted_out_at) return null;
+  if (prospectMayReceiveSms(record)) return null;
+  if (record.sms_opted_out_at) return "opted_out";
+  return "no_consent";
+}
+
 
 export const SMS_CONSENT_ANSWER_FIELD = "sms_consent_answer";
 export const SMS_CONSENT_ANSWER_YES = "yes";
@@ -223,3 +236,6 @@ export function parsePractitionerSmsConsentInput(
     },
   };
 }
+
+export const OWNER_ATTESTATION_NEEDS_CLIENT_OPT_IN =
+  "Saved on their record, but Hone won't text them from it. Texts now need the person's own opt-in on your waitlist form.";

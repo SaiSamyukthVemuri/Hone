@@ -58,7 +58,6 @@ describe("settings nav registry", () => {
       "/settings/calendar/display",
       "/settings/studio/details",
       "/settings/studio/email",
-      "/settings/studio/text-messages",
       "/settings/studio/client-self-service",
       "/settings/forms/postcare",
       "/settings/forms/intake-preview",

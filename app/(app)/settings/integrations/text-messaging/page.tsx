@@ -1,42 +1,134 @@
+import type { ReactNode } from "react";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
-import { PendingLink } from "@/components/pending-link";
-import {
-  OwnerOnlyNotice,
-  SettingsViewHeading,
-  STUDIO_WIDE_SCOPE,
-} from "@/components/settings/view-heading";
-import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
-import {
-  presentSenderStatus,
-  readOwnStudioSmsSender,
-} from "@/lib/sms/sender-status";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
+import { Card } from "@/components/ui/card";
+import { createCustomerProfileStore } from "@/lib/sms/customer-profile";
+import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
+import { pickerProviderKind } from "@/lib/sms/sender-picker";
+import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
+import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
+import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
+import { readTextingFacts } from "@/lib/sms/texting-overview-read";
+import { pathForNumber, textingSetupView, type TextingSetupView } from "@/lib/sms/texting-setup-view";
+import { ChangesNeeded, RequestSubmitted } from "./SetupNotices";
+import { SetupFlow } from "./SetupFlow";
+import { SetupProgress } from "./SetupProgress";
+import { TextingSettingsCard } from "./TextingSettingsCard";
+import { TollFreeVerification, type BusinessDetails } from "./TollFreeVerification";
+
+const SETUP_NOTICE = {
+  setting_up: "Your number is still being set up. Check back in a few minutes.",
+  setup_failed: "Setup stopped. Contact Hone support.",
+} as const;
+
+const showsApprovalForm = (view: TextingSetupView) => (view.kind === "setup" && view.step === 3) || (view.kind === "changes_needed" && view.path === "toll_free" && view.fix === "approval");
 
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
-    return <OwnerOnlyNotice>Only studio owners can view the text-message sending number.</OwnerOnlyNotice>;
+    return <OwnerOnlyNotice>Only studio owners can change text messages.</OwnerOnlyNotice>;
   }
 
-  const smsRead = await createClient().then((supabase) =>
-    readOwnStudioSmsSender(supabase, studio.id),
-  );
+  const session = await createClient();
+  const smsRead = await readOwnStudioSmsSender(session, studio.id);
+  const admin = createAdminClient();
+  const [facts, recovery, identity] = await Promise.all([
+    readTextingFacts({ session, admin, studio }),
+    pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
+    readStudioSmsIdentity(admin, studio.id),
+  ]);
+  const resumable = recovery !== null && ownNumberSetupOpen(studio.id, pathForNumber(recovery.attempt.phoneNumber));
+  const view = textingSetupView(facts, {
+    ownNumberOpen: ownNumberSetupOpen(studio.id, "toll_free"),
+    carrierFormOpen: tollFreeFormOpen(),
+    resume: resumable ? recovery.attempt : null,
+  });
+
+  const profile = showsApprovalForm(view) && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id) : "error";
+  const business: BusinessDetails | null = profile === "error" ? null : { status: profile?.status ?? null };
+
+  const studioName = studio.name.trim();
+  const prefill = {
+    displayName: identity?.displayName ?? (studioName && studioName.length <= 30 ? studioName : null),
+    helpContact: identity?.helpContact ?? studio.postcare_contact_email ?? null,
+  };
+  const country = facts.country === "US" ? "US" : "CA";
+  const switches = {
+    send_confirmation_sms: studio.send_confirmation_sms === true,
+    send_24h_sms_reminders: studio.send_24h_sms_reminders === true,
+    send_2h_sms_reminders: studio.send_2h_sms_reminders === true,
+    send_waitlist_invitation_sms: studio.send_waitlist_invitation_sms === true,
+  };
+
+  function content(): ReactNode {
+    switch (view.kind) {
+      case "closed":
+        return (
+          <Card data-testid="setup-closed" className="text-sm">
+            {view.reason === "country_missing" ? (
+              <p>Hone doesn&apos;t have your studio&apos;s country yet. Contact Hone support to add it.</p>
+            ) : (
+              <p>Text setup isn&apos;t open for your studio yet. Email reminders still go out.</p>
+            )}
+          </Card>
+        );
+      case "setup":
+        if (view.step === 3) return <ApprovalForm business={business} />;
+        return view.step === 1
+          ? <SetupFlow key={studio.id} options={view.options} step={1} country={country} prefill={prefill} />
+          : <SetupFlow key={studio.id} options={[view.path]} step={2} country={country} prefill={prefill} resume={view.resume} />;
+      case "waiting":
+        return (
+          <>
+            <SetupProgress step={3} />
+            <RequestSubmitted path={view.path} />
+          </>
+        );
+      case "changes_needed":
+        if (view.path === "shared") {
+          return <SetupFlow key={studio.id} options={view.options} step={2} country={country} prefill={prefill} changes={{ reason: view.reason }} />;
+        }
+        if (view.fix === "approval") return <ApprovalForm business={business} changes={{ reason: view.reason }} />;
+        return (
+          <>
+            <SetupProgress step={3} />
+            <Card><ChangesNeeded reason={view.reason} support /></Card>
+          </>
+        );
+      case "ready":
+        return (
+          <>
+            <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} ownNumber={view.ownNumber} />
+            {view.unfinished ? (
+              <SetupFlow options={[pathForNumber(view.unfinished.phoneNumber)]} step={2} country={country} prefill={prefill} resume={view.unfinished} />
+            ) : null}
+          </>
+        );
+      case "stopped":
+        if (view.reason === "setting_up" || view.reason === "setup_failed") {
+          return <Card data-testid="setup-stopped" className="text-sm"><p role="status">{SETUP_NOTICE[view.reason]}</p></Card>;
+        }
+        return (
+          <TextingSettingsCard key={studio.id} status={view.reason} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} />
+        );
+    }
+  }
 
   return (
-    <section className="flex flex-col gap-8">
-      <SettingsViewHeading title="Text-message setup" scope={STUDIO_WIDE_SCOPE}>
-        The sending number for {studio.name}. Which messages are sent is chosen
-        under{" "}
-        <PendingLink
-          href="/settings/studio/text-messages"
-          pendingLabel="Loading settings…"
-          className="underline"
-        >
-          Studio &gt; Text-message preferences
-        </PendingLink>
-        .
-      </SettingsViewHeading>
-      <SmsSenderStatusCard view={presentSenderStatus(smsRead)} />
+    <section className="flex flex-col gap-10" data-setup-view={view.kind}>
+      <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
+      <div className="flex flex-col gap-5">{content()}</div>
     </section>
+  );
+}
+
+function ApprovalForm(props: { business: BusinessDetails | null; changes?: { reason: string | null } }) {
+  return (
+    <>
+      <SetupProgress step={3} />
+      <TollFreeVerification {...props} />
+    </>
   );
 }

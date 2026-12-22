@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const alerts: unknown[] = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -13,7 +14,9 @@ const SID = `SM${"0f".repeat(16)}`;
 function admin() {
   const rpcs: string[] = [];
   const client = {
-    rpc(fn: string) {
+    rpc(fn: string, args?: Record<string, unknown>) {
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       rpcs.push(fn);
       return Promise.resolve({ data: true, error: null });
     },
@@ -37,7 +40,7 @@ const input = (client: SupabaseClient) => ({
   manageUrl: null,
 });
 let fetchMock: ReturnType<typeof vi.fn>;
-const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
@@ -73,6 +76,7 @@ describe("the fence is checked before the claim", () => {
   });
   it("production claims and sends (the control)", async () => {
     process.env.VERCEL_ENV = "production";
+    process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     const { client, rpcs } = admin();
     const r = await sendBookingConfirmationSmsToClient(input(client));
     expect(r).toEqual({ ok: true, messageSid: SID });

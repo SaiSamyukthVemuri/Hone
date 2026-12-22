@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { permissionRpc, TEST_STUDIO_SENDER } from "@/tests/lib/sms/helpers/permission-facts";
 const h = vi.hoisted(() => ({
   studio: {} as Record<string, unknown>,
   client: {} as Record<string, unknown>,
@@ -6,6 +7,7 @@ const h = vi.hoisted(() => ({
   practitionerEmail: vi.fn(async () => ({ ok: true })),
   sms: vi.fn(async () => ({ ok: true })),
   ensure: vi.fn(async () => null),
+  stopOn: null as string | null,
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -16,7 +18,14 @@ vi.mock("@/lib/supabase/queries", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    rpc: async () => ({ data: [{ result: "created", appointment_id: "appointment" }], error: null }),
+    rpc: async (fn: string, args?: Record<string, unknown>) => {
+      const facts = permissionRpc(fn, args);
+      if (facts && fn === "sms_send_permission_facts" && h.stopOn) {
+        const keywords = [{ sender: h.stopOn, last_stop_at: "2026-12-01T10:00:00.000Z", last_start_at: null, stop_stands: true, start_after_row_stamp: false, stop_wrote_row_stamp: false }];
+        return { ...facts, data: { ...(facts.data as Record<string, unknown>), keywords } };
+      }
+      return facts ?? { data: [{ result: "created", appointment_id: "appointment" }], error: null };
+    },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -77,6 +86,7 @@ function book() {
 }
 beforeEach(() => {
   vi.clearAllMocks();
+  h.stopOn = null;
   h.studio = {
     id: "studio",
     timezone: "America/Toronto",
@@ -152,6 +162,17 @@ describe("1181-F1: no intake row or issued stamp unless a message can carry the 
     await book();
     expect(h.ensure).toHaveBeenCalledTimes(1);
     expect(h.ensure).toHaveBeenCalledWith(expect.objectContaining({ emailed: false }));
+  });
+  it("a STOP to another studio's number does not withhold the link from a text this studio's number may send", async () => {
+    h.stopOn = "+15559990000";
+    await book();
+    expect(h.ensure).toHaveBeenCalledTimes(1);
+    expect(h.ensure).toHaveBeenCalledWith(expect.objectContaining({ emailed: false }));
+  });
+  it("control: a STOP to this studio's own number still withholds the link", async () => {
+    h.stopOn = TEST_STUDIO_SENDER.phone_number;
+    await book();
+    expect(h.ensure).not.toHaveBeenCalled();
   });
   it("control: the confirmation email going out still issues the link", async () => {
     h.studio.send_confirmation_emails = true;

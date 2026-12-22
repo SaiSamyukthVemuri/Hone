@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { TEXTING_HREF } from "@/lib/sms/texting-overview";
 
 export type SmsSettingsResult = { ok: true } | { ok: false; error: string };
 
@@ -21,17 +22,18 @@ export async function setStudioSmsSettingsAction(
     return { ok: false, error: "Only studio owners can change text message settings." };
   }
 
-  const next: Record<(typeof KEYS)[number], boolean> = {
-    send_confirmation_sms: false,
-    send_24h_sms_reminders: false,
-    send_2h_sms_reminders: false,
-  };
+  // Constraint: a switch that was not sent keeps its stored value, so a stale page cannot turn it off.
+  const next: Partial<Record<(typeof KEYS)[number], boolean>> = {};
   for (const key of KEYS) {
+    if (!formData.has(key)) continue;
     const raw = formData.get(key);
     if (raw !== "true" && raw !== "false") {
       return { ok: false, error: "Could not save settings. Please try again." };
     }
     next[key] = raw === "true";
+  }
+  if (Object.keys(next).length === 0) {
+    return { ok: false, error: "Could not save settings. Please try again." };
   }
 
   const supabase = await createClient();
@@ -49,5 +51,6 @@ export async function setStudioSmsSettingsAction(
   }
 
   revalidatePath("/settings/studio", "layout");
+  revalidatePath(TEXTING_HREF);
   return { ok: true };
 }

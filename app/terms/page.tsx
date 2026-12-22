@@ -6,6 +6,7 @@ import {
   UL,
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
+import { PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
 
 export const metadata: Metadata = {
   title: { absolute: "Terms of Service | Hone" },
@@ -54,13 +55,14 @@ export default function TermsOfServicePage() {
       <H3 id="appointment-text-messages">Appointment text messages</H3>
       <P>
         Where a studio has turned this on and a client has opted in on the
-        studio&rsquo;s booking page, Hone sends that client appointment
-        confirmations and reminders by text message on the studio&rsquo;s
-        behalf. Usually this is up to 3 messages per booking (a confirmation
+        studio&rsquo;s booking page, the studio sends that client appointment
+        confirmations and reminders by text message, using Hone, from the
+        studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a
+        Canadian studio Hone has approved for it; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
         and two reminders); a rescheduled booking starts again, and the
         number depends on a person&rsquo;s appointments and waitlist activity. Message and data rates
-        may apply. Reply HELP for help (or email support@hone.care) and STOP to
-        opt out; STOP opts that number out of every matching client and waitlist record at that time, across studios.
+        may apply. Reply HELP for help (or email support@hone.care).{" "}
+        {PUBLIC_SMS_STOP_SUMMARY}{" "}
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}
@@ -70,10 +72,9 @@ export default function TermsOfServicePage() {
         . Appointment texts go to clients who opted in on that studio&rsquo;s
         booking form, and cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them. Waitlist texts are
-        sent only to people who agreed: either by answering Yes on the
-        studio&rsquo;s waitlist form, or by telling the studio they agree,
-        which the studio then records in Hone for that studio&rsquo;s waitlist
-        only. See the{" "}
+        sent only to people who agreed by answering Yes on the
+        studio&rsquo;s waitlist form themselves; a consent a studio records on
+        someone&rsquo;s behalf is not enough on its own. See the{" "}
         <a className="underline" href="/sms-terms">
           SMS Terms
         </a>

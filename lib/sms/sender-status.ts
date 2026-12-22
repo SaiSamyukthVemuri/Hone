@@ -1,4 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { StudioSenderResolution } from "./studio-sender";
+
 
 export const OWNER_READABLE_SENDER_COLUMNS = [
   "id",
@@ -21,6 +23,7 @@ export const SENDER_STATUSES = [
   "off",
   "selecting",
   "provisioning",
+  "awaiting_verification",
   "active",
   "suspended",
   "error",
@@ -76,183 +79,69 @@ export type SenderRead =
   | { ok: true; sender: StudioSmsSenderState | null }
   | { ok: false };
 
-export type SenderStatusView = {
-  status: SenderStatus | null;
-  tone: "none" | "working" | "live" | "attention" | "retired" | "unknown";
-  headline: string;
-  detail: string;
-  phoneNumber: string | null;
-  recovery: RecoveryRoute;
-  errorCode: string | null;
-  lastTestOkAt: string | null;
-};
+export type SenderApproval = "approved" | "pending" | "not_filed" | "needs_changes" | "rejected" | "suspended" | "paused" | "unknown";
 
-export function presentSenderStatus(read: SenderRead): SenderStatusView {
-  if (!read.ok) {
-    return {
-      status: null,
-      tone: "unknown",
-      headline: "Sender status unavailable",
-      detail:
-        "Hone could not read this studio's SMS sender just now. Try again in a moment.",
-      phoneNumber: null,
-      recovery: "none",
-      errorCode: null,
-      lastTestOkAt: null,
-    };
-  }
+export type SenderTexting = "shared" | "none" | "paused";
 
-  const row = read.sender;
-  if (!row) {
-    return {
-      status: null,
-      tone: "none",
-      headline: "No sender configured",
-      detail:
-        "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
-      phoneNumber: null,
-      recovery: "none",
-      errorCode: null,
-      lastTestOkAt: null,
-    };
-  }
-
-  const errorCode = row.last_error_code;
-  const recoveryFromError: RecoveryRoute = errorCode
-    ? (RECOVERY_ROUTE_BY_ERROR_CODE[errorCode] ?? "support")
-    : "support";
-
-  switch (row.status) {
-    case "off":
-      return {
-        status: row.status,
-        tone: "none",
-        headline: "No sender configured",
-        detail:
-          "This studio has no SMS sender of its own. Messages are sent using Hone's shared sender.",
-        phoneNumber: null,
-        recovery: "none",
-        errorCode: null,
-        lastTestOkAt: null,
-      };
-    case "selecting":
-      return {
-        status: row.status,
-        tone: "working",
-        headline: "Choosing a number",
-        detail: "A number has been requested and is not yet reserved.",
-        phoneNumber: null,
-        recovery: "none",
-        errorCode: null,
-        lastTestOkAt: null,
-      };
-    case "provisioning":
-      return {
-        status: row.status,
-        tone: "working",
-        headline: "Setting up the sender",
-        detail:
-          "The number is being set up and tested. It cannot send until that finishes.",
-        phoneNumber: row.phone_number,
-        recovery: "none",
-        errorCode: null,
-        lastTestOkAt: null,
-      };
-    case "active":
-      return {
-        status: row.status,
-        tone: "live",
-        headline: "Sender active",
-        detail: "This studio has its own number and it has passed a send test.",
-        phoneNumber: row.phone_number,
-        recovery: "none",
-        errorCode: null,
-        lastTestOkAt: row.last_test_ok_at,
-      };
-    case "suspended":
-      return {
-        status: row.status,
-        tone: "attention",
-        headline: "Sender suspended",
-        detail:
-          "This studio's number is not sending. Outbound messages will not leave from it.",
-        phoneNumber: row.phone_number,
-        recovery: "operator_decision",
-        errorCode,
-        lastTestOkAt: row.last_test_ok_at,
-      };
-    case "error":
-      return {
-        status: row.status,
-        tone: "attention",
-        headline: "Setup did not finish",
-        detail: detailForError(recoveryFromError),
-        phoneNumber: row.phone_number,
-        recovery: recoveryFromError,
-        errorCode,
-        lastTestOkAt: row.last_test_ok_at,
-      };
-    case "releasing":
-      return row.phone_number
-        ? {
-            status: row.status,
-            tone: "working",
-            headline: "Releasing the number",
-            detail: "This number is being given up and will not be used again.",
-            phoneNumber: row.phone_number,
-            recovery: "none",
-            errorCode: null,
-            lastTestOkAt: null,
-          }
-        : {
-            status: row.status,
-            tone: "working",
-            headline: "Closing sender setup",
-            detail: "This studio's sender setup is being closed.",
-            phoneNumber: null,
-            recovery: "none",
-            errorCode: null,
-            lastTestOkAt: null,
-          };
-    case "released":
-      return row.phone_number
-        ? {
-            status: row.status,
-            tone: "retired",
-            headline: "Number released",
-            detail:
-              "This number was given up and is never reused. Messages are sent using Hone's shared sender.",
-            phoneNumber: row.phone_number,
-            recovery: "none",
-            errorCode: null,
-            lastTestOkAt: null,
-          }
-        : {
-            status: row.status,
-            tone: "retired",
-            headline: "Sender setup closed",
-            detail:
-              "This studio's previous sender setup was closed. Messages are sent using Hone's shared sender.",
-            phoneNumber: null,
-            recovery: "none",
-            errorCode: null,
-            lastTestOkAt: null,
-          };
-  }
+export function senderTexting(resolution: StudioSenderResolution, paused = false, sendsAllowed = true): SenderTexting {
+  if (paused) return "paused";
+  return sendsAllowed && resolution.ok && resolution.source === "shared" ? "shared" : "none";
 }
 
-function detailForError(route: RecoveryRoute): string {
-  switch (route) {
-    case "retry":
-      return "Setup stopped part-way and can be attempted again.";
-    case "operator_decision":
-      return "The phone number or messaging service did not match what Hone expected. Resolving this is a setup decision, not a retry.";
-    case "release_only":
-      return "This attempt cannot continue. The number can only be given up.";
-    case "support":
-    case "none":
-      return "Setup stopped and cannot be continued from this screen.";
-  }
+export function senderApproval(
+  resolution: StudioSenderResolution,
+  phoneNumber: string | null,
+  campaignStatus: string | null = null,
+  paused = false,
+): SenderApproval {
+  if (resolution.ok && resolution.source === "studio") return phoneNumber !== null && resolution.senderE164 === phoneNumber ? "approved" : "unknown";
+  if (paused) return "paused";
+  if (!resolution.ok && resolution.reason !== "no_active_sender") return "unknown";
+  if (campaignStatus === "approved") return "approved";
+  if (campaignStatus === "failed" || campaignStatus === "rejected") return "rejected";
+  if (campaignStatus === "requires_information") return "needs_changes";
+  if (campaignStatus === "suspended") return "suspended";
+  if (campaignStatus === "not_filed") return "not_filed";
+  return "pending";
+}
+
+const RECORDED_CAMPAIGN_STATUSES = new Set(["verified", "pending", "in_progress", "failed", "suspended", "unrecognized", "none"]);
+
+export function campaignStatusForSender(state: unknown, phoneNumber: string | null): string | null {
+  if (!phoneNumber || !state || typeof state !== "object") return null;
+  const { senders, campaign_bindings: bindings } = state as { senders?: unknown; campaign_bindings?: unknown };
+  if (!Array.isArray(senders) || !Array.isArray(bindings)) return null;
+  const live = senders as Array<{ id?: unknown; status?: unknown; phone_number?: unknown }>;
+  if (live.length !== 1 || live[0].status !== "active" || live[0].phone_number !== phoneNumber || typeof live[0].id !== "string") return null;
+  const binding = (bindings as Array<{ sender_id?: unknown; phone_number?: unknown; campaign_status?: unknown }>).find(
+    (b) => b.sender_id === live[0].id && b.phone_number === phoneNumber,
+  );
+  const status = binding?.campaign_status;
+  return typeof status === "string" && RECORDED_CAMPAIGN_STATUSES.has(status) ? status : null;
+}
+
+const TOLL_FREE_E164 = /^\+1(800|833|844|855|866|877|888)[2-9][0-9]{6}$/;
+
+export function isTollFreeNumber(phoneNumber: string | null): boolean {
+  return phoneNumber !== null && TOLL_FREE_E164.test(phoneNumber);
+}
+
+const RECORDED_VERIFICATION_STATUSES = new Set(["pending", "requires_information", "approved", "rejected", "suspended"]);
+
+export type SenderVerification = { status: string; reason: string | null };
+
+export function verificationForSender(state: unknown, phoneNumber: string | null): SenderVerification | null {
+  if (!isTollFreeNumber(phoneNumber) || !state || typeof state !== "object") return null;
+  const { senders, registrations } = state as { senders?: unknown; registrations?: unknown };
+  if (!Array.isArray(senders) || !Array.isArray(registrations)) return null;
+  const live = senders as Array<{ id?: unknown; status?: unknown; phone_number?: unknown }>;
+  if (live.length !== 1 || (live[0].status !== "active" && live[0].status !== "awaiting_verification") || live[0].phone_number !== phoneNumber || typeof live[0].id !== "string") return null;
+  const reg = (
+    registrations as Array<{ sender_id?: unknown; phone_number?: unknown; kind?: unknown; status?: unknown; missing_information?: unknown; provider_reference?: unknown }>
+  ).find((r) => r.sender_id === live[0].id && r.phone_number === phoneNumber && r.kind === "toll_free_verification");
+  if (!reg || (reg.status === "pending" && reg.provider_reference == null)) return { status: "not_filed", reason: null };
+  if (typeof reg.status !== "string" || !RECORDED_VERIFICATION_STATUSES.has(reg.status)) return null;
+  return { status: reg.status, reason: typeof reg.missing_information === "string" ? reg.missing_information : null };
 }
 
 export async function readOwnStudioSmsSender(

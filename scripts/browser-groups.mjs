@@ -163,6 +163,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "books-acceptance.spec.ts",
       "cancellation-fee-rules.spec.ts",
+      "us-toll-free-signup.spec.ts",
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",

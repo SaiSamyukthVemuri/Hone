@@ -6,9 +6,15 @@ import {
 import {
   checkMobileVerification,
   startMobileVerification,
+  type MobileVerificationPromote,
   type VerificationRefusal,
 } from "@/lib/waitlist/mobile-verification-server";
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
+import { isSmsDestinationInScope, normalizePhoneForSms } from "@/lib/sms/phone";
+import { sharedSenderPermission } from "@/lib/sms/studio-allowlist";
+import { studioHasApprovedOwnSender, studioHasApprovedSharedNumber, studioSmsPaused } from "@/lib/sms/studio-pause";
+import { smsDestinationScope } from "@/lib/sms/studio-sender";
+
 
 export type VerificationAuthorization = {
   capability: string;
@@ -35,6 +41,21 @@ function afterResolution(succeeded: boolean): FlowOutcome {
   return succeeded ? { ok: true } : { ok: false, code: UNRESOLVED_CONTEXT_REFUSAL };
 }
 
+// Constraint: the same ways in as the text sender: listed, approved by Hone on request, or an approved own number.
+async function studioMayText(studioId: string): Promise<boolean> {
+  const permission = sharedSenderPermission(studioId);
+  if (permission === "allowed" || (await studioHasApprovedOwnSender(studioId))) return true;
+  return permission !== "malformed" && (await studioHasApprovedSharedNumber(studioId));
+}
+
+// Security: a code goes only where the studio's texts may go; the shared number reaches Canadian phones only.
+async function studioMayTextDestination(studioId: string, storedPhone: string | null): Promise<boolean> {
+  const destination = normalizePhoneForSms(storedPhone);
+  if (destination === null) return false;
+  const source = (await studioHasApprovedOwnSender(studioId)) ? "studio" : "shared";
+  return isSmsDestinationInScope(destination, smsDestinationScope({ source }));
+}
+
 export async function runStartMobileVerification(
   authorization: VerificationAuthorization,
   resolve: VerificationContextResolver,
@@ -47,13 +68,17 @@ export async function runStartMobileVerification(
   const context = await resolve(authorization);
   if (!context) return afterResolution(false);
 
+  if (!(await studioMayText(context.studioId))) return afterResolution(false);
+  if (!(await studioMayTextDestination(context.studioId, context.storedPhone))) return afterResolution(false);
+  if (await studioSmsPaused(context.studioId)) return afterResolution(false);
+
   const entryGate = await limitMobileVerificationEntry("start", {
     studioId: context.studioId,
     entryId: context.entryId,
   });
   if (!entryGate.allowed) return afterResolution(false);
 
-  const target = { entryId: context.entryId, storedPhone: context.storedPhone };
+  const target = { entryId: context.entryId, storedPhone: context.storedPhone, studioId: context.studioId };
   const outcome = provider
     ? await startMobileVerification(target, provider)
     : await startMobileVerification(target);
@@ -66,6 +91,7 @@ export async function runCheckMobileVerification(
   resolve: VerificationContextResolver,
   headers: Headers,
   provider?: MobileVerificationProvider,
+  promote?: MobileVerificationPromote,
 ): Promise<FlowOutcome> {
   const ipGate = await limitMobileVerificationIp("check", { headers });
   if (!ipGate.allowed) return { ok: false, code: "rate_limited" };
@@ -84,9 +110,7 @@ export async function runCheckMobileVerification(
     storedPhone: context.storedPhone,
     code,
   };
-  const outcome = provider
-    ? await checkMobileVerification(target, provider)
-    : await checkMobileVerification(target);
+  const outcome = await checkMobileVerification(target, provider, promote);
 
   return afterResolution(outcome.ok);
 }

@@ -1,6 +1,6 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
-import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders,  } from "./lib/security/headers";
+import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders, senderVerificationHeaders } from "./lib/security/headers";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
 import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
@@ -47,6 +47,9 @@ const GLOBAL_SECURITY_HEADERS = buildGlobalSecurityHeaders({
 const TOKEN_ROUTE_PRIVACY_HEADERS = buildTokenRoutePrivacyHeaders();
 
 const nextConfig: NextConfig = {
+  // Constraint: the build type-checks only what the app is built from; the whole tree, tests
+  // included, is type-checked by `npm run typecheck` (tests/ci/build-typecheck-scope.test.ts).
+  typescript: { tsconfigPath: "tsconfig.build.json" },
   // PAY-RECEIPT-PDF: the receipt PDF is drawn with four bundled, licensed
   // DejaVu faces read from disk at render time (lib/billing/receipt-fonts.ts).
   // Next.js traces server dependencies statically and CANNOT see a
@@ -85,6 +88,10 @@ const nextConfig: NextConfig = {
       {
         source: "/:path*",
         headers: GLOBAL_SECURITY_HEADERS,
+      },
+      {
+        source: "/settings/integrations/text-messaging",
+        headers: senderVerificationHeaders(),
       },
       // Token-route block. Layered on top of the global block.
       // The Referrer-Policy: no-referrer entry here overrides the

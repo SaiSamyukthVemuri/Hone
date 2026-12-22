@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import ts from "typescript";
 import path from "node:path";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 
 // EMERG-PORTAL-REBOOK-01: the identity boundary, pinned at the source.
 //
@@ -266,7 +267,7 @@ describe("the comment stripper itself", () => {
  */
 const REASSIGNED_CLIENT_ID = /\bclientId\s*=(?!\s*session\.clientId\b)/;
 const BOOKING_CHOICES = ["holdId", "notes", "serviceId", "startsAt"];
-const FIRST_VISIT_CHOICES = [MARKETING_CONSENT_FIELD, "referral_source", "sms_phone_fingerprint"];
+const FIRST_VISIT_CHOICES = [MARKETING_CONSENT_FIELD, "referral_source", APPOINTMENT_SMS_CONSENT_VERSION_FIELD, "sms_phone_fingerprint"];
 
 function formReads(source: string) {
   const sf = parse(source, ts.ScriptKind.TS);
@@ -281,6 +282,7 @@ function formReads(source: string) {
         if (ts.isPropertyAccessExpression(method) && method.name.text === "get" && key) {
           field = ts.isStringLiteralLike(key) ? key.text : key.getText(sf);
           if (field === "MARKETING_CONSENT_FIELD" && ts.isIdentifier(key)) field = MARKETING_CONSENT_FIELD;
+          if (field === "APPOINTMENT_SMS_CONSENT_VERSION_FIELD" && ts.isIdentifier(key)) field = APPOINTMENT_SMS_CONSENT_VERSION_FIELD;
         }
         let firstVisitOnly = false;
         for (let parent = node.parent; parent; parent = parent.parent) {

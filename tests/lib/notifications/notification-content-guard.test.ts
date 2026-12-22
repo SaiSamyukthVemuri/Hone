@@ -13,6 +13,7 @@ const REVIEWED_WRITERS = [
   "app/reschedule/[token]/actions.ts",
   "lib/billing/card-change-notification.ts",
   "lib/notifications/appointment-cancel-notification.ts",
+  "lib/sms/texting-ready-notice.ts",
 ];
 const HELPER = "lib/notifications/practitioner-notifications.ts";
 const REVIEWED_READERS = [

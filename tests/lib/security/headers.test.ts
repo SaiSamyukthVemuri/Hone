@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   buildContentSecurityPolicy,
+  senderVerificationHeaders,
   buildGlobalSecurityHeaders,
   buildTokenRoutePrivacyHeaders,
 } from "@/lib/security/headers";
@@ -36,13 +37,25 @@ describe("buildGlobalSecurityHeaders", () => {
     const h = findHeader(headers, "X-Content-Type-Options");
     expect(h?.value).toBe("nosniff");
   });
+  it("delegates the camera only on a full verification document and retains all other denials", async () => {
+    const { readFileSync } = await import("node:fs");
+    const global = findHeader(headers, "Permissions-Policy")!.value;
+    expect(senderVerificationHeaders()).toEqual([{
+      key: "Permissions-Policy",
+      value: global.replace('camera=("https://*.withpersona.com")', 'camera=(self "https://inquiry.withpersona.com")'),
+    }]);
+    const config = readFileSync("next.config.ts", "utf8");
+    expect(config).toMatch(/source: "\/settings\/integrations\/text-messaging",\s*headers: senderVerificationHeaders\(\)/);
+    expect(config.indexOf("headers: senderVerificationHeaders()")).toBeGreaterThan(config.indexOf("headers: GLOBAL_SECURITY_HEADERS"));
+  });
   it("global Referrer-Policy is strict-origin-when-cross-origin", () => {
     const h = findHeader(headers, "Referrer-Policy");
     expect(h?.value).toBe("strict-origin-when-cross-origin");
   });
   it("Permissions-Policy locks down camera, microphone, geolocation, payment, ...", () => {
     const h = findHeader(headers, "Permissions-Policy");
-    expect(h?.value).toContain("camera=()");
+    expect(h?.value).toContain('camera=("https://*.withpersona.com")');
+    expect(h?.value).not.toMatch(/camera=\([^)]*self/);
     expect(h?.value).toContain("microphone=()");
     expect(h?.value).toContain("geolocation=()");
     expect(h?.value).toContain("payment=()");
@@ -91,6 +104,18 @@ describe("buildContentSecurityPolicy", () => {
     expect(cspDirective(csp, "connect-src")).toContain(
       "https://m.stripe.network",
     );
+  });
+  it("frames Twilio's compliance form host (per Twilio's Compliance Embed docs), and adds it nowhere else", () => {
+    const csp = buildContentSecurityPolicy(PROD_ARGS);
+    expect(cspDirective(csp, "frame-src")).toBe(
+      "frame-src https://js.stripe.com https://hooks.stripe.com https://m.stripe.network https://*.withpersona.com",
+    );
+    expect(csp.match(/withpersona/g)).toHaveLength(1);
+  });
+  it("the policy is global, because in-app navigation keeps the first page's headers; a route-only block would never reach the texting page", async () => {
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync("next.config.ts", "utf8")).not.toContain("withpersona");
+    expect(readFileSync("lib/settings/nav-registry.ts", "utf8")).toContain('href: "/settings/integrations/text-messaging"');
   });
   it("includes Vercel Analytics + Speed Insights for safe-route mounts", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);

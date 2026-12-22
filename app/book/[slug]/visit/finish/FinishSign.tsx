@@ -6,6 +6,7 @@ import { fieldControlClass } from "@/components/ui/field";
 import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
 import { BookingConfirmed, type ConfirmedPortalAccess } from "@/components/booking/BookingConfirmed";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import { revealField, revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
@@ -154,7 +155,10 @@ export function FinishSign({
     if (acceptedHash) fd.set("policy_hash", acceptedHash);
     if (notes.trim()) fd.set("notes", notes.trim());
     if (firstBooking) {
-      if (smsConsent && firstBooking.smsFingerprint) fd.set("sms_phone_fingerprint", firstBooking.smsFingerprint);
+      if (smsConsent && firstBooking.smsFingerprint) {
+        fd.set("sms_phone_fingerprint", firstBooking.smsFingerprint);
+        fd.set(APPOINTMENT_SMS_CONSENT_VERSION_FIELD, APPOINTMENT_SMS_CONSENT_VERSION);
+      }
       fd.set(MARKETING_CONSENT_FIELD, String(marketingConsent));
       if (askReferral && referralSource) fd.set("referral_source", referralSource);
     }

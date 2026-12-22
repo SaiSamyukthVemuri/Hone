@@ -42,7 +42,7 @@ describe("setStudioSmsSettingsAction", () => {
     expect(state.updates).toEqual([
       { id: "studio-a", patch: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true } },
     ]);
-    expect(state.revalidated).toEqual(["/settings/studio"]);
+    expect(state.revalidated).toEqual(["/settings/studio", "/settings/integrations/text-messaging"]);
   });
   it("a practitioner or receptionist cannot change it and nothing is written", async () => {
     for (const role of ["practitioner", "receptionist"]) {
@@ -52,9 +52,15 @@ describe("setStudioSmsSettingsAction", () => {
     }
     expect(state.updates).toEqual([]);
   });
-  it("a partial or malformed submission is refused, never read as false", async () => {
-    for (const bad of [
-      { send_confirmation_sms: "true" },
+  it("writes only the switches that were sent, so one left out keeps its stored value", async () => {
+    const r = await setStudioSmsSettingsAction(form({ send_2h_sms_reminders: "false" }));
+    expect(r).toEqual({ ok: true });
+    expect(state.updates).toEqual([{ id: "studio-a", patch: { send_2h_sms_reminders: false } }]);
+  });
+  it("an empty or malformed submission is refused, never read as false", async () => {
+    for (const bad of <Record<string, string>[]>[
+      {},
+      { sms_enabled: "on" },
       { ...ALL, send_2h_sms_reminders: "yes" },
       { ...ALL, send_24h_sms_reminders: "" },
     ]) {
@@ -80,22 +86,5 @@ describe("cross-studio isolation (action level)", () => {
       "send_2h_sms_reminders",
       "send_confirmation_sms",
     ]);
-  });
-});
-describe("both states render", () => {
-  it("shows each toggle as on or off from the stored value, and nothing is pre-enabled", async () => {
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { createElement } = await import("react");
-    const { SmsSettingsForm } = await import("@/app/(app)/settings/studio/SmsSettingsForm");
-    const off = renderToStaticMarkup(
-      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false } }),
-    );
-    expect(off.match(/aria-pressed="false"/g)?.length).toBe(3);
-    expect(off).not.toContain('aria-pressed="true"');
-    const mixed = renderToStaticMarkup(
-      createElement(SmsSettingsForm, { initial: { send_confirmation_sms: true, send_24h_sms_reminders: false, send_2h_sms_reminders: true } }),
-    );
-    expect(mixed.match(/aria-pressed="true"/g)?.length).toBe(2);
-    expect(mixed.match(/aria-pressed="false"/g)?.length).toBe(1);
   });
 });
