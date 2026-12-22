@@ -1,3 +1,4 @@
+import { EMPTY_BLOCK_SETUP_DRAFT } from "@/lib/sessions/block-setup-draft";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 const queries = readFileSync("lib/machines/machine-queries.ts", "utf8");
@@ -14,10 +15,8 @@ describe("D1: a reading carries its own identity", () => {
 });
 describe("D2: mode, modality and energy level are NOT pre-filled", () => {
   it("the empty draft has blank mode, modality and energy level", () => {
-    const empty = form.slice(form.indexOf("const EMPTY: Draft = {"), form.indexOf("function initialDraft("));
-    expect(empty).toMatch(/mode: "",/);
-    expect(empty).toMatch(/apilusModality: "",/);
-    expect(empty).toMatch(/energyLevel: "",/);
+    expect(form).toContain("EMPTY_BLOCK_SETUP_DRAFT as EMPTY");
+    expect(EMPTY_BLOCK_SETUP_DRAFT).toMatchObject({ mode: "", apilusModality: "", energyLevel: "" });
   });
   it("a new block's draft overrides only the area and the sticky frequency", () => {
     const start = form.indexOf("function initialDraft(");

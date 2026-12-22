@@ -65,6 +65,7 @@ import { ChartRailProvider } from "./chart-rail";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { SessionBlocksView } from "./session-blocks-view";
+import { draftScope } from "@/lib/note-drafts/scope";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
 import { readStudioMachineSettings } from "@/lib/machines/studio-machine-settings";
@@ -748,6 +749,7 @@ export default async function SessionDetailPage({
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={machineSwitches !== null}
           machineSwitches={machineSwitches}
+          draftScope={isFinalized ? null : draftScope(practitioner.id, studio.id)}
         />
       ) : (
         <>

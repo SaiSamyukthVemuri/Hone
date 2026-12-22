@@ -9,6 +9,8 @@ import { NotificationsProvider } from "./NotificationsProvider";
 import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
+import { BlockDraftScope } from "@/components/block-draft-scope";
+import { draftScope } from "@/lib/note-drafts/scope";
 import { PageStudioGuard } from "@/components/page-studio-guard";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
@@ -64,6 +66,7 @@ export default async function AppLayout({
   return (
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
+      <BlockDraftScope scope={draftScope(practitioner.id, studio.id)} />
       {canSwitchStudio && (
         <PageStudioGuard
           key={studio.id}

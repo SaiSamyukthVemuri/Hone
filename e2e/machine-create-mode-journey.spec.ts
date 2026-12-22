@@ -1670,7 +1670,10 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
     expect(await counts()).toEqual({ blocks: 0, claims: 0, captures: 0, readings: 0 });
     await page.reload();
     expect(new URL(page.url()).searchParams.get("area_op")).toBe(key);
-    await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+    // Constraint: the typed text opens the form by itself (HON-263); this journey re-enters the whole draft by hand.
+    await expect(page.getByTestId("kept-block-draft")).toHaveAttribute("data-restorable", "true", { timeout: T });
+    await page.getByTestId("kept-block-draft-discard").click();
+    await page.getByTestId("confirm-dialog-confirm").click();
     await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({ timeout: T });
     await expect(page.getByTestId("save-treatment-area")).toBeDisabled();
     await page.getByTestId("initial-save-resume-choice-resume").click();
