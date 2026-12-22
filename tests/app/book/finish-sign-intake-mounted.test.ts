@@ -306,3 +306,34 @@ it("explains why it asks for a signature when a form is still owed at the review
     host.remove();
   }
 });
+
+it("requires fresh agreement when the policy changes during a scoped visit", async () => {
+  calls.finish.mockReset().mockResolvedValue({ ok: false, error: "Synthetic booking reply" });
+  const { host, root, findButton, click, frame } = harness();
+  const renderTerms = async (policy: string, displayedPolicyHash: string) => {
+    await act(async () => root.render(createElement(FinishSign, {
+      holdId: "synthetic-hold", intake: null, consents: [], policy, policyHash: "a".repeat(64),
+      displayedPolicyHash, clientName: "Test client", reminders: null, dueLine: "$0 due today", scopedFirstVisit: true,
+    })));
+  };
+  try {
+    await renderTerms("Updated terms", "b".repeat(64));
+    await click(host.querySelector<HTMLInputElement>('input[name="accuracy"]')!);
+    await click(findButton("Confirm appointment"));
+    await frame();
+    expect(calls.finish).not.toHaveBeenCalled();
+    expect(host.querySelector("#finish-policy-error")).not.toBeNull();
+    await click(host.querySelector<HTMLInputElement>("#finish-policy")!);
+    await renderTerms("Revised again", "c".repeat(64));
+    await click(findButton("Confirm appointment"));
+    await frame();
+    expect(calls.finish).not.toHaveBeenCalled();
+    await click(host.querySelector<HTMLInputElement>("#finish-policy")!);
+    await click(findButton("Confirm appointment"));
+    expect(calls.finish).toHaveBeenCalledOnce();
+    expect(calls.finish.mock.calls[0][0].get("policy_hash")).toBe("c".repeat(64));
+  } finally {
+    await act(async () => root.unmount());
+    host.remove();
+  }
+});

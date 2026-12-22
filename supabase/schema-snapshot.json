@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 350,
+    "count": 351,
     "last": "0576_studio_sms_shared_number_requests.sql",
-    "sha256": "2781a50ab4ebc0258ebc87d6892f06ef6999bb71f5193904ea229f0d30f37214"
+    "sha256": "8aca6c2663b4a3c31f332d70928f4ddd5d3dd02aab218631573970f19c408ccd"
   },
   "public": {
     "tables": [
@@ -16,6 +16,7 @@
       "audit_logs",
       "auth_signup_policy",
       "block_write_receipts",
+      "booking_policy_acceptances",
       "booking_tracking_consents",
       "calendar_connection_secrets",
       "calendar_connections",
@@ -273,6 +274,7 @@
       "booking_card_enforce_scope",
       "booking_card_recheck_studio",
       "booking_card_requirement_met",
+      "booking_policy_acceptances_immutable",
       "build_session_snapshot",
       "bump_appointment_sync_version",
       "calendar_connection_outbound_ready",
@@ -354,6 +356,7 @@
       "complete_waitlist_profile_by_grant",
       "complete_waitlist_profile_by_grant_v2",
       "confirm_public_booking_hold",
+      "confirm_public_booking_hold_with_policy",
       "confirm_studio_tax_collection",
       "confirm_visit_external_payment",
       "consume_payment_recovery_tokens_for_charge_attempt",
