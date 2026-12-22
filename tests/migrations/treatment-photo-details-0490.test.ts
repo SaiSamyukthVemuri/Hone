@@ -25,6 +25,15 @@ describe("photo details migration", () => {
     expect(up).not.toMatch(/grant (?:insert|update|delete).*treatment_photo_gallery_details/);
   });
 
+  it("refuses a stale edit under the row lock, before either write, with the shared stale-save code", () => {
+    const body = up.slice(up.indexOf("create function public.set_treatment_image_details("));
+    const at = (text: string) => { expect(body).toContain(text); return body.indexOf(text); };
+    expect(at("for update of t;")).toBeLessThan(at("using errcode = 'HN409'"));
+    expect(at("using errcode = 'HN409'")).toBeLessThan(at("insert into public.treatment_photo_gallery_details"));
+    expect(at("using errcode = 'HN409'")).toBeLessThan(at("update public.treatment_images t"));
+    expect(up).not.toContain("'40001'");
+  });
+
   it("refuses to roll back the schema once doing so would lose stored details", () => {
     expect(down.indexOf("lock table public.treatment_images")).toBeLessThan(down.indexOf("if exists"));
     expect(down.indexOf("raise exception '0490 rollback")).toBeLessThan(down.indexOf("drop column photo_title"));
