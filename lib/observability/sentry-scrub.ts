@@ -102,8 +102,19 @@ const PHONE_RE = /(?<!\d)\+?\d[\d\s().-]{7,}\d(?!\d)/g;
 const URL_QUERY_RE = /((?:\bhttps?:\/\/|(?<![\w.~-])\/)[^\s?#"'<>]*)[?#][^\s"'<>]*/gi;
 const DB_KEY_DETAIL_RE = /\bKey \(([^()]*)\)=\((?:[^()]|\([^()]*\))*\)/g;
 
+const UI_ATTRIBUTE_VALUE = /\[([A-Za-z][\w:-]*)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
+
+// Security: element names carry aria-label/title/name/alt text, which can hold client names.
+function withoutAttributeValues(target: string): string {
+  const stripped = target.replace(UI_ATTRIBUTE_VALUE, "[$1]");
+  return stripped.includes('"') ? "[element]" : stripped;
+}
+
+const SERIALIZED_ELEMENT_RE = /\[HTMLElement: ([\s\S]*)\]/g;
+
 export function redactString(input: string): string {
-  return replaceRecordIds(canonicalizeTokenPaths(input))
+  const text = input.replace(SERIALIZED_ELEMENT_RE, (_m, target: string) => `[HTMLElement: ${withoutAttributeValues(target)}]`);
+  return replaceRecordIds(canonicalizeTokenPaths(text))
     .replace(DB_KEY_DETAIL_RE, (_m, columns: string) => `Key (${columns})=(${REDACTED})`)
     .replace(URL_QUERY_RE, "$1")
     .replace(EMAIL_RE, REDACTED)
@@ -295,7 +306,7 @@ function stripSpanUrlData(data: Record<string, unknown>): void {
   for (const key of SPAN_QUERY_KEYS) delete data[key];
 }
 
-const ELEMENT_DATA_KEY = /^(?:lcp\.element|cls\.source\.\d+)$/;
+const ELEMENT_DATA_KEY = /^(?:browser\.web_vital\.)?(?:lcp\.element|cls\.source\.\d+)$/;
 
 function stripElementData(data: Record<string, unknown>): void {
   for (const [key, value] of Object.entries(data)) {
@@ -319,14 +330,6 @@ function stripTraceContext(ctx: Record<string, unknown>): Record<string, unknown
     out.data = data;
   }
   return out;
-}
-
-const UI_ATTRIBUTE_VALUE = /\[([A-Za-z][\w:-]*)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
-
-// Security: ui.* messages carry aria-label/title/name/alt text, which can hold client names.
-function withoutAttributeValues(target: string): string {
-  const stripped = target.replace(UI_ATTRIBUTE_VALUE, "[$1]");
-  return stripped.includes('"') ? "[element]" : stripped;
 }
 
 export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
