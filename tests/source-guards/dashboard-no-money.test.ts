@@ -179,7 +179,7 @@ describe("control: a class name with a number in it hides nothing", () => {
     ["a title", button({ title: "592.64 left" })],
     ["an aria-label", button({ "aria-label": "592.64 left" })],
     ["a data attribute", button({ "data-balance": "592.64" })],
-    ["a prop", button({ value: "592.64" })],
+    ["a prop", button({ name: "balance", value: "592.64" })],
   ])("still catches an amount in %s of the same element", (_where, el) => {
     expect(() => expectNoMoney(renderToStaticMarkup(el), "control")).toThrow(/not to match/);
     expect(() => expectNoMoney(sentProps(el), "control")).toThrow(/not to match/);
