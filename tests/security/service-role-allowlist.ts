@@ -169,6 +169,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {
+    path: "app/(app)/settings/integrations/text-messaging/shared-number-actions.ts",
+    purpose: "HON-93: the owner's request to use Hone's shared Canadian number, through 0576's request_studio_sms_shared_number.",
+    why: "0576 grants its commands to service_role only. The action resolves the studio and acting practitioner through getCurrentPractitionerWithStudio() and refuses non-owners before creating the admin client. The studio and owner come from the session, never the form. The command re-derives the active owner and the studio's country. This file makes no decision on a request and performs no table DML.",
+    scopeGuard: "getCurrentPractitionerWithStudio",
+  },
+  {
     path: "app/(app)/settings/integrations/text-messaging/simulator-actions.ts",
     purpose: "HON-93 synthetic Kappa only: the owner's simulated carrier answers, texts, delivery reports and replies.",
     why: "simulatorOwner() refuses unless the build carries KAPPA_OWNER_ACCEPTANCE and the signed-in practitioner owns the studio, before the admin client is built. The studio comes from the session; the appointment and client are read through that session. The admin client drives only the existing service-only SMS commands and one read of the studio's own ledger row. No real provider is reached: sends happen only inside simulateTexts, from a synthetic 555 number, and webhooks are signed with a per-process random key.",

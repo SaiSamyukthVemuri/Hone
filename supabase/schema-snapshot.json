@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 380,
-    "last": "0573_laser_chart_completion.sql",
-    "sha256": "7d17140a31001e3208f471ecdb2449829e4adf92189134e8f8e628de239a2b74"
+    "count": 381,
+    "last": "0576_studio_sms_shared_number_requests.sql",
+    "sha256": "638ff0447517e8ba215fb8d393a2aafb268dde5c16fd926e3014eaf18beba8b9"
   },
   "public": {
     "tables": [
@@ -188,6 +188,7 @@
       "studio_sms_sender_stop_preflights",
       "studio_sms_sender_test_verifications",
       "studio_sms_senders",
+      "studio_sms_shared_number_requests",
       "studio_tax_services",
       "studio_tax_settings",
       "studio_taxes",
@@ -443,6 +444,7 @@
       "current_privacy_version",
       "current_terms_version",
       "dashboard_attention_events_immutable",
+      "decide_studio_sms_shared_number",
       "decline_new_client_waitlist_invitation",
       "decline_waitlist_invitation_times_unsuitable",
       "decline_waitlist_invitation_with_answers",
@@ -825,6 +827,7 @@
       "report_delivery_concern",
       "request_hone_subscription_change",
       "request_payment_refund",
+      "request_studio_sms_shared_number",
       "request_waitlist_withdrawal",
       "requeue_new_client_waitlist_entry",
       "requeue_platform_lead_alert",
@@ -980,6 +983,8 @@
       "studio_sms_senders_server_timestamps",
       "studio_sms_senders_transition_guard",
       "studio_sms_shared_fallback_refused",
+      "studio_sms_shared_number_requests_guard",
+      "studio_sms_shared_number_state",
       "studio_tax_active",
       "studio_tax_current",
       "studio_tax_settings_guard",
