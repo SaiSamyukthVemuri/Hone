@@ -19,7 +19,7 @@ export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
 export const UNPAID_ROW_CAP = 200;
 
 export type UnpaidLoad =
-  | { ok: true; items: UnpaidAttention[]; notReturned: number; windowDays: number | null; unlisted: number }
+  | { ok: true; items: Array<UnpaidAttention & { partPaid: PartPaid | null }>; notReturned: number; windowDays: number | null; unlisted: number }
   | { ok: false };
 
 export type FinishedVisitRow = {
@@ -77,7 +77,7 @@ export async function loadUnpaidAttention(opts: {
   const evaluated = await evaluateFinishedVisits(supabase, { studioId, studioTimezone: opts.studioTimezone, nowIso }, appts);
   if (!evaluated.ok) return { ok: false };
 
-  const items: UnpaidAttention[] = [];
+  const items: Extract<UnpaidLoad, { ok: true }>["items"] = [];
   let seen = 0;
   let unlisted = 0;
   for (const o of evaluated.outcomes) {

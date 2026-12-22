@@ -31,10 +31,12 @@ type AppointmentCheckoutProps = {
   billed?: boolean;
   refundReviewedNote?: string | null;
   partPaid?: PartPaid | null;
+  // Security: clients can see the dashboard, so it sends only that a visit is part paid and never the amounts.
+  isPartPaid?: boolean;
 };
 
-export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, dashboardChartOpenable, buttonClassName, refundReviewedNote, partPaid, ...visit }: AppointmentCheckoutProps) {
-  const decision = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} partPaid={partPaid} />;
+export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, dashboardChartOpenable, buttonClassName, refundReviewedNote, partPaid, isPartPaid, ...visit }: AppointmentCheckoutProps) {
+  const decision = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} isPartPaid={isPartPaid || Boolean(partPaid)} />;
   const reviewedNote = visit.paymentState === "refund_needs_review" ? null : refundReviewedNote;
   // Constraint: one fixed wrapper, so a balance arriving mid-checkout never closes the open payment panel.
   const outcome = (
@@ -63,7 +65,7 @@ export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel
   return visit.status === "completed" ? outcome : null;
 }
 
-function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, buttonClassName, billed, partPaid }: AppointmentCheckoutProps) {
+function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, buttonClassName, billed, isPartPaid }: AppointmentCheckoutProps) {
   if (billed && billedEntryState(paymentState)) {
     return <BilledPaymentEntry appointmentId={appointmentId} status={status} state={paymentState} buttonClassName={buttonClassName} />;
   }
@@ -192,10 +194,10 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <span
-          data-testid={partPaid ? "appointment-billed-part-paid" : "appointment-not-paid-yet"}
+          data-testid={isPartPaid ? "appointment-billed-part-paid" : "appointment-not-paid-yet"}
           className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
         >
-          {partPaid ? PART_PAID_LABEL : "Not paid yet"}
+          {isPartPaid ? PART_PAID_LABEL : "Not paid yet"}
         </span>
         <CheckoutButton appointmentId={appointmentId} status={status} variant="compact" />
       </span>

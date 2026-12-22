@@ -217,6 +217,13 @@ describe("a part payment shows its total, paid and balance owing beside the badg
     expect(html).toContain("Part paid · cash");
     expect(html).toContain("Total $113.00 · Paid $50.00 · Balance owing $63.00");
   });
+  it("on the dashboard, only the words Part paid and no amount", () => {
+    const html = part({ partPaid: undefined, isPartPaid: true, paymentState: "chargeable", billed: true });
+    expect(html).toContain(">Part paid<");
+    expect(html).not.toContain("Not paid yet");
+    expect(html).not.toMatch(/\$|\d\.\d{2}|Balance owing/);
+    expect(part({ partPaid: undefined, isPartPaid: true, paymentState: "settled_cash_part" })).not.toContain("$");
+  });
   it("on a billed visit, which is Part paid and not Not paid yet, and keeps Checkout", () => {
     const html = part({ paymentState: "chargeable", billed: true });
     expect(html).toContain(">Part paid<");

@@ -1,4 +1,3 @@
-import type { PartPaid } from "@/lib/billing/part-paid";
 import type { IntakeAwaitingReview } from "./intakes-awaiting-review";
 import type { MissingRecordsAssistant } from "./missing-records-assistant";
 import type { DashboardTodo, DashboardTodoItem } from "./todo-model";
@@ -42,7 +41,6 @@ export type UnpaidAttention = {
   clientName: string;
   endsAt: string;
   balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unavailable" };
-  partPaid?: PartPaid | null;
 };
 
 export type AttentionItem = {
@@ -54,7 +52,6 @@ export type AttentionItem = {
   actionLabel: string;
   stamp?: string | null;
   balance?: UnpaidAttention["balance"];
-  partPaid?: PartPaid | null;
 };
 
 export type AttentionClient = {
@@ -326,7 +323,6 @@ export function buildNeedsAttention(input: {
       href: `/calendar/${u.appointmentId}`,
       actionLabel: "Open appointment",
       balance: u.balance,
-      ...(u.partPaid ? { partPaid: u.partPaid } : {}),
     });
   }
   const rank = (c: AttentionClient) =>

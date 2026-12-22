@@ -12,7 +12,6 @@ import type {
 import { cardHasReaction } from "@/lib/dashboard/attention-card";
 import type { DashboardTodoItem } from "@/lib/dashboard/todo-model";
 import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard/needs-attention-visibility";
-import { PART_PAID_LABEL, partPaidText } from "@/lib/billing/part-paid";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { dismissAttentionAction, restoreAttentionAction } from "./attention-actions";
 
@@ -104,7 +103,7 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
           >
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
               <span className="flex flex-wrap items-center gap-2">
-                <span className={BADGE_CLASS}>{item.partPaid ? PART_PAID_LABEL : BADGE[item.kind]}</span>
+                <span className={BADGE_CLASS}>{BADGE[item.kind]}</span>
                 <span className="min-w-0 break-words text-sm text-neutral-700 dark:text-neutral-300">
                   {item.label}
                 </span>
@@ -112,11 +111,6 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
               {item.kind === "unpaid" && (
                 <span data-testid="attention-unpaid-amount" className="break-words text-sm font-medium text-neutral-900 dark:text-neutral-100">
                   {unpaidLine(item)}
-                </span>
-              )}
-              {item.partPaid && (
-                <span data-testid="attention-part-paid" className="break-words text-xs tabular-nums text-neutral-700 dark:text-neutral-300">
-                  {partPaidText(item.partPaid)}
                 </span>
               )}
               {item.detail && (
