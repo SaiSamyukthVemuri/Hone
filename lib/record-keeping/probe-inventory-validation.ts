@@ -70,7 +70,7 @@ export async function resolveProbeInventorySelection(
 
   const { data, error } = await supabase
     .from("record_keeping_sterile_items")
-    .select("id, studio_id, lot_number, probe_key, expiry_date, date_discarded")
+    .select("id, studio_id, lot_number, probe_key, expiry_date, date_discarded, used_up_on")
     .eq("id", rawId)
     .eq("studio_id", studioId)
     .maybeSingle();
@@ -107,6 +107,15 @@ export async function resolveProbeInventorySelection(
       ok: false,
       error:
         "That inventory lot is recorded as discarded. Confirm the package to record it for a past treatment, or choose a current lot.",
+    };
+  }
+
+  const usedUpOn = (data.used_up_on as string | null) ?? null;
+  if (usedUpOn != null && !input.probeLotConfirmed) {
+    return {
+      ok: false,
+      error:
+        "That inventory lot is marked used up. Confirm the package to record it for a past treatment, or choose a current lot.",
     };
   }
 

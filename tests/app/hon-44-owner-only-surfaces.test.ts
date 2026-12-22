@@ -27,8 +27,8 @@ describe("appointment detail page", () => {
     expect(src).toMatch(/const showManualFeeCard =\s*isOwner && \(data\.status === "cancelled" \|\| data\.status === "no_show"\);/);
   });
   it("loads checkout payment state and renders the Payment section only for the owner", () => {
-    expect(src).toMatch(/const checkoutStates =\s*isOwner && typedStatus === "completed"/);
-    expect(src).toMatch(/\{isOwner && typedStatus === "completed" && \(/);
+    expect(src).toMatch(/const checkoutStates =\s*isOwner && \(typedStatus === "completed" \|\| typedStatus === "confirmed"\)/);
+    expect(src).toMatch(/\{isOwner && \(typedStatus === "completed" \|\| typedStatus === "confirmed"\) && \(/);
   });
 });
 describe("session page", () => {
