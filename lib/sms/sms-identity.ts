@@ -28,6 +28,17 @@ export function parseSmsDisplayName(raw: string): Parsed {
 
 export type StudioSmsIdentity = { displayName: string; helpContact: string };
 
+export async function listStudioSmsIdentities(admin: SupabaseClient, limit: number): Promise<({ studioId: string } & StudioSmsIdentity)[] | null> {
+  const { data, error } = await admin
+    .from("studio_sms_identities")
+    .select("studio_id, sms_display_name, sms_help_contact")
+    .order("sms_help_contact_confirmed_at", { ascending: false })
+    .limit(limit);
+  if (error || !Array.isArray(data)) return null;
+  const rows = data as { studio_id: string; sms_display_name: string; sms_help_contact: string }[];
+  return rows.map((row) => ({ studioId: row.studio_id, displayName: row.sms_display_name, helpContact: row.sms_help_contact }));
+}
+
 export async function readStudioSmsIdentity(admin: SupabaseClient, studioId: string): Promise<StudioSmsIdentity | null> {
   try {
     const { data, error } = await admin

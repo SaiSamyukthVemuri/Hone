@@ -52,7 +52,7 @@ export async function decideTextingRequestAction(formData: FormData): Promise<vo
   if (current.state.kind === "not_available") return finish("not_available");
   if (current.state.kind === "unreadable") return finish("not_read");
   if (current.requestId !== requestId) return finish("changed");
-  // Constraint: a paused studio can't text, so its approval waits; otherwise the owner would never hear that texting is ready.
+  // Constraint: approving a paused studio would lose its ready notice, so the approval waits.
   if (answer.decision === "approved" && (await readStudioSmsPauseState(admin, studioId)) !== "not_paused") return finish("paused");
 
   const result = await decideSharedNumberRequest(admin, { ...answer, requestId, decidedBy: `admin:${user.id}` });

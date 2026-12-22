@@ -81,7 +81,7 @@ describe("search, choose, provision (fake provider), then the page through every
     expect(flow.provider.calls.testSend).toBe(1);
     expect(screen(row, NO_SENDER, "pending")).toEqual({ delivers: false, view: { kind: "waiting", path: "dedicated" } });
     const approved: StudioSenderResolution = { ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen };
-    expect(screen(row, approved, "verified")).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null } });
+    expect(screen(row, approved, "verified")).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null, ownNumber: null } });
     expect(screen(row, NO_SENDER, "failed")).toMatchObject({ delivers: false, view: { kind: "changes_needed", path: "dedicated", fix: "support" } });
     expect(screen(row, NO_SENDER, "suspended")).toEqual({ delivers: false, view: { kind: "stopped", reason: "suspended", phone: chosen } });
     expect(screen(row, { ok: false, reason: "read_failed" }, "failed")).toEqual({ delivers: false, view: { kind: "stopped", reason: "unreadable", phone: chosen } });

@@ -133,7 +133,7 @@ export async function syncStudioCampaignBinding(args: {
 
 const REFUSED_STATUSES: ReadonlySet<string> = new Set(["requires_information", "rejected"]);
 
-// Constraint: the record each check replaces names the decision, so one refusal is told once and the next one again.
+// Constraint: the replaced record names the decision, so each refusal is told exactly once.
 const refusalId = (senderId: string, replaced: string | null | undefined) => `${senderId}:${replaced ?? "first"}`;
 
 async function syncCampaign(args: {

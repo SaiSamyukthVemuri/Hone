@@ -64,7 +64,7 @@ export function consentNotes(path: SetupPath): string[] {
   return [clientsOptIn, second].flatMap(({ note }) => (note ? [note] : []));
 }
 
-// Constraint: the record tells the ticked sentence apart from the lines beside it and the ones inside a closed Learn more.
+// Constraint: the record tells the ticked sentence apart from the lines shown around it.
 const asShown = ({ statement, note, more }: ConsentPart) => [statement, ...(note ? ["Shown under the boxes:", note] : []), "Shown under Learn more:", ...more].join(" ");
 
 export function recordedConsent(path: SetupPath): { version: string; clientsOptIn: string; second: string } {

@@ -60,7 +60,7 @@ export function TollFreeVerification({ business, changes, simulated }: {
   const businessFirst = pathway === "business" && business !== null && business.status !== "approved";
   const businessWaiting = businessFirst && (business.status === "pending_review" || business.status === "in_review");
   const form: FormKind = businessFirst ? "business" : "approval";
-  // Constraint: the approval form opens for a registered business with no approved profile, so a refused one is never stuck.
+  // Constraint: the approval form opens for a business with no approved profile, so none is stuck.
   const skipsBusiness = businessFirst && business.status === "rejected";
 
   const refresh = (kind: FormKind) =>

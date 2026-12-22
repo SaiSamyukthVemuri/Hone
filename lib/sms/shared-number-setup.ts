@@ -94,7 +94,7 @@ const DECISION_RESULTS = ["approved", "declined", "unchanged", "already_decided"
 
 export type SharedNumberDecisionResult = (typeof DECISION_RESULTS)[number] | "not_available" | "failed";
 
-// Security: Hone's command, never an owner's; the app callers are the Admin action and the synthetic Kappa simulator.
+// Security: Hone's command, never an owner's; only Admin and the Kappa simulator call it.
 export async function decideSharedNumberRequest(
   admin: SupabaseClient,
   input: SharedNumberDecision & { requestId: string; decidedBy: string },
