@@ -47,7 +47,8 @@ function EditTemplate({ templateKey, name }: { templateKey: TemplateKey; name: s
   );
 }
 
-const ROW = "grid gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-start md:gap-6";
+const ROW = "grid grid-cols-[minmax(0,1fr)_auto] items-start gap-3 py-4 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_8.5rem] md:gap-6";
+const ROW_END = "col-start-2 row-start-1 md:col-start-3 md:justify-self-end";
 
 function ModeRow({ id, dataKey, name, templateName, when, note, mode, label, templateKey }: {
   id: string;
@@ -69,11 +70,11 @@ function ModeRow({ id, dataKey, name, templateName, when, note, mode, label, tem
         </p>
         {note && <p className="mt-1 text-xs text-fg-muted">{note}</p>}
       </div>
-      <div className="flex min-w-0 flex-col items-start gap-1">
+      <div className="col-span-2 flex min-w-0 flex-col items-start gap-1 md:col-span-1 md:col-start-2">
         <ChannelModeSelect notification={mode.notification} initial={mode.value} label={label} />
         <TextTest sample={mode.sampleText} />
       </div>
-      <div className="md:justify-self-end">
+      <div className={ROW_END}>
         <EditTemplate templateKey={templateKey} name={templateName ?? name} />
       </div>
     </li>
@@ -94,7 +95,7 @@ function Row({ row }: { row: MessageRow }) {
         <p className="mt-0.5 text-sm text-fg-muted">{row.when}</p>
         {row.note && <p className="mt-1 text-xs text-fg-muted">{row.note}</p>}
       </div>
-      <div className="flex flex-wrap items-start gap-x-5 gap-y-1">
+      <div className="col-span-2 flex flex-wrap items-start gap-x-5 gap-y-1 md:col-span-1 md:col-start-2">
         {row.email?.switchKey ? (
           <EmailSwitch switchKey={row.email.switchKey} initial={row.email.status === "on"} label={`${row.name} email`} />
         ) : row.email ? (
@@ -104,7 +105,7 @@ function Row({ row }: { row: MessageRow }) {
         ) : null}
         {row.text && <TextStatus text={row.text} />}
       </div>
-      <div className="md:justify-self-end">
+      <div className={ROW_END}>
         {row.templateKey ? (
           <EditTemplate templateKey={row.templateKey} name={row.name} />
         ) : row.manage ? (
