@@ -32,6 +32,7 @@ import {
   type StartAppointmentLookup,
 } from "@/lib/sessions/session-start-refusal";
 import { ModalityPicker } from "./ModalityPicker";
+import { ClinicalCautionBox } from "@/components/clinical-caution-box";
 import { SectionLabel } from "@/components/ui/section-label";
 import { PinnedNotesReadonly } from "@/components/pinned-notes-readonly";
 import { FOCUS_RING } from "@/components/ui/control-base";
@@ -118,6 +119,9 @@ export default async function NewSessionPage({
   const clientName = clientDisplayName(data.client);
   const sessionTitle = appointmentId || refusalCopy ? "New session" : "Walk-in session";
   const profileHref = `/clients/${encodeURIComponent(id)}`;
+  const allergies = data.client.allergies === undefined
+    ? "Could not load allergies on file. Reload to try again."
+    : data.client.allergies?.trim();
   const showContext = Boolean(previousSummary || pinnedNotes === null || pinnedNotes.length > 0);
 
   return (
@@ -141,6 +145,8 @@ export default async function NewSessionPage({
           </div>
         </div>
       </header>
+
+      {allergies && <ClinicalCautionBox text={allergies} testId="new-session-allergies" />}
 
       {refusalCopy && (
         <section
