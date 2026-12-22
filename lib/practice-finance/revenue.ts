@@ -1,9 +1,12 @@
 import { localDateString } from "@/lib/booking/tz";
-import { COLLECTED_KINDS, type Statement, type StatementBucket, type StatementMoneyLine } from "@/lib/finance/statement";
+import { COLLECTED_KINDS, type Statement, type StatementBucket, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
 import type { YearMonth } from "@/lib/finance/statement-period";
 
 import { monthSegments, type Period } from "./period";
-import { recordedVisitTax, type VisitTaxEvidence } from "./tax";
+import { recordedVisitTax, taxBeforeRefunds, type VisitTaxEvidence } from "./tax";
+
+export type PaymentMethodKey = "card" | "cash" | "e_transfer" | "other";
+export type MethodCents = Partial<Record<PaymentMethodKey, number>>;
 
 export type RevenueTotals = {
   readonly grossCollectedCents: number;
@@ -15,6 +18,7 @@ export type RevenueTotals = {
   readonly treatmentMinutes: number | null;
   readonly taxCollectedCents: number | null;
   readonly byPractitioner: ReadonlyArray<{ readonly id?: string; readonly name: string; readonly netCollectedCents: number }>;
+  readonly grossByMethod: MethodCents | null;
 };
 
 export type RevenueEntry = {
@@ -30,6 +34,11 @@ export type RevenueEntry = {
   readonly unresolvedCount: number;
   readonly treatmentMinutes: number | null;
   readonly taxCollectedCents: number | null;
+  readonly methods?: MethodCents;
+  readonly feeGrossCents?: number;
+  readonly soleCard?: true;
+  readonly otherCurrency?: true;
+  readonly taxBeforeRefundsCents?: number;
 };
 
 export type RevenueMonthStatus = "exact" | "month_only" | "unavailable";
@@ -52,6 +61,20 @@ export type PeriodRevenue =
 const COLLECTED = new Set<string>(COLLECTED_KINDS);
 const FULL_REFUND = new Set<string>(["refunded_card_session", "refunded_card_fee"]);
 
+const METHOD_OF: Partial<Record<StatementKind, PaymentMethodKey>> = {
+  collected_card_session: "card", collected_card_fee: "card", refunded_card_session: "card", refunded_card_fee: "card",
+  collected_cash: "cash", collected_e_transfer: "e_transfer", collected_other_external: "other",
+};
+const SESSION_CARD = new Set<string>(["collected_card_session", "refunded_card_session"]);
+
+function addMethods(into: MethodCents, more: MethodCents): MethodCents {
+  const out: MethodCents = { ...into };
+  for (const [k, v] of Object.entries(more) as Array<[PaymentMethodKey, number]>) out[k] = (out[k] ?? 0) + v;
+  return out;
+}
+
+export const taxOnPayments = (e: RevenueEntry): number | null => (e.refundsCents === 0 ? e.taxCollectedCents : e.taxBeforeRefundsCents ?? null);
+
 function cents(l: StatementMoneyLine): number {
   return typeof l.cents === "number" && Number.isInteger(l.cents) && l.cents > 0 ? l.cents : 0;
 }
@@ -66,12 +89,14 @@ function bucketTotals(b: StatementBucket) {
     netCollectedCents: b.collectedCents - partial,
     waivedCents: b.kinds.waived.cents,
     unresolvedCount: b.kinds.unresolved.count + b.kinds.unreadable.count,
+    grossByMethod: (Object.entries(METHOD_OF) as Array<[StatementKind, PaymentMethodKey]>).reduce<MethodCents>((m, [kind, method]) => (b.kinds[kind].cents > 0 ? addMethods(m, { [method]: b.kinds[kind].cents }) : m), {}),
   };
 }
 
 export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
   const by = new Map<string, { name: string; cents: number }>();
   let gross = 0, refunds = 0, net = 0, waived = 0, unresolved = 0, minutes = 0, minutesKnown = true, tax = 0, taxKnown = true;
+  let methods: MethodCents | null = {};
   for (const e of entries) {
     gross += e.grossCollectedCents;
     refunds += e.refundsCents;
@@ -82,6 +107,7 @@ export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
       if (e.treatmentMinutes === null) minutesKnown = false; else minutes += e.treatmentMinutes;
     }
     if (e.taxCollectedCents === null) taxKnown = false; else tax += e.taxCollectedCents;
+    if (e.grossCollectedCents > 0) methods = methods && e.methods ? addMethods(methods, e.methods) : null;
     const key = e.practitionerId ?? `name:${e.practitioner}`;
     const prev = by.get(key);
     by.set(key, { name: e.practitioner, cents: (prev?.cents ?? 0) + e.netCollectedCents });
@@ -92,6 +118,7 @@ export function sumEntries(entries: readonly RevenueEntry[]): RevenueTotals {
     treatmentMinutes: minutesKnown ? minutes : null,
     taxCollectedCents: taxKnown ? tax : null,
     byPractitioner: [...by.entries()].map(([key, v]) => ({ ...(key.startsWith("name:") ? {} : { id: key }), name: v.name, netCollectedCents: v.cents })),
+    grossByMethod: methods,
   };
 }
 
@@ -111,6 +138,7 @@ function addTotals(a: RevenueTotals, b: RevenueTotals): RevenueTotals {
     treatmentMinutes: a.treatmentMinutes === null || b.treatmentMinutes === null ? null : a.treatmentMinutes + b.treatmentMinutes,
     taxCollectedCents: a.taxCollectedCents === null || b.taxCollectedCents === null ? null : a.taxCollectedCents + b.taxCollectedCents,
     byPractitioner: [...by.values()].map((v) => ({ ...(v.id ? { id: v.id } : {}), name: v.name, netCollectedCents: v.cents })),
+    grossByMethod: a.grossByMethod && b.grossByMethod ? addMethods(a.grossByMethod, b.grossByMethod) : null,
   };
 }
 
@@ -126,7 +154,10 @@ export function revenueMonthFromStatement(input: {
 }): { month: RevenueMonth; entries: RevenueEntry[] } {
   const entries: RevenueEntry[] = input.statement.visits.map((v) => {
     let collected = 0, fullRefund = 0, partial = 0, waived = 0, unresolved = 0, feeLines = 0, feeCents = 0, feeRefundCents = 0, otherMoney = 0;
+    let methods: MethodCents = {};
     for (const l of v.lines) {
+      const method = METHOD_OF[l.kind];
+      if (method && cents(l) > 0) methods = addMethods(methods, { [method]: cents(l) });
       if (l.kind === "collected_card_fee" || l.kind === "refunded_card_fee") {
         feeLines += 1;
         feeCents += cents(l);
@@ -140,6 +171,10 @@ export function revenueMonthFromStatement(input: {
     }
     const gross = collected + fullRefund;
     const refunds = fullRefund + partial;
+    const counted = v.lines.filter((l) => l.kind !== "excluded");
+    const evidence = input.taxEvidence?.get(v.appointmentId);
+    const money = { grossCollectedCents: gross, refundsCents: refunds, feeCollectedCents: feeCents, feeRefundsCents: feeRefundCents, unresolvedCount: unresolved };
+    const taxBefore = refunds > 0 ? taxBeforeRefunds(evidence, money) : null;
     return {
       appointmentId: v.appointmentId,
       practitionerId: v.practitionerId,
@@ -152,7 +187,12 @@ export function revenueMonthFromStatement(input: {
       waivedCents: waived,
       unresolvedCount: unresolved,
       treatmentMinutes: input.visitMinutes[v.appointmentId] ?? null,
-      taxCollectedCents: input.taxEvidence ? recordedVisitTax(input.taxEvidence.get(v.appointmentId), { grossCollectedCents: gross, refundsCents: refunds, feeCollectedCents: feeCents, feeRefundsCents: feeRefundCents, unresolvedCount: unresolved }) : null,
+      taxCollectedCents: input.taxEvidence ? recordedVisitTax(evidence, money) : null,
+      ...(gross > 0 ? { methods } : {}),
+      ...(feeCents > 0 ? { feeGrossCents: feeCents } : {}),
+      ...(counted.length === 1 && SESSION_CARD.has(counted[0]!.kind) ? { soleCard: true as const } : {}),
+      ...(counted.some((l) => l.kind === "other_currency") ? { otherCurrency: true as const } : {}),
+      ...(taxBefore !== null ? { taxBeforeRefundsCents: taxBefore } : {}),
     };
   });
   const fromVisits = sumEntries(entries);

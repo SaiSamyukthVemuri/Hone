@@ -5,7 +5,14 @@ export type Rows = Record<string, Row[]>;
 export const STUDIO = "10000000-0000-4000-8000-000000000001";
 const TAX = "20000000-0000-4000-8000-000000000001";
 export const NOW = new Date("2026-12-22T15:00:00Z");
+// The same studio seen on Thursday 26 November, with visits still ahead of it. Only on request, so the month's pinned totals stay as they are.
+export const BOOKINGS_NOW = new Date("2026-11-26T18:00:00Z");
+export const BOOKINGS = ["todayDone", "todayLater", "pastOpen", "cancelledVisit", "nextWeek", "inJanuary", "inFebruary", "inMarch", "noPriceUnpaid", "noPriceCash", "noPriceCard", "noService", "openPaid", "settling", "refundedCash"] as const;
+export const MONTH = ["dstCash", "exemptTransfer", "card", "split", "partPaid", "discount", "tip", "fullRefundSingleCard", "fullRefundSplitCard", "partRefundSplitCard", "voidThenTransfer", "noShowFee", "waived", "stillOwes", "disputed", "lateNight", "octoberLate"] as const;
+export const WITH_BOOKINGS: readonly string[] = [...MONTH, ...BOOKINGS];
 const PRAC = "p1";
+const SECOND = "p2";
+const LIST: Record<string, number | null> = { taxable: 10000, exempt: 8000, unpriced: null };
 
 export type Region = { country: "CA" | "US"; currency: "cad" | "usd"; timezone: string; rate: number; late: string; octLate: string };
 // late: 23:30 local on 30 Nov. octLate: 23:30 local on 31 Oct (daylight time, the clocks change on 1 Nov).
@@ -14,15 +21,15 @@ export const US: Region = { country: "US", currency: "usd", timezone: "America/L
 
 export function syntheticMonth(r: Region, only?: readonly string[]): Rows {
   const rows: Rows = { appointments: [], sessions: [], payment_charge_attempts: [], appointment_settlements: [], visit_bills: [], visit_external_payments: [], payment_refunds: [], payment_refund_reviews: [], manual_fee_charge_attempts: [], sale_tax_lines: [], client_pricing: [], clients: [], services: [], practitioners: [{ id: PRAC, studio_id: STUDIO, display_name: "Practitioner One", active: true }], stripe_disputes: [], payment_refund_failure_reviews: [] };
-  rows.services.push({ id: "taxable", studio_id: STUDIO, name: "Electrolysis", price_cents: 10000 }, { id: "exempt", studio_id: STUDIO, name: "Exempt service", price_cents: 8000 });
+  rows.services.push({ id: "taxable", studio_id: STUDIO, name: "Electrolysis", price_cents: 10000 }, { id: "exempt", studio_id: STUDIO, name: "Exempt service", price_cents: 8000 }, { id: "unpriced", studio_id: STUDIO, name: "Consultation", price_cents: null });
   const base = { studio_id: STUDIO, currency: r.currency };
   const taxOf = (sub: number, svc: string) => (svc === "exempt" ? 0 : Math.round((sub * r.rate) / 100000));
   const taxCols = (sub: number, svc: string) => (r.rate === 0 ? { tax_settings_id: null, tax_date: null, subtotal_cents: null, tax_cents: null } : { tax_settings_id: TAX, tax_date: "2026-11-10", subtotal_cents: sub, tax_cents: taxOf(sub, svc) });
   const line = (kind: string, id: string, sub: number, svc: string) => { if (taxOf(sub, svc) > 0) rows.sale_tax_lines.push({ id: "tl-" + id, studio_id: STUDIO, sale_kind: kind, sale_id: id, label: "HST", rate_milli_pct: r.rate, tax_cents: taxOf(sub, svc) }); };
-  const visit = (id: string, starts: string, svc = "taxable", status = "completed") => {
+  const visit = (id: string, starts: string, svc = "taxable", status = "completed", prac = PRAC) => {
     const client = "30000000-0000-4000-8000-" + String(rows.clients.length + 1).padStart(12, "0");
     rows.clients.push({ id: client, studio_id: STUDIO, name: "Client " + id, preferred_name: null, archived_at: null });
-    rows.appointments.push({ id, studio_id: STUDIO, client_id: client, status, starts_at: starts, ends_at: new Date(Date.parse(starts) + 3600000).toISOString(), created_at: "2026-10-20T12:00:00.000Z", cancelled_at: null, cancellation_reason: null, practitioner_id: PRAC, service_id: svc, duration_minutes: 60, referral_source: null, clients: { name: "Client " + id, preferred_name: null }, service: { price_cents: svc === "exempt" ? 8000 : 10000 } });
+    rows.appointments.push({ id, studio_id: STUDIO, client_id: client, status, starts_at: starts, ends_at: new Date(Date.parse(starts) + 3600000).toISOString(), created_at: "2026-10-20T12:00:00.000Z", cancelled_at: null, cancellation_reason: null, practitioner_id: prac, service_id: svc === "none" ? null : svc, duration_minutes: 60, referral_source: null, clients: { name: "Client " + id, preferred_name: null }, service: svc === "none" ? null : { name: rows.services.find((s) => s.id === svc)!.name, price_cents: LIST[svc] } });
   };
   const settle = (id: string, method: string, sub: number, o: { quote?: number; svc?: string } = {}) => {
     const svc = o.svc ?? "taxable";
@@ -56,8 +63,24 @@ export function syntheticMonth(r: Region, only?: readonly string[]): Rows {
     disputed: () => { visit("disputed", "2026-11-25T15:00:00.000Z"); session("disputed"); card("disputed", gross(10000), { session_id: "z-disputed", ...taxCols(10000, "taxable") }); rows.stripe_disputes.push({ studio_id: STUDIO, charge: "disputed", amount_cents: gross(10000), status: "lost" }); },
     lateNight: () => { visit("lateNight", r.late); settle("lateNight", "paid_cash", 10000); },
     octoberLate: () => { visit("octoberLate", r.octLate); settle("octoberLate", "paid_cash", 10000); },
+    todayDone: () => { visit("todayDone", "2026-11-26T15:00:00.000Z", "taxable", "completed", SECOND); settle("todayDone", "paid_cash", 10000); },
+    todayLater: () => visit("todayLater", "2026-11-26T21:00:00.000Z", "taxable", "confirmed"),
+    pastOpen: () => visit("pastOpen", "2026-11-25T17:00:00.000Z", "exempt", "confirmed"),
+    cancelledVisit: () => visit("cancelledVisit", "2026-11-27T15:00:00.000Z", "taxable", "cancelled"),
+    nextWeek: () => visit("nextWeek", "2026-12-03T15:00:00.000Z", "taxable", "confirmed", SECOND),
+    inJanuary: () => visit("inJanuary", "2027-01-12T15:00:00.000Z", "exempt", "confirmed"),
+    inFebruary: () => visit("inFebruary", "2027-02-15T15:00:00.000Z", "taxable", "confirmed"),
+    inMarch: () => visit("inMarch", "2027-03-05T15:00:00.000Z", "taxable", "confirmed"),
+    noPriceUnpaid: () => visit("noPriceUnpaid", "2026-11-23T15:00:00.000Z", "unpriced"),
+    noPriceCash: () => { visit("noPriceCash", "2026-11-23T17:00:00.000Z", "unpriced"); settle("noPriceCash", "paid_cash", 4000); },
+    noPriceCard: () => { visit("noPriceCard", "2026-11-23T19:00:00.000Z", "unpriced"); session("noPriceCard"); card("noPriceCard", gross(4500), { session_id: "z-noPriceCard", ...taxCols(4500, "taxable") }); },
+    noService: () => visit("noService", "2026-11-28T15:00:00.000Z", "none", "confirmed"),
+    openPaid: () => { visit("openPaid", "2026-11-24T17:00:00.000Z", "taxable", "confirmed"); settle("openPaid", "paid_cash", 10000); },
+    settling: () => { visit("settling", "2026-11-24T19:00:00.000Z"); session("settling"); card("settling", gross(10000), { status: "pending_stripe", session_id: "z-settling", charged_at: null, ...taxCols(10000, "taxable") }); },
+    refundedCash: () => { visit("refundedCash", "2026-11-26T16:00:00.000Z"); bill("refundedCash", 9000); ext("refundedCash", 1, "paid_cash", gross(9000)); refund("refundedCash", gross(9000), { external_payment_id: "x-refundedCash-1", requested_at: "2027-01-05T12:00:00.000Z" }); },
   };
-  for (const [k, f] of Object.entries(add)) if (!only || only.includes(k)) f();
+  if (only?.some((k) => (BOOKINGS as readonly string[]).includes(k))) rows.practitioners.push({ id: SECOND, studio_id: STUDIO, display_name: "Practitioner Two", active: true });
+  for (const [k, f] of Object.entries(add)) if (only ? only.includes(k) : (MONTH as readonly string[]).includes(k)) f();
   return rows;
 }
 

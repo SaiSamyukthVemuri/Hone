@@ -65,3 +65,8 @@ export function taxEvidenceByVisit(rows: TaxSourceRows): Map<string, VisitTaxEvi
   }
   return out;
 }
+
+export function taxBeforeRefunds(e: VisitTaxEvidence | undefined, visit: VisitMoney): number | null {
+  const fees = visit.feeCollectedCents ?? 0;
+  return e && e.untaxedRows === 0 && e.untaxedCardCents === fees && e.taxedAmountCents === visit.grossCollectedCents - fees ? e.taxCents : null;
+}
