@@ -2,6 +2,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import {
+  TREATMENT_IMAGES_BUCKET,
   TREATMENT_IMAGE_SIGNED_URL_TTL_SECONDS,
   validateTreatmentImagePath,
   buildTreatmentImageThumbPath,
@@ -11,6 +12,93 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 export type SignedUrlResult = { ok: true; url: string } | { ok: false; error: string };
 
 export const IMAGE_NOT_AVAILABLE = "Image not available.";
+
+export type SignedPhotoUrls = { previewUrl: string | null; thumbUrl: string | null };
+
+async function signTogether(paths: string[]): Promise<Map<string, string>> {
+  const signed = new Map<string, string>();
+  if (paths.length === 0) return signed;
+  const { data, error } = await createAdminClient()
+    .storage.from(TREATMENT_IMAGES_BUCKET)
+    .createSignedUrls(paths, TREATMENT_IMAGE_SIGNED_URL_TTL_SECONDS);
+  if (error || !data) return signed;
+  for (const item of data) {
+    if (item.path && item.signedUrl && !item.error) signed.set(item.path, item.signedUrl);
+  }
+  return signed;
+}
+
+export async function signTreatmentImagesTogether(
+  studioId: string,
+  input: { clientId: string; imageIds: string[] },
+  alertRoute: string,
+): Promise<Map<string, SignedPhotoUrls>> {
+  const urls = new Map<string, SignedPhotoUrls>();
+  if (input.imageIds.length === 0) return urls;
+  try {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("treatment_images")
+      .select("id, storage_bucket, storage_path, studio_id, client_id")
+      .eq("studio_id", studioId)
+      .eq("client_id", input.clientId)
+      .in("id", input.imageIds)
+      .is("deleted_at", null);
+    if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
+
+    const verified: Array<{ id: string; path: string }> = [];
+    for (const row of data ?? []) {
+      const pathCheck = validateTreatmentImagePath({
+        expectedStudioId: studioId,
+        rowStudioId: row.studio_id,
+        rowClientId: input.clientId,
+        storageBucket: row.storage_bucket,
+        storagePath: row.storage_path,
+      });
+      if (pathCheck.ok) {
+        verified.push({ id: row.id, path: row.storage_path });
+        continue;
+      }
+      await recordOpsAlert({
+        severity: "critical",
+        event: "treatment_image_sign_rejected_invalid_path",
+        message: `signer rejected row: ${pathCheck.reason}`,
+        studioId,
+        route: alertRoute,
+        safeDetails: { imageId: row.id, reason: pathCheck.reason },
+      });
+    }
+
+    const originals = await signTogether(verified.map((v) => v.path));
+    // Security: a thumbnail is signed only after its own original was signed.
+    const thumbPaths = new Map(
+      verified.flatMap((v) => {
+        const thumbPath = originals.has(v.path) ? buildTreatmentImageThumbPath(v.path) : null;
+        return thumbPath ? [[v.id, thumbPath] as const] : [];
+      }),
+    );
+    for (const v of verified) {
+      const previewUrl = originals.get(v.path) ?? null;
+      urls.set(v.id, { previewUrl, thumbUrl: null });
+      if (previewUrl) continue;
+      await recordOpsAlert({
+        severity: "warning",
+        event: "treatment_image_sign_failed",
+        message: "Treatment image signed-URL creation failed.",
+        studioId,
+        route: alertRoute,
+        safeDetails: { imageId: v.id, bucket: TREATMENT_IMAGES_BUCKET },
+      });
+    }
+    const thumbs = await signTogether([...thumbPaths.values()]);
+    for (const [id, thumbPath] of thumbPaths) {
+      urls.set(id, { previewUrl: urls.get(id)?.previewUrl ?? null, thumbUrl: thumbs.get(thumbPath) ?? null });
+    }
+    return urls;
+  } catch {
+    return urls;
+  }
+}
 
 export async function signTreatmentImageUrl(
   studioId: string,
