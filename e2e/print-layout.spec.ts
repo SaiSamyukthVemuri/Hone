@@ -98,7 +98,7 @@ for (const [sheetName, sheet] of Object.entries(SHEETS)) {
           expect(a.tooLight, `${label}: text is dark enough for white paper`).toEqual([]);
           if (doc === "statement") {
             expect(a.text, `${label}: the total is printed`).toMatch(/Gross collected \$[\d,]+\.\d{2}/);
-            expect(a.text, `${label}: the balance is printed`).toMatch(/Balance due \$[\d,]+\.\d{2}/);
+            expect(a.text, `${label}: the balance is printed`).toMatch(/Balance owing \$[\d,]+\.\d{2}/);
           }
           if (theme === "light") {
             const pdf = await PDFDocument.load(await page.pdf({ format: sheet.format, printBackground: false, margin: { top: "0.5in", bottom: "0.5in", left: "0.5in", right: "0.5in" } }));

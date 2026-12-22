@@ -84,10 +84,10 @@ describe("the client statement, restyled", () => {
   it("omits the breakdown entirely when no method can be shown, and never invents a balance", () => {
     const out = html(docFor([visit({ lines: [] })]));
     expect(out).not.toMatch(/Collected by method/);
-    expect(out).toMatch(/Balance due is not shown yet/);
-    expect(out).not.toMatch(/Balance due \$/);
+    expect(out).toMatch(/Balance owing is not shown yet/);
+    expect(out).not.toMatch(/Balance owing \$/);
     const breakdown = out.slice(out.indexOf("Full payment breakdown"), out.indexOf('aria-labelledby="cs-visits"'));
-    expect(breakdown).toMatch(/Balance due is not shown yet/);
+    expect(breakdown).toMatch(/Balance owing is not shown yet/);
   });
   it("each visit carries a readable status badge whose words are the unchanged state labels, and an expander with the rest", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-19", lines: [] });
