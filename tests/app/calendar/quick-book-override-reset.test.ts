@@ -30,7 +30,7 @@ describe("override resets OFF for each booking attempt (not sticky)", () => {
 describe("practitioner clicked time is preserved (never snapped to a different slot)", () => {
   it("the override time is seeded from the clicked draft time and submitted exactly", () => {
     expect(DRAWER).toMatch(/setOverrideLocalTime\(draft\.localTime\)/);
-    expect(DRAWER).toMatch(/utcInstantFromLocal\(\s*draft!\.localDate,\s*overrideLocalTime,\s*studioTimezone,?\s*\)/);
+    expect(DRAWER).toMatch(/appointmentStartFromLocal\(draft\.localDate, overrideLocalTime, studioTimezone, timeFormat, overrideOccurrence\)/);
   });
   it("smart scheduling only preselects an EXACT-match slot, never a different suggestion", () => {
     expect(DRAWER).toMatch(/futureSlots\.find\(\(s\) => s\.startLabel === targetHint\)/);

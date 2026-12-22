@@ -1,11 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
 
-// Current behaviour of utcInstantFromLocal for wall-clock times the clocks skip, pinned while the
-// skipped-hour policy is under review. These are not endorsements: when the policy changes, update the
-// expected values in the same change. tz-dst-two-pass.test.ts documents the intended convention for
-// Toronto ("one hour before the wall-clock string"); the other zones show where that convention does not
-// hold today. Postgres resolves the same times forward (tests/db/tz-skipped-time-parity.db.test.ts).
+// utcInstantFromLocal's convention for wall-clock times the clocks skip. It stays as is because the public slot
+// grid is mirrored exactly in SQL (public_booking_local_to_utc, migration 0170). A time a person chooses goes
+// through resolveLocalTime and the daylight saving policy instead (local-time-resolution.test.ts), and report
+// days start with localDayStartUtc. Postgres resolves these times forward (tz-skipped-time-parity.db.test.ts).
 
 const iso = (day: string, time: string, tz: string) => utcInstantFromLocal(day, time, tz).toISOString();
 
