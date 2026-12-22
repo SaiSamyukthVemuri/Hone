@@ -89,7 +89,7 @@ describe("one balance for a visit, from the tax recorded with it", () => {
     for (const out of [page, print]) {
       if (s.part) expect(out).toContain(s.part.text);
       expect(out.includes(">Part paid<")).toBe(Boolean(s.part));
-      expect(out.includes("Balance owing")).toBe(typeof s.owed === "number" && s.owed > 0);
+      expect(out.replaceAll(balance, "").includes("Balance owing"), "a visit row names a balance only when it has one").toBe(typeof s.owed === "number" && s.owed > 0);
       if (s.owed === "not_established") expect(out).toContain("Payment not confirmed");
     }
     expect(doc.totals.paidCents).toBe(s.collected);
