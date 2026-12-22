@@ -23,6 +23,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 
+import { isMemberSensitiveAlert } from "@/lib/ops/operator-only";
 import { sendRecordedPaymentReceipt } from "@/lib/billing/recorded-receipt-email";
 import { buildRecordedPaymentReceiptDocument } from "@/lib/billing/recorded-payment-receipt";
 
@@ -38,6 +39,7 @@ const rpcCalls = () => m.rpc.mock.calls.map(([name, params]) => [name, params.p_
 beforeEach(() => {
   vi.resetAllMocks();
   m.enabled = true;
+  m.alert.mockResolvedValue(undefined);
   m.email = "client@example.test";
   m.view.mockResolvedValue({ ok: true, document });
   m.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_payment_receipt_send" ? "claimed" : "settled", error: null }));
@@ -90,6 +92,7 @@ describe("emailing a studio-recorded receipt", () => {
     expect(rpcCalls()).toEqual([["claim_payment_receipt_send", null]]);
     expect(m.alert).toHaveBeenCalledWith(expect.objectContaining({ event: "recorded_receipt_send_ambiguous_claim_held", severity: "critical" }));
     expect(JSON.stringify(m.alert.mock.calls)).not.toContain("client@example.test");
+    expect(m.alert.mock.calls.every(([a]) => isMemberSensitiveAlert(a))).toBe(true);
   });
 
   it("parks a permanent refusal as failed", async () => {
@@ -112,6 +115,7 @@ describe("emailing a studio-recorded receipt", () => {
       event: "recorded_receipt_settle_failed", severity: "critical", safeDetails: expect.objectContaining({ outcome: "failed", payment_id: id(3) }),
     }));
     expect(JSON.stringify(m.alert.mock.calls)).not.toMatch(/Dana|client@example\.test/);
+    expect(m.alert.mock.calls.every(([a]) => isMemberSensitiveAlert(a))).toBe(true);
   });
 
   it("says a receipt whose PDF failed is stuck when its claim cannot be released", async () => {
