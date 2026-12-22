@@ -5,6 +5,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   bookingCardCollection,
   bookingCardCopy,
+  bookingCardPolicyCopy,
   connectBannerCopy,
   currentRuntimeMode,
   deriveConnectCapability,
@@ -31,13 +32,7 @@ export type PaymentsViewKind = "setup" | "card-on-file" | "fees";
 
 export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  const bookingCardMessage = studio.booking_all_card_mode != null
-    ? "Every new booking requires an authorized card, including free consultations and staff bookings."
-    : studio.booking_steps_v6_enabled && studio.booking_card_policy === "required"
-      ? "First visits require an authorized card, including free consultations."
-      : studio.booking_steps_v6_enabled && studio.booking_card_policy === "optional"
-        ? "Clients can choose whether to save a card during their first booking."
-        : bookingCardCopy(bookingCardCollection());
+  const bookingCardMessage = bookingCardPolicyCopy(studio) ?? bookingCardCopy(bookingCardCollection());
   if (practitioner.role !== "owner") {
     return (
       <OwnerOnlyNotice>Only the studio owner can manage payments.</OwnerOnlyNotice>

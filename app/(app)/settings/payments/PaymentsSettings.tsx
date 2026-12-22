@@ -8,7 +8,7 @@ import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { Panel } from "@/components/ui/panel";
 import { StatusPill } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
-import { actionFailureMessage } from "@/lib/actions/action-result";
+import { actionFailureMessage, isActionFailure } from "@/lib/actions/action-result";
 import {
   startStripeConnectOnboardingAction,
   refreshStripeStatusAction,
@@ -110,7 +110,8 @@ export function PaymentsSettings({
     setRunning("connect");
     startTransition(async () => {
       try {
-        await startStripeConnectOnboardingAction();
+        const refused = await startStripeConnectOnboardingAction();
+        if (isActionFailure(refused)) feedback.failed(refused.error);
       } catch (err) {
         if (isRedirectSignal(err)) throw err;
         feedback.failed(actionFailureMessage(err, ONBOARDING_FAILURE));
@@ -137,7 +138,8 @@ export function PaymentsSettings({
     setRunning("dashboard");
     startTransition(async () => {
       try {
-        await openStripeDashboardAction();
+        const refused = await openStripeDashboardAction();
+        if (isActionFailure(refused)) feedback.failed(refused.error);
       } catch (err) {
         if (isRedirectSignal(err)) throw err;
         feedback.failed(actionFailureMessage(err, DASHBOARD_FAILURE));
