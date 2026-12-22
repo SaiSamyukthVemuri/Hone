@@ -25,44 +25,51 @@ const apply = (over: Partial<Parameters<typeof applyEnabledMachines>[0]>) =>
   });
 const chosen = (over: Parameters<typeof apply>[0]) => apply(over).defaultMachine;
 
-describe("a new area never starts on a machine the studio is not known to own or use", () => {
-  it("Senior only, with the stored xCell default nobody chose: Senior", () => {
-    expect(chosen({ settings: seeded(SEN), devices: [senior] })).toEqual(unit("sen-1"));
+describe("the owner's rule: every xCell entry is an Apilus xCell Pur, and a studio starts on it unless it has only other machines", () => {
+  const studios: Array<[string, Parameters<typeof apply>[0], unknown]> = [
+    ["an xCell with a registered unit", { devices: [pur], xcell: "owned" }, XCELL],
+    ["an xCell without a registered unit", { xcell: "used" }, XCELL],
+    ["an xCell without a registered unit, beside a registered Senior", { settings: seeded(SEN), devices: [senior], xcell: "used" }, XCELL],
+    ["a new studio with nothing charted", { xcell: "none" }, XCELL],
+    ["a Senior only, with the stored xCell default nobody chose", { settings: seeded(SEN), devices: [senior] }, unit("sen-1")],
+    ["a Junior only, with the stored xCell default nobody chose", { settings: seeded(JUN), devices: [junior] }, unit("jun-1")],
+  ];
+  it.each(studios)("%s", (_name, over, expected) => {
+    expect(chosen(over)).toEqual(expected);
+    expect(apply(over).manualOnly).toBe(false);
   });
-  it("Junior only, with the stored xCell default nobody chose: Junior", () => {
-    expect(chosen({ settings: seeded(JUN), devices: [junior] })).toEqual(unit("jun-1"));
+  it("the same studios without machine switches: one machine starts, an xCell beside a Senior is the practitioner's choice as today", () => {
+    expect(chosen({ settings: null, xcell: "used" })).toEqual(XCELL);
+    expect(chosen({ settings: null, xcell: "none" })).toEqual(XCELL);
+    expect(chosen({ settings: null, devices: [senior], xcell: "none" })).toEqual(unit("sen-1"));
+    expect(chosen({ settings: null, devices: [senior], xcell: "used" })).toBeNull();
   });
-  it("xCell only: a registered unit or a saved xCell area is evidence; the stored default alone is not", () => {
-    expect(chosen({ devices: [pur], xcell: "owned" })).toEqual(XCELL);
-    expect(chosen({ xcell: "used" })).toEqual(XCELL);
-    expect(chosen({ xcell: "none" })).toBeNull();
-    expect(chosen({ xcell: "unknown" })).toBeNull();
-    expect(preselectOnlyChoice([], true), "the browser's only-choice rule does not choose it either").toBeNull();
+  it("the browser never decides about the xCell by itself", () => {
+    expect(preselectOnlyChoice([], true)).toBeNull();
   });
-  it("two or more eligible machines with no valid default: the practitioner chooses", () => {
+  it("two or more machines other than xCell and no valid default: the practitioner chooses", () => {
     expect(chosen({ settings: seeded(SEN, JUN), devices: [senior, junior] })).toBeNull();
     expect(chosen({ settings: seeded(SEN), devices: [senior, dev("sen-2", SEN)] })).toBeNull();
   });
-  it("a saved xCell area is no evidence beside any registered unit: the fault itself saved such areas", () => {
-    for (const xcell of ["used", "unknown"] as const) {
-      expect(chosen({ settings: seeded(SEN), devices: [senior], xcell }), `Senior only, ${xcell}`).toEqual(unit("sen-1"));
-      expect(chosen({ settings: seeded(JUN), devices: [junior], xcell }), `Junior only, ${xcell}`).toEqual(unit("jun-1"));
-      expect(chosen({ settings: seeded(SEN, JUN), devices: [senior, junior], xcell }), `two units, ${xcell}`).toBeNull();
-      expect(apply({ settings: seeded(SEN), devices: [senior], legacyOffered: false, xcell }).manualOnly, `xCell not offered, ${xcell}`).toBe(false);
-      const withUnit = { settings: seeded(SEN), devices: [senior], xcell };
-      const unusable: [string, Parameters<typeof apply>[0]][] = [
-        ["the Senior is switched off", { ...withUnit, settings: seeded() }],
-        ["the Senior is on an older contract version", { ...withUnit, isSelectable: () => false }],
-        ["the same, with no machine switches", { ...withUnit, settings: null, isSelectable: () => false }],
-      ];
-      for (const [name, over] of unusable) {
-        const r = apply(over);
-        expect([r.defaultMachine, r.manualOnly, r.legacyOffered], `${name}, ${xcell}: xCell is listed, not chosen`).toEqual([null, false, true]);
-      }
+  it("an owner's Senior or Junior default stays, with or without an xCell", () => {
+    for (const xcell of ["owned", "used", "removed", "none", "unknown"] as const) {
+      expect(chosen({ settings: { enabled: [PUR, SEN, JUN], defaultModel: SEN }, devices: [senior, junior], xcell }), xcell).toEqual(unit("sen-1"));
+      expect(chosen({ settings: { enabled: [PUR, SEN, JUN], defaultModel: JUN }, devices: [senior, junior], xcell }), xcell).toEqual(unit("jun-1"));
     }
-    for (const gone of [{ retiredAt: "2026-12-01T00:00:00Z" }, { isUnspecified: true }]) {
-      expect(chosen({ settings: seeded(SEN), devices: [dev("sen-1", SEN, gone)], xcell: "used" }), "not a unit in service, so the saved area counts").toEqual(XCELL);
-    }
+  });
+  it("a Senior the owner switched off does not stand in the way of the xCell that is on", () => {
+    expect(chosen({ settings: seeded(), devices: [senior] })).toEqual(XCELL);
+  });
+  it("a Senior the picker cannot use just now: nothing is chosen in its place", () => {
+    expect(chosen({ settings: seeded(SEN), devices: [senior], isSelectable: () => false })).toBeNull();
+  });
+  it("a studio that retired its own Pur does not start on it", () => {
+    expect(chosen({ xcell: "removed" })).toBeNull();
+    expect(chosen({ settings: seeded(SEN), devices: [senior], xcell: "removed" })).toEqual(unit("sen-1"));
+  });
+  it("a failed read: a studio with no other machine still starts on xCell; beside a Senior the practitioner chooses", () => {
+    expect(chosen({ xcell: "unknown" })).toEqual(XCELL);
+    expect(chosen({ settings: seeded(SEN), devices: [senior], xcell: "unknown" })).toBeNull();
   });
   it("two units of the default model: the practitioner chooses which", () => {
     const settings: StudioMachineSettings = { enabled: [PUR, SEN, JUN], defaultModel: SEN };

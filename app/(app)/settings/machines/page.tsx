@@ -15,7 +15,6 @@ import {
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
 import { readStudioMachineSwitches, studioMachineChartable, STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "@/lib/machines/studio-machine-settings";
-import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { saveStudioMachinesAction } from "./switch-actions";
 import { isPublicationGated } from "@/lib/machines/published-offer";
@@ -50,7 +49,6 @@ export default async function MachineSettingsPage() {
         <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
       ) : null}
 
-      {switches.kind === "on" && switches.settings.enabled.includes(XCELL_PUR_PROFILE_ID) ? await xcellRegistration(studio.id) : null}
       {switches.kind === "off" && await legacyRegistration(studio.id)}
     </div>
   );
@@ -77,7 +75,39 @@ async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> 
 }
 
 async function legacyRegistration(studioId: string) {
-  const { models, listed, checkFailed, register } = await registration(studioId);
+  const db = (await createClient()) as unknown as MachineDb;
+  const catalogue = catalogueForRuntime(process.env, studioId);
+  const active = activeProfiles(catalogue);
+  const published = new Map<string, readonly string[] | null>();
+  let checkFailed = false;
+  for (const p of active) {
+    const res = await publishedModesFor(db, p.profileId, p.version);
+    if (!res.ok) checkFailed = true;
+    published.set(`${p.profileId}@${p.version}`, res.ok ? res.value : null);
+  }
+  const listed = await listStudioMachines(db, studioId);
+  const models = registrableProfiles(
+    listableProfiles(active, (p) => published.get(`${p.profileId}@${p.version}`) ?? null),
+    listed.ok ? listed.value : [],
+    await xcellRegistrationAllowed(studioId),
+  ).map((p) => ({
+    profileId: p.profileId,
+    label: machineModelLabel(p),
+  }));
+
+  async function register(input: {
+    profileId: string;
+    displayName: string;
+  }): Promise<RegisterResult> {
+    "use server";
+    const res = await registerMachineAction({
+      profileId: input.profileId,
+      displayName: input.displayName,
+    });
+    if (res.ok) revalidatePath("/settings/machines");
+    return { ok: res.ok, error: res.ok ? undefined : res.error };
+  }
+
   return (
     <>
       <section aria-labelledby="register-heading">
@@ -114,71 +144,4 @@ async function legacyRegistration(studioId: string) {
       </section>
     </>
   );
-}
-
-async function xcellRegistration(studioId: string) {
-  const { models, listed, register } = await registration(studioId);
-  const registered = listed.ok && listed.value.some((m) => m.profileId === XCELL_PUR_PROFILE_ID);
-  const xcell = models.filter((m) => m.profileId === XCELL_PUR_PROFILE_ID);
-  if (!registered && xcell.length === 0) return null;
-  return (
-    <section aria-labelledby="xcell-registration-heading" data-testid="xcell-registration">
-      <h3 id="xcell-registration-heading" className="text-sm font-semibold">
-        Your XCell
-      </h3>
-      {!listed.ok ? (
-        <p className="mt-2 text-sm text-red-700 dark:text-red-400">{listed.error}</p>
-      ) : registered ? (
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400" data-testid="xcell-registered">
-          Registered. New treatment areas can start on it.
-        </p>
-      ) : (
-        <>
-          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            If your studio has an XCell, register it so new treatment areas can start on it.
-          </p>
-          <div className="mt-3">
-            <MachineRegisterForm models={xcell} register={register} fixedName={xcell[0]!.label} />
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-async function registration(studioId: string) {
-  const db = (await createClient()) as unknown as MachineDb;
-  const catalogue = catalogueForRuntime(process.env, studioId);
-  const active = activeProfiles(catalogue);
-  const published = new Map<string, readonly string[] | null>();
-  let checkFailed = false;
-  for (const p of active) {
-    const res = await publishedModesFor(db, p.profileId, p.version);
-    if (!res.ok) checkFailed = true;
-    published.set(`${p.profileId}@${p.version}`, res.ok ? res.value : null);
-  }
-  const listed = await listStudioMachines(db, studioId);
-  const models = registrableProfiles(
-    listableProfiles(active, (p) => published.get(`${p.profileId}@${p.version}`) ?? null),
-    listed.ok ? listed.value : [],
-    await xcellRegistrationAllowed(studioId),
-  ).map((p) => ({
-    profileId: p.profileId,
-    label: machineModelLabel(p),
-  }));
-
-  async function register(input: {
-    profileId: string;
-    displayName: string;
-  }): Promise<RegisterResult> {
-    "use server";
-    const res = await registerMachineAction({
-      profileId: input.profileId,
-      displayName: input.displayName,
-    });
-    if (res.ok) revalidatePath("/settings/machines");
-    return { ok: res.ok, error: res.ok ? undefined : res.error };
-  }
-
-  return { models, listed, checkFailed, register };
 }

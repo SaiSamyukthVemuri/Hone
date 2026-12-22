@@ -1,5 +1,5 @@
 import { currentProfile, type MachineProfile } from "./profile-contract";
-import { xcellStandingBeside, type XcellStanding } from "./enabled-machines";
+import { studioHasXcell, type XcellStanding } from "./enabled-machines";
 import { selectableDevices, type SelectionScope, type StudioDevice } from "./selection";
 
 export type ClientLastMachineRow = { profileId: string | null; deviceId: string | null; modeKey: string | null; modeOnly?: true };
@@ -24,9 +24,8 @@ export function validateClientLastMachine(input: {
     const active = profile?.modes.some((m) => m.availability === "active" && m.key === last.modeKey) ?? false;
     return { deviceId: last.deviceId, modeKey: active ? last.modeKey : null, legacy: false };
   }
-  // Constraint: an area that stored only a mode never named its machine, so it needs an owned xCell.
-  const xcell = xcellStandingBeside(input.xcell, input.devices);
-  const xcellKnown = xcell === "owned" || (xcell === "used" && !last.modeOnly);
+  // Constraint: an area that stored only a mode never named its machine, so beside other machines the studio itself must show an xCell.
+  const xcellKnown = last.modeOnly ? studioHasXcell(input.xcell, input.devices) === true : input.xcell !== "removed";
   if (input.legacyProfileId && last.profileId === input.legacyProfileId && xcellKnown) {
     return { deviceId: null, modeKey: null, legacy: true };
   }

@@ -464,7 +464,7 @@ function MachineFirstSetupPanelImpl({
       {scope && (
         <FieldLabel
           label="Machine"
-          hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason })}
+          hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason, legacyOffered: legacyMachine !== null })}
         >
           {singleText !== null ? (
             <p className="py-2 text-sm font-medium" data-testid="machine-single">{singleText}</p>
@@ -585,7 +585,7 @@ function MachineFirstSetupPanelImpl({
           {legacyMachine?.label}: use the treatment fields below.
         </p>
       )}
-      {selectable.length === 0 && !chosen ? (
+      {selectable.length === 0 && !chosen && !legacyMachine ? (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" hidden={legacyChosen}>
           No verified machine is available to select yet.{" "}
           {!scope
@@ -730,7 +730,7 @@ function MachineFirstSetupPanelImpl({
         </div>
       )}
 
-      {canManageMachines && selectable.length === 0 && scope && (
+      {canManageMachines && selectable.length === 0 && !legacyMachine && scope && (
         <p
           className="text-xs text-neutral-600 dark:text-neutral-400"
           data-testid="machine-owner-hint"

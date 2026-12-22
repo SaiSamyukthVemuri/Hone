@@ -376,7 +376,7 @@ for (const device of [
         expect((await blocksOf(sessionId)).length).toBe(1);
       });
     }
-    narrowOnly("in a studio with an xCell, a client last charted on xCell Pur starts the next session on it (saved identity, and the older no-identity record); without one, nothing is chosen", async ({ page }) => {
+    narrowOnly("in a studio with an xCell, a client last charted on xCell Pur starts the next session on it (saved identity, and the older no-identity record); with only a Senior and a Junior, nothing is chosen", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       let next = await startSession(page, s.clientId);
@@ -407,7 +407,7 @@ for (const device of [
       expect((await blocksOf(next)).length).toBe(0);
       await sql("delete from public.studio_machines where id=$1", [xcellUnit]);
       await reopenNewArea();
-      await expect(page.getByTestId("machine-select"), "a saved xCell area is no evidence beside a registered Senior and Junior").toHaveValue("", { timeout: T });
+      await expect(page.getByTestId("machine-select"), "the xCell is not registered, but this studio charts on it").toHaveValue("legacy:xcell", { timeout: T });
       expect((await blocksOf(next)).length).toBe(0);
     });
     test("a SAVED xCell area with readings takes no native machine: the unit cannot be chosen, a forced pick writes nothing, the record is untouched", async ({ page }) => {
@@ -445,7 +445,7 @@ for (const device of [
       await expect.poll(async () => (await blocksOf(old[0]!.session_id))[0]!.machine_profile_id, { timeout: T }).toBe("dectro-apilus:xcell");
       expect((await blocksOf(old[0]!.session_id))[0]).toMatchObject({ mode: "thermo", energy_level: "7", studio_machine_id: null });
     });
-    test("a studio whose older areas name no machine, and with no registered unit, chooses xCell once; its next area opens on it", async ({ page }) => {
+    test("a studio whose older areas name no machine, and with no registered unit, starts every area on its xCell", async ({ page }) => {
       const s = await seedStudio();
       await sql(`delete from public.studio_machines where studio_id=$1`, [s.seed.studioId]);
       await loginByMagicLink(page, s.member.email);
@@ -454,7 +454,7 @@ for (const device of [
       await openPanel(page);
       const select = page.getByTestId("machine-select");
       await expect(select).toBeEnabled();
-      await expect(select, "nothing shows the studio has an xCell yet").toHaveValue("");
+      await expect(select, "no registered unit is needed").toHaveValue("legacy:xcell", { timeout: T });
       const options = await select.locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
       expect(options).toContain("legacy:xcell");
       expect(options.filter((v) => v && v !== "legacy:xcell"), "no native unit is registered").toEqual([]);
@@ -469,7 +469,7 @@ for (const device of [
       await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      await expect(page.getByTestId("machine-select"), "the saved xCell area is evidence now").toHaveValue("legacy:xcell", { timeout: T });
+      await expect(page.getByTestId("machine-select"), "the next area starts on it too").toHaveValue("legacy:xcell", { timeout: T });
       await noOverflow(page);
     });
     test("a saved native area whose unit was later retired keeps the legacy fields hidden and takes no legacy value on Save", async ({ page }) => {

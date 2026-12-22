@@ -99,7 +99,7 @@ export function StudioMachinesForm({ models, initial, save }: Props) {
 
       <div className="grid gap-2 border-t border-neutral-200 p-5 dark:border-neutral-800">
         <label htmlFor="studio-machine-default" className="text-sm font-semibold">Default machine</label>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">Used for new treatment areas when no earlier machine applies and your studio is known to have it.</p>
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">Used for new treatment areas when no earlier machine applies.</p>
         <select
           id="studio-machine-default"
           data-testid="studio-machine-default"

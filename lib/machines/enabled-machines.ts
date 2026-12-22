@@ -7,20 +7,21 @@ import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 const SWITCHED: ReadonlySet<string> = new Set(STUDIO_MACHINE_MODELS.map((m) => m.modelId));
 type Pointer = { deviceId: string | null } | null;
 
-// Constraint: "owned" is a live registered xCell unit; "used" is a saved area naming xCell, no unit ever.
-export type XcellStanding = "owned" | "used" | "none" | "unknown";
+// Constraint: there is no generic xCell, so "used" (a saved xCell area, no registered unit) is an Apilus xCell Pur. "removed" is a retired Pur unit.
+export type XcellStanding = "owned" | "used" | "removed" | "none" | "unknown";
 
-// Constraint: a unit counts even when it is switched off or on an older contract version.
 export function hasRegisteredUnit(devices: readonly StudioDevice[]): boolean {
   return devices.some((d) => d.retiredAt === null && isRegisteredUnit(d));
 }
 
-// Constraint: areas were once wrongly started, and saved, on xCell, so they prove nothing beside a registered unit.
-export function xcellStandingBeside(xcell: XcellStanding, devices: readonly StudioDevice[]): XcellStanding {
-  return xcell !== "owned" && hasRegisteredUnit(devices) ? "none" : xcell;
+// Constraint: every studio starts on xCell Pur unless it has only other machines or its own Pur was retired. Null means it could not be read.
+export function studioHasXcell(xcell: XcellStanding, devices: readonly StudioDevice[]): boolean | null {
+  if (xcell === "owned" || xcell === "used") return true;
+  if (xcell === "removed") return false;
+  if (!hasRegisteredUnit(devices)) return true;
+  return xcell === "none" ? false : null;
 }
 
-// Constraint: every studio is seeded with xCell on and default, so neither shows that an owner chose it.
 function newAreaMachine(input: {
   defaultModel: string | null;
   devices: StudioDevice[];
@@ -29,18 +30,20 @@ function newAreaMachine(input: {
   xcellOn: boolean;
   isSelectable: (d: StudioDevice) => boolean;
 }): { machine: Preselect; manualOnly: boolean } {
-  const { legacyOffered, xcell } = input;
+  const { legacyOffered, xcell, defaultModel } = input;
+  const otherDefault = defaultModel !== null && defaultModel !== XCELL_PUR_PROFILE_ID;
+  // Constraint: an owner who chose another model as the default is never moved to xCell without a sign that the studio has one.
+  const hasXcell = otherDefault && xcell === "none" ? false : otherDefault && xcell === "unknown" ? null : studioHasXcell(xcell, input.devices);
   const units = input.devices.filter((d) => d.retiredAt === null && isRegisteredUnit(d) && input.isSelectable(d) && !(legacyOffered && d.profileId === XCELL_PUR_PROFILE_ID));
-  const xcellHidden = input.xcellOn && xcell !== "none" && !legacyOffered && !units.some((d) => d.profileId === XCELL_PUR_PROFILE_ID);
-  if (input.defaultModel === XCELL_PUR_PROFILE_ID) {
-    if (legacyOffered && xcell === "owned") return { machine: { kind: "legacy" }, manualOnly: false };
-  } else {
-    const matching = units.filter((d) => d.profileId === input.defaultModel);
+  if (otherDefault) {
+    const matching = units.filter((d) => d.profileId === defaultModel);
     if (matching.length === 1) return { machine: { kind: "native", deviceId: matching[0]!.deviceId }, manualOnly: false };
   }
-  if (xcellHidden || xcell === "unknown") return { machine: null, manualOnly: xcellHidden };
+  if (defaultModel === XCELL_PUR_PROFILE_ID && legacyOffered && hasXcell) return { machine: { kind: "legacy" }, manualOnly: false };
+  const xcellHidden = input.xcellOn && hasXcell !== false && !legacyOffered && !units.some((d) => d.profileId === XCELL_PUR_PROFILE_ID);
+  if (xcellHidden || hasXcell === null) return { machine: null, manualOnly: xcellHidden };
   const eligible: Preselect[] = units.map((d) => ({ kind: "native", deviceId: d.deviceId }));
-  if (legacyOffered && xcell !== "none") eligible.push({ kind: "legacy" });
+  if (legacyOffered && hasXcell) eligible.push({ kind: "legacy" });
   // Constraint: Settings never turned on a model that has no switch, so an area does not start on one.
   const startable = units.every((d) => SWITCHED.has(d.profileId));
   return { machine: eligible.length === 1 && startable ? eligible[0]! : null, manualOnly: false };
@@ -62,8 +65,7 @@ export function applyEnabledMachines<R extends Pointer, S extends Pointer, C ext
   clientLastMachine: C;
   isSelectable: (d: StudioDevice) => boolean;
 }): { devices: StudioDevice[]; legacyOffered: boolean; remembered: R | null; suggestedMachine: S | null; clientLastMachine: C | null; defaultMachine: Preselect; manualOnly: boolean } {
-  const { settings, devices: allDevices, isSelectable } = input;
-  const xcell = xcellStandingBeside(input.xcell, allDevices);
+  const { settings, devices: allDevices, xcell, isSelectable } = input;
   const unchanged = { devices: allDevices, legacyOffered: input.legacyOffered, remembered: input.remembered, suggestedMachine: input.suggestedMachine, clientLastMachine: input.clientLastMachine };
   if (!input.creating) return { ...unchanged, defaultMachine: null, manualOnly: false };
   if (input.unreadable) return { ...unchanged, remembered: null, clientLastMachine: null, defaultMachine: null, manualOnly: true };
@@ -106,7 +108,7 @@ export function disabledInSettings(block: RecordedMachine, settings: StudioMachi
   return !settings.enabled.includes(model as StudioMachineSettings["enabled"][number]);
 }
 
-export function machinePickerHint(input: { selectableCount: number; chosen: boolean; singleText: string | null; inventoryReason: string | null }): string | undefined {
-  if (input.singleText !== null || input.selectableCount > 0 || input.chosen) return undefined;
+export function machinePickerHint(input: { selectableCount: number; chosen: boolean; singleText: string | null; inventoryReason: string | null; legacyOffered: boolean }): string | undefined {
+  if (input.legacyOffered || input.singleText !== null || input.selectableCount > 0 || input.chosen) return undefined;
   return input.inventoryReason ?? "No verified machine is available for this studio yet.";
 }

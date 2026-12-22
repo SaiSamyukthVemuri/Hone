@@ -36,9 +36,9 @@ async function seedStudio() {
   for (const c of planContractPublication().publish) {
     await publishMachineContractFixture(c);
   }
-  const unit = async (profileId: string, name: string, version = 3) => {
+  const unit = async (profileId: string, name: string) => {
     const id = randomUUID();
-    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,$4,$5)`, [id, seed.studioId, profileId, version, name]);
+    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,3,$4)`, [id, seed.studioId, profileId, name]);
     return id;
   };
   const senior = await unit("dectro-apilus:senior-3g", "Senior (synthetic studio)");
@@ -46,8 +46,7 @@ async function seedStudio() {
   const oldSession = randomUUID();
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,(select id from public.practitioners where studio_id=$2 limit 1),'electrolysis', now() - interval '30 days')`, [oldSession, seed.studioId, clientId]);
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
-  const registerXcell = () => unit("dectro-apilus:xcell-pur", "xCell (synthetic studio)", 1);
-  return { seed, member, clientId, senior, junior, registerXcell };
+  return { seed, member, clientId, senior, junior };
 }
 const entryNote = async (blockId: string) =>
   (await sql<{ comments: string | null }>(`select comments from public.electrolysis_entries where block_id=$1 order by created_at limit 1`, [blockId]))[0]?.comments ?? null;
@@ -226,7 +225,7 @@ for (const which of ["senior", "junior"] as const) {
 }
 test.describe("a new session starts on the client's own last machine, 1280", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test("client B on Junior, client X on xCell: X's next session is xCell once the studio has one, B's is Junior", async ({ page }) => {
+  test("client B on Junior, client X on xCell: X's next session is xCell although none is registered, B's is Junior", async ({ page }) => {
     const s = await seedStudio();
     await loginByMagicLink(page, s.member.email);
     const clientX = s.clientId;
@@ -245,11 +244,6 @@ test.describe("a new session starts on the client's own last machine, 1280", () 
     await chart(clientB, s.junior);
     await chart(clientX, "legacy:xcell");
     await startSession(page, clientX);
-    await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-    await openPanel(page);
-    await expect(page.getByTestId("machine-select"), "no xCell is registered: the practitioner's remembered Junior, never xCell").toHaveValue(s.junior, { timeout: T });
-    await s.registerXcell();
-    await page.reload();
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);
     await expect(page.getByTestId("machine-select"), "X's own last machine wins over the remembered Junior").toHaveValue("legacy:xcell", { timeout: T });

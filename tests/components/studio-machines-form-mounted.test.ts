@@ -47,7 +47,7 @@ describe("the Dectro machines card", () => {
   });
   it("says when the default is used, not that it always is", () => {
     mount({ enabled: [PUR, SEN], defaultModel: PUR });
-    expect(host!.textContent).toContain("Used for new treatment areas when no earlier machine applies and your studio is known to have it.");
+    expect(host!.textContent).toContain("Used for new treatment areas when no earlier machine applies.");
   });
   it("the Default dropdown lists only the machines that are on, and the Default badge sits on that machine's row", () => {
     mount({ enabled: [PUR, SEN], defaultModel: SEN });
