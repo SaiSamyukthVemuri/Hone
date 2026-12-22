@@ -1,5 +1,6 @@
 "use server";
 
+import { TEXTING_HREF } from "@/lib/sms/texting-overview";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
@@ -36,5 +37,6 @@ export async function setWaitlistTextsAction(formData: FormData): Promise<Waitli
   }
 
   revalidatePath(WAITLIST_PATH);
+  revalidatePath(TEXTING_HREF);
   return { ok: true };
 }

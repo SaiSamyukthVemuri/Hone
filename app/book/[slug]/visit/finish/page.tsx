@@ -15,6 +15,7 @@ import { Suspense } from "react";
 import { PortalNotifications } from "@/app/portal/PortalNotifications";
 import { cityFromTimeZone } from "@/lib/booking/visit-display";
 import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
+import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { VisitShell, StepCard } from "../VisitShell";
@@ -83,10 +84,11 @@ export default async function FinishPage({
   }
   const hold = held.hold;
   const firstBooking = client?.awaiting_first_booking === true;
-  const [quote, steps, smsFingerprint] = await Promise.all([
+  const [quote, steps, smsFingerprint, smsStudioName] = await Promise.all([
     getPortalBookingQuote(admin, { studioId: studio.id, clientId, serviceId: hold.serviceId, studioTimezone: studio.timezone }),
     loadPendingBookingSteps(studio.id, clientId),
     firstBooking ? firstBookingSmsFingerprint(admin, client) : Promise.resolve(null),
+    firstBooking ? resolveStudioSmsName(admin, studio) : Promise.resolve(studio.name),
   ]);
   if (!quote.ok) throw new Error("portal_finish_service_read_failed");
   if (!steps.ok) throw new Error("portal_finish_steps_read_failed");
@@ -137,7 +139,7 @@ export default async function FinishPage({
         policy={scoped ? null : policy || null}
         clientName={signaturePlaceholder}
         dueLine={quote.dueLine}
-        firstBooking={firstBooking ? { studioName: studio.name, smsFingerprint } : null}
+        firstBooking={firstBooking ? { studioName: smsStudioName, smsFingerprint } : null}
         scopedFirstVisit={scoped}
         hiddenIntakeKeys={prefill?.hiddenKeys}
         askReferral={prefill ? prefill.askReferral : firstBooking}

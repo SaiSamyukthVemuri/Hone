@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { TEXTING_HREF } from "@/lib/sms/texting-overview";
 
 export type SmsSettingsResult = { ok: true } | { ok: false; error: string };
 
@@ -49,5 +50,6 @@ export async function setStudioSmsSettingsAction(
   }
 
   revalidatePath("/settings/studio", "layout");
+  revalidatePath(TEXTING_HREF);
   return { ok: true };
 }

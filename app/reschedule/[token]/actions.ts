@@ -81,6 +81,7 @@ type RescheduleClientRow = {
   phone: string | null;
   sms_consent_at: string | null;
   sms_opted_out_at: string | null;
+  sms_opt_out_source?: string | null;
 };
 
 const PUBLIC_RESCHEDULE_GENERIC_ERROR =
@@ -449,6 +450,7 @@ export async function fetchRescheduleSlotsAction(params: {
   }
 }
 
+
 const MAX_NEXT_AVAILABLE_SCAN_DAYS = maxPublicBookingHorizonDays() + 14;
 
 export async function fetchNextAvailableDateForRescheduleAction(params: {
@@ -572,7 +574,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
   const { data: clientRowRaw, error: clientErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
-      .select(`${preferredNameColumn(includePreferred)}name, email, pending_email, first_visit_isolated_at, phone, sms_consent_at, sms_opted_out_at`)
+      .select(`${preferredNameColumn(includePreferred)}name, email, pending_email, first_visit_isolated_at, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source`)
       .eq("id", asserted.original.client_id)
       .eq("studio_id", asserted.original.studio_id)
       .maybeSingle(),
@@ -863,6 +865,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         phone: clientRow.phone,
         sms_consent_at: clientRow.sms_consent_at ?? null,
         sms_opted_out_at: clientRow.sms_opted_out_at ?? null,
+        sms_opt_out_source: clientRow.sms_opt_out_source ?? null,
       },
       intakeUrl: intake?.url ?? null,
       manageUrl,
@@ -896,6 +899,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
     confirmationEmailStatus,
   };
 }
+
 
 const REQUIRED_SUCCESS_FIELDS = [
   "new_appointment_id",

@@ -13,6 +13,7 @@ import { verifyIntakeToken } from "@/lib/intake/tokens";
 import { INTAKE_CONFLICT } from "@/lib/intake/revision";
 import { submitBookingIntakeAction } from "@/app/intake/[token]/actions";
 import { bookAnotherAppointmentAction, type PortalRebookResult } from "@/app/portal/rebook-actions";
+import { APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
 
 export type FinishBookingResult = PortalRebookResult | { ok: false; error: string; intakeSaved?: boolean };
 
@@ -105,7 +106,7 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
         book.set("holdId", holdId);
         const notes = (formData.get("notes") ?? "").toString().trim();
         if (notes) book.set("notes", notes);
-        for (const field of ["sms_phone_fingerprint", MARKETING_CONSENT_FIELD, "referral_source"]) {
+        for (const field of ["sms_phone_fingerprint", APPOINTMENT_SMS_CONSENT_VERSION_FIELD, MARKETING_CONSENT_FIELD, "referral_source"]) {
           const value = formData.get(field);
           if (typeof value === "string") book.set(field, value);
         }

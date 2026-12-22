@@ -50,6 +50,12 @@ export default async function AdminLayout({
               Rollouts
             </Link>
             <Link
+              href="/admin/texting-requests"
+              className={ADMIN_NAV_ROW}
+            >
+              Texting requests
+            </Link>
+            <Link
               href="/admin/ops-alerts"
               className={ADMIN_NAV_ROW}
             >

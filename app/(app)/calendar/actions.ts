@@ -32,6 +32,9 @@ import {
 } from "@/lib/email/send-appointment";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
+import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
+import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
+import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { localDateString } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
@@ -86,6 +89,25 @@ function logBookingDbError(
   code: string | undefined,
 ): void {
   console.error(`booking_action_db_error:${action}:${stage}:${code ?? "unknown"}`);
+}
+
+async function confirmationSmsPermitted(
+  studioId: string,
+  phone: string,
+  c: { clientSmsOptOutSource?: string | null; clientSmsOptedOutAt?: string | null; clientSmsConsentAt?: string | null },
+): Promise<boolean> {
+  const admin = (await import("@/lib/supabase/admin-server")).createAdminClient();
+  const sender = await resolveStudioSmsSender(admin, studioId);
+  if (!sender.ok) return false;
+  const permission = await checkAppointmentSmsPermission(admin, {
+    studioId,
+    phone,
+    sender: sender.senderE164,
+    smsType: "confirmation",
+    rowStopAt: c.clientSmsOptOutSource === "twilio_stop" ? (c.clientSmsOptedOutAt ?? null) : null,
+    rowConsentAt: c.clientSmsConsentAt ?? null,
+  });
+  return permission.ok;
 }
 
 export async function bookAppointmentForClientAction(
@@ -167,7 +189,7 @@ export async function bookAppointmentForClientAction(
 
   const { data: client, error: clientErr } = await supabase
     .from("clients")
-    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at")
+    .select("id, name, email, phone, sms_consent_at, sms_opted_out_at, sms_opt_out_source")
     .eq("id", clientId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -312,6 +334,7 @@ export async function bookAppointmentForClientAction(
       clientPhone: client.phone,
       clientSmsConsentAt: client.sms_consent_at,
       clientSmsOptedOutAt: client.sms_opted_out_at,
+      clientSmsOptOutSource: client.sms_opt_out_source ?? null,
       notes,
     });
   } catch (e) {
@@ -724,6 +747,7 @@ type DispatchParams = {
   clientPhone: string | null;
   clientSmsConsentAt?: string | null;
   clientSmsOptedOutAt?: string | null;
+  clientSmsOptOutSource?: string | null;
   notes: string | null;
 };
 
@@ -739,11 +763,14 @@ async function dispatchBookingEmails(p: DispatchParams) {
   const appointmentUrl = `${appOrigin}/calendar`;
 
   const emailWanted = Boolean(p.clientEmail && p.studio.send_confirmation_emails);
-  const smsCanCarry = confirmationSmsWillPass(p.studio, {
+  const smsRowGate = confirmationSmsWillPass(p.studio, {
     phone: p.clientPhone,
     sms_consent_at: p.clientSmsConsentAt ?? null,
     sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+    sms_opt_out_source: p.clientSmsOptOutSource ?? null,
   });
+  const smsPhone = normalizePhoneForSms(p.clientPhone ?? null);
+  const smsCanCarry = smsRowGate && smsPhone !== null && (await confirmationSmsPermitted(p.studio.id, smsPhone, p));
   const intake =
     emailWanted || smsCanCarry
       ? await ensureIntakeForClient({
@@ -802,6 +829,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
       phone: p.clientPhone,
       sms_consent_at: p.clientSmsConsentAt ?? null,
       sms_opted_out_at: p.clientSmsOptedOutAt ?? null,
+      sms_opt_out_source: p.clientSmsOptOutSource ?? null,
     },
     intakeUrl: intake?.url ?? null,
     manageUrl,
@@ -825,6 +853,7 @@ async function dispatchBookingEmails(p: DispatchParams) {
     referralSourceLabel: null,
   });
 }
+
 
 function postcareClaimRefusalCopy(result: string): string {
   switch (result) {
@@ -918,6 +947,7 @@ export async function sendPostcareEmailAction(
         "Add postcare aftercare text in Studio settings before sending postcare.",
     };
   }
+
 
   const { data: claimRows, error: claimRpcErr } = await admin.rpc(
     "claim_postcare_send",
