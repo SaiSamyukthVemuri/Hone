@@ -202,6 +202,9 @@ describe("owner booking policies", () => {
       // Both authenticated desk RPCs reach the same trigger, including direct PostgREST calls.
       const user = randomUUID();
       await q("insert into auth.users(id,email) values ($1,$2)", [user, user + "@harness.local"]);
+      await q("update public.platform_rollouts set mode='pilot' where key='front_desk' and mode='off'");
+      await q("insert into public.platform_rollout_studios(rollout_key,studio_id) values ('front_desk',$1) on conflict do nothing", [studio]);
+      await q("insert into public.studio_front_desk_seats(studio_id,seats,source,reason,granted_by_admin) values ($1,1,'custom_agreed','test seat','ops@example.test')", [studio]);
       const desk = (await q("insert into public.studio_receptionists(studio_id,user_id,display_name) values ($1,$2,'Desk') returning id",
         [studio, user])).rows[0].id;
       const at = startsAt(12, 10);
