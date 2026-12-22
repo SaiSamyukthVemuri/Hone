@@ -358,7 +358,7 @@ const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Record<string, unknown>) => {
     rpcs.push({ fn, args });
-    if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold") return { data: null, error: null };
+    if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold_with_policy") return { data: null, error: null };
     if (scenario.commandError) return { data: null, error: scenario.commandError };
     const created = scenario.commandResult === "created";
     return {
@@ -398,6 +398,9 @@ vi.mock("@/lib/portal/session", () => ({
       ? { ok: true as const, session: s }
       : { ok: false as const, code: "session_expired" as const, error: expired };
   },
+}));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ "x-forwarded-for": "203.0.113.7, 10.0.0.1", "user-agent": "Synthetic/1.0" }),
 }));
 vi.mock("next/server", () => ({
   after: (task: () => void | Promise<void>) => { postResponse.push(task); },
@@ -1029,8 +1032,8 @@ describe("booking confirmation route revalidation", () => {
     scenario.policyFlags = { booking_steps_v6_enabled: true };
     const out = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, notes: "Synthetic proof" }));
     expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID, manageUrl: expect.stringMatching(/\/manage\//), refreshPage: false });
-    expect(rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold")).toEqual([expect.objectContaining({
-      args: expect.objectContaining({ p_hold_id: HOLD_ID, p_client_id: SESSION_CLIENT, p_notes: "Synthetic proof" }),
+    expect(rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold_with_policy")).toEqual([expect.objectContaining({
+      args: expect.objectContaining({ p_hold_id: HOLD_ID, p_client_id: SESSION_CLIENT, p_notes: "Synthetic proof", p_policy_hash: null }),
     })]);
     expect(revalidated).toEqual([]);
     expect(postResponse).toHaveLength(1);
@@ -1052,6 +1055,44 @@ describe("booking confirmation route revalidation", () => {
     expect(postResponse).toHaveLength(1);
     await postResponse[0]();
     expect(revalidated).toEqual(paths);
+  });
+});
+
+describe("booking policy acceptance is sent with the held booking", () => {
+  const POLICY_HASH = "a".repeat(64);
+  const confirmArgs = () => rpcs.filter((rpc) => rpc.fn === "confirm_public_booking_hold_with_policy").map((rpc) => rpc.args);
+
+  it("sends the shown policy hash, the typed name and hashed device details only when the client accepted", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    const out = await bookAnotherAppointmentAction(form({
+      holdId: HOLD_ID, policy_accepted: "true", policy_hash: POLICY_HASH, signature_name: "  Synthetic Signer ",
+    }));
+    expect(out).toMatchObject({ ok: true });
+    const [args] = confirmArgs();
+    expect(args).toMatchObject({ p_policy_hash: POLICY_HASH, p_typed_name: "Synthetic Signer" });
+    expect(args?.p_ip_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(args?.p_user_agent_hash).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(args)).not.toContain("203.0.113.7");
+  });
+
+  it.each([
+    ["no tick", { policy_hash: POLICY_HASH }],
+    ["a tick without a hash", { policy_accepted: "true" }],
+    ["a malformed hash", { policy_accepted: "true", policy_hash: "not-a-hash" }],
+  ])("sends no acceptance for %s", async (_label, fields) => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, signature_name: "Synthetic Signer", ...fields }));
+    expect(confirmArgs()).toEqual([expect.objectContaining({
+      p_policy_hash: null, p_typed_name: null, p_ip_hash: null, p_user_agent_hash: null,
+    })]);
+  });
+
+  it("asks the client to reload when the studio changed its policy", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.commandResult = "policy_changed";
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, policy_accepted: "true", policy_hash: POLICY_HASH })))
+      .toMatchObject({ ok: false, code: "policy_changed", error: expect.stringMatching(/updated its booking policy/) });
+    expect(postResponse).toHaveLength(0);
   });
 });
 
@@ -1499,7 +1540,7 @@ describe("HON-301: a second same-day appointment warns before booking", () => {
   const SAME_DAY_EARLIER = new Date(START.getTime() - 2 * 3_600_000).toISOString();
   const OTHER_DAY = new Date(START.getTime() + 26 * 3_600_000).toISOString();
   const existing = (id: string, startsAt: string, status = "confirmed") => ({ id, status, starts_at: startsAt, duration_minutes: 60 });
-  const holdCommits = () => rpcs.filter((r) => r.fn === "confirm_public_booking_hold");
+  const holdCommits = () => rpcs.filter((r) => r.fn === "confirm_public_booking_hold_with_policy");
 
   it("portal booking: returns the warning with both times and durations and does not book", async () => {
     scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];

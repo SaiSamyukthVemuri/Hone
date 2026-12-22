@@ -2,6 +2,7 @@
 
 import { getNewClientAdmissionMode, newClientMayBook } from "@/lib/booking/new-client-admission";
 import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
+import { headers } from "next/headers";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { notificationClientName } from "@/lib/notifications/client-name";
@@ -57,6 +58,7 @@ import {
   PORTAL_BOOKING_HOLD_EXPIRED,
   PORTAL_BOOKING_NEW_CLIENTS_CLOSED,
   PORTAL_BOOKING_STEPS_PENDING,
+  PORTAL_BOOKING_POLICY_CHANGED,
   type PortalRebookRefusalCode,
 } from "@/lib/portal/rebook-copy";
 import type { Studio } from "@/lib/types/database";
@@ -70,6 +72,7 @@ import { firstBookingSmsFingerprint } from "@/lib/booking/first-booking-sms";
 import { MARKETING_CONSENT_FIELD, parseMarketingConsent } from "@/lib/booking/marketing-consent";
 import { parseReferralSource, type ReferralSourceValue } from "@/lib/booking/referral-source";
 import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
+import { bookingPolicyAcceptance } from "@/lib/booking/policy-acceptance";
 
 type Refusal = { ok: false; error: string; code: PortalRebookRefusalCode };
 
@@ -624,7 +627,7 @@ export async function bookAnotherAppointmentAction(
   }
   const appointmentToken = generateAppointmentToken();
   const { data: rpcRows, error: rpcErr } = stepsRequired
-    ? await admin.rpc("confirm_public_booking_hold", {
+    ? await admin.rpc("confirm_public_booking_hold_with_policy", {
         p_hold_id: holdId,
         p_client_id: clientId,
         p_cancellation_token_hash: hashAppointmentToken(appointmentToken),
@@ -632,6 +635,7 @@ export async function bookAnotherAppointmentAction(
         p_referral_source: referralSource,
         p_first_visit_sms_phone: smsPhone,
         p_first_visit_marketing_consent: marketingConsent,
+        ...bookingPolicyAcceptance(formData, await headers()),
       })
     : await admin.rpc("create_public_appointment", {
         p_studio_id: studio.id,
@@ -672,6 +676,9 @@ export async function bookAnotherAppointmentAction(
     }
     if (commandResult === "hold_expired" || commandResult === "hold_released" || commandResult === "hold_consumed" || commandResult === "hold_not_found") {
       return refuse("hold_expired", PORTAL_BOOKING_HOLD_EXPIRED);
+    }
+    if (commandResult === "policy_changed") {
+      return refuse("policy_changed", PORTAL_BOOKING_POLICY_CHANGED);
     }
     if (commandResult === "outside_horizon") {
       return refuse("outside_window", PORTAL_REBOOK_OUTSIDE_WINDOW);
