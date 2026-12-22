@@ -157,13 +157,13 @@ export function VisitBooking({
       <StepCard eyebrow="02 · Availability" title="Choose a time">
         <div className="flex items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Button size="sm" aria-label="Previous week" disabled={weekStart <= today || loading} onClick={() => changeWeek(addDays(weekStart, -7) < today ? today : addDays(weekStart, -7))}>
+            <Button className="w-11 !px-0" aria-label="Previous week" disabled={weekStart <= today || loading} onClick={() => changeWeek(addDays(weekStart, -7) < today ? today : addDays(weekStart, -7))}>
               ‹
             </Button>
             <strong className="text-sm">
               {dayParts(weekStart).short} to {dayParts(addDays(weekStart, 6)).short}
             </strong>
-            <Button size="sm" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate || loading} onClick={() => changeWeek(addDays(weekStart, 7))}>
+            <Button className="w-11 !px-0" aria-label="Next week" disabled={addDays(weekStart, 7) > maxDate || loading} onClick={() => changeWeek(addDays(weekStart, 7))}>
               ›
             </Button>
           </div>

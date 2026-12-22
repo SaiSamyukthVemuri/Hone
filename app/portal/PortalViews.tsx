@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useLayoutEffect, useState, useRef, type MouseEvent, type ReactNode } from "react";
+import { ContentSwap } from "@/components/motion/content-swap";
 import styles from "./portal-home.module.css";
 
 const VIEWS = ["overview", "appointments", "care", "records", "payments", "profile", "notifications", "booking"] as const;
@@ -122,12 +123,12 @@ export function PortalViews({ initialView, panels, header, greeting, contact, co
           {VIEWS.map(key => {
             const panel = panels[key];
             if (!panel || (key !== view && (!visited.has(key) || (key === "appointments" || key === "overview" || key === "care")))) return null;
-            return <div id={`view-${key}`} key={key} hidden={key !== view} tabIndex={-1} aria-label={panel.label}>
+            return <ContentSwap reveal swapKey={key === view ? "shown" : "hidden"} id={`view-${key}`} key={key} hidden={key !== view} tabIndex={-1} aria-label={panel.label}>
               <div className={styles.pageHead}>
                 <h2>{key === "overview" ? "Your visits" : panel.label}</h2>
                 {key === "overview" && <p>Everything you need before and after your appointment.</p>}
               </div>
-              {panel.body}</div>;
+              {panel.body}</ContentSwap>;
           })}
         </div>
       </div>

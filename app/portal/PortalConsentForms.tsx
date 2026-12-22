@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessCheck } from "@/components/ui/success-check";
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
@@ -300,12 +301,13 @@ function PortalConsentSignForm({
             || !agreed
             || (isPhotoConsent && photoResponse == null)
           }
-          className="inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
           }}
         >
+          {signed && <SuccessCheck size="sm" />}
           {signed
             ? isPhotoConsent
               ? "Submitted"

@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessCheck } from "@/components/ui/success-check";
 import { useState, useTransition } from "react";
 import { createPortalMessageReplyAction } from "./portal-message-actions";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
@@ -99,10 +100,11 @@ export function PortalReplyForm({
       )}
       {success && (
         <p
-          className="text-[13px]"
+          className="flex items-center gap-2 text-[13px]"
           style={{ color: "#0A0A0A" }}
           role="status"
         >
+          <SuccessCheck size="sm" className="text-success-fg" />
           {pageUpdateStale ? "Reply sent. Reload the page to see it in the conversation." : success}
         </p>
       )}
