@@ -59,6 +59,7 @@ describe("every figure taken off the dashboard has a home on the owner's Financi
     expect(figure(html, "Payments charged")).toBe("2");
     expect(figure(html, "Refunds")).toBe("3");
     expect(html).toContain("Values are based on booked service prices, not collected live payments.");
+    expect(html).toContain('href="/financials/books#service-value"');
   });
 
   it.each([["today"], ["week"], ["month"]])("reads the %s figures for the signed-in owner's studio", async (period) => {

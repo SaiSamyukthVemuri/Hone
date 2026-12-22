@@ -1,5 +1,9 @@
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { localDateString } from "@/lib/booking/tz";
+import { loadOutstanding } from "@/lib/practice-finance/outstanding-read";
 import { loadPracticeFinance } from "@/lib/practice-finance/repository";
+import { overviewRange } from "@/lib/practice-finance/service-book";
+import { loadServiceBook } from "@/lib/practice-finance/service-book-read";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 import { BooksClient } from "./books-client";
@@ -20,7 +24,12 @@ export default async function BooksPage() {
   if (!jurisdiction.ok) {
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">Set the studio&apos;s country and currency in payment settings to use Books.</section>;
   }
-  const read = await loadPracticeFinance({ practitioner, studio }, jurisdiction.jurisdiction);
+  const who = { practitioner, studio };
+  const { currency } = jurisdiction.jurisdiction;
+  const now = new Date();
+  // Constraint: these two never reject, so Books itself waits for neither.
+  const reads = { service: loadServiceBook(who, currency, overviewRange(localDateString(now, studio.timezone)), now), owed: loadOutstanding(who, currency, now) };
+  const read = await loadPracticeFinance(who, jurisdiction.jurisdiction);
   if (read.access !== "granted") {
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">Only the studio owner can see the studio&apos;s books.</section>;
   }
@@ -30,5 +39,5 @@ export default async function BooksPage() {
   if (!read.ok) {
     return <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">Books couldn&apos;t load just now. Refresh to try again.</section>;
   }
-  return <BooksClient data={read.data} studioId={studio.id} />;
+  return <BooksClient data={read.data} reads={reads} studioId={studio.id} />;
 }

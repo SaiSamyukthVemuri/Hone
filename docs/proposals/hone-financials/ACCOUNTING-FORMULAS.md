@@ -46,19 +46,25 @@ couldn't be read, is refused, never shown as zero.
 
 | Metric | Basis | Formula |
 |---|---|---|
-| Revenue per treatment hour | Actual | Treatment net (Statement net, minus its tax when known, minus cancellation and no-show fees) × 60 ÷ treatment minutes recorded on paid visits. Fee-only Statement entries are not visits and carry no minutes |
+| Revenue per treatment hour | Actual | Treatment net (Statement net, minus its tax when known, minus cancellation and no-show fees) × 60 ÷ treatment minutes recorded on paid or waived visits. A completed visit with no payment yet is left out. Fee-only Statement entries are not visits and carry no minutes |
 | Profit (or cash surplus) per billable hour | Actual | Bottom line × 60 ÷ treatment minutes. Equipment and deposits excluded |
-| Consumables per appointment | Estimate | Operating parts in categories marked Consumable (default: probes, disposables, gloves, sterilization) ÷ paid visits. Purchases, not measured use |
+| Consumables per appointment | Estimate | Operating parts in categories marked Consumable (default: probes, disposables, gloves, sterilization) ÷ paid or waived visits. Purchases, not measured use |
 | Revenue by modality | Actual | Each paid visit once, by its treatment entries: all Thermolysis (MultiPlex included, shown as a sub-amount), all Blend, all Galvanic, more than one mode, or not recorded. Rows add up to Statement net |
 | Revenue by practitioner | Actual | Statement net by the visit's practitioner |
-| Break-even appointments | Estimate | Fixed = operating − consumables. Per visit = ⌊(Statement net − consumables − processing fees) ÷ paid visits⌋. Break-even = ⌈fixed ÷ per visit⌉, per period and per month for whole months |
+| Break-even appointments | Estimate | Fixed = operating − consumables. Per visit = ⌊(Statement net − consumables − processing fees) ÷ paid or waived visits⌋. Break-even = ⌈fixed ÷ per visit⌉, per period and per month for whole months |
 | Equipment investment | What-if | Actual purchases listed. The studio's bottom line since the first purchase is shown as the studio's result, not the machine's. Set-aside = chosen % × net revenue since the first purchase; it moves no money |
 | Cost of cancellations and no-shows | Estimate | Counts no-shows and cancellations less than the chosen window (default 48 h) before the start. For each, per practitioner id: booked minutes are the slot minus minutes already counted for an overlapping cancelled booking; recovered minutes are the part covered by completed visits with the same practitioner id booked after the cancellation (after the start, for a no-show), each replacement minute counted once. A ten-minute visit inside a cancelled hour recovers ten minutes. Lost = unrecovered minutes × (treatment net − consumables − processing fees) ÷ treatment minutes − fees collected on those bookings, never below zero. Fees come from Statements (after refunds) and are compared with the fee charges; a difference is shown |
 
 ## Overview money in
 
 Treatment income, cancellation and no-show fees (both from Statements) and income recorded outside Hone are
-separate lines. Average visit = treatment net ÷ visits, with fees left out of both.
+separate lines. Average per paid or waived visit = treatment net ÷ those visits, with fees left out of both.
+
+## Overview comparisons
+
+A finished period is compared with the period before it. A period still running is compared up to today only, with
+the same number of days from the start of the period before (this quarter with last quarter, this year with last
+year), for money in, spending and the result alike. The page names both sets of dates.
 
 ## Accountant export and Notion import
 

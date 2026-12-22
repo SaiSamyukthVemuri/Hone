@@ -6,7 +6,6 @@ import { Donut } from "@/components/charts/donut";
 import { TrendChart, type TrendSeries } from "@/components/charts/trend-chart";
 import { cx, CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base";
 import { STATUS_DATA_TONE, seriesTone, type DataTone } from "@/components/ui/data-tone";
-import { Explain } from "@/components/ui/explain";
 import { MetricTile } from "@/components/ui/metric-tile";
 import { Panel } from "@/components/ui/panel";
 import { Progress } from "@/components/ui/progress";
@@ -15,10 +14,10 @@ import { StatusPill } from "@/components/ui/status-pill";
 import { Trend } from "@/components/ui/trend";
 import { BUDGET_STATUS_TEXT, type BudgetView } from "@/lib/practice-finance/budgets";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
-import { money, monthLabel, percentFromBp } from "@/lib/practice-finance/format";
+import { comparedLabels, money, monthLabel, percentFromBp } from "@/lib/practice-finance/format";
 import type { Overview } from "@/lib/practice-finance/overview";
 import { monthEnd } from "@/lib/practice-finance/period";
-import type { Profitability } from "@/lib/practice-finance/profitability";
+import { HOURLY_LABEL, type Profitability } from "@/lib/practice-finance/profitability";
 import { spendingCents } from "@/lib/practice-finance/profit-and-loss";
 
 import { Notice } from "./bits";
@@ -36,13 +35,12 @@ const VIEWS = [
 const INCOME_TONES: readonly DataTone[] = ["positive", "result", "comparison"];
 
 export function OverviewPanel({
-  overview, currency, taxLabel, multi, outstandingHref, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, period,
+  overview, currency, taxLabel, multi, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, period,
 }: {
   overview: Overview;
   currency: string;
   taxLabel: string;
   multi: boolean;
-  outstandingHref: string | null;
   profitability: Profitability | null;
   budgets: BudgetView;
   onDrill: (q: DrillQuery, title: string, total: number) => void;
@@ -77,6 +75,8 @@ export function OverviewPanel({
   };
   const p = profitability;
   const cat = (key: string) => o.spending.find((x) => x.key === key);
+  const before = o.compared.previous && comparedLabels(o.compared.current, o.compared.previous);
+  const yearBefore = o.compared.lastYear && comparedLabels(o.compared.current, o.compared.lastYear);
 
   return (
     <div className="flex flex-col gap-4">
@@ -85,16 +85,17 @@ export function OverviewPanel({
         <MetricTile label="Spending" tone="attention" value={m(spend)} change={{ bp: o.expensesChangeBp, goodWhenUp: false }} history={{ values: o.trend.map((t) => (t.revenueCents === null ? null : t.expensesCents)), label: "Spending over the last 12 months" }} onClick={() => onDrill({ kind: "spending", ...period }, "Spending", spend)} />
         <MetricTile label={bottomLabel} tone={c.bottomLineCents < 0 ? "negative" : "result"} value={m(c.bottomLineCents)} change={{ bp: o.bottomLineChangeBp }} history={{ values: o.trend.map((t) => t.bottomLineCents), label: `${bottomLabel} over the last 12 months` }} />
       </div>
-      <p className="text-xs text-fg-muted">Changes compare with the period just before. Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
+      <p className="text-xs text-fg-muted">{before ? `Changes compare ${before[0]} with ${before[1]}.` : "There is no earlier period to compare with."} Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
       {inclusive ? <Notice tone="warning">Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so money in and the cash surplus include any {taxLabel} collected. Nothing is estimated.</Notice> : null}
       {o.unresolvedPayments > 0 ? <Notice tone="warning">{o.unresolvedPayments} payment{o.unresolvedPayments === 1 ? " is" : "s are"} still settling and not counted yet.</Notice> : null}
 
       {p ? (
         <div className="grid grid-cols-2 items-center gap-3 rounded-xl border border-line bg-surface-sunken p-4 sm:grid-cols-4">
-          <div><span className="block text-xs text-fg-muted">Revenue per treatment hour</span><b className="text-lg tabular-nums">{p.revenuePerTreatmentHour.value === null ? "Not available" : m(p.revenuePerTreatmentHour.value)}</b></div>
+          <div><span className="block text-xs text-fg-muted">{HOURLY_LABEL}</span><b className="text-lg tabular-nums">{p.revenuePerTreatmentHour.value === null ? "Not available" : m(p.revenuePerTreatmentHour.value)}</b></div>
           <div><span className="block text-xs text-fg-muted">{inclusive ? "Cash surplus" : "Profit"} per billable hour</span><b className="text-lg tabular-nums">{p.profitPerBillableHour.value === null ? "Not available" : m(p.profitPerBillableHour.value)}</b></div>
           <div><span className="block text-xs text-fg-muted">Consumables bought per visit</span><b className="text-lg tabular-nums">{p.consumablesPerAppointment.value === null ? "Not available" : m(p.consumablesPerAppointment.value)}</b></div>
           <button type="button" onClick={onGoProfitability} className={cx("justify-self-start rounded-md px-3 text-sm font-medium underline underline-offset-4 sm:justify-self-end", CONTROL_MIN_TOUCH, FOCUS_RING)}>See profitability</button>
+          <p className="col-span-full text-xs text-fg-muted">Completed visits with no payment yet are left out of these figures. A visit that was paid and then refunded still counts.</p>
         </div>
       ) : null}
 
@@ -105,7 +106,7 @@ export function OverviewPanel({
             if (!point || point.revenueCents === null) return;
             onDrill({ kind: "income", start: `${month}-01`, end: monthEnd(month), taxSeparated: point.taxSeparated }, `Money in, ${monthLabel(month)}`, point.revenueCents);
           }} />
-          {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">This period against the same period last year: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p> : null}
+          {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">{yearBefore ? `Money in for ${yearBefore[0]}, against ${yearBefore[1]}:` : "Money in against the same dates last year:"} {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p> : null}
         </Panel>
         <Panel title="Spending by category" aside={m(spend)}>
           {hasRefund && <p className="text-xs text-fg-muted">The ring shows positive categories only. The total includes net refunds.</p>}
@@ -114,7 +115,7 @@ export function OverviewPanel({
             total={spend} format={m} centerLabel="Total"
             onPick={(key) => (key === "__rest" ? setAllCats(true) : onDrill({ kind: "spending", ...period, categoryKey: key }, cat(key)?.label ?? "Spending", cat(key)?.cents ?? 0))}
           />
-          {rest.length ? <button type="button" onClick={() => setAllCats(!allCats)} className={cx("self-start text-xs underline underline-offset-4", FOCUS_RING)}>{allCats ? "Show fewer" : `See all ${o.spending.length} categories`}</button> : null}
+          {rest.length ? <button type="button" onClick={() => setAllCats(!allCats)} className={cx("inline-flex min-h-[44px] items-center self-start text-xs underline underline-offset-4 pointer-fine:min-h-0", FOCUS_RING)}>{allCats ? "Show fewer" : `See all ${o.spending.length} categories`}</button> : null}
         </Panel>
       </div>
 
@@ -123,7 +124,7 @@ export function OverviewPanel({
           <ul className="flex flex-col gap-2">
             {o.income.map((x, i) => (
               <li key={x.key}>
-                <button type="button" onClick={() => onDrill(x.key === "hone_statements" ? { kind: "income", ...period, source: "hone", treatmentsOnly: true } : x.key === "hone_fees" ? { kind: "income", ...period, source: "hone", modality: "fees" } : { kind: "income", ...period, source: "external", categoryKey: x.key.slice("external_".length) }, x.label, x.cents)} className={cx("flex w-full flex-col gap-1 rounded-md text-left hover:bg-surface-sunken", FOCUS_RING)}>
+                <button type="button" onClick={() => onDrill(x.key === "hone_statements" ? { kind: "income", ...period, source: "hone", treatmentsOnly: true } : x.key === "hone_fees" ? { kind: "income", ...period, source: "hone", modality: "fees" } : { kind: "income", ...period, source: "external", categoryKey: x.key.slice("external_".length) }, x.label, x.cents)} className={cx("flex min-h-[44px] w-full flex-col justify-center gap-1 rounded-md text-left hover:bg-surface-sunken pointer-fine:min-h-0", FOCUS_RING)}>
                   <span className="flex justify-between text-sm"><span>{x.label}</span><b className="tabular-nums">{m(x.cents)}</b></span>
                   <Progress shareBp={c.netRevenueCents > 0 ? (x.cents * 10_000) / c.netRevenueCents : 0} tone={INCOME_TONES[i % INCOME_TONES.length]!} label={`${x.label} share of money in`} />
                 </button>
@@ -136,7 +137,7 @@ export function OverviewPanel({
           </dl>
         </Panel>
 
-        <Panel title="Budgets and target" aside={<button type="button" onClick={onGoBudgets} className={cx("underline underline-offset-4", FOCUS_RING)}>Edit</button>}>
+        <Panel title="Budgets and target" aside={<button type="button" onClick={onGoBudgets} className={cx("inline-flex min-h-[44px] min-w-[44px] items-center justify-end underline underline-offset-4 pointer-fine:min-h-0", FOCUS_RING)}>Edit</button>}>
           {!budgets.ok ? <p className="text-sm text-fg-muted">{budgets.reason === "currency" ? "Your budgets were set in another currency. Set them again in Budget management." : "Choose whole months to compare with monthly budgets."}</p> : budgets.rows.length === 0 && !budgets.target ? <p className="text-sm text-fg-muted">No budgets yet. Set monthly limits for the categories you want to watch.</p> : (
             <ul className="flex flex-col gap-3">
               {budgets.target ? (
@@ -161,23 +162,17 @@ export function OverviewPanel({
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Panel title="Studio activity" aside="Selected period">
           <dl className="grid grid-cols-2 gap-3 text-sm">
-            <div><dt className="text-xs text-fg-muted">Paid visits</dt><dd className="text-lg font-semibold tabular-nums">{o.visits ?? "Not available"}</dd></div>
-            <div><dt className="text-xs text-fg-muted">Average visit</dt><dd className="text-lg font-semibold tabular-nums">{o.averageVisitCents === null ? "Not available" : m(o.averageVisitCents)}</dd></div>
+            <div><dt className="text-xs text-fg-muted">Paid or waived visits</dt><dd className="text-lg font-semibold tabular-nums">{o.visits ?? "Not available"}</dd></div>
+            <div><dt className="text-xs text-fg-muted">Average per paid or waived visit</dt><dd className="text-lg font-semibold tabular-nums">{o.averageVisitCents === null ? "Not available" : m(o.averageVisitCents)}</dd></div>
             <div><dt className="text-xs text-fg-muted">Equipment bought</dt><dd className="text-lg font-semibold tabular-nums">{m(c.equipmentCents)}</dd></div>
             <div><dt className="text-xs text-fg-muted">{inclusive ? "Surplus share" : "Operating margin"}</dt><dd className="text-lg font-semibold tabular-nums">{c.marginBp === null ? "Not available" : percentFromBp(c.marginBp)}</dd></div>
             {c.depositsCents ? <div className="col-span-2"><dt className="text-xs text-fg-muted">Refundable deposits paid (not an expense)</dt><dd className="font-semibold tabular-nums">{m(c.depositsCents)}</dd></div> : null}
           </dl>
           {multi && o.byPractitioner.length > 1 ? (
             <ul className="flex flex-col gap-1 border-t border-line pt-3 text-sm">
-              {o.byPractitioner.map((x) => <li key={x.key}><button type="button" onClick={() => onDrill({ kind: "income", ...period, practitioner: x.key, source: "hone" }, x.name, x.cents)} className={cx("flex w-full justify-between rounded-md hover:bg-surface-sunken", FOCUS_RING)}><span>{x.name}</span><b className="tabular-nums">{m(x.cents)}</b></button></li>)}
+              {o.byPractitioner.map((x) => <li key={x.key}><button type="button" onClick={() => onDrill({ kind: "income", ...period, practitioner: x.key, source: "hone" }, x.name, x.cents)} className={cx("flex min-h-[44px] w-full items-center justify-between rounded-md hover:bg-surface-sunken pointer-fine:min-h-0", FOCUS_RING)}><span>{x.name}</span><b className="tabular-nums">{m(x.cents)}</b></button></li>)}
             </ul>
           ) : null}
-        </Panel>
-        <Panel title="Outstanding payments">
-          {outstandingHref ? <a href={outstandingHref} className="text-sm underline underline-offset-4">See balances still owed</a> : (
-            <p className="text-sm text-fg-muted">Balances still owed will show here once Hone&apos;s Outstanding list is available. Until then, unpaid visits are not counted as money in.</p>
-          )}
-          <Explain summary="Why aren't unpaid balances counted?">Books uses money received, the same as Statements. Money owed is listed separately so it is never counted twice.</Explain>
         </Panel>
       </div>
     </div>

@@ -99,6 +99,7 @@ describe("owner-written free text on money records stays private", () => {
       "lib/finance/practice-money.ts",
       "lib/finance/statement-money-read.ts",
       "lib/practice-finance/repository.ts",
+      "lib/practice-finance/service-book-read.ts",
     ]);
   });
 
@@ -109,10 +110,18 @@ describe("owner-written free text on money records stays private", () => {
     for (const cols of selects) expect(cols).not.toMatch(FREE_TEXT);
   });
 
+  it("Books' price reader selects only the bill's amounts, after the owner check", () => {
+    const prices = read("lib/practice-finance/service-book-read.ts");
+    const reads = [...prices.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\s*\.select\("([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
+    expect(reads).toEqual([["visit_bills", "appointment_id, currency, total_cents, tax_cents"]]);
+    expect(prices.indexOf('who.practitioner.role !== "owner"')).toBeGreaterThan(-1);
+    expect(prices.indexOf('who.practitioner.role !== "owner"')).toBeLessThan(prices.indexOf("createClient())"));
+  });
+
   it("the refund count beside service value reads only the payment each refund belongs to, after the owner check", () => {
     const figures = read("lib/finance/practice-money.ts");
     const reads = [...figures.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\s*\.select\("([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
-    expect(reads).toEqual([["payment_refunds", "attempt_id"]]);
+    expect(reads).toEqual([["payment_refunds", "id, attempt_id"]]);
     expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeGreaterThan(-1);
     expect(figures.indexOf("viewer.viewerIsOwner !== true")).toBeLessThan(figures.indexOf('.from("'));
   });

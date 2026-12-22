@@ -10,21 +10,25 @@ import { niceAxis } from "@/lib/business-analytics/chart-geometry";
 
 import { chartFormatter, type ChartFormat } from "./chart-format";
 
-export type TrendSeries = { name: string; tone: DataTone; negativeTone?: DataTone };
+export type TrendSeries = { name: string; tone: DataTone; negativeTone?: DataTone; scheduled?: true };
 export type TrendPoint = { key: string; label: string; tick?: string; values: ReadonlyArray<number | null>; href?: string };
 
 const TICK_CHAR_PX = 6;
 const UNKNOWN_COLUMN = "bg-[repeating-linear-gradient(135deg,var(--color-line)_0_1px,transparent_1px_6px)]";
 
+const scheduledFill = (color: string) => `repeating-linear-gradient(135deg, ${color} 0 2px, color-mix(in srgb, ${color} 22%, transparent) 2px 6px)`;
+
 function Bar({ value, series, zero, span }: { value: number | null; series: TrendSeries; zero: number; span: number }) {
   if (value === null) return null;
   const above = zero - (Math.max(0, value) / span) * 100;
   const below = 100 - above - (Math.abs(value) / span) * 100;
+  const color = DATA_COLOR[value < 0 ? (series.negativeTone ?? series.tone) : series.tone];
   return (
     <span
       data-bar={series.name}
+      data-scheduled={series.scheduled}
       className={cx("absolute inset-y-0 w-[38%] min-w-[4px]", CHART_MARK)}
-      style={{ background: DATA_COLOR[value < 0 ? (series.negativeTone ?? series.tone) : series.tone], clipPath: `inset(${above}% 0 ${below}% 0 round 4px)` }}
+      style={{ background: series.scheduled ? scheduledFill(color) : color, clipPath: `inset(${above}% 0 ${below}% 0 round 4px)` }}
     />
   );
 }

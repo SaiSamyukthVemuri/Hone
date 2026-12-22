@@ -13,12 +13,13 @@ import { planRecurring, recurringFrequencyValid } from "@/lib/practice-finance/r
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 
 import { paymentsFrom, type SyntheticVisit } from "./synthetic";
+import { syntheticReads } from "./synthetic-overview";
 
 const SAMPLE_READ = { vendor: "Sanis Health Inc.", date: "2026-12-12", total: "96.05", tax: "11.05", taxName: "HST", currency: "CAD" };
 
 export type Live = { expenses: () => readonly PracticeExpense[]; categories: () => CategorySet; income: () => readonly ExternalIncome[] };
 
-export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticVisit[], live: Live, log: (s: string) => void): PracticeFinanceApi {
+export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticVisit[], live: Live, log: (s: string) => void, overview: Pick<PracticeFinanceApi, "loadServiceBook" | "loadOutstanding"> = syntheticReads(data, visits, data.studio.practitionerCount > 1)): PracticeFinanceApi {
   const getExpenses = live.expenses;
   let savedCategories: CategorySet = data.categories;
   const seen = new Map<string, PracticeExpense>();
@@ -27,6 +28,8 @@ export function memoryApi(data: PracticeFinanceData, visits: readonly SyntheticV
   const make = (d: ExpenseDraft, id?: string, batch: string | null = null): PracticeExpense => ({ ...d, description: d.description ?? null, lines: d.lines ?? null, receiptReference: d.receiptReference ?? null, importBatchId: batch, recurringTemplateId: d.recurringTemplateId ?? null, id: id ?? crypto.randomUUID(), studioId: "demo", voidedAt: null, createdAt: new Date().toISOString() });
   const incomeFrom = (d: Omit<ExternalIncome, "id" | "voidedAt" | "importBatchId">, batch: string | null): ExternalIncome => ({ ...d, id: crypto.randomUUID(), importBatchId: batch, voidedAt: null });
   return {
+    loadServiceBook: overview.loadServiceBook,
+    loadOutstanding: overview.loadOutstanding,
     async saveExpense({ id, clientRequestId, form }) {
       const v = validateExpense(form, data.studio.currency, data.todayLocal, savedCategories);
       if (!v.ok) return { ok: false, errors: v.errors, ...(v.lineErrors ? { lineErrors: v.lineErrors } : {}) };

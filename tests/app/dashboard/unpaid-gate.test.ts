@@ -119,8 +119,8 @@ describe("source pins", () => {
     expect(stack).toMatch(/const unpaidRead = props\.isOwner && dashboardUnpaidEnabled\(\)\s*\?\s*await loadUnpaidAttention\(/);
     expect(stack.split("loadUnpaidAttention(").length - 1).toBe(1);
   });
-  it("the dashboard list, the dismiss action and the owner's Financials page are the only app callers of the unpaid loader", () => {
+  it("the dashboard list, the dismiss action, the owner's Financials page and Books are the only app callers of the unpaid loader", () => {
     const callers = execFileSync("grep", ["-rl", "loadUnpaidAttention", "app", "lib"], { encoding: "utf8" }).split("\n").filter(Boolean).sort();
-    expect(callers).toEqual(["app/(app)/dashboard/attention-actions.ts", "app/(app)/dashboard/secondary-stack.tsx", "app/(app)/financials/practice-figures.tsx", "lib/dashboard/unpaid-attention.ts"]);
+    expect(callers).toEqual(["app/(app)/dashboard/attention-actions.ts", "app/(app)/dashboard/secondary-stack.tsx", "app/(app)/financials/practice-figures.tsx", "lib/dashboard/unpaid-attention.ts", "lib/practice-finance/outstanding-read.ts"]);
   });
 });

@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-import { SectionLabel } from "@/components/ui/section-label";
+import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import type { ReportingPeriod } from "@/lib/booking/reporting-period";
 import { localDateString } from "@/lib/booking/tz";
@@ -8,8 +8,6 @@ import { loadUnpaidAttention, UNPAID_DEFAULT_WINDOW_DAYS, type UnpaidLoad } from
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
 import { UNKNOWN_EXPLANATION } from "@/lib/finance/financial-copy";
 import { loadPracticeMoneyFigures, type PracticeMoneyFigures } from "@/lib/finance/practice-money";
-
-const PANEL = "flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4";
 
 export async function PracticeFigures({
   studio,
@@ -52,6 +50,10 @@ export function PracticeFiguresPending() {
   );
 }
 
+const PANEL = "flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4";
+const HEADING = "text-sm font-semibold";
+const TEXT_LINK = cx("inline-flex min-h-[44px] items-center self-start rounded-sm text-sm underline", FOCUS_RING);
+
 function Unavailable() {
   return <p className="text-sm text-fg">{UNKNOWN_EXPLANATION.unavailable}</p>;
 }
@@ -70,7 +72,7 @@ const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 function ServiceValue({ money }: { money: PracticeMoneyFigures | null }) {
   return (
     <section data-testid="practice-service-value" className={PANEL}>
-      <SectionLabel as="h2">Service value</SectionLabel>
+      <h2 className={HEADING}>Service value</h2>
       {money ? (
         <>
           <div className="flex flex-col">
@@ -81,6 +83,7 @@ function ServiceValue({ money }: { money: PracticeMoneyFigures | null }) {
             Values are based on booked service prices, not collected live payments. Analytics can show a different
             completed value, because it uses the price recorded for each visit.
           </p>
+          <Link href="/financials/books#service-value" className={TEXT_LINK}>See the visits behind these figures in Books</Link>
         </>
       ) : (
         <Unavailable />
@@ -92,7 +95,7 @@ function ServiceValue({ money }: { money: PracticeMoneyFigures | null }) {
 function Payments({ money }: { money: PracticeMoneyFigures | null }) {
   return (
     <section data-testid="practice-payments" className={PANEL}>
-      <SectionLabel as="h2">Payments</SectionLabel>
+      <h2 className={HEADING}>Payments</h2>
       {money ? (
         <>
           <div className="flex flex-col">
@@ -126,7 +129,7 @@ function StillOwed({
 }) {
   return (
     <section data-testid="practice-still-owed" className={PANEL}>
-      <SectionLabel as="h2">Outstanding payments</SectionLabel>
+      <h2 className={HEADING}>Outstanding payments</h2>
       {owed.ok ? (
         <>
           {owed.items.length === 0 ? (
@@ -169,7 +172,7 @@ function StillOwed({
           </p>
           <Link
             href={`/financials?period=${period}${owedAll ? "" : "&unpaid=all"}`}
-            className="inline-flex min-h-[44px] items-center self-start text-sm underline"
+            className={TEXT_LINK}
           >
             {owedAll ? "Show last 90 days only" : "Show all outstanding"}
           </Link>
