@@ -76,6 +76,8 @@ describe("1 — the roster does not wait for the secondary stack", () => {
       "followUpAssistantPromise",
       "expiringSuppliesPromise",
       "gettingStartedSignalsPromise",
+      "bookedTilePromise",
+      "unfinishedTilePromise",
     ]) {
       expect(
         PAGE_CODE,
@@ -112,6 +114,9 @@ describe("1 — the roster does not wait for the secondary stack", () => {
     expect(PAGE_CODE).toMatch(
       /<Suspense\s+key=\{`\$\{selectedDayLocal\}:\$\{period\}:\$\{rosterScope\}`\}/,
     );
+    // The tiles above Today hold their own boundaries, one per figure, and are keyed the same way.
+    expect(PAGE_CODE).toMatch(/<OwnerTiles key=\{`tiles:\$\{selectedDayLocal\}:\$\{period\}:\$\{rosterScope\}`\}/);
+    expect(PAGE_CODE).toMatch(/<PractitionerTiles key=\{`tiles:\$\{selectedDayLocal\}:\$\{period\}:\$\{rosterScope\}`\}/);
     // The Needs attention boundary is keyed on the same values for the same
     // reason, with its own prefix so the two keys can never collide.
     expect(PAGE_CODE).toMatch(
