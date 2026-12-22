@@ -2,7 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 
-import { cx, FOCUS_RING } from "@/components/ui/control-base";
+import { CHART_MARK, cx, FOCUS_RING } from "@/components/ui/control-base";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import type { Basis } from "@/lib/practice-finance/profitability";
 
@@ -65,7 +65,7 @@ export function Progress({ shareBp, color, label }: { shareBp: number; color: st
   const pct = Math.max(0, Math.min(100, shareBp / 100));
   return (
     <div role="progressbar" aria-label={label} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(pct)} className="h-2.5 w-full overflow-hidden rounded-full bg-surface-sunken">
-      <div className="h-full rounded-full" style={{ width: `${pct}%`, background: color }} />
+      <div className={cx("h-full w-full rounded-full", CHART_MARK)} style={{ clipPath: `inset(0 ${100 - pct}% 0 0 round 999px)`, background: color }} />
     </div>
   );
 }
@@ -81,8 +81,12 @@ export function TrendChart({ data, series, format, onPick }: { data: readonly Tr
   const span = top.max - bottom || 1;
   const zero = (top.max / span) * 100;
   const f = data[focus] ?? data[data.length - 1];
-  const bar = (v: number | null, color: string, neg?: string) =>
-    v === null ? null : <span className="absolute w-[38%] min-w-[4px] rounded-sm" style={{ background: v < 0 && neg ? neg : color, height: `${(Math.abs(v) / span) * 100}%`, top: `${zero - (Math.max(0, v) / span) * 100}%` }} />;
+  const bar = (v: number | null, color: string, neg?: string) => {
+    if (v === null) return null;
+    const above = zero - (Math.max(0, v) / span) * 100;
+    const below = 100 - above - (Math.abs(v) / span) * 100;
+    return <span className={cx("absolute inset-y-0 w-[38%] min-w-[4px]", CHART_MARK)} style={{ background: v < 0 && neg ? neg : color, clipPath: `inset(${above}% 0 ${below}% 0 round 4px)` }} />;
+  };
   return (
     <div className="flex flex-col gap-2">
       {f ? (
@@ -146,7 +150,7 @@ export function Donut({ parts, total, format, onPick, centerLabel }: { parts: Re
             const pct = (p.cents * 100) / subtotal;
             const at = offset;
             offset += pct;
-            return <circle key={p.key} cx={60} cy={60} r={48} fill="none" stroke={p.color} strokeWidth={active === p.key ? 16 : 12} opacity={active === null || active === p.key ? 1 : 0.25} pathLength={100} strokeDasharray={`${Math.max(0, pct - 0.5)} 100`} strokeDashoffset={-at} transform="rotate(-90 60 60)" />;
+            return <circle key={p.key} className={CHART_MARK} cx={60} cy={60} r={48} fill="none" stroke={p.color} strokeWidth={active === p.key ? 16 : 12} opacity={active === null || active === p.key ? 1 : 0.25} pathLength={100} strokeDasharray={`${Math.max(0, pct - 0.5)} 100`} strokeDashoffset={-at} transform="rotate(-90 60 60)" />;
           }) : <circle cx={60} cy={60} r={48} fill="none" stroke={COLOR.grey} strokeWidth={12} opacity={0.3} />}
         </svg>
         <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
