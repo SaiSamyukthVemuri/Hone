@@ -1,4 +1,5 @@
 import { PendingLink } from "@/components/pending-link";
+import { balanceOwingText } from "@/lib/billing/part-paid";
 import { STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
 import {
@@ -31,6 +32,7 @@ import {
   statementPrintHref,
   visitFeeWithBasis,
   visitOwedText,
+  visitPartPaid,
   visitTaxText,
   type ClientView,
 } from "@/lib/finance/statement-screen";
@@ -74,6 +76,7 @@ function dateText(localDate: string, view: ClientView): string {
 function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; format: (c: number) => string }) {
   const lines = moneyLineTexts(v, format);
   const collected = visitCollectedCents(v.lines);
+  const part = visitPartPaid(v);
   const methods = v.lines.filter((l) => COLLECTED_KINDS.includes(l.kind) && l.cents !== null);
   return (
     <details className="group border-t border-line first:border-t-0">
@@ -87,8 +90,9 @@ function VisitRow({ v, view, format }: { v: DocumentVisit; view: ClientView; for
           {v.serviceName && v.scheduledMinutes ? <small className="ml-1 text-xs text-fg-muted">· {v.scheduledMinutes} min</small> : null}
         </span>
         <span>
-          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v.state, collected)}</span>
+          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v)}</span>
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? l.kind}</span>)}
+          {part ? <span className="block text-xs tabular-nums text-fg">{balanceOwingText(part.owedCents, (c) => splitCurrency(format(c)).amount)}</span> : null}
         </span>
         <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">
           {collected === null ? <><span aria-hidden="true">N/A</span><span className="sr-only">No amount</span></> : splitCurrency(format(collected)).amount}

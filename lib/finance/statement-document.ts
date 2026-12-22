@@ -84,6 +84,7 @@ export type DocumentVisitInput = {
   lines: readonly StatementMoneyLine[];
   partPaymentRecorded?: boolean;
   cardPending?: boolean;
+  taxUnreadable?: boolean;
   eligibility?: "treatment" | "not_completed";
 };
 
@@ -261,7 +262,7 @@ export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
   const uncertain: UnknownReason[] = [];
   if (has("unresolved") || v.cardPending === true) uncertain.push("payment_unresolved");
   if (has("other_currency")) uncertain.push("other_currency");
-  if (has("unreadable")) uncertain.push("unreadable_record");
+  if (has("unreadable") || v.taxUnreadable === true) uncertain.push("unreadable_record");
   const attestedOwes = has("still_owes_note") || v.partPaymentRecorded === true;
   const feeCents = fee.state === "recorded" ? fee.cents : null;
   const quoteRecorded = fee.state === "recorded" && fee.source === "settlement_quote";

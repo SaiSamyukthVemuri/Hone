@@ -2,7 +2,7 @@ import { csvCell } from "@/lib/csv";
 import { CSV_COLUMNS, CSV_COLUMNS_V2, CSV_TAX_COLUMNS_V2, collectedFigures, FEE_NOT_RECORDED_COPY, feeBasisLabel, FEE_REASON_COPY, NOT_COMPLETED_COPY, UNKNOWN_REASON_COPY, toCsvRows, type RecordedFee, type StatementDocument } from "@/lib/finance/statement-document";
 import { monthRange } from "@/lib/finance/statement-period";
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
-import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceTaxText, balanceText } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, VISIT_STATE_LABEL, balanceTaxText, balanceText, visitStateLabel } from "@/lib/finance/statement-screen";
 
 export const STATEMENT_NOT_AN_INVOICE = "Statement (not an invoice)";
 
@@ -106,7 +106,7 @@ export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney =
     if (r < nVisits) {
       const v = doc.visits[r];
       cells[col("row_type")] = "Visit";
-      cells[col("state")] = VISIT_STATE_LABEL[v.state];
+      cells[col("state")] = format === "v2" ? visitStateLabel(v) : VISIT_STATE_LABEL[v.state];
       cells[col("fee_state")] = feeBasisLabel(v.fee) ?? FEE_NOT_RECORDED_COPY;
       cells[col("reasons")] = v.reasons.map((x) => UNKNOWN_REASON_COPY[x]).join("; ");
     } else if (r < nVisits + nItems) {

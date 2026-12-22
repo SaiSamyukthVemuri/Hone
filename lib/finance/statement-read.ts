@@ -11,6 +11,9 @@ import type { Studio } from "@/lib/types/database";
 
 import { isYearMonth, monthRange, STATEMENT_MAX_SANE_MONTH, STATEMENT_MIN_MONTH, type YearMonth } from "./statement-period";
 import { buildStatement, type Statement } from "./statement";
+import { classifyVisit } from "./statement-document";
+import { visitBalanceState, type VisitBalanceState } from "./statement-screen";
+import { assembleClientInputs } from "./statement-document-assemble";
 
 const APPT_CAP = 1000;
 
@@ -30,6 +33,7 @@ export type StatementView =
       noPaymentVisits: { appointmentId: string; startsAt: string; practitionerId: string | null }[];
       practitionerNames: Record<string, string>;
       settlementQuotes: Record<string, number>;
+      visitBalances: Record<string, VisitBalanceState>;
     };
 
 export function visitMinutes(startsAt: string, endsAt: string | null): number | null {
@@ -81,7 +85,7 @@ export async function loadStatementView(
   const ids = appts.map((a) => a.id);
   const empty = buildStatement({ studioCurrency, appointments: [], cardRows: [], settlementRows: [], legacyFeeRows: [] });
   if (ids.length === 0) {
-    return { access: "granted", ok: true, month, label: range.label, timezone: studio.timezone, startLocal: range.startLocal, endLocalExclusive: range.endLocalExclusive, statement: empty, visitInfo: {}, practitionerNames: {}, settlementQuotes: {}, noPaymentVisits: [] };
+    return { access: "granted", ok: true, month, label: range.label, timezone: studio.timezone, startLocal: range.startLocal, endLocalExclusive: range.endLocalExclusive, statement: empty, visitInfo: {}, practitionerNames: {}, settlementQuotes: {}, visitBalances: {}, noPaymentVisits: [] };
   }
 
   const money = await readMoneyForAppointments(supabase, studio.id, ids);
@@ -132,6 +136,22 @@ export async function loadStatementView(
   }
   for (const id of disagreeing) delete settlementQuotes[id];
 
+  const visitBalances: Record<string, VisitBalanceState> = {};
+  const { visits } = assembleClientInputs({
+    ...money,
+    studioCurrency,
+    timezone: studio.timezone,
+    nowIso: new Date().toISOString(),
+    appointments: appts.map((a) => ({ id: a.id, clientId: a.client_id ?? "", startsAt: a.starts_at, status: a.status ?? "", practitionerId: a.practitioner_id, serviceId: null, durationMinutes: null })),
+    serviceNames: new Map(),
+    practitionerNames: new Map(),
+  });
+  for (const v of visits) {
+    if (v.eligibility !== "treatment") continue;
+    const balance = visitBalanceState(classifyVisit(v));
+    if (balance) visitBalances[v.appointmentId] = balance;
+  }
+
   const withMoney = new Set(statement.visits.map((v) => v.appointmentId));
   const noPaymentVisits = appts
     .filter((a) => a.status === "completed" && !withMoney.has(a.id))
@@ -149,6 +169,7 @@ export async function loadStatementView(
     visitInfo,
     practitionerNames,
     settlementQuotes,
+    visitBalances,
     noPaymentVisits,
   };
 }
