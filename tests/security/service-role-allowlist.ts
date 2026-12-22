@@ -582,6 +582,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/texting-requests/page.tsx",
+    purpose: "Operator-only list of shared-number requests waiting for Hone: studio name, the name used in texts, the studio's public support contact, and when it asked.",
+    why: "No practitioner session; the requests are cross-studio by nature and their tables grant clients nothing. Gated by the platform-admin check on the page (and the layout); it reads no client data and never the owner's own contact.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/texting-requests/actions.ts",
+    purpose: "Operator-only approve or decline of one studio's shared-number request.",
+    why: "decide_studio_sms_shared_number is a service_role-only command. The action re-checks isAdmin, reads the request back to bind it to its own studio, audits every answer, and passes the actor taken from the authenticated session.",
+    scopeGuard: "isAdmin",
+  },
+  {
     path: "lib/rollouts/admin-commands.ts",
     purpose: "Operator-only platform rollout commands (set mode, add or remove a pilot studio, log a blocked attempt).",
     why: "The commands are service-role-only database functions that audit every change in the same transaction. The only callers are the admin server actions, which re-check isAdmin and pass the actor taken from the authenticated session.",

@@ -577,6 +577,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     addPilotStudioAction: "not_staff(platform_admin)",
     removePilotStudioAction: "not_staff(platform_admin)",
   },
+  "app/admin/texting-requests/actions.ts": {
+    decideTextingRequestAction: "not_staff(platform_admin)+admin",
+  },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
     markBookingPageReviewedAction: "not_staff(platform_admin)+admin",

@@ -92,11 +92,13 @@ export async function requestSharedNumber(
 export type SharedNumberDecision = { decision: "approved" } | { decision: "declined"; reason: string };
 const DECISION_RESULTS = ["approved", "declined", "unchanged", "already_decided", "not_found", "not_canadian", "invalid_input"] as const;
 
-// Security: Hone's command, never an owner's; the only app caller is the synthetic Kappa simulator.
+export type SharedNumberDecisionResult = (typeof DECISION_RESULTS)[number] | "not_available" | "failed";
+
+// Security: Hone's command, never an owner's; the app callers are the Admin action and the synthetic Kappa simulator.
 export async function decideSharedNumberRequest(
   admin: SupabaseClient,
   input: SharedNumberDecision & { requestId: string; decidedBy: string },
-): Promise<(typeof DECISION_RESULTS)[number] | "failed"> {
+): Promise<SharedNumberDecisionResult> {
   try {
     const { data, error } = await admin.rpc("decide_studio_sms_shared_number", {
       p_request_id: input.requestId,
@@ -104,7 +106,8 @@ export async function decideSharedNumberRequest(
       p_decided_by: input.decidedBy,
       p_reason: input.decision === "declined" ? input.reason : null,
     });
-    return error ? "failed" : known(DECISION_RESULTS, data);
+    if (error) return commandAbsent(error, "decide_studio_sms_shared_number") ? "not_available" : "failed";
+    return known(DECISION_RESULTS, data);
   } catch {
     return "failed";
   }

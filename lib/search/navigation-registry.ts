@@ -1011,6 +1011,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/admin/studios/new",
     reason: "Platform studio provisioning, cross-studio.",
   },
+  {
+    route: "/admin/texting-requests",
+    reason: "Platform review of shared-number requests, cross-studio.",
+  },
 ];
 
 export const NON_SEARCHABLE_RECORD_SECTIONS: ReadonlyArray<{

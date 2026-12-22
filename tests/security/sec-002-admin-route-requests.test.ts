@@ -72,6 +72,8 @@ function privilegedRow(table: string): Record<string, unknown> {
     safe_details: {},
     metadata: {},
     resolved_at: null,
+    sms_display_name: PRIVILEGED,
+    sms_help_contact: PRIVILEGED,
   };
 }
 
@@ -96,7 +98,8 @@ function privilegedClient() {
     );
     return query;
   };
-  return { from, rpc: () => Promise.resolve({ data: null, error: null }) };
+  const waiting = { state: "awaiting_approval", request_id: `${PRIVILEGED}-request`, requested_at: "2026-10-24T00:00:00Z" };
+  return { from, rpc: (fn: string) => Promise.resolve({ data: fn === "studio_sms_shared_number_state" ? waiting : null, error: null }) };
 }
 
 // The RLS-scoped client the middleware and lib/supabase/server.ts build. The
@@ -198,6 +201,12 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/rollouts",
     load: () => import("@/app/admin/rollouts/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/texting-requests",
+    load: () => import("@/app/admin/texting-requests/page") as never,
     props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
@@ -451,7 +460,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     }
   }
 
-  it.each(["/admin/ops-alerts", "/admin/audit", `/admin/studios/${STUDIO_B}`])(
+  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
       signIn(ADMIN);
