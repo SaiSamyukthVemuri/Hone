@@ -46,19 +46,19 @@ export function CareProvided({
   const rootRef = useRef<HTMLElement>(null);
   const dirty = careDraftDirty(draft);
   const saving = pending || status.kind === "saving";
-  const offered = offeredCareShortcuts(shortcuts, actions);
+  const offered = offeredCareShortcuts(shortcuts, actions, draft);
 
   useReportVisitDraft("care-provided", {
     machine: null,
     draftAreas: [],
     unsaved: dirty || status.kind === "saving",
     attention: status.kind === "error",
-    activity: `${[...draft.add].join(",")}|${[...draft.remove].join(",")}`,
+    activity: `${[...draft.add.keys()].join(",")}|${[...draft.remove].join(",")}`,
   });
 
   async function runSave(): Promise<SaveOutcome> {
     setStatus({ kind: "saving" });
-    const payload = careSavePayload(actions, shortcuts, draft);
+    const payload = careSavePayload(actions, draft);
     const key = JSON.stringify(payload);
     if (!sent.current || sent.current.key !== key) sent.current = { id: crypto.randomUUID(), key };
     const fd = new FormData();
@@ -143,7 +143,7 @@ export function CareProvided({
                 data-testid={`care-chip-${s.label}`}
                 aria-pressed={selected}
                 disabled={saving}
-                onClick={() => setDraft((d) => toggleCareShortcut(d, s.id))}
+                onClick={() => setDraft((d) => toggleCareShortcut(d, s))}
                 className={selected ? SELECTED : OFFERED}
               >
                 {selected ? s.label : `+ ${s.label}`}

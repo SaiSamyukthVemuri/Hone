@@ -23,14 +23,16 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-async function mount(props: { actions?: { id: string; shortcutId: string; label: string; recordedAt: string }[]; readOnly?: boolean; action?: ReturnType<typeof vi.fn<SaveFn>> } = {}) {
+async function mount(props: { actions?: { id: string; shortcutId: string; label: string; recordedAt: string }[]; readOnly?: boolean; action?: ReturnType<typeof vi.fn<SaveFn>>; shortcuts?: typeof shortcuts } = {}) {
   const action = props.action ?? vi.fn<SaveFn>(async () => ({ ok: true }));
-  host = document.body.appendChild(document.createElement("div"));
-  root = createRoot(host);
+  if (!root) {
+    host = document.body.appendChild(document.createElement("div"));
+    root = createRoot(host);
+  }
   await act(async () =>
     root!.render(
       createElement(ChartingVisitDraftProvider, null,
-        createElement(CareProvided, { sessionId: "s", clientId: "c", shortcuts, actions: props.actions ?? [], action, readOnly: props.readOnly })),
+        createElement(CareProvided, { sessionId: "s", clientId: "c", shortcuts: props.shortcuts ?? shortcuts, actions: props.actions ?? [], action, readOnly: props.readOnly })),
     ),
   );
   return action;
@@ -131,5 +133,29 @@ describe("Codex on #2404: in-flight edits and retried saves", () => {
     await act(async () => q("care-chip-Used HydraPlus post treatment")!.click());
     await act(async () => q("care-save")!.click());
     expect(id(2)).not.toBe(id(0));
+  });
+
+  it.each([
+    ["reworded", [shortcuts[0], { id: S2, label: "Aloe declined" }]],
+    ["archived", [shortcuts[0]]],
+  ])("a selection made before the shortcut was %s keeps and sends the wording that was selected", async (_, refreshed) => {
+    const action = await mount();
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await mount({ action, shortcuts: refreshed });
+    expect(q("care-chip-Aloe declined")).toBeNull();
+    expect(q("care-chip-Aloe applied")!.getAttribute("aria-pressed")).toBe("true");
+    await act(async () => q("care-save")!.click());
+    const fd = action.mock.calls[0][0] as FormData;
+    expect([fd.get("add"), fd.get("add_labels")].map((v) => JSON.parse(v as string))).toEqual([[S2], ["Aloe applied"]]);
+  });
+
+  it("unselecting a reworded shortcut offers its new wording, unselected", async () => {
+    const reworded = [shortcuts[0], { id: S2, label: "Aloe declined" }];
+    const action = await mount();
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await mount({ action, shortcuts: reworded });
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    expect(q("care-chip-Aloe declined")!.getAttribute("aria-pressed")).toBe("false");
+    expect(q("care-not-saved")).toBeNull();
   });
 });
