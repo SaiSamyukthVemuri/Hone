@@ -18,7 +18,7 @@ const row = (status: string, code: string | null, phone = "+15555550100") =>
 
 const errored = (code: string, texting: SenderTexting) => presentSenderStatus(row("error", code), "unknown", texting);
 const overview = textingOverview({
-  country: "CA", sender: { status: "error", phoneNumber: "+15555550100" }, approval: "unknown", registrationForm: false,
+  country: "CA", sender: { status: "error", phoneNumber: "+15555550100" }, approval: "unknown", carrierReason: null, registrationForm: false,
   shared: { kind: "not_requested" }, route: { kind: "none" }, pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
 });
 

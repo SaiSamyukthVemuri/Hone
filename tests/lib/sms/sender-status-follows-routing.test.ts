@@ -43,7 +43,7 @@ describe("what the status says clients get follows the resolved sender", () => {
 describe("the chain's routing: the resolved sender", () => {
   const SHARED = "+14165550100";
   const errored: TextingFacts = {
-    country: "CA", sender: { status: "error", phoneNumber: null }, approval: "unknown", registrationForm: false,
+    country: "CA", sender: { status: "error", phoneNumber: null }, approval: "unknown", carrierReason: null, registrationForm: false,
     shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED }, pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
   };
   it("the overview card names the shared number only when the send path resolves it", () => {
