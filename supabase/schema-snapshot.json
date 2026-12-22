@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 339,
-    "last": "0573_laser_chart_completion.sql",
-    "sha256": "a82b11cee9282f0c1a0b49ecc0fdaf0ab8fa272c5083b208b1ce4eba7b1742c2"
+    "count": 340,
+    "last": "0585_portal_part_paid_visits.sql",
+    "sha256": "13b4c97e220cdf5b326a5aed26f06f25a6d9485ee366060304fbf285359169a5"
   },
   "public": {
     "tables": [
@@ -483,6 +483,7 @@
       "link_first_visit_to_verified_client",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
+      "list_client_part_paid_visits",
       "list_client_payment_receipts",
       "list_dismissed_attention",
       "list_platform_rollout",
