@@ -38,7 +38,7 @@ const APPROVAL_NOTES = [
 ] as const;
 
 function businessLine(status: CustomerProfileStatus | null): string {
-  if (status === "rejected") return "Your business details need changes. Open the form to correct them.";
+  if (status === "rejected") return "Your business details need changes. Correct them, or go on without them.";
   if (status === "pending_review" || status === "in_review") return "We're checking your business details. The approval form opens after that.";
   return "Your business details are checked first, then the approval form opens.";
 }
@@ -60,17 +60,19 @@ export function TollFreeVerification({ business, changes, simulated }: {
   const businessFirst = pathway === "business" && business !== null && business.status !== "approved";
   const businessWaiting = businessFirst && (business.status === "pending_review" || business.status === "in_review");
   const form: FormKind = businessFirst ? "business" : "approval";
+  // Constraint: the approval form opens for a registered business with no approved profile, so a refused one is never stuck.
+  const skipsBusiness = businessFirst && business.status === "rejected";
 
   const refresh = (kind: FormKind) =>
     start(async () => {
       await (kind === "business" ? refreshCustomerProfileAction() : refreshTollFreeVerificationAction());
       router.refresh();
     });
-  const openForm = () =>
+  const openForm = (kind: FormKind) =>
     start(async () => {
-      const out = await (form === "business" ? startCustomerProfileAction() : startTollFreeVerificationAction(pathway));
+      const out = await (kind === "business" ? startCustomerProfileAction() : startTollFreeVerificationAction(pathway));
       setMessage(out.ok ? null : out.message);
-      if (out.ok) setOpen({ kind: form, session: "synthetic" in out ? "synthetic" : { sessionId: out.sessionId, sessionToken: out.sessionToken } });
+      if (out.ok) setOpen({ kind, session: "synthetic" in out ? "synthetic" : { sessionId: out.sessionId, sessionToken: out.sessionToken } });
     });
 
   if (submitted) return <RequestSubmitted path="toll_free" />;
@@ -117,11 +119,14 @@ export function TollFreeVerification({ business, changes, simulated }: {
       </fieldset>
       {businessFirst ? <p role="status" className="text-sm">{businessLine(business.status)}</p> : null}
       {businessWaiting && simulated ? <SyntheticVerification form="business_profile" recorded="Pending" /> : null}
-      <div>
+      <div className="flex flex-wrap gap-2">
         {businessWaiting ? (
           <Button pending={pending} busyLabel="Checking…" onClick={() => refresh("business")}>Check for an answer</Button>
         ) : direct ? (
-          <Button variant="primary" pending={pending} busyLabel="Opening…" disabled={pathway === ""} onClick={openForm}>{FORM[form].button}</Button>
+          <>
+            <Button variant="primary" pending={pending} busyLabel="Opening…" disabled={pathway === ""} onClick={() => openForm(form)}>{FORM[form].button}</Button>
+            {skipsBusiness ? <Button disabled={pending} onClick={() => openForm("approval")}>{FORM.approval.button}</Button> : null}
+          </>
         ) : (
           <a className={buttonClasses({ variant: "primary", className: "inline-flex items-center" })} href={verificationPath}>Go to the secure form</a>
         )}
