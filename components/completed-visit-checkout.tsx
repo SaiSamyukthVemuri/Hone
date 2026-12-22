@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
-import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
+import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
   CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, checkoutTaxedFinalCents, createCheckoutFeeDraft,
   isReceivedMethod, settlementFormData, waivedVisitData, type CheckoutFeeDraft,
@@ -77,7 +77,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
       setRoute(decided);
       if (decided.kind === "new") setDraft(createCheckoutFeeDraft(decided.settlement.quotedAmountCents ?? 0));
       if (decided.kind === "owed") setReceived(centsToAmountInputValue(decided.owedCents));
-      if (decided.kind !== "full") setMethod(cardBlock(next) ? "paid_e_transfer" : "stripe");
+      if (decided.kind !== "full") setMethod(cardBlock(next) ? null : "stripe");
     }).catch(() => { if (live) setRoute({ kind: "full" }); });
     return () => { live = false; };
   }, [appointmentId]);
@@ -96,11 +96,13 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
   const money = (cents: number | null) => cents === null ? "" : ` ${formatMoney(cents, currency)}`;
 
   const confirmLabel = !route ? "Loading…"
+    : !method ? "Record payment"
     : method === "stripe" ? `Continue to card${dueCents !== null || owed ? ` ·${money(owed ? owed.owedCents : dueCents)}` : ""}`
     : waiver ? "Record waiver"
     : method === "still_owes" ? "Record amount owed"
     : `Record${money(receivedCents)}`;
-  const press = usePressGuard(confirmLabel, !route || pending);
+  const press = usePressGuard(confirmLabel, !method || pending);
+  const chooseId = useId();
 
   if (route?.kind === "full" || card) {
     return (
@@ -167,7 +169,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
       busyLabel="Recording…"
       pending={pending}
       error={error}
-      confirmProps={press.buttonProps}
+      confirmProps={{ ...press.buttonProps, "aria-describedby": route && !method ? chooseId : undefined }}
       onConfirm={confirm}
       onCancel={() => { if (!pending) onClose(); }}
     >
@@ -214,6 +216,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
               savedCard={savedCard}
             />
           </div>
+          {!method && <p id={chooseId} className="mt-3 text-sm">{CHOOSE_METHOD_FIRST}</p>}
           {method === "waived" && draft && <WaiverFeeFields referenceCents={draft.referenceCents}
             reason={waiverReason} onReasonChange={setWaiverReason} currency={currency} disabled={pending} />}
         </div>

@@ -255,9 +255,9 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(prepareOnce.mock.calls[0][0].get("final_amount_dollars")).toBe("80.00");
     expect(prepareOnce.mock.calls[0][0].get("adjustment_reason") ?? "").toBe("");
   });
-  it("defaults cardless owners to e-transfer and keeps a completed $0 visit out of collection", async () => {
+  it("leaves the choice open for cardless owners and keeps a completed $0 visit out of collection", async () => {
     await show(cardless);
-    expect(control("settlement-open-paid_e_transfer").getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector('[aria-pressed="true"]')).toBeNull();
     await show(cardless, "paid_e_transfer", {
       settlementQuotedAmountCents: 0,
       amountResult: { kind: "free", serviceName: "Consultation", durationMinutes: 15 },

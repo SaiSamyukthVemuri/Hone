@@ -164,18 +164,19 @@ describe("a press that was not meant for the new words", () => {
 });
 
 describe("Complete appointment never turns into a payment by itself", () => {
-  it("stays Complete appointment when a later check of the card changes the default to e-transfer", async () => {
+  it("stays Complete appointment, with nothing chosen, when a later check finds no saved card", async () => {
     await openLoaded(CARD_UNKNOWN, NINETY, "unavailable");
     expect(main().textContent).toBe("Complete appointment");
     await pass(5000);
     await states[1].answer(NO_CARD);
     await pass(2000);
-    expect(named("E-transfer").getAttribute("aria-pressed")).toBe("true");
+    expect(picks()).toEqual([]);
     expect(main().textContent).toBe("Complete appointment");
     await press();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(record).not.toHaveBeenCalled();
-    expect(nextStep()?.getAttribute("data-method")).toBe("paid_e_transfer");
+    expect(nextStep()).not.toBeNull();
+    expect(nextStep()!.getAttribute("data-method")).toBeNull();
   });
 
   it("is offered when the price takes too long, and a late price leaves it alone until a method is chosen", async () => {
@@ -226,23 +227,26 @@ describe("Complete appointment never turns into a payment by itself", () => {
   });
 });
 
-describe("a method the person picked is never swapped for another that records", () => {
-  it.each(["before the price", "after the price"])("Card picked, no saved card found %s: nothing is selected, it says why, and it asks again", async when => {
+describe("Card is never swapped for another method that records", () => {
+  it.each([
+    ["picked", "before the price"], ["picked", "after the price"], ["preselected", "before the price"], ["preselected", "after the price"],
+  ])("Card %s, no saved card found %s: nothing is selected, it says why, and it asks", async (how, when) => {
     await open("card_on_file");
-    await pick("Card");
+    if (how === "picked") await pick("Card");
+    expect(picks()).toEqual(["Card"]);
     if (when === "before the price") await states[0].answer(NO_CARD);
     await prices[0].answer(NINETY);
     if (when === "after the price") await states[0].answer(NO_CARD);
     await pass(1000);
     expect(picks()).toEqual([]);
-    expect(said()).toContain("You chose Card. This client has no saved card. Choose how this visit was paid.");
+    expect(said()).toContain("Card is not available. This client has no saved card. Choose a payment method.");
     expect(main().textContent).toBe("Complete appointment");
     await pass(5000);
     await states[1].answer(NO_CARD);
     await pass(1000);
     expect(picks(), "a later check chose a method").toEqual([]);
     await pick("Cash");
-    expect(said()).not.toContain("You chose Card");
+    expect(said()).not.toContain("Card is not available");
     expect(main().textContent).toBe("Record $90.00 CAD");
     await press();
     expect(Object.fromEntries(record.mock.calls[0][0])).toMatchObject({ method: "paid_cash" });
@@ -257,7 +261,22 @@ describe("a method the person picked is never swapped for another that records",
     await press();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(record).not.toHaveBeenCalled();
-    expect(nextStep()?.getAttribute("data-method")).toBe("stripe");
+    expect(nextStep()).not.toBeNull();
+    expect(nextStep()!.getAttribute("data-method")).toBeNull();
+  });
+
+  it.each([[null, null], ["Cash", "paid_cash"]])("the next sheet gets only a method the person picked: %s", async (own, carried) => {
+    await open();
+    await states[0].answer(NO_CARD);
+    await prices[0].answer({ ...NINETY, splitEnabled: true });
+    await pass(1000);
+    expect(picks()).toEqual(["E-transfer"]);
+    if (own) await pick(own);
+    expect(main().textContent).toBe("Complete appointment");
+    await press();
+    expect(record).not.toHaveBeenCalled();
+    expect(nextStep()).not.toBeNull();
+    expect(nextStep()!.getAttribute("data-method")).toBe(carried);
   });
 });
 

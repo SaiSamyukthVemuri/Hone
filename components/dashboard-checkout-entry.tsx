@@ -102,10 +102,10 @@ export function DashboardCheckoutEntry({
       setFresh(state);
       if (alreadyRecorded(state.paymentState)) return;
       if (!methodChosen.current && unavailableNow.current && !unavailableReason(state)) setAnnounce(true);
-      // Constraint: a picked Card that is not available leaves nothing selected, never another method.
-      const cardLost = methodChosen.current && methodNow.current === "stripe" && Boolean(unavailableReason(state));
-      if (methodChosen.current && !cardLost) return;
-      const next = cardLost ? null : defaultMethod(state);
+      if (methodChosen.current && !(methodNow.current === "stripe" && unavailableReason(state))) return;
+      const found = defaultMethod(state);
+      // Constraint: a check may select Card or nothing, never a method that records.
+      const next = found === "stripe" || found === methodNow.current ? found : null;
       if (next === methodNow.current) return;
       setMethod(next);
       setReads(r => r === "in_time" ? "late" : r);
@@ -264,7 +264,7 @@ export function DashboardCheckoutEntry({
                   </p>
                 ) : null}
                 <p role="status" className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-                  {picked === "stripe" && !method ? `You chose Card. ${stripeUnavailable ?? "It could not be used."} Choose how this visit was paid.`
+                  {!method && stripeUnavailable ? `Card is not available. ${stripeUnavailable} Choose a payment method.`
                     : announce && !stripeUnavailable && !picked ? "Card is now available for this visit." : null}
                 </p>
                 <p role="status" className="sr-only">{press.announcement}</p>
@@ -291,7 +291,7 @@ export function DashboardCheckoutEntry({
         <QuickCheckoutModal
           appointmentId={appointmentId}
           open
-          initialMethod={!picked && method === "paid_e_transfer" && !stripeUnavailable ? "stripe" : method ?? picked ?? undefined}
+          initialMethod={picked ? method ?? undefined : method && !stripeUnavailable ? "stripe" : undefined}
           initialFeeDraft={feeDraft}
           stayOnPage={stayOnPage}
           onClose={() => setOpen(false)}

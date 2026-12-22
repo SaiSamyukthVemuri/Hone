@@ -152,20 +152,29 @@ const checkoutReads = (element: Parameters<Root["render"]>[0]) => async () => {
   api.context.mockReturnValue(reads.context.reply);
   await show(element);
 };
+const WITH_CHART_NO_CARD = { ok: true, isOwner: true, sessionId: "chart", clientId: "client", clientName: "Test Client", appointment: common.appointment, settlement: SETTLEMENT, eligibility: NO_CARD, amountResult: PRICE };
+const STILL_OWES = { ...NO_CHART, settlement: { ...SETTLEMENT, settledMethod: "still_owes", settledId: "old", settledAmountCents: 4000 } };
+const loaded = (element: Parameters<Root["render"]>[0], context: unknown) => async () => {
+  await checkoutReads(element)();
+  await reads.context.answer(context);
+  await pass(1000);
+};
+const choose = (method: string) => act(async () => { byId(`settlement-open-${method}`)!.click(); });
+const chosen = () => [...host.querySelectorAll('fieldset button[aria-pressed="true"]')].map(b => b.textContent);
 const sheet = createElement(QuickCheckoutModal, { appointmentId: "visit", open: true, onClose: vi.fn() });
 const completed = createElement(CompletedVisitCheckout, { appointmentId: "visit", onClose: vi.fn() });
 const eTransfer = () => byId("settlement-confirm-paid_e_transfer");
 const main = () => byId("confirm-dialog-confirm");
 const SURFACES: Surface[] = [
-  { name: "second Checkout sheet, e-transfer selected for the owner", words: "Confirm payment · $90.00 CAD",
-    before: checkoutReads(sheet), change: () => reads.context.answer(NO_CHART), button: eTransfer, ran: () => api.record.mock.calls.length },
+  { name: "second Checkout sheet, a method just chosen", words: "Confirm payment · $90.00 CAD",
+    before: loaded(sheet, NO_CHART), change: () => choose("paid_e_transfer"), button: eTransfer, ran: () => api.record.mock.calls.length },
   { name: "second Checkout sheet with a chart and no saved card", words: "Confirm payment · $90.00 CAD",
-    before: checkoutReads(sheet), change: () => reads.context.answer({ ok: true, isOwner: true, sessionId: "chart", clientId: "client", clientName: "Test Client", appointment: common.appointment, settlement: SETTLEMENT, eligibility: NO_CARD, amountResult: PRICE }),
+    before: loaded(sheet, WITH_CHART_NO_CARD), change: () => choose("paid_e_transfer"),
     button: eTransfer, ran: () => api.record.mock.calls.length },
   { name: "Checkout on a completed visit", words: "Record $90.00 CAD",
-    before: checkoutReads(completed), change: () => reads.context.answer(NO_CHART), button: main, ran: () => api.record.mock.calls.length },
+    before: loaded(completed, NO_CHART), change: () => choose("paid_e_transfer"), button: main, ran: () => api.record.mock.calls.length },
   { name: "Checkout on a completed visit that still owes", words: "Record $40.00 CAD",
-    before: checkoutReads(completed), change: () => reads.context.answer({ ...NO_CHART, settlement: { ...SETTLEMENT, settledMethod: "still_owes", settledId: "old", settledAmountCents: 4000 } }),
+    before: loaded(completed, STILL_OWES), change: () => choose("paid_e_transfer"),
     button: main, ran: () => api.supersede.mock.calls.length },
   { name: "waiver carried into the card form", words: "Record waiver",
     before: () => show(null), change: () => show(chartCard(WITH_CARD, { initialMethod: "stripe", initialFeeDraft: { referenceCents: 9000, finalFee: "0", received: null, reason: "Courtesy" } })),
@@ -234,6 +243,60 @@ describe.each(SURFACES)("$name", ({ words, before, change, button, ran }) => {
   });
 });
 
+describe("no payment method is chosen until the person chooses one", () => {
+  const record = () => byId("settlement-confirm-none") ?? main();
+  const saved = () => [...api.record.mock.calls, ...api.supersede.mock.calls];
+  const unavailable = () => {
+    expect(chosen()).toEqual([]);
+    const button = record()!;
+    expect(button.textContent).toBe("Record payment");
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.disabled, "it left the keyboard order").toBe(false);
+    expect(document.getElementById(button.getAttribute("aria-describedby")!)?.textContent).toBe("Choose a payment method first.");
+  };
+
+  it.each([
+    ["the second Checkout sheet", sheet, NO_CHART, "A linked treatment session is needed to charge a card."],
+    ["the second Checkout sheet with a chart and no saved card", sheet, WITH_CHART_NO_CARD, "Card payment needs an authorized saved card."],
+    ["Checkout on a completed visit", completed, NO_CHART, "A treatment chart is needed for card checkout."],
+    ["Checkout on a completed visit that still owes", completed, STILL_OWES, "A treatment chart is needed for card checkout."],
+  ])("%s", async (_name, element, context, whyNoCard) => {
+    await loaded(element, context)();
+    unavailable();
+    expect(host.textContent).toContain(whyNoCard);
+    for (const press of Object.values(PRESSES)) {
+      await press(record()!);
+      await pass(1000);
+    }
+    expect(saved()).toEqual([]);
+    unavailable();
+    await choose("paid_cash");
+    expect(chosen()).toEqual(["Cash"]);
+    expect(host.textContent).not.toContain("Choose a payment method first.");
+    await pass(750);
+    await PRESSES.finger(byId("settlement-confirm-paid_cash") ?? main()!);
+    expect(saved()).toHaveLength(1);
+    expect(Object.fromEntries(saved()[0][0])).toMatchObject({ method: "paid_cash" });
+  });
+
+  it("a method the person chose stays when the saved card is lost in the open sheet", async () => {
+    await show(chartCard(WITH_CARD));
+    await choose("paid_cash");
+    await show(chartCard(NO_CARD));
+    expect(chosen()).toEqual(["Cash"]);
+    expect(byId("settlement-confirm-paid_cash")!.textContent).toBe("Confirm payment · $90.00 CAD");
+  });
+
+  it("a Card nobody replaced leaves the choice open when the saved card is lost in the open sheet", async () => {
+    await show(chartCard(WITH_CARD));
+    expect(chosen()).toEqual(["Card"]);
+    await show(chartCard(NO_CARD));
+    await pass(1000);
+    unavailable();
+    expect(host.textContent).toContain("Card payment needs an authorized saved card.");
+  });
+});
+
 describe("from Complete appointment to the second Checkout sheet", () => {
   async function openFirst() {
     api.quote.mockResolvedValue({ referenceCents: 9000, currency: "cad" });
@@ -250,13 +313,14 @@ describe("from Complete appointment to the second Checkout sheet", () => {
   it.each([100, 250, 600])("tapping the same place every %i ms completes the visit and records no payment", async every => {
     await openFirst();
     for (let t = 0; t < 6000; t += every) {
-      const b = main() ?? eTransfer();
+      const b = main() ?? byId("settlement-confirm-none");
       if (b && !b.disabled) await PRESSES.finger(b);
       await pass(every);
     }
     expect(api.complete).toHaveBeenCalledTimes(1);
-    expect(byId("settlement-open-paid_e_transfer")!.getAttribute("aria-pressed"), "the default changed").toBe("true");
+    expect(byId("settlement-open-paid_e_transfer")!.getAttribute("aria-pressed"), "nobody chose it").toBe("false");
     expect(api.record).not.toHaveBeenCalled();
+    await choose("paid_e_transfer");
     await pass(750);
     await PRESSES.finger(eTransfer()!);
     expect(api.record).toHaveBeenCalledTimes(1);
@@ -274,12 +338,13 @@ describe("from Complete appointment to the second Checkout sheet", () => {
     expect(Object.fromEntries(api.record.mock.calls[0][0])).toMatchObject({ method: "paid_cash", amount_cents: "9000" });
   });
 
-  it("the person's own choice and amount are usable at once when the sheet has been at rest", async () => {
+  it("the person's own amount and next method are usable at once when the sheet has been at rest", async () => {
     await openFirst();
     await PRESSES.finger(main()!);
     await pass(1000);
+    await choose("paid_other_external");
     await pass(1000);
-    await act(async () => { byId("settlement-open-paid_cash")!.click(); });
+    await choose("paid_cash");
     await type(host.querySelector('[data-testid="settlement-amount"]')!, "40.00");
     await PRESSES.Enter(byId("settlement-confirm-paid_cash")!);
     expect(Object.fromEntries(api.record.mock.calls[0][0])).toMatchObject({ method: "paid_cash", amount_cents: "4000" });
@@ -298,11 +363,11 @@ describe("Checkout on a completed visit", () => {
     expect(api.record).not.toHaveBeenCalled();
   });
 
-  it("the person's own choice and amount are usable at once", async () => {
-    await checkoutReads(completed)();
-    await reads.context.answer(NO_CHART);
+  it("the person's own amount and next method are usable at once when the dialog has been at rest", async () => {
+    await loaded(completed, NO_CHART)();
+    await choose("paid_other_external");
     await pass(1000);
-    await act(async () => { byId("settlement-open-paid_cash")!.click(); });
+    await choose("paid_cash");
     await type(host.querySelector('[data-testid="settlement-amount"]')!, "40.00");
     await PRESSES.Enter(main()!);
     expect(Object.fromEntries(api.record.mock.calls[0][0])).toMatchObject({ method: "paid_cash", amount_cents: "4000" });

@@ -445,7 +445,7 @@ export function SessionPaymentPrepareCard({
         <AppointmentSettlementControls
           feeDraft={feeDraft}
           onFeeChange={changeFee}
-          initialMethod={offerFinishWaiver ? undefined : initialMethod ?? (isOwner && needsSavedCard ? "paid_e_transfer" : undefined)}
+          initialMethod={offerFinishWaiver ? undefined : initialMethod}
           finishVisit={offerFinishWaiver}
           onWaiverSelected={onWaiverSelected}
           currency={eligibility.jurisdiction?.currency ?? null}
