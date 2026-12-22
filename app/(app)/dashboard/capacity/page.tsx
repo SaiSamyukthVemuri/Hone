@@ -20,7 +20,7 @@ import { CapacityViews, FollowUpHeader, FollowUpScreen, FollowUpSkeleton } from 
 
 export const metadata = { title: "Practice capacity" };
 
-export default async function PracticeCapacityPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> } = {}) {
+export default async function PracticeCapacityPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
     return (

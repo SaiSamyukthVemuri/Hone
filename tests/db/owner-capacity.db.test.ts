@@ -336,7 +336,7 @@ beforeAll(async () => {
 
   renderPage = async () => {
     const mod = await import("@/app/(app)/dashboard/capacity/page");
-    return mod.default();
+    return mod.default({});
   };
 }, 180_000);
 

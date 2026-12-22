@@ -20,7 +20,7 @@ vi.mock("@/components/pending-link", () => ({
 }));
 vi.mock("@/lib/retention/follow-up-read", () => ({ loadFollowUps: async () => ({ access: "refused" }) }));
 const { default: Page } = await import("@/app/(app)/dashboard/capacity/page");
-const render = async () => renderToStaticMarkup((await Page()) as ReactElement);
+const render = async () => renderToStaticMarkup((await Page({})) as ReactElement);
 
 const followUp = async () => (await Page({ searchParams: Promise.resolve({ view: "follow-up" }) })) as ReactElement;
 
