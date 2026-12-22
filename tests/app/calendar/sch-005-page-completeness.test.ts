@@ -113,6 +113,24 @@ describe("SCH-005 the real views receive every loaded appointment", () => {
   });
 });
 
+describe("a calendar address with a date it cannot read still opens the calendar", () => {
+  it("month=YYYY-MM opens that month", async () => {
+    const tree = await CalendarPage({ searchParams: Promise.resolve({ view: "month", month: "2026-12" }) });
+    const [month] = elements(tree as ReactNode).filter((e) => e.type === MonthView);
+    expect(month.props.monthAnchor).toBe("2026-12-01");
+  });
+
+  it.each([
+    { view: "month", month: "soon" }, { view: "month", month: "2026-13-01" }, { view: "month", month: "9999-12-01" }, { view: "month", month: "2026-10-01", day: "x" },
+    { week: "soon" }, { week: "2026-02-31" }, { day: "soon" }, { day: "2026-13-45", week: "" },
+    { view: "day", day: "2026-13-45" }, { view: "day", day: ["2026-10-19", "2026-10-20"] as unknown as string },
+  ])("%o", async (params) => {
+    state.team = params.view === "day";
+    await expect(CalendarPage({ searchParams: Promise.resolve(params) })).resolves.toBeTruthy();
+    expect(state.calls.every(([a, b]) => a < b)).toBe(true);
+  });
+});
+
 describe("team Week adapts to the selected practitioners", () => {
   it.each(["owner", "practitioner"] as const)("%s sees both appointments separately in the team overview and only the selected person's visit in a single time grid", async role => {
     state.role = role;
