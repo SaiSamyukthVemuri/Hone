@@ -632,7 +632,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                   className="text-[14px]"
                   style={{ color: "#3F3F3F" }}
                 >
-                  <time dateTime={nextAppointment.startsAt}><FormattedDateTime iso={nextAppointment.startsAt} /></time>
+                  <time dateTime={nextAppointment.startsAt}><FormattedDateTime iso={nextAppointment.startsAt} timeZone={studio.timezone} /></time>
                 </p>
               </div>
               {nextAppointment.manageToken && (
@@ -683,7 +683,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                           className="text-[13px]"
                           style={{ color: "#3F3F3F" }}
                         >
-                          <time dateTime={appt.startsAt}><FormattedDateTime iso={appt.startsAt} /></time>
+                          <time dateTime={appt.startsAt}><FormattedDateTime iso={appt.startsAt} timeZone={studio.timezone} /></time>
                         </p>
                       </div>
                       {appt.manageToken && (
