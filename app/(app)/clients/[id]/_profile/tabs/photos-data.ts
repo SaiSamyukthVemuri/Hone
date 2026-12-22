@@ -8,7 +8,7 @@ import { localDateString } from "@/lib/booking/tz";
 import { loadPhotoSessions } from "../../images/photo-sessions";
 import { type SessionAttachOption } from "../../images/PhotoUploadForm";
 import { formatStudioDate } from "@/lib/clients/last-visit";
-import { signTreatmentImageUrl } from "../../images/sign-treatment-image";
+import { signTreatmentImagesTogether } from "../../images/sign-treatment-image";
 import type { SessionBlockAreaInput } from "../../images/photo-context";
 import { photoAreaDescription, photoPresentationDetails, type HistoricalPhotoDetails, type PhotoDetails, type PhotoDetailsRow } from "../../images/photo-details";
 
@@ -81,16 +81,14 @@ export async function loadPhotosTabData(args: {
   ]);
   if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
   const meta = ((data ?? []) as MetaRow[]).slice(0, PHOTOS_TAB_LIMIT);
-  const areas = await getSessionBlockAreasByBlockIds(
-    meta.map((m) => m.session_block_id).filter((x): x is string => Boolean(x)),
-    studioId,
-  );
-  const photos = await Promise.all(
-    meta.map(async (m): Promise<ProfilePhoto> => {
-      const original = await signTreatmentImageUrl(studioId, { imageId: m.id, clientId }, `/clients/[id]?tab=photos`);
-      const thumb = original.ok
-        ? await signTreatmentImageUrl(studioId, { imageId: m.id, clientId, variant: "thumb" }, `/clients/[id]?tab=photos`)
-        : null;
+  const [areas, urls] = await Promise.all([
+    getSessionBlockAreasByBlockIds(
+      meta.map((m) => m.session_block_id).filter((x): x is string => Boolean(x)),
+      studioId,
+    ),
+    signTreatmentImagesTogether(studioId, { clientId, imageIds: meta.map((m) => m.id) }, `/clients/[id]?tab=photos`),
+  ]);
+  const photos = meta.map((m): ProfilePhoto => {
       const rawBlock = Array.isArray(m.session_blocks) ? (m.session_blocks[0] ?? null) : (m.session_blocks ?? null);
       const block: SessionBlockAreaInput = rawBlock
         ? { ...rawBlock, structured_areas: m.session_block_id ? (areas.get(m.session_block_id) ?? []) : [] }
@@ -112,11 +110,10 @@ export async function loadPhotosTabData(args: {
         dateLabel: details.takenOn ? formatStudioDate(`${details.takenOn}T00:00:00Z`, "UTC") : formatStudioDate(fallbackAt, args.timeZone),
         areaLabel: photoAreaDescription(details, m.session_block_id, block),
         note: details.note || history?.note || null,
-        previewUrl: original.ok ? original.url : null,
-        thumbUrl: thumb && thumb.ok ? thumb.url : null,
+        previewUrl: urls.get(m.id)?.previewUrl ?? null,
+        thumbUrl: urls.get(m.id)?.thumbUrl ?? null,
       };
-    }),
-  );
+    });
   return {
     photos,
     sessionOptions,
