@@ -363,7 +363,7 @@ function TimelineActions({
       >
         Open appointment
       </PendingLink>
-      {canEdit && bucket === "upcoming" && <EditAppointmentButton appointmentId={row.id} size="sm" />}
+      {canEdit && bucket === "upcoming" && <EditAppointmentButton appointmentId={row.id} size="sm" showPrices />}
     </div>
   );
 }

@@ -69,12 +69,14 @@ export type LoadEditAppointmentResult = { ok: true; context: EditAppointmentCont
 
 const NOT_EDITABLE = "This appointment has started, finished or been cancelled, so it can no longer be edited.";
 
-export async function loadEditAppointmentAction(input: { appointmentId: string }): Promise<LoadEditAppointmentResult> {
+export async function loadEditAppointmentAction(input: { appointmentId: string; includePrices?: boolean }): Promise<LoadEditAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
   if (!UUID_RE.test(appointmentId)) return { ok: false, error: "Invalid request." };
 
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   const isOwner = practitioner.role === "owner";
+  // Security: the dashboard must never receive money, so prices are sent only when a screen asks.
+  const withPrices = isOwner && input.includePrices === true;
   const { createAdminClient } = await import("@/lib/supabase/admin-server");
   const admin = createAdminClient();
 
@@ -146,7 +148,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string }
       id: s.id,
       name: s.name,
       defaultDurationMinutes: s.default_duration_minutes,
-      priceCents: isOwner ? s.price_cents : null,
+      priceCents: withPrices ? s.price_cents : null,
       practitionerIds: links ? links.filter((l) => l.service_id === s.id).map((l) => l.practitioner_id) : null,
     }));
 
@@ -156,7 +158,7 @@ export async function loadEditAppointmentAction(input: { appointmentId: string }
     .sort((a, b) => a.displayName.localeCompare(b.displayName));
 
   let customPricing: AuthoritativeCustomPricingInput[] | null = null;
-  if (isOwner) {
+  if (withPrices) {
     const { data: pricing, error: pricingError } = await admin
       .from("client_pricing")
       .select("service_name, price_cents, notes, effective_from")

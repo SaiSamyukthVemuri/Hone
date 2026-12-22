@@ -30,6 +30,7 @@ const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 type Props = {
   open: boolean;
   appointmentId: string;
+  showPrices?: boolean;
   onClose: () => void;
   onSaved: (r: Extract<EditAppointmentResult, { ok: true }>) => void;
 };
@@ -38,7 +39,7 @@ function money(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-export default function EditAppointmentDialog({ open, appointmentId, onClose, onSaved }: Props) {
+export default function EditAppointmentDialog({ open, appointmentId, showPrices = false, onClose, onSaved }: Props) {
   const [ctx, setCtx] = useState<EditAppointmentContext | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [serviceId, setServiceId] = useState("");
@@ -75,7 +76,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     void (async () => {
       let res: Awaited<ReturnType<typeof loadEditAppointmentAction>>;
       try {
-        res = await loadEditAppointmentAction({ appointmentId });
+        res = await loadEditAppointmentAction({ appointmentId, includePrices: showPrices });
       } catch {
         if (req === loadReq.current) setLoadError("Could not load this appointment. Please try again.");
         return;
@@ -88,7 +89,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
       setCtx(res.context);
       reset(res.context);
     })();
-  }, [appointmentId, reset]);
+  }, [appointmentId, showPrices, reset]);
 
   useEffect(() => {
     if (!open) return;

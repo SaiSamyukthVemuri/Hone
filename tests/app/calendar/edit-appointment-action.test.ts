@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const APPT = "8a0c1a2e-1111-4222-8333-444455556666";
@@ -191,8 +192,24 @@ describe("loadEditAppointmentAction", () => {
     const on = await loadEditAppointmentAction({ appointmentId: APPT });
     expect(on.ok && on.context.practitionerRequired).toBe(true);
   });
-  it("gives the owner prices and every practitioner", async () => {
+  it("sends no price to the dashboard, even for the owner", async () => {
     const r = await loadEditAppointmentAction({ appointmentId: APPT });
+    if (!r.ok) throw new Error("expected ok");
+    expect(r.context.services.map((s) => s.priceCents)).toEqual([null, null]);
+    expect(r.context.customPricing).toBeNull();
+    expect(JSON.stringify(r)).not.toMatch(/3000|5000/);
+  });
+  it("opens from the dashboard row without asking for prices, and from the client and calendar screens with them", () => {
+    const uses = (file: string) => readFileSync(file, "utf8").match(/<EditAppointmentButton\b[^>]*>/g) ?? [];
+    expect(uses("app/(app)/dashboard/page.tsx")).toHaveLength(1);
+    expect(uses("app/(app)/dashboard/page.tsx")[0]).not.toContain("showPrices");
+    for (const file of ["app/(app)/calendar/[id]/page.tsx", "app/(app)/calendar/AppointmentPreviewDrawer.tsx", "components/client-appointment-timeline.tsx"]) {
+      expect(uses(file), file).toHaveLength(1);
+      expect(uses(file)[0], file).toContain("showPrices");
+    }
+  });
+  it("gives the owner prices and every practitioner", async () => {
+    const r = await loadEditAppointmentAction({ appointmentId: APPT, includePrices: true });
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.context.services.map((s) => s.priceCents)).toEqual([3000, 5000]);
@@ -201,7 +218,7 @@ describe("loadEditAppointmentAction", () => {
   });
   it("gives a practitioner no prices and only themselves", async () => {
     state.role = "practitioner";
-    const r = await loadEditAppointmentAction({ appointmentId: APPT });
+    const r = await loadEditAppointmentAction({ appointmentId: APPT, includePrices: true });
     if (!r.ok) throw new Error("expected ok");
     expect(r.context.services.every((s) => s.priceCents === null)).toBe(true);
     expect(r.context.customPricing).toBeNull();
