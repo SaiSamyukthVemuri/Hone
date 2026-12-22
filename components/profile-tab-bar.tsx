@@ -2,7 +2,7 @@
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent } from "react";
-import { PRESS_TRANSITION, cx } from "./ui/control-base";
+import { PRESS_TRANSITION, cx, tabIndicatorClass } from "./ui/control-base";
 import { useAppHeaderHeight } from "./use-app-header-height";
 import type { ProfileTab } from "./profile-tab";
 
@@ -126,9 +126,7 @@ export function ProfileTabBar({ active, tabs }: Props) {
               )}
               <span
                 aria-hidden
-                className={`absolute -bottom-px left-0 right-0 h-0.5 ${
-                  isActive ? "bg-neutral-900 dark:bg-neutral-100" : "bg-transparent"
-                }`}
+                className={cx("absolute -bottom-px left-0 right-0 h-0.5 dark:bg-neutral-100", tabIndicatorClass(isActive))}
               />
             </button>
           );
