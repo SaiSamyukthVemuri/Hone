@@ -408,6 +408,13 @@ test.describe("UI-01B segment change — 390px", () => {
   });
 });
 
+test.describe("UI-01 perceived speed: 820px", () => {
+  test.use({ viewport: { width: 820, height: 1180 } });
+  test("the same acknowledgement on an iPad, with the day buttons holding still", async ({ page }) => {
+    await provesTheTappedControlAcknowledges(page);
+  });
+});
+
 test.describe("UI-01 perceived speed — 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 

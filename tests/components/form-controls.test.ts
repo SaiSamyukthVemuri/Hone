@@ -65,6 +65,15 @@ describe("Option", () => {
     expect(sent()).toEqual([["tip", "20"]]);
   });
 
+  it("a radio lies over its own tick mark, and the words beside it stay free to press", () => {
+    form(createElement(Option, { key: "a", kind: "radio", name: "tip", value: "10", label: "10%" }), createElement(Option, { key: "b", kind: "radio", name: "tip", value: "20", label: "20%", disabled: true }));
+    for (const input of host.querySelectorAll("input")) {
+      expect([...input.classList]).toEqual(expect.arrayContaining(["absolute", "inset-y-0", "left-0", "h-full", "w-10", "z-10", "opacity-0"]));
+      expect(input.classList).not.toContain("sr-only");
+      expect(input.closest("label")!.classList).toContain("relative");
+    }
+  });
+
   it("button options report the pressed one", () => {
     const onClick = vi.fn();
     form(createElement(Option, { key: "a", kind: "button", label: "Card", selected: true, onClick }), createElement(Option, { key: "b", kind: "button", label: "Cash", selected: false, onClick }));

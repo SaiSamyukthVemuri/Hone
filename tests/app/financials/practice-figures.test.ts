@@ -4,10 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ role: "owner", money: vi.fn(), unpaid: vi.fn() }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/link", () => ({
-  default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never),
-  useLinkStatus: () => ({ pending: false }),
-}));
+vi.mock("next/link", () => ({ default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never), useLinkStatus: () => ({ pending: false }) }));
 vi.mock("@/lib/finance/practice-money", () => ({ loadPracticeMoneyFigures: h.money }));
 vi.mock("@/lib/dashboard/unpaid-attention", () => ({ loadUnpaidAttention: h.unpaid, UNPAID_DEFAULT_WINDOW_DAYS: 90 }));
 vi.mock("@/lib/supabase/queries", () => ({

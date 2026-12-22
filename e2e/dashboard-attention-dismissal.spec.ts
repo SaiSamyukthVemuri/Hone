@@ -64,6 +64,7 @@ async function counts(page: Page) {
   if (!m) throw new Error(`unexpected heading count: ${t}`);
   return { clients: Number(m[1]), items: Number(m[2]) };
 }
+const stillOwed = (page: Page, name: string) => page.getByTestId("practice-still-owed").getByRole("listitem").filter({ hasText: name });
 const unpaidItemOf = (page: Page, name: string) => page.locator("li[data-attention-client]").filter({ hasText: name }).locator('[data-attention-issue="unpaid"]');
 const AMOUNT = /[$€£]\s?\d|\d+\.\d\d|\bCAD\b|\bUSD\b/;
 async function expectNoAmount(page: Page) {
@@ -104,7 +105,9 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     const start = await counts(page);
     expect(start.clients).toBe(3);
     expect(start.items).toBeGreaterThanOrEqual(3);
-    await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
+    await expect(page.getByTestId("tile-attention").locator("strong")).toHaveText(String(start.clients));
+    await expect(page.getByTestId("tile-attention")).toContainText(`${start.items} items`);
+    await expect(page.getByTestId("dashboard-tiles")).not.toContainText(/clients to review/i);
     const before = await moneyHashes(seed);
     await page.locator("li[data-attention-client]").filter({ hasText: unpaid.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
     await expect(heading).toHaveText(`${start.clients} clients, ${start.items - 1} ${start.items - 1 === 1 ? "item" : "items"}`, { timeout: T });
@@ -195,7 +198,7 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page.getByTestId("attention-dismissals-unavailable")).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(/could not read your dismissed/i);
     await expect(page.getByTestId("needs-attention-unpaid-toggle")).toBeVisible();
-    await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
+    await expect(page.getByTestId("dashboard-tiles")).not.toContainText(/clients to review/i);
   });
   (UNPAID_ON ? test.skip : test)("unpaid gate OFF: no unpaid section, even at ?unpaid=all; the one count and other reminders still work", async ({ page }) => {
     const { seed, unpaid, partial, intakeClient } = await seedStudioWithMoney();
@@ -216,7 +219,7 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       const main = page.locator("main");
       await expect(main).not.toContainText(/not fully paid|Payment could not be checked|Show all outstanding|unpaid balances/i);
       await expectNoAmount(page);
-      await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
+      await expect(page.getByTestId("dashboard-tiles")).not.toContainText(/clients to review/i);
       if (!GATE_ON) {
         await expect(page.getByTestId("attention-dismiss")).toHaveCount(0);
         await expect(page.getByTestId("attention-dismissed")).toHaveCount(0);
@@ -294,20 +297,23 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-    await expect(unpaidItemOf(page, partial.name)).toContainText("144.50", { timeout: T });
-    await expect(unpaidItemOf(page, noted.name)).toContainText("300.00", { timeout: T });
+    await expect(unpaidItemOf(page, partial.name)).toHaveCount(1, { timeout: T });
+    await expect(unpaidItemOf(page, noted.name)).toHaveCount(1, { timeout: T });
     await expect(unpaidItemOf(page, cardOnly.name)).toHaveCount(0, { timeout: T });
     const cashed = await visit("Cashed", 21000, 5);
     await settle(cashed.apptId, "paid_cash", 5000, 21000);
     await settle(unpaid.apptId, "paid_e_transfer", 12000, 12000);
     await settle(noted.apptId, "still_owes", 77700, 30000);
     await page.reload();
-    await expect(unpaidItemOf(page, cashed.name)).toContainText("160.00", { timeout: T });
+    await expect(unpaidItemOf(page, cashed.name)).toHaveCount(1, { timeout: T });
     await expect(unpaidItemOf(page, unpaid.name)).toHaveCount(0);
-    const notedLine = await unpaidItemOf(page, noted.name).innerText();
-    console.log(`NOTED LINE: ${notedLine}`);
-    expect(notedLine).toContain("300.00");
-    expect(notedLine).not.toContain("777");
+    await expectNoAmount(page);
+    await page.goto("/financials?period=month");
+    await expect(stillOwed(page, cashed.name)).toContainText("160.00", { timeout: T });
+    await expect(stillOwed(page, partial.name)).toContainText("144.50");
+    await expect(stillOwed(page, noted.name)).toContainText("300.00");
+    await expect(stillOwed(page, noted.name)).not.toContainText("777");
+    await expect(stillOwed(page, unpaid.name)).toHaveCount(0);
   });
   unpaidGated("HON-65: a visit the appointment page calls Paid is never listed, even with a price recorded on its session", async ({ page }) => {
     const { seed, unpaid, visit } = await seedStudioWithMoney();
@@ -316,7 +322,7 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-    await expect(unpaidItemOf(page, unpaid.name)).toContainText("120.00", { timeout: T });
+    await expect(unpaidItemOf(page, unpaid.name)).toHaveCount(1, { timeout: T });
     await expect(unpaidItemOf(page, paid.name)).toHaveCount(0);
     await expect(page.locator("li[data-attention-client]").filter({ hasText: paid.name }).getByText(/Unpaid|Amount unavailable|outstanding/i)).toHaveCount(0);
     await expect(page.getByTestId("needs-attention-unpaid-unlisted")).toHaveCount(0);
@@ -350,8 +356,9 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(note).toContainText(/90/);
     await page.getByTestId("needs-attention-unpaid-toggle").click();
     await expect(page).toHaveURL(/unpaid=all/);
-    await expect(unpaidItemOf(page, older.name)).toContainText("88.00", { timeout: T });
-    await expect(unpaidItemOf(page, partial.name)).toContainText("144.50");
+    await expect(unpaidItemOf(page, older.name)).toHaveCount(1, { timeout: T });
+    await expect(unpaidItemOf(page, partial.name)).toHaveCount(1);
+    await expectNoAmount(page);
     await page.getByTestId("needs-attention-unpaid-toggle").click();
     await expect(page).not.toHaveURL(/unpaid=all/);
     await expect(unpaidItemOf(page, older.name)).toHaveCount(0, { timeout: T });

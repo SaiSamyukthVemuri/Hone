@@ -493,6 +493,13 @@ export async function NeedsAttentionSection(props: OwnerNeedsInputs) {
   );
 }
 
+export async function loadAttentionCount(props: OwnerNeedsInputs): Promise<{ clients: number; items: number } | null> {
+  const v = await resolveVisibleNeeds(props);
+  if (!v.countKnown) return null;
+  const { clients, items } = headingCount(v.shown);
+  return { clients, items };
+}
+
 async function HeadingCountValue(props: OwnerNeedsInputs) {
   let text: string;
   try {

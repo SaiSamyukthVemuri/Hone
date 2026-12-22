@@ -69,6 +69,7 @@ import {
   NeedsAttentionHeadingCount,
   NeedsAttentionSkeleton,
   SecondaryStackSkeleton,
+  loadAttentionCount,
 } from "./secondary-stack";
 import {
   getPracticeDashboardMetrics,
@@ -124,16 +125,18 @@ import {
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
 import { OwnerTiles, PractitionerTiles } from "./dashboard-tiles";
-import { loadBookedTile, loadNoNextBookingTile, loadPeriodTiles } from "@/lib/dashboard/tile-figures";
+import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-visit";
+import { loadOpenTime } from "@/lib/dashboard/open-time";
+import { loadDaysAhead } from "@/lib/dashboard/tile-figures";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";
 import { RosterScopeToggle } from "./roster-scope-toggle";
 import {
-  filterByRosterScope,
   practitionerFilterForScope,
   resolveRosterScope,
   rosterInsightSelection,
   rosterScopeHrefs,
   rosterScopeParam,
+  rosterVisits,
 } from "@/lib/dashboard/roster-scope";
 import { countUnfinishedVisits, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
@@ -293,11 +296,14 @@ export default async function DashboardPage({
         ),
   );
   const tile = <T,>(read: Promise<T>): Promise<T | null> => read.catch(() => null);
-  const ownerTiles = isOwner
-    ? { period: tile(loadPeriodTiles(practitioner, studio, renderNow)), noNextBooking: tile(loadNoNextBookingTile(practitioner, studio, renderNow)) }
+  // Security: a practitioner's tiles read their own work only, whatever the roster switch says.
+  const tilePractitionerId = isOwner ? practitionerFilterForScope(rosterScope, practitioner.id) : practitioner.id;
+  const daysAheadPromise = tile(loadDaysAhead(practitioner, studio, rosterScope, renderNow));
+  const unfinishedTilePromise = tile(countUnfinishedVisits(studio.id, renderNow.toISOString(), tilePractitionerId));
+  const openTimePromise = isOwner ? tile(loadOpenTime(practitioner, studio, rosterScope, renderNow)) : null;
+  const noNextBookingPromise = isOwner
+    ? tile(loadClientsWithNoNextBooking(practitioner, studio.id, renderNow.toISOString(), tilePractitionerId).then((rows) => rows?.length ?? null))
     : null;
-  const bookedTilePromise = tile(loadBookedTile(practitioner, studio, rosterScope, renderNow));
-  const unfinishedTilePromise = isOwner ? null : tile(countUnfinishedVisits(studio.id, renderNow.toISOString(), practitioner.id));
   const followUpAssistantPromise = settleLater(
     timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString(), { practitionerId: practitionerFilterForScope(rosterScope, practitioner.id) })),
   );
@@ -312,12 +318,44 @@ export default async function DashboardPage({
     )),
   );
 
+  const unpaidHrefs = (() => {
+    const base = new URLSearchParams();
+    base.set("period", period);
+    if (selectedDayLocal !== todayLocal) base.set("day", selectedDayLocal);
+    if (whoParam) base.set("who", whoParam);
+    const recent = base.toString();
+    base.set("unpaid", "all");
+    return { all: `?${base.toString()}`, recent: recent === "" ? "?" : `?${recent}` };
+  })();
+  const needs = {
+    studioId: studio.id,
+    studioTimezone: studio.timezone,
+    unpaidAll: sp.unpaid === "all",
+    unpaidHrefs,
+    attentionSources: attentionSourcesPromise,
+    staffManaged: staffManagedPromise,
+    procedureActions: procedureActionsPromise,
+    upcomingVisitClients: upcomingVisitClientsPromise,
+    followUpAssistant: followUpAssistantPromise,
+    expiringSupplies: expiringSuppliesPromise,
+    isOwner,
+    todayLocal,
+    practitionerId: practitionerFilterForScope(rosterScope, practitioner.id),
+  };
+  const attentionCountPromise = isOwner ? tile(loadAttentionCount(needs)) : null;
+  const tilePeople = tilePractitionerId ? `&people=${tilePractitionerId}` : "";
+  const tileLinks = {
+    clock: { now: renderNow, timezone: studio.timezone, timeFormat: resolveTimeFormat(studio) },
+    todayHref: `${rosterScopeHrefs({ day: todayLocal, todayLocal, period, isOwner })[isOwner ? rosterScope : "mine"]}#appointments`,
+    calendarHref: `/calendar?view=day&day=${todayLocal}${tilePeople}`,
+  };
+
   const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
   const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
 
-  const boundaryRowsPromise = timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
-    () => null,
-  );
+  const boundaryRowsPromise = viewingToday
+    ? null
+    : timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(() => null);
 
   const { data: apptRows, error: apptErr } = await timed("dashboard.roster", () => readWithPreferredName((includePreferred) =>
     supabase
@@ -370,11 +408,7 @@ export default async function DashboardPage({
       : r.practitioner,
   }));
 
-  const visibleAppointments = filterByRosterScope(
-    dayAppointments.filter((a) => a.status !== "cancelled"),
-    rosterScope,
-    practitioner.id,
-  );
+  const visibleAppointments = rosterVisits(dayAppointments, rosterScope, practitioner.id);
 
   const selectedDayClientIds = Array.from(
     new Set(visibleAppointments.map((a) => a.client_id)),
@@ -540,15 +574,6 @@ export default async function DashboardPage({
   const todayWorkflow = buildTodayWorkflow(todayWorkflowInputs);
   const workflowByAppointment = todayWorkflowByAppointment(todayWorkflow);
 
-  const unpaidHrefs = (() => {
-    const base = new URLSearchParams();
-    base.set("period", period);
-    if (selectedDayLocal !== todayLocal) base.set("day", selectedDayLocal);
-    if (whoParam) base.set("who", whoParam);
-    const recent = base.toString();
-    base.set("unpaid", "all");
-    return { all: `?${base.toString()}`, recent: recent === "" ? "?" : `?${recent}` };
-  })();
   const onboarding = await onboardingPromise;
 
   return (
@@ -583,14 +608,14 @@ export default async function DashboardPage({
       )}
 
       <div className="min-w-0 lg:-order-2 lg:col-span-2">
-        {ownerTiles ? (
-          <OwnerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} mine={rosterScope === "mine"} {...ownerTiles} booked={bookedTilePromise} />
+        {openTimePromise && attentionCountPromise && noNextBookingPromise ? (
+          <OwnerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} {...tileLinks} mine={rosterScope === "mine"} ownCalendars={studio.practitioner_capacity_enabled === true} findTimeHref={`/calendar?find=1${studio.practitioner_capacity_enabled === true ? tilePeople : ""}`} ahead={daysAheadPromise} openTime={openTimePromise} unfinished={unfinishedTilePromise} attention={attentionCountPromise} noNextBooking={noNextBookingPromise} />
         ) : (
-          <PractitionerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} booked={bookedTilePromise} charting={personalChartingPromise} unfinished={unfinishedTilePromise ?? Promise.resolve(null)} />
+          <PractitionerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} {...tileLinks} ahead={daysAheadPromise} charting={personalChartingPromise} unfinished={unfinishedTilePromise} />
         )}
       </div>
 
-      <section aria-label="Appointments" className="flex min-w-0 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800">
+      <section id="appointments" aria-label="Appointments" className="flex min-w-0 scroll-mt-20 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800">
         <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div>
             <h2 className="text-lg font-semibold tracking-tight">
@@ -685,7 +710,7 @@ export default async function DashboardPage({
 
         </div>
 
-        <SummaryStrip
+        {!viewingToday && <SummaryStrip
           appointmentCount={visibleAppointments.length}
           clientCount={selectedDayClientIds.length}
           bookedTime={
@@ -708,7 +733,7 @@ export default async function DashboardPage({
                   }).minutes,
                 )
           }
-        />
+        />}
 
         {visibleAppointments.length === 0 ? (
           <EmptyDayState selectedDay={selectedDayLocal} todayLocal={todayLocal} />
@@ -754,26 +779,14 @@ export default async function DashboardPage({
           </ul>
         )}
       </section>
-      <section aria-labelledby="needs-attention-heading" className="flex min-w-0 flex-col gap-3 rounded-xl border border-neutral-200 p-3 sm:p-4 dark:border-neutral-800">
+      <section id="needs-attention" aria-labelledby="needs-attention-heading" className="flex min-w-0 scroll-mt-20 flex-col gap-3 rounded-xl border border-neutral-200 p-3 sm:p-4 dark:border-neutral-800">
         <div className="flex min-h-[44px] items-center justify-between gap-3">
           <h2 id="needs-attention-heading" className="text-lg font-semibold tracking-tight">
             Needs attention
           </h2>
           <NeedsAttentionHeadingCount
             key={`needs-count:${selectedDayLocal}:${period}:${rosterScope}`}
-            studioId={studio.id}
-            studioTimezone={studio.timezone}
-            unpaidAll={sp.unpaid === "all"}
-            unpaidHrefs={unpaidHrefs}
-            attentionSources={attentionSourcesPromise}
-            staffManaged={staffManagedPromise}
-            procedureActions={procedureActionsPromise}
-            upcomingVisitClients={upcomingVisitClientsPromise}
-            followUpAssistant={followUpAssistantPromise}
-            expiringSupplies={expiringSuppliesPromise}
-            isOwner={isOwner}
-            todayLocal={todayLocal}
-            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
+            {...needs}
           />
         </div>
         <Suspense
@@ -781,21 +794,7 @@ export default async function DashboardPage({
           fallback={<NeedsAttentionSkeleton />}
         >
           <UnfinishedVisitsNote studioId={studio.id} nowIso={renderNow.toISOString()} practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)} viewAllHref={whoParam ? `${UNFINISHED_VIEW_ALL_HREF}?who=${whoParam}` : UNFINISHED_VIEW_ALL_HREF} />
-          <NeedsAttentionSection
-            studioId={studio.id}
-            studioTimezone={studio.timezone}
-            unpaidAll={sp.unpaid === "all"}
-            unpaidHrefs={unpaidHrefs}
-            attentionSources={attentionSourcesPromise}
-            staffManaged={staffManagedPromise}
-            procedureActions={procedureActionsPromise}
-            upcomingVisitClients={upcomingVisitClientsPromise}
-            followUpAssistant={followUpAssistantPromise}
-            expiringSupplies={expiringSuppliesPromise}
-            isOwner={isOwner}
-            todayLocal={todayLocal}
-            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
-          />
+          <NeedsAttentionSection {...needs} />
         </Suspense>
       </section>
       <DashboardBirthdays

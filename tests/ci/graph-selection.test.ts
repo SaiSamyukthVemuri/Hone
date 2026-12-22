@@ -44,8 +44,8 @@ describe("Analytics and the Desk select their own groups; the Dashboard and Chec
     expect(specsForGroups(sel("app/(app)/financials/analytics/charts.tsx").groups)).toContain("statements-month-navigation.spec.ts");
   });
 
-  it("the Analytics model feeds the dashboard tiles too, so a change to it runs the extended suite", () => {
-    expect(sel("lib/business-analytics/overview-model.ts").extended).toBe(true);
+  it("the Analytics model feeds only owner money screens, because the dashboard shows no money", () => {
+    expect(sel("lib/business-analytics/overview-model.ts").groups).toEqual(["owner_admin", "smoke"]);
   });
 
   it("the chart maths is shared with the visual kit's charts, so a change to it runs the extended suite", () => {
@@ -53,7 +53,7 @@ describe("Analytics and the Desk select their own groups; the Dashboard and Chec
   });
 
   it("the Dashboard is NOT narrowed: thirty-one specs in six groups land on it, so it and everything only it reaches stay extended", () => {
-    for (const f of ["app/(app)/dashboard/page.tsx", "app/(app)/dashboard/practice-snapshot.tsx", "lib/dashboard/attention-card.ts"]) {
+    for (const f of ["app/(app)/dashboard/page.tsx", "app/(app)/dashboard/practice-snapshot.tsx", "app/(app)/dashboard/no-next-visit/page.tsx", "lib/dashboard/no-next-visit.ts", "lib/dashboard/attention-card.ts"]) {
       expect(sel(f).extended, f).toBe(true);
     }
   });

@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { LineChart } from "@/app/(app)/financials/analytics/charts";
 import { Donut } from "@/components/charts/donut";
 import { TrendChart } from "@/components/charts/trend-chart";
-import { MetricTile } from "@/components/ui/metric-tile";
+import { MetricTile, MetricTileSkeleton, type MetricTileFoot } from "@/components/ui/metric-tile";
 import { Progress } from "@/components/ui/progress";
 import { RankBars } from "@/components/ui/rank-bars";
 import { Trend } from "@/components/ui/trend";
@@ -64,6 +64,26 @@ describe("MetricTile", () => {
     expect(heights[1]).toBeLessThan(heights[0]!);
     expect(heights[0]! * 2).toBeCloseTo(heights[2]!);
     expect(bars[1]!.getAttribute("fill")).not.toBe(bars[0]!.getAttribute("fill"));
+  });
+
+  it("draws progress as a named bar, with a word beside the label", () => {
+    show(createElement(MetricTile, { label: "Appointments today", aside: "1 no-show", value: "4 booked", tone: "positive", progress: { shareBp: 7500, label: "Day progress" } }));
+    expect(host.querySelector('[role="progressbar"][aria-label="Day progress"]')?.getAttribute("aria-valuenow")).toBe("75");
+    expect(host.textContent).toBe("Appointments today1 no-show4 booked");
+  });
+
+  it.each(["regular", "compact"] as const)("a %s tile keeps the same room under its figure while loading, loaded, empty and unavailable", (size) => {
+    const room = () => host.firstElementChild!.lastElementChild!.className.split(" ").filter((c) => c.includes("min-h-")).sort().join(" ");
+    const loaded = { history: { note: "Today 3 h", history: HISTORY }, change: { change: { bp: 500 } }, note: { note: "Last 7 days" }, progress: { progress: { shareBp: 5000, label: "Day progress" } } };
+    for (const foot of ["history", "change", "note", "progress"] satisfies MetricTileFoot[]) {
+      show(createElement(MetricTileSkeleton, { size, foot, label: "Label" }));
+      const loading = room();
+      expect(loading, foot).toMatch(/min-h-/);
+      for (const state of [loaded[foot], {}, { value: null, unavailable: "Reload to try again." }]) {
+        show(createElement(MetricTile, { label: "Label", value: "3", size, foot, ...state }));
+        expect(room(), foot).toBe(loading);
+      }
+    }
   });
 
   it("shows a real zero as a figure", () => {

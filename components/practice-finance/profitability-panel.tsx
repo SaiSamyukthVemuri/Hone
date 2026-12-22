@@ -79,7 +79,7 @@ export function ProfitabilityPanel({ p, currency, assumptions, onAssumptions, on
 
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-base font-semibold">Where revenue comes from</h2>
-        <SegmentedControl kind="buttons" label="Show totals or per hour" value={basis} onChange={setBasis} items={[{ key: "total", label: "Total" }, { key: "hour", label: "Per hour" }]} />
+        <SegmentedControl kind="buttons" compact label="Show totals or per hour" value={basis} onChange={setBasis} items={[{ key: "total", label: "Total" }, { key: "hour", label: "Per hour" }]} />
       </div>
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <Panel title="By treatment modality" aside={<BasisBadge basis="actual" />}>

@@ -343,6 +343,7 @@ export function OverviewScreen({ view, params, notices, practitionerOptions, for
               <SegmentedControl
                 kind="links"
                 as="group"
+                compact
                 label="Chart shows"
                 currentIs="true"
                 current={params.series}

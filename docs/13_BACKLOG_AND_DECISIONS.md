@@ -19,13 +19,15 @@
 
 This section **is** maintained as current. Everything under "Decision log" below is history.
 
-### Owner figures on the Dashboard: `Decided 2026-12-22`
+### The Dashboard shows the day, never money: `Decided 2026-12-22`
 
-The owner approved a row of tiles above Today. An owner sees collected and completed visits for the last 30 days, booked time for the next 7 days, and clients with no next booking. A practitioner sees only their own booked time, charting and unfinished visits: no money and no studio totals. This replaces the earlier rule that owner money stays off the Dashboard.
+Clients can see the practitioner's screen during a visit. By the owner's decision the Dashboard shows no studio money in any form (`DESIGN.md`, law 17). Money lives in Books and Financials. An earlier version of this entry approved money tiles for the owner; it is withdrawn.
 
-* Each figure comes from the function its detail page uses (`lib/dashboard/tile-figures.ts`).
+* An owner sees seven tiles: appointments today, the next appointment, treatment hours and open time for the next 7 days, unfinished charting, clients needing attention, and clients with no next booking.
+* A practitioner sees five tiles about their own work only: today, the next appointment, treatment hours, charting within 24 hours and unfinished charting. No studio totals.
+* Each figure comes from the function its list or page uses (`lib/dashboard/tile-figures.ts`, `open-time.ts`, `no-next-visit.ts`, `unfinished-visits.ts`). The next appointment never names the client.
+* The tiles always describe today and the days ahead, also when another day is selected below them.
 * The role is checked on the server before any read. A failed read says "Not available", never zero.
-* The Dashboard never calls `loadPracticeFinance`.
 
 ### SMS-03 — a fresh reminder after a practitioner moves an already-reminded appointment — `Open, specified, not started`
 
