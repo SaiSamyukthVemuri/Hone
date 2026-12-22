@@ -58,6 +58,21 @@
         transition-duration: 0s;
       }
 
+      /* A choice can turn from dark words on light to light words on dark. Easing
+       * both colours goes through grey on grey, so a choice changes colour at once
+       * and only its edge, shadow and size ease. A menu's last choice has no
+       * attribute left, so it is found through the one that is current now. */
+      &:where(
+          [aria-pressed],
+          [aria-checked],
+          [aria-selected],
+          [aria-current],
+          :has(> [aria-current]) > *,
+          label
+        ) {
+        transition-property: border-color, box-shadow, opacity, scale;
+      }
+
       /* The fills `Button` and the navigation rows already use. Touch has no
        * hover, so the pressed fill is what answers a tap on a row or a link. */
       @media (hover: hover) {

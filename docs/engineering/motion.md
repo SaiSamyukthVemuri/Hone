@@ -12,6 +12,10 @@ The code is `app/motion.css`, `components/motion/` and `components/ui/`.
 - Every `<details>` opens and closes smoothly, and every native `<dialog>` fades.
 - Reduced motion, print and disabled controls are handled.
 
+A choice is the exception to the easing: a toggle, a tab in a `nav` and a radio label change colour at once, because dark on
+light turning into light on dark goes through grey on grey. Say which one is chosen with `aria-pressed`, `aria-selected`
+or `aria-current`. The style depends on it, and so does a screen reader.
+
 Do not write a duration in a class or a style. Delete `duration-150`, `duration-200` and similar.
 A control that must stay still can say `transition-none active:scale-100`.
 

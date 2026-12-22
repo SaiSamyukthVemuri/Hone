@@ -150,6 +150,47 @@ describe("a layer that opens", () => {
   });
 });
 
+describe("a choice that turns from dark on light to light on dark", () => {
+  // Easing both colours passes through grey words on a grey ground.
+  const colour = /(^|, )(color|background-color|all)(,|$)/;
+  const compiled = () => {
+    const out: Array<{ selector: string; eases: boolean; base: boolean }> = [];
+    css.walkDecls("transition-property", (d) => {
+      let selector = "";
+      for (let p = d.parent as Rule | undefined; p && (p.type as string) !== "root"; p = p.parent as Rule | undefined) {
+        if (p.type === "rule") selector = selector ? selector.replaceAll("&", flat(p.selector)) : flat(p.selector);
+      }
+      if (!/::|data-|dialog|hone-chart|group-open|focus/.test(selector)) out.push({ selector, eases: colour.test(flat(d.value)), base: around(d).includes("@layer base") });
+    });
+    return out;
+  };
+  // The last matching rule wins here: every base rule has zero specificity, and the shared classes sit outside the layers.
+  const eases = (html: string) => {
+    document.body.innerHTML = html;
+    const el = document.querySelector("[data-t]")!;
+    const hit = compiled().filter((r) => el.matches(r.selector));
+    return (hit.filter((r) => !r.base).at(-1) ?? hit.at(-1))?.eases;
+  };
+  it.each([
+    ["a toggle, chosen", '<button data-t aria-pressed="true">x</button>'],
+    ["a toggle, no longer chosen", '<button data-t aria-pressed="false">x</button>'],
+    ["the current page's button", '<nav><button data-t aria-current="page">x</button><button>y</button></nav>'],
+    ["the button that was current, which has no attribute left", '<nav><button aria-current="page">x</button><button data-t>y</button></nav>'],
+    ["a day in a calendar grid", '<button data-t role="gridcell" aria-selected="false">1</button>'],
+    ["a radio tile", '<label data-t><input type="radio">x</label>'],
+    ["a toggle with the shared 180ms class", '<button data-t aria-pressed="true" class="hone-transition-ui">x</button>'],
+    ["a toggle with the shared press class", '<button data-t aria-pressed="false" class="hone-transition-press">x</button>'],
+    ["a toggle with a Tailwind transition", '<button data-t aria-pressed="false" class="transition">x</button>'],
+    ["the same, colours only", '<button data-t aria-pressed="true" class="transition-colors">x</button>'],
+  ])("%s changes colour at once", (_, html) => expect(eases(html)).toBe(false));
+  it.each([
+    ["a button", "<button data-t>x</button>"],
+    ["a button with the shared press class", '<button data-t class="hone-transition-press">x</button>'],
+    ["a link", '<a data-t href="/x">x</a>'],
+    ["a tab whose words stay dark", '<button data-t role="tab" aria-selected="true" class="hone-transition-ui">x</button>'],
+  ])("%s still eases its hover colour", (_, html) => expect(eases(html)).toBe(true));
+});
+
 describe("content that replaces other content", () => {
   const frames = () => {
     const out: Array<{ name: string; props: Array<[string, string]> }> = [];
