@@ -63,7 +63,11 @@ const { AppointmentCheckoutCell } = await import("@/components/appointment-check
 const AMOUNT = /[$€£¥]|\b(?:CAD|USD)\b|\d+\.\d{2}\b|cents\b/i;
 const FIXTURE_MONEY = /48173|481\.73|59264|592\.64|96346|963\.46|118528/;
 
-function expectNoMoney(text: string, where: string) {
+/** Class names hold numbers such as scale-[0.98]. Every other attribute stays under the check. */
+const withoutClasses = (html: string) => html.replace(/\sclass="[^"]*"/g, "");
+
+function expectNoMoney(markup: string, where: string) {
+  const text = withoutClasses(markup);
   expect(text.length, `${where} rendered nothing`).toBeGreaterThan(20);
   expect(text, where).not.toMatch(AMOUNT);
   expect(text, where).not.toMatch(FIXTURE_MONEY);
@@ -80,7 +84,7 @@ function sentProps(node: unknown): string {
     visit(children);
   };
   visit(node);
-  return JSON.stringify(out);
+  return JSON.stringify(out, (key, value) => (key === "className" || key === "class" ? undefined : value));
 }
 
 const needsProps = (over: Record<string, unknown> = {}) =>
@@ -151,7 +155,7 @@ describe("an owner's dashboard shows no amount when the studio has money", () =>
   ] as const)("the payment words on a visit row: %s", (paymentState) => {
     for (const billed of [false, true]) {
       const html = renderToStaticMarkup(createElement(AppointmentCheckoutCell, { appointmentId: "a1", status: "completed", paymentState, billed }));
-      expect(html).not.toMatch(AMOUNT);
+      expect(withoutClasses(html)).not.toMatch(AMOUNT);
     }
   });
 
@@ -159,6 +163,31 @@ describe("an owner's dashboard shows no amount when the studio has money", () =>
     for (const bad of ["Collected $481.73 so far today", '<a aria-label="592.64 still owed">x</a>', '{"outstandingCents":59264}', "Visit not fully paid, 40 CAD"]) {
       expect(() => expectNoMoney(bad, "control")).toThrow();
     }
+  });
+});
+
+describe("control: a class name with a number in it hides nothing", () => {
+  const className = "active:scale-[0.98] motion-reduce:transition-none";
+  const button = (props: Record<string, unknown>, text = "Open the appointment") => createElement("button", { className, ...props }, text);
+
+  it("passes on its own, on screen and in the data", () => {
+    expectNoMoney(renderToStaticMarkup(button({ type: "button", title: "Opens the visit" })), "class only");
+    expectNoMoney(sentProps(button({ type: "button", title: "Opens the visit" })), "class only");
+  });
+
+  it.each([
+    ["a title", button({ title: "592.64 left" })],
+    ["an aria-label", button({ "aria-label": "592.64 left" })],
+    ["a data attribute", button({ "data-balance": "592.64" })],
+    ["a prop", button({ name: "balance", value: "592.64" })],
+  ])("still catches an amount in %s of the same element", (_where, el) => {
+    expect(() => expectNoMoney(renderToStaticMarkup(el), "control")).toThrow(/not to match/);
+    expect(() => expectNoMoney(sentProps(el), "control")).toThrow(/not to match/);
+  });
+
+  it("still catches an amount in the text, and cents in a nested prop", () => {
+    expect(() => expectNoMoney(renderToStaticMarkup(button({}, "592.64 left")), "control")).toThrow(/not to match/);
+    expect(() => expectNoMoney(sentProps(button({ visit: { className, outstanding: OWED_CENTS } })), "control")).toThrow(/not to match/);
   });
 });
 

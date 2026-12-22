@@ -83,6 +83,7 @@ describe("every figure taken off the dashboard has a home on the owner's Financi
 
   it("lists what is still owed per client and visit, with the way to open the visit", async () => {
     const html = await screen({ period: "week" });
+    expect(html).toMatch(/<h2[^>]*>Outstanding payments<\/h2>/);
     expect(html).toContain("Bo Client");
     expect(html).toContain("2026-11-01");
     expect(html).toContain("$144.50 CAD");
