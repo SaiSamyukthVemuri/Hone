@@ -10,7 +10,7 @@ function readUp(): string {
 const UP = readUp();
 const DOWN = existsSync(DOWN_PATH) ? readFileSync(DOWN_PATH, "utf8") : "";
 const FN = "set_service_practitioners_locked";
-const ARGS = "uuid,uuid,uuid,uuid[]";
+const ARGS = "uuid,uuid,uuid,uuid[],uuid[]";
 describe("0563 set_service_practitioners_locked", () => {
   it("is one file that opens its own transaction and arms lock_timeout inside it, up and down", () => {
     expect(countVersion("0563")).toBe(1);
@@ -35,7 +35,7 @@ describe("0563 set_service_practitioners_locked", () => {
     const body = normalizeSql(live[0].body);
     const gate = body.indexOf("lock_studio_and_assert_owner(p_studio_id,p_actor_practitioner_id)");
     expect(gate).toBeGreaterThan(-1);
-    for (const code of ["'invalid_service'", "'empty_selection'", "'invalid_practitioner'", "'owner_required'"]) {
+    for (const code of ["'invalid_service'", "'empty_selection'", "'invalid_practitioner'", "'team_changed'", "'owner_required'"]) {
       const at = body.indexOf(code);
       expect(at, code).toBeGreaterThan(gate);
       expect(at, `${code} before any write`).toBeLessThan(body.indexOf("insert into public.service_practitioners"));
@@ -48,7 +48,7 @@ describe("0563 set_service_practitioners_locked", () => {
   });
   it("the down file drops only this command", () => {
     const c = normalizeSql(stripComments(DOWN));
-    expect(c).toContain(`drop function if exists public.${FN}(uuid,uuid,uuid,uuid[]);`);
+    expect(c).toContain(`drop function if exists public.${FN}(uuid,uuid,uuid,uuid[],uuid[]);`);
     expect(c).not.toMatch(/drop (table|policy|trigger)/);
   });
 });

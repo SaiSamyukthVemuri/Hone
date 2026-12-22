@@ -70,8 +70,11 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   },
 }));
 import { setServicePractitionersAction } from "@/app/(app)/settings/services/practitioner-actions";
-function form(serviceId: string, ids: string[], extra: Record<string, string> = {}) {
+const fillerIds = () => Array.from({ length: s.filler }, (_, i) => `00000000-0000-4000-8000-${String(i).padStart(12, "0")}`);
+const shownByDefault = () => [...fillerIds(), OWNER, ANA, BEA];
+function form(serviceId: string, ids: string[], extra: Record<string, string> = {}, shown = shownByDefault()) {
   const fd = new FormData();
+  for (const id of shown) fd.append("shown_practitioner_id", id);
   fd.set("service_id", serviceId);
   for (const id of ids) fd.append("practitioner_id", id);
   for (const [k, v] of Object.entries(extra)) fd.set(k, v);
@@ -102,7 +105,7 @@ describe("owner allowed", () => {
     const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA], { studio_id: OTHER_STUDIO, actor_practitioner_id: ANA }));
     expect(r).toEqual({ ok: true });
     expect(rpcCalls()).toEqual([
-      { fn: "set_service_practitioners_locked", p_studio_id: STUDIO, p_actor_practitioner_id: OWNER, p_service_id: SERVICE, p_practitioner_ids: [OWNER, ANA] },
+      { fn: "set_service_practitioners_locked", p_studio_id: STUDIO, p_actor_practitioner_id: OWNER, p_service_id: SERVICE, p_practitioner_ids: [OWNER, ANA], p_shown_practitioner_ids: [OWNER, ANA, BEA] },
     ]);
     expect(s.revalidated).toContain("/settings/services");
   });
@@ -136,6 +139,7 @@ describe("owner allowed", () => {
     ["invalid_practitioner", /no longer active/i],
     ["owner_required", /^Keep every owner: online bookings may be assigned to an owner\.$/],
     ["empty_selection", /at least one practitioner/i],
+    ["team_changed", /team changed.*nothing was saved/i],
     ["something_new", /nothing was changed/i],
   ])("a %s refusal from the command is shown as fixed copy", async (code, copy) => {
     s.rpcResult = code;
@@ -153,6 +157,7 @@ describe("refused before any service-role client exists", () => {
     ["an inactive practitioner", () => form(SERVICE, [OWNER, INACTIVE])],
     ["an empty selection", () => form(SERVICE, [])],
     ["a non-UUID service id", () => form("not-a-uuid", [OWNER])],
+    ["a non-UUID id in the list of who was shown", () => form(SERVICE, [OWNER, ANA], {}, [OWNER, ANA, BEA, "x"])],
     ["a non-UUID practitioner id", () => form(SERVICE, [OWNER, "x' or 1=1"])],
     ["removing the studio owner (public booking assigns the owner)", () => form(SERVICE, [ANA])],
   ];
@@ -164,14 +169,13 @@ describe("refused before any service-role client exists", () => {
     expect(s.rpc).not.toHaveBeenCalled();
   });
   it("a page that never showed a newly added practitioner cannot remove them", async () => {
-    const stale = form(SERVICE, [OWNER, ANA]);
-    for (const id of [OWNER, ANA]) stale.append("shown_practitioner_id", id);
-    const r = await setServicePractitionersAction(stale);
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/team changed/i);
+    for (const shown of [[OWNER, ANA], []]) {
+      const r = await setServicePractitionersAction(form(SERVICE, [OWNER, ANA], {}, shown));
+      expect(r.ok).toBe(false);
+      if (!r.ok) expect(r.error).toMatch(/team changed/i);
+    }
     expect(s.rpc).not.toHaveBeenCalled();
     const current = form(SERVICE, [OWNER, ANA]);
-    for (const id of [OWNER, ANA, BEA]) current.append("shown_practitioner_id", id);
     expect(await setServicePractitionersAction(current)).toEqual({ ok: true });
   });
   it("a practitioner is told only the owner can change services", async () => {

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 339,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "4ccc62d8b746418ece42171dc1da820cec436587bbad105b7ae1ea1d3a3843c4"
+    "sha256": "85b581183a1895d50833247b0d66ddddbf8b779f1d263e6b53bf3ee4d8e7c972"
   },
   "public": {
     "tables": [
