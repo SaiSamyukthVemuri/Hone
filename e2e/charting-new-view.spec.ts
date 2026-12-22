@@ -73,10 +73,21 @@ test("an owner outside the machine rollout can switch, keep drafts and remember 
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const toggle = page.getByTestId("charting-view-toggle");
   const nextVisitDraft = page.getByPlaceholder(/Upper lip: start lower/);
-  await test.step("Classic is the default: the switch is shown, off, at least 44px tall, and no New view steps exist", async () => {
+  await test.step("V11 is the default without writing a preference, even outside the machine rollout", async () => {
+    expect(await storedView(seed.ownerEmail)).toBeNull();
     await page.goto(url);
     await expect(toggle).toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("role", "switch");
+    await expect(toggle).toHaveAttribute("aria-checked", "true");
+    await expect(root(page)).toHaveAttribute("data-charting-view", "new");
+    await expectTouchFloorAndNoOverflow(page, "new, default");
+    expect(await storedView(seed.ownerEmail)).toBeNull();
+  });
+  await test.step("an explicit Classic choice survives reload, with an accessible switch and no New view steps", async () => {
+    await setView(page, "current");
+    await expect.poll(() => storedView(seed.ownerEmail), { timeout: T }).toBe("current");
+    await page.reload();
+    await expect(toggle).toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("aria-checked", "false");
     expect((await toggle.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     await expect(root(page)).toHaveAttribute("data-charting-view", "current");
@@ -84,8 +95,8 @@ test("an owner outside the machine rollout can switch, keep drafts and remember 
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
     await expect(page.getByTestId("session-photo-upload")).toBeHidden();
     await expectNoHorizontalOverflow(page);
-    await expectTouchFloorAndNoOverflow(page, "current, default");
-    await shot(page, testInfo, "1-current-default");
+    await expectTouchFloorAndNoOverflow(page, "current, saved");
+    await shot(page, testInfo, "1-current-saved");
   });
   await test.step("open the block form and type unsaved values", async () => {
     await page.getByTestId("add-settings-block-cta").click();
@@ -196,6 +207,8 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     await page.getByTestId("focus-action-row").getByRole("button", { name: /New settings block/ }).click();
     await saveBlock(page, "Upper lip", "lip note B");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(2);
+    // The block count is persisted before the pending edit form unmounts.
+    await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
     await expectTouchFloorAndNoOverflow(page, "new, two blocks saved");
   });
   await test.step("Current shows both, with the same areas and notes", async () => {
@@ -441,7 +454,7 @@ test("outside the machine rollout, practitioners have their own view preference 
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(sessionPaymentRegion(page), `${view}: no payment region for a practitioner (the owner positive control is in the payment-lane spec)`).toHaveCount(0);
-    await expect(page.getByRole("button", { name: /checkout with stripe|run charge/i }), `${view}: no charge controls`).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /review card charge|run charge/i }), `${view}: no charge controls`).toHaveCount(0);
     expect(await page.getByTestId("charting-view-root").innerText(), `${view}: no price shown`).not.toMatch(/\$\s?\d/);
     await expectTouchFloorAndNoOverflow(page, `${view}, practitioner`);
   }

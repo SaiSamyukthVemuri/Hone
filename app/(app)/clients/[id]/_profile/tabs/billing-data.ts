@@ -11,7 +11,7 @@ import {
 import { documentVisitTone, SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitStateLabel } from "@/lib/finance/statement-screen";
+import { balanceTaxText, FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitStateLabel } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 import { loadOwnerVisitReceiptLinks, type VisitReceiptLinks } from "@/lib/billing/owner-visit-receipt-links";
 
@@ -32,9 +32,12 @@ export type BillingRow = {
 export type BillingView =
   | {
       ok: true;
-      totalPaid: string;
+      netCollected: string;
+      grossCollected: string;
+      refunded: string;
       outstanding: string;
       outstandingEstablished: boolean;
+      outstandingTax: string | null;
       paymentsRecorded: number;
       offDocumentNotice: string | null;
       rows: BillingRow[];
@@ -136,9 +139,12 @@ export function billingViewFromStatement(
   const balance = doc.balanceDue;
   return {
     ok: true,
-    totalPaid: format(money.collectedCents),
+    netCollected: format(money.netCents),
+    grossCollected: format(money.collectedCents),
+    refunded: format(money.refundedCents),
     outstanding: balance.kind === "established" ? format(balance.cents) : "Not established",
     outstandingEstablished: balance.kind === "established",
+    outstandingTax: balanceTaxText(doc, format),
     paymentsRecorded: all.filter((r) => r.recorded !== null).length,
     offDocumentNotice: offDocumentNotice(offDocumentWithMoney),
     rows: all.map((r) => r.row),

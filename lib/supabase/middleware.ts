@@ -71,9 +71,11 @@ export async function updateSession(request: NextRequest) {
     // Security: portal routes are a separate auth realm; their pages check the portal session server-side.
     pathname === "/portal" ||
     pathname === "/portal/login" ||
+    pathname === "/portal/profile-photo" ||
     pathname.startsWith("/portal/verify/") ||
-    pathname === "/portal/receipts" ||
-    pathname.startsWith("/portal/receipts/") ||
+    /^\/portal\/signup\/[^/]+$/.test(pathname) ||
+    /^\/portal\/documents\/(consent|intake|receipt)\/[^/]+$/.test(pathname) ||
+    /^\/portal\/receipts\/(charge_attempt|visit_external_payment|settlement)\/[^/]+(\/download)?$/.test(pathname) ||
     pathname.startsWith("/reschedule/") ||
     pathname.startsWith("/calendar-feed/") ||
     pathname.startsWith("/api/cron/") ||

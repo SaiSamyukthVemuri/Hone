@@ -323,11 +323,31 @@ describe("0501 portal issue: service_role only, and only the payment's own clien
     expect(issued.refunds).toEqual([]);
   });
 
+  it("reads a card charge's refunds and open review for its own client only", async () => {
+    const s = await studio("succeeded");
+    const card = (await adminQuery(`select id from public.payment_charge_attempts where studio_id = $1 and status = 'succeeded'`, [s.studioId])).rows[0].id;
+    const refunds = (studioId: string, clientId: string) =>
+      asRole("service_role", (q) => q(`select public.client_card_receipt_refunds($1,$2,$3) r`, [studioId, clientId, card])).then((r) => r.rows[0].r);
+    expect(await refunds(s.studioId, s.clientId)).toEqual({ refunds: [], under_review: false });
+    await adminQuery(
+      `insert into public.payment_refunds (studio_id, appointment_id, attempt_id, amount_cents, currency, kind, reason, status, submission_id)
+       select studio_id, appointment_id, id, 500, currency, 'payment_reversal', 'Synthetic refund', 'pending_stripe', $2 from public.payment_charge_attempts where id = $1`,
+      [card, randomUUID()]);
+    const read = await refunds(s.studioId, s.clientId);
+    expect(read.refunds).toEqual([expect.objectContaining({ amount_cents: 500, currency: "cad", status: "pending_stripe" })]);
+    expect(Object.keys(read.refunds[0]).sort()).toEqual(["amount_cents", "currency", "id", "status"]);
+    const other = await studio();
+    expect(await refunds(other.studioId, other.clientId)).toBeNull();
+    expect(await refunds(s.studioId, other.clientId)).toBeNull();
+  });
+
   it.each(["anon", "authenticated"] as const)("%s cannot call the portal command", async (role) => {
     const s = await studio();
     await expect(asRole(role, (q) => q(`select * from public.issue_client_payment_receipt($1,$2,'settlement',$3)`, [s.studioId, s.clientId, randomUUID()])))
       .rejects.toMatchObject({ code: "42501" });
     await expect(asRole(role, (q) => q(`select * from public.list_client_payment_receipts($1,$2)`, [s.studioId, s.clientId])))
+      .rejects.toMatchObject({ code: "42501" });
+    await expect(asRole(role, (q) => q(`select public.client_card_receipt_refunds($1,$2,$3)`, [s.studioId, s.clientId, randomUUID()])))
       .rejects.toMatchObject({ code: "42501" });
   });
 });

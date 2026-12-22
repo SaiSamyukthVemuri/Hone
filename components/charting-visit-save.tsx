@@ -15,7 +15,7 @@ export type SectionResult = { id: string; label: string; outcome: SaveOutcome };
 type Entry = { label: string; el: RefObject<HTMLElement | null>; saver: RefObject<SectionSaver> };
 type Api = {
   register: (id: string, e: Entry) => () => void;
-  saveVisit: () => Promise<void>;
+  saveVisit: () => Promise<SectionResult[] | null>;
   running: boolean;
   results: SectionResult[] | null;
   hasSections: boolean;
@@ -41,8 +41,8 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
       setCount(entries.current.size);
     };
   }, []);
-  const saveVisit = useCallback(async () => {
-    if (runningRef.current) return;
+  const saveVisit = useCallback(async (): Promise<SectionResult[] | null> => {
+    if (runningRef.current) return null;
     runningRef.current = true;
     setRunning(true);
     setResults([]);
@@ -74,6 +74,7 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
       runningRef.current = false;
       if (alive.current) setRunning(false);
     }
+    return done;
   }, []);
   const api = useMemo(() => ({ register, saveVisit, running, results, hasSections: count > 0 }), [register, saveVisit, running, results, count]);
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;

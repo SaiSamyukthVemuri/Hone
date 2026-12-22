@@ -57,7 +57,10 @@ describe("Charting V11", () => {
   it("renders both checkout entry points only when there is a visit to check out, and only in New view", () => {
     const controls = (eligibility: SessionPaymentEligibility | null, state: "chargeable" | "paid") => h(ChartCheckout, {
       entry: chartCheckoutEntry(eligibility, state),
-      children: h("div", null, h(ChartCheckoutButton), h(ChartActionBar)),
+      children: h("div", null, h(ChartCheckoutButton), h(ChartActionBar, {
+        states: { appointment: null, chart: { done: false, label: "Not charted yet" }, payment: null },
+        finish: { sessionId: "s", doneHref: "/x", aftercareExplained: true },
+      })),
     });
     expect(render(controls(blocked("cancelled"), "chargeable")).textContent).not.toContain("Checkout");
     expect(render(controls(blocked("confirmed"), "chargeable")).textContent?.match(/Checkout/g)).toHaveLength(2);

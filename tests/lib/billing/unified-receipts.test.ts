@@ -10,7 +10,7 @@ import { loadOwnerRecordedPaymentReceipt, loadOwnerRecordedPaymentReceipts } fro
 import { buildReceiptDocument, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { formatReceiptNumber, receiptReferenceKey, withReceiptNumber } from "@/lib/billing/receipt-number";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
-import { receiptTaxLabel } from "@/lib/billing/receipt-tax-rows";
+import { receiptTaxLineRows } from "@/lib/billing/receipt-tax-rows";
 import { buildRecordedPaymentReceiptDocument, type RecordedPaymentDetails } from "@/lib/billing/recorded-payment-receipt";
 import { extractPdfText } from "./helpers/pdf-text";
 
@@ -123,7 +123,7 @@ describe("tax itemization matches the recorded transaction", () => {
 
   it.each([["hst", "HST"], ["Gst/Qst", "GST/QST"], ["  pst ", "PST"], ["Harmonized sales tax", "Harmonized sales tax"], ["Rst", "RST"]])(
     "draws %j as %j without editing the stored label", (stored, drawn) => {
-      expect(receiptTaxLabel(stored)).toBe(drawn);
+      expect(receiptTaxLineRows([{ label: stored, rateMilliPct: 13000, taxCents: 1300 }], String)[0].label).toBe(`${drawn} (13%)`);
     },
   );
 });

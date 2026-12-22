@@ -3,8 +3,11 @@ import {
   AMOUNT_KINDS,
   COLLECTED_KINDS,
   buildStatement,
+  cardPaymentPending,
   classifyCardRow,
   classifyLegacyFeeRow,
+  classifySettlementRow,
+  type RecordedTax,
   type Statement,
   type StatementCardRow,
   type StatementLegacyFeeRow,
@@ -30,7 +33,8 @@ export type AssembleAppointment = {
   serviceId: string | null;
   durationMinutes: number | null;
 };
-export type AssembleSettlementRow = StatementSettlementRow & { quotedAmountCents: number | null };
+// Constraint: quotedTax null means tax was recorded but could not be read, so the fee is not established.
+export type AssembleSettlementRow = StatementSettlementRow & { quotedAmountCents: number | null; quotedTax?: RecordedTax | null };
 
 export type AssembleInput = {
   studioCurrency: string;
@@ -94,7 +98,7 @@ export function assembleClientInputs(input: AssembleInput): AssembleResult {
     const realLegacy = legacy.filter((l) => classifyLegacyFeeRow(l, input.studioCurrency).kind !== "excluded");
     const soleCard = realCards.length === 1 && settlements.length === 0 && realLegacy.length === 0;
     const candidates: FeeCandidate[] = [];
-    for (const s of settlements) if (!s.currency || sameCurrency(s.currency, input.studioCurrency)) candidates.push({ source: "settlement_quote", cents: isCents(s.quotedAmountCents) ? s.quotedAmountCents : null });
+    for (const s of settlements) if (!s.currency || sameCurrency(s.currency, input.studioCurrency)) candidates.push({ source: "settlement_quote", cents: isCents(s.quotedAmountCents) && s.quotedTax !== null ? s.quotedAmountCents : null, ...(s.quotedTax ? { tax: s.quotedTax } : {}) });
     for (const c of realCards) {
       if (!sameCurrency(c.currency, input.studioCurrency)) continue;
       const isFee = FEE_REASONS.includes(c.chargeReason as FeeReason);
@@ -102,6 +106,8 @@ export function assembleClientInputs(input: AssembleInput): AssembleResult {
     }
     for (const l of realLegacy) if (sameCurrency(l.currency, input.studioCurrency)) candidates.push({ source: "legacy_fee", cents: isCents(l.amountCents) ? l.amountCents : null });
 
+    const partPaymentRecorded = settlements.some((s) => isCents(s.quotedAmountCents) && COLLECTED_KINDS.includes(classifySettlementRow(s, input.studioCurrency).kind));
+    const cardPending = cards.some(cardPaymentPending);
     const start = new Date(a.startsAt);
     const localDate = localDateString(start, input.timezone);
 
@@ -129,6 +135,8 @@ export function assembleClientInputs(input: AssembleInput): AssembleResult {
       practitionerName: a.practitionerId ? input.practitionerNames.get(a.practitionerId) ?? null : null,
       feeCandidates: candidates,
       lines,
+      ...(partPaymentRecorded ? { partPaymentRecorded } : {}),
+      ...(cardPending ? { cardPending } : {}),
       eligibility,
     });
   }

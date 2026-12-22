@@ -6,7 +6,7 @@ import Link from "next/link";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { splitBillFeeFields, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
-import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
+import { SessionPaymentPrepareCard, type ReceiptHrefFor } from "@/components/session-payment-prepare-card";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import {
   prepareSessionPaymentChargeAction,
@@ -27,6 +27,12 @@ import {
   getSplitStateAction, startSplitBillAction, type SplitState,
 } from "@/app/(app)/visit-payment-actions";
 
+export function staffReceiptHrefFor(ctx: { isOwner: boolean; clientId: string }): ReceiptHrefFor | undefined {
+  if (!ctx.isOwner || !ctx.clientId) return undefined;
+  const client = encodeURIComponent(ctx.clientId);
+  return (payment) => `/clients/${client}/receipts/${encodeURIComponent(payment.attemptId)}`;
+}
+
 export function QuickCheckoutModal({
   appointmentId,
   open,
@@ -34,7 +40,9 @@ export function QuickCheckoutModal({
   initialMethod,
   initialFeeDraft,
   stayOnPage = false,
+  receiptHrefFor,
 }: {
+  receiptHrefFor?: ReceiptHrefFor;
   appointmentId: string;
   open: boolean;
   onClose: () => void;
@@ -230,7 +238,7 @@ export function QuickCheckoutModal({
                 onDraftObserved={(d) => { feeDraftRef.current = d; }}
                 initialMethod={initialMethod ?? (ctx.isOwner ? "paid_e_transfer" : undefined)}
                 currency={ctx.settlement.currency ?? null}
-                stripeUnavailable={ctx.settlement.quotedAmountCents === 0 ? undefined : "A linked treatment session is needed to charge with Stripe."}
+                stripeUnavailable={ctx.settlement.quotedAmountCents === 0 ? undefined : "A linked treatment session is needed to charge a card."}
                 appointmentId={ctx.settlement.appointmentId}
                 isOwner={ctx.isOwner}
                 settledMethod={ctx.settlement.settledMethod}
@@ -290,6 +298,7 @@ export function QuickCheckoutModal({
             </div>
 
             <SessionPaymentPrepareCard
+              receiptHrefFor={receiptHrefFor ?? staffReceiptHrefFor(ctx)}
               initialFeeDraft={initialFeeDraft}
               onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}

@@ -124,7 +124,7 @@ for (const viewport of VIEWPORTS) {
 
     const portal = await portalPage(browser, client.clientId, viewport);
     try {
-      await portal.goto("/portal/receipts");
+      await portal.goto("/portal?view=payments");
       const list = portal.getByTestId("portal-receipts");
       await expect(list.getByRole("link", { name: /^View receipt for/ })).toHaveCount(2);
       await expect(list).not.toContainText("Still owes");

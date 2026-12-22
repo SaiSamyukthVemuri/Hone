@@ -9,9 +9,9 @@ import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { withRecordedCardRefunds, type CardReceiptRefundEvidence, type ReceiptRefundRow } from "@/lib/billing/receipt-refunds";
-import { cardTaxSale, withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
+import { cardTaxSale, withFrozenCardTax, withRecordedCardTax, type CardReceiptTaxEvidence } from "@/lib/billing/card-receipt-tax";
 import { receiptReferenceKey, withReceiptNumber, type ReceiptReference } from "@/lib/billing/receipt-number";
-import { issueReceipts } from "@/lib/billing/receipt-number-issue";
+import { issueClientReceipts, issueReceipts } from "@/lib/billing/receipt-number-issue";
 import { withFrozenFacts, type IssuedReceipt } from "@/lib/billing/receipt-snapshot";
 import type { ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
 import { readSaleTaxLines } from "@/lib/billing/sale-tax-lines-read";
@@ -46,6 +46,7 @@ const PAYMENT_FIELDS = "id, client_id, charge_reason, amount_cents, currency, st
 const TAX_FIELDS = "tax_settings_id, tax_date, subtotal_cents, tax_cents";
 const TAX_REGISTRATION = "receipt_settings:studio_tax_settings!payment_charge_attempts_tax_settings_fk(id,studio_id,registration_number)";
 const CARD_TAX_FIELDS = `appointment_id, visit_bill_id, ${TAX_FIELDS}, ${TAX_REGISTRATION}, receipt_bill:visit_bills!payment_charge_attempts_visit_bill_id_fkey(id, studio_id, appointment_id, currency, total_cents, ${TAX_FIELDS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number)), receipt_visit:appointments!payment_charge_attempts_appointment_studio_fk(service:services!appointments_service_same_studio_fk(name))`;
+const PORTAL_FIELDS = "appointment_id, visit_bill_id, refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id";
 const REFUND_FIELDS = "refund_status, refund_amount_cents, stripe_refund_status, stripe_refund_id, stripe_charge_refund_event_id, receipt_refunds:payment_refunds!payment_refunds_attempt_id_fkey(id,currency,amount_cents,status), open_refund_reviews:payment_refund_reviews!payment_refund_reviews_attempt_id_fkey(id)";
 const REFUND_ROW_LIMIT = 500;
 
@@ -93,14 +94,11 @@ async function readCardTaxLines(supabase: Awaited<ReturnType<typeof createSigned
   return sale ? readSaleTaxLines(supabase, { studioId, ...sale }) : [];
 }
 
-function buildViewDocument(attempt: ViewableAttempt, live: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, liveLegalName: string | null, studioId: string, liveTaxLines: readonly ReceiptTaxLine[], issued: IssuedReceipt): ReceiptDocument | null {
-  const frozen = issued.snapshot;
+function buildCardDocument(attempt: ViewableAttempt, live: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, frozen: IssuedReceipt["snapshot"]): ReceiptDocument {
   const studio = frozen
     ? { ...live.studio, name: frozen.studio.name, postcare_contact_email: frozen.studio.postcareContactEmail, owner_email: frozen.studio.ownerEmail }
     : live.studio;
   const client = frozen ? { ...live.client, name: frozen.clientName, preferred_name: frozen.clientPreferredName } : live.client;
-  const legalName = liveLegalName;
-  const taxLines = frozen ? frozen.taxLines : liveTaxLines;
   const facts = toReceiptFacts({
     studioName: studio.name,
     studioContactEmail: studioClientContactEmail(studio),
@@ -114,23 +112,29 @@ function buildViewDocument(attempt: ViewableAttempt, live: NonNullable<Awaited<R
     last4,
     livemode: attempt.stripe_livemode,
   });
-  const document = buildReceiptDocument({
+  return buildReceiptDocument({
     ...facts,
     clientName: clientCommunicationName({ name: client.name, preferred_name: client.preferred_name }),
     documentClientName: legalName,
   });
+}
+
+function buildViewDocument(attempt: ViewableAttempt, live: NonNullable<Awaited<ReturnType<typeof readReceiptIdentity>>>, last4: string | null, legalName: string | null, studioId: string, liveTaxLines: readonly ReceiptTaxLine[], issued: IssuedReceipt): ReceiptDocument | null {
+  const frozen = issued.snapshot;
+  const taxLines = frozen ? frozen.taxLines : liveTaxLines;
+  const document = buildCardDocument(attempt, live, last4, legalName, frozen);
   const taxed = withRecordedCardTax(document, attempt, studioId, taxLines);
   return taxed && withFrozenFacts(withReceiptNumber(taxed, issued.number, frozen ? frozen.serviceName : attempt.receipt_visit?.service?.name), frozen, issued.state);
 }
 
-function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope) {
-  const columns = `${PAYMENT_FIELDS}, ${CARD_TAX_FIELDS}`;
-  const query = db
+function receiptAttempts(db: ReturnType<typeof createAdminClient>, { studioId, clientId, includeRefunds }: ReceiptScope, realm: ReceiptRealm = "owner") {
+  const columns = `${PAYMENT_FIELDS}, ${realm === "owner" ? CARD_TAX_FIELDS : PORTAL_FIELDS}`;
+  const attempts = db
     .from("payment_charge_attempts")
     .select<string, AttemptRow>(includeRefunds ? `${columns}, ${REFUND_FIELDS}` : columns)
     .eq("studio_id", studioId)
-    .eq("client_id", clientId)
-    .eq("receipt_bill.studio_id", studioId);
+    .eq("client_id", clientId);
+  const query = realm === "owner" ? attempts.eq("receipt_bill.studio_id", studioId) : attempts;
   if (!includeRefunds) return query;
   return query
     .eq("receipt_refunds.studio_id", studioId)
@@ -151,19 +155,50 @@ function addRefunds(document: ReceiptDocument, attempt: AttemptRow): PaymentRece
 }
 
 type CardViewArgs = ReceiptScope & { attemptId: string; legalNameReader?: (clientId: string) => Promise<string | null> };
+type ReceiptRealm = "owner" | "portal";
 type CardViewAccess = {
+  realm: ReceiptRealm;
   db: ReturnType<typeof createAdminClient>;
   issue: (references: readonly ReceiptReference[]) => Promise<Map<string, IssuedReceipt> | null>;
 };
 
 export async function loadPaymentReceiptView(args: CardViewArgs): Promise<PaymentReceiptViewResult> {
   if (args.viewer.role !== "owner") return { ok: false, reason: "not_authorized" };
-  return loadCardReceiptView(args, { db: await createSignedInClient(), issue: (refs) => issueReceipts(args.studioId, refs) });
+  return loadCardReceiptView(args, { realm: "owner", db: await createSignedInClient(), issue: (refs) => issueReceipts(args.studioId, refs) });
+}
+
+export async function loadPortalReceipt(attemptId: string): Promise<PaymentReceiptViewResult> {
+  const { requirePortalSessionForAction } = await import("@/lib/portal/session");
+  const auth = await requirePortalSessionForAction("Sign in again to view your receipt.");
+  if (!auth.ok) return { ok: false, reason: "not_authorized" };
+  const { studioId, clientId } = auth.session;
+  const { getPortalIdentity } = await import("@/lib/portal/queries");
+  if (!(await getPortalIdentity(studioId, clientId))) return { ok: false, reason: "not_authorized" };
+  return loadCardReceiptView(
+    { viewer: { role: null }, studioId, clientId, attemptId, legalNameReader: async () => null },
+    { realm: "portal", db: createAdminClient(), issue: (refs) => issueClientReceipts(studioId, clientId, refs) },
+  );
+}
+
+// Security: service_role cannot read the bill or refund rows, so the client's tax comes from the frozen receipt and refunds from SQL.
+async function portalCardDocument(document: ReceiptDocument, attempt: ViewableAttempt, issued: IssuedReceipt, scope: ReceiptScope): Promise<ReceiptDocument | null> {
+  const { snapshot } = issued;
+  if (!snapshot || snapshot.clientId !== scope.clientId || snapshot.currency !== attempt.currency
+    || snapshot.amountPaidCents !== attempt.amount_cents || (snapshot.bill?.id ?? null) !== (attempt.visit_bill_id ?? null)) return null;
+  const taxed = withFrozenCardTax(document, snapshot);
+  if (!taxed) return null;
+  const { data, error } = await createAdminClient().rpc("client_card_receipt_refunds", {
+    p_studio_id: scope.studioId, p_client_id: scope.clientId, p_attempt_id: attempt.id,
+  });
+  const recorded = data as { refunds?: unknown; under_review?: unknown } | null;
+  if (error || !Array.isArray(recorded?.refunds) || typeof recorded.under_review !== "boolean") return null;
+  const numbered = withFrozenFacts(withReceiptNumber(taxed, issued.number, snapshot.serviceName), snapshot, issued.state);
+  return withRecordedCardRefunds(numbered, attempt, recorded.refunds as ReceiptRefundRow[], recorded.under_review);
 }
 
 async function loadCardReceiptView(args: CardViewArgs, access: CardViewAccess): Promise<PaymentReceiptViewResult> {
   const supabase = access.db;
-  const { data: attemptRow, error: attemptError } = await receiptAttempts(supabase, args)
+  const { data: attemptRow, error: attemptError } = await receiptAttempts(supabase, args, access.realm)
     .eq("id", args.attemptId)
     .maybeSingle();
   if (attemptError || !attemptRow) return { ok: false, reason: "not_found" };
@@ -175,7 +210,7 @@ async function loadCardReceiptView(args: CardViewArgs, access: CardViewAccess): 
 
   let last4: string | null = null;
   if (attempt.client_payment_method_id) {
-    const { data: cardRow } = await admin
+    const { data: cardRow, error: cardError } = await admin
       .from("client_payment_methods")
       .select("last4")
       .eq("id", attempt.client_payment_method_id)
@@ -183,17 +218,23 @@ async function loadCardReceiptView(args: CardViewArgs, access: CardViewAccess): 
       .eq("client_id", attempt.client_id)
       .eq("stripe_livemode", attempt.stripe_livemode)
       .maybeSingle();
+    if (cardError) return { ok: false, reason: "not_viewable" };
     const raw = (cardRow?.last4 as string | null | undefined)?.trim();
     last4 = raw ? raw : null;
   }
   const [legalName, taxLines] = await Promise.all([
     (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id),
-    readCardTaxLines(supabase, attempt, args.studioId),
+    access.realm === "owner" ? readCardTaxLines(supabase, attempt, args.studioId) : [],
   ]);
   if (!taxLines) return { ok: false, reason: "not_viewable" };
   const reference = { source: "charge_attempt", id: attempt.id } as const;
   const issued = (await access.issue([reference]))?.get(receiptReferenceKey(reference));
   if (!issued) return { ok: false, reason: "not_viewable" };
+  if (access.realm === "portal") {
+    const base = buildCardDocument(attempt, identity, last4, legalName, issued.snapshot);
+    const portalDocument = await portalCardDocument(base, attempt, issued, args);
+    return portalDocument ? { ok: true, document: portalDocument } : { ok: false, reason: "not_viewable" };
+  }
   const document = buildViewDocument(attempt, identity, last4, legalName, args.studioId, taxLines, issued);
   if (!document) return { ok: false, reason: "not_viewable" };
   return args.includeRefunds ? addRefunds(document, attempt) : { ok: true, document };

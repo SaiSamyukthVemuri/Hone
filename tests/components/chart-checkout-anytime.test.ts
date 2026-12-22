@@ -5,12 +5,16 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 
-const { complete, finishWaive, refresh, push, loadQuote, loadState } = vi.hoisted(() => ({
-  complete: vi.fn(), finishWaive: vi.fn(), refresh: vi.fn(), push: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn(),
+const { complete, finishWaive, record, refresh, push, loadQuote, loadState } = vi.hoisted(() => ({
+  complete: vi.fn(), finishWaive: vi.fn(), record: vi.fn(), refresh: vi.fn(), push: vi.fn(), loadQuote: vi.fn(), loadState: vi.fn(),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh, push, replace: push }) }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState }));
-vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: finishWaive }));
+vi.mock("@/app/(app)/quick-checkout-actions", () => ({
+  getDashboardCheckoutQuoteAction: loadQuote, getDashboardCheckoutStateAction: loadState,
+  getQuickCheckoutContextAction: async () => ({ ok: false, reason: "Card checkout", clientId: null, settlement: null, isOwner: true }),
+}));
+vi.mock("@/app/(app)/visit-payment-actions", () => ({ getSplitStateAction: async () => ({ enabled: false, state: null }) }));
+vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: finishWaive, recordAppointmentSettlementAction: record }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: complete }));
 vi.mock("next/dynamic", () => ({
   default: () => ({ appointmentId, onClose }: { appointmentId: string; onClose: () => void }) =>
@@ -78,13 +82,13 @@ function DraftBlock() {
   return h("input", { "data-testid": "draft", value, onChange: (e: { target: HTMLInputElement }) => setValue(e.target.value) });
 }
 
-async function renderChart(entry: ChartCheckoutEntry | null) {
+async function renderChart(entry: ChartCheckoutEntry | null, resultAppointmentId: string | null = null) {
   await act(async () => root.render(h(ChartingViewContext.Provider, { value: { view: "new", setView: vi.fn(), notice: null } },
-    h(ChartCheckout, { entry, children: h("div", null,
+    h(ChartCheckout, { entry, resultAppointmentId, children: h("div", null,
       h("header", { "data-testid": "top" }, h(ChartCheckoutButton)),
       h(DraftBlock),
       h(ChartFinishCheckout),
-      h("footer", { "data-testid": "bottom" }, h(ChartActionBar, { blocks: 1, complete: null, paymentLabel: null })),
+      h("footer", { "data-testid": "bottom" }, h(ChartActionBar, { states: { appointment: null, chart: { done: true, label: "Charted · 1 block" }, payment: null }, finish: { sessionId: "s", doneHref: "/x", aftercareExplained: true } })),
     ) }),
   )));
 }
@@ -115,26 +119,43 @@ describe("chart checkout for a visit that is not finished yet", () => {
     expect(buttons("E-transfer")).toHaveLength(1);
   });
 
-  it("finishes the visit once on a double submit and keeps an unsaved chart draft through checkout", async () => {
+  it("keeps the finish-and-checkout result mounted until the owner closes it", async () => {
+    complete.mockResolvedValue({ ok: true });
+    loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "card_on_file", chartOpenable: true });
+    await renderChart(entry);
+    await click(host.querySelector<HTMLButtonElement>('[data-testid="top"] button')!);
+    await click(buttons("Continue to card · $90.00 CAD")[0]);
+    const receipt = host.querySelector('[data-testid="quick-checkout-modal"]');
+    expect(receipt).not.toBeNull();
+    await renderChart({ kind: "checkout", appointmentId: "appt" });
+    await renderChart(null, "appt");
+    expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBe(receipt);
+    expect(host.querySelector('[data-testid="top"] button')).toBeNull();
+    await click(buttons("Close checkout")[0]);
+    expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(record).not.toHaveBeenCalled();
+  });
+
+  it("completes the visit and records the payment once on a double submit, keeping an unsaved chart draft", async () => {
     let finish!: (v: { ok: true }) => void;
     complete.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+    record.mockResolvedValue({ ok: true, code: "recorded", message: "ok", settlementId: "st" });
     await renderChart(entry);
     await typeDraft("Upper lip, 0.2 mA");
     await click(host.querySelector<HTMLButtonElement>('[data-testid="top"] button')!);
     await click(buttons("E-transfer")[0]);
-    const confirm = buttons("Finish visit")[0];
+    const confirm = buttons("Record $90.00 CAD")[0];
     await click(confirm);
     await click(confirm);
     await act(async () => finish({ ok: true }));
     expect(complete).toHaveBeenCalledTimes(1);
     expect(complete.mock.calls[0][0].get("appointment_id")).toBe("appt");
-    expect(host.querySelector('[data-testid="quick-checkout-modal"]')?.getAttribute("data-appointment")).toBe("appt");
-    expect(refresh).toHaveBeenCalledTimes(1);
-    await renderChart({ kind: "checkout", appointmentId: "appt" });
-    expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
-    expect(draft()).toBe("Upper lip, 0.2 mA");
-    await click(buttons("Close checkout")[0]);
+    expect(record).toHaveBeenCalledTimes(1);
+    expect(record.mock.calls[0][0].get("method")).toBe("paid_e_transfer");
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    await renderChart(null);
     expect(draft()).toBe("Upper lip, 0.2 mA");
     expect(push).not.toHaveBeenCalled();
   });
@@ -148,11 +169,26 @@ describe("chart checkout for a finished visit", () => {
     expect(triggers).toHaveLength(2);
     await click(triggers[0]);
     await click(triggers[1]);
+    await act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
     expect(host.querySelectorAll('[data-testid="quick-checkout-modal"]')).toHaveLength(1);
     await click(buttons("Close checkout")[0]);
     expect(draft()).toBe("Chin, 3 min");
     expect(push).not.toHaveBeenCalled();
     expect(complete).not.toHaveBeenCalled();
+  });
+
+  it.each([null, "another"])("keeps the active result through revalidation but clears it on a scope change to %s", async next => {
+    await renderChart({ kind: "checkout", appointmentId: "appt" });
+    await click(host.querySelector<HTMLButtonElement>('[data-testid="top"] button')!);
+    const dialog = host.querySelector('[data-testid="quick-checkout-modal"]');
+    expect(dialog).not.toBeNull();
+    await renderChart(null, "appt");
+    expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBe(dialog);
+    expect(host.querySelector('[data-testid="top"] button')).toBeNull();
+    await renderChart(null, next);
+    expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
+    await renderChart(null, "appt");
+    expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
   });
 
   it("renders no Checkout when there is nothing to check out", async () => {

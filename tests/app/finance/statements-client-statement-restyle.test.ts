@@ -61,10 +61,10 @@ describe("the visits and the card", () => {
     expect(out).not.toMatch(/>09:00<|>13:30<|>11:00</);
     expect(out).toContain(">Nov 17<");
   });
-  it("the card: the client's name, '<month> · Collected', the total with CAD once beside it, '3 visits · <studio>'; short method words, the bar ABOVE them, no currency suffix", () => {
+  it("the card: the client's name, '<month> · Gross collected', the total with CAD once beside it, '3 visits · <studio>'; short method words, the bar ABOVE them, no currency suffix", () => {
     const out = html(three(), { studioName: "Studio One" });
     const card = out.slice(out.indexOf('aria-labelledby="cs-summary"'), out.indexOf("</section>", out.indexOf('aria-labelledby="cs-summary"')));
-    expect(card).toMatch(/<p class="font-semibold text-fg">Ada Lovelace<\/p><p[^>]*>November 2026 · Collected<\/p>/);
+    expect(card).toMatch(/<p class="font-semibold text-fg">Ada Lovelace<\/p><p[^>]*>November 2026 · Gross collected<\/p>/);
     expect(card).toMatch(/<small[^>]*>CAD<\/small>/);
     expect(card).toContain("3 visits · Studio One");
     expect(card).toMatch(/<span>Card<\/span><span[^>]*>\$120\.00<\/span>/);
@@ -72,7 +72,7 @@ describe("the visits and the card", () => {
     expect(card.indexOf("h-[7px]")).toBeLessThan(card.indexOf("<span>Card</span>"));
     expect(card).toContain("Collected by method");
     expect(out).not.toContain("How it was paid");
-    expect(card).toMatch(/<p class="sr-only">\$180\.00 CAD paid<\/p>|<p class="sr-only">[^<]*paid<\/p>/);
+    expect(card).toMatch(/<p class="sr-only">Gross collected \$180\.00( CAD)? · Refunded \$0\.00( CAD)? · Net collected \$180\.00( CAD)?<\/p>/);
   });
   it("without a studio name the line is only the visit count", () => {
     expect(html(three())).toMatch(/>3 visits<\/p>/);
@@ -85,9 +85,9 @@ describe("the visits and the card", () => {
     const breakdown = out.slice(out.indexOf("Full payment breakdown"), out.indexOf('aria-labelledby="cs-visits"'));
     expect(breakdown).toContain("Card (Hone-verified): session payments");
     expect(breakdown).toMatch(/Balance due/);
-    expect(breakdown).toContain("Total spend is money recorded as collected and kept");
+    expect(breakdown).toContain("Net collected is money recorded as collected and kept");
     const card = out.slice(out.indexOf('aria-labelledby="cs-summary"'), out.indexOf("Full payment breakdown"));
-    expect(card).not.toContain("Total spend is money recorded");
+    expect(card).not.toContain("Net collected is money recorded");
   });
   it("the display order changes NO figure: the total, the visit count and the sentence are identical for any order of the same visits", () => {
     const a = three();
@@ -199,19 +199,22 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     const out = paper();
     expect(out).toMatch(/<header data-statement-header[^>]*>[\s\S]*Statement \(not an invoice\)[\s\S]*Ada Lovelace[\s\S]*Prepared by Hone for Studio One[\s\S]*Prepared Nov 19, 2026[\s\S]*<\/header>/);
   });
-  it("four columns: Date & time (two lines), Visit (service · minutes, then the practitioner), Payment details, Paid", () => {
+  it("four columns: Date & time (two lines), Visit (service · minutes, then the practitioner), Payment details, Collected", () => {
     const out = paper();
     const heads = [...out.matchAll(/<th scope="col"[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
-    expect(heads).toEqual(["Date &amp; time", "Visit", "Payment details", "Paid"]);
+    expect(heads).toEqual(["Date &amp; time", "Visit", "Payment details", "Collected"]);
     expect(out).toContain("Service A · 60 min");
     expect(out).toContain("Practitioner One");
     expect(out).toMatch(/Card · Collected · \$60\.00/);
     expect(out).toMatch(/E-transfer · Collected · \$60\.00/);
   });
-  it("keeps the verified paid sentence, the balance rule and the awaiting line, so no status is lost from the paper", () => {
+  it("keeps the three collected figures, the balance rule and the awaiting line, so no status is lost from the paper", () => {
     const d = docFor([visit("a1", "2026-11-03", "09:00"), visit("a2", "2026-11-19", "09:00", { lines: [] })]);
     const out = paper(d);
-    expect(out).toMatch(/\$60\.00 CAD paid · 1 visit awaiting payment confirmation|\$60\.00 paid · 1 visit awaiting payment confirmation/);
+    expect(out).toContain("Gross collected $60.00");
+    expect(out).toContain("Refunded $0.00 · Net collected $60.00");
+    expect(out).toMatch(/>1 visit awaiting payment confirmation</);
+    expect(out).not.toMatch(/\$60\.00( CAD)? paid/);
     expect(out).toMatch(/Balance due is not shown yet/);
     expect(out).not.toMatch(/Balance due \$/);
     expect(out).toMatch(/Nov 19, 2026 · \$60\.00( CAD)? agreed fee · No payment recorded/);
@@ -262,6 +265,6 @@ describe("Collected / Refunded / Net on the statement and its print paper", () =
     expect(confirmed.totals.originalPaidCents).toBe(22500);
     expect(confirmed.totals.paidCents).toBe(22500);
     expect(html(confirmed)).toMatch(/data-testid="statement-money-net">\$185\.00</);
-    expect(printed(confirmed)).toContain("Refunded $40.00 · Net $185.00");
+    expect(printed(confirmed)).toContain("Refunded $40.00 · Net collected $185.00");
   });
 });

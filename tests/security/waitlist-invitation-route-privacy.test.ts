@@ -74,6 +74,8 @@ const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
   { prefix: "/clients/[id]/receipts", why: "authenticated owner-only app route nested under a client (HON-140); the segment is a payment attempt row id, scoped by studio and client on read, and not a credential" },
   { prefix: "/clients/[id]/receipts/recorded", why: "authenticated owner-only recorded-receipt download; the segment identifies the settlement or external-payment source" },
   { prefix: "/clients/[id]/receipts/recorded/[source]", why: "same owner-only download, nested; the payment row id is verified against the signed-in studio and client before rendering" },
+  { prefix: "/portal/documents", why: "client-portal PDF download (#2249) behind the hone_portal_session cookie; the segment is a fixed document kind (intake, consent or receipt), never a credential" },
+  { prefix: "/portal/documents/[kind]", why: "same route, nested; the segment is the document's row id, read only when it belongs to the session's studio and client, with no-store responses, never a credential" },
   { prefix: "/e2e-fault", why: "E2E fault-injection harness, not a production surface" },
   { prefix: "/settings/calendar", why: "authenticated Settings route; the segment is a fixed view slug resolved against the per-practitioner Calendar slot (unknown slug is notFound), never a credential" },
   { prefix: "/ingest", why: "same-origin PostHog proxy (app/ingest/[...path], #828 G-07/G-26); the catch-all segments are PostHog SDK endpoint paths (e, flags, static/<version>, array/<public project key>), allowlisted by prefix, never a Hone credential" },

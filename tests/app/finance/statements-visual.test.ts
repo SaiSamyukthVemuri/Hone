@@ -72,10 +72,10 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
   });
 });
 describe("the client statement, restyled", () => {
-  it("shows a prominent total, the VERIFIED sentence unchanged, the visit count and the method list", () => {
+  it("shows a prominent total, the summary sentence naming each figure, the visit count and the method list", () => {
     const out = html(docFor([visit(), split]));
     expect(out).toMatch(/aria-hidden="true"[^>]*>\$120\.00<\/p>/);
-    expect(out).toMatch(/\$120\.00 paid<\/p>/);
+    expect(out).toMatch(/Gross collected \$120\.00 · Refunded \$0\.00 · Net collected \$120\.00<\/p>/);
     expect(out).toMatch(/2 visits/);
     expect(out).toMatch(/Collected by method/);
     expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$100\.00<\/span>/);
@@ -124,10 +124,10 @@ describe("the client statement, restyled", () => {
     expect(out).toMatch(/<span class="text-right">Collected<\/span>/);
     expect(out).toMatch(/rounded-xl border border-line/);
   });
-  it("still shows the off-document notice and the total-paid definition", () => {
+  it("still shows the off-document notice and the Net collected definition", () => {
     const out = html(docFor([visit()]), { offDocumentWithMoney: 2 });
     expect(out).toMatch(/2 upcoming bookings have payments recorded/);
-    expect(out).toMatch(/Total spend is money recorded as collected and kept/);
+    expect(out).toMatch(/Net collected is money recorded as collected and kept/);
   });
 });
 describe("presentation only: the views reach no loader, client, write, Stripe or mail layer", () => {

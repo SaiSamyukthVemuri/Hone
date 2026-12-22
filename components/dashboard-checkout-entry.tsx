@@ -6,16 +6,17 @@ import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout
 import { getDashboardCheckoutQuoteAction, getDashboardCheckoutStateAction } from "@/app/(app)/quick-checkout-actions";
 import {
   CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, checkoutTaxedFinalCents, createCheckoutFeeDraft,
-  isReceivedMethod, waivedVisitData, type CheckoutFeeDraft,
+  isReceivedMethod, settlementFormData, waivedVisitData, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
 import type { AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
-import { finishVisitAndWaiveFeeAction } from "@/app/(app)/appointment-settlement-actions";
+import { finishVisitAndWaiveFeeAction, recordAppointmentSettlementAction } from "@/app/(app)/appointment-settlement-actions";
+import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 
-type CheckoutLive = { paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null | undefined; chartOpenable: boolean };
+type CheckoutLive = { paymentState: AppointmentPaymentState; cardOnFile: CardOnFileStatus | null | undefined; chartOpenable: boolean; savedCard?: string | null };
 
 function unavailableReason({ paymentState, cardOnFile: card, chartOpenable }: CheckoutLive) {
   return paymentState === "no_session" && !chartOpenable
@@ -65,8 +66,9 @@ export function DashboardCheckoutEntry({
   const [feeDraft, setFeeDraft] = useState<CheckoutFeeDraft | undefined>();
   const [currency, setCurrency] = useState<PaymentCurrency | null>(null);
   const [waiverReason, setWaiverReason] = useState("");
-  const [waiverFailure, setWaiverFailure] = useState<string | null>(null);
+  const [settleFailure, setSettleFailure] = useState<string | null>(null);
   const [saleTax, setSaleTax] = useState<AppointmentSaleTax | null>(null);
+  const [splitEnabled, setSplitEnabled] = useState(false);
   const [loadingQuote, setLoadingQuote] = useState(false);
   const [fresh, setFresh] = useState<CheckoutLive | null>(null);
   const quoteRequest = useRef(0);
@@ -114,9 +116,10 @@ export function DashboardCheckoutEntry({
     const request = ++quoteRequest.current;
     setFeeDraft(undefined);
     setWaiverReason("");
-    setWaiverFailure(null);
+    setSettleFailure(null);
     setCurrency(null);
     setSaleTax(null);
+    setSplitEnabled(false);
     setLoadingQuote(newPayment);
     setFresh(null);
     methodChosen.current = false;
@@ -131,6 +134,7 @@ export function DashboardCheckoutEntry({
         setFeeDraft(createCheckoutFeeDraft(quote.referenceCents));
         setCurrency(quote.currency);
         setSaleTax(quote.saleTax ?? null);
+        setSplitEnabled(quote.splitEnabled === true);
       }).catch(() => {
       }).finally(() => {
         if (request === quoteRequest.current) setLoadingQuote(false);
@@ -164,16 +168,39 @@ export function DashboardCheckoutEntry({
     }
     return finishVisitAndWaiveFeeAction(waivedVisitData(appointmentId, waivedDraft));
   }
-  const reviewCardLabel = dueCents === null
-    ? "Finish visit and review card charge"
-    : `Finish visit and review card charge · ${formatMoney(dueCents, currency)}`;
-  const confirmLabel = method === "still_owes" ? "Record amount owed"
-    : confirmationCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(confirmationCents, currency)}`;
+  const recordMethod = feeDraft && !freeVisit && !reviewWaiver && !splitEnabled && (isReceivedMethod(method) || method === "still_owes") ? method : null;
+  async function finishAndRecord() {
+    if (!recordMethod) return { ok: false as const, error: "Choose how the visit was paid." };
+    const built = settlementFormData({
+      appointmentId, method: recordMethod, draft: feeDraft, saleTax,
+      receivedCents: feeDraft ? checkoutReceivedCents(feeDraft, saleTax) : null,
+    });
+    if (!built.ok) return { ok: false as const, error: built.error };
+    const visit = new FormData();
+    visit.set("appointment_id", appointmentId);
+    const completed = await markAppointmentCompleteAction(visit);
+    if (!completed.ok) return { ok: false as const, error: completed.error || "The appointment could not be completed. Refresh and try again." };
+    const recorded = await recordAppointmentSettlementAction(built.fd);
+    if (!recorded.ok) return { ok: false as const, completed: true, error: recorded.message };
+    return { ok: true as const, message: recordMethod === "still_owes" ? "Amount owed recorded." : "Payment recorded." };
+  }
+  const amount = (cents: number | null) => cents === null ? "" : ` · ${formatMoney(cents, currency)}`;
+  const confirmLabel = freeVisit || !newPayment ? "Complete appointment"
+    : reviewWaiver ? "Confirm waiver"
+    : reviewCard ? `Continue to card${amount(dueCents)}`
+    : recordMethod === "still_owes" ? "Record amount owed"
+    : recordMethod ? (confirmationCents === null ? "Record payment" : `Record ${formatMoney(confirmationCents, currency)}`)
+    : "Complete appointment";
+  const confirmDescription = freeVisit ? "Completes the appointment. No payment is due."
+    : reviewWaiver ? "Completes the appointment and waives its fee."
+    : reviewCard ? "Completes the appointment. You confirm the card charge next."
+    : recordMethod ? "Completes the appointment and records this payment."
+    : "Completes the appointment. Choose how it was paid next.";
 
   return (
     <>
       {(status === "completed" || !newPayment) && children}
-      {waiverFailure && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{waiverFailure}</p>}
+      {settleFailure && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{settleFailure}</p>}
       {status === "confirmed" && (
         <MarkAppointmentCompleteControl
           appointmentId={appointmentId}
@@ -182,20 +209,21 @@ export function DashboardCheckoutEntry({
           externalTrigger={externalTrigger}
           checkout={newPayment || existingOutcome ? {
             visitLabel,
-            confirmLabel: reviewWaiver ? "Finish & waive fee" : reviewCard ? reviewCardLabel : undefined,
-            confirmDescription: reviewWaiver ? "Finish the visit and waive its fee." : undefined,
-            finishAndWaive: reviewWaiver ? finishAndWaive : undefined,
-            onWaiverFailure: error => {
+            confirmLabel,
+            confirmDescription,
+            finishAndSettle: reviewWaiver ? finishAndWaive : recordMethod ? finishAndRecord : undefined,
+            onSettleFailure: error => {
               ++quoteRequest.current;
               setDialogOpen(false);
-              setWaiverFailure(error);
+              setSettleFailure(error);
+              setOpen(!reviewWaiver);
             },
             onOpen: openCheckout,
             onCancel: () => { ++quoteRequest.current; setDialogOpen(false); },
             onCompleted: () => {
               ++quoteRequest.current;
               setDialogOpen(false);
-              setOpen(!freeVisit && !reviewWaiver);
+              setOpen(!freeVisit && !reviewWaiver && !recordMethod);
             },
             choices: newPayment ? busy => freeVisit ? (
               <p role="status" className="mt-3 text-sm font-medium">No payment due</p>
@@ -210,7 +238,7 @@ export function DashboardCheckoutEntry({
                   </p>
                 ) : null}
                 <p role="status" className="mb-2 text-xs text-neutral-600 dark:text-neutral-400">
-                  {announce && !stripeUnavailable && !chosen ? "Stripe is now available for this visit." : null}
+                  {announce && !stripeUnavailable && !chosen ? "Card is now available for this visit." : null}
                 </p>
                 <CheckoutMethodPicker
                   method={method}
@@ -221,17 +249,11 @@ export function DashboardCheckoutEntry({
                   isOwner
                   disabled={busy}
                   stripeUnavailable={stripeUnavailable}
+                  savedCard={live.savedCard ?? null}
                 />
                 {explicitWaiver && waivedDraft && <WaiverFeeFields referenceCents={waivedDraft.referenceCents}
                   reason={waiverReason} onReasonChange={setWaiverReason} currency={currency} disabled={busy} />}
                 {reviewWaiver && !explicitWaiver && <p role="status" className="mt-3 text-sm text-neutral-700 dark:text-neutral-300">No payment will be taken.</p>}
-                {!reviewCard && !reviewWaiver && <button
-                  type="button"
-                  disabled
-                  className="mt-4 min-h-[44px] cursor-not-allowed rounded-md border border-neutral-300 px-4 text-sm opacity-60 dark:border-neutral-700"
-                >
-                  {confirmLabel}
-                </button>}
               </div>
             ) : undefined,
           } : undefined}

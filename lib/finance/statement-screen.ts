@@ -1,9 +1,11 @@
-import { feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
+import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
+import { balanceBreakdown, feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { foldForSearch } from "@/lib/clients/name-search";
 import { AMOUNT_KINDS } from "@/lib/finance/statement";
 import { DIRECTORY_PAGE_SIZES, type FinderClient } from "@/lib/finance/statement-directory";
 import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
+import { splitCurrency } from "@/lib/finance/statement-money";
 import { resolveStatementMonth, type YearMonth } from "@/lib/finance/statement-period";
 
 export const STATEMENTS_BASE = "/financials/statements";
@@ -43,8 +45,8 @@ export function parseClientsParams(
   return { month, fellBack, page: n >= 1 ? n : 1 };
 }
 
-export function statementExportHref(clientId: string, month: string, view: ClientView): string {
-  return `${STATEMENTS_BASE}/${encodeURIComponent(clientId)}/export.csv?month=${month}${view === "history" ? "&view=history" : ""}`;
+export function statementExportHref(clientId: string, month: string, view: ClientView, format: "legacy" | "v2" = "legacy"): string {
+  return `${STATEMENTS_BASE}/${encodeURIComponent(clientId)}/export.csv?month=${month}${view === "history" ? "&view=history" : ""}${format === "v2" ? "&format=v2" : ""}`;
 }
 export function statementPrintHref(clientId: string, month: string, view: ClientView): string {
   return `${STATEMENTS_BASE}/${encodeURIComponent(clientId)}/print?month=${month}${view === "history" ? "&view=history" : ""}`;
@@ -93,6 +95,19 @@ export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) =>
 export function visitFeeWithBasis(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
   const basis = feeBasisLabel(v.fee);
   return basis ? `${visitFeeText(v, fmt)} · ${basis}` : visitFeeText(v, fmt);
+}
+
+export function visitTaxText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string | null {
+  return v.fee.state === "recorded" ? formatRecordedTax(v.fee.tax, (c) => splitCurrency(fmt(c)).amount) : null;
+}
+
+export function visitOwedText(v: DocumentVisit, fmt: (cents: number) => string): string | null {
+  return v.owedCents !== null && v.owedCents > 0 ? `Balance due ${fmt(v.owedCents)}` : null;
+}
+
+export function balanceTaxText(doc: Pick<StatementDocument, "visits" | "balanceDue">, fmt: (cents: number) => string): string | null {
+  const b = doc.balanceDue.kind === "established" ? balanceBreakdown(doc.visits) : null;
+  return b ? formatRecordedTax(b.tax, (c) => splitCurrency(fmt(c)).amount, b.settledCents) : null;
 }
 
 export function moneyLineTexts(v: Pick<DocumentVisit | FeeItem, "lines">, fmt: (cents: number) => string): string[] {

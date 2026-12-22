@@ -18,6 +18,9 @@
 --                                                           service_role only, for the client portal after the app's
 --                                                           portal ownership check. Re-checks in SQL that the payment
 --                                                           belongs to that client of that studio.
+--   client_card_receipt_refunds(studio, client, attempt)     service_role only, for the client portal: the refunds and the
+--                                                           open refund review of that client's own card charge, so the
+--                                                           client's card receipt shows what was returned.
 --   claim_payment_receipt_send(studio, source, payment)     owner only. Takes the send claim (none or failed -> sending).
 --   settle_payment_receipt_send(studio, source, payment, outcome, failure_code)
 --                                                           owner only. sending -> sent, failed, or released (none).
@@ -36,8 +39,9 @@
 --
 -- WHO. Every command resolves the actor with session_actor_practitioner and refuses anyone but an owner of the studio.
 -- EXECUTE is revoked from public, anon and service_role and granted to authenticated only. The tables are readable by
--- the studio's owners and service_role; nobody writes them directly. issue_client_payment_receipt is the one
--- service_role command: revoked from public, anon and authenticated.
+-- the studio's owners and service_role; nobody writes them directly. The three portal commands
+-- (list_client_payment_receipts, issue_client_payment_receipt, client_card_receipt_refunds) are service_role only:
+-- revoked from public, anon and authenticated.
 begin;
 set local lock_timeout = '5s';
 
@@ -248,6 +252,21 @@ as $$
   limit 500;
 $$;
 
+-- Portal: the refunds of one client's own card charge, read live. Null when the charge is not that client's.
+create function public.client_card_receipt_refunds(p_studio_id uuid, p_client_id uuid, p_attempt_id uuid) returns jsonb
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select jsonb_build_object(
+    'refunds', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'currency', r.currency, 'amount_cents', r.amount_cents,
+                                                             'status', r.status) order by r.id)
+                         from public.payment_refunds r
+                         where r.studio_id = p_studio_id and r.attempt_id = a.id and not r.legacy), '[]'::jsonb),
+    'under_review', exists (select 1 from public.payment_refund_reviews v
+                            where v.studio_id = p_studio_id and v.attempt_id = a.id and v.resolved_at is null))
+  from public.payment_charge_attempts a
+  where a.id = p_attempt_id and a.studio_id = p_studio_id and a.client_id = p_client_id;
+$$;
+
 -- The issuing core, shared by the owner and portal commands. Callers authorize first.
 create function public.payment_receipt_issue_core(p_studio_id uuid, p_source text, p_payment_id uuid)
 returns table (result text, receipt_number integer, issued_at timestamptz, snapshot jsonb, current_state text, refunds jsonb)
@@ -408,6 +427,7 @@ revoke all privileges on function public.payment_receipt_current_state(uuid, tex
 revoke all privileges on function public.payment_receipt_issue_core(uuid, text, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.payment_receipt_refunds(uuid, text, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.list_client_payment_receipts(uuid, uuid) from public, anon, authenticated;
+revoke all privileges on function public.client_card_receipt_refunds(uuid, uuid, uuid) from public, anon, authenticated;
 revoke all privileges on function public.issue_payment_receipt(uuid, text, uuid) from public, anon, service_role;
 revoke all privileges on function public.issue_client_payment_receipt(uuid, uuid, text, uuid) from public, anon, authenticated;
 revoke all privileges on function public.claim_payment_receipt_send(uuid, text, uuid) from public, anon, service_role;
@@ -415,6 +435,7 @@ revoke all privileges on function public.settle_payment_receipt_send(uuid, text,
 grant execute on function public.issue_payment_receipt(uuid, text, uuid) to authenticated;
 grant execute on function public.issue_client_payment_receipt(uuid, uuid, text, uuid) to service_role;
 grant execute on function public.list_client_payment_receipts(uuid, uuid) to service_role;
+grant execute on function public.client_card_receipt_refunds(uuid, uuid, uuid) to service_role;
 grant execute on function public.claim_payment_receipt_send(uuid, text, uuid) to authenticated;
 grant execute on function public.settle_payment_receipt_send(uuid, text, uuid, text, text) to authenticated;
 

@@ -106,7 +106,7 @@ for (const w of WIDTHS) {
       await test.step("that client sees the same receipt in the portal; another client of the studio is refused", async () => {
         const portal = await portalPage(browser, seed, seed.clientId, { width: w.width, height: w.height });
         try {
-          await portal.goto("/portal/receipts");
+          await portal.goto("/portal?view=payments");
           const link = portal.getByTestId("portal-receipts").getByRole("link", { name: new RegExp(`^View receipt for ${w.method},`) });
           await expect(link).toHaveCount(1, { timeout: T });
           const href = await link.getAttribute("href");
@@ -119,7 +119,7 @@ for (const w of WIDTHS) {
 
           const other = await portalPage(browser, seed, stranger.clientId, { width: w.width, height: w.height });
           try {
-            await other.goto("/portal/receipts");
+            await other.goto("/portal?view=payments");
             await expect(other.getByTestId("portal-receipts").getByRole("link", { name: /^View receipt for/ })).toHaveCount(0);
             expect((await other.request.get(`${href}/download`)).status()).toBe(404);
             expect((await other.goto(href!))?.status()).toBe(404);
