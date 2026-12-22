@@ -4,6 +4,8 @@ import { unpaidItemKey } from "./attention-identity";
 import type { UnpaidAttention } from "./unpaid-attention";
 
 export const unpaidToken = (cents: number): string => `c${Math.max(0, Math.trunc(cents))}`;
+export const dismissalTokenOf = (visit: UnpaidAttention | undefined): string | null =>
+  visit?.balance.kind === "owed" ? unpaidToken(visit.balance.outstandingCents) : null;
 const centsOfToken = (token: string): number | null => (/^c\d{1,12}$/.test(token) ? Number(token.slice(1)) : null);
 
 export function unpaidStaysDismissed(dismissedCents: number, outstandingCents: number): boolean {
