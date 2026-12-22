@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 
 export type ConfirmDialogProps = {
   open: boolean;
@@ -13,6 +13,7 @@ export type ConfirmDialogProps = {
   tone?: "default" | "danger";
   pending?: boolean;
   error?: string | null;
+  confirmProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "aria-disabled" | "onPointerDown" | "onKeyDown">;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -31,6 +32,7 @@ export function ConfirmDialog({
   tone = "default",
   pending = false,
   error = null,
+  confirmProps,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -152,7 +154,8 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={pending}
             data-testid="confirm-dialog-confirm"
-            className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${confirmClass}`}
+            {...confirmProps}
+            className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${confirmProps ? "sm:min-w-64" : ""} ${confirmClass}`}
           >
             {pending ? busyLabel ?? "Working…" : confirmLabel}
           </button>

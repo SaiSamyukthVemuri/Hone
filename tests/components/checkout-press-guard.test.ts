@@ -84,8 +84,8 @@ const nothingRan = () => {
 async function open(card: CardOnFileStatus = "no_card", paymentState: AppointmentPaymentState = "chargeable") {
   await act(async () => root.render(createElement(DashboardCheckoutEntry, {
     appointmentId: "visit", startsAt: new Date(Date.now() - 60_000).toISOString(), status: "confirmed",
-    paymentState, cardOnFile: card, chartOpenable: true, children: null,
-  })));
+    paymentState, cardOnFile: card, chartOpenable: true,
+  } as Parameters<typeof DashboardCheckoutEntry>[0], null)));
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid="mark-appointment-complete"]')!.click(); });
 }
 async function openLoaded(state: unknown = NO_CARD, price: unknown = NINETY, card?: CardOnFileStatus) {
@@ -121,7 +121,8 @@ describe("a press that was not meant for the new words", () => {
     await states[0].answer(NO_CARD);
     await enter();
     await prices[0].answer(NINETY);
-    for (let i = 0; i < 60; i++) { await pass(33); await enter(true); }
+    await pass(1000); // the slowest keyboard setting waits this long before a held key repeats
+    for (let i = 0; i < 40; i++) { await enter(true); await pass(33); }
     nothingRan();
   });
 
@@ -175,7 +176,8 @@ describe("Complete appointment never turns into a payment by itself", () => {
     await states[0].answer(NO_CARD);
     await pass(3000);
     expect(usable()).toBe(false);
-    await pass(8000);
+    await pass(7000);
+    await pass(1000);
     expect(main().textContent).toBe("Complete appointment");
     expect(usable()).toBe(true);
     expect(said()).toContain("No fee could be confirmed for this visit");
@@ -192,6 +194,7 @@ describe("Complete appointment never turns into a payment by itself", () => {
   it("completes without a payment when pressed after the wait, with the late price on screen", async () => {
     await open();
     await pass(10_000);
+    await pass(1000);
     await states[0].answer(NO_CARD);
     await prices[0].answer(NINETY);
     await press();
@@ -204,6 +207,8 @@ describe("Complete appointment never turns into a payment by itself", () => {
     await open("card_on_file");
     await pick("Card");
     await pass(10_000);
+    await pass(1000);
+    expect(usable()).toBe(true);
     expect(main().textContent).toBe("Continue to card");
     await states[0].answer(NO_CARD);
     await prices[0].answer(NINETY);
