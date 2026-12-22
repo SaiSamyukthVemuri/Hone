@@ -125,10 +125,13 @@ export function revenueMonthFromStatement(input: {
   taxEvidence?: ReadonlyMap<string, VisitTaxEvidence> | null;
 }): { month: RevenueMonth; entries: RevenueEntry[] } {
   const entries: RevenueEntry[] = input.statement.visits.map((v) => {
-    let collected = 0, fullRefund = 0, partial = 0, waived = 0, unresolved = 0, feeLines = 0, otherMoney = 0;
+    let collected = 0, fullRefund = 0, partial = 0, waived = 0, unresolved = 0, feeLines = 0, feeCents = 0, feeRefundCents = 0, otherMoney = 0;
     for (const l of v.lines) {
-      if (l.kind === "collected_card_fee" || l.kind === "refunded_card_fee") feeLines += 1;
-      else if (COLLECTED.has(l.kind) || FULL_REFUND.has(l.kind) || l.kind === "waived") otherMoney += 1;
+      if (l.kind === "collected_card_fee" || l.kind === "refunded_card_fee") {
+        feeLines += 1;
+        feeCents += cents(l);
+        if (l.kind === "refunded_card_fee") feeRefundCents += cents(l);
+      } else if (COLLECTED.has(l.kind) || FULL_REFUND.has(l.kind) || l.kind === "waived") otherMoney += 1;
       if (COLLECTED.has(l.kind)) collected += cents(l);
       else if (FULL_REFUND.has(l.kind)) fullRefund += cents(l);
       else if (l.kind === "refunded_partial") partial += cents(l);
@@ -149,7 +152,7 @@ export function revenueMonthFromStatement(input: {
       waivedCents: waived,
       unresolvedCount: unresolved,
       treatmentMinutes: input.visitMinutes[v.appointmentId] ?? null,
-      taxCollectedCents: input.taxEvidence ? recordedVisitTax(input.taxEvidence.get(v.appointmentId), { grossCollectedCents: gross, refundsCents: refunds }) : null,
+      taxCollectedCents: input.taxEvidence ? recordedVisitTax(input.taxEvidence.get(v.appointmentId), { grossCollectedCents: gross, refundsCents: refunds, feeCollectedCents: feeCents, feeRefundsCents: feeRefundCents, unresolvedCount: unresolved }) : null,
     };
   });
   const fromVisits = sumEntries(entries);
