@@ -13,6 +13,7 @@ export const BROWSER_GROUPS = {
       "charting-new-view.spec.ts",
       "client-budget-context.spec.ts",
       "clinical-notes.spec.ts",
+      "press-during-page-change.spec.ts",
       "conditional-numbing-notes.spec.ts",
       "machine-first-charting.spec.ts",
       "machine-create-mode-journey.spec.ts",
