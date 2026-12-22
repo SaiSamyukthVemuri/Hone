@@ -72,8 +72,9 @@ alter table public.client_email_sends enable row level security;
 revoke all on public.client_email_sends from public, anon, authenticated, service_role;
 grant select on public.client_email_sends to service_role;
 
--- Returns 'claimed' (the caller sends, then records the result), 'duplicate' (already sent, in flight, or out of attempts)
--- or 'suppressed' (another email with the same suppression key was sent or is in flight inside the window).
+-- Returns 'claimed' (the caller sends, then records the result), 'duplicate' (already sent, or out of attempts), 'in_flight'
+-- (another caller holds the claim and may still fail, so a caller that can come back should) or 'suppressed' (another email
+-- with the same suppression key was sent or is in flight inside the window).
 -- A failed send, or a claim older than 5 minutes that never recorded a result, may be claimed again, at most 3 attempts.
 create function public.claim_client_email_send(
   p_studio_id uuid,
@@ -109,9 +110,10 @@ begin
    for update;
   v_found := found;
   if v_found then
-    if v_row.status = 'sent'
-       or (v_row.status = 'claimed' and v_row.claimed_at > v_now - interval '5 minutes')
-       or v_row.attempts >= 3 then
+    if v_row.status = 'claimed' and v_row.claimed_at > v_now - interval '5 minutes' then
+      return 'in_flight';
+    end if;
+    if v_row.status = 'sent' or v_row.attempts >= 3 then
       return 'duplicate';
     end if;
   end if;
@@ -141,7 +143,7 @@ begin
   values (p_studio_id, p_template_key, p_dedupe_key, p_suppress_key, 'claimed', 1, v_now, v_now)
   on conflict on constraint client_email_sends_once do nothing;
   if not found then
-    return 'duplicate';
+    return 'in_flight';
   end if;
   return 'claimed';
 end;
