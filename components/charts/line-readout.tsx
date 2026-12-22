@@ -47,7 +47,7 @@ export function LineReadout({
       <p data-chart-readout="" className="flex flex-col gap-x-4 gap-y-1 text-xs tabular-nums sm:flex-row sm:flex-wrap">
         <b className="font-semibold">{at.label}</b>
         {series.map((s, i) => (
-          <span key={s.name} className="flex items-center gap-2"><LineMark dashed={s.dashed} />{s.name} {at.values[i]?.text}</span>
+          <span key={s.name} className="flex items-center gap-2"><LineMark dashed={s.dashed} /><span><span className="text-fg-muted">{s.name}</span> <b className="font-medium">{at.values[i]?.text}</b></span></span>
         ))}
       </p>
       <div className="relative touch-pan-y" onPointerMove={follow} onPointerDown={follow}>
