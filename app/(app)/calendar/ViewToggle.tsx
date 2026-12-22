@@ -14,6 +14,7 @@ export function CalendarViewToggle({
   return (
     <SegmentedControl
       kind="links"
+      compact
       label="Calendar view"
       current={currentView}
       pendingLabel="Loading view…"

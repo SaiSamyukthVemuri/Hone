@@ -264,6 +264,7 @@ export function CalendarSidebar({
         <div className="flex flex-col gap-4 md:sticky md:top-4 md:max-h-[calc(100dvh-8rem)] md:overflow-y-auto md:px-1">
           <SegmentedControl
             kind="buttons"
+            compact
             label="Calendar sidebar mode"
             className="[&>button]:flex-1"
             value={mode}

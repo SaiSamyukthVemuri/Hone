@@ -158,6 +158,9 @@ Use `seriesTone(index)` for parts that have no meaning of their own. Fold small 
 | `buttons` | a choice that redraws something on the page | `aria-pressed` |
 | `tabs` | panels with `role="tabpanel"` | `role="tab"`, one tab stop, arrow keys |
 
+Every segment is 44px high (`DESIGN.md` law 5). `compact` makes it 36px for a mouse or trackpad and leaves touch at 44px.
+Ask for it only in a dense toolbar or beside a chart, never for the tabs that move between pages. With `segmentClass`, pass `SEGMENT_COMPACT`.
+
 ## Switch and SwitchRow
 
 ```tsx
