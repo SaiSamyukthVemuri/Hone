@@ -14,9 +14,11 @@ const body = (name: string) => {
 describe("0558 chart completion state", () => {
   it("has exactly one forward correction for laser charts and a reversible completion function", () => {
     expect(countVersion("0558")).toBe(1);
-    const redefines = versionsAbove("0558").filter((v) =>
-      readFileSync(join(process.cwd(), "supabase/migrations", fileForVersion(v)), "utf8").includes("create or replace function public.complete_session_chart("));
-    expect(redefines).toEqual(["0573"]);
+    const laterRedefinitions = versionsAbove("0558").filter((v) =>
+      /create or replace function public\.complete_session_chart\(/.test(
+        readFileSync(join(process.cwd(), "supabase/migrations", fileForVersion(v)), "utf8"),
+      ));
+    expect(laterRedefinitions).toEqual(["0573"]);
     expect(isRepoMax("0573")).toBe(true);
     const correction = readFileSync(join(process.cwd(), "supabase/migrations/0573_laser_chart_completion.sql"), "utf8");
     const undo = readFileSync(join(process.cwd(), "supabase/rollbacks/0573_laser_chart_completion.down.sql"), "utf8");
