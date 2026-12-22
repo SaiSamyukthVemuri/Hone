@@ -10,10 +10,6 @@ const PERIODS: Array<{ key: ReportingPeriod; label: string }> = [
   { key: "month", label: "This month" },
 ];
 
-function formatCad(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
 function Card({
   title,
   children,
@@ -42,7 +38,6 @@ function Stat({ label, value }: { label: string; value: string | number }) {
 
 export function PracticeSnapshot({
   metrics,
-  livemode = false,
   selectedDay,
   todayLocal,
   who = null,
@@ -50,7 +45,6 @@ export function PracticeSnapshot({
   children,
 }: {
   metrics: PracticeDashboardMetrics;
-  livemode?: boolean;
   selectedDay: string;
   todayLocal: string;
   who?: string | null;
@@ -58,7 +52,6 @@ export function PracticeSnapshot({
   children?: React.ReactNode;
 }) {
   const a = metrics.appointments;
-  const money = metrics.money;
   return (
     <section className="flex flex-col gap-4 rounded-xl border border-neutral-200 p-5 dark:border-neutral-800">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -87,68 +80,26 @@ export function PracticeSnapshot({
       </div>
       </div>
 
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        <Card title={`Appointments ${metrics.periodLabel}`}>
-          <p className="text-3xl font-semibold tabular-nums">{a.total}</p>
-          <p className="text-xs text-neutral-500">
-            {a.total === 1 ? "appointment" : "appointments"}{" "}
-            {metrics.periodLabel}
-          </p>
-          <Stat label="Completed" value={a.completed} />
-          <Stat label="Upcoming" value={a.upcoming} />
-          <Stat label="Cancelled" value={a.cancelled} />
-          <Stat label="No-shows" value={a.noShows} />
-          {!staffManaged && (
-            <Stat label="Late cancellations" value={a.lateCancellations} />
-          )}
-        </Card>
-
-        {money && (
-          <Card title="Service value">
-            <Stat
-              label="Booked service value"
-              value={formatCad(money.bookedValueCents)}
-            />
-            <Stat
-              label="Completed service value"
-              value={formatCad(money.completedValueCents)}
-            />
-            <p className="text-[11px] text-neutral-500">
-              Values are based on booked service prices, not collected live
-              payments.
+      <Card title={`Appointments ${metrics.periodLabel}`}>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-10">
+          <div className="shrink-0">
+            <p className="text-3xl font-semibold tabular-nums">{a.total}</p>
+            <p className="text-xs text-neutral-500">
+              {a.total === 1 ? "appointment" : "appointments"}{" "}
+              {metrics.periodLabel}
             </p>
-          </Card>
-        )}
-
-        {money && (
-          <Card title="Payments">
-            <Stat label="Live payments" value={livemode ? "On" : "Off"} />
-            {!livemode && <Stat label="Test payments" value="Available" />}
-            {!livemode && (
-              <Stat label="Collected revenue" value="Not enabled yet" />
+          </div>
+          <div className="grid min-w-0 flex-1 gap-x-10 gap-y-2 sm:grid-cols-2">
+            <Stat label="Completed" value={a.completed} />
+            <Stat label="Upcoming" value={a.upcoming} />
+            <Stat label="Cancelled" value={a.cancelled} />
+            <Stat label="No-shows" value={a.noShows} />
+            {!staffManaged && (
+              <Stat label="Late cancellations" value={a.lateCancellations} />
             )}
-            <div className="mt-1 border-t border-neutral-200 pt-2 dark:border-neutral-800">
-              <p className="text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-                {livemode ? "Live payments" : "Test mode only"} (
-                {metrics.periodLabel})
-              </p>
-              <Stat
-                label={livemode ? "Payments charged" : "Test payments charged"}
-                value={money.testPayments.charged}
-              />
-              <Stat
-                label={livemode ? "Refunds" : "Test refunds"}
-                value={money.testPayments.refunds}
-              />
-            </div>
-            {!livemode && (
-              <p className="text-[11px] text-neutral-500">
-                Collected revenue will appear after live payments are enabled.
-              </p>
-            )}
-          </Card>
-        )}
-      </div>
+          </div>
+        </div>
+      </Card>
       {children}
     </section>
   );

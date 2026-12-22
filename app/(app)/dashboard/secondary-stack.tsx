@@ -32,6 +32,7 @@ import { loadMyDismissals, restoreResolvedDismissals } from "@/lib/dashboard/att
 import { dashboardDismissalsEnabled } from "@/lib/dashboard/dismissals-gate";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
 import { loadUnpaidAttention, UNPAID_DEFAULT_WINDOW_DAYS } from "@/lib/dashboard/unpaid-attention";
+import { dismissedUnpaidKeys } from "@/lib/dashboard/unpaid-dismissal";
 import type { IntakeAwaitingReview } from "@/lib/dashboard/intakes-awaiting-review";
 import {
   buildGettingStarted,
@@ -39,7 +40,6 @@ import {
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { inferStripeLivemode } from "@/lib/stripe/server";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type AttentionSources = readonly [
@@ -182,7 +182,6 @@ export async function SecondaryStack({
       {isOwner && practiceMetrics && (
         <PracticeSnapshot
           metrics={practiceMetrics}
-          livemode={inferStripeLivemode()}
           selectedDay={selectedDayLocal}
           todayLocal={todayLocal}
           who={who}
@@ -470,7 +469,7 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
     if (!dashboardDismissalsEnabled()) return { shown: model, unpaid, dismissed: [], dismissalsEnabled: false, dismissalsUnavailable: false, countKnown };
     const read = await loadMyDismissals(props.studioId);
     if (!read.ok) return { shown: model, unpaid, dismissed: [], dismissalsEnabled: true, dismissalsUnavailable: true, countKnown };
-    const { shown, dismissed } = applyDismissals(model, read.rows);
+    const { shown, dismissed } = applyDismissals(model, read.rows, dismissedUnpaidKeys(unpaidRead?.ok ? unpaidRead.items : [], read.rows));
     await restoreResolvedDismissals(
       props.studioId,
       resolvedStudioDismissalKeys(model, read.rows, { suppliesMayBeCapped }),
