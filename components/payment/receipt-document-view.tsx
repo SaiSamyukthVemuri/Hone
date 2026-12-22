@@ -3,12 +3,13 @@ import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import type { ReceiptDocument } from "@/lib/billing/receipt-document";
 
-export function ReceiptDocumentView({ doc, backHref, backLabel, downloadHref, actions }: {
+export function ReceiptDocumentView({ doc, backHref, backLabel, downloadHref, actions, ownerNote }: {
   doc: ReceiptDocument;
   backHref: string;
   backLabel: string;
   downloadHref: string;
   actions?: React.ReactNode;
+  ownerNote?: string;
 }) {
   return (
     <div className="mx-auto flex w-full max-w-2xl flex-col gap-4">
@@ -28,8 +29,10 @@ export function ReceiptDocumentView({ doc, backHref, backLabel, downloadHref, ac
         </div>
       </div>
 
+      {ownerNote && <p className="text-sm text-fg-muted print:hidden">{ownerNote}</p>}
+
       <article
-        aria-label="Payment receipt"
+        aria-label={doc.pdfHeading}
         data-testid="payment-receipt"
         className="rounded-lg border border-line bg-surface p-6 text-neutral-900 shadow-sm sm:p-8 print:border-0 print:p-0 print:shadow-none"
       >
@@ -49,7 +52,7 @@ export function ReceiptDocumentView({ doc, backHref, backLabel, downloadHref, ac
         </dl>
 
         {doc.contact && <p className="mt-6 text-sm break-words">{doc.contact.line}</p>}
-        <p className="mt-4 text-xs text-neutral-600">{doc.taxDisclaimer}</p>
+        {doc.taxDisclaimer && <p className="mt-4 text-xs text-neutral-600">{doc.taxDisclaimer}</p>}
         {doc.supportLine && <p className="mt-2 text-xs text-neutral-600">{doc.supportLine}</p>}
         {doc.platformNote && <p className="mt-3 text-xs text-neutral-500">{doc.platformNote}</p>}
         <p className="mt-6 text-xs text-neutral-500">{doc.pdfFooter}</p>

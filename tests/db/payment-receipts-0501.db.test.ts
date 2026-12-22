@@ -251,6 +251,29 @@ describe("0501 frozen snapshot: an issued receipt never changes", () => {
     });
   });
 
+  it("a waiver freezes the visit's own fee, so a part waiver keeps its remaining balance, and a payment carries no fee", async () => {
+    const priced = async () => {
+      const s = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none",
+        bookedService: { name: "Synthetic service", priceCents: 8000 } });
+      created.push(s.studioId);
+      return s;
+    };
+    const part = await priced();
+    expect((await issue(part, "settlement", await settle(part, part.appointmentId, "waived", 5000))).snapshot)
+      .toMatchObject({ fee_cents: 8000, waived_cents: 5000, amount_paid_cents: 0 });
+
+    const zeroed = await priced();
+    const adjusted = await owner(zeroed, (q) => q(
+      `select * from public.record_adjusted_appointment_settlement(p_studio_id => $1, p_appointment_id => $2, p_method => 'waived', p_amount_cents => 8000,
+         p_note => null, p_livemode => false, p_reference_fee_cents => 8000, p_final_fee_cents => 0, p_fee_adjustment_reason => 'Synthetic reason')`,
+      [zeroed.studioId, zeroed.appointmentId]));
+    expect(adjusted.rows[0].result).toBe("recorded");
+    expect((await issue(zeroed, "settlement", adjusted.rows[0].settlement_id)).snapshot).toMatchObject({ fee_cents: 8000, waived_cents: 8000 });
+
+    const paid = await priced();
+    expect((await issue(paid, "settlement", await settle(paid, paid.appointmentId, "paid_cash", 8000))).snapshot).toMatchObject({ fee_cents: null });
+  });
+
   it("a superseded payment keeps its issued receipt, unchanged, and reports the adjustment live", async () => {
     const s = await studio();
     const payment = await settle(s, s.appointmentId);

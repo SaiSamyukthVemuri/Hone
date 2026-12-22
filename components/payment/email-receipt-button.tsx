@@ -10,7 +10,7 @@ const MESSAGE: Record<RecordedReceiptEmailResult, string> = {
   sent: "Receipt emailed to the client.",
   already_sent: "This receipt was already emailed.",
   in_flight: "This receipt is being sent. Check again shortly.",
-  not_live: "Emailing this receipt is not switched on yet. Download the PDF instead.",
+  switched_off: "Emailing this receipt is not switched on yet. Download the PDF instead.",
   no_email: "The client has no email address.",
   unavailable: "The receipt could not be emailed. Try again.",
   failed: "The email could not be sent. Try again.",

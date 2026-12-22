@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
-  live: false,
+  enabled: true,
   view: vi.fn(),
   send: vi.fn(),
   rpc: vi.fn(),
@@ -9,7 +9,7 @@ const m = vi.hoisted(() => ({
   email: "client@example.test" as string | null,
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => m.live }));
+vi.mock("@/lib/billing/recorded-receipts-gate", () => ({ clientRecordedReceiptsEnabled: () => m.enabled }));
 vi.mock("@/lib/billing/owner-recorded-payment-receipt-view", () => ({ loadOwnerRecordedPaymentReceiptView: m.view }));
 vi.mock("@/lib/email/send-appointment", () => ({ sendEmailSafely: m.send }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: m.alert }));
@@ -30,14 +30,14 @@ const id = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, "0")
 const args = { viewer: { role: "owner" }, studioId: id(1), clientId: id(2), reference: { source: "settlement" as const, id: id(3) } };
 const document = buildRecordedPaymentReceiptDocument({
   source: "settlement", id: id(3), appointmentId: id(4), method: "waived", amountCents: 8000, currency: "cad",
-  recordedAt: "2026-12-01T15:00:00.000Z", confirmedAt: null, tax: null, visitBill: null, refunds: [], refundedCents: 0, netCents: 8000,
-}, { studioName: "Willow Studio", studioContactEmail: "desk@willow.example", clientName: "Dana", documentClientName: null }, "000042");
+  recordedAt: "2026-12-01T15:00:00.000Z", confirmedAt: null, tax: null, originalFeeCents: 8000, visitBill: null, refunds: [], refundedCents: 0, netCents: 8000,
+}, { studioName: "Willow Studio", studioContactEmail: "desk@willow.example", clientName: "Dana", documentClientName: null, timezone: "America/Toronto" }, "000042");
 
 const rpcCalls = () => m.rpc.mock.calls.map(([name, params]) => [name, params.p_outcome ?? null]);
 
 beforeEach(() => {
   vi.resetAllMocks();
-  m.live = false;
+  m.enabled = true;
   m.email = "client@example.test";
   m.view.mockResolvedValue({ ok: true, document });
   m.rpc.mockImplementation(async (name: string) => ({ data: name === "claim_payment_receipt_send" ? "claimed" : "settled", error: null }));
@@ -51,14 +51,15 @@ describe("emailing a studio-recorded receipt", () => {
     const mail = m.send.mock.calls[0][0];
     expect(mail.to).toBe("client@example.test");
     expect(mail.text).toContain("Receipt number: 000042");
-    expect(mail.text).toContain("Total paid: $0.00 CAD");
-    expect(mail.attachments[0].filename).toMatch(/^fee-waiver-receipt-.*\.pdf$/);
+    expect(mail.text).toContain("Remaining balance: $0.00 CAD");
+    expect(mail.subject).toBe("Fee waiver confirmation from Willow Studio");
+    expect(mail.attachments[0].filename).toMatch(/^fee-waiver-confirmation-.*\.pdf$/);
     expect(rpcCalls()).toEqual([["claim_payment_receipt_send", null], ["settle_payment_receipt_send", "sent"]]);
   });
 
-  it("is refused in live mode before any read, claim or send (the 4 Jul wording covers cards only)", async () => {
-    m.live = true;
-    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("not_live");
+  it("is refused while the operator switch is off, before any read, claim or send", async () => {
+    m.enabled = false;
+    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("switched_off");
     expect(m.view).not.toHaveBeenCalled();
     expect(m.rpc).not.toHaveBeenCalled();
     expect(m.send).not.toHaveBeenCalled();

@@ -93,6 +93,8 @@ for (const viewport of VIEWPORTS) {
     await expect(page.getByTestId("payment-receipt")).toBeVisible();
     await expect(rows(page)).toContainText("Cash");
     await expect(rows(page)).toContainText("$45.20 CAD");
+    await expect(page.getByTestId("payment-receipt")).toContainText("Thank you for your payment of $45.20 CAD to ");
+    await expect(page.getByTestId("payment-receipt")).not.toContainText(/outside Hone|via Hone|studio-recorded|UTC/i);
     const cashNumber = await receiptNumber(page);
     await shot(page, `${viewport.width}-cash-receipt`);
     await page.reload();
@@ -100,8 +102,11 @@ for (const viewport of VIEWPORTS) {
 
     await page.goto(`/clients/${client.clientId}?tab=billing`);
     await panel(page).getByRole("link", { name: /^View receipt for Fee waived, \$0\.00 CAD/ }).click();
-    await expect(page.getByTestId("payment-receipt")).toContainText("Fee waiver receipt");
-    await expect(rows(page)).toContainText("Waived");
+    await expect(page.getByTestId("payment-receipt")).toContainText("Fee waiver confirmation");
+    await expect(page.getByTestId("payment-receipt")).toContainText("has waived your $80.00 CAD fee. No payment is required.");
+    await expect(rows(page)).toContainText("Amount waived");
+    await expect(rows(page)).toContainText("Remaining balance");
+    await expect(rows(page)).not.toContainText("Payment method");
     await expect(rows(page)).toContainText("$0.00 CAD");
     await expect(rows(page)).not.toContainText("HST");
     expect(await receiptNumber(page)).not.toBe(cashNumber);
@@ -113,7 +118,7 @@ for (const viewport of VIEWPORTS) {
     await expect(status).toHaveText(first ? "Receipt emailed to the client." : "This receipt was already emailed.");
     await shot(page, `${viewport.width}-waiver-receipt`);
     await expect.poll(() => readResendLedger(mark, { to: clientEmail }).length).toBe(first ? 1 : 0);
-    if (first) expect(readResendLedger(mark, { to: clientEmail })[0].subject).toBeTruthy();
+    if (first) expect(readResendLedger(mark, { to: clientEmail })[0].subject).toContain("Fee waiver confirmation from ");
 
     await page.goto(`/financials/statements/${client.clientId}?view=history`);
     const visitRows = page.locator('section[aria-labelledby="cs-visits"] details > summary');

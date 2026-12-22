@@ -2,16 +2,18 @@ import type { ReceiptDetailRow, ReceiptDocument } from "@/lib/billing/receipt-do
 import type { ReceiptSource } from "@/lib/billing/receipt-number";
 import {
   buildRecordedPaymentReceiptDocument,
+  formatReceiptDate,
   type RecordedPaymentDetails,
   type RecordedPaymentIdentity,
   type RecordedPaymentReference,
   type RecordedReceiptMethod,
+  type RecordedReceiptState,
 } from "@/lib/billing/recorded-payment-receipt";
 import type { ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
 import { clientCommunicationName } from "@/lib/clients/identity";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 
-export type ReceiptState = "current" | "voided" | "superseded";
+export type ReceiptState = RecordedReceiptState;
 
 export type ReceiptSnapshot = {
   source: ReceiptSource;
@@ -19,6 +21,7 @@ export type ReceiptSnapshot = {
   currency: "cad" | "usd";
   amountPaidCents: number;
   waivedCents: number | null;
+  feeCents: number | null;
   paidAt: string;
   taxScope: "payment" | "visit_bill";
   bill: { id: string; totalCents: number } | null;
@@ -90,6 +93,7 @@ export function parseReceiptSnapshot(raw: unknown): ReceiptSnapshot | null {
     currency: r.currency,
     amountPaidCents: r.amount_paid_cents,
     waivedCents: cents(r.waived_cents) ? r.waived_cents : null,
+    feeCents: cents(r.fee_cents) ? r.fee_cents : null,
     paidAt,
     taxScope: r.tax_scope === "visit_bill" ? "visit_bill" : "payment",
     bill: bill && text(bill.id) && cents(bill.total_cents) ? { id: bill.id as string, totalCents: bill.total_cents as number } : null,
@@ -137,6 +141,7 @@ export function frozenRecordedPayment(
       ? { registration: snapshot.taxRegistration, subtotalCents: snapshot.subtotalCents, taxCents: snapshot.taxCents,
           taxDate: snapshot.taxDate, lines: snapshot.taxLines }
       : null,
+    originalFeeCents: snapshot.feeCents,
     visitBill: snapshot.bill,
     refunds,
     refundedCents,
@@ -153,20 +158,20 @@ export function frozenIdentity(snapshot: ReceiptSnapshot): RecordedPaymentIdenti
     }),
     clientName: clientCommunicationName({ name: snapshot.clientName, preferred_name: snapshot.clientPreferredName }),
     documentClientName: null,
+    timezone: snapshot.studio.timezone,
   };
 }
 
 const ADJUSTMENT: Record<Exclude<ReceiptState, "current">, string> = {
-  voided: "This payment was later voided by the studio.",
-  superseded: "This payment was later corrected by the studio. This receipt shows it as issued.",
+  voided: "This was later voided by the studio.",
+  superseded: "This was later corrected by the studio.",
 };
 
 export function withFrozenFacts(document: ReceiptDocument, snapshot: ReceiptSnapshot | null, state: ReceiptState): ReceiptDocument {
   if (!snapshot) return document;
   const rows: ReceiptDetailRow[] = [...document.detailRows];
   if (snapshot.appointmentStartsAt) {
-    const date = new Intl.DateTimeFormat("en-CA", { dateStyle: "long", timeZone: snapshot.studio.timezone })
-      .format(new Date(snapshot.appointmentStartsAt));
+    const date = formatReceiptDate(new Date(snapshot.appointmentStartsAt), snapshot.studio.timezone);
     const after = rows.findIndex((row) => row.label === "Service");
     rows.splice(after >= 0 ? after + 1 : Math.min(rows.length, 1), 0, { label: "Appointment date", value: date, monospace: false });
   }
@@ -190,5 +195,5 @@ export function buildIssuedRecordedReceipt(
     ? { ...frozenIdentity(issued.snapshot), documentClientName: liveIdentity?.documentClientName ?? null }
     : liveIdentity;
   if (!details || !identity) return null;
-  return withFrozenFacts(buildRecordedPaymentReceiptDocument(details, identity, issued.number), issued.snapshot, issued.state);
+  return withFrozenFacts(buildRecordedPaymentReceiptDocument(details, identity, issued.number, issued.state), issued.snapshot, issued.state);
 }

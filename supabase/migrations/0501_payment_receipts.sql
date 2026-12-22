@@ -26,9 +26,9 @@
 --                                                           owner only. sending -> sent, failed, or released (none).
 --
 -- FROZEN. snapshot is written once, at issue, by payment_receipt_snapshot from database rows only (never from the
--- caller): amounts, currency, method, subtotal, tax and its itemized lines, the tax registration of the sale's own tax
--- settings version, payment and appointment dates, service, client name and the studio's business details. A later
--- edit to the studio, client, service or tax settings never changes an issued receipt. Refunds, voids and
+-- caller): amounts, a waiver's original fee, currency, method, subtotal, tax and its itemized lines, the tax
+-- registration of the sale's own tax settings version, payment and appointment dates, service, client name and the
+-- studio's business details. A later edit to the studio, client, service or tax settings never changes an issued receipt. Refunds, voids and
 -- supersessions are read live and shown after the frozen sale, so the original history stays as issued.
 --
 -- PREREQUISITES. Reads sale_tax_lines and the tax columns of 0442, 0446 and 0460, so those apply first.
@@ -126,7 +126,7 @@ declare
   v_appointment uuid; v_method text; v_amount integer; v_currency text; v_paid_at timestamptz;
   v_sale_kind text; v_sale_id uuid; v_settings uuid; v_subtotal integer; v_tax integer; v_tax_date date;
   v_tax_scope text := 'payment';
-  v_bill_id uuid; v_bill_total integer; v_client uuid; v_found boolean := false;
+  v_bill_id uuid; v_bill_total integer; v_fee integer; v_client uuid; v_found boolean := false;
   v_out jsonb;
 begin
   if p_source = 'charge_attempt' then
@@ -149,9 +149,12 @@ begin
     left join public.visit_bills b on b.id = e.bill_id and b.studio_id = e.studio_id
     where e.id = p_payment_id and e.studio_id = p_studio_id;
   elsif p_source = 'settlement' then
+    -- A waiver whose fee was set to $0.00 keeps the booked fee it forgave in reference_fee_cents.
     select true, t.appointment_id, t.method, t.amount_cents, t.currency, t.recorded_at,
-           'settlement', t.id, t.tax_settings_id, t.subtotal_cents, t.tax_cents, t.tax_date
-      into v_found, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date
+           'settlement', t.id, t.tax_settings_id, t.subtotal_cents, t.tax_cents, t.tax_date,
+           case when t.method = 'waived' then coalesce(nullif(t.quoted_amount_cents, 0), t.reference_fee_cents, t.quoted_amount_cents) end
+      into v_found, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date,
+           v_fee
     from public.appointment_settlements t
     where t.id = p_payment_id and t.studio_id = p_studio_id;
   end if;
@@ -169,6 +172,7 @@ begin
     'currency', v_currency,
     'amount_paid_cents', case when v_method = 'waived' then 0 else v_amount end,
     'waived_cents', case when v_method = 'waived' then v_amount end,
+    'fee_cents', v_fee,
     'paid_at', v_paid_at,
     'tax_scope', v_tax_scope,
     'bill', case when v_bill_id is not null then jsonb_build_object('id', v_bill_id, 'total_cents', v_bill_total) end,

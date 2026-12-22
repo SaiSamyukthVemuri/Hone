@@ -3,16 +3,16 @@ import "server-only";
 import { loadOwnerRecordedPaymentReceiptView } from "@/lib/billing/owner-recorded-payment-receipt-view";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import type { RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
+import { clientRecordedReceiptsEnabled } from "@/lib/billing/recorded-receipts-gate";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
 import { resolveReplyTo } from "@/lib/email/studio-identity";
 import { renderReceiptEmail } from "@/lib/email/templates/payment-receipt";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { recordOpsAlert } from "@/lib/ops/alerts";
-import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 
 export type RecordedReceiptEmailResult =
-  | "sent" | "already_sent" | "in_flight" | "not_live" | "no_email" | "unavailable" | "failed" | "not_authorized";
+  | "sent" | "already_sent" | "in_flight" | "switched_off" | "no_email" | "unavailable" | "failed" | "not_authorized";
 
 const FAILURE_SLUG = /^[a-z][a-z0-9_]{1,63}$/;
 
@@ -23,8 +23,7 @@ export async function sendRecordedPaymentReceipt(args: {
   reference: RecordedPaymentReference;
 }): Promise<RecordedReceiptEmailResult> {
   if (args.viewer.role !== "owner") return "not_authorized";
-  // Constraint: the 4 Jul live receipt wording is card-only; no live non-card receipt email.
-  if (inferStripeLivemode()) return "not_live";
+  if (!clientRecordedReceiptsEnabled()) return "switched_off";
 
   const view = await loadOwnerRecordedPaymentReceiptView(args);
   if (!view.ok) return view.reason === "not_authorized" ? "not_authorized" : "unavailable";

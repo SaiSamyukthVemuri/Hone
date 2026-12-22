@@ -940,7 +940,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const notifications = <Suspense fallback={<p>Loading your reminders…</p>}><PortalNotifications studioId={session.studioId} clientId={session.clientId} /></Suspense>;
   const documents = (kind: "forms" | "receipts") => (
     <Suspense fallback={<p>Loading {kind}…</p>}>
-      <PortalDocuments kind={kind} studioId={session.studioId} clientId={session.clientId} />
+      <PortalDocuments kind={kind} studioId={session.studioId} clientId={session.clientId} timezone={studio.timezone} />
     </Suspense>
   );
   const signedTreatmentConsents = signedConsentTemplates.filter((t) => t.form_type === "treatment_consent");

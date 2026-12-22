@@ -39,6 +39,7 @@ export default async function RecordedPaymentReceiptPage({
       backHref={sessionId ? `/clients/${clientId}/sessions/${sessionId}` : `/clients/${clientId}`}
       backLabel={sessionId ? "Back to visit" : "Back to client"}
       downloadHref={recordedPaymentReceiptDownloadHref(clientId, reference, studio.id)}
+      ownerNote="Recorded by your studio. Hone did not process a card payment for it."
       actions={<EmailReceiptButton clientId={clientId} source={reference.source} paymentId={reference.id} studioId={studio.id} />}
     />
   );
