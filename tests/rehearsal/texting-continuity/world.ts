@@ -99,6 +99,7 @@ export async function seedWorld(): Promise<World> {
   for (const p of ["stopped", "stopped_then_started", "started_on_new", "stopped_in_the_gap", "stopped_on_new", "stopped_in_the_rollback", "changed_phone_after_the_apply"] as const) {
     w.people[p] = await addClient(w, { consented: true });
   }
+  await setAdmission(w, "waitlist");
   w.waitlist.answered_yes = await joinWaitlist(w, true);
   w.waitlist.answered_no = await joinWaitlist(w, false);
   w.waitlist.recorded_by_studio = await joinWaitlist(w, null);
@@ -112,13 +113,15 @@ export async function seedWorld(): Promise<World> {
   return w;
 }
 
+export const setAdmission = (w: World, mode: "open" | "waitlist") =>
+  adminTx(async (q) => {
+    await q("select set_config('hone.admission_mode_studio_id', $1, true)", [w.studio.studioId]);
+    await q("update public.studios set new_client_admission_mode = $2, new_client_admission_mode_set_at = now() where id = $1", [w.studio.studioId, mode]);
+  });
+
 async function joinWaitlist(w: World, answer: boolean | null): Promise<Entry> {
   const number = phone();
   const email = `waitlist-${randomUUID().slice(0, 8)}@harness.local`;
-  await adminTx(async (q) => {
-    await q("select set_config('hone.admission_mode_studio_id', $1, true)", [w.studio.studioId]);
-    await q("update public.studios set new_client_admission_mode = 'waitlist', new_client_admission_mode_set_at = now() where id = $1 and new_client_admission_mode is distinct from 'waitlist'", [w.studio.studioId]);
-  });
   const joined =
     answer === null
       ? await adminQuery("select * from public.join_new_client_waitlist($1, 'Rehearsal Prospect', $2, $3)", [w.studio.studioId, email, number])

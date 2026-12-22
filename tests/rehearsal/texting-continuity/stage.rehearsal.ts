@@ -12,7 +12,7 @@ import { EXPECTED, EXPECTED_WAITLIST, RELEASE, type Person, type Stage, type Wai
 import { RECOVERY, runbookSql } from "./runbook-sql";
 import {
   addClient, AUTH_TOKEN, book, changePhone, fakeProviders, inviteAgain, kindOf, loadWorld, newSid, ORIGIN, reservePhones, saveResult, saveWorld,
-  seedWorld, SHARED_NUMBER, twilioRequest, wordingOf, zoneAtNight, type Kind, type Provider, type World,
+  seedWorld, setAdmission, SHARED_NUMBER, twilioRequest, wordingOf, zoneAtNight, type Kind, type Provider, type World,
 } from "./world";
 
 const STAGE = process.env.REHEARSAL_STAGE as Stage;
@@ -134,7 +134,9 @@ async function agreeOnTheBookingForm(name: Person) {
     fields[copy.APPOINTMENT_SMS_CONSENT_VERSION_FIELD!] = copy.APPOINTMENT_SMS_CONSENT_VERSION!;
   }
   for (const [k, v] of Object.entries(fields)) form.set(k, v);
+  await setAdmission(w, "open");
   const booked = await slots.publicBookAppointmentAction(form);
+  await setAdmission(w, "waitlist");
   expect(booked).toMatchObject({ ok: true });
   const row = (await adminQuery("select id, phone from public.clients where studio_id = $1 and coalesce(email, pending_email) = $2", [w.studio.studioId, email])).rows[0]!;
   w.people[name] = { id: String(row.id), phone: spare.phone, email };
