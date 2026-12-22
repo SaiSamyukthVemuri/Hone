@@ -18,6 +18,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/booking/queries", () => ({ getActiveServices: async () => [{}] }));
+vi.mock("@/lib/booking/new-client-admission", () => ({ getNewClientAdmissionMode: async () => ({ ok: true, mode: "open" }) }));
 vi.mock("@/lib/consent/launch-readiness", () => ({
   CONSENT_SETTINGS_HREF: "/settings/consent",
   getTreatmentConsentReadiness: async () => ({ ok: true, ready: true }),
@@ -31,7 +32,7 @@ function paymentsItem(paymentAttempts: number | null) {
   const signals = {
     studioName: "Synthetic Studio",
     practitionerName: "Synthetic",
-    hasSlug: true,
+    bookingPage: { state: "ready" as const },
     activeServices: 1,
     appointments: 1,
     clients: 1,

@@ -2,7 +2,7 @@
 
 import { useTransition, useState } from "react";
 import { useRouter } from "next/navigation";
-import { actionFailureMessage } from "@/lib/actions/action-result";
+import { actionFailureMessage, isActionFailure } from "@/lib/actions/action-result";
 import {
   startStripeConnectOnboardingAction,
   refreshStripeStatusAction,
@@ -104,7 +104,8 @@ export function PaymentsSettings({
     setHint(null);
     startTransition(async () => {
       try {
-        await startStripeConnectOnboardingAction();
+        const refused = await startStripeConnectOnboardingAction();
+        if (isActionFailure(refused)) setError(refused.error);
       } catch (err) {
         if (isRedirectSignal(err)) throw err;
         setError(actionFailureMessage(err, ONBOARDING_FAILURE));
@@ -132,7 +133,8 @@ export function PaymentsSettings({
     setHint(null);
     startTransition(async () => {
       try {
-        await openStripeDashboardAction();
+        const refused = await openStripeDashboardAction();
+        if (isActionFailure(refused)) setError(refused.error);
       } catch (err) {
         if (isRedirectSignal(err)) throw err;
         setError(actionFailureMessage(err, DASHBOARD_FAILURE));

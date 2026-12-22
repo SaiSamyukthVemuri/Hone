@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
+import { spinnerClasses } from "@/components/ui/spinner";
 import { findClients, type FinderClient } from "@/lib/finance/statement-directory";
 import { FINDER_INITIAL, onFinderInput, onFinderKey, type FinderKey, type FinderKeyState } from "@/lib/finance/statement-finder-keys";
 import { FINDER_NO_MATCH, FINDER_PROMPT, clientStatementHref, clientsListHref, finderOptionLine } from "@/lib/finance/statement-screen";
@@ -25,6 +26,8 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
   const listId = useId();
   const inputRef = useRef<HTMLInputElement>(null);
   const [state, setState] = useState<FinderKeyState>(FINDER_INITIAL);
+  const [opening, startOpening] = useTransition();
+  const [openingName, setOpeningName] = useState("");
   const counts = useMemo(() => (monthVisits === null ? null : new Map(Object.entries(monthVisits))), [monthVisits]);
   const searchable = useMemo<FinderClient[]>(() => clients.map((c) => ({ id: c.id, name: c.displayName, preferredName: null, archived: c.archived })), [clients]);
   const outcome = useMemo(() => findClients(searchable, state.query, counts), [searchable, state.query, counts]);
@@ -37,8 +40,12 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
 
   const open = (index: number) => {
     const o = options[index];
-    if (!o) return;
-    router.push(clientStatementHref(o.clientId, month, o.monthVisitCount === 0 ? "history" : "month"));
+    if (!o || opening) return;
+    setOpeningName(o.displayName);
+    startOpening(() => {
+      router.push(clientStatementHref(o.clientId, month, o.monthVisitCount === 0 ? "history" : "month"));
+      setState(FINDER_INITIAL);
+    });
   };
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
@@ -64,6 +71,7 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
         autoComplete="off"
         aria-autocomplete="list"
         aria-expanded={expanded}
+        aria-busy={opening || undefined}
         aria-controls={listId}
         aria-activedescendant={expanded && state.active !== null ? `${listId}-opt-${state.active}` : undefined}
         placeholder="Find a client…"
@@ -72,8 +80,13 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
         onKeyDown={onKeyDown}
         className={cx("w-full rounded-lg border border-line-strong bg-surface px-3 py-2 text-sm text-fg placeholder:text-fg-muted", CONTROL_MIN_TOUCH, FOCUS_RING)}
       />
+      {opening ? (
+        <span aria-hidden="true" className="pointer-events-none absolute right-3 top-3.5 bg-surface text-fg-muted">
+          <span className={cx("block", spinnerClasses("sm"))} />
+        </span>
+      ) : null}
       <p className="sr-only" role="status" aria-live="polite">
-        {outcome.state === "results" ? `${options.length} ${options.length === 1 ? "client" : "clients"} found` : outcome.state === "none" ? FINDER_NO_MATCH : ""}
+        {opening ? `Opening ${openingName}…` : outcome.state === "results" ? `${options.length} ${options.length === 1 ? "client" : "clients"} found` : outcome.state === "none" ? FINDER_NO_MATCH : ""}
       </p>
       {expanded ? (
         <div id={listId} className="absolute z-10 mt-1 w-full rounded-xl border border-line-strong bg-surface p-1 shadow-lg">
@@ -92,6 +105,7 @@ export function ClientFinder({ month, monthLabel, clients, monthVisits, lastVisi
                   aria-selected={state.active === i}
                   onMouseDown={(e) => {
                     e.preventDefault();
+                    if (!opening) setState((s) => ({ ...s, active: i }));
                     open(i);
                   }}
                   onMouseEnter={() => setState((s) => ({ ...s, active: i }))}
