@@ -356,15 +356,15 @@ async function settingsPage() {
       asks: /<form|type="checkbox"|Request|approval/i.test(html),
     };
   };
-  const willow = await look();
+  const listed = await look();
   const requests = Number((await adminQuery("select count(*) as n from public.studio_sms_shared_number_requests where studio_id = $1", [w.studio.studioId])).rows[0]!.n);
   session.userId = w.other.userId;
   session.studioId = w.other.studioId;
   const brandNew = await look();
   session.userId = w.studio.userId;
   session.studioId = w.studio.studioId;
-  found.settings_page = { willow, requests_on_file: requests, brand_new_canadian_studio: brandNew };
-  expect(willow).toEqual({
+  found.settings_page = { listed_studio: listed, requests_on_file: requests, brand_new_canadian_studio: brandNew };
+  expect(listed).toEqual({
     view: "ready", heading: "Texting enabled", number: true, asks: false,
     switches: ["Booking confirmations: on", "24-hour reminders: on", "2-hour reminders: on", "Waitlist notifications: on"],
   });
