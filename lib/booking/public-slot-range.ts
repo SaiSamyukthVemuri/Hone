@@ -22,6 +22,7 @@ import { horizonRangeInStudioTz } from "@/lib/booking/horizon";
 import { utcInstantFromLocal } from "@/lib/booking/tz";
 import { fetchAllRows } from "@/lib/export/paginate";
 import { loadScopedAvailability } from "@/lib/booking/practitioner-availability";
+import { anyAvailableUnionServiceId, anyAvailableWithoutHoldServiceId } from "@/lib/booking/any-available";
 
 export type PublicSlotRangeResult =
   | {
@@ -94,6 +95,8 @@ export async function fetchPublicSlotsForDates(params: {
       publicBookingHorizonMonths: studio.public_booking_horizon_months,
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.default_duration_minutes as number,
+      practitionerHoursEnabled: studio.practitioner_hours_enabled === true,
+      anyAvailableServiceId: anyAvailableWithoutHoldServiceId(studio, params.serviceId),
     },
     params.dates,
   );
@@ -115,8 +118,9 @@ export type PublicRangeContext = {
   serviceDurationMinutes: number;
   practitionerCapacityEnabled?: boolean;
   practitionerHoursEnabled?: boolean;
+  practitionerChoiceEnabled?: boolean;
   practitionerId?: string | null;
-  // Constraint: capacity on with no practitioner unions the service's eligible practitioners.
+  // Constraint: with no practitioner, a switched-on studio unions the service's eligible practitioners.
   anyAvailableServiceId?: string | null;
   excludeReservation?: ReservationExclusion;
 };
@@ -184,15 +188,7 @@ export async function anyAvailablePractitionerIds(
   return mapped.size === 0 ? ids : ids.filter((id) => mapped.has(id));
 }
 
-// Constraint: 0470 holds resolve Any available per practitioner only when capacity booking is on.
-export function anyAvailableUnionServiceId(
-  studio: { practitioner_capacity_enabled?: boolean | null; practitioner_capacity_booking_enabled?: boolean | null },
-  serviceId: string,
-): string | null {
-  return studio.practitioner_capacity_enabled === true && studio.practitioner_capacity_booking_enabled === true
-    ? serviceId
-    : null;
-}
+export { anyAvailableUnionServiceId };
 
 export async function loadSlotsForAuthorizedDates(
   supabase: SupabaseClient,
@@ -203,13 +199,17 @@ export async function loadSlotsForAuthorizedDates(
 ): Promise<SlotsByDate> {
   if (sorted.length === 0) return { ok: true, byDate: [] };
   const anyAvailable =
-    ctx.practitionerCapacityEnabled === true && ctx.practitionerId == null && ctx.anyAvailableServiceId != null;
+    ctx.practitionerId == null &&
+    ctx.anyAvailableServiceId != null &&
+    (ctx.practitionerCapacityEnabled === true || ctx.practitionerHoursEnabled === true || ctx.practitionerChoiceEnabled === true);
   if (!anyAvailable) return loadScopeSlots(supabase, ctx, sorted, now, opts);
 
   const ids = await anyAvailablePractitionerIds(supabase, ctx.studioId, ctx.anyAvailableServiceId!);
   if (ids === null) return { ok: false, error: "Availability could not be read." };
+  // Constraint: without their own hours every eligible practitioner has the same times, so one is read.
+  const ownHours = ctx.practitionerCapacityEnabled === true || ctx.practitionerHoursEnabled === true;
   const perPractitioner = await Promise.all(
-    ids.map((practitionerId) =>
+    (ownHours ? ids : ids.slice(0, 1)).map((practitionerId) =>
       loadScopeSlots(supabase, { ...ctx, practitionerId }, sorted, now, { ...opts, stopAfterFirstMatch: false }),
     ),
   );

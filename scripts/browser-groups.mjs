@@ -98,6 +98,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "ui01g-cluster-b-touch-floor.spec.ts",
       "client-booking-outside-hours.spec.ts",
+      "any-available-booking.spec.ts",
       "book-next-available-fast.spec.ts",
       "public-booking-after-staff-change.spec.ts",
       "public-reschedule-v2.spec.ts",
@@ -274,6 +275,7 @@ const SHARED_PATTERNS = [
 ];
 
 export const PUBLIC_BOOKING_SPECS = [
+  "any-available-booking.spec.ts",
   "appointment-token-hash.spec.ts",
   "book-next-available-fast.spec.ts",
   "core-memory-loop.spec.ts",

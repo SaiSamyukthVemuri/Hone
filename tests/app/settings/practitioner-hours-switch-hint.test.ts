@@ -14,10 +14,10 @@ describe("PractitionerHoursSwitch", () => {
     expect(renderToStaticMarkup(createElement(PractitionerHoursSwitch, { enabled: false }))).not.toContain("saved-hours-kept");
     expect(renderToStaticMarkup(createElement(PractitionerHoursSwitch, { enabled: true, savedHoursKept: true }))).not.toContain("saved-hours-kept");
   });
-  it("the help text says online booking uses them only with a chosen practitioner", () => {
+  it("the help text says online booking uses them and who a client gets when they choose nobody", () => {
     const html = renderToStaticMarkup(createElement(PractitionerHoursSwitch, { enabled: false }));
     expect(html).toContain("The calendar, staff booking, rescheduling and online booking");
-    expect(html).toContain("with a chosen practitioner use them.");
-    expect(html).not.toContain("online booking keeps the studio");
+    expect(html).toContain("When a client doesn’t choose a practitioner, Hone books");
+    expect(html).not.toContain("with a chosen practitioner use them");
   });
 });

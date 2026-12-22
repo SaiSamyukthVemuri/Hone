@@ -44,9 +44,10 @@ export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { e
           <span id="practitioner-hours-help" className="text-sm text-neutral-500">
             Each practitioner can set their own weekly hours, days off and one-off
             changes. The calendar, staff booking, rescheduling and online booking
-            with a chosen practitioner use them. Bookings, blocked time and breaks
-            still apply to the whole studio. Turning this off keeps saved hours but
-            stops using them.
+            use them. When a client doesn&rsquo;t choose a practitioner, Hone books
+            someone who offers the service and is free. Bookings, blocked time and
+            breaks still apply to the whole studio. Turning this off keeps saved
+            hours but stops using them.
           </span>
         </span>
       </label>

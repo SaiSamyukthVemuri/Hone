@@ -59,4 +59,15 @@ describe("which hours a first visit is offered", () => {
       practitionerId: null, anyAvailableServiceId: null, practitionerHoursEnabled: false, practitionerCapacityEnabled: false,
     });
   });
+
+  it.each(["practitioner_hours_enabled", "public_practitioner_choice_enabled"])(
+    "Any available asks who can take the service once the owner turns on %s",
+    async (flag) => {
+      expect(await context({ [flag]: true }, null)).toMatchObject({
+        practitionerId: null, anyAvailableServiceId: SERVICE, practitionerCapacityEnabled: false,
+        practitionerHoursEnabled: flag === "practitioner_hours_enabled",
+        practitionerChoiceEnabled: flag === "public_practitioner_choice_enabled",
+      });
+    },
+  );
 });
