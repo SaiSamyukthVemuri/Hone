@@ -565,6 +565,25 @@ describe("a toll-free number taken between the availability check and the purcha
     expect(store.rows.filter((r) => r.status !== "released")).toHaveLength(1);
   });
 
+  it("a number gone at the check after the claim releases the claim, so the next pick works without a purchase attempt for the first", async () => {
+    const [taken, next] = await twoCandidates();
+    const live = provider.isNumberAvailable.bind(provider);
+    let checks = 0;
+    vi.spyOn(provider, "isNumberAvailable").mockImplementation(async (input) => {
+      checks += 1;
+      return checks === 2 ? { ok: true, available: false } : live(input);
+    });
+
+    expect(await select(taken)).toEqual({ ok: false, result: "refused", reason: "number_taken" });
+    expect(checks).toBe(2);
+    expect(provider.calls.purchase).toBe(0);
+    expect(store.live(STUDIO)).toBeUndefined();
+    expect(store.rows[0]).toMatchObject({ status: "released", claimedPhoneNumber: taken, phoneNumberSid: null });
+
+    expect(await select(next)).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: next });
+    expect(provider.ownedNumbers()).toEqual([next]);
+  });
+
   it("an ambiguous purchase failure keeps the claim, and the retry finds and keeps the number it bought without buying again", async () => {
     const [chosen, other] = await twoCandidates();
     provider.script.purchaseThenLoseResponse = true;

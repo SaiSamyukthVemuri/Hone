@@ -251,7 +251,7 @@ export function OwnerTiles({ mine, ownCalendars, clock, ahead, todayHref, calend
       <Slot label={labels.open} tone="comparison" foot="history"><OpenTimeCard openTime={openTime} label={labels.open} clock={clock} href={findTimeHref} /></Slot>
       <Slot label={labels.unfinished} tone="attention" foot="note"><CountCard {...UNFINISHED} count={unfinished} label={labels.unfinished} href={UNFINISHED_VIEW_ALL_HREF + who} /></Slot>
       <Slot label={labels.attention} tone="attention" foot="note"><AttentionCard attention={attention} label={labels.attention} /></Slot>
-      <Slot label={labels.noNext} tone="attention" foot="note"><CountCard testId="tile-no-next-booking" count={noNextBooking} label={labels.noNext} note="Nothing booked" noneNote="Everyone is booked" href={NO_NEXT_BOOKING_HREF + who} /></Slot>
+      <Slot label={labels.noNext} tone="attention" foot="note"><CountCard testId="tile-no-next-booking" count={noNextBooking} label={labels.noNext} note="Nothing booked" noneNote="No one to rebook" href={NO_NEXT_BOOKING_HREF + who} /></Slot>
     </section>
   );
 }

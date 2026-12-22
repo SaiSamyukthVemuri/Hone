@@ -42,7 +42,16 @@ async function html(element: ReactElement): Promise<string> {
   return new Response(stream).text();
 }
 const tile = (page: string, id: string) => new RegExp(`<(a|div)[^>]*data-testid="${id}"[\\s\\S]*?</\\1>`).exec(page)?.[0] ?? "";
-const words = (s: string) => s.replace(/<!--[\s\S]*?-->/g, "").replace(/<svg[\s\S]*?<\/svg>/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+const tokens = (markup: string) => (markup.match(/<[^>]*>|[^<]+/g) ?? []).filter((token) => !token.startsWith("<!--"));
+const words = (markup: string) => {
+  let inIcon = false;
+  const text = tokens(markup).map((token) => {
+    if (token.startsWith("<svg")) inIcon = true;
+    if (token === "</svg>") inIcon = false;
+    return inIcon || token.startsWith("<") ? " " : token;
+  });
+  return text.join("").replace(/\s+/g, " ").trim();
+};
 const read = async (element: ReactElement, id: string) => words(tile(await html(element), id));
 const withToday = (over: Partial<TodayTile>) => owner({ ahead: Promise.resolve({ ...AHEAD, today: today(over) }) });
 
@@ -98,7 +107,7 @@ describe("owner tiles say how the day is going", () => {
     const page = await html(owner({ unfinished: Promise.resolve(0), attention: Promise.resolve({ clients: 0, items: 0 }), noNextBooking: Promise.resolve(0) }));
     expect(words(tile(page, "tile-unfinished"))).toBe("Unfinished charting 0 Nothing to finish");
     expect(words(tile(page, "tile-attention"))).toBe("Clients needing attention 0 Nothing right now");
-    expect(words(tile(page, "tile-no-next-booking"))).toBe("Clients with no next booking 0 Everyone is booked");
+    expect(words(tile(page, "tile-no-next-booking"))).toBe("Clients with no next booking 0 No one to rebook");
   });
 
   it("a failed read says Not available with no digit, and the other tiles still show", async () => {
@@ -137,7 +146,7 @@ describe("practitioner tiles", () => {
 describe("clients can see this screen", () => {
   it.each([["owner", owner], ["practitioner", practitioner]] as const)("the %s tiles hold no money and open no page that starts with money", async (_who, make) => {
     const tiles = (await html(make())).match(/<(a|div)[^>]*data-testid="tile-[\s\S]*?<\/\1>/g)!.join("");
-    for (const page of [tiles, renderToStaticMarkup(make({ ahead: never(), unfinished: never() })).replace(/<!--[\s\S]*?-->/g, "")]) {
+    for (const page of [tiles, tokens(renderToStaticMarkup(make({ ahead: never(), unfinished: never() }))).join("")]) {
       expect(words(page)).not.toBe("");
       expect(page).not.toMatch(/[$€£¢]|\b(CAD|USD|revenue|collected|earned|earnings|owed|paid|payments?|service value|income|sales)\b/i);
       for (const [, href] of page.matchAll(/href="([^"]*)"/g)) expect(href).toMatch(/^(\/dashboard|\/calendar|#needs-attention)/);
