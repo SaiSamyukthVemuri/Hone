@@ -63,6 +63,10 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
        values ($1,'US','usd','operator','synthetic US texting browser fixture') on conflict do nothing`,
       [s.studioId],
     );
+    expect(
+      await sql(`select payment_country from public.studio_payment_jurisdictions where studio_id = $1`, [s.studioId]),
+      "no other spec may seed this studio in another country",
+    ).toEqual([{ payment_country: "US" }]);
   });
 
   test("details, pick a number, verify, the carrier's answer, and a resubmission on the same number", async ({ page }) => {

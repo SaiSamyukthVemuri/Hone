@@ -202,8 +202,9 @@ export const E2E_SMS_STUDIO_IDS = [
   "d0d0d0d0-0930-4930-8930-000000000933",
   "d0d0d0d0-0930-4930-8930-000000000934",
 ] as const;
-// HON-250: the one studio e2e/us-toll-free-signup.spec.ts sets up a toll-free number for.
-export const E2E_US_TOLL_FREE_STUDIO_ID = "d0d0d0d0-0930-4930-8930-000000000933";
+// HON-250: the one studio e2e/us-toll-free-signup.spec.ts sets up a toll-free number for. Never an id above: specs share one
+// database, so a studio another spec seeded as Canadian would open on the shared number.
+export const E2E_US_TOLL_FREE_STUDIO_ID = "d0d0d0d0-0930-4930-8930-000000000935";
 
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
