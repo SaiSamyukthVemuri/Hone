@@ -15,13 +15,18 @@ const ROWS: Record<string, unknown[]> = {
     },
   ],
   sessions: [{ id: "session-1", next_session_note: "Continue upper lip" }],
+  appointments: [{ id: "appointment-1" }],
+  clients: [{ id: "client-1" }],
+  record_keeping_sterile_items: [{ id: "sterile-1" }],
+  record_keeping_disinfectants: [{ id: "disinfectant-1" }],
+  payment_charge_attempts: [{ id: "attempt-1" }],
 };
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     if (clientFails) throw new Error("connection refused");
     return {
       from(table: string) {
-        const result = { data: ROWS[table] ?? [], count: 1, error: null };
+        const result = { data: ROWS[table] ?? [], error: null };
         const builder: Record<string, unknown> = {};
         for (const m of ["select", "eq", "is", "order", "limit"]) builder[m] = () => builder;
         builder.then = (resolve: (v: unknown) => unknown) => resolve(result);
