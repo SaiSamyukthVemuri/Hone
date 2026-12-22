@@ -3,8 +3,10 @@
 import { withDashboardRebook } from "@/lib/calendar/dashboard-rebook";
 import { useDashboardRebook } from "./dashboard-rebook-context";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useAppHeaderHeight } from "@/components/use-app-header-height";
+import { cx } from "@/components/ui/control-base";
+import { spinnerClasses } from "@/components/ui/spinner";
 import { withSelection } from "@/lib/calendar/practitioner-selection";
 import { useRouter } from "next/navigation";
 import { MINI_PICK_EVENT } from "@/lib/calendar/mini-pick";
@@ -57,6 +59,19 @@ type Props = {
   timeGrid?: boolean;
 };
 
+function StepLabel({ opening, children }: { opening: boolean; children: ReactNode }) {
+  return (
+    <span className="relative inline-flex">
+      <span className={opening ? "opacity-0" : undefined}>{children}</span>
+      {opening && (
+        <span aria-hidden className="pointer-events-none absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2">
+          <span className={cx("block", spinnerClasses("sm"))} />
+        </span>
+      )}
+    </span>
+  );
+}
+
 function minuteOfDayInTz(tz: string): number {
   const parts = new Intl.DateTimeFormat("en-GB", {
     timeZone: tz,
@@ -89,6 +104,9 @@ export function CalendarMobileDayView({
   const router = useRouter();
   const appHeaderHeight = useAppHeaderHeight();
   const rebook = useDashboardRebook();
+  const [leaving, startLeaving] = useTransition();
+  const [leavingBy, setLeavingBy] = useState<"prev" | "next" | "today" | null>(null);
+  const openingBy = leaving ? leavingBy : null;
   const [selectedDate, setSelectedDate] = useState(initialDate);
   const [seenInitialDate, setSeenInitialDate] = useState(initialDate);
   if (seenInitialDate !== initialDate) {
@@ -132,18 +150,23 @@ export function CalendarMobileDayView({
   if (!day) return null;
 
   const gridParam = timeGrid ? "&layout=grid" : "";
+  function leaveWeek(by: "prev" | "next" | "today", go: () => void) {
+    if (leaving) return;
+    setLeavingBy(by);
+    startLeaving(go);
+  }
   function goPrev() {
     if (idx > 0) setSelectedDate(days[idx - 1].date);
-    else router.push(withDashboardRebook(withSelection(`/calendar?day=${addDays(days[0].date, -1)}${gridParam}`, selectionParam), rebook));
+    else leaveWeek("prev", () => { router.push(withDashboardRebook(withSelection(`/calendar?day=${addDays(days[0].date, -1)}${gridParam}`, selectionParam), rebook)); });
   }
   function goNext() {
     if (idx < days.length - 1) setSelectedDate(days[idx + 1].date);
-    else router.push(withDashboardRebook(withSelection(`/calendar?day=${addDays(days[days.length - 1].date, 1)}${gridParam}`, selectionParam), rebook));
+    else leaveWeek("next", () => { router.push(withDashboardRebook(withSelection(`/calendar?day=${addDays(days[days.length - 1].date, 1)}${gridParam}`, selectionParam), rebook)); });
   }
   function goToday() {
     const ti = days.findIndex((d) => d.date === today);
     if (ti >= 0) setSelectedDate(today);
-    else router.push(withDashboardRebook(withSelection(`/calendar?view=week${gridParam}`, selectionParam), rebook));
+    else leaveWeek("today", () => { router.push(withDashboardRebook(withSelection(`/calendar?view=week${gridParam}`, selectionParam), rebook)); });
   }
 
   function openPlusChooser() {
@@ -179,27 +202,31 @@ export function CalendarMobileDayView({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              aria-busy={openingBy === "today" || undefined}
               onClick={goToday}
               className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
             >
-              Today
+              <StepLabel opening={openingBy === "today"}>Today</StepLabel>
             </button>
             <button
               type="button"
+              aria-busy={openingBy === "prev" || undefined}
               aria-label="Previous day"
               onClick={goPrev}
               className="flex h-9 w-9 items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
             >
-              ‹
+              <StepLabel opening={openingBy === "prev"}>‹</StepLabel>
             </button>
             <button
               type="button"
+              aria-busy={openingBy === "next" || undefined}
               aria-label="Next day"
               onClick={goNext}
               className="flex h-9 w-9 items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
             >
-              ›
+              <StepLabel opening={openingBy === "next"}>›</StepLabel>
             </button>
+            <span role="status" className="sr-only">{openingBy ? "Opening…" : ""}</span>
           </div>
         </div>
 

@@ -52,7 +52,7 @@ export default async function ManageAppointmentPage({
 
               <VisitFacts>
                 <VisitFact label="When" lead>
-                  <FormattedDateTime iso={result.summary.startsAt} format="visit" />
+                  <FormattedDateTime iso={result.summary.startsAt} format="visit" timeZone={result.summary.studioTimezone} />
                 </VisitFact>
                 <VisitFact label="Service">{result.summary.serviceName}</VisitFact>
                 <VisitFact label="Where">{result.summary.studioName}</VisitFact>

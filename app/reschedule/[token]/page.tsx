@@ -68,7 +68,7 @@ export default async function ReschedulePage({
 
               <VisitFacts>
                 <VisitFact label="Currently" lead>
-                  <FormattedDateTime iso={result.summary.startsAt} format="visit" />
+                  <FormattedDateTime iso={result.summary.startsAt} format="visit" timeZone={result.summary.studioTimezone} />
                 </VisitFact>
                 <VisitFact label="Service">{result.summary.serviceName}</VisitFact>
                 <VisitFact label="Where">{result.summary.studioName}</VisitFact>
