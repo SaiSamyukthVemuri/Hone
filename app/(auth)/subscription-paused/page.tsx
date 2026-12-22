@@ -6,8 +6,8 @@ export default async function SubscriptionPausedPage({ searchParams }: { searchP
   const { desk } = await searchParams;
   const memberships = await listActiveStudioMemberships();
   return <main className="mx-auto max-w-md space-y-4 px-5 py-16">
-    <h1 className="text-xl font-semibold">Studio access is paused</h1>
-    <p>Your studio owner canceled the Hone subscription. Contact your owner about access.</p>
+    <h1 className="text-xl font-semibold">New bookings and chart entries are paused</h1>
+    <p>Your studio owner canceled the Hone subscription. Your studio can still view its records. Contact your owner about restarting it.</p>
     {desk === "choose" && <Link className="underline" href="/desk/choose">Choose another front desk</Link>}
     {desk && memberships.length === 1 && <Link className="underline" href="/dashboard">Open practitioner workspace</Link>}
     {memberships.length > 1 && <Link className="underline" href="/no-access?reason=multiple-studios">Choose another studio</Link>}

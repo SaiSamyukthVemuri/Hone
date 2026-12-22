@@ -37,7 +37,7 @@ it("paused and canceled access say so and link to the subscription", async () =>
   expect(await render()).toContain("New bookings and charts are paused until payment is received.");
   S.billing = { ...base, status: "canceled", canceled_at: "2026-12-01T00:00:00Z" };
   const html = await render();
-  expect(html).toContain("Studio access is paused");
+  expect(html).toContain("New bookings and chart entries are paused because the subscription was canceled.");
   expect(html).toContain("Restart subscription");
   expect(html).toContain('href="/settings/subscription"');
 });
