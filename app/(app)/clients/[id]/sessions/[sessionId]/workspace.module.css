@@ -30,6 +30,8 @@
   border-radius: .5rem;
   padding-inline: .5rem;
 }
+.belowHeader { display: contents; }
+[data-charting-view="new"] .page:has(.warnings) > .belowHeader { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .context { display: contents; }
 .focusContext, .actionRow { display: none; }
 [data-charting-view="new"] .context { display: grid; gap: .75rem; order: 1; }

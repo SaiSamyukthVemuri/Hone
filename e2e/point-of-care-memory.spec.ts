@@ -200,7 +200,8 @@ test.describe("point-of-care treatment memory", () => {
       await expect(card.getByText(/Mild redness/)).toBeVisible();
       await expect(card.getByText(/3\/5 - Moderate discomfort/)).toBeVisible();
       await expect(card.getByText(/Settled within the hour/)).toBeVisible();
-      await expect(card.getByText(/Watch the sideburn/)).toBeVisible();
+      await expect(page.getByTestId("previous-treatment-cautions")).toContainText("Watch the sideburn");
+      await expect(card.getByText(/Watch the sideburn/)).toHaveCount(0);
     });
     await test.step("consultation and skin/hair context, as excerpts with a link out", async () => {
       await expect(card.getByText(/Goal is full clearance/)).toBeVisible();
@@ -473,7 +474,8 @@ test.describe("narrow mobile — 390px", () => {
         "Left Cheek · Right Sideburn",
       );
       await expect(card.getByText(/Mild redness/)).toBeVisible();
-      await expect(card.getByText(/Watch the sideburn/)).toBeVisible();
+      await expect(page.getByTestId("previous-treatment-cautions")).toContainText("Watch the sideburn");
+      await expect(card.getByText(/Watch the sideburn/)).toHaveCount(0);
     });
     await test.step("no horizontal overflow at 390px", async () => {
       await assertNoHorizontalOverflow(page);
