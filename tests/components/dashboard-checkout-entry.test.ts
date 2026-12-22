@@ -324,8 +324,8 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
     });
     it.each([
-      ["no_session", "card_on_file", "E-transfer", "A treatment chart is needed for card checkout."],
-      ["chargeable", "no_card", "E-transfer", "This client has no saved card."],
+      ["no_session", "card_on_file", null, "A treatment chart is needed for card checkout."],
+      ["chargeable", "no_card", null, "This client has no saved card."],
       ["chargeable", "unavailable", null, "Card status could not be verified."],
     ] as const)("drops a Stripe choice made from the page snapshot when the fresh read (%s / %s) makes Stripe unavailable", async (state, card, label, reason) => {
       let resolve!: (v: unknown) => void;

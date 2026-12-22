@@ -75,17 +75,24 @@ const enter = (repeat = false) => act(async () => {
   if (main().dispatchEvent(key)) main().click();
 });
 const pick = (label: string) => act(async () => { named(label).click(); });
+const picks = () => [...host.querySelectorAll('fieldset button[aria-pressed="true"]')].map(b => b.textContent);
+const type = (field: string, value: string) => act(async () => {
+  const input = host.querySelector<HTMLInputElement>(field)!;
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+});
 const nothingRan = () => {
   expect(record, "a payment was recorded").not.toHaveBeenCalled();
   expect(waive, "a fee was waived").not.toHaveBeenCalled();
   expect(complete, "the visit was completed").not.toHaveBeenCalled();
 };
 
+const render = (card: CardOnFileStatus, paymentState: AppointmentPaymentState) => act(async () => root.render(createElement(DashboardCheckoutEntry, {
+  appointmentId: "visit", startsAt: new Date(Date.now() - 60_000).toISOString(), status: "confirmed",
+  paymentState, cardOnFile: card, chartOpenable: true,
+} as Parameters<typeof DashboardCheckoutEntry>[0], null)));
 async function open(card: CardOnFileStatus = "no_card", paymentState: AppointmentPaymentState = "chargeable") {
-  await act(async () => root.render(createElement(DashboardCheckoutEntry, {
-    appointmentId: "visit", startsAt: new Date(Date.now() - 60_000).toISOString(), status: "confirmed",
-    paymentState, cardOnFile: card, chartOpenable: true,
-  } as Parameters<typeof DashboardCheckoutEntry>[0], null)));
+  await render(card, paymentState);
   await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid="mark-appointment-complete"]')!.click(); });
 }
 async function openLoaded(state: unknown = NO_CARD, price: unknown = NINETY, card?: CardOnFileStatus) {
@@ -217,6 +224,113 @@ describe("Complete appointment never turns into a payment by itself", () => {
     await press();
     expect(record).not.toHaveBeenCalled();
   });
+});
+
+describe("a method the person picked is never swapped for another that records", () => {
+  it.each(["before the price", "after the price"])("Card picked, no saved card found %s: nothing is selected, it says why, and it asks again", async when => {
+    await open("card_on_file");
+    await pick("Card");
+    if (when === "before the price") await states[0].answer(NO_CARD);
+    await prices[0].answer(NINETY);
+    if (when === "after the price") await states[0].answer(NO_CARD);
+    await pass(1000);
+    expect(picks()).toEqual([]);
+    expect(said()).toContain("You chose Card. This client has no saved card. Choose how this visit was paid.");
+    expect(main().textContent).toBe("Complete appointment");
+    await pass(5000);
+    await states[1].answer(NO_CARD);
+    await pass(1000);
+    expect(picks(), "a later check chose a method").toEqual([]);
+    await pick("Cash");
+    expect(said()).not.toContain("You chose Card");
+    expect(main().textContent).toBe("Record $90.00 CAD");
+    await press();
+    expect(Object.fromEntries(record.mock.calls[0][0])).toMatchObject({ method: "paid_cash" });
+  });
+
+  it("completing without choosing again records nothing and does not open the next sheet on e-transfer", async () => {
+    await open("card_on_file");
+    await pick("Card");
+    await states[0].answer(NO_CARD);
+    await prices[0].answer(NINETY);
+    await pass(1000);
+    await press();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(record).not.toHaveBeenCalled();
+    expect(nextStep()?.getAttribute("data-method")).toBe("stripe");
+  });
+});
+
+describe("words that changed while the tab was hidden", () => {
+  it("rest again when the tab is shown", async () => {
+    const tab = vi.spyOn(document, "visibilityState", "get");
+    const show = (state: DocumentVisibilityState) => act(async () => { tab.mockReturnValue(state); document.dispatchEvent(new Event("visibilitychange")); });
+    try {
+      await open();
+      await show("hidden");
+      await states[0].answer(NO_CARD);
+      await prices[0].answer(NINETY);
+      await pass(5000);
+      await show("visible");
+      expect(main().textContent).toBe("Record $90.00 CAD");
+      await press();
+      nothingRan();
+      await pass(1000);
+      await press();
+      expect(record).toHaveBeenCalledTimes(1);
+    } finally {
+      tab.mockRestore();
+    }
+  });
+});
+
+describe("a visit that turns out to have its payment already", () => {
+  it.each(["paid_e_transfer", "waived"])("Complete appointment sends nothing else when the page learns of a full refund, with %s chosen", async chosen => {
+    await openLoaded();
+    if (chosen === "waived") {
+      await pick("Waive fee");
+      await type('[data-testid="checkout-fee-reason"]', "Courtesy");
+    }
+    await render("no_card", "refunded_full");
+    await pass(1000);
+    expect(main().textContent).toBe("Complete appointment");
+    await press();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(record).not.toHaveBeenCalled();
+    expect(waive).not.toHaveBeenCalled();
+    expect(nextStep()).not.toBeNull();
+  });
+
+  it.each(["paid", "processing", "settled_e_transfer", "settled_owing", "refunded_full"])("offers no payment when the payment status says %s", async paymentState => {
+    await open();
+    await states[0].answer({ ...NO_CARD, paymentState });
+    await prices[0].answer(NINETY);
+    await pass(1000);
+    expect(main().textContent).toBe("Complete appointment");
+    expect(host.textContent).toContain("This visit already has a payment record.");
+    expect(host.querySelector('[data-testid="settlement-open-paid_cash"]')).toBeNull();
+    await press();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(record).not.toHaveBeenCalled();
+    expect(nextStep()).not.toBeNull();
+  });
+
+  it("reads the price again when it is opened again", async () => {
+    await open();
+    await states[0].answer({ ...NO_CARD, paymentState: "settled_cash" });
+    await pick("Cancel");
+    await act(async () => { host.querySelector<HTMLButtonElement>('[data-testid="mark-appointment-complete"]')!.click(); });
+    expect(main().textContent).toBe("Checking price…");
+    await states[1].answer(NO_CARD);
+    await prices[1].answer(NINETY);
+    await pass(1000);
+    expect(main().textContent).toBe("Record $90.00 CAD");
+  });
+});
+
+it("the button is only as wide as its words, so it does not reach over the button of the next sheet", async () => {
+  await open();
+  expect(main().className).not.toMatch(/min-w-/);
 });
 
 describe("while the first reads are open", () => {
