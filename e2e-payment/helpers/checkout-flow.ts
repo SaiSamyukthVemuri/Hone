@@ -24,7 +24,7 @@ export async function expectPreparedDurable(scope: Locator): Promise<void> {
   await expect(scope.getByRole("button", { name: /^run charge$/i })).toBeVisible();
   // The form is replaced by the ready panel — proof the persisted row landed.
   await expect(
-    scope.getByRole("button", { name: /checkout with stripe/i }),
+    scope.getByRole("button", { name: /review card charge/i }),
   ).toHaveCount(0);
 }
 
@@ -40,9 +40,22 @@ export function modalOf(page: Page): Locator {
 // Open checkout from the current surface (dashboard or calendar — same testid on
 // both) and wait for the modal.
 export async function openCheckout(page: Page): Promise<Locator> {
-  await page.getByTestId("checkout-button").click();
+  return openCardCheckout(page, page.getByTestId("checkout-button"));
+}
+
+// A completed visit opens the one Checkout dialog first; Card hands over to the
+// card checkout. A visit with an earlier card attempt opens the card checkout directly.
+export async function openCardCheckout(page: Page, opener: Locator): Promise<Locator> {
+  await opener.click();
   const modal = modalOf(page);
-  await expect(modal).toBeVisible();
+  const dialog = page.getByTestId("confirm-dialog");
+  const card = dialog.getByRole("button", { name: "Card", exact: true });
+  await expect(modal.or(card)).toBeVisible({ timeout: 20_000 });
+  if (await card.isVisible()) {
+    await card.click();
+    await dialog.getByRole("button", { name: /^Continue to card/ }).click();
+  }
+  await expect(modal).toBeVisible({ timeout: 20_000 });
   return modal;
 }
 
@@ -58,25 +71,25 @@ export async function prepareInModal(modal: Locator): Promise<void> {
   await modal
     .getByPlaceholder(/note explaining the session payment/i)
     .fill("E2E concurrency-safety session payment");
-  await modal.getByRole("button", { name: /checkout with stripe/i }).click();
+  await modal.getByRole("button", { name: /review card charge/i }).click();
   // Durable ready state, never the transient banner (see expectPreparedDurable).
   await expect(modal.getByRole("button", { name: /^run charge$/i })).toBeVisible({
     timeout: 20_000,
   });
   await expect(
-    modal.getByRole("button", { name: /checkout with stripe/i }),
+    modal.getByRole("button", { name: /review card charge/i }),
   ).toHaveCount(0);
 }
 
 // Open checkout (fresh context load), advance through the explicit confirmation,
-// and return the modal + the armed "Confirm Stripe charge" control. Used once the
+// and return the modal + the armed "Confirm card charge" control. Used once the
 // attempt is already 'ready' (the modal reopens to the Ready panel).
 export async function armReady(page: Page): Promise<{ modal: Locator; confirm: Locator }> {
   const modal = await openCheckout(page);
   const runCharge = modal.getByRole("button", { name: /^run charge$/i });
   await expect(runCharge).toBeVisible();
   await runCharge.click(); // arm the two-click confirm
-  const confirm = modal.getByRole("button", { name: /^confirm Stripe charge · /i });
+  const confirm = modal.getByRole("button", { name: /^confirm card charge · /i });
   await expect(confirm).toBeVisible();
   return { modal, confirm };
 }

@@ -69,6 +69,7 @@ export const PERF_SPAN_IDS = [
   "session-chart.last-treatment",
   "session-chart.copy-descriptor",
   "session-chart.sale-tax",
+  "session-chart.chart-edited",
   "session-chart.electrolysis-context",
   "session-chart.photos",
   "session-chart.domain",

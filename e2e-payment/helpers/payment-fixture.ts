@@ -1,4 +1,4 @@
-import type { E2eSeed } from "../../e2e/helpers/seed";
+import { syntheticClassicView, type E2eSeed } from "../../e2e/helpers/seed";
 import { E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY } from "../../e2e/helpers/local-env";
 import { timezoneWithLocalMorning } from "../../e2e/helpers/timezone";
 import { adminQuery, closePool } from "../../tests/db/helpers/harness";
@@ -49,7 +49,7 @@ export type PaymentSeed = E2eSeed & {
   connectedAccountId: string;
 };
 
-async function createLoginUser(email: string): Promise<string> {
+async function createLoginUser(email: string, view?: "current"): Promise<string> {
   const res = await fetch(`${E2E_SUPABASE_URL}/auth/v1/admin/users`, {
     method: "POST",
     headers: {
@@ -57,7 +57,7 @@ async function createLoginUser(email: string): Promise<string> {
       Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email, email_confirm: true }),
+    body: JSON.stringify({ email, email_confirm: true, ...(view ? syntheticClassicView() : {}) }),
   });
   if (!res.ok) {
     throw new Error(
@@ -69,10 +69,16 @@ async function createLoginUser(email: string): Promise<string> {
   return created.id;
 }
 
+// Only Classic-specific scenarios expect the billing panel already expanded.
+export function seedClassicPaymentWithLogin(opts: SeedOptions = {}): Promise<PaymentSeed> {
+  return seedEligiblePaymentWithLogin(opts, "current");
+}
+
 // Seed the proven eligible scenario, then make its owner login-capable. Returns a
 // full E2eSeed (so loginAsOwner works unchanged) plus the payment ids.
 export async function seedEligiblePaymentWithLogin(
   opts: SeedOptions = {},
+  view?: "current",
 ): Promise<PaymentSeed> {
   const scenario = await seedEligibleQuickCheckoutScenario(opts);
   if (!scenario.sessionId) {
@@ -87,7 +93,7 @@ export async function seedEligiblePaymentWithLogin(
 
   // Real GoTrue user + re-point the seeded owner practitioner at it.
   const ownerEmail = `e2e-qc-owner-${scenario.runId}@harness.local`;
-  const loginUserId = await createLoginUser(ownerEmail);
+  const loginUserId = await createLoginUser(ownerEmail, view);
   await adminQuery(
     `update public.practitioners set user_id = $2, email = $3 where id = $1`,
     [scenario.practitionerId, loginUserId, ownerEmail],
