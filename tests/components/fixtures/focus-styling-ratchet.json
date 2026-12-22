@@ -183,10 +183,6 @@
     "outlineNone": 1,
     "bareFocus": 2
   },
-  "components/client-form.tsx": {
-    "outlineNone": 4,
-    "bareFocus": 8
-  },
   "components/client-personal-notes-editor.tsx": {
     "outlineNone": 2,
     "bareFocus": 4
