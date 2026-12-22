@@ -36,6 +36,13 @@ describe("a visit time on a device in another time zone", () => {
     expect(text).toMatch(/12:30/);
   });
 
+  it("the long form on the manage, cancel and reschedule pages shows the studio's day and hour and names the zone", () => {
+    const text = shown({ iso: "2027-03-10T05:30:00Z", format: "visit", timeZone: "America/Toronto" });
+    expect(text).toMatch(/Wednesday, March 10/);
+    expect(text).toMatch(/12:30/);
+    expect(text).toMatch(/EST|GMT-5/);
+  });
+
   it("a date on its own carries no zone name", () => {
     expect(shown({ iso: "2027-03-10T05:30:00Z", format: "date", timeZone: "America/Toronto" })).toBe("Mar 10, 2027");
   });
@@ -55,9 +62,9 @@ describe("a visit time on a device in another time zone", () => {
 
 describe("every page that states a visit time passes the studio zone", () => {
   it.each([
-    ["app/manage/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\}([^>]*)\/>/g, "result.summary.studioTimezone", 1],
-    ["app/cancel/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\}([^>]*)\/>/g, "result.summary.studioTimezone", 1],
-    ["app/reschedule/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\}([^>]*)\/>/g, "result.summary.studioTimezone", 1],
+    ["app/manage/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\} format="visit"([^>]*)\/>/g, "result.summary.studioTimezone", 1],
+    ["app/cancel/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\} format="visit"([^>]*)\/>/g, "result.summary.studioTimezone", 1],
+    ["app/reschedule/[token]/page.tsx", /<FormattedDateTime iso=\{result\.summary\.startsAt\} format="visit"([^>]*)\/>/g, "result.summary.studioTimezone", 1],
     ["app/portal/page.tsx", /<FormattedDateTime iso=\{(?:nextAppointment|appt)\.startsAt\}([^>]*)\/>/g, "studio.timezone", 2],
     ["app/(app)/calendar/upcoming/page.tsx", /<FormattedDateTime iso=\{a\.starts_at\}([^>]*)\/>/g, "studio.timezone", 1],
   ])("%s", (path, call, zone, count) => {
