@@ -41,12 +41,15 @@ const OPS_EMAIL_SENTINEL = "ops-alerts+secret@example.invalid";
 // anywhere in stdout/stderr is unmissable.
 const DURABLE_SLUG_SENTINEL = "willowlike-studio-must-never-be-printed";
 const DURABLE_SLUG_SENTINEL_2 = "second-studio-must-never-be-printed";
+// A synthetic studio id; never printed by the gate.
+const SMS_STUDIO_SENTINEL = "5e5e5e5e-0000-4000-8000-00000000c0de";
 // The env every production gate needs, so a case can isolate ONE gate.
 const PRODUCTION_BASELINE = {
   VERCEL_ENV: "production",
   UPSTASH_REDIS_REST_URL: URL_SENTINEL,
   UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
   OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
+  HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
 };
 
 function run(env: Record<string, string>) {
@@ -100,6 +103,7 @@ describe("check-production-env-gates script (PR #262)", () => {
       UPSTASH_REDIS_REST_URL: URL_SENTINEL,
       UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
+  HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS public-rate-limit-env/m);
@@ -112,6 +116,7 @@ describe("check-production-env-gates script (PR #262)", () => {
       UPSTASH_REDIS_REST_URL: URL_SENTINEL,
       UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
+  HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
     });
     const out = r.stdout + r.stderr;
     expect(out).not.toContain(URL_SENTINEL);
@@ -166,6 +171,7 @@ describe("check-production-env-gates script (PR #262)", () => {
       UPSTASH_REDIS_REST_URL: URL_SENTINEL,
       UPSTASH_REDIS_REST_TOKEN: TOKEN_SENTINEL,
       OPS_ALERT_EMAILS: `${OPS_EMAIL_SENTINEL}, second-secret@example.invalid`,
+      HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
     });
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(/^PASS ops-alert-delivery-env/m);
@@ -186,6 +192,7 @@ describe("check-production-env-gates script (PR #262)", () => {
     const r = run({
       VERCEL_ENV: "production",
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
+  HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
     });
     expect(r.status, r.stdout + r.stderr).toBe(1);
     expect(r.stdout + r.stderr).toMatch(/FAIL public-rate-limit-env/);
@@ -603,6 +610,7 @@ describe("Stage-B durable waitlist activation guard", () => {
     const onlyUpstash = run({
       VERCEL_ENV: "production",
       OPS_ALERT_EMAILS: OPS_EMAIL_SENTINEL,
+  HONE_SMS_STUDIO_ALLOWLIST: SMS_STUDIO_SENTINEL,
       NEW_CLIENT_WAITLIST_DURABLE_STUDIO_SLUGS: VALID_SLUG_SENTINEL,
     });
     expect(onlyUpstash.status).toBe(1);
@@ -868,5 +876,62 @@ describe("check-production-env-gates contract is pinned in source", () => {
 
   it("does NOT touch Stripe / live-payment gates", () => {
     expect(SCRIPT_SOURCE).not.toMatch(/STRIPE|paymentIntents|charges\.|refunds\.|checkout\.sessions|LIVE_MODE/i);
+  });
+});
+
+describe("HON-93: the shared notification number's allowlist must be set and well-formed in production", () => {
+  it("FAILS a production build when HONE_SMS_STUDIO_ALLOWLIST is unset or empty", () => {
+    for (const value of [undefined, "", "  "]) {
+      const env: Record<string, string> = { ...PRODUCTION_BASELINE };
+      if (value === undefined) delete env.HONE_SMS_STUDIO_ALLOWLIST;
+      else env.HONE_SMS_STUDIO_ALLOWLIST = value;
+      const r = run(env);
+      expect(r.status, String(value)).toBe(1);
+      expect(r.stderr).toMatch(/^FAIL shared-sms-number-env: HONE_SMS_STUDIO_ALLOWLIST \(unset or empty/m);
+    }
+  });
+  it("FAILS a production build when the allowlist or the country list is malformed", () => {
+    expect(run({ ...PRODUCTION_BASELINE, HONE_SMS_STUDIO_ALLOWLIST: `${SMS_STUDIO_SENTINEL},` }).status).toBe(1);
+    expect(run({ ...PRODUCTION_BASELINE, HONE_SMS_STUDIO_ALLOWLIST: "*" }).status).toBe(1);
+    const r = run({ ...PRODUCTION_BASELINE, HONE_SMS_SHARED_SENDER_COUNTRIES: "CA,MX" });
+    expect(r.status).toBe(1);
+    expect(r.stderr).toMatch(/HONE_SMS_SHARED_SENDER_COUNTRIES \(malformed/);
+  });
+  it("PASSES with the two Canadian studios listed, the country list default or CA,US, and never prints an id", () => {
+    const two = `${SMS_STUDIO_SENTINEL},6e6e6e6e-0000-4000-8000-00000000c0de`;
+    for (const countries of [undefined, "CA", "CA,US"]) {
+      const env: Record<string, string> = { ...PRODUCTION_BASELINE, HONE_SMS_STUDIO_ALLOWLIST: two };
+      if (countries !== undefined) env.HONE_SMS_SHARED_SENDER_COUNTRIES = countries;
+      const r = run(env);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout).toMatch(/^PASS shared-sms-number-env: HONE_SMS_STUDIO_ALLOWLIST names 2 studios/m);
+      expect(r.stdout + r.stderr).not.toContain("c0de");
+    }
+  });
+  it("PASSES with the runbook's well-formed \"no studio\" value, the supported way to stop every shared-number text", () => {
+    const r = run({ ...PRODUCTION_BASELINE, HONE_SMS_STUDIO_ALLOWLIST: "00000000-0000-0000-0000-000000000000" });
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(readFileSync("docs/runbooks/sms-account-suspension.md", "utf8")).toContain("`00000000-0000-0000-0000-000000000000`");
+    expect(readFileSync("docs/runbooks/sms-account-suspension.md", "utf8")).not.toMatch(/set `HONE_SMS_STUDIO_ALLOWLIST` to empty/);
+  });
+  it("is not checked off production", () => {
+    expect(run({ VERCEL_ENV: "preview" }).status).toBe(0);
+  });
+  it("FAILS a production build when TWILIO_FROM_NUMBER is set but not a literal +1 E.164 number, and never prints it", () => {
+    for (const value of ["604-555-0177", "16045550177", "+1 604 555 0177", " +16045550177", "+16045550177 ", "+447700900177", "+1604555017"]) {
+      const r = run({ ...PRODUCTION_BASELINE, TWILIO_FROM_NUMBER: value });
+      expect(r.status, JSON.stringify(value)).toBe(1);
+      expect(r.stderr).toMatch(/^FAIL shared-sms-number-env: TWILIO_FROM_NUMBER \(not a literal \+1 E\.164 number/m);
+      expect(r.stdout + r.stderr, JSON.stringify(value)).not.toMatch(/0177/);
+    }
+  });
+  it("PASSES with a literal +1 E.164 TWILIO_FROM_NUMBER, or with it unset (the runtime refuses an unset From)", () => {
+    for (const value of ["+16045550177", undefined]) {
+      const env: Record<string, string> = { ...PRODUCTION_BASELINE };
+      if (value !== undefined) env.TWILIO_FROM_NUMBER = value;
+      const r = run(env);
+      expect(r.status, r.stdout + r.stderr).toBe(0);
+      expect(r.stdout + r.stderr).not.toMatch(/0177/);
+    }
   });
 });

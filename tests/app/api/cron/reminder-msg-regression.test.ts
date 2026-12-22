@@ -105,7 +105,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         filter: () => b,
         range: () => b,
         limit: (n: number) => { limit = n; return b; },
-        or: (filter: string) => {
+        or: (filter: string, opts?: { referencedTable?: string }) => {
+          if (opts?.referencedTable === "client") return b;
           const match = filter.match(/id\.gt\.("[^"]+")/);
           if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
           if (match) cursor = JSON.parse(match[1]);

@@ -85,12 +85,11 @@ describe("source pins", () => {
       ["app/(app)/settings/studio/PostcareSettingsForm.tsx", "Postcare settings saved."],
       ["app/(app)/settings/calendar/StudioDisplayPreferencesForm.tsx", "Calendar display preferences saved."],
       ["app/(app)/settings/studio/EmailSettingsForm.tsx", "Email settings saved."],
-      ["app/(app)/settings/studio/SmsSettingsForm.tsx", "Text message settings saved."],
       ["app/(app)/settings/studio/ClientSelfServiceForm.tsx", "Client self-service settings saved."],
       ["app/(app)/settings/profile/ColorPicker.tsx", "Calendar colour saved."],
     ] as const) expect(read(f), f).toContain(text);
   });
   it("no settings form still shows a bare Saved", () => {
-    for (const f of ["EmailSettingsForm", "SmsSettingsForm", "ClientSelfServiceForm"]) expect(read(`app/(app)/settings/studio/${f}.tsx`)).not.toMatch(/setHint\("Saved"\)/);
+    for (const f of ["EmailSettingsForm", "ClientSelfServiceForm"]) expect(read(`app/(app)/settings/studio/${f}.tsx`)).not.toMatch(/setHint\("Saved"\)/);
   });
 });

@@ -175,6 +175,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         const clientOk = (r: ReturnType<typeof row>) => clientFilters.every(([op, f]) => {
           const v = (r.client as Record<string, unknown>)[f] ?? null;
           if (op === "match") return phonePassesSmsReadPattern(typeof v === "string" ? v : null);
+          if (op === "or") return matchesPostgrestOr(f, r.client as Record<string, unknown>);
           return op === "is" ? v === null : v !== null;
         });
         return { data: rows.filter((r) => !race.sent.has(r.id) && (!cursor || r.id > cursor) && clientOk(r) && (!scope || matchesPostgrestOr(scope, r))).slice(0, limit), error: null };
@@ -188,7 +189,8 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         lt: () => b, gte: () => b, lte: () => b, abortSignal: () => b, range: () => b,
         order: (column: string) => { orders.push(column); return b; },
         limit: (n: number) => { limit = n; return b; },
-        or: (filter: string) => {
+        or: (filter: string, opts?: { referencedTable?: string }) => {
+          if (opts?.referencedTable === "client") { clientFilters.push(["or", filter]); return b; }
           const match = filter.match(/id\.gt\.("[^"]+")/);
           if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
           if (match) cursor = JSON.parse(match[1]);

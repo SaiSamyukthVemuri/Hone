@@ -12,6 +12,7 @@ import {
   send2hReminderSmsToClient,
   type SendReminderInput,
 } from "@/lib/sms/send-appointment";
+import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -43,9 +44,19 @@ const h: {
   attemptNumber: 1, sentAt: null, laterClaim: null, recordError: false, readMode: "row", attemptReads: [],
   rpcs: [],
 };
+let afterLedger: "stop" | "unavailable" | null = null;
 function admin(): SupabaseClient {
   return {
     rpc(fn: string, args: Record<string, unknown>) {
+      if (fn === "sms_send_permission_facts" && args.p_studio_id && afterLedger && h.rpcs.some(c => c.fn === "begin_appointment_sms_message")) {
+        if (afterLedger === "unavailable") return Promise.resolve({ data: null, error: { message: "synthetic outage" } });
+        return Promise.resolve({ data: {
+          phone: args.p_phone, purposes: ["appointment_reminders"], unworded_consent: false,
+          keywords: [{ sender: "+15550001111", last_stop_at: "2026-12-11T00:00:00Z", last_start_at: null }],
+        }, error: null });
+      }
+      const permission = permissionRpc(fn, args);
+      if (permission) return Promise.resolve(permission) as never;
       h.rpcs.push({ fn, args });
       if (fn === "claim_reminder_sms_send") {
         return Promise.resolve(
@@ -139,6 +150,7 @@ beforeEach(() => {
   h.claim = { result: "claimed", starts_at: START };
   h.begin = { data: LEDGER_ROW, error: null };
   h.settle = "ok";
+  afterLedger = null;
   h.rpcs = []; h.attemptNumber = 1; h.sentAt = null; h.laterClaim = null; h.recordError = false; h.readMode = "row"; h.attemptReads = [];
   alerts.length = 0;
   manageFor.length = 0;
@@ -756,5 +768,18 @@ describe("MSG-007 success-path log privacy", () => {
     expect(logs.events()).toContainEqual(
       expect.objectContaining({ event: "sms_sent", smsType: "confirmation", messageSid: SID }),
     );
+  });
+});
+
+describe("permission is read again after the ledger wait, right before the send", () => {
+  it.each([
+    ["stop", "stopped", "opted_out"],
+    ["unavailable", "permission_read_failed", "suppression_check_failed"],
+  ] as const)("rechecks consent after the ledger wait and before dispatch on %s", async (change, reason, ledgerReason) => {
+    afterLedger = change;
+    expect(await send24hReminderSmsToClient(input())).toEqual({ ok: false, skipped: true, reason });
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([false]);
+    expect(settled()).toEqual([expect.objectContaining({ p_outcome: "skipped", p_skip_reason: ledgerReason })]);
   });
 });
