@@ -52,13 +52,13 @@
   display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center; gap: .5rem;
   border-radius: .5rem; padding: .5rem 1rem; font-size: .875rem; font-weight: 500; text-align: center;
   border: 1px solid var(--color-line-strong, #d4d4d4); background: var(--color-surface, #fff);
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease;
+  transition: transform var(--hone-duration-press) ease-out, background-color var(--hone-duration-ui) ease-out;
 }
 .copyButton { font-weight: 600; border-color: var(--color-fg, #171717); background: var(--color-fg, #171717); color: var(--color-surface, #fff); }
-.copyButton:active, .rowButton:active { transform: scale(0.97); }
+.copyButton:active, .rowButton:active { transform: scale(0.98); }
 .copyButton:disabled, .rowButton:disabled { cursor: not-allowed; opacity: .45; }
 @media (hover: hover) and (pointer: fine) { .rowButton:not(:disabled):hover { background: var(--color-surface-sunken, #fafafa); } }
-@media (prefers-reduced-motion: reduce) { .copyButton, .rowButton { transition: background-color 160ms ease; } .copyButton:active, .rowButton:active { transform: none; } }
+@media (prefers-reduced-motion: reduce) { .copyButton, .rowButton { transition: background-color var(--hone-duration-ui) ease-out; } .copyButton:active, .rowButton:active { transform: none; } }
 .copyMeta { grid-column: 1 / -1; order: 10; display: flex; flex-wrap: wrap; gap: .25rem .75rem; font-size: .75rem; color: var(--color-fg-muted, #737373); }
 .copyMeta button { text-decoration: underline; text-underline-offset: 3px; }
 .copyMeta button:disabled { opacity: .5; }
@@ -66,7 +66,7 @@
 .previousSettings { font-size: .875rem; }
 .previousSettings > summary { display: flex; min-height: 2.75rem; align-items: center; justify-content: flex-end; gap: .35rem; cursor: pointer; list-style: none; white-space: nowrap; }
 .previousSettings > summary::-webkit-details-marker { display: none; }
-.previousSettings > summary svg { transition: transform 200ms cubic-bezier(0.23, 1, 0.32, 1); }
+.previousSettings > summary svg { transition: transform var(--hone-duration-ui) ease-out; }
 .previousSettings[open] { grid-column: 1 / -1; }
 .previousSettings[open] > summary svg { transform: rotate(180deg); }
 .previousBody { margin-top: .5rem; }
@@ -135,7 +135,11 @@
 .paymentDue p { font-size: .8125rem; color: var(--color-fg-muted, #737373); }
 .paymentDetails > summary { display: none; }
 [data-charting-view="new"] .paymentDetails > summary {
-  display: list-item;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .75rem;
+  list-style: none;
   padding: .75rem 1rem;
   min-height: 2.75rem;
   border: 1px solid var(--color-line, #e5e5e5);
@@ -145,17 +149,25 @@
   font-size: .875rem;
   font-weight: 500;
 }
+[data-charting-view="new"] .paymentDetails > summary::-webkit-details-marker { display: none; }
+[data-charting-view="new"] .paymentDetails > summary::after {
+  content: ""; width: .5rem; height: .5rem; flex: none; margin: -.25rem .25rem 0 0; rotate: 45deg;
+  border: solid var(--color-fg-muted); border-width: 0 1.5px 1.5px 0;
+  transition: rotate var(--hone-duration-ui) ease-out;
+}
+[data-charting-view="new"] .paymentDetails[open] > summary::after { margin-top: .25rem; rotate: 225deg; }
 [data-charting-view="new"] .photoCard { border: 1px solid var(--color-line, #e5e5e5); border-radius: .75rem; background: var(--color-surface, #fff); padding: 1rem 1.25rem; display: flex; flex-direction: column; gap: .75rem; }
+[data-charting-view="new"] .photoCard p { font-size: .875rem; }
 [data-charting-view="new"] .photoCard .photos { display: block; border: 0; padding: 0; }
 [data-charting-view="new"] .photoCard [data-dropzone] { border: 1px dashed var(--color-strong, #d4d4d4); border-radius: .5rem; padding: .875rem 1rem; }
 [data-charting-view="new"] .photoCard [data-testid="session-photos"] { border: 0; padding: 0; }
 [data-charting-view="new"] .photoCard #session-photos-heading { font-size: .8125rem; font-weight: 500; color: var(--color-fg-muted, #737373); }
 .actions button, .paymentDue button, .photoCard label, .header .status button {
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1), background-color 160ms ease;
+  transition: transform var(--hone-duration-press) ease-out, background-color var(--hone-duration-ui) ease-out;
 }
-.actions button:active, .paymentDue button:active, .photoCard label:active, .header .status button:active { transform: scale(0.97); }
+.actions button:active, .paymentDue button:active, .photoCard label:active, .header .status button:active { transform: scale(0.98); }
 @media (prefers-reduced-motion: reduce) {
-  .actions button, .paymentDue button, .photoCard label, .header .status button { transition: background-color 160ms ease; }
+  .actions button, .paymentDue button, .photoCard label, .header .status button { transition: background-color var(--hone-duration-ui) ease-out; }
   .actions button:active, .paymentDue button:active, .photoCard label:active, .header .status button:active { transform: none; }
 }
 .headerStates { display: contents; }
@@ -172,9 +184,9 @@
   display: inline-flex; min-height: 2.75rem; align-items: center; justify-content: center;
   border-radius: .5rem; padding: .5rem 1.25rem; font-size: .875rem; font-weight: 600;
   background: var(--color-fg, #171717); color: var(--color-surface, #fff);
-  transition: transform 160ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: transform var(--hone-duration-press) ease-out;
 }
-.primaryAction:active { transform: scale(0.97); }
+.primaryAction:active { transform: scale(0.98); }
 .primaryAction:disabled { cursor: not-allowed; opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .primaryAction { transition: none; } .primaryAction:active { transform: none; } }
 [data-charting-view="new"] .editor [data-region] > span { text-transform: none; letter-spacing: 0; font-size: .8125rem; font-weight: 600; color: var(--color-fg, #262626); }
@@ -183,3 +195,16 @@
   [data-charting-view="new"] .editor [data-region] > span { padding-top: .45rem; }
 }
 [data-charting-view="new"] .page [data-frequency] { display: none; }
+
+/* A chosen area, machine setting or chip: filled, with a tick. The tick sits in the
+ * button's own padding, so choosing never moves the next target under a finger. */
+.editor button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) {
+  border: 1px solid var(--color-accent);
+  background: var(--color-accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10' fill='none' stroke='%23fff' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m1.5 5.4 2.3 2.3 4.7-5'/%3E%3C/svg%3E") no-repeat .375rem center / .625rem;
+  padding-inline: 1.1875rem .3125rem;
+}
+.editor button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)):is(:global(.px-2\.5)) { background-position-x: .1875rem; padding-inline: 1.0625rem .1875rem; }
+.editor button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)):is(:global(.px-4)) { background-position-x: .625rem; padding-inline: 1.5rem .5rem; }
+.editor [data-tolerance-options] button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)):is(:global(.px-4)) { background-position: right .375rem top .375rem; padding-inline: .5rem; }
+.editor button[aria-pressed="true"][data-testid^="obs-chip-"] { padding-inline: 1.375rem .75rem; }
+.editor button[aria-pressed="true"]:global(.bg-emerald-600) { background: var(--color-success-surface); color: var(--color-success-fg); }
