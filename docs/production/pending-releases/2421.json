@@ -1,0 +1,22 @@
+{
+  "pr": 2421,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0409_sms_consent_ledger.sql",
+    "supabase/migrations/0410_sms_stop_start_ledger.sql",
+    "supabase/migrations/0423_studio_sms_sender_for_send.sql",
+    "supabase/migrations/0426_sms_consent_renewal.sql",
+    "supabase/migrations/0427_studio_sms_pause_and_shared_sender_stops.sql",
+    "supabase/migrations/0428_waitlist_sms_reconsent.sql",
+    "supabase/migrations/0429_studio_sms_sender_owner_consents.sql",
+    "supabase/migrations/0458_studio_sms_toll_free_approval.sql",
+    "supabase/migrations/0463_studio_sms_toll_free_awaiting_verification.sql",
+    "supabase/migrations/0464_studio_sms_customer_profile.sql",
+    "supabase/migrations/0476_waitlist_texts_agreement_sender.sql",
+    "supabase/migrations/0513_sms_allowlist_alarm_daily_claim.sql",
+    "supabase/migrations/0576_studio_sms_shared_number_requests.sql"
+  ],
+  "release_receipt": "01-ops/2421-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The application uses schema that 0463, 0464, 0476, 0513 and 0576 add. Before rolling the application back past this release, count the recorded email-only waitlist choices and pause each affected studio with set_studio_sms_pause; the studio waitlist text setting is not enough because the owner can turn it back on."
+}
