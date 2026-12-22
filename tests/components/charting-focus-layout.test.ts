@@ -63,13 +63,20 @@ describe("Charting Focus layout: items 1-3", () => {
     expect(PAGE).toMatch(/className=\{`\$\{styles\.currentOnly\}[^`]*`\}>\s*\{runningTotal\.sessionNumber === 1/);
   });
 
-  it("3: pinned notes and the last-visit reminder sit in a context row above the treatment editor", () => {
+  it("3: allergies, cautions and an unread note stand right under the name, before the states, then the plan, the last-visit reminder and the pinned notes", () => {
+    const order = ["</h1>", "<ChartWarnings", "className={styles.unreadNote}", "<VisitStateStrip states={states} placement=\"header\" />", "className={styles.belowHeader}", "className={styles.context}", "<TreatmentPlanBanner", "<FromLastVisitBand", "{pinnedNotes}"].map((part) => PAGE.indexOf(part, PAGE.indexOf("className={styles.clientName}")));
+    expect(order.every((at) => at > 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
     const context = PAGE.indexOf("className={styles.context}");
-    expect(context).toBeGreaterThan(0);
-    expect(PAGE.indexOf("<FromLastVisitBand", context)).toBeGreaterThan(context);
-    expect(PAGE.indexOf("{pinnedNotes}", context)).toBeGreaterThan(context);
     expect(context).toBeLessThan(PAGE.indexOf('id="chart-treatment"'));
     expect(CSS).toContain('[data-charting-view="new"] .context { display: grid;');
+  });
+
+  it("3b: the warnings are drawn over every bar that is fixed to the screen", () => {
+    const layer = (rule: RegExp) => Math.max(...[...CSS.matchAll(rule)].map((m) => Number(m[1])));
+    const bars = layer(/position: fixed; z-index: (\d+)/g);
+    expect(bars).toBeGreaterThan(0);
+    expect(layer(/\.warnings \{ position: relative; z-index: (\d+);[^}]*background: var\(--color-canvas\)/g)).toBeGreaterThan(bars);
   });
 });
 
@@ -118,10 +125,10 @@ describe("Charting Focus layout: item 4, the action row", () => {
   const chart = (props: Record<string, unknown>) => inView("new", h(ChartRailProvider, null,
     row(props), h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks: [saved], orphanEntries: [] } as never)));
 
-  it("shows Copy last session, + New settings block, Reuse for another area and View previous settings in Focus", async () => {
+  it("shows Copy last session, Reuse for another area and View previous settings in Focus, and leaves adding to the bar", async () => {
     const { el, unmount } = await mount(inView("new", h(ChartRailProvider, null, row({}))));
     expect(button(el, "Copy last session")).toBeTruthy();
-    expect(button(el, "+ New settings block")!.disabled).toBe(false);
+    expect(button(el, "+ New settings block")).toBeUndefined();
     expect(button(el, "Reuse for another area")!.disabled).toBe(true);
     const details = el.querySelector("details")!;
     expect(details.open).toBe(false);
@@ -157,14 +164,16 @@ describe("Charting Focus layout: item 4, the action row", () => {
     expect(PAGE).toMatch(/className=\{styles\.focusContext\}>\s*\{pinnedNotes\}/);
   });
 
-  it("opens a seeded draft for Reuse and a blank one for + New", async () => {
+  it("opens a seeded draft for Reuse and a blank one from the bar's one add button", async () => {
     const a = await mount(chart({ reuseBlockId: saved.id }));
     expect(a.el.querySelector("#new-settings-block")).toBeNull();
     await act(async () => button(a.el, "Reuse for another area")!.click());
     expect(a.el.textContent).toContain("Reusing settings from Chin");
     await a.unmount();
     const b = await mount(chart({ reuseBlockId: saved.id }));
-    await act(async () => button(b.el, "+ New settings block")!.click());
+    const add = Array.from(b.el.querySelectorAll("button")).filter((x) => /settings block/.test(x.textContent ?? ""));
+    expect(add.map((x) => x.textContent)).toEqual(["+ Add settings block"]);
+    await act(async () => add[0].click());
     expect(b.el.querySelector("#new-settings-block")).not.toBeNull();
     expect(b.el.textContent).not.toContain("Reusing settings from");
     await b.unmount();

@@ -5,7 +5,7 @@ import { useChartingView } from "@/components/charting-view-context";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { FAST_CHART_PARAM } from "@/lib/sessions/fast-chart-start";
 import type { ProbeLotSuggestions } from "@/lib/record-keeping/probe-lot-suggestion";
 import type { ProbeLotOption } from "@/lib/record-keeping/probe-lot-inventory";
@@ -34,7 +34,7 @@ import { MachineRecordedSetups } from "@/components/machines/machine-recorded-se
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
-import { BlockSetupForm } from "./block-setup-form";
+import { BlockSetupForm, type OpenForms } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
@@ -129,28 +129,54 @@ export function SessionBlocksView({
   const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
   const [reselectFrom, setReselectFrom] = useState(false);
   const [formKey, setFormKey] = useState(0);
-  if (railRequest && railRequest.n !== seenRail) {
+  const [openedAfterSave, setOpenedAfterSave] = useState(false);
+  const [planAreaUsed, setPlanAreaUsed] = useState(false);
+  // Constraint: in the New view one form is open for typing. An open form with changes stays, and says so.
+  const openForms = useRef(new Set<() => boolean>());
+  const closeOthers = useCallback(() => view !== "new" || [...openForms.current].every((close) => close()), [view]);
+  useEffect(() => {
+    if (!railRequest || railRequest.n === seenRail) return;
     setSeenRail(railRequest.n);
-    if (!adding) {
-      const copies = railRequest.kind === "reuse" || railRequest.kind === "reselect";
-      setReuseFrom(copies ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
-      setReselectFrom(railRequest.kind === "reselect");
-      setFormKey((k) => k + 1);
-      setAdding(true);
-    }
-  }
+    if (adding || !closeOthers()) return;
+    const copies = railRequest.kind === "reuse" || railRequest.kind === "reselect";
+    setReuseFrom(copies ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
+    setReselectFrom(railRequest.kind === "reselect");
+    setFormKey((k) => k + 1);
+    setAdding(true);
+  }, [railRequest, seenRail, adding, blocks, closeOthers]);
   const [wasAdding, setWasAdding] = useState(adding);
   if (wasAdding !== adding) {
     setWasAdding(adding);
     if (!adding) {
       setReuseFrom(null);
       setReselectFrom(false);
+      setOpenedAfterSave(false);
     }
   }
   useEffect(() => {
     if (seenRail === 0) return;
     document.getElementById("new-settings-block")?.scrollIntoView({ block: "start" });
   }, [seenRail]);
+  const shown = useRef({ form: adding ? formKey : null, view });
+  useEffect(() => {
+    const form = adding ? formKey : null;
+    const before = shown.current;
+    shown.current = { form, view };
+    if (form === null || form === before.form || view !== "new" || before.view !== view) return;
+    const start = document.getElementById("new-settings-block");
+    start?.scrollIntoView({ block: "start" });
+    start?.focus({ preventScroll: true });
+  }, [adding, formKey, view]);
+  const countAtOpen = useRef<number | null>(null);
+  useEffect(() => {
+    if (adding) {
+      countAtOpen.current ??= blocks.length;
+      return;
+    }
+    if (countAtOpen.current === null || blocks.length <= countAtOpen.current || view !== "new" || autoEditBlockId) return;
+    countAtOpen.current = null;
+    document.getElementById(`area-${blocks[blocks.length - 1].id}`)?.scrollIntoView({ block: "nearest" });
+  }, [adding, blocks, view, autoEditBlockId]);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const reuseDeviceId = reuseFrom?.studio_machine_id ?? null;
   const reuseReadings = reuseFrom && reuseDeviceId ? nativeReadings[reuseFrom.id] : null;
@@ -164,8 +190,8 @@ export function SessionBlocksView({
     window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
   }, [autoEditBlockId]);
 
-  return (
-    <div className="flex flex-col gap-6">
+  const recorded = (
+    <div key="recorded" data-recorded="" className="contents">
       <SessionTreatmentTime blocks={blocks} />
       {blocks.map((block) => (
         <BlockSection
@@ -184,6 +210,8 @@ export function SessionBlocksView({
           disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
           newAreaOpen={adding}
+          openForms={openForms}
+          closeOthers={closeOthers}
         />
       ))}
 
@@ -206,7 +234,12 @@ export function SessionBlocksView({
         </section>
       )}
 
-      {adding && <div id="new-settings-block" className="scroll-mt-28" aria-hidden="true" />}
+    </div>
+  );
+
+  const editor = (
+    <div key="editor" data-new-editor={adding ? "open" : ""} className="contents">
+      {adding && <div id="new-settings-block" tabIndex={-1} aria-label="New treatment area" role="group" className="scroll-mt-28 outline-hidden" />}
       {adding ? (
         <BlockSetupForm
           key={formKey}
@@ -225,16 +258,26 @@ export function SessionBlocksView({
           priorProbe={priorProbe}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
-          defaultPrimaryArea={blocks.length === 0 ? defaultPrimaryArea : null}
+          defaultPrimaryArea={blocks.length === 0 && !planAreaUsed ? defaultPrimaryArea : null}
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
+          openForms={openForms}
           onCancel={() => setAdding(false)}
+          onSavedAddAnother={() => {
+            setReuseFrom(null);
+            setReselectFrom(false);
+            setOpenedAfterSave(true);
+            setPlanAreaUsed(true);
+            setFormKey((k) => k + 1);
+            setAdding(true);
+          }}
+          openedAfterSave={openedAfterSave}
         />
       ) : (
         <button
           type="button"
-          onClick={() => setAdding(true)}
+          onClick={() => { if (closeOthers()) setAdding(true); }}
           data-testid="add-settings-block-cta"
           className="self-start rounded-md border border-dashed border-neutral-300 px-4 py-3 text-sm font-medium text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
         >
@@ -245,6 +288,8 @@ export function SessionBlocksView({
       )}
     </div>
   );
+
+  return <div data-chart-blocks="" className="flex flex-col gap-6">{view === "new" ? [editor, recorded] : [recorded, editor]}</div>;
 }
 
 function BlockSection({
@@ -262,8 +307,12 @@ function BlockSection({
   pendingTwin = null,
   disabledInSettings: markedDisabled = false,
   newAreaOpen = false,
+  openForms,
+  closeOthers,
 }: {
   newAreaOpen?: boolean;
+  openForms: OpenForms;
+  closeOthers: () => boolean;
   disabledInSettings?: boolean;
   pendingTwinId?: string | null;
   pendingTwin?: Props["blocks"][number] | null;
@@ -280,6 +329,13 @@ function BlockSection({
 }) {
   const [editing, setEditing] = useState(autoEdit);
   const sectionRef = useRef<HTMLElement | null>(null);
+  const isNewView = useChartingView() === "new";
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current === editing) return;
+    wasEditing.current = editing;
+    if (isNewView && editing) sectionRef.current?.scrollIntoView({ block: "start" });
+  }, [editing, isNewView]);
 
   useEffect(() => {
     if (!autoEdit) return;
@@ -287,7 +343,8 @@ function BlockSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
-    if (autoEdit) setEditing(true);
+    if (autoEdit && !wasEditing.current && closeOthers()) setEditing(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEdit]);
   const [addingPass, setAddingPass] = useState(false);
 
@@ -304,7 +361,7 @@ function BlockSection({
     [block],
   );
 
-  const hideFrequency = useChartingView() === "new";
+  const hideFrequency = isNewView;
   const paramsLine = useMemo(() => {
     const parts: string[] = [];
     const mLabel = ELECTROLYSIS_MODES.find((m) => m.value === block.mode)?.label;
@@ -378,6 +435,7 @@ function BlockSection({
           })}
           multiplexConvertOffer={multiplexConvertOffer}
           newAreaOpen={newAreaOpen}
+          openForms={openForms}
           onCancel={() => setEditing(false)}
         />
       ) : (
@@ -385,7 +443,7 @@ function BlockSection({
           <div className="flex flex-wrap items-baseline justify-between gap-3">
             <div className="flex flex-col gap-0.5">
               <SectionLabel size="caption">
-                {title.placeholder ? "Area not recorded" : "Recorded area"}
+                <span data-recorded-label={title.placeholder ? "missing" : ""}>{title.placeholder ? "Area not recorded" : "Recorded area"}</span>
               </SectionLabel>
               <h3
                 className={
@@ -405,7 +463,7 @@ function BlockSection({
             <div className="flex flex-wrap items-start justify-end gap-3">
               <button
                 type="button"
-                onClick={() => setEditing(true)}
+                onClick={() => { if (closeOthers()) setEditing(true); }}
                 data-testid={`edit-area-${block.id}`}
                 className="text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
               >
@@ -441,7 +499,7 @@ function BlockSection({
             );
             if (!numbing) return null;
             return (
-              <div className="text-sm text-neutral-600 dark:text-neutral-400">
+              <div data-recorded-short="" className="text-sm text-neutral-600 dark:text-neutral-400">
                 <p>{numbing.label}</p>
                 {numbing.note && (
                   <p className="whitespace-pre-wrap text-neutral-500">
@@ -453,7 +511,7 @@ function BlockSection({
           })()}
 
           {block.tolerance_rating != null && (
-            <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            <p data-recorded-short="" className="text-sm text-neutral-600 dark:text-neutral-400">
               <span className="text-neutral-500">Client tolerance: </span>
               {toleranceLabel(block.tolerance_rating)}
             </p>

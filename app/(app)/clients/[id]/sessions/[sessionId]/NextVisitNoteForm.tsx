@@ -94,6 +94,7 @@ export function NextVisitNoteForm({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-3">
+      <span data-grow={note} className="contents">
       <textarea
         rows={2}
         value={note}
@@ -107,6 +108,7 @@ export function NextVisitNoteForm({
         placeholder="e.g. Upper lip: start lower and check sensitivity. Chin: continue same settings."
         className="rounded-md border border-neutral-300 bg-white px-3 py-3 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
       />
+      </span>
       {status.kind === "stale" && status.loaded && (
         <div className="rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2 text-sm dark:border-neutral-800 dark:bg-neutral-900" role="status">
           <p className="text-neutral-600 dark:text-neutral-400">Latest saved note. Saving now replaces it with your text above.</p>

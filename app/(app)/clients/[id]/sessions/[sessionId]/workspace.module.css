@@ -1,20 +1,25 @@
 .previous, .editor { display: contents; }
 .clientName, .service, .badge, .photos { display: none; }
 
-/* Focus layout (New view): one column, no rails. */
 :global(main):has([data-charting-view="new"] .page) {
-  max-width: 66rem;
-  padding-top: 1.25rem;
+  --chart-edge: 1rem;
+  max-width: 86rem;
+  padding-top: .75rem;
+}
+@media (min-width: 768px) {
+  :global(main):has([data-charting-view="new"] .page) { --chart-edge: max(2rem, calc((100vw - 86rem) / 2 + 2rem)); }
 }
 [data-charting-view="new"] .page { gap: 1rem; overflow-wrap: anywhere; }
-[data-charting-view="new"] .header { gap: .4rem; padding-bottom: 1rem; border-bottom: 1px solid var(--color-line, #e5e5e5); }
-[data-charting-view="new"] .header h1 { text-transform: none; letter-spacing: -.035em; line-height: 1.15; }
+[data-charting-view="new"] .header { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .125rem .75rem; align-items: center; }
+[data-charting-view="new"] .header > * { grid-column: 1 / -1; }
+[data-charting-view="new"] .header > a { grid-column: 1; grid-row: 1; justify-self: start; }
+[data-charting-view="new"] .header h1 { grid-column: 1 / -1; text-transform: none; font-size: 1.625rem; letter-spacing: -.03em; line-height: 1.15; }
 [data-charting-view="new"] .clientName { display: block; overflow-wrap: anywhere; }
-[data-charting-view="new"] .service { display: block; margin-top: .3rem; font-size: .875rem; font-weight: 400; line-height: 1.5; letter-spacing: 0; color: var(--color-fg-muted, #525252); }
+[data-charting-view="new"] .service { display: block; margin-top: .125rem; font-size: .875rem; font-weight: 400; line-height: 1.5; letter-spacing: 0; color: var(--color-fg-muted, #525252); }
 [data-charting-view="new"] .service::first-letter { text-transform: uppercase; }
 [data-charting-view="new"] .oldTitle, [data-charting-view="new"] .currentOnly { display: none; }
 [data-charting-view="new"] .badge { display: inline-flex; border-radius: .375rem; padding: .25rem .5rem; font-size: .75rem; font-weight: 500; background: var(--color-surface, #fff); box-shadow: inset 0 0 0 1px var(--color-line, #e5e3db); }
-[data-charting-view="new"] .page [data-testid^="new-view-step-"] { font-size: 1.25rem; letter-spacing: -.02em; margin-top: 1rem; }
+[data-charting-view="new"] .page [data-testid^="new-view-step-"] { font-size: 1rem; letter-spacing: -.01em; margin-top: .5rem; }
 [data-charting-view="new"] .page [data-testid^="new-view-step-"] > span[aria-hidden="true"] { display: none; }
 [data-charting-view="new"] .page [data-focus-editor] { gap: .875rem; }
 [data-charting-view="new"] .page [data-focus-editor] > [data-testid^="new-view-step-"] {
@@ -34,17 +39,34 @@
 [data-charting-view="new"] .page:has(.warnings) > .belowHeader { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .context { display: contents; }
 .focusContext, .actionRow { display: none; }
-[data-charting-view="new"] .context { display: grid; gap: .75rem; order: 1; }
+.unreadNote { display: none; }
+[data-charting-view="new"] .context { display: grid; gap: .5rem; order: 1; }
 [data-charting-view="new"] .context:empty { display: none; }
 [data-charting-view="new"] .focusContext { display: contents; }
-[data-charting-view="new"] .context > *, [data-charting-view="new"] .focusContext > * { margin: 0; }
+/* Constraint: a fixed bar must never cover a warning, however long the warning is. */
+[data-charting-view="new"] .warnings { position: relative; z-index: 22; display: grid; grid-column: 1 / -1; gap: .375rem .625rem; margin-block: .375rem; background: var(--color-canvas); box-shadow: 0 0 0 100vw var(--color-canvas); clip-path: inset(0 -100vw); }
+[data-charting-view="new"] .unreadNote { display: block; }
+[data-charting-view="new"] .unreadNote > * { padding: .5rem .75rem; }
+[data-charting-view="new"] :is(.page, .page:has(.warnings)) > .belowHeader { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
+[data-charting-view="new"] .context > *, [data-charting-view="new"] .focusContext > *, [data-charting-view="new"] .warnings > section { margin: 0; padding: .5rem .75rem; gap: .125rem .5rem; border-radius: .5rem; }
+[data-charting-view="new"] .warnings > section { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: baseline; }
+[data-charting-view="new"] .warnings > section > p { margin: 0; }
+[data-charting-view="new"] .focusContext > * > :is(p, div) { margin-top: .125rem; }
+[data-charting-view="new"] .context > [data-plan-banner] { display: flex; flex-wrap: wrap; align-content: flex-start; align-items: baseline; }
+[data-charting-view="new"] .context > [data-plan-banner] > * { margin-top: 0; }
+[data-charting-view="new"] .context > [data-plan-banner] > :first-child { flex: 1 1 100%; }
+[data-charting-view="new"] .context > [data-plan-banner] > div:nth-child(2) > span:last-child { white-space: normal; }
 @media (min-width: 640px) {
-  [data-charting-view="new"] .context { grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); }
+  [data-charting-view="new"] .context, [data-charting-view="new"] .warnings { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .625rem; }
 }
-[data-charting-view="new"] .actionRow { display: grid; order: 2; grid-template-columns: 1fr 1fr; gap: .625rem; align-items: center; }
+[data-charting-view="new"] .actionRow { display: grid; order: 2; grid-template-columns: 1fr 1fr; gap: .5rem .625rem; align-items: center; }
 [data-charting-view="new"] .actionRow:empty { display: none; }
 @media (min-width: 640px) {
-  [data-charting-view="new"] .actionRow { grid-template-columns: repeat(3, minmax(0, 1fr)) auto; }
+  [data-charting-view="new"] .actionRow { display: flex; flex-wrap: wrap; }
+  [data-charting-view="new"] .actionRow > .previousSettings { margin-left: auto; }
+  [data-charting-view="new"] .actionRow > .previousSettings[open] { flex: 1 1 100%; }
+  [data-charting-view="new"] .actionRow > .copyCell > * { flex: 0 1 auto; }
+  [data-charting-view="new"] .actionRow > .copyCell:has([data-testid="copy-previous-preview-panel"]) > * { flex: 1 1 100%; }
 }
 @media (max-width: 639px) {
   .copyButton { grid-column: 1 / -1; }
@@ -76,7 +98,7 @@
 [data-charting-view="new"] .chartBody > :global(#chart-photos) { order: 4; }
 [data-charting-view="new"] .chartBody > .consult { order: 5; }
 [data-charting-view="new"] .chartBody > [data-testid="new-view-step-4"], [data-charting-view="new"] .chartBody > [data-testid="finish-section-hint"] { order: 6; }
-[data-charting-view="new"] .chartBody > [data-testid="finish-section-hint"] { margin-top: -.75rem; }
+[data-charting-view="new"] .chartBody > [data-testid="finish-section-hint"] { margin-top: -.625rem; font-size: .8125rem; }
 [data-charting-view="new"] .chartBody > :global(#chart-next) { order: 7; }
 [data-charting-view="new"] .chartBody > :global(#finish-appointment) { order: 8; }
 [data-charting-view="new"] .chartBody > .paymentDue { order: 9; }
@@ -87,11 +109,33 @@
 .crumbTail { display: none; }
 [data-charting-view="new"] .crumbTail { display: inline; }
 .photos a { font-weight: 500; padding-block: .5rem; }
-[data-charting-view="new"] .editor [data-regions] { display: grid; gap: .875rem; }
+[data-charting-view="new"] .editor [data-regions] { display: grid; gap: .5rem; }
+[data-charting-view="new"] .page div:has(> span + [data-regions]) { display: contents; }
+[data-charting-view="new"] .page span:has(+ [data-regions]) { display: none; }
 [data-charting-view="new"] .editor [data-region] > span { font-size: .6875rem; font-weight: 500; }
-[data-charting-view="new"] .editor [data-region] button { min-height: 2.25rem; border-radius: .5rem; font-weight: 500; }
+[data-charting-view="new"] .editor [data-region] button { min-height: 2rem; border-radius: .5rem; font-weight: 500; }
+/* The side of a chosen area: one joined row, right under the line that holds the area. */
+[data-charting-view="new"] .editor [data-area-side] { display: flex; flex: 1 1 100%; flex-wrap: wrap; align-items: center; gap: .125rem .625rem; min-width: 0; }
+[data-charting-view="new"] .editor [data-area-side][hidden] { display: none; }
+[data-charting-view="new"] .editor [data-side-options] { display: flex; min-width: 0; border: 1px solid var(--color-line-strong); border-radius: .5rem; background: var(--color-surface); }
+[data-charting-view="new"] .editor [data-side-options] button { min-height: 2rem; min-width: 2.75rem; padding: .25rem .625rem; border-radius: 0; line-height: 1.2; }
+[data-charting-view="new"] .editor [data-side-options] button + button { border-left: 1px solid var(--color-line-strong); }
+[data-charting-view="new"] .editor [data-side-options] button:first-child { border-radius: .4375rem 0 0 .4375rem; }
+[data-charting-view="new"] .editor [data-side-options] button:last-child { border-radius: 0 .4375rem .4375rem 0; }
+[data-charting-view="new"] .editor [data-side-options] button[aria-pressed="true"] { background: var(--color-accent); color: var(--color-surface); }
+[data-charting-view="new"] .editor [data-area-side] > button { min-height: 2rem; padding-inline: .375rem; }
+@media (hover: hover) and (pointer: fine) {
+  [data-charting-view="new"] .editor [data-side-options] button:not([aria-pressed="true"]):hover { background: var(--color-surface-sunken); }
+}
 @media (pointer: coarse) {
-  [data-charting-view="new"] .editor [data-region] button { min-height: 2.75rem; }
+  [data-charting-view="new"] .editor [data-region] button,
+  [data-charting-view="new"] .editor [data-side-options] button,
+  [data-charting-view="new"] .editor [data-area-side] > button { min-height: 2.75rem; }
+}
+@media (max-width: 519px) {
+  [data-charting-view="new"] .editor [data-area-side] > span { flex: 1 1 100%; }
+  [data-charting-view="new"] .editor [data-side-options] { flex: 1 1 0; }
+  [data-charting-view="new"] .editor [data-side-options] button { flex: 1 1 auto; min-width: 0; padding-inline: .1875rem; }
 }
 @media (max-width: 520px) {
   [data-charting-view="new"] .editor :is(:global(.p-5), :global(.p-4)) { padding: .75rem; }
@@ -112,22 +156,44 @@
 }
 .eyebrow, .badgeGroup { display: none; }
 .started { display: contents; }
-[data-charting-view="new"] .eyebrow { display: block; width: 100%; margin: 0; font-size: .6875rem; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--color-fg-muted, #737373); }
-[data-charting-view="new"] .headRow { align-items: center; }
-[data-charting-view="new"] .status { margin-left: auto; align-items: flex-end; }
+[data-charting-view="new"] .eyebrow { display: block; grid-column: 1 / -1; margin: 0; font-size: .75rem; font-weight: 500; color: var(--color-fg-muted, #737373); }
+[data-charting-view="new"] .headRow, [data-charting-view="new"] .headRow > :first-child { display: contents; }
+[data-charting-view="new"] .headRow > :first-child > :last-child { grid-column: 2; grid-row: 1; justify-self: end; justify-content: flex-end; }
+[data-charting-view="new"] .status { grid-column: 1 / -1; align-items: flex-end; gap: .5rem .75rem; margin-block: .25rem; }
+[data-charting-view="new"] .status > button { margin-left: auto; }
 @media (min-width: 640px) {
-  [data-charting-view="new"] .headRow > :first-child { flex: 1 1 100%; }
-  [data-charting-view="new"] .headRow > :first-child > :last-child { margin-left: auto; }
-  [data-charting-view="new"] .status { flex: 1 1 100%; margin-left: 0; }
-  [data-charting-view="new"] .status > button { margin-left: auto; }
+  [data-charting-view="new"] .header { grid-template-columns: auto minmax(0, 1fr) auto; }
+  [data-charting-view="new"] .header .eyebrow { grid-column: 2; grid-row: 1; }
+  [data-charting-view="new"] .headRow > :first-child > :last-child { grid-column: 3; }
+  [data-charting-view="new"] .header h1 { grid-column: 1 / -1; grid-row: 2; }
+  [data-charting-view="new"] .header > .warnings { grid-column: 1 / -1; grid-row: 3; }
+  [data-charting-view="new"] .header > .unreadNote { grid-column: 1 / -1; grid-row: 4; }
+  [data-charting-view="new"] .header .started { grid-column: 1; grid-row: 5; }
+  [data-charting-view="new"] .header > :is(p, div):not(.headRow, .warnings, .unreadNote) { grid-column: 2 / -1; grid-row: 5; }
+}
+@media (min-width: 1024px) {
+  [data-charting-view="new"] .header > :is(p, div):not(.headRow, .warnings, .unreadNote) { grid-column: 2; }
+  [data-charting-view="new"] .status { grid-column: 3; grid-row: 5; margin: 0; }
+}
+@media (max-width: 639px) {
+  [data-charting-view="new"] .crumbTail { display: none; }
+  [data-charting-view="new"] .status { gap: .25rem .75rem; }
+  [data-charting-view="new"] .badgeGroup { gap: 0; }
+  [data-charting-view="new"] .badge { padding: 0; box-shadow: none; background: none; font-weight: 600; }
+  [data-charting-view="new"] .rowButton { padding-inline: .5rem; font-size: .8125rem; }
+}
+@media (pointer: coarse) {
+  [data-charting-view="new"] .header :is(.started, p) button { min-height: 2.75rem; min-width: 2.75rem; margin-block: -.5rem; }
+}
+@media (hover: hover) and (pointer: fine) {
+  [data-charting-view="new"] .header [data-testid="charting-view-toggle"] { margin-block: -.25rem; }
+  [data-charting-view="new"] .header .started [data-recorded-start-line] { min-height: 1.5rem; }
+  [data-charting-view="new"] .actionRow .rowButton, [data-charting-view="new"] .actionRow .previousSettings > summary { min-height: 2.25rem; padding-block: .25rem; }
 }
 [data-charting-view="new"] .badgeGroup { display: inline-flex; flex-direction: column; gap: .25rem; }
 [data-charting-view="new"] .badgeGroup small { font-size: .6875rem; color: var(--color-fg-muted, #737373); }
-[data-charting-view="new"] .started { display: block; order: 1; flex-basis: 100%; font-size: .75rem; }
+[data-charting-view="new"] .started { display: block; grid-column: 1 / -1; font-size: .8125rem; }
 [data-charting-view="new"] .started [data-recorded-start-line] { min-height: 2rem; align-items: center; font-size: inherit; }
-@media (pointer: coarse) {
-  [data-charting-view="new"] .started [data-recorded-start-line] button { min-height: 2.75rem; }
-}
 .paymentDue {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem;
   border: 1px solid var(--color-line, #e5e5e5); border-radius: .75rem; padding: 1rem 1.25rem;
@@ -191,10 +257,10 @@
 .primaryAction:active { transform: scale(0.98); }
 .primaryAction:disabled { cursor: not-allowed; opacity: .5; }
 @media (prefers-reduced-motion: reduce) { .primaryAction { transition: none; } .primaryAction:active { transform: none; } }
-[data-charting-view="new"] .editor [data-region] > span { text-transform: none; letter-spacing: 0; font-size: .8125rem; font-weight: 600; color: var(--color-fg, #262626); }
+[data-charting-view="new"] .editor [data-region] > span { text-transform: none; letter-spacing: 0; font-size: .8125rem; font-weight: 500; color: var(--color-fg-muted, #525252); }
 @media (min-width: 640px) {
   [data-charting-view="new"] .editor [data-region] { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); align-items: start; gap: .75rem; }
-  [data-charting-view="new"] .editor [data-region] > span { padding-top: .45rem; }
+  [data-charting-view="new"] .editor [data-region] > span { padding-top: .4rem; }
 }
 [data-charting-view="new"] .page [data-frequency] { display: none; }
 
@@ -210,3 +276,244 @@
 .editor [data-tolerance-options] button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)):is(:global(.px-4)) { background-position: right .375rem top .375rem; padding-inline: .5rem; }
 .editor button[aria-pressed="true"][data-testid^="obs-chip-"] { padding-inline: 1.375rem .75rem; }
 .editor button[aria-pressed="true"]:global(.bg-emerald-600) { background: var(--color-success-surface); color: var(--color-success-fg); }
+
+/* Compact editor (New view): settings in rows, one label column, help text left to Classic. */
+[data-charting-view="new"] .editor [data-focus-editor] { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-auto-flow: row dense; align-items: start; gap: .625rem .875rem; padding: .75rem 1rem 1rem; }
+[data-charting-view="new"] .editor [data-focus-editor] > * { grid-column: 1 / -1; min-width: 0; margin: 0; border-top: 0; padding-top: 0; }
+[data-charting-view="new"] .editor [data-focus-editor] [data-field-help] { display: none; }
+[data-charting-view="new"] .editor [data-focus-editor] [data-editor-title] h3 { font-weight: 600; }
+[data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has([data-testid="machine-select"], [data-testid="machine-single"]) > :first-child { font-size: .875rem; font-weight: 400; letter-spacing: 0; text-transform: none; color: inherit; }
+[data-charting-view="new"] .editor [data-focus-editor] [data-step-row] { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .75rem; }
+[data-charting-view="new"] .editor [data-focus-editor] [data-step-row] > p { display: none; }
+[data-charting-view="new"] .editor [data-focus-editor] > label:has([data-grow]) > :first-child { font-size: .8125rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--color-fg-muted); }
+[data-charting-view="new"] .editor [data-focus-editor] [data-testid^="new-view-step-"] { margin: 0; border: 0; padding: 0; font-size: .9375rem; letter-spacing: -.01em; }
+[data-charting-view="new"] .editor [data-focus-editor] > [data-step-row] ~ [data-step-row],
+[data-charting-view="new"] .editor [data-focus-editor] > [data-testid="new-view-step-3"] { border-top: 1px solid var(--color-line); padding-top: .625rem; }
+[data-charting-view="new"] .editor [data-focus-editor] input:not([type="checkbox"]), [data-charting-view="new"] .editor [data-focus-editor] select { width: 100%; max-width: none; min-height: 2.25rem; padding-block: .375rem; }
+[data-charting-view="new"] .editor [data-focus-editor] :is([data-cell], [data-readings]) :is(label, [data-pulse]) > span:first-child { line-height: 1.25; }
+
+[data-charting-view="new"] .editor [data-testid="machine-first-panel"], [data-charting-view="new"] .editor [data-readings] > section { display: contents; }
+[data-charting-view="new"] .editor [data-testid="machine-first-panel"] > * { grid-column: 1 / -1; min-width: 0; border-top: 0; padding-top: 0; }
+[data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has(> [id="machine-first-heading"], [id="machine-first-heading"]),
+[data-charting-view="new"] .editor [data-testid="machine-first-status"]:not([data-persistence="none"]), [data-charting-view="new"] .editor [data-testid="machine-first-status"] > :not(:first-child),
+[data-charting-view="new"] .editor [data-testid="machine-chosen"] button[data-testid="machine-change"] { display: none; }
+[data-charting-view="new"] .editor [data-testid="machine-chosen"] { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[data-charting-view="new"] .editor [data-cell="mode"] > [role="group"], [data-charting-view="new"] .editor [data-cell="mode"] [data-testid="machine-mode-picker"] > div { gap: .375rem; }
+[data-charting-view="new"] .editor [data-cell="mode"] > [role="group"] > button { padding: .375rem .75rem; border-radius: .5rem; }
+
+[data-charting-view="new"] .editor [data-cell="probe"] { display: grid; gap: .375rem .875rem; align-items: start; }
+[data-charting-view="new"] .editor [data-cell="probe"] > div:has(> div > button[aria-pressed]):not([data-probe-lot]):not([data-probe-confirm]) { gap: .375rem; border: 0; padding: 0; }
+[data-charting-view="new"] .editor [data-cell="probe"] > div > div:has(> div > button[aria-pressed]) { display: grid; grid-template-columns: 4.25rem minmax(0, 1fr); align-items: baseline; gap: .5rem; }
+[data-charting-view="new"] .editor [data-cell="probe"] > div > div > span:first-child:not([class*="rounded"]) { text-transform: none; letter-spacing: 0; }
+[data-charting-view="new"] .editor [data-cell="probe"] button[aria-pressed] { min-height: 2rem; }
+[data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-confirm] { max-width: 9rem; }
+
+[data-charting-view="new"] .editor [data-readings], [data-charting-view="new"] .editor [data-reading-group]:not([data-reading-group=""]) { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .5rem .875rem; }
+[data-charting-view="new"] .editor [data-reading-group], [data-charting-view="new"] .editor [data-reading-group] > :global(.grid) { display: contents; }
+[data-charting-view="new"] .editor [data-readings] :is([data-native-readings], [data-reading-group]:not([data-reading-group=""]), [data-reading-group]:not([data-reading-group=""]) > :first-child) { flex: 1 1 100%; }
+[data-charting-view="new"] .editor [data-reading-group]:not([data-reading-group=""]) { border-top: 1px solid var(--color-line); padding-top: .5rem; }
+[data-charting-view="new"] .editor [data-readings] label { flex: 1 1 6.125rem; min-width: 0; max-width: 14rem; gap: .25rem; }
+[data-charting-view="new"] .editor [data-readings] [data-pulse] { flex: 1.4 1 8.75rem; min-width: 0; max-width: 18rem; }
+[data-charting-view="new"] .editor [data-readings] [data-pulse]:has([data-pulse-delay]) { flex: 2 1 17rem; max-width: 30rem; }
+[data-charting-view="new"] .editor [data-pulse] { display: grid; grid-template-columns: minmax(0, 1fr); gap: .25rem .875rem; }
+[data-charting-view="new"] .editor [data-pulse] > div:nth-child(2) { gap: .25rem; }
+[data-charting-view="new"] .editor [data-pulse] > div:nth-child(2) > input { flex: 1 1 2.5rem; width: 0; min-width: 2.5rem; padding-inline: .25rem; }
+[data-charting-view="new"] .editor [data-pulse] > div:nth-child(2) > button { min-width: 2.25rem; padding-inline: .5rem; }
+[data-charting-view="new"] .editor [data-pulse]:has([data-pulse-delay]) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+[data-charting-view="new"] .editor [data-pulse-delay] { grid-area: 1 / 2 / span 2 / 3; margin: 0; gap: .25rem; }
+
+[data-charting-view="new"] .editor [data-finding-row], [data-charting-view="new"] .editor [data-findings] { display: grid; gap: .25rem .75rem; }
+[data-charting-view="new"] .editor [data-findings] { gap: .5rem .875rem; }
+[data-charting-view="new"] .editor [data-finding-groups] { display: grid; gap: .5rem .875rem; }
+[data-charting-view="new"] .editor [data-finding-row] > :first-child, [data-charting-view="new"] .editor [data-finding-row] > div:first-child > span { font-size: .8125rem; font-weight: 500; color: var(--color-fg-muted); }
+[data-charting-view="new"] .editor [data-finding-row] button { min-height: 2rem; padding: .25rem .75rem; border-radius: .5rem; }
+[data-charting-view="new"] .editor [data-finding-row] [role="group"], [data-charting-view="new"] .editor [data-finding-row] > div:nth-child(2) { gap: .375rem; }
+[data-charting-view="new"] .editor [data-tolerance-options] { display: flex; }
+[data-charting-view="new"] .editor [data-focus-editor] :is([data-finding-row], [data-cell="mode"], [data-cell="probe"]) button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { background-position: .5rem center; padding-inline: 1.375rem .625rem; }
+
+[data-charting-view="new"] .page [data-grow] { position: relative; display: grid; min-height: 4rem; min-width: 0; }
+[data-charting-view="new"] .page [data-grow]::after { content: attr(data-grow) " "; visibility: hidden; white-space: pre-wrap; overflow-wrap: anywhere; padding: .625rem .75rem; border: 1px solid transparent; font-size: 1rem; line-height: 1.5; }
+[data-charting-view="new"] .page [data-grow] > textarea { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; resize: none; overflow: hidden; padding: .625rem .75rem; font-size: 1rem; line-height: 1.5; }
+
+/* Finished blocks */
+[data-charting-view="new"] .page [data-chart-blocks] { gap: .875rem; }
+[data-charting-view="new"] .page [data-recorded]:not(:empty) { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
+[data-charting-view="new"] .page [data-editing="true"] { border: 0; padding: 0; background: none; }
+[data-charting-view="new"] .page [data-editing="false"] { gap: .375rem; padding: .75rem .875rem; }
+[data-charting-view="new"] .page [data-editing="false"] h3 { font-size: 1rem; }
+
+/* One bar at the bottom of the screen. While a block is open its own save row lies over the free half of it.
+   Constraint: Checkout and Finish chart keep one place, so a late second press on Save block can never finish the chart. */
+[data-charting-view="new"] .page .actions { margin: 0; justify-content: flex-start; position: fixed; z-index: 20; inset: auto 0 0; padding: .5rem var(--chart-edge, 1rem) max(.5rem, env(safe-area-inset-bottom)); }
+:global(html):has([data-charting-view="new"] .actions) { scroll-padding-bottom: 5rem; }
+:global(body):has([data-charting-view="new"] .actions) { padding-bottom: calc(4.5rem + env(safe-area-inset-bottom)); }
+[data-charting-view="new"] .editor [data-save-bar] { flex-wrap: nowrap; gap: .5rem; }
+[data-charting-view="new"] .editor [data-save-bar] button { min-height: 2.75rem; padding: .375rem 1rem; line-height: 1.15; }
+[data-charting-view="new"] .page:has(.actions) [data-save-bar] { position: fixed; z-index: 21; right: var(--chart-edge, 1rem); bottom: 0; padding: .5rem 0 max(.5rem, env(safe-area-inset-bottom)); background: var(--color-canvas); }
+[data-charting-view="new"] .page:has(.actions) [data-save-message]:has([role="alert"]) { position: absolute; right: 0; bottom: 100%; width: max-content; max-width: min(34rem, 100%); border: 1px solid var(--color-line-strong); border-radius: .5rem; padding: .5rem .75rem; background: var(--color-surface); }
+[data-charting-view="new"] .page .actions > [role="alert"] { order: -1; flex: 1 1 100%; }
+[data-charting-view="new"] .page:has(.actions) [data-save-bar] > button { flex: none; }
+[data-charting-view="new"] .page:has(.actions) [data-save-bar] { max-width: calc(100% - 2 * var(--chart-edge, 1rem) - 17.5rem); }
+/* Constraint: two forms can only be open after a switch from Classic. Then each keeps its save row in the page, on its own form. */
+[data-charting-view="new"] :is(.page:has([data-new-editor="open"] ~ [data-recorded] [data-save-bar]), .page:has([data-editing="true"] ~ [data-editing="true"])) [data-focus-editor] > [data-save-bar] { position: static; padding: 0; background: none; }
+[data-charting-view="new"] .page:has(.actions):not(:has([data-save-bar])):has([data-recorded]:not(:empty)) [data-testid="add-settings-block-cta"] { position: fixed; z-index: 21; right: var(--chart-edge, 1rem); bottom: max(.5rem, env(safe-area-inset-bottom)); min-height: 2.75rem; padding: .375rem 1rem; border-style: solid; background: var(--color-surface); }
+[data-charting-view="new"] .page:has([data-new-editor="open"]):has([data-recorded]:empty) [data-while-saved] { display: none; }
+/* The header already shows these, and Checkout stays in the bar. */
+[data-charting-view="new"] .page .visitStates, [data-charting-view="new"] .page:has(.actions) :is(.status, .paymentDue) > button, [data-charting-view="new"] .page:has(.actions) .paymentDue p,
+[data-charting-view="new"] .page:has(.actions) .paymentDue:not(:has(dl)), [data-charting-view="new"] .page [data-chart-open] { display: none; }
+[data-charting-view="new"] .page:has([data-save-bar]) .actions button { border: 1px solid var(--color-line-strong); background: var(--color-surface); color: var(--color-fg); font-weight: 500; }
+@media (max-width: 1023px) {
+  [data-charting-view="new"] .page:has(.actions) [data-save-message]:not(:has([role="alert"])):not(:empty) { position: absolute; right: 0; bottom: 100%; border: 1px solid var(--color-line); border-bottom: 0; border-radius: .5rem .5rem 0 0; padding: .125rem .625rem; background: var(--color-canvas); font-size: .8125rem; }
+}
+@media (max-width: 767px) {
+  :global(html):has([data-charting-view="new"] .actions) { scroll-padding-bottom: 9rem; }
+  :global(body):has([data-charting-view="new"] .actions) { padding-bottom: calc(8rem + env(safe-area-inset-bottom)); }
+  [data-charting-view="new"] .page .actions > * { flex: 1 1 0; }
+  [data-charting-view="new"] .page:has(.actions) [data-save-bar], [data-charting-view="new"] .page:has(.actions):not(:has([data-save-bar])):has([data-recorded]:not(:empty)) [data-testid="add-settings-block-cta"] { right: 0; left: 0; bottom: var(--chart-bar, calc(3.75rem + max(0px, env(safe-area-inset-bottom) - .5rem))); padding: .5rem 1rem 0; }
+  [data-charting-view="new"] .page:has(.actions) [data-save-bar] { flex-wrap: wrap; justify-content: flex-end; max-width: none; border-top: 1px solid var(--color-line); }
+  [data-charting-view="new"] .page:has(.actions) [data-save-bar] > button { flex: 1 1 0; padding-inline: .5rem; font-size: .8125rem; }
+  [data-charting-view="new"] .page:has(.actions) [data-save-bar] > [data-testid="save-and-add-another"] { flex-grow: 1.6; }
+  [data-charting-view="new"] .page:has(.actions) [data-save-message]:not(:has([role="alert"])):not(:empty) { right: 1rem; }
+  [data-charting-view="new"] .page:has(.actions) [data-save-message]:has([role="alert"]) { left: 0; right: 0; max-width: none; width: auto; border-width: 1px 0; border-radius: 0; }
+  [data-charting-view="new"] .page:has(.actions):not(:has([data-save-bar])):has([data-recorded]:not(:empty)) [data-testid="add-settings-block-cta"] { right: 1rem; left: 1rem; padding: .375rem 1rem; bottom: calc(4.25rem + max(0px, env(safe-area-inset-bottom) - .5rem)); }
+  [data-charting-view="new"] .page:has(.actions):not(:has([data-save-bar])):has([data-testid="add-settings-block-cta"]) .actions { padding-top: 3.75rem; }
+}
+/* Constraint: with the phone keyboard open the save row sits right above it. */
+:global(html[data-keyboard-open]):has([data-charting-view="new"] .actions) { scroll-padding-bottom: calc(var(--keyboard-inset, 0px) + 7.5rem); }
+:global(html[data-keyboard-open]) [data-charting-view="new"] .page .actions { display: none; }
+:global(html[data-keyboard-open]) [data-charting-view="new"] .page [data-save-bar] { bottom: var(--keyboard-inset, 0px); padding-bottom: .5rem; }
+@media (pointer: coarse) {
+  [data-charting-view="new"] .editor [data-focus-editor] :is(input:not([type="checkbox"]), select),
+  [data-charting-view="new"] .editor [data-focus-editor] :is([data-cell], [data-finding-row], [data-pulse]) button { min-height: 2.75rem; }
+  [data-charting-view="new"] .editor [data-pulse] > div:nth-child(2) > button { min-width: 2.75rem; }
+}
+@media (min-width: 768px) {
+  [data-charting-view="new"] .page:has(.actions > [role="alert"]) [data-save-message]:has([role="alert"]) { bottom: calc(100% + max(0px, var(--chart-bar, 3.75rem) - 3.75rem)); }
+}
+@media (min-width: 640px) {
+  [data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has([data-testid="machine-select"], [data-testid="machine-single"]) { grid-column: span 4; }
+  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="mode"] { grid-column: span 5; }
+  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="modality"] { grid-column: span 3; }
+  [data-charting-view="new"] .editor [data-cell="probe"] { grid-template-columns: minmax(0, 6fr) minmax(0, 4fr) auto; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > * { grid-column: 1; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-lot] { grid-column: 2; grid-row: 1 / span 3; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-confirm] { grid-column: 3; grid-row: 1 / span 3; margin-top: 1.625rem; }
+  [data-charting-view="new"] .editor [data-finding-row] { grid-template-columns: 5.5rem minmax(0, 1fr); align-items: baseline; }
+  [data-charting-view="new"] .editor [data-focus-editor] > label:has([data-grow]) { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: .75rem; }
+}
+@media (max-width: 639px) {
+  [data-charting-view="new"] .editor [data-focus-editor] { padding: .625rem .75rem .875rem; }
+  [data-charting-view="new"] .editor [data-readings], [data-charting-view="new"] .editor [data-reading-group]:not([data-reading-group=""]) { gap: .5rem .625rem; }
+  [data-charting-view="new"] .editor [data-readings] :is(label, [data-pulse]) { flex: 1 1 calc(50% - .3125rem); max-width: none; }
+  [data-charting-view="new"] .editor [data-readings] [data-pulse]:has([data-pulse-delay]) { flex: 1 1 100%; max-width: none; }
+  [data-charting-view="new"] .editor [data-focus-editor] [data-editor-title] { flex-wrap: nowrap; }
+  [data-charting-view="new"] .editor [data-focus-editor] [data-editor-title] h3 { flex: none; max-width: 7.25rem; line-height: 1.2; }
+  [data-charting-view="new"] .editor [data-focus-editor] [data-editor-title] button { padding: .25rem .375rem; }
+  [data-charting-view="new"] .editor [data-region], [data-charting-view="new"] .editor [data-finding-row], [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="mode"]:not(:empty) { display: flex; flex-flow: row wrap; align-items: center; gap: .25rem .375rem; }
+  [data-charting-view="new"] .editor [data-region] > div, [data-charting-view="new"] .editor [data-region] > div > div:first-child, [data-charting-view="new"] .editor [data-finding-row] > div, [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="mode"] > [role="group"] { display: contents; }
+  [data-charting-view="new"] .editor [data-region] > div > :not(:first-child), [data-charting-view="new"] .editor [data-finding-row] > :is(textarea, input, label, p) { flex: 1 1 100%; }
+  [data-charting-view="new"] .editor [data-finding-row] > span, [data-charting-view="new"] .editor [data-finding-row] > div > span { margin-right: .125rem; }
+  [data-charting-view="new"] .editor [data-region] > span { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  [data-charting-view="new"] .editor [data-region] { position: relative; gap: .25rem; }
+  [data-charting-view="new"] .editor [data-region] [data-area-choice], [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { flex: 1 1 auto; min-width: 2.75rem; padding-inline: .3125rem; background-image: none; }
+  [data-charting-view="new"] .editor [data-finding-row] button, [data-charting-view="new"] .editor [data-cell="mode"] button { padding-inline: .4375rem; }
+  [data-charting-view="new"] .editor [data-finding-groups] { gap: .375rem; }
+  [data-charting-view="new"] .editor [data-readings] :is(label, [data-pulse]) > span:first-child { letter-spacing: -.02em; }
+  [data-charting-view="new"] .editor [data-focus-editor] :is([data-region], [data-finding-row], [data-cell="mode"]) button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)):not([data-area-choice]) { background-position: .375rem center; padding-inline: 1.1875rem .375rem; }
+  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="modality"], [data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has([data-testid="machine-select"], [data-testid="machine-single"]) { display: flex; flex-direction: row; align-items: center; gap: .75rem; }
+  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="modality"] select, [data-charting-view="new"] .editor [data-testid="machine-first-panel"] [data-testid="machine-select"] { flex: 1 1 0; min-width: 0; }
+  [data-charting-view="new"] .editor [data-cell="probe"] { grid-template-columns: minmax(0, 1fr) auto; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > * { grid-column: 1 / -1; }
+  [data-charting-view="new"] .editor [data-cell="probe"] { grid-auto-flow: row dense; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-lot], [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-lot] > div { display: contents; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-lot] > span, [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-lot] > div > div:last-child { grid-column: 1 / -1; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-lot] > div > div:last-child { margin-block: -.375rem -.625rem; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > [data-probe-confirm] { grid-column: 2; align-self: center; }
+  [data-charting-view="new"] .editor [data-cell="probe"] > div:has(> span > [data-testid="probe-change"]) > :last-child { order: -1; flex: 1 1 100%; justify-content: flex-end; margin: -2.375rem 0 -.5rem; }
+  [data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] :is(ul:has(> li:only-child), li:only-child, li:only-child > div) { display: contents; }
+  [data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] li:only-child > div > div:first-child { flex: 1 1 100%; }
+  [data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] li:only-child > div > :not(:first-child) { flex: 0 1 auto; margin-top: .25rem; }
+}
+
+/* Page: the open block left, what is recorded and the visit papers right. */
+[data-charting-view="new"] .page { gap: .75rem; }
+[data-charting-view="new"] .page :is(section, div):has(> [data-intro], > * > [data-intro], > section > [data-intro], > [data-step-row]) { position: relative; }
+[data-charting-view="new"] .page :is([data-intro], [data-recorded-label=""], [data-testid="machine-legacy-chosen"], [data-testid="finish-section-hint"], :global(#session-photos-heading), [data-step-row]:has([data-testid="new-view-step-1"])) { position: absolute; width: 1px; height: 1px; margin: 0; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+[data-charting-view="new"] .page :global(#chart-next), [data-charting-view="new"] .page :global(#finish-appointment), [data-charting-view="new"] .page .photoCard { padding: .625rem .875rem; gap: .375rem; }
+[data-charting-view="new"] .page :is(:global(#chart-next), .photoCard) h2, [data-charting-view="new"] .page .consult > summary, [data-charting-view="new"] .page .paymentDue h2 { font-size: .9375rem; font-weight: 600; }
+[data-charting-view="new"] .page .consult > summary { padding: .375rem .875rem; }
+[data-charting-view="new"] .page :is(.context, .warnings) :is(h2, h3), [data-charting-view="new"] .page .context > [data-plan-banner] > :first-child { font-size: .8125rem; font-weight: 600; letter-spacing: 0; line-height: 1.4; text-transform: none; }
+[data-charting-view="new"] .page :is(:global(#finish-appointment), [data-testid="session-treatment-time"]) > :is(h3, :first-child), [data-charting-view="new"] .page :global(#finish-appointment) > div > span:first-child, [data-charting-view="new"] .page :global(#finish-appointment) > div > section > :first-child { font-size: .875rem; font-weight: 400; letter-spacing: 0; text-transform: none; }
+[data-charting-view="new"] .page .photoCard [data-testid="session-photos"] > :first-child { order: 1; justify-content: flex-end; }
+[data-charting-view="new"] .page .paymentDue { padding: .625rem .875rem; }
+[data-charting-view="new"] .page [data-testid="session-treatment-time"] { flex-flow: row wrap; align-items: baseline; justify-content: space-between; gap: .125rem .75rem; padding: .5rem .875rem; }
+[data-charting-view="new"] .page [data-recorded] > section { scroll-margin-top: 5.5rem; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] { flex-flow: row wrap; gap: .125rem .875rem; padding: .625rem .875rem; line-height: 1.4; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] > * { flex: 1 1 100%; min-width: 0; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] > [data-recorded-short] { flex: 0 1 auto; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] > div:first-child { flex-wrap: nowrap; align-items: center; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] > div:first-child > div:last-child { flex: none; align-items: center; gap: .5rem; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] li > div { flex-direction: row; align-items: flex-start; justify-content: space-between; gap: .5rem; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] li > div > div:first-child { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .75rem; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] li > div > div:first-child > :global(.mt-1) { flex: 1 1 100%; margin-top: 0; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] h3 { font-size: .9375rem; font-weight: 600; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] :is([data-testid^="edit-area-"], [data-testid^="add-pass-"]) { min-height: 2rem; min-width: 2.75rem; font-size: .8125rem; }
+[data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] > [data-testid^="add-pass-"] { flex: 0 1 auto; margin-top: .25rem; padding: .25rem .75rem; }
+[data-charting-view="new"] .page .photoCard [data-testid="session-photo-upload"] { flex-flow: row wrap; align-items: center; justify-content: space-between; gap: .375rem .75rem; }
+[data-charting-view="new"] .page .photoCard [data-testid="session-photo-upload"] > :not(div) { flex: 1 1 100%; }
+[data-charting-view="new"] .page .photoCard [data-dropzone] { border: 0; padding: 0; }
+[data-charting-view="new"] .page .photoCard [data-dropzone] label { border: 1px solid var(--color-line-strong); background: var(--color-surface); color: var(--color-fg); }
+[data-charting-view="new"] .page .photoCard [data-testid="session-photos"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: .25rem .75rem; }
+[data-charting-view="new"] .page .photoCard [data-testid="session-photos"] > :is(:first-child, ul) { grid-column: 1 / -1; }
+@media (max-width: 639px) {
+  [data-charting-view="new"] .page .photoCard [data-testid="session-photos"] { grid-template-columns: repeat(2, minmax(0, 1fr)) auto; }
+  [data-charting-view="new"] .page .photoCard [data-testid="session-photos"] > :first-child { grid-column: 3; align-self: end; }
+}
+[data-charting-view="new"] .page .photoCard [data-testid="session-photos"] ul { grid-template-columns: repeat(auto-fill, minmax(4.75rem, 6rem)); gap: .5rem; }
+[data-charting-view="new"] .page :global(#finish-appointment) > div:not([data-intro]) { flex-flow: row wrap; align-items: baseline; justify-content: space-between; gap: .25rem .75rem; padding-top: .375rem; }
+[data-charting-view="new"] .page :global(#finish-appointment) > div:nth-child(2) { border-top: 0; padding-top: 0; }
+[data-charting-view="new"] .page :global(#finish-appointment) > div > :not(span) { flex: 1 1 100%; }
+[data-charting-view="new"] .page :global(#finish-appointment) > div:empty { display: none; }
+[data-charting-view="new"] .page :global(#finish-appointment) > div > section, [data-charting-view="new"] .page :global(#finish-appointment) > [data-testid="chart-completion"] { border: 0; border-radius: 0; padding: 0; gap: .375rem; }
+[data-charting-view="new"] .page :global(#finish-appointment) > [data-testid="chart-completion"] { border-top: 1px solid var(--color-line); padding-top: .375rem; }
+@media (hover: hover) and (pointer: fine) {
+  [data-charting-view="new"] .page .photoCard :is([data-dropzone] label, [data-testid="session-photos"] a) { min-height: 2.25rem; }
+  [data-charting-view="new"] .page .consult > summary { min-height: 2.5rem; }
+}
+@media (pointer: coarse) {
+  [data-charting-view="new"] .page [data-recorded] > section[data-editing="false"] :is(button, summary, [data-testid^="edit-area-"], [data-testid^="add-pass-"]) { min-height: 2.75rem; }
+  [data-charting-view="new"] .page :is(:global(#chart-next), .dangerZone, [data-editor-title], .context) button { min-height: 2.75rem; }
+  [data-charting-view="new"] .page .context button { margin-block: -.75rem; }
+  [data-charting-view="new"] .page :is(.header > a, .context a, .warnings a, .consult a, .previous a, [data-probe-lot] a) { padding-block: .9375rem; }
+  [data-charting-view="new"] .page .header > a { margin-block: -.9375rem; }
+}
+@media (min-width: 768px) and (max-width: 1023px) {
+  [data-charting-view="new"] :is(.page, .page:has(.warnings)) > .belowHeader { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  [data-charting-view="new"] .page > .belowHeader > *, [data-charting-view="new"] .page .actionRow, [data-charting-view="new"] .page .chartBody > *, [data-charting-view="new"] .page .editor > * { grid-column: 1 / -1; }
+  [data-charting-view="new"] .page .chartBody > :is(:global(#chart-photos), :global(#chart-next), :global(#finish-appointment), .paymentDue) { grid-column: span 1; }
+  [data-charting-view="new"] .page .chartBody > :global(#chart-next) { order: 4; }
+  [data-charting-view="new"] .page [data-recorded]:not(:empty) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  [data-charting-view="new"] .page [data-recorded] > :is(:first-child, [data-editing="true"]) { grid-column: 1 / -1; }
+}
+@media (min-width: 1024px) {
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) > .belowHeader { display: grid; grid-template-columns: minmax(0, 2.1fr) minmax(20rem, 1fr); grid-template-rows: repeat(16, auto) minmax(0, 1fr); column-gap: 1.25rem; row-gap: 0; align-items: start; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) > .belowHeader > *, [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > :not(.actions), [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .editor > *, [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) [data-chart-blocks] > * { grid-column: 1 / -1; margin-bottom: .75rem; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) > .belowHeader > section { grid-row: 2; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) > .belowHeader > .context { grid-row: 3; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .actionRow { grid-column: 1 / -1; grid-row: 4; margin-bottom: .75rem; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > :global(#chart-treatment) { grid-column: 1; grid-row: 5 / 18; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > :global(#chart-treatment):has(> [data-chart-blocks]), [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) [data-chart-blocks] { display: contents; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) [data-new-editor="open"] > [data-focus-editor], [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) [data-new-editor=""] ~ [data-recorded] { grid-column: 1; grid-row: 5 / 18; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) [data-new-editor="open"] > :global(#new-settings-block) { grid-column: 1; grid-row: 5; margin: 0; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) [data-new-editor=""]:has(~ [data-recorded]:empty) > button { grid-column: 1; grid-row: 5; margin-bottom: .75rem; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) [data-new-editor="open"] ~ [data-recorded] { grid-column: 2; grid-row: 5; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > :global(#chart-next) { grid-column: 2; grid-row: 6; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > :global(#chart-photos) { grid-column: 2; grid-row: 7; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > .consult { grid-column: 2; grid-row: 8; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > [data-testid="new-view-step-4"] { grid-column: 2; grid-row: 9; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > [data-testid="finish-section-hint"] { grid-column: 2; grid-row: 10; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > :global(#finish-appointment) { grid-column: 2; grid-row: 11; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .chartBody > .paymentDue { grid-column: 2; grid-row: 12; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .editor > :global(#session-payment) { grid-row: 18; }
+  [data-charting-view="new"] .page:not(:has([data-new-editor="open"] ~ [data-recorded] [data-focus-editor])) .editor > .dangerZone { grid-row: 19; }
+}

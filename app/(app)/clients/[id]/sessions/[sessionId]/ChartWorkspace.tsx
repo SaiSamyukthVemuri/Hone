@@ -1,11 +1,12 @@
 "use client";
 
-import { createContext, useActionState, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useActionState, useContext, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { useChartingView } from "@/components/charting-view-context";
+import { useKeyboardInset } from "@/components/use-keyboard-inset";
 import { useVisitSave } from "@/components/charting-visit-save";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
 import { DoneChartingButton } from "./DoneChartingButton";
@@ -220,9 +221,22 @@ export function VisitStateStrip({ states, placement = "bar" }: { states: VisitSt
 }
 
 export function ChartActionBar({ states, finish }: { states: VisitStates; finish: ChartFinish }) {
-  if (useChartingView() !== "new") return null;
+  useKeyboardInset();
+  const isNew = useChartingView() === "new";
+  const bar = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isNew || !bar.current || typeof ResizeObserver === "undefined") return;
+    const root = document.documentElement;
+    const watch = new ResizeObserver(([entry]) => root.style.setProperty("--chart-bar", `${(entry.target as HTMLElement).offsetHeight}px`));
+    watch.observe(bar.current, { box: "border-box" });
+    return () => {
+      watch.disconnect();
+      root.style.removeProperty("--chart-bar");
+    };
+  }, [isNew]);
+  if (!isNew) return null;
   return (
-    <div className={styles.actions}>
+    <div ref={bar} className={styles.actions} data-testid="chart-action-bar">
       <VisitStateStrip states={states} />
       <ChartCheckoutButton />
       <FinishChartButton finish={finish} view="new" />

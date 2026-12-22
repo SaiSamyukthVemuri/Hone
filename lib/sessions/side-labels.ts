@@ -1,5 +1,7 @@
 import type { SessionBlockSide } from "@/lib/types/database";
 
+export const BILATERAL_LABEL = "Bilateral";
+
 export const SESSION_BLOCK_SIDE_OPTIONS: ReadonlyArray<{
   value: SessionBlockSide;
   label: string;
@@ -7,7 +9,7 @@ export const SESSION_BLOCK_SIDE_OPTIONS: ReadonlyArray<{
   { value: "center", label: "Center" },
   { value: "left", label: "Left" },
   { value: "right", label: "Right" },
-  { value: "bilateral", label: "Both sides" },
+  { value: "bilateral", label: BILATERAL_LABEL },
   { value: "n/a", label: "n/a" },
 ];
 

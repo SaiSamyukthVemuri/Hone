@@ -1,6 +1,7 @@
 import { chronology, type ChronologyEntry } from "@/lib/machines/capture-chronology";
 import { readingsInContractOrder, recordedUnitLabel } from "@/lib/machines/charting";
 import { machineModelLabel } from "@/lib/machines/display-name";
+import { isRetiredFromNewEntry } from "@/lib/machines/entry-policy";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
 import { findMode, modeFields, recordedProfile } from "@/lib/machines/profile-contract";
 import type { MachineMode, MachineProfile } from "@/lib/machines/profile-contract";
@@ -44,6 +45,8 @@ export function recordedFieldLabels(
   return { labels, stageLabels, historical, mode };
 }
 
+const readingKey = (r: RecordedReading) => `${r.groupKey}::${r.stageKey ?? ""}::${r.fieldKey}`;
+
 export function latestMachineSetup(
   readings: readonly RecordedReading[],
   catalogue: readonly MachineProfile[],
@@ -53,6 +56,7 @@ export function latestMachineSetup(
   const latest = entries[entries.length - 1];
   if (!latest) return null;
   const latestByGroup = new Map<string, (typeof entries)[number]>();
+  const retired = new Map<string, RecordedReading>();
   for (const entry of entries) {
     if (
       entry.deviceId !== latest.deviceId
@@ -61,10 +65,17 @@ export function latestMachineSetup(
       || entry.modeKey !== latest.modeKey
     ) continue;
     latestByGroup.set(entry.groupKey, entry);
+    for (const r of entry.readings) {
+      if (isRetiredFromNewEntry(r.profileId, r.modeKey, r.fieldKey)) retired.set(readingKey(r), r);
+    }
   }
-  const current = new Map<string, RecordedReading>();
+  const current = new Map<string, RecordedReading>(retired);
+  const inLatest = new Set<string>();
   for (const entry of latestByGroup.values()) {
-    for (const r of entry.readings) current.set(`${r.groupKey}::${r.stageKey ?? ""}::${r.fieldKey}`, r);
+    for (const r of entry.readings) {
+      current.set(readingKey(r), r);
+      inLatest.add(readingKey(r));
+    }
   }
   const groups = [...new Set([...current.values()].map((r) => r.groupKey))];
   const groupLabel = (r: RecordedReading) =>
@@ -79,7 +90,7 @@ export function latestMachineSetup(
       const stage = r.stageKey === null ? null : (stageLabels.get(r.stageKey) ?? r.stageKey);
       const unit = recordedUnitLabel(r.nativeUnit);
       return {
-        label: [groupLabel(r), stage, field].filter(Boolean).join(" · "),
+        label: [groupLabel(r), stage, inLatest.has(readingKey(r)) ? field : `${field} (earlier reading)`].filter(Boolean).join(" · "),
         value: unit ? `${formatRecordedValue(r)} ${unit}` : formatRecordedValue(r),
       };
     });

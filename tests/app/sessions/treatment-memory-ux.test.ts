@@ -28,7 +28,7 @@ function codeOnly(src: string): string {
 describe("1. a new treatment area never auto-copies the previous area", () => {
   it("the plan-area seed applies only when the session has no areas yet", () => {
     expect(BLOCKS_VIEW).toMatch(
-      /defaultPrimaryArea=\{blocks\.length === 0 \? defaultPrimaryArea : null\}/,
+      /defaultPrimaryArea=\{blocks\.length === 0 && !planAreaUsed \? defaultPrimaryArea : null\}/,
     );
   });
   it("the create draft never seeds the area from the previous block", () => {

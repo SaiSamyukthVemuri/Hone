@@ -17,7 +17,7 @@ describe("A. opening the Add settings block by layout (no writes to open/cancel)
     expect(VIEW).toMatch(/\{adding \? \(\s*\n?\s*<BlockSetupForm/);
   });
   it("(#2/#3) opening and cancelling are pure state toggles — neither calls a server action", () => {
-    expect(VIEW).toMatch(/onClick=\{\(\) => setAdding\(true\)\}/);
+    expect(VIEW).toMatch(/onClick=\{\(\) => \{ if \(closeOthers\(\)\) setAdding\(true\); \}\}/);
     expect(VIEW).toMatch(/onCancel=\{\(\) => setAdding\(false\)\}/);
     expect(VIEW).not.toMatch(/createSessionBlockAction|createTreatmentAreaWithEntryAction/);
   });

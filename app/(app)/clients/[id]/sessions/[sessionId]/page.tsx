@@ -590,15 +590,16 @@ export default async function SessionDetailPage({
         </Link>
         <div className={`${styles.headRow} flex flex-wrap items-baseline justify-between gap-2`}>
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <p className={styles.eyebrow}>{linkedAppointmentId ? "Booked appointment" : "Walk-in visit"}</p>
+            {linkedAppointmentId ? null : <p className={styles.eyebrow}>Walk-in visit</p>}
             <h1 className="text-3xl font-semibold tracking-tight capitalize">
               <span className={styles.clientName}>{clientShownName}</span>
-              <span className={styles.service}>{[modalityLabel, visitWhen, finishAppt?.duration ? `${finishAppt.duration} min booked` : null].filter(Boolean).join(" · ")}</span>
+              <span className={styles.service}>{[modalityLabel, visitWhen, finishAppt?.duration ? `${finishAppt.duration} min booked` : linkedAppointmentId ? "Booked appointment" : null].filter(Boolean).join(" · ")}</span>
               <span className={styles.oldTitle}>{session.modality} session</span>
             </h1>
             <ChartingViewToggle />
           </div>
           <ChartWarnings allergies={clientData.client.allergies} lastVisitCautions={lastVisitCautions} />
+          {previousVisit.unavailable && <div className={styles.unreadNote}>{unavailableNote}</div>}
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
             <VisitStateStrip states={states} placement="header" />
             <ChartCheckoutButton />
@@ -630,6 +631,29 @@ export default async function SessionDetailPage({
               : `Electrolysis session ${runningTotal.sessionNumber} for ${clientFirstName}${priorLaserClause}`}
           </p>
         )}
+        <SessionEditHistory
+          startedAtOriginal={session.started_at_original}
+          audit={audit}
+          practitioners={clientData.practitioners}
+        />
+      </div>
+
+      <div className={styles.belowHeader}>
+      {isFinalized && (
+        <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
+          <span className="inline-flex items-center rounded-full bg-stone-600 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white">
+            Archived record · read-only
+          </span>
+          <p className="mt-2 text-stone-800 dark:text-stone-200">
+            This is an archived clinical record from an earlier trial of
+            record finalization, which Hone no longer offers. The treatment
+            recorded below is preserved exactly as it was; it cannot be edited or
+            deleted. New sessions are ordinary editable records.
+          </p>
+        </section>
+      )}
+
+      <div className={styles.context}>
         {attachedPlan ? (
           <TreatmentPlanBanner
             plan={attachedPlan}
@@ -663,37 +687,13 @@ export default async function SessionDetailPage({
             detachAction={detachChartEntryFromPlanAction}
           />
         )}
-        <SessionEditHistory
-          startedAtOriginal={session.started_at_original}
-          audit={audit}
-          practitioners={clientData.practitioners}
-        />
-      </div>
-
-      <div className={styles.belowHeader}>
-      {isFinalized && (
-        <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
-          <span className="inline-flex items-center rounded-full bg-stone-600 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white">
-            Archived record · read-only
-          </span>
-          <p className="mt-2 text-stone-800 dark:text-stone-200">
-            This is an archived clinical record from an earlier trial of
-            record finalization, which Hone no longer offers. The treatment
-            recorded below is preserved exactly as it was; it cannot be edited or
-            deleted. New sessions are ordinary editable records.
-          </p>
-        </section>
-      )}
-
-      <div className={styles.context}>
-        {(pinnedNotes || previousVisit.unavailable) && (
-          <div className={styles.focusContext}>
-            {pinnedNotes}
-            {previousVisit.unavailable && unavailableNote}
-          </div>
-        )}
         {fromLastVisit && (
           <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
+        )}
+        {pinnedNotes && (
+          <div className={styles.focusContext}>
+            {pinnedNotes}
+          </div>
         )}
       </div>
       <aside className={styles.previous}>
@@ -805,7 +805,7 @@ export default async function SessionDetailPage({
       <section id="chart-next" className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <div>
           <h2 className="text-lg font-medium">For next visit</h2>
-          <p className="text-sm text-neutral-500">
+          <p data-intro="" className="text-sm text-neutral-500">
             Anything to remember, watch, or do differently next time. Shown to
             you when {clientFirstName} comes back.
           </p>
@@ -835,7 +835,7 @@ export default async function SessionDetailPage({
         data-testid="finish-appointment"
         className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
       >
-        <div>
+        <div data-intro="">
           <h2 className="text-lg font-medium">Finish appointment</h2>
           <p className="text-sm text-neutral-500">
             Review the visit, complete the appointment, and send postcare before

@@ -662,7 +662,7 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     const form = readFileSync(path.resolve(__dirname, "../../app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
     expect(form).toMatch(/const revisionUnresolved = draftRegistry\.view\.anyUnresolved;/);
     expect(readBlockSaveGuard(form), "Save is disabled by revisionUnresolved").toContain("revisionUnresolved ||");
-    const cancelGuard = /onClick=\{closeForm\}\s*disabled=\{([^}]+)\}\s*data-testid="cancel-treatment-area"/.exec(form)?.[1];
+    const cancelGuard = /onClick=\{cancelForm\}\s*disabled=\{([^}]+)\}\s*data-testid="cancel-treatment-area"/.exec(form)?.[1];
     expect(cancelGuard, "Cancel is disabled by revisionUnresolved").toContain("revisionUnresolved ||");
     const { DraftRegistryProvider, useDraftRegistryState } = await import("@/components/machines/draft-registry");
     function Host(props: Record<string, unknown>) {

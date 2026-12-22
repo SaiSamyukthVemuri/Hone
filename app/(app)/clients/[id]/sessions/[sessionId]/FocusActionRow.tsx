@@ -19,19 +19,15 @@ export function FocusActionRow({ copy, previous, notice = null, reuseBlockId, ca
     <div className={styles.actionRow} data-testid="focus-action-row">
       {copy ? <div className={styles.copyCell}>{copy}</div> : null}
       {canAdd && send ? (
-        <>
-          <button type="button" className={styles.rowButton} onClick={() => send("new")}>
-            + New settings block
-          </button>
-          <button
-            type="button"
-            className={styles.rowButton}
-            disabled={!reuseBlockId}
-            onClick={() => reuseBlockId && send("reuse", reuseBlockId)}
-          >
-            Reuse for another area
-          </button>
-        </>
+        <button
+          type="button"
+          data-while-saved=""
+          className={styles.rowButton}
+          disabled={!reuseBlockId}
+          onClick={() => reuseBlockId && send("reuse", reuseBlockId)}
+        >
+          Reuse for another area
+        </button>
       ) : null}
       {previous ? (
         <details className={styles.previousSettings}>

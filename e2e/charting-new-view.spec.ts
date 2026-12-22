@@ -65,6 +65,110 @@ async function storedView(email: string): Promise<string | null> {
   const rows = await sql<{ v: string | null }>(`select raw_user_meta_data->>'charting_view' as v from auth.users where email = $1`, [email]);
   return rows[0]?.v ?? null;
 }
+async function expectAllergyOnFirstScreen(page: Page, width: number, height: number) {
+  const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
+  const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  await sql(`update public.clients set allergies = 'Latex' where id = $1`, [clientId]);
+  await seedPinnedNote(seed.studioId, clientId, "Prefers short breaks.");
+  await page.setViewportSize({ width, height });
+  await loginAsOwner(page, seed);
+  await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+  await expect(root(page)).toHaveAttribute("data-charting-view", "new", { timeout: T });
+  const allergy = page.getByTestId("chart-allergies");
+  await expect(allergy).toContainText("Latex", { timeout: T });
+  const box = (await allergy.boundingBox())!;
+  const bar = (await page.getByTestId("chart-action-bar").boundingBox())!;
+  const name = (await page.getByRole("heading", { level: 1 }).boundingBox())!;
+  const states = (await page.getByTestId("header-state-chart").boundingBox())!;
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  expect(box.y).toBeGreaterThanOrEqual(name.y + name.height);
+  expect(box.y + box.height, "the whole warning is above the bar").toBeLessThanOrEqual(Math.min(height, bar.y));
+  expect(box.y + box.height, "the warning comes before the visit states").toBeLessThanOrEqual(states.y);
+  await expect(page.getByTestId("visit-states")).toBeHidden();
+  expect(await page.getByRole("button", { name: "Checkout", exact: true }).count()).toBeLessThanOrEqual(1);
+  await expect(page.getByRole("button", { name: "Finish chart", exact: true })).toHaveCount(1);
+  await expectNoHorizontalOverflow(page);
+}
+for (const [width, height] of [[360, 640], [375, 667], [390, 844], [430, 932]] as const) {
+  test(`at ${width}px the allergy is on the first screen, under the name and clear of the bar, and nothing shows twice`, async ({ page }) => {
+    await expectAllergyOnFirstScreen(page, width, height);
+  });
+}
+async function expectLatePressesHarmless(page: Page, width: number, height: number) {
+  const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
+  const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  await sql(`update public.sessions set aftercare_and_risks_explained_at = now() where id = $1`, [sessionId]);
+  await page.setViewportSize({ width, height });
+  await loginAsOwner(page, seed);
+  await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+  await expect(root(page)).toHaveAttribute("data-charting-view", "new", { timeout: T });
+  await page.getByRole("button", { name: "Chin", exact: true }).click();
+  const another = (await page.getByTestId("save-and-add-another").boundingBox())!;
+  await page.getByTestId("save-and-add-another").click();
+  await expect(page.getByText("Block saved. Ready for the next area.")).toBeVisible({ timeout: T });
+  await page.mouse.click(another.x + another.width / 2, another.y + another.height / 2);
+  await expect(page.getByTestId("empty-block-message")).toBeVisible();
+  expect(await getSessionBlockCount(sessionId), "the second press stored nothing").toBe(1);
+  await page.getByRole("button", { name: "Upper lip", exact: true }).click();
+  const save = (await page.getByTestId("save-treatment-area").boundingBox())!;
+  await page.getByTestId("save-treatment-area").click();
+  await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
+  await page.mouse.click(save.x + save.width / 2, save.y + save.height / 2);
+  await page.waitForTimeout(500);
+  await expect(page).toHaveURL(new RegExp(sessionId));
+  const [row] = await sql<{ done: string | null }>(`select chart_completed_at as done from public.sessions where id = $1`, [sessionId]);
+  expect(row.done, "the second press did not finish the chart").toBeNull();
+  expect(await getSessionBlockCount(sessionId)).toBe(2);
+}
+for (const [width, height] of [[390, 844], [820, 1180], [1440, 900]] as const) {
+  test(`at ${width}px a late second press on a save button stores nothing more and does not finish the chart`, async ({ page }) => {
+    await expectLatePressesHarmless(page, width, height);
+  });
+}
+async function expectOneFormAtATime(page: Page, width: number, height: number) {
+  const seed = await seedE2eStudio();
+  await enrollStudioInChartingRollout(seed.studioId);
+  const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+  await page.setViewportSize({ width, height });
+  await loginAsOwner(page, seed);
+  await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
+  await expect(root(page)).toHaveAttribute("data-charting-view", "new", { timeout: T });
+  const form = page.locator("[data-focus-editor]");
+  const minutes = form.getByLabel(/^Minutes performed/);
+  await form.getByRole("button", { name: "Chin", exact: true }).click();
+  await minutes.fill("9999");
+  await page.getByRole("button", { name: "Finish chart", exact: true }).click();
+  const bar = page.getByTestId("chart-action-bar");
+  await expect(bar.getByRole("alert")).toBeVisible({ timeout: T });
+  for (const button of [bar.getByRole("button", { name: "Finish chart", exact: true }), page.getByTestId("save-treatment-area"), page.getByTestId("cancel-treatment-area")]) await button.click({ trial: true });
+  await minutes.fill("12");
+  await page.getByTestId("save-and-add-another").click();
+  await expect(page.getByText("Block saved. Ready for the next area.")).toBeVisible({ timeout: T });
+  await form.getByRole("button", { name: "Jawline", exact: true }).click();
+  await minutes.fill("17");
+  await expect(page.getByTestId("new-view-hint-save-row")).toContainText("Jawline");
+  await page.locator('[data-testid^="edit-area-"]').click();
+  await expect(form).toHaveCount(1);
+  await expect(page.getByText("Save or cancel this area before you open another.")).toBeInViewport();
+  await expect(minutes).toHaveValue("17");
+  await page.getByTestId("cancel-treatment-area").click();
+  await page.getByTestId("confirm-dialog").getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(form).toHaveCount(0);
+  await page.locator('[data-testid^="edit-area-"]').click();
+  await minutes.fill("14");
+  await expect(page.getByTestId("new-view-hint-save-row")).toContainText("Chin");
+  await page.getByTestId("save-treatment-area").click();
+  await expect(form).toHaveCount(0, { timeout: T });
+  const rows = await sql<{ minutes_performed: number }>(`select minutes_performed from public.session_blocks where session_id = $1 and deleted_at is null`, [sessionId]);
+  expect(rows.map((row) => row.minutes_performed), "one block, with the correction").toEqual([14]);
+}
+for (const [width, height] of [[390, 844], [820, 1180], [1440, 900]] as const) {
+  test(`at ${width}px one form is open at a time, its save row names the area, and a refused Finish covers no button`, async ({ page }) => {
+    await expectOneFormAtATime(page, width, height);
+  });
+}
 test("an owner outside the machine rollout can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
@@ -159,8 +263,15 @@ test("an owner outside the machine rollout can switch, keep drafts and remember 
     await paymentSummary.click();
     await expect(paymentStep).toBeVisible();
     await expectNoHorizontalOverflow(page);
-    const ys = await Promise.all([1, 2, 3, 4, 5].map(async (n) => (await page.getByTestId(`new-view-step-${n}`).boundingBox())!.y));
-    expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+    const boxes = await Promise.all([1, 2, 3, 4, 5].map(async (n) => (await page.getByTestId(`new-view-step-${n}`).boundingBox())!));
+    const sideBySide = page.viewportSize()!.width >= 1024;
+    for (const steps of sideBySide ? [boxes.slice(0, 3), boxes.slice(3)] : [boxes]) {
+      const ys = steps.map((box) => box.y);
+      expect([...ys].sort((a, b) => a - b)).toEqual(ys);
+    }
+    if (sideBySide) expect(boxes[3]!.x, "the visit papers stand beside the open block").toBeGreaterThan(boxes[0]!.x);
+    const save = (await page.getByTestId("save-treatment-area").boundingBox())!;
+    expect(save.y + save.height, "Save block is on screen without scrolling").toBeLessThanOrEqual(page.viewportSize()!.height);
     await paymentSummary.click();
     await expect(paymentStep).toBeHidden();
     await shot(page, testInfo, "3-new-steps-focus");
@@ -201,10 +312,12 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
   await test.step("save two blocks with different areas and notes from New", async () => {
     await setView(page, "new");
     await expect(page.getByRole("heading", { name: "New treatment area" })).toBeVisible();
+    await expect(page.getByText("Add an area", { exact: true })).toBeHidden();
     await saveBlock(page, "Chin", "chin note A");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
     await expect(page.getByRole("heading", { name: "New treatment area" })).toHaveCount(0, { timeout: T });
-    await page.getByTestId("focus-action-row").getByRole("button", { name: /New settings block/ }).click();
+    await expect(page.getByRole("button", { name: /settings block/ })).toHaveCount(1);
+    await page.getByTestId("add-settings-block-cta").click();
     await saveBlock(page, "Upper lip", "lip note B");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(2);
     // The block count is persisted before the pending edit form unmounts.

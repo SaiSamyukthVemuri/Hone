@@ -50,7 +50,7 @@ export function ChartCompletionControl({ sessionId, clientId, timezone, complete
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-sm" data-testid="chart-completion">
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-sm" data-testid="chart-completion" data-chart-open={!completedAt && finishInWorkspace && !error ? "" : undefined}>
       {completedAt ? (
         <div className="flex flex-wrap items-center gap-2">
           <SuccessCheck still />

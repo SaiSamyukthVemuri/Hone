@@ -193,8 +193,9 @@ export function MachineRecordedSetups({
                 {unitName && <span className="ml-2">{unitName}</span>}
               </p>
 
+              <div className="flex flex-wrap gap-x-8 gap-y-2">
               {[...byStage(readingsInContractOrder(entry.readings, mode)).entries()].map(([stageKey, stageRows]) => (
-              <div key={stageKey ?? ""} className="flex flex-col gap-0.5">
+              <div key={stageKey ?? ""} className={stageKey === null ? "flex w-full flex-col gap-0.5" : "flex flex-col gap-0.5"}>
               {stageKey !== null && (
                 <span
                   className="text-xs font-medium text-neutral-500"
@@ -236,6 +237,7 @@ export function MachineRecordedSetups({
               </ul>
               </div>
               ))}
+              </div>
               {historical && (
                 <span className="text-xs text-neutral-500">
                   The field contract has changed since this was recorded, so the
