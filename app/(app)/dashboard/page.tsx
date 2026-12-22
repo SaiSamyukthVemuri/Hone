@@ -189,11 +189,11 @@ type TodayAppointment = Pick<
 const DAY_NAV_GROUP =
   "inline-flex items-stretch overflow-hidden rounded-md border border-neutral-300 dark:border-neutral-700";
 const DAY_NAV_SEGMENT =
-  "inline-flex min-h-[44px] items-center px-3 text-sm hover:bg-neutral-50 dark:hover:bg-neutral-900";
+  "inline-flex min-h-[44px] items-center px-3 text-sm hover:bg-neutral-50 pointer-fine:min-h-9 dark:hover:bg-neutral-900";
 const DAY_NAV_SEGMENT_DISABLED =
-  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm text-neutral-400 dark:text-neutral-600";
+  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm text-neutral-400 pointer-fine:min-h-9 dark:text-neutral-600";
 const DAY_NAV_SEGMENT_CURRENT =
-  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100";
+  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm bg-neutral-100 text-neutral-900 pointer-fine:min-h-9 dark:bg-neutral-800 dark:text-neutral-100";
 const DAY_NAV_DIVIDE = " border-l border-neutral-300 dark:border-neutral-700";
 
 export default async function DashboardPage({
@@ -551,7 +551,7 @@ export default async function DashboardPage({
           <SectionLabel as="p">
             {localWeekdayDate(renderNow, studio.timezone)}
           </SectionLabel>
-          <h1 className="text-3xl font-semibold tracking-tight sm:text-4xl">Dashboard</h1>
+          <h1 className="text-3xl font-semibold tracking-tight">Dashboard</h1>
           <DashboardGreeting displayName={practitioner.display_name} />
         </div>
         <Link
@@ -889,10 +889,11 @@ function AppointmentRow({
   const endTime = formatTimeForStudio(new Date(appt.ends_at), tz, timeFormat);
   const performerName = appt.practitioner?.display_name?.trim();
   const performerColor = resolvePractitionerColor(appt.practitioner?.color);
-  const modality = appt.service?.modality
-    ? appt.service.modality
-    : null;
   const serviceName = appt.service?.name ?? null;
+  const modality =
+    appt.service?.modality && !serviceName?.toLowerCase().includes(appt.service.modality.toLowerCase())
+      ? appt.service.modality
+      : null;
   const showAllergyFlag = !!appt.client?.allergies;
   const chartHref = linkedSession
     ? `/clients/${appt.client_id}/sessions/${linkedSession.sessionId}`
@@ -910,7 +911,7 @@ function AppointmentRow({
       data-current={isCurrent ? "true" : undefined}
       className={`group/visit scroll-mt-20 min-w-0 max-w-full flex flex-wrap items-start gap-x-3 gap-y-1 py-3 pr-4 ${
         isCurrent
-          ? "border-l-4 border-l-blue-500 bg-blue-50 pl-3 hover:bg-blue-100/70 dark:border-l-blue-400 dark:bg-blue-950/40 dark:hover:bg-blue-950/60"
+          ? "border-l-4 border-l-accent bg-surface-sunken pl-3 dark:border-l-blue-400 dark:bg-blue-950/40 dark:hover:bg-blue-950/60"
           : "pl-4 hover:bg-neutral-50 dark:hover:bg-neutral-900"
       }`}
     >
@@ -928,7 +929,7 @@ function AppointmentRow({
                   href={`/clients/${appt.client.id}`}
                   prefetch={false}
                   pendingLabel="Opening client…"
-                  className="z-10 min-h-11 min-w-11 max-w-full truncate py-3 text-sm font-medium leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline decoration-neutral-400 underline-offset-2 hover:decoration-current"
+                  className="z-10 min-h-11 min-w-11 max-w-full truncate py-3 text-sm font-medium leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline-offset-2 hover:underline"
                   data-testid="today-row-client-name"
                   title={clientLabel}
                 >
@@ -947,10 +948,10 @@ function AppointmentRow({
               {isOwner && <CardOnFilePill status={cardOnFile} />}
               {nextAction.chip && (
                 <span
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] leading-3 font-medium uppercase tracking-wider ${
+                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium ${
                     nextAction.chip === "Charting needed" || nextAction.chip === "Not finished"
-                      ? "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200"
-                      : "bg-emerald-100 text-emerald-900 dark:bg-emerald-900/40 dark:text-emerald-200"
+                      ? "bg-warning-surface text-warning-fg dark:bg-amber-900/40 dark:text-amber-200"
+                      : "bg-success-surface text-success-fg dark:bg-emerald-900/40 dark:text-emerald-200"
                   }`}
                 >
                   {nextAction.chip}
@@ -1040,10 +1041,10 @@ function AppointmentRow({
           }}
           intake={intakeAction}
         />
-        <div className="order-1 ml-[5.75rem] basis-full text-xs text-neutral-600 dark:text-neutral-400">
+        <div className="order-1 ml-[5.75rem] mt-1 basis-full text-xs leading-5 text-neutral-600 dark:text-neutral-400">
           <span className="font-medium">Upcoming session</span>{" · "}
           {nextVisit === "unavailable" ? "Couldn’t load upcoming sessions" : nextVisit ? (
-            <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="underline underline-offset-2">
+            <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="underline-offset-2 hover:underline">
               {localLongDate(new Date(nextVisit.starts_at), tz)} · {formatTimeForStudio(new Date(nextVisit.starts_at), tz, timeFormat)}
               <span className="block text-fg-muted">
                 {[nextVisit.service?.name, `${nextVisit.duration_minutes} min`, nextVisit.practitioner?.display_name].filter(Boolean).join(" · ")}
@@ -1098,24 +1099,24 @@ function AppointmentStatusPill({ status }: { status: AppointmentStatus }) {
     completed: {
       label: "Completed",
       classes:
-        "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
+        "bg-status-neutral-surface text-status-neutral-fg dark:bg-neutral-800 dark:text-neutral-300",
     },
     no_show: {
       label: "No-show",
       classes:
-        "bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200",
+        "bg-warning-surface text-warning-fg dark:bg-amber-900/40 dark:text-amber-200",
     },
     cancelled: {
       label: "Cancelled",
       classes:
-        "bg-neutral-200 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
+        "bg-status-neutral-surface text-status-neutral-fg dark:bg-neutral-800 dark:text-neutral-300",
     },
   };
   const v = variant[status as "completed" | "no_show" | "cancelled"];
   if (!v) return null;
   return (
     <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] leading-3 font-medium uppercase tracking-wider ${v.classes}`}
+      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium ${v.classes}`}
     >
       {v.label}
     </span>
@@ -1129,28 +1130,28 @@ function IntakePill({
 }) {
   if (!status) {
     return (
-      <span className="font-medium text-amber-700 dark:text-amber-400">
+      <span className="font-medium text-warning-fg dark:text-amber-400">
         No intake on file
       </span>
     );
   }
   if (status === "reviewed") {
     return (
-      <span className="text-emerald-700 dark:text-emerald-400">
+      <span className="text-success-fg dark:text-emerald-400">
         Intake reviewed
       </span>
     );
   }
   if (status === "submitted") {
     return (
-      <span className="font-medium text-amber-700 dark:text-amber-400">
+      <span className="font-medium text-warning-fg dark:text-amber-400">
         Intake awaiting review
       </span>
     );
   }
   if (status === "in_progress") {
     return (
-      <span className="font-medium text-amber-700 dark:text-amber-400">
+      <span className="font-medium text-warning-fg dark:text-amber-400">
         Intake in progress
       </span>
     );
@@ -1166,7 +1167,7 @@ function EmptyDayState({
   todayLocal: string;
 }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 dark:border-neutral-700 dark:bg-neutral-900">
+    <div className="flex flex-col items-start gap-3 rounded-lg border border-neutral-200 bg-white px-5 py-10 dark:border-neutral-700 dark:bg-neutral-900">
       <p className="text-lg font-medium">
         {emptyDayMessage(selectedDay, todayLocal)}
       </p>
