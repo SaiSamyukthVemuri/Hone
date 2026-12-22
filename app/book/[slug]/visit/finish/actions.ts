@@ -103,9 +103,11 @@ export async function finishBookingAction(formData: FormData): Promise<FinishBoo
       book: () => {
         const book = new FormData();
         book.set("holdId", holdId);
+        book.set("policy_accepted", "true");
+        if (typedName) book.set("signature_name", typedName);
         const notes = (formData.get("notes") ?? "").toString().trim();
         if (notes) book.set("notes", notes);
-        for (const field of ["sms_phone_fingerprint", MARKETING_CONSENT_FIELD, "referral_source"]) {
+        for (const field of ["sms_phone_fingerprint", MARKETING_CONSENT_FIELD, "referral_source", "policy_hash"]) {
           const value = formData.get(field);
           if (typeof value === "string") book.set(field, value);
         }

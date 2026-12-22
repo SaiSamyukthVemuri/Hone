@@ -1077,6 +1077,10 @@ describe("0171 — the financial census is complete", () => {
         // Not payment state:
         "appointment_audit", //            evidence, stays on the original
         "appointment_policy_acknowledgements", // evidence, stays on the original
+        // 0508 booking policy acceptance (appointment_id, ON DELETE CASCADE, unique per appointment, never updated).
+        // Evidence of the wording and fee terms the client accepted at booking; fee_terms holds the studio's terms,
+        // no amount owed or paid and no payment reference. Stays on the original.
+        "booking_policy_acceptances",
         "appointments", //                 the lineage self-reference
         "booking_tracking_consents", //    marketing consent, ON DELETE SET NULL
         "ops_alerts", //                   operator signal, ON DELETE SET NULL

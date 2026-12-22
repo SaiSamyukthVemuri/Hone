@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 341,
+    "count": 342,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "48f9563ba223d78a91bd14e9963cf9a664da78064b3c7d72a82c0f2e637c5787"
+    "sha256": "6111542a76d81c4767c9cb02e30793f6986b3f5fd421abf8f91ed4edd6d16647"
   },
   "public": {
     "tables": [
@@ -16,6 +16,7 @@
       "audit_logs",
       "auth_signup_policy",
       "block_write_receipts",
+      "booking_policy_acceptances",
       "booking_tracking_consents",
       "calendar_connection_secrets",
       "calendar_connections",
@@ -252,6 +253,7 @@
       "booking_card_enforce_scope",
       "booking_card_recheck_studio",
       "booking_card_requirement_met",
+      "booking_policy_acceptances_immutable",
       "build_session_snapshot",
       "bump_appointment_sync_version",
       "calendar_connection_outbound_ready",
@@ -333,6 +335,7 @@
       "complete_waitlist_profile_by_grant",
       "complete_waitlist_profile_by_grant_v2",
       "confirm_public_booking_hold",
+      "confirm_public_booking_hold_with_policy",
       "confirm_studio_tax_collection",
       "confirm_visit_external_payment",
       "consume_payment_recovery_tokens_for_charge_attempt",
