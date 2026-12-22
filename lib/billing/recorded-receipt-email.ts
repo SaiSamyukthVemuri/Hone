@@ -3,6 +3,7 @@ import "server-only";
 import { loadOwnerRecordedPaymentReceiptView } from "@/lib/billing/owner-recorded-payment-receipt-view";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import type { RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
+import { withoutTreatmentRows } from "@/lib/billing/receipt-number";
 import { clientRecordedReceiptsEnabled } from "@/lib/billing/recorded-receipts-gate";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
 import { resolveReplyTo } from "@/lib/email/studio-identity";
@@ -28,6 +29,7 @@ export async function sendRecordedPaymentReceipt(args: {
 
   const view = await loadOwnerRecordedPaymentReceiptView(args);
   if (!view.ok) return view.reason === "not_authorized" ? "not_authorized" : "unavailable";
+  const document = withoutTreatmentRows(view.document);
 
   const supabase = await createClient();
   const { data: client, error: clientError } = await supabase.from("clients").select("email")
@@ -67,18 +69,18 @@ export async function sendRecordedPaymentReceipt(args: {
 
   let pdf: Uint8Array;
   try {
-    pdf = await renderReceiptPdf(view.document);
+    pdf = await renderReceiptPdf(document);
   } catch {
     return (await settle("released")) ? "failed" : "not_sent_held";
   }
-  const { subject, html, text } = renderReceiptEmail(view.document);
+  const { subject, html, text } = renderReceiptEmail(document);
   const sent = await sendEmailSafely({
-    studioIdentity: { displayName: view.document.studioDisplayName, replyTo: resolveReplyTo(view.document.contact?.email ?? null) },
+    studioIdentity: { displayName: document.studioDisplayName, replyTo: resolveReplyTo(document.contact?.email ?? null) },
     to,
     subject,
     html,
     text,
-    attachments: [{ filename: view.document.pdfFileName, content: Buffer.from(pdf) }],
+    attachments: [{ filename: document.pdfFileName, content: Buffer.from(pdf) }],
   });
   if (sent.ok) {
     await settle("sent");
