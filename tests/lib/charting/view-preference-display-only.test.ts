@@ -90,6 +90,7 @@ describe("the charting view preference is display only", () => {
       "tests/lib/charting/view-preference-display-only.test.ts",
       "tests/app/sessions/charting-view-page-wiring.test.ts",
       "tests/app/clients/sessions/records-wave-consumers.test.ts",
+      "tests/app/clients/sessions/chart-cautions-first.test.ts",
     ]);
     expect(out.split("\n").filter(Boolean).filter((f) => !allowed.has(f))).toEqual([]);
   });
