@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
+import { countVersion } from "./helpers/migration-state";
 import { EXPORT_RESOURCE_REGISTRY } from "../../lib/export/resource-registry";
 
 const UP = "supabase/migrations/0542_clinical_correction_history.sql";
@@ -14,8 +14,8 @@ const fn = (sql: string, name: string) => {
 const norm = (s: string) => s.replace(/--[^\n]*/g, "").replace(/\s+/g, " ").trim();
 
 describe("0542 clinical correction history (PD-P16-01)", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0542")).toBe(true);
+  it("exists once", () => {
+    expect(countVersion("0542")).toBe(1);
   });
 
   it("opens its own transaction with a lock timeout in both directions", () => {
