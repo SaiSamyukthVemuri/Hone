@@ -6,6 +6,7 @@ import { accountToStatusSnapshot, recordAccountJurisdiction } from "@/lib/stripe
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { captureServerEvent } from "@/lib/analytics/server";
+import { signalStripeSignatureFailure } from "@/lib/billing/stripe-signature-alert";
 import {
   handlePaymentIntentSucceeded,
   handlePaymentIntentPaymentFailed,
@@ -70,11 +71,19 @@ export async function POST(req: Request): Promise<Response> {
   }
 
   let event: Stripe.Event;
+  let webhookSecret: string;
+  try {
+    webhookSecret = getWebhookSecretOrFail();
+  } catch {
+    logInternal("stripe_webhook_secret_unavailable", {});
+    await signalStripeSignatureFailure("secret_unavailable").catch(() => undefined);
+    return NextResponse.json({ error: GENERIC_BAD_SIGNATURE }, { status: 400 });
+  }
   try {
     const stripe = webhookStripe();
-    const webhookSecret = getWebhookSecretOrFail();
     event = stripe.webhooks.constructEvent(rawBody, signature, webhookSecret);
   } catch (err) {
+    await signalStripeSignatureFailure("signature_invalid").catch(() => undefined);
     logInternal("stripe_webhook_signature_verification_failed", {
       type:
         typeof err === "object" && err !== null && "type" in err
