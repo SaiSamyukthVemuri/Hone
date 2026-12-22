@@ -122,6 +122,7 @@ const scenario = {
   adminFactoryThrows: false,
   /** The existing client's preferred name on the lookup row. */
   existingPreferred: null as string | null,
+  confirmationMail: false,
   /** What the appointment command REPORTS as the client, when it differs from the row the action read (an ADOPTED row). */
   commandClient: null as null | { id: string; name: string },
   /** Client rows served to a read BY ID (the display-name loader), keyed by client id. */
@@ -130,6 +131,7 @@ const scenario = {
 
 /** Ids the display-name loader read, and the notifications the action wrote. */
 const loaderReads: string[] = [];
+const confirmationNames: string[] = [];
 const notifications: Array<{ body: string; clientId: string | null }> = [];
 
 function makeChain(table: string) {
@@ -440,7 +442,7 @@ vi.mock("@/lib/booking/queries", () => ({
     default_appointment_duration_minutes: 45,
     buffer_minutes: 0,
     public_booking_horizon_months: 6,
-    send_confirmation_emails: false,
+    send_confirmation_emails: scenario.confirmationMail,
     show_treatment_time_to_clients: false,
     notify_practitioner_on_new_booking: false,
   }),
@@ -471,7 +473,10 @@ vi.mock("@/lib/treatment-time/queries", () => ({
   getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
 }));
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async () => ({ ok: true }),
+  sendBookingConfirmationToClient: async (p: { clientName: string }) => {
+    confirmationNames.push(p.clientName);
+    return { ok: true };
+  },
   sendBookingNotificationToPractitioner: async () => ({ ok: true }),
   recordEmailAttempt: async () => {},
   logEmailFailure: () => {},
@@ -560,10 +565,12 @@ beforeEach(() => {
     conversionResult: null,
     adminFactoryThrows: false,
     existingPreferred: null,
+    confirmationMail: false,
     commandClient: null,
     clientsById: {},
   });
   loaderReads.length = 0;
+  confirmationNames.length = 0;
   notifications.length = 0;
   vi.spyOn(console, "error").mockImplementation((...args: unknown[]) => {
     logLines.push(args.map((a) => (typeof a === "string" ? a : JSON.stringify(a))).join(" "));
@@ -1000,6 +1007,15 @@ describe("the practitioner notification names the client by display name (invita
     expect(notifications).toHaveLength(1);
     expect(notifications[0].body).toMatch(/^Lookup Pref booked /);
     expect(loaderReads).toEqual([]);
+  });
+
+  it("hands the client confirmation the same preferred name as the bell (HON-58)", async () => {
+    scenario.clientPath = "existing";
+    scenario.existingPreferred = "Lookup Pref";
+    scenario.confirmationMail = true;
+    const res = await publicBookAppointmentAction(invited());
+    expect(res.ok, res.ok ? "" : res.error).toBe(true);
+    expect(confirmationNames).toEqual(["Lookup Pref"]);
   });
 
   it("an ADOPTED row (the command reports a different client id and name): the lookup row's preferred name is NOT used; the loader reads the command's id", async () => {

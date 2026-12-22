@@ -2,8 +2,7 @@ import "server-only";
 
 import { loadOwnerRecordedPaymentReceipt } from "@/lib/billing/owner-recorded-payment-receipts";
 import { buildRecordedPaymentReceiptDocument, type RecordedPaymentIdentity } from "@/lib/billing/recorded-payment-receipt";
-import { clientCommunicationName, clientLegalName } from "@/lib/clients/identity";
-import { readLegalIdentity } from "@/lib/clients/legal-identity";
+import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -21,23 +20,23 @@ function identityReadFailed(code: string): IdentityResult {
 export async function readRecordedPaymentReceiptIdentity(studioId: string, clientId: string): Promise<IdentityResult> {
   try {
     const supabase = await createClient();
-    const [client, studio, legal] = await Promise.all([
+    const [client, studio] = await Promise.all([
       readWithPreferredName((includePreferred) => supabase.from("clients")
         .select(`name, ${preferredNameColumn(includePreferred)}id`)
         .eq("studio_id", studioId).eq("id", clientId).maybeSingle()),
       supabase.from("studios").select("name, owner_email, postcare_contact_email").eq("id", studioId).maybeSingle(),
-      readLegalIdentity(supabase, clientId),
     ]);
     if (client.error || studio.error) return identityReadFailed(dbErrorCode(client.error ?? studio.error));
     if (!client.data || !studio.data) return { ok: false, reason: "not_found" };
     const clientFields = client.data as unknown as { name: string; preferred_name?: string | null };
+    const displayName = clientDisplayName(clientFields);
     return {
       ok: true,
       identity: {
         studioName: studio.data.name,
         studioContactEmail: studioClientContactEmail(studio.data),
-        clientName: clientCommunicationName(clientFields),
-        documentClientName: legal.ok && legal.value ? clientLegalName(legal.value) : null,
+        clientName: displayName,
+        documentClientName: displayName,
       },
     };
   } catch (error) {
