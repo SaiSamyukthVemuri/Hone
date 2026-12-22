@@ -87,7 +87,7 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   // The refund confirmation states the TRUE effect before staff confirm: the visit's balance is not reopened.
   const effect = form.getByTestId("split-refund-effect");
   await expect(effect).toContainText("Refund $40.00 CAD to the card.");
-  await expect(effect).toContainText("Balance due stays");
+  await expect(effect).toContainText("Balance owing stays");
   await expect(effect).not.toContainText(/owe|reopen/i);
   await shots(page, "0-refund-confirmation", form);
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();

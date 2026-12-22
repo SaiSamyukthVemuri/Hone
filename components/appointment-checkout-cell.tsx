@@ -35,18 +35,15 @@ type AppointmentCheckoutProps = {
 
 export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, dashboardChartOpenable, buttonClassName, refundReviewedNote, partPaid, ...visit }: AppointmentCheckoutProps) {
   const decision = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} partPaid={partPaid} />;
-  const decided = partPaid ? (
-    <span className="inline-flex flex-wrap items-center gap-2">
+  const reviewedNote = visit.paymentState === "refund_needs_review" ? null : refundReviewedNote;
+  // Constraint: one fixed wrapper, so a balance arriving mid-checkout never closes the open payment panel.
+  const outcome = (
+    <span className={partPaid || reviewedNote ? "inline-flex flex-wrap items-center gap-2" : "contents"}>
       {decision}
-      <span data-testid="appointment-part-paid" className="text-xs tabular-nums text-neutral-700 dark:text-neutral-300">{partPaidText(partPaid)}</span>
+      {partPaid ? <span data-testid="appointment-part-paid" className="text-xs tabular-nums text-neutral-700 dark:text-neutral-300">{partPaidText(partPaid)}</span> : null}
+      {reviewedNote ? <span data-testid="appointment-payment-refund-reviewed" className="text-xs text-neutral-600 dark:text-neutral-400">{reviewedNote}</span> : null}
     </span>
-  ) : decision;
-  const outcome = refundReviewedNote && visit.paymentState !== "refund_needs_review" ? (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      {decided}
-      <span data-testid="appointment-payment-refund-reviewed" className="text-xs text-neutral-600 dark:text-neutral-400">{refundReviewedNote}</span>
-    </span>
-  ) : decided;
+  );
   if (dashboardStartsAt && (visit.status === "confirmed" || visit.status === "completed")) {
     return (
       <DashboardCheckoutEntry
