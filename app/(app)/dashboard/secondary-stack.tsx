@@ -154,11 +154,16 @@ export async function SecondaryStack({
 
   const setupComplete = isGettingStartedComplete(gettingStarted);
 
+  const linkRow =
+    "flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4 text-sm hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100";
+  const financialsLink = practiceMetrics && (
+    <PendingContainerLink href={`/financials?period=${practiceMetrics.period}`} prefetch={false} className={linkRow}>
+      <span className="font-medium">Financials</span>
+      <span className="text-fg-muted">Service value and payments, on their own screen &rarr;</span>
+    </PendingContainerLink>
+  );
   const capacityLink = (
-    <PendingContainerLink
-      href="/dashboard/capacity"
-      className="flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4 text-sm hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100"
-    >
+    <PendingContainerLink href="/dashboard/capacity" className={linkRow}>
       <span className="font-medium">Practice capacity</span>
       <span className="text-fg-muted">
         Who is in treatment, and who has no treatment booked &rarr;
@@ -187,6 +192,7 @@ export async function SecondaryStack({
           who={who}
           staffManaged={staffManaged}
         >
+          {financialsLink}
           {capacityLink}
         </PracticeSnapshot>
       )}
