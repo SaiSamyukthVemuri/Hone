@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
+import { execSync } from "node:child_process";
 import path from "node:path";
 import { exportSpec } from "@/lib/export/resource-registry";
 const REPO = path.resolve(__dirname, "../../..");
@@ -97,6 +98,26 @@ describe("#4b — the manifest does not overclaim completeness", () => {
     expect(DATA_PAGE).toMatch(/not point-in-time consistent/i);
   });
 });
+// One census for both the census test and the live-billing text guard, so the two cannot disagree.
+const SUBSCRIPTION_CENSUS = String.raw`subscriptions\.create|stripe_subscription|customer\.subscription|invoice\.payment_failed`;
+const subscriptionCensusHits = (): string[] =>
+  execSync(`grep -rlE "${SUBSCRIPTION_CENSUS}" app lib || true`, { cwd: REPO, encoding: "utf8" })
+    .split("\n")
+    .map((l) => l.trim())
+    .filter(Boolean);
+// Present-tense wording that would describe online subscription billing as live.
+const LIVE_BILLING_CLAIMS: RegExp[] = [
+  /Subscriptions\s+are\s+billed\s+in\s+advance/i,
+  /\bis\s+billed\s+monthly\b/i,
+  /\brenews\s+automatically\b/i,
+  /If\s+you\s+subscribe\s+to\s+a\s+plan\s+online/i,
+  /subscription\s+settings/i,
+  /\byou\s+can\s+cancel\b/i,
+  /\bcan\s+cancel\s+the\s+subscription\b/i,
+  /\bcancel\s+(it\s+|the\s+subscription\s+)?online\b/i,
+  /Stripe,?\s+for\s+(Hone\s+)?subscription\s+billing/i,
+  /Stripe,?\s+(handles|processes|is\s+used\s+for)[^.]{0,30}(subscription|Hone&rsquo;s\s+own)\s+billing/i,
+];
 describe("#8 — the Terms do not describe automated Hone subscription billing as live", () => {
   it("no live subscription lifecycle is claimed", () => {
     expect(TERMS).not.toMatch(/Subscriptions are billed in advance/i);
@@ -109,17 +130,24 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       /no automated Hone subscription billing system at this time/i,
     );
     expect(TERMS).toMatch(/agreed directly with you as a\s*\n?\s*participating studio/i);
+    expect(TERMS).toMatch(/Online plans and self-service checkout are not yet\s+available/);
   });
   it("studio-to-client Stripe payments are explicitly NOT changed", () => {
     expect(TERMS).toMatch(/separate from the payments your studio takes from its own clients/i);
   });
-  it("the subscription census assumption is still true", async () => {
-    const { execSync } = await import("node:child_process");
-    const hits = execSync(
-      `grep -rlE "subscriptions\\.create|stripe_subscription|customer\\.subscription|invoice\\.payment_failed" app lib || true`,
-      { cwd: REPO, encoding: "utf8" },
-    ).trim();
-    expect(hits, "subscription machinery appeared; revisit Terms section 8").toBe("");
+  it("the subscription census assumption is still true", () => {
+    expect(subscriptionCensusHits(), "subscription machinery appeared; revisit Terms section 8").toEqual([]);
+  });
+  it("while the census finds no subscription code, neither page describes online billing as live (HON-216)", () => {
+    expect(subscriptionCensusHits(), "subscription machinery appeared; revisit Terms section 8 and Privacy").toEqual([]);
+    for (const [name, src] of [
+      ["terms", TERMS],
+      ["privacy", PRIVACY],
+    ] as const) {
+      for (const claim of LIVE_BILLING_CLAIMS) {
+        expect(src, `${name} describes online billing as live: ${claim}`).not.toMatch(claim);
+      }
+    }
   });
 });
 describe("#4 — the export is not sold as a database backup", () => {
