@@ -176,6 +176,11 @@
   :where(html) {
     font-synthesis-weight: none;
   }
+  /* Rose is the clinical-caution treatment (DESIGN.md, law 11). Its emphasis is
+   * patient safety, so cautions keep their full bold weight. */
+  :where(.bg-rose-50, .bg-rose-100, .text-rose-700, .text-rose-800, .text-rose-900, .text-rose-950) {
+    font-synthesis-weight: auto;
+  }
   :where(input[type="checkbox"], input[type="radio"]) {
     accent-color: var(--color-accent);
   }
