@@ -1,6 +1,6 @@
 "use client";
 
-import { machineModelLabel } from "@/lib/machines/display-name";
+import { machineModelLabel, machineUnitLabel, shownUnitName } from "@/lib/machines/display-name";
 import { recordedSummary } from "@/lib/machines/recorded-count";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -336,6 +336,7 @@ function MachineFirstSetupPanelImpl({
       : Boolean(blockId) && savedDeviceId !== null
         ? `${unitNames[savedDeviceId] ?? "Saved machine"} (no longer available)`
         : null;
+  const chosenUnitName = chosen ? shownUnitName(chosen.device.displayName, chosen.profile.profileId) : null;
   useEffect(() => {
     onChosenModel?.(chosenModel);
   }, [onChosenModel, chosenModel]);
@@ -419,8 +420,7 @@ function MachineFirstSetupPanelImpl({
   const pickerOptions = scope
     ? [
         ...pickerDevices.map(({ device, profile }) => {
-          const model = machineModelLabel(profile);
-          return { value: device.deviceId, label: device.displayName === model ? model : `${device.displayName} · ${model}` };
+          return { value: device.deviceId, label: machineUnitLabel(device, profile) };
         }),
         ...(legacyMachine ? [{ value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }] : []),
       ]
@@ -488,8 +488,7 @@ function MachineFirstSetupPanelImpl({
             <option value="">Choose machine…</option>
             {pickerDevices
               .map(({ device, profile }) => {
-                const model = machineModelLabel(profile);
-                const label = device.displayName === model ? model : `${device.displayName} · ${model}`;
+                const label = machineUnitLabel(device, profile);
                 return (
                   <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
                     {label}
@@ -539,7 +538,7 @@ function MachineFirstSetupPanelImpl({
       )}
       {scope && nativeLocked && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
-          {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
+          {xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has Apilus XCell Pur readings. Add a new area to chart another machine."}
         </p>
       )}
 
@@ -552,7 +551,7 @@ function MachineFirstSetupPanelImpl({
             className="flex flex-wrap items-center gap-2 text-sm"
             data-testid="machine-suggestion"
           >
-            <span>Last used for this client: {suggestedMachine.displayName}</span>
+            <span>Last used for this client: {suggestedUnitLabel(suggestedMachine, selectable)}</span>
             <button
               type="button"
               className="min-h-11 rounded-md border px-3 text-sm"
@@ -601,9 +600,9 @@ function MachineFirstSetupPanelImpl({
       ) : (
         <div className="flex flex-col gap-3" data-testid="machine-chosen">
           <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-            {routeAsLegacy ? legacyMachine?.label : chosen.device.displayName}
+            {routeAsLegacy ? legacyMachine?.label : chosenUnitName}
             <span className="ml-2 font-normal text-neutral-600 dark:text-neutral-400">
-              {chosenModel !== chosen.device.displayName &&
+              {chosenModel !== chosenUnitName &&
                 !routeAsLegacy
                 ? chosenModel
                 : ""}
@@ -859,4 +858,12 @@ function PersistenceStatus({
       </div>
     </dl>
   );
+}
+
+function suggestedUnitLabel(
+  suggested: { deviceId: string; displayName: string },
+  selectable: ReadonlyArray<{ device: { deviceId: string; displayName: string }; profile: Parameters<typeof machineUnitLabel>[1] }>,
+): string {
+  const live = selectable.find((s) => s.device.deviceId === suggested.deviceId);
+  return live ? machineUnitLabel(live.device, live.profile) : suggested.displayName;
 }

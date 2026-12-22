@@ -29,10 +29,10 @@ describe("visitSaveStatus", () => {
   });
 });
 describe("visitMachineLine", () => {
-  it("shows the xCell Pur unit under the studio's own name, not the catalogue's raw model", () => {
+  it("shows the xCell Pur unit under its Settings name, not the catalogue's raw model (HON-81)", () => {
     const label = machineModelLabel({ profileId: XCELL_PUR_PROFILE_ID, manufacturer: "Apilus", model: "xCell Pur", variant: undefined });
-    expect(visitMachineLine(label, "27.12 MHz")).toBe("Dectro xCell \u00b7 27.12 MHz");
-    expect(visitMachineLine(label, "27.12 MHz")).not.toContain("xCell Pur");
+    expect(visitMachineLine(label, "27.12 MHz")).toBe("Apilus XCell Pur \u00b7 27.12 MHz");
+    expect(visitMachineLine(label, "27.12 MHz")).not.toContain("Dectro xCell");
   });
   it("renders the stored frequency as stored: exactly one MHz", () => {
     const line = visitMachineLine("Dectro xCell", "27.12 MHz")!;

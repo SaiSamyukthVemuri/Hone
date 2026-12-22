@@ -123,7 +123,7 @@ for (const device of DEVICES) {
       await expect(page.getByTestId("machine-setting-draft")).toHaveCount(1);
       await expect(draft(page)).toHaveCount(7);
       await expect(page.getByTestId("machine-first-panel").getByTestId("machine-setting-draft")).toHaveCount(0);
-      await expect(page.getByTestId("machine-chosen")).toContainText("Machine not specified");
+      await expect(page.getByTestId("machine-chosen")).toContainText("Apilus XCell Pur");
       await expect(page.getByTestId("machine-select")).toHaveValue("");
       await expect(page.getByTestId("machine-select").locator("option")).not.toContainText(["Machine not specified"]);
       const inputs = draft(page);

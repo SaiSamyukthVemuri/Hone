@@ -116,7 +116,7 @@ export function MachinePriorSetup({
 
       <SectionLabel size="caption">Previous treatment</SectionLabel>
       <p className="text-sm text-neutral-700 dark:text-neutral-300">
-        {unitName ? (
+        {unitName && unitName !== machine ? (
           <>
             <span data-testid="prior-setup-unit">{unitName}</span>
             <span className="ml-1.5 text-neutral-500">{machine}</span>

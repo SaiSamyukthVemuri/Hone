@@ -165,11 +165,11 @@ describe("Settings > Machines shows no second xCell", () => {
     return { models, html };
   }
   const allPublished = (p: { modes: { key: string; availability: string }[] }) => p.modes.filter((m) => m.availability === "active").map((m) => m.key);
-  it("PUBLISHED and none registered: the owner is offered ONE model, labelled 'Dectro xCell' (never 'xCell Pur')", async () => {
+  it("PUBLISHED and none registered: the owner is offered ONE xCell model, labelled with its Settings name 'Apilus XCell Pur' (HON-81)", async () => {
     const { models, html } = await registerModels(allPublished, []);
-    expect(models.filter((m) => m.profileId === "dectro-apilus:xcell-pur").map((m) => m.label)).toEqual(["Dectro xCell"]);
-    expect(html).toContain("Dectro xCell");
-    expect(html).not.toMatch(/xCell Pur/i);
+    expect(models.filter((m) => m.profileId === "dectro-apilus:xcell-pur").map((m) => m.label)).toEqual(["Apilus XCell Pur"]);
+    expect(html).toContain("Apilus XCell Pur");
+    expect(html).not.toContain("Dectro xCell");
   });
   it("UNPUBLISHED: stays hidden", async () => {
     const { models } = await registerModels((p) => (p.profileId === "dectro-apilus:xcell-pur" ? [] : allPublished(p)), []);

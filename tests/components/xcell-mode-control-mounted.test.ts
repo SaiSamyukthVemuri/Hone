@@ -433,7 +433,7 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(host!.querySelectorAll('[data-testid="machine-setting-draft"]')).toHaveLength(1);
     expect(legacyFieldsShown()).toBe(false);
   });
-  it("no machine is named as chosen but the placeholder's own wording; no legacy choice is shown; the picker never lists it; nothing is remembered", async () => {
+  it("the chosen machine reads Apilus XCell Pur; no legacy choice is shown; the picker never lists it; nothing is remembered", async () => {
     ctxBox.ctx = ZERO();
     await mount(null, { deviceId: PLACEHOLDER.deviceId });
     await clickMultiplex();
@@ -442,7 +442,7 @@ describe("MultiPlex in a studio with no registered machine", () => {
     expect(Array.from(sel.options).map((o) => o.textContent ?? "").join("|")).not.toContain("Machine not specified");
     expect(Array.from(sel.options).some((o) => o.value === PLACEHOLDER.deviceId)).toBe(false);
     expect(Array.from(sel.options).some((o) => o.value === "legacy:xcell")).toBe(false);
-    expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toContain("Machine not specified");
+    expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toContain("Apilus XCell Pur");
     expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
     expect(actions.clearMachineSelectionAction).not.toHaveBeenCalled();
   });

@@ -68,14 +68,15 @@ describe("MultiPlex is offered to EVERY studio once it can really be saved", () 
 });
 describe("one xCell, one name", () => {
   const pur = MACHINE_CATALOGUE.find((p) => p.profileId === XCELL_PUR_PROFILE_ID)!;
-  it("shows the xCell Pur contract as the studio's xCell everywhere a model is named", () => {
-    expect(machineModelLabel(pur)).toBe(XCELL_ONE_CHOICE_LABEL);
-    expect(machineModelLabel(pur)).not.toMatch(/pur/i);
+  it("names the xCell Pur contract with its Settings name everywhere a model is named (HON-81)", () => {
+    expect(machineModelLabel(pur)).toBe("Apilus XCell Pur");
+    expect(machineModelLabel(pur)).not.toBe(XCELL_ONE_CHOICE_LABEL);
   });
   it("leaves every other model's label exactly as it was", () => {
     const renamed: Record<string, string> = {
       "dectro-apilus:senior-3g": "Apilus Senior 3G",
       "dectro-apilus:junior-3g": "Apilus Junior 3G",
+      "dectro-apilus:xcell": "Apilus XCell Pur",
     };
     for (const p of MACHINE_CATALOGUE.filter((x) => x.profileId !== XCELL_PUR_PROFILE_ID)) {
       const expected = renamed[p.profileId] ?? `${p.manufacturer} ${p.model}${p.variant ? ` (${p.variant})` : ""}`;

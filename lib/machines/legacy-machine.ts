@@ -2,6 +2,11 @@ import { currentProfile, type MachineProfile } from "./profile-contract";
 
 export const LEGACY_MACHINE_PROFILE_ID = "dectro-apilus:xcell";
 
+// Constraint: owner decision 22 Dec 2026, every xCell record is an Apilus XCell Pur, registered or not (HON-81).
+export const XCELL_PUR_NAME = "Apilus XCell Pur";
+
+export const UNSPECIFIED_MACHINE_LABEL = "Machine not specified";
+
 export const LEGACY_MACHINE_OPTION_VALUE = "legacy:xcell";
 
 export type LegacyMachineOffer = { profileId: string; label: string };
@@ -13,9 +18,7 @@ export function legacyMachineOffer(
   if (!entry) return null;
   return {
     profileId: entry.profileId,
-    label: [entry.manufacturer, entry.model, entry.variant]
-      .filter((part): part is string => Boolean(part))
-      .join(" "),
+    label: XCELL_PUR_NAME,
   };
 }
 
