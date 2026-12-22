@@ -135,7 +135,7 @@ export async function readMoneyForAppointments(
   const ledgerRows: AssembleSettlementRow[] = [];
   for (const e of externals.rows) {
     if (e.state === "voided") continue;
-    ledgerRows.push({ appointmentId: e.appointment_id, method: e.state === "confirmed" ? e.method : "still_owes", amountCents: e.amount_cents, currency: e.currency, quotedAmountCents: null, ...ref(e.id, EXTERNAL_VIA[e.method]) });
+    ledgerRows.push({ appointmentId: e.appointment_id, method: e.state === "confirmed" ? e.method : "still_owes", amountCents: e.amount_cents, currency: e.currency, quotedAmountCents: null, ...(e.state === "confirmed" ? {} : { unconfirmedCents: e.amount_cents ?? 0 }), ...ref(e.id, EXTERNAL_VIA[e.method]) });
   }
   const [feeCards, sessionCardsBySession, sessionCardsByAppt, settlements, legacy] = await Promise.all([
     readInChunks<CardDb>(ids, (chunk) =>

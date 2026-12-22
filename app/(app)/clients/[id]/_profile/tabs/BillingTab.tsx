@@ -111,6 +111,7 @@ function PaymentHistory({ clientId, billing }: { clientId: string; billing: Bill
                     <div className="text-[11px] text-fg-muted">
                       <time dateTime={r.localDate}>{r.dateLabel}</time>
                     </div>
+                    {r.balance && <div data-testid="billing-row-balance" className="text-xs tabular-nums text-fg">{r.balance}</div>}
                   </td>
                   <td className="border-b border-line px-[5px] py-2.5 align-middle md:px-[9px] md:py-3">{r.method}</td>
                   <td className="border-b border-line px-[5px] py-2.5 align-middle md:px-[9px] md:py-3">

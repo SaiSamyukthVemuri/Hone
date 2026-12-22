@@ -13,11 +13,11 @@ import {
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { STATEMENT_NOT_AN_INVOICE, scopeLabel } from "@/lib/finance/statement-csv";
 import { COLLECTED_KINDS, AMOUNT_KINDS } from "@/lib/finance/statement";
-import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
+import { STATEMENT_METHOD_LABELS } from "@/lib/finance/statement-copy";
 import { SHORT_METHOD_LABEL, visitCollectedCents } from "@/lib/finance/statement-methods";
 import { formatClock12h, splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, balanceTaxText, balanceText, moneyLineTexts, visitFeeText, visitFeeWithBasis, visitOwedText, visitStateLabel, visitTaxText } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, balanceTaxText, balanceText, moneyLineText, moneyLineTexts, visitFeeText, visitFeeWithBasis, visitOwedText, visitStateLabel, visitTaxText } from "@/lib/finance/statement-screen";
 
 import { REFUND_PENDING_LABEL, STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { PrintButton } from "./print-button";
@@ -48,7 +48,7 @@ function paymentLines(v: DocumentVisit, format: (c: number) => string): string[]
     if (l.kind === "excluded") continue;
     const amount = AMOUNT_KINDS.includes(l.kind) && l.cents !== null ? splitCurrency(format(l.cents)).amount : null;
     if (COLLECTED_KINDS.includes(l.kind) && amount !== null) out.push(`${(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? STATEMENT_METHOD_LABELS[l.kind]} · Collected · ${amount}`);
-    else out.push(`${STATEMENT_METHOD_LABELS[l.kind]}: ${amount ?? STATEMENT_NO_TOTAL}`);
+    else out.push(moneyLineText(l, (c) => splitCurrency(format(c)).amount));
   }
   return out;
 }
@@ -128,7 +128,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                       <span className="block text-fg-muted">{v.practitionerName ?? "Practitioner not recorded"}</span>
                     </td>
                     <td className="py-1 pr-3">
-                      {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v.state, collected)}</span> : null}
+                      {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v)}</span> : null}
                       {lines.length === 0 ? <span className="block">No payment recorded</span> : lines.map((t, i) => <span key={i} className="block">{t}</span>)}
                       {visitTaxText(v, format) ? <span className="block text-fg-muted">{`Fee ${visitFeeText(v, format)}: ${visitTaxText(v, format)}`}</span> : null}
                       {visitOwedText(v, format) ? <span className="block font-medium">{visitOwedText(v, format)}</span> : null}

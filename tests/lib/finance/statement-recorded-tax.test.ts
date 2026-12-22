@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_ID, SCENARIO_NOW, SCENARIOS, STUDIO, fakeSupabase, scenarioRows, type Rows, type Scenario } from "./fixtures/recorded-tax-scenarios";
+import { CLIENT_ID, SCENARIO_NOW, PART_PAID_SCENARIOS, SCENARIOS, STUDIO, fakeSupabase, scenarioRows, type Rows, type Scenario } from "./fixtures/recorded-tax-scenarios";
 
 const db = vi.hoisted(() => ({ rows: {} as Rows, queried: [] as string[] }));
 vi.mock("server-only", () => ({}));
@@ -58,7 +58,7 @@ beforeEach(() => {
 });
 
 describe("one balance for a visit, from the tax recorded with it", () => {
-  it.each(SCENARIOS)("$name", async (s) => {
+  it.each([...SCENARIOS, ...PART_PAID_SCENARIOS])("$name", async (s) => {
     db.rows = scenarioRows(s);
     const doc = await statement();
     const owed = doc.balanceDue.kind === "established" ? doc.balanceDue.cents : "not_established";
@@ -84,6 +84,16 @@ describe("one balance for a visit, from the tax recorded with it", () => {
       else expect(out).not.toMatch(/less \$|data-testid="statement-balance-tax"/);
     }
 
+    const head = csv.v2.findIndex((r) => r[0] === "row_type");
+    expect(csv.v2[head + 1][csv.v2[head].indexOf("state")] === "Part paid").toBe(Boolean(s.part));
+    for (const out of [page, print]) {
+      if (s.part) expect(out).toContain(s.part.text);
+      expect(out.includes(">Part paid<")).toBe(Boolean(s.part));
+      expect(out.includes("Balance owing")).toBe(typeof s.owed === "number" && s.owed > 0);
+      if (s.owed === "not_established") expect(out).toContain("Payment not confirmed");
+    }
+    expect(doc.totals.paidCents).toBe(s.collected);
+
     expect(db.queried.filter((t) => t.startsWith("studio_tax"))).toEqual([]);
   });
 
@@ -106,6 +116,7 @@ describe("one balance for a visit, from the tax recorded with it", () => {
     const v = await loadStatementView({ role: "owner" }, STUDIO, "2026-10", "cad", fakeSupabase(db) as never);
     if (v.access !== "granted" || !v.ok) throw new Error("expected a granted view");
     expect(v.settlementQuotes).toEqual({ a1: 11300 });
+    expect(v.visitBalances.a1).toMatchObject({ kind: "part", partPaid: { totalCents: 11300, paidCents: 10500, owedCents: 800 } });
     expect(studioVisitStatus(v.statement.visits[0].lines, v.settlementQuotes.a1).label).toBe("Payment not confirmed");
   });
 
