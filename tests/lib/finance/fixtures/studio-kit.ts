@@ -144,7 +144,7 @@ export function kitDatabase(rows: () => Rows, traffic: Traffic = { queries: 0, r
         },
         order: (c: string, o?: { ascending?: boolean }) => { order.push([c, o?.ascending === false ? -1 : 1]); return q; },
         limit: (n: number) => { limit = n; return q; }, range: (a: number, b: number) => { from = a; limit = b - a + 1; return q; },
-        maybeSingle: () => { single = true; return q; }, single: () => { single = true; return q; },
+        maybeSingle: () => { single = true; return q; }, single: () => { single = true; return q; }, returns: () => q,
         then: (done: (v: unknown) => unknown, failed: (e: unknown) => unknown) => {
           traffic.queries += 1; traffic.running += 1; traffic.peak = Math.max(traffic.peak, traffic.running);
           return new Promise((go) => { setTimeout(go, 0); }).then(() => { traffic.running -= 1; return answer(); }).then(done, failed);
