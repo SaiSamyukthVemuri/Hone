@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 import {
   appInputKey,
   buildEnvFingerprint,
@@ -40,7 +40,8 @@ describe("e2e-reuse-build: which files can change the built app", () => {
   it("the outer env that reaches the build is fingerprinted; run-scoped values are not", () => {
     const fp = buildEnvFingerprint({
       NEXT_PUBLIC_X: "1", E2E_SUPABASE_URL: "http://127.0.0.1:1", HONE_PERF_TIMING: "1", CI: "true", GITHUB_ACTIONS: "true",
-      HONE_E2E_PORTAL_RECOVERY_MAILBOX: "random@x", HONE_E2E_REUSE_BUILD: "1", HOME: "/h", PWD: "/p",
+      HONE_E2E_PORTAL_RECOVERY_MAILBOX: "random@x", HONE_E2E_PORTAL_SIGNUP_MAILBOX: "another-random@x",
+      HONE_E2E_REUSE_BUILD: "1", HOME: "/h", PWD: "/p",
     });
     expect(fp.map(([k]) => k)).toEqual(["CI", "E2E_SUPABASE_URL", "GITHUB_ACTIONS", "HONE_PERF_TIMING", "NEXT_PUBLIC_X"]);
   });
@@ -83,7 +84,7 @@ describe("e2e-reuse-build: the key and the decision", () => {
 
 describe("e2e-reuse-build: end to end in a scratch worktree", () => {
   function sandbox() {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone-e2e-reuse-"));
+    const dir = makeTmpDir("hone-e2e-reuse-");
     scratch.push(dir);
     const repo = path.join(dir, "repo");
     for (const d of ["app", "tests", "node_modules/next", "e2e/helpers"]) mkdirSync(path.join(repo, d), { recursive: true });

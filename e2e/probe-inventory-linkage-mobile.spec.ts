@@ -21,7 +21,7 @@ async function selectF3Probe(page: import("@playwright/test").Page) {
   await page.getByRole("button", { name: "F3 Short", exact: true }).click();
 }
 test("Velona inventory registration, chart save and next-visit recall keep the confirmed lot", async ({ page }) => {
-  const studio = await seedE2eStudio();
+  const studio = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(studio);
   const key = "velona-insulated-one-piece-f4-na";
   const lot = "VELONA-TEST-F4";
@@ -100,7 +100,7 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
 test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload preserves link, probe switch re-resolves", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const { itemId: f3Id } = await seedE2eProbeInventoryItem(seed, {
     lotNumber: "F3-ACTIVE",
@@ -197,7 +197,7 @@ test("inventory-backed probe lot: auto-fill active, confirm, save, edit+reload p
 test("#7/#18 a later inventory lot correction never rewrites a charted block's frozen snapshot", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const { itemId } = await seedE2eProbeInventoryItem(seed, {
     lotNumber: "ORIG-LOT",
@@ -245,7 +245,7 @@ test("#7/#18 a later inventory lot correction never rewrites a charted block's f
 test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical edit (stored probe + link unchanged)", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const { itemId } = await seedE2eProbeInventoryItem(seed, {
     lotNumber: "RC-LOT",
@@ -299,7 +299,7 @@ test("#3 inventory probe RECLASSIFICATION never blocks an unrelated historical e
 test("manual probe-lot entry stays available and is never inventory-linked (#6/#11)", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await seedE2eProbeInventoryItem(seed, {
     lotNumber: "F3-ACTIVE",

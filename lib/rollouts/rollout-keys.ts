@@ -1,8 +1,8 @@
 export const ADMIN_ROLLOUTS = [
   {
     key: "charting_new_view_xcell",
-    title: "xCell MultiPlex and New view rollout",
-    description: "Off: nobody sees it. Pilot: only the studios listed below. All: every studio. This changes what the app offers; it never creates a machine, block or reading in any studio. Existing saved MultiPlex blocks stay readable in every mode.",
+    title: "xCell MultiPlex rollout",
+    description: "Off hides the xCell offer. Pilot shows it to the studios listed below. All shows it to every studio. This setting neither creates machines nor writes chart records. Existing saved MultiPlex blocks stay readable in every mode.",
     modes: ["off", "pilot", "all"],
   },
   {
@@ -10,6 +10,12 @@ export const ADMIN_ROLLOUTS = [
     title: "Machines page rollout",
     description: "Off: nobody sees the new Settings > Machines page. Pilot: only the studios listed below. There is no All for this rollout. This changes what the app offers; it never creates a machine, block or reading in any studio.",
     modes: ["off", "pilot"],
+  },
+  {
+    key: "studio_taxes",
+    title: "Studio tax settings",
+    description: "All makes tax settings available to owners. Each owner must enable collection. Off stops tax collection across studios without changing past sales or owner settings.",
+    modes: ["off", "all"],
   },
 ] as const;
 

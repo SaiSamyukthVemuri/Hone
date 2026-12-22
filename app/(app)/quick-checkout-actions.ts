@@ -1,6 +1,9 @@
 "use server";
 
+import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
+import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { getAppointmentPaymentStates, type AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
@@ -9,6 +12,7 @@ import { revalidatePath } from "next/cache";
 import { ensureCheckoutChart, type CheckoutChartResult } from "@/lib/billing/checkout-chart";
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import { CARD_GUARD_UNAVAILABLE_ERROR, CARD_MONEY_ELSEWHERE_ERROR, checkAppointmentCardMoney } from "@/lib/billing/appointment-card-guard";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
@@ -82,13 +86,16 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return null;
   const viewerIsOwner = practitioner.role === "owner";
-  const [referenceCents, jurisdiction] = await Promise.all([
+  const [referenceCents, jurisdiction, splitEnabled] = await Promise.all([
     resolveAppointmentQuotedAmountCents(studio.id, appointmentId, studio.timezone, viewerIsOwner),
     getStudioPaymentJurisdiction(studio.id),
+    splitPaymentsEnabled(studio.id),
   ]);
   return referenceCents === null ? null : {
     referenceCents,
     currency: jurisdiction.ok ? jurisdiction.jurisdiction.currency : null,
+    splitEnabled,
+    saleTax: await getAppointmentSaleTax(studio.id, appointmentId),
   };
 }
 
@@ -96,6 +103,7 @@ export type DashboardCheckoutState = {
   paymentState: AppointmentPaymentState;
   cardOnFile: CardOnFileStatus | null;
   chartOpenable: boolean;
+  savedCard?: string | null;
 };
 
 export async function getDashboardCheckoutStateAction(appointmentId: string): Promise<DashboardCheckoutState | null> {
@@ -122,9 +130,12 @@ export async function getDashboardCheckoutStateAction(appointmentId: string): Pr
     getAppointmentPaymentStates(studio.id, [appointmentId], studio.timezone, viewerIsOwner),
     clientId ? loadCardOnFileForStudio(studio.id, [clientId]) : Promise.resolve(null),
   ]);
+  const cardOnFile = clientId ? resolveCardOnFileStatus(cardLoad, clientId) : null;
+  const card = clientId && cardOnFile === "card_on_file" ? await readActiveCardForStudioClient(studio.id, clientId) : null;
   return {
     paymentState: states.get(appointmentId) ?? "unavailable",
-    cardOnFile: clientId ? resolveCardOnFileStatus(cardLoad, clientId) : null,
+    cardOnFile,
+    savedCard: savedCardLabel(card),
     chartOpenable: checkoutChartOpenable({ clientId, practitionerId: row.practitioner_id, modality: svc?.modality }, practitioner.id),
   };
 }

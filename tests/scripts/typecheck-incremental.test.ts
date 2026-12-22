@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { execFileSync, spawnSync } from "node:child_process";
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { buildInfoPath, commandFor, tscArgs } from "../../scripts/typecheck-incremental.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 const SCRIPT = path.resolve(__dirname, "../../scripts/typecheck-incremental.mjs");
 const scratch: string[] = [];
@@ -12,7 +12,7 @@ afterEach(() => {
 });
 
 function sandbox(exitCode: number, script = SCRIPT) {
-  const dir = mkdtempSync(path.join(tmpdir(), "hone-tsc-incremental-"));
+  const dir = makeTmpDir("hone-tsc-incremental-");
   scratch.push(dir);
   const repo = path.join(dir, "repo");
   mkdirSync(repo);
@@ -78,7 +78,7 @@ describe("typecheck-incremental: the same tsc check, with a build-info file kept
 
   // verify:changed trusts this exit code, so a launch path that skips tsc and exits 0 would report a typecheck that never ran.
   it("runs tsc when launched through a symlink or from a path with a space", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "hone tsc entry "));
+    const dir = makeTmpDir("hone tsc entry ");
     scratch.push(dir);
     const spaced = path.join(dir, "scripts dir");
     mkdirSync(spaced);

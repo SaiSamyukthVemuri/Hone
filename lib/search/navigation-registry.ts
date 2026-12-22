@@ -612,6 +612,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 342,
   },
   {
+    id: "settings-booking-intake-policy",
+    title: "New-client intake form",
+    category: "Settings",
+    href: "/settings/booking/window",
+    description: "Choose when new clients complete the intake form during online booking",
+    keywords: ["new-client intake form", "intake form", "intake", "questionnaire", "health form", "new client form", "before confirmation", "after booking", "booking requirements"],
+    visibility: "owner",
+    priority: 343,
+  },
+  {
     id: "settings-public-address",
     title: "Public address",
     category: "Settings",
@@ -814,12 +824,20 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   reason: string;
 }> = [
   {
+    route: "/settings/payments/taxes",
+    reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
+  },
+  {
     route: "/clients/groups",
     reason: "A removed feature: the route only redirects to the Clients directory, so it is never offered as a destination.",
   },
   {
     route: "/financials/analytics",
     reason: "Owner-only Analytics is reached from the Business menu. Global Search discovery is outside this menu change.",
+  },
+  {
+    route: "/financials/books",
+    reason: "Owner-only Books (expenses, profit and loss, accountant export) is reached from the Business menu. Global Search discovery is a separate decision.",
   },
   {
     route: "/financials/analytics/clients",

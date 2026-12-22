@@ -1,10 +1,12 @@
 import "server-only";
+import { isPreparedChargeExpired, isRecordedExpiry } from "@/lib/billing/prepared-charge-expiry-rule";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
+import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import type {
   EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
 } from "@/lib/billing/visit-payments-core";
@@ -78,17 +80,34 @@ async function loadEarlierCardPayments(studioId: string, appointmentId: string):
   return out;
 }
 
+async function readBillTax(
+  supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, appointmentId: string, liveTotalCents: number, liveTaxCents: number | null,
+): Promise<BillTax | null> {
+  if (liveTaxCents === null) return null;
+  const sale = await supabase.from("visit_bills").select("id, total_cents, tax_cents")
+    .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("supersedes_id", null).maybeSingle();
+  const row = sale.data as Record<string, unknown> | null;
+  if (sale.error || !row || typeof row.id !== "string" || num(row.total_cents) === null || num(row.tax_cents) === null) return null;
+  const lines = await supabase.from("sale_tax_lines").select("label").eq("studio_id", studioId).eq("sale_kind", "visit_bill").eq("sale_id", row.id);
+  if (lines.error) return null;
+  const labels = ((lines.data ?? []) as Record<string, unknown>[]).map((l) => (typeof l.label === "string" ? l.label : null));
+  return {
+    saleTotalCents: row.total_cents as number, saleTaxCents: row.tax_cents as number, liveTotalCents, liveTaxCents,
+    label: labels.length === 1 ? labels[0] : null,
+  };
+}
+
 export async function loadVisitLedger(studioId: string, appointmentId: string): Promise<LedgerLoad> {
   try {
     const supabase = await createClient();
     const [bills, externals, refunds, cards, position, openReviews, liveProbe, earlier] = await Promise.all([
-      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at")
+      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at, tax_settings_id, tax_cents")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle(),
       supabase.from("visit_external_payments").select("id, method, amount_cents, state, recorded_at, note")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("recorded_at"),
       supabase.from("payment_refunds").select("id, amount_cents, kind, status, attempt_id, external_payment_id, requested_at, platform_fee_returned_cents, legacy, source")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("requested_at"),
-      createAdminClient().from("payment_charge_attempts").select("id, amount_cents, status, created_at, receipt_sent_at, refund_status, refund_amount_cents, stripe_livemode")
+      createAdminClient().from("payment_charge_attempts").select("id, amount_cents, status, created_at, cancelled_reason, receipt_sent_at, refund_status, refund_amount_cents, stripe_livemode")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).eq("charge_reason", "session_payment").not("visit_bill_id", "is", null).order("created_at"),
       supabase.rpc("get_visit_payment_position", { p_studio_id: studioId, p_appointment_id: appointmentId }),
       supabase.from("payment_refund_reviews").select("id, amount_cents, stripe_refund_status")
@@ -110,6 +129,11 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         id: b.id, totalCents: b.total_cents as number, currency: c, createdAt: String(b.created_at),
         referenceFeeCents: num(b.reference_fee_cents), feeAdjustmentReason: typeof b.fee_adjustment_reason === "string" ? b.fee_adjustment_reason : null,
       };
+      if (typeof b.tax_settings_id === "string") {
+        const tax = await readBillTax(supabase, studioId, appointmentId, bill.totalCents, num(b.tax_cents));
+        if (!tax) return { ok: false };
+        bill.tax = tax;
+      }
     }
     const ext: LedgerExternal[] = [];
     for (const r of (externals.data ?? []) as Record<string, unknown>[]) {
@@ -157,7 +181,8 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
     const cds: LedgerCard[] = [];
     for (const r of (cards.data ?? []) as Record<string, unknown>[]) {
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
-      cds.push({ kind: "card", id: r.id, amountCents: r.amount_cents as number, status: String(r.status), at: String(r.created_at), platformFeeCents: null, receiptSent: typeof r.receipt_sent_at === "string", ...(r.stripe_livemode !== true ? { test: true } : {}) });
+      cds.push({ kind: "card", id: r.id, amountCents: r.amount_cents as number, status: String(r.status), at: String(r.created_at), platformFeeCents: null, receiptSent: typeof r.receipt_sent_at === "string", ...(r.stripe_livemode !== true ? { test: true } : {}),
+        ...(splitCardExpired(r) ? { expired: true } : {}) });
     }
     if (liveProbe === null || earlier === null) return { ok: false };
     return { ok: true, ledger: {
@@ -202,4 +227,11 @@ export async function readRefundRow(studioId: string, refundId: string): Promise
   } catch {
     return null;
   }
+}
+
+function splitCardExpired(r: Record<string, unknown>): boolean {
+  const status = String(r.status);
+  const createdAt = typeof r.created_at === "string" ? r.created_at : null;
+  const cancelledReason = typeof r.cancelled_reason === "string" ? r.cancelled_reason : null;
+  return isPreparedChargeExpired({ status, created_at: createdAt }) || isRecordedExpiry({ status, cancelled_reason: cancelledReason });
 }

@@ -19,6 +19,7 @@ import {
 import { sanitizeTreatmentImage } from "@/lib/images/treatment-image-sanitize";
 import { TREATMENT_NOTE_MAX_LENGTH } from "./note-constants";
 import { signTreatmentImageUrl } from "./sign-treatment-image";
+import { CHANGED_ELSEWHERE_MESSAGE, CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedElsewhere } from "@/lib/sessions/changed-elsewhere";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
 
@@ -339,11 +340,14 @@ export async function getTreatmentImageSignedUrlAction(input: {
   return signTreatmentImageUrl(studio.id, { imageId: input.imageId, variant: input.variant });
 }
 
+export type ImageNoteResult = ImageActionResult | { ok: false; error: string; code: "stale"; latest: string };
+
 export async function updateTreatmentImageNoteAction(input: {
   imageId: string;
   clientId: string;
   note: string;
-}): Promise<ImageActionResult> {
+  expectedNote: string | null;
+}): Promise<ImageNoteResult> {
   await getCurrentPractitionerWithStudio();
   try {
     const trimmed = typeof input.note === "string" ? input.note.trim() : "";
@@ -360,7 +364,17 @@ export async function updateTreatmentImageNoteAction(input: {
       p_image_id: input.imageId,
       p_client_id: input.clientId,
       p_note: value,
+      p_expected_note: input.expectedNote,
     });
+    if (isChangedElsewhere(error)) {
+      const { data: latest, error: latestError } = await supabase
+        .from("treatment_images")
+        .select("practitioner_note")
+        .eq("id", input.imageId)
+        .maybeSingle();
+      if (latestError || !latest) return { ok: false, error: CHANGED_ELSEWHERE_RELOAD_MESSAGE };
+      return { ok: false, code: "stale", error: CHANGED_ELSEWHERE_MESSAGE, latest: (latest.practitioner_note as string | null) ?? "" };
+    }
     if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
     if (!data) {
       return { ok: false, error: "Treatment photo not found." };

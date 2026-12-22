@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, useEffect, useId, useRef, useState } from "react";
 import { Button, type ButtonSize, type ButtonVariant } from "@/components/ui/button";
 import { copyText, selectElementText, COPY_FAILED_MESSAGE } from "@/lib/clipboard/copy-text";
 
 type Props = {
   value: string;
+  children?: ReactNode;
   label?: string;
   copiedLabel?: string;
   selectTargetId?: string;
@@ -18,6 +19,7 @@ type Props = {
 
 export function CopyButton({
   value,
+  children,
   label = "Copy",
   copiedLabel = "Copied",
   selectTargetId,
@@ -57,6 +59,7 @@ export function CopyButton({
   return (
     <>
       <Button id={buttonId} variant={variant} size={size} onClick={onClick} aria-label={ariaLabel} className={className}>
+        {children}
         {announce === "copied" ? copiedLabel : label}
       </Button>
       <span role="status" aria-live="polite" className={announce === "failed" ? "basis-full text-xs text-neutral-600 dark:text-neutral-400" : "sr-only"}>

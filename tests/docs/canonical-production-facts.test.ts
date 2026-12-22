@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readdirSync, readFileSync, writeFileSync, writeSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import path from "node:path";
@@ -9,6 +8,7 @@ import { aggregatorSteps, runAggregatorSteps } from "../ci/helpers/aggregator-st
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH } from "../../scripts/lib/production-branch.mjs";
 import { PRODUCTION_BUILD_SCRIPTS, nonShippingReason } from "../../scripts/production-record/deployed.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // ---------------------------------------------------------------------------
 // CANONICAL PRODUCTION FACTS — the anti-drift guard.
@@ -337,7 +337,8 @@ async function loadClassifier(): Promise<(files: string[]) => { docs_only: boole
 // claim the receipt makes. Nothing is taken on trust:
 //
 //   (a) it is a two-parent merge whose subject is GitHub's
-//       "Merge pull request #N from ...", or a one-parent squash merge made by
+//       "Merge pull request #N from ..." (or, when GitHub is the committer, a
+//       custom title ending "(#N)"), or a one-parent squash merge made by
 //       GitHub (committer `GitHub <noreply@github.com>`) whose subject ends
 //       "(#N)" and is not a revert (the receipt is then bound the
 //       same way, and runtime and migrations are recomputed against its parent);
@@ -438,14 +439,15 @@ async function mergeFacts(
   if (parents === null) return null;
   const subject = g("log", "-1", "--format=%s", c);
   if (subject === null) return null;
-  const pr =
-    parents.length === 2
-      ? subject.match(MERGE_SUBJECT)?.[1]
-      : parents.length === 1
-        ? subject.match(SQUASH_SUBJECT)?.[1]
-        : undefined;
   const firstParent = parents[0] ?? null;
   const committer = g("log", "-1", "--format=%cn <%ce>", c);
+  const titled = subject.match(SQUASH_SUBJECT)?.[1];
+  const pr =
+    parents.length === 2
+      ? (subject.match(MERGE_SUBJECT)?.[1] ?? (committer === GITHUB_COMMITTER ? titled : undefined))
+      : parents.length === 1
+        ? titled
+        : undefined;
   const files = firstParent ? g("diff", "--name-only", "--no-renames", firstParent, c) : null;
   if (files === null) return null;
   const list = files.split("\n").filter(Boolean);
@@ -1956,9 +1958,9 @@ describe("canonical production docs: WAIT-02B's durable waitlist is recorded as 
   });
 });
 
-const APPLY_HISTORY_ENTRIES = 63;
+const APPLY_HISTORY_ENTRIES = 64;
 const APPLY_HISTORY_DIGEST =
-  "889e81355e3f29295ff81df352a8aa4023b692b091268aae370f765e40ecffa1";
+  "855ffbfbdf08b85466030156524aed65c1442134d09fca46b5c42962a5e5c3e1";
 
 describe("canonical production docs: the apply history is append-only", () => {
   /**
@@ -4131,7 +4133,7 @@ describe("NEGATIVE CONTROLS — rules A, F and G go red on the shapes they targe
 // ===========================================================================
 describe("freshness policy controls (#825 6215529089)", () => {
   function throwaway() {
-    const dir = mkdtempSync(path.join(tmpdir(), "canon-fresh-"));
+    const dir = makeTmpDir("canon-fresh-");
     const g: Git = (...args) => {
       try {
         return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -4268,7 +4270,7 @@ describe("freshness policy controls (#825 6215529089)", () => {
     // A shallow clone cannot inspect the ancestry: not record-only, never a pass.
     const recorded = r.head();
     const prod = r.land({ "docs/production/current-state.md": "r2\n" });
-    const shallowDir = mkdtempSync(path.join(tmpdir(), "canon-shallow-"));
+    const shallowDir = makeTmpDir("canon-shallow-");
     execFileSync("git", ["clone", "-q", "--depth", "1", "--branch", "prod", `file://${r.dir}`, shallowDir], { stdio: "ignore" });
     const sg: Git = (...args) => {
       try {
@@ -4477,7 +4479,7 @@ describe("freshness policy controls (#825 6215529089)", () => {
 // ===========================================================================
 describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
   function receiptRepo() {
-    const dir = mkdtempSync(path.join(tmpdir(), "canon-receipt-"));
+    const dir = makeTmpDir("canon-receipt-");
     const g: Git = (...args) => {
       try {
         return execFileSync("git", args, { cwd: dir, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
@@ -4512,7 +4514,7 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
     run(["commit", "-qm", "baseline"]);
     let n = 0;
     /** Merge a PR branch carrying `files` into prod as GitHub would title it. */
-    const land = (pr: number, files: Record<string, string>, opts: { at?: number; mv?: [string, string]; rm?: string[] } = {}) => {
+    const land = (pr: number, files: Record<string, string>, opts: { at?: number; mv?: [string, string]; rm?: string[]; subject?: string; committer?: { name: string; email: string } } = {}) => {
       const br = `b${++n}`;
       clock += 60;
       run(["checkout", "-q", "-b", br, "prod"]);
@@ -4525,7 +4527,7 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       run(["add", "-A"]);
       run(["commit", "-qm", br], opts.at);
       run(["checkout", "-q", "prod"]);
-      run(["merge", "-q", "--no-ff", br, "-m", `Merge pull request #${pr} from x/${br}`], opts.at);
+      run(["merge", "-q", "--no-ff", br, "-m", opts.subject ?? `Merge pull request #${pr} from x/${br}`], opts.at, opts.committer);
       return head();
     };
     /** A direct, single-parent commit on prod (what branch protection forbids). */
@@ -4808,6 +4810,22 @@ describe("pending-release receipt controls (HON-18 39ad5aaf)", () => {
       const xr = x.head();
       expect((await coveredSince(x.g, xr, x.squash(77, { "app/page.tsx": "v2\n", [file(77)]: receipt(77, true) }, { subject }), [])).ok).toBe(false);
     }
+  });
+
+  it("S5b. a merge commit GitHub made under a custom \"title (#N)\" is covered; the same title from anyone else, or a revert, is not", async () => {
+    const GITHUB = { name: "GitHub", email: "noreply@github.com" };
+    const covered = async (opts: { subject?: string; committer?: { name: string; email: string } }) => {
+      const r = receiptRepo();
+      const recorded = r.head();
+      const prod = r.land(79, { "app/page.tsx": "v2\n", [file(79)]: receipt(79, true) }, opts);
+      return (await coveredSince(r.g, recorded, prod, [])).ok;
+    };
+    expect(await covered({ subject: "Record the policy (#79)", committer: GITHUB })).toBe(true);
+    expect(await covered({ subject: "Record the policy (#79)" })).toBe(false);
+    expect(await covered({ subject: 'Revert "title (#79)"', committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: 'Revert the policy (#79)', committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: "Record the policy (#80)", committer: GITHUB })).toBe(false);
+    expect(await covered({ subject: "Record the policy", committer: GITHUB })).toBe(false);
   });
 
   it("S6. a squash with no receipt is refused; a late receipt naming its exact SHA covers it only when correct", async () => {

@@ -1,14 +1,20 @@
 import { isMissingCommand } from "./save-attempt";
 
+export const XCELL_PRO_PROFILE_ID = "dectro-apilus:xcell-pro";
+
 export const STUDIO_MACHINE_MODELS = [
   { modelId: "dectro-apilus:xcell-pur", family: "Dectro", name: "Apilus XCell Pur", fields: "xcell", chartable: true },
-  { modelId: "dectro-apilus:xcell-pro", family: "Dectro", name: "Apilus XCell Pro", fields: "xcell", chartable: false },
+  { modelId: XCELL_PRO_PROFILE_ID, family: "Dectro", name: "Apilus XCell Pro", fields: "xcell", chartable: false },
   { modelId: "dectro-apilus:senior-3g", family: "Dectro", name: "Apilus Senior 3G", fields: "dectro-apilus:senior-3g", chartable: true },
   { modelId: "dectro-apilus:junior-3g", family: "Dectro", name: "Apilus Junior 3G", fields: "dectro-apilus:junior-3g", chartable: true },
 ] as const;
 
 export type StudioMachineModel = (typeof STUDIO_MACHINE_MODELS)[number];
 export type StudioMachineModelId = StudioMachineModel["modelId"];
+
+export function studioMachineChartable(model: StudioMachineModel, sandboxPro: boolean): boolean {
+  return model.chartable || (sandboxPro && model.modelId === XCELL_PRO_PROFILE_ID);
+}
 
 export type StudioMachineSettings = { enabled: readonly StudioMachineModelId[]; defaultModel: StudioMachineModelId };
 
@@ -70,14 +76,15 @@ async function write(rpc: Rpc, fn: string, args: Record<string, unknown>): Promi
   }
 }
 
-export function setStudioMachineModel(studioId: string, modelId: string, enabled: boolean, rpc: Rpc): Promise<SettingsWrite> {
+export function setStudioMachineModel(studioId: string, modelId: string, enabled: boolean, rpc: Rpc, sandboxPro = false): Promise<SettingsWrite> {
   const model = STUDIO_MACHINE_MODELS.find((m) => m.modelId === modelId);
   if (!model) return Promise.resolve({ ok: false, error: GENERIC });
-  if (enabled && !model.chartable) return Promise.resolve({ ok: false, error: REFUSAL.unpublished });
+  if (enabled && !studioMachineChartable(model, sandboxPro)) return Promise.resolve({ ok: false, error: REFUSAL.unpublished });
   return write(rpc, "set_studio_machine_model", { p_studio: studioId, p_model: modelId, p_enabled: enabled });
 }
 
-export function setStudioMachineDefault(studioId: string, modelId: string, rpc: Rpc): Promise<SettingsWrite> {
+export function setStudioMachineDefault(studioId: string, modelId: string, rpc: Rpc, sandboxPro = false): Promise<SettingsWrite> {
   if (!isStudioMachineModel(modelId)) return Promise.resolve({ ok: false, error: GENERIC });
+  if (modelId === XCELL_PRO_PROFILE_ID && !sandboxPro) return Promise.resolve({ ok: false, error: REFUSAL.unpublished });
   return write(rpc, "set_studio_machine_default", { p_studio: studioId, p_model: modelId });
 }

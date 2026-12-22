@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { execFileSync, spawn } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync, existsSync, rmSync } from "node:fs";
 import { createServer, type IncomingMessage, type Server } from "node:http";
 import { createRequire } from "node:module";
-import { tmpdir } from "node:os";
 import path from "node:path";
 // @ts-expect-error plain .mjs utility without type declarations
 import * as refresh from "../../scripts/production-record/refresh.mjs";
 import { mergeChanges } from "../../scripts/production-record/deployed.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 
 // Automated production record refresh (Sam, 2026-12-13).
 //
@@ -42,7 +42,7 @@ type Commit = { sha: string; pr: number };
 
 /** A throwaway production repository. Times are explicit so lag is deterministic. */
 function makeRepo() {
-  const dir = mkdtempSync(path.join(tmpdir(), "record-refresh-"));
+  const dir = makeTmpDir("record-refresh-");
   let clock = T0;
   const run = (args: string[], env: Record<string, string> = {}) =>
     execFileSync("git", args, {
@@ -223,6 +223,22 @@ describe("plan: what a deterministic refresh refuses to paper over", () => {
     expect(out.changelog).toContain("through `" + sha.slice(0, 9) + "` (**#632–#702**");
     expect(out.changelog).toContain("| **#702** | `01-ops/702-release-receipt.json` | Merge commit | Fix receipts |");
     expect(out.changelog).toContain("| **#703** | `01-ops/703-release-receipt.json` | Squash-merged |");
+  });
+
+  it("records a merge commit GitHub made under a custom title, and blocks the same title from anyone else", () => {
+    const merged = (committer: Record<string, string>) => {
+      const r = makeRepo();
+      r.run(["tag", "b9e0003f", r.base.sha]);
+      r.run(["checkout", "-q", "-b", "side"]);
+      r.squash(704, { "lib/side.ts": "s\n" });
+      r.run(["checkout", "-q", "main"]);
+      r.run(["merge", "-q", "--no-ff", "side", "-m", "Record the policy (#704)", "-m", "A sentence that is not the title."], committer);
+      return refresh.plan(r.g, { now: r.now(), ref: "HEAD" });
+    };
+    const p = merged({ GIT_COMMITTER_NAME: "GitHub", GIT_COMMITTER_EMAIL: "noreply@github.com" });
+    expect(p.blocked).toBeNull();
+    expect(p.batch.at(-1)).toMatchObject({ pr: 704, isMerge: true, title: "Record the policy" });
+    expect(merged({ GIT_COMMITTER_NAME: "dev", GIT_COMMITTER_EMAIL: "dev@example.com" }).blocked).toMatch(/not a GitHub pull-request merge or squash merge/);
   });
 
   it("refuses a local merge without a pull-request subject", () => {
@@ -609,7 +625,7 @@ describe("workflow steps against a mock GitHub API", () => {
   let key = "";
   let work = "";
   beforeAll(() => {
-    work = mkdtempSync(path.join(tmpdir(), "record-refresh-wf-"));
+    work = makeTmpDir("record-refresh-wf-");
     execFileSync("openssl", ["genrsa", "-out", path.join(work, "key.pem"), "2048"], { stdio: "ignore" });
     key = readFileSync(path.join(work, "key.pem"), "utf8");
   });

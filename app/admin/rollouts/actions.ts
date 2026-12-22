@@ -43,11 +43,14 @@ export async function setRolloutModeAction(formData: FormData): Promise<RolloutA
   if (!key) return { ok: false, message: NO_SUCH_ROLLOUT };
   const mode = formData.get("mode");
   if (typeof mode !== "string" || !(ROLLOUT_MODES as readonly string[]).includes(mode)) return { ok: false, message: "Choose Off, Pilot or All." };
-  if (!(adminRollout(key).modes as readonly string[]).includes(mode)) return { ok: false, message: "This rollout can only be Off or Pilot." };
+  if (!(adminRollout(key).modes as readonly string[]).includes(mode)) return { ok: false, message: key === "studio_taxes" ? "Choose Off or All for taxes." : "This rollout can only be Off or Pilot." };
   if (mode === "all" && formData.get("confirm") !== ALL_CONFIRM_PHRASE) {
     return { ok: false, message: `To turn this on for every studio, type ${ALL_CONFIRM_PHRASE} exactly.` };
   }
   const out = await setRolloutMode(key, mode as RolloutMode, auth.actor);
+  if (key === "studio_taxes" && out.kind === "ok" && out.value === "collection_enabled") {
+    return { ok: false, message: "A studio has collection enabled. Review existing settings before making taxes available." };
+  }
   if (out.kind === "refused") return { ok: false, message: REFUSED };
   if (out.kind === "unknown") {
     revalidatePath("/admin/rollouts");
@@ -62,6 +65,7 @@ export async function addPilotStudioAction(formData: FormData): Promise<RolloutA
   if ("refusal" in auth) return auth.refusal;
   const key = rolloutKey(formData);
   if (!key) return { ok: false, message: NO_SUCH_ROLLOUT };
+  if (key === "studio_taxes") return { ok: false, message: NO_SUCH_ROLLOUT };
   const studioId = formData.get("studioId");
   if (typeof studioId !== "string" || !UUID.test(studioId)) return { ok: false, message: "Choose a studio from the list." };
   const out = await addPilotStudio(key, studioId.toLowerCase(), auth.actor);
@@ -80,6 +84,7 @@ export async function removePilotStudioAction(formData: FormData): Promise<Rollo
   if ("refusal" in auth) return auth.refusal;
   const key = rolloutKey(formData);
   if (!key) return { ok: false, message: NO_SUCH_ROLLOUT };
+  if (key === "studio_taxes") return { ok: false, message: NO_SUCH_ROLLOUT };
   const studioId = formData.get("studioId");
   if (typeof studioId !== "string" || !UUID.test(studioId)) return { ok: false, message: "Choose a studio from the list." };
   const out = await removePilotStudio(key, studioId.toLowerCase(), auth.actor);

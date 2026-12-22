@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 // @ts-expect-error - .mjs utilities ship without type declarations
 import { NEW_PRODUCTION_BRANCH, OLD_PRODUCTION_BRANCH, resolveProductionBranch, remoteBranchExistsViaLsRemote } from "../../scripts/lib/production-branch.mjs";
+import { makeTmpDir } from "@/tests/helpers/tmp-dir";
 const exists = (names: string[]) => (n: string) => names.includes(n);
 const ROOT = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -38,7 +38,7 @@ describe("the CI push trigger lists BOTH names (Actions filters do not follow a 
 });
 describe("the hosted publisher's dry run (and no-argument usage) makes NO network call", () => {
   it("a --dry-run and a bare invocation never run `git ls-remote` or `git fetch` (branch resolution is deferred past the dry-run return)", () => {
-    const dir = mkdtempSync(join(tmpdir(), "prodbranch-"));
+    const dir = makeTmpDir("prodbranch-");
     try {
       const real = execFileSync("which", ["git"], { encoding: "utf8" }).trim();
       const log = join(dir, "git.log");
@@ -55,7 +55,7 @@ describe("the hosted publisher's dry run (and no-argument usage) makes NO networ
 });
 describe("remoteBranchExistsViaLsRemote: only exit code 2 means the branch is absent", () => {
   const withShim = (code: number, fn: (run: (a: string[]) => unknown) => void) => {
-    const dir = mkdtempSync(join(tmpdir(), "lsremote-"));
+    const dir = makeTmpDir("lsremote-");
     try {
       const shim = join(dir, "git");
       writeFileSync(shim, `#!/bin/sh\nexit ${code}\n`);
