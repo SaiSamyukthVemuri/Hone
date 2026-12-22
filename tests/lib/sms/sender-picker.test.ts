@@ -5,7 +5,6 @@ import {
   pickerSearch,
   pickerSelect,
   pickerWebhookUrls,
-  PICKER_CONSENT_VERSION,
   type PickerContext,
 } from "@/lib/sms/sender-picker";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
@@ -13,7 +12,7 @@ import { InMemoryProvisioningStore, type Membership } from "./helpers/in-memory-
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
-import { PICKER_CONSENT_WORDING } from "@/lib/sms/sender-picker-copy";
+import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
 const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
 const STUDIO_A = "studio-a";
 const OWNER_A = "user-owner-a";
@@ -222,8 +221,8 @@ describe("the owner's consent is captured before any number is claimed", () => {
       {
         studioId: STUDIO_A,
         ownerUserId: OWNER_A,
-        version: PICKER_CONSENT_VERSION,
-        text: { testText: PICKER_CONSENT_WORDING.testText, clientsOptIn: PICKER_CONSENT_WORDING.clientsOptIn },
+        version: pickerConsentFor(false).version,
+        text: pickerConsentFor(false).wording,
         acceptedTestText: true,
         acceptedClientsOptIn: true,
         action: "select",
@@ -290,14 +289,15 @@ describe("the owner's test number persists nowhere (privacy review 2.1.5)", () =
     }
   });
 });
-describe("the consent wording is the privacy review's v2 (2.2)", () => {
+describe("the consent wording keeps what the privacy review asked for (2.2)", () => {
   it("statement 1 says the number is the owner's own and rates may apply; statement 2 names the studio as the sender", () => {
-    expect(PICKER_CONSENT_VERSION).toBe("sms_sender_owner_consent_v2");
-    expect(PICKER_CONSENT_WORDING.testText).toBe(
-      "Send one test text from this number to the mobile number I entered, which is my own. Message and data rates may apply.",
+    const { version, wording } = pickerConsentFor(false);
+    expect(version).toBe("sms_sender_owner_consent_v7");
+    expect(wording.testText).toBe(
+      "Send one test text to my mobile. Message and data rates may apply. The test text comes from your new number and goes only to the mobile you verify, which must be your own. Texts to clients start once the phone carrier approves the number.",
     );
-    expect(PICKER_CONSENT_WORDING.clientsOptIn).toBe(
-      "My studio is the sender of these texts. Hone sends them through this number only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
+    expect(wording.clientsOptIn).toBe(
+      "These details are right, and I only text clients who agreed. Your studio is the sender, and each text names it. Texts are only about appointments and your waitlist, never marketing. Clients agree on your booking form, on your waitlist form, or in a record you make of consent given outside Hone. When a client replies STOP, Hone stops texting them. Anyone who texts HELP to your number is shown your support contact, so don't use a personal mobile.",
     );
   });
 });

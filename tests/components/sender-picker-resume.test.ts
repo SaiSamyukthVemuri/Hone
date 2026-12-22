@@ -1,22 +1,8 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SenderRead, StudioSmsSenderState } from "@/lib/sms/sender-status";
-vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
-  connectSenderNumberAction: async () => ({ ok: true, message: null }),
-  retrySavedSenderNumberAction: async () => ({ ok: true, message: null }),
-  searchSenderNumbersAction: async () => ({ ok: true, message: null }),
-  selectSenderNumberAction: async () => ({ ok: true, message: null }),
-  sendTestNumberCodeAction: async () => ({ ok: true, message: null }),
-  checkTestNumberCodeAction: async () => ({ ok: true, message: null }),
-}));
-const { renderToStaticMarkup } = await import("react-dom/server");
-const { createElement } = await import("react");
-const { SenderPicker } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPicker");
-const { pickerVisibility } = await import("@/lib/sms/sender-picker-copy");
 const { readOwnSenderRecovery } = await import("@/lib/sms/sender-setup-recovery");
-const html = (el: unknown) => renderToStaticMarkup(el as ReactNode);
 const number = "+12125550123";
 const sid = `MG${"a".repeat(32)}`;
 const row = (over: Partial<StudioSmsSenderState> = {}): SenderRead => ({
@@ -47,23 +33,6 @@ const readRecovery = (read: SenderRead, rpc: ReturnType<typeof vi.fn>, now?: num
   readOwnSenderRecovery({ rpc } as unknown as SupabaseClient, read, "st1", "owner", now);
 
 describe("a reload resumes a setup whose number was bought but did not finish", () => {
-  it("offers same-number recovery for a provisioning attempt the server found recoverable", () => {
-    expect(pickerVisibility("working", "fake", true)).toBe("picker");
-    expect(pickerVisibility("working", "fake", false)).toBe("in_progress");
-  });
-  it.each(["saved", "claimed"] as const)("a %s attempt is a plain Retry on the same number, with no technical field and no new search", (method) => {
-    const out = html(createElement(SenderPicker, {
-      country: "US",
-      identityPrefill: { displayName: "Maple", helpContact: "help@maple.example" },
-      detailsConfirmed: true,
-      resume: { phoneNumber: number, country: "US", areaCode: null, method },
-    }));
-    expect(out).toContain("Retry this number");
-    expect(out).toContain("Finish setting up (212) 555-0123");
-    expect(out).toContain(`name="phoneNumber" value="${number}"`);
-    expect(out).not.toMatch(/connect|messagingServiceSid|messaging service|Choose another number/i);
-    expect(out).not.toContain('data-picker-step="search"');
-  });
   it("an unfinished setup holding a number is resumable with that number and the server's service identifier", async () => {
     const rpc = vi.fn().mockResolvedValue(registered());
     expect(await readRecovery(row(), rpc)).toEqual({
@@ -100,14 +69,10 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
     });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("get_releasable_studio_sms_claim", { p_studio_id: "st1", p_actor_user_id: "owner" });
   });
-  it("without one, the picker starts at the search as before", () => {
-    const out = html(createElement(SenderPicker, { country: "US", identityPrefill: { displayName: null, helpContact: null }, resume: null }));
-    expect(out).toContain('data-picker-step="search"');
-    expect(out).not.toContain('name="phoneNumber" value=');
-  });
-  it("the setup page reads the held attempt and passes it to the picker", () => {
+  it("the setup page reads the held attempt, and resumes it only when setup can be finished", () => {
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
-    expect(page).toMatch(/resume=\{recovery\?\.attempt \?\? null\}/);
+    expect(page).toContain("const resumable = recovery !== null && ownNumberSetupOpen(studio.id, pathForNumber(recovery.attempt.phoneNumber));");
+    expect(page).toContain("resume: resumable ? recovery.attempt : null,");
   });
 });

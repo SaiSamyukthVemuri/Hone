@@ -45,7 +45,7 @@ test("retrying a failed sender setup asks for fresh verification and keeps the e
     expect(host.querySelector("[name='testVerificationId']")).toBeNull();
     expect(host.querySelector("[name='testCode']")).toBeNull();
     expect(host.querySelector<HTMLInputElement>("[name='testDestination']")?.value).toBe("+16045550101");
-    expect(host.textContent).toContain("Request a new code before retrying setup.");
+    expect(host.textContent).toContain("Get a new code to try again.");
 
     actions.send.mockResolvedValueOnce({ ok: true, message: null, verificationId: "second" });
     actions.check.mockResolvedValueOnce({ ok: true, message: "Number verified.", verificationId: "second", verified: true });

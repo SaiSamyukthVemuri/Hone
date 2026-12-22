@@ -1,141 +1,159 @@
+import Link from "next/link";
+import type { ReactNode } from "react";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
-import {
-  OwnerOnlyNotice,
-  SettingsViewHeading,
-  STUDIO_WIDE_SCOPE,
-} from "@/components/settings/view-heading";
-import { TextingOverviewCard } from "@/components/sms/TextingOverviewCard";
-import { TextMessagesParts } from "@/components/sms/TextMessagesParts";
-import { NumberChoice } from "./NumberChoice";
-import { SenderPicker } from "./SenderPicker";
-import { PickerUnavailableNotice } from "./SenderPickerSteps";
-import { SetupProgress } from "./SetupSteps";
-import { SharedNumberReview } from "./SharedNumberReview";
-import { SharedNumberSetup } from "./SharedNumberSetup";
-import type { SetupFacts } from "./setup-steps";
-import { TollFreeVerification } from "./TollFreeVerification";
-import { BusinessProfile } from "./BusinessProfile";
-import { SyntheticVerification } from "./SyntheticVerification";
-import { TextSimulator } from "./TextSimulator";
-import { readSimulatorVisits } from "./simulator-visits";
+import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/components/settings/view-heading";
+import { Card } from "@/components/ui/card";
+import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { createCustomerProfileStore } from "@/lib/sms/customer-profile";
 import { isSyntheticSender, onSyntheticKappa } from "@/lib/sms/kappa-simulation";
-import { readSimulatedRegistration } from "@/lib/sms/kappa-carrier-review";
-import { createCustomerProfileStore, customerProfileStatusLine } from "@/lib/sms/customer-profile";
-import { TOLL_FREE_E164 } from "@/lib/sms/provider/types";
-import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
-import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
-import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
+import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
-import { textingOverview } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
-import {
-  presentSenderStatus,
-  readOwnStudioSmsSender,
-} from "@/lib/sms/sender-status";
+import { pathForNumber, textingSetupView, type TextingSetupView } from "@/lib/sms/texting-setup-view";
+import { ChangesNeeded, RequestSubmitted } from "./SetupNotices";
+import { SetupFlow } from "./SetupFlow";
+import { SetupProgress } from "./SetupProgress";
+import { SharedNumberReview } from "./SharedNumberReview";
+import { readSimulatorVisits } from "./simulator-visits";
+import { SyntheticVerification } from "./SyntheticVerification";
+import { TextingSettingsCard } from "./TextingSettingsCard";
+import { TextSimulator } from "./TextSimulator";
+import { TollFreeVerification, type BusinessDetails } from "./TollFreeVerification";
+
+const SETUP_NOTICE = {
+  setting_up: "Your number is still being set up. Check back in a few minutes.",
+  setup_failed: "Setup stopped. Reload to try again, or contact Hone support.",
+} as const;
+
+const showsApprovalForm = (view: TextingSetupView) => (view.kind === "setup" && view.step === 3) || (view.kind === "changes_needed" && view.path === "toll_free" && view.fix === "approval");
 
 export default async function TextMessagingSetupPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (practitioner.role !== "owner") {
-    return <OwnerOnlyNotice>Only studio owners can view the text-message sending number.</OwnerOnlyNotice>;
+    return <OwnerOnlyNotice>Only studio owners can change text messages.</OwnerOnlyNotice>;
   }
 
   const session = await createClient();
   const smsRead = await readOwnStudioSmsSender(session, studio.id);
-
-  const provider = pickerProviderKind(process.env);
   const admin = createAdminClient();
-  const [reading, recovery] = await Promise.all([
-    smsRead.ok
-      ? readOwnSenderReading(admin, studio.id, smsRead.sender?.status === "active" || smsRead.sender?.status === "awaiting_verification" ? smsRead.sender.phone_number : null)
-      : { approval: "unknown" as const, texting: "none" as const, reason: null },
-    provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
-  ]);
-  const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
-  const country = jurisdiction.ok ? jurisdiction.jurisdiction.country : null;
-  const [identity, texting] = await Promise.all([
-    readStudioSmsIdentity(admin, studio.id),
+  const [facts, recovery, identity] = await Promise.all([
     readTextingFacts({ session, admin, studio }),
+    pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
+    readStudioSmsIdentity(admin, studio.id),
   ]);
-  const { shared } = texting;
-  const overview = textingOverview(texting);
-  const status = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
-  const view = status.status === "provisioning" && recovery
-    ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
-    : status;
-  const visibility = pickerVisibility(view.tone, provider, recovery !== null);
-  const recoveryUnavailable = view.status === "error" && !recovery && provider !== null;
-  const tollFree = smsRead.ok && smsRead.sender?.phone_number && TOLL_FREE_E164.test(smsRead.sender.phone_number) ? smsRead.sender : null;
-  const verificationOpen =
-    tollFree !== null &&
-    pickerProviderKind(process.env) !== null &&
-    tollFreeVerificationOpen(tollFree.status, reading.approval);
-  const canSubmitVerification = ["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval);
-  const profile = verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null;
-  const profileStatus = profile && profile !== "error" ? profile.status : null;
-  const sender = smsRead.ok ? smsRead.sender : null;
-  const simulated = onSyntheticKappa() && isSyntheticSender(sender?.phone_number ?? null);
-  const simulatedLocalReview = simulated && sender?.status === "active" && !tollFree && !["approved", "paused", "unknown"].includes(reading.approval);
-  const registration = simulatedLocalReview ? await readSimulatedRegistration(admin, studio.id, sender.phone_number) : null;
-  const simulatorVisits = overview.sendingFrom && texting.delivery === "practice" ? await readSimulatorVisits(session, studio) : null;
+  const resumable = recovery !== null && ownNumberSetupOpen(studio.id, pathForNumber(recovery.attempt.phoneNumber));
+  const view = textingSetupView(facts, {
+    ownNumberOpen: ownNumberSetupOpen(studio.id, facts.country === "US" ? "toll_free" : "dedicated"),
+    carrierFormOpen: tollFreeFormOpen(),
+    resume: resumable ? recovery.attempt : null,
+  });
 
-  const offersChoice = country === "CA" && !recovery && (view.tone === "none" || view.tone === "retired");
-  const textingOn = overview.state === "active" || overview.state === "practice";
-  const facts: SetupFacts = {
-    country,
-    path: offersChoice ? "shared" : "own",
-    sender: smsRead.ok ? (sender ? { status: sender.status, phoneNumber: sender.phone_number } : null) : "unreadable",
-    resumable: recovery !== null,
-    claimedNumber: recovery?.attempt.phoneNumber ?? null,
-    approval: reading.approval,
-    simulatedRegistration: registration,
-    detailsConfirmed: identity !== null,
-    mobileVerified: false,
-    shared: shared.kind,
-    texting: reading.texting === "paused" ? "paused" : textingOn ? "on" : "off",
-    openStep: null,
-  };
+  const profile = showsApprovalForm(view) && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id) : "error";
+  const business: BusinessDetails | null = profile === "error" ? null : { status: profile?.status ?? null };
+  const synthetic = onSyntheticKappa();
+  const simulated = synthetic && smsRead.ok && isSyntheticSender(smsRead.sender?.phone_number ?? null);
+  const visits = view.kind === "ready" && view.texting === "test_site" ? await readSimulatorVisits(session, studio) : null;
+
   const studioName = studio.name.trim();
   const prefill = {
     displayName: identity?.displayName ?? (studioName && studioName.length <= 30 ? studioName : null),
     helpContact: identity?.helpContact ?? studio.postcare_contact_email ?? null,
   };
-  const ownNumber = visibility === "picker"
-    ? <SenderPicker country={country} resume={recovery?.attempt ?? null} detailsConfirmed={identity !== null} identityPrefill={prefill} />
-    : <PickerUnavailableNotice visibility={visibility} />;
-  const setupClosed = recoveryUnavailable || view.status === "awaiting_verification" || view.status === "suspended";
+  const country = facts.country === "US" ? "US" : "CA";
+  const switches = {
+    send_confirmation_sms: studio.send_confirmation_sms === true,
+    send_24h_sms_reminders: studio.send_24h_sms_reminders === true,
+    send_2h_sms_reminders: studio.send_2h_sms_reminders === true,
+    send_waitlist_invitation_sms: studio.send_waitlist_invitation_sms === true,
+  };
+
+  function content(): ReactNode {
+    switch (view.kind) {
+      case "closed":
+        return (
+          <Card data-testid="setup-closed" className="text-sm">
+            {view.reason === "country_missing" ? (
+              <p>
+                <Link href="/settings/payments/country" className={cx("rounded-md underline underline-offset-4", FOCUS_RING)}>Set your studio&apos;s country</Link> first.
+              </p>
+            ) : (
+              <p>Text setup isn&apos;t open for your studio yet. Email reminders still go out.</p>
+            )}
+          </Card>
+        );
+      case "setup":
+        if (view.step === 3) return <ApprovalForm business={business} simulated={simulated} />;
+        return view.step === 1
+          ? <SetupFlow key={studio.id} options={view.options} step={1} country={country} prefill={prefill} />
+          : <SetupFlow key={studio.id} options={[view.path]} step={2} country={country} prefill={prefill} resume={view.resume} />;
+      case "waiting":
+        return (
+          <>
+            <SetupProgress step={3} />
+            <RequestSubmitted path={view.path} />
+            {synthetic && view.path === "shared" ? <SharedNumberReview /> : null}
+            {simulated && view.path !== "shared" ? <SyntheticVerification form="number" recorded="Pending" /> : null}
+          </>
+        );
+      case "changes_needed":
+        if (view.path === "shared") {
+          return <SetupFlow key={studio.id} options={view.options} step={2} country={country} prefill={prefill} changes={{ reason: view.reason }} />;
+        }
+        if (view.fix === "approval") return <ApprovalForm business={business} simulated={simulated} changes={{ reason: view.reason }} />;
+        return (
+          <>
+            <SetupProgress step={3} />
+            <Card><ChangesNeeded reason={view.reason} support /></Card>
+            {simulated ? <SyntheticVerification form="number" recorded="Needs changes" /> : null}
+          </>
+        );
+      case "ready":
+        return (
+          <>
+            <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} />
+            {view.unfinished ? (
+              <SetupFlow options={[pathForNumber(view.unfinished.phoneNumber)]} step={2} country={country} prefill={prefill} resume={view.unfinished} />
+            ) : null}
+            {visits ? <TestSiteTools><TextSimulator visits={visits} /></TestSiteTools> : null}
+          </>
+        );
+      case "stopped":
+        if (view.reason === "setting_up" || view.reason === "setup_failed") {
+          return <Card data-testid="setup-stopped" className="text-sm"><p role="status">{SETUP_NOTICE[view.reason]}</p></Card>;
+        }
+        return (
+          <TextingSettingsCard key={studio.id} status={view.reason} number={view.phone ? { kind: "own", phone: view.phone } : null} initial={switches} />
+        );
+    }
+  }
 
   return (
-    <section className="flex flex-col gap-8">
-      <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE}>
-        The number {studio.name} texts clients from.
-      </SettingsViewHeading>
-      <TextMessagesParts current="number" />
-      <TextingOverviewCard overview={overview} />
-      <SetupProgress key={`setup-${studio.id}`} facts={facts}>
-        {verificationOpen && profile !== "error" ? (
-          <BusinessProfile
-            key={studio.id}
-            statusLine={customerProfileStatusLine(profileStatus)}
-            canSubmit={pickerProviderKind(process.env) !== null && (profileStatus === null || profileStatus === "draft" || profileStatus === "rejected")}
-            simulatedPending={simulated && (profileStatus === "pending_review" || profileStatus === "in_review")}
-          />
-        ) : null}
-        {verificationOpen ? <TollFreeVerification key={studio.id} canSubmit={canSubmitVerification} simulatedPending={simulated && reading.approval === "pending"} /> : null}
-        {registration ? <SyntheticVerification title="Carrier registration" form="number" recorded={registration} /> : null}
-        {recoveryUnavailable && view.recovery === "retry" && (
-          <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
-        )}
-        {setupClosed ? null : offersChoice ? (
-          <NumberChoice shared={<SharedNumberSetup state={shared} prefill={prefill} timezone={studio.timezone} />} own={ownNumber} />
-        ) : ownNumber}
-      </SetupProgress>
-      {onSyntheticKappa() && shared.kind === "awaiting_approval" ? <SharedNumberReview /> : null}
-      {simulatorVisits ? <TextSimulator visits={simulatorVisits} /> : null}
+    <section className="flex flex-col gap-5" data-setup-view={view.kind}>
+      <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
+      {content()}
     </section>
+  );
+}
+
+function ApprovalForm(props: { business: BusinessDetails | null; simulated: boolean; changes?: { reason: string | null } }) {
+  return (
+    <>
+      <SetupProgress step={3} />
+      <TollFreeVerification {...props} />
+    </>
+  );
+}
+
+function TestSiteTools({ children }: { children: ReactNode }) {
+  return (
+    <details data-testid="test-site-tools">
+      <summary className={cx("inline-flex min-h-[44px] cursor-pointer items-center rounded-md text-sm font-medium", FOCUS_RING)}>Test site tools</summary>
+      <div className="mt-2">{children}</div>
+    </details>
   );
 }

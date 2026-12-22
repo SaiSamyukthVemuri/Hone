@@ -9,7 +9,7 @@ export const SIMULATED_TEXT_LABELS: Record<SimulatedTextKind, string> = {
 };
 
 const SKIPPED: Record<string, string> = {
-  studio_toggle_off: "This text is turned off. Turn it on under What gets sent.",
+  studio_toggle_off: "This text is turned off. Turn it on above.",
   client_no_consent: "This client has not agreed to texts.",
   needs_renewed_consent: "This client needs to agree to the current wording.",
   needs_fresh_consent: "This client needs to agree to the current wording.",

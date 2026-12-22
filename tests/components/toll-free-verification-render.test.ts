@@ -1,46 +1,51 @@
 import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
+import type { BusinessDetails } from "@/app/(app)/settings/integrations/text-messaging/TollFreeVerification";
 vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
   startTollFreeVerificationAction: async () => ({ ok: false, message: "x" }),
   refreshTollFreeVerificationAction: async () => ({ ok: false }),
+  startCustomerProfileAction: async () => ({ ok: false, message: "x" }),
+  refreshCustomerProfileAction: async () => ({ ok: false }),
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
 const { TollFreeVerification } = await import("@/app/(app)/settings/integrations/text-messaging/TollFreeVerification");
 
-const html = (canSubmit: boolean) => renderToStaticMarkup(createElement(TollFreeVerification, { canSubmit }) as ReactNode);
+const html = (business: BusinessDetails | null = { status: null }, changes?: { reason: string | null }) =>
+  renderToStaticMarkup(createElement(TollFreeVerification, { business, changes, simulated: false }) as ReactNode);
 
-describe("the toll-free verification step on the texting page", () => {
-  it("offers both pathways, sole proprietor and registered business, and no Twilio account", () => {
-    const h = html(true);
-    expect(h).toContain("I work for myself (sole proprietor)");
-    expect(h).toContain("My studio is a registered business");
-    expect(h).toContain("You do not need to open an account anywhere else.");
-    expect(h).toContain("Open the verification form");
-    expect(h).toContain("Check the carrier&#x27;s answer now");
+describe("asking the carrier to approve a toll-free number", () => {
+  it("offers both pathways, sole proprietor and registered business, with none chosen for the owner", () => {
+    const h = html();
+    expect(h).toMatch(/value="sole_proprietor"\/>I work for myself/);
+    expect(h).toMatch(/value="business"\/>My studio is a registered business/);
+    expect(h).not.toContain("checked");
+    expect(h).toMatch(/<button[^>]*disabled[^>]*>.*Open the approval form/);
   });
-  it("the pathway question says why it is asked, and that Hone pays (Sam, 16 Dec)", () => {
-    const h = html(true);
-    expect(h).toContain("Why we ask: carriers check a sole proprietor and a registered business differently");
-    expect(h).toContain("Hone pays for the number and its verification");
+  it("Learn more says why the question is asked, and that Hone pays with no other account needed (Sam, 16 Dec)", () => {
+    const more = /<details data-testid="learn-more"[\s\S]*<\/details>/.exec(html())![0];
+    expect(more).toContain("Carriers check a sole proprietor and a registered business differently.");
+    expect(more).toContain("Hone pays for the number and its approval.");
+    expect(more).not.toContain("open=");
   });
-  it("while the carrier is reviewing, it offers only the status check", () => {
-    const h = html(false);
-    expect(h).not.toContain("Open the verification form");
-    expect(h).toContain("Check the carrier&#x27;s answer now");
+  it.each([
+    ["rejected", "Your business details need changes", "Open the business form"],
+    ["pending_review", "checking your business details", "Check for an answer"],
+    ["in_review", "checking your business details", "Check for an answer"],
+  ] as const)("a registered business whose details are %s sees %j and one button", (status, line, button) => {
+    const h = html({ status });
+    expect(h).toContain(line);
+    expect(h).toContain(button);
+    expect(h).not.toContain("Open the approval form");
   });
-  it("the page shows it only for a toll-free number waiting for, or failing, verification, and only when provisioning is on", async () => {
-    const { readFileSync } = await import("node:fs");
-    const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
-    const { tollFreeVerificationOpen } = await import("@/lib/sms/toll-free-verification-open");
-    expect(page).toMatch(/tollFree !== null &&\s+pickerProviderKind\(process.env\) !== null &&\s+tollFreeVerificationOpen\(tollFree.status, reading.approval\)/);
-    for (const approval of ["not_filed", "rejected", "needs_changes", "pending", "approved", "paused", "suspended", "unknown"] as const) {
-      expect(tollFreeVerificationOpen("awaiting_verification", approval)).toBe(true);
-      expect(tollFreeVerificationOpen("active", approval)).toBe(["not_filed", "rejected", "needs_changes", "pending"].includes(approval));
-      expect(tollFreeVerificationOpen("released", approval)).toBe(false);
-    }
-    expect(page).toContain("pickerProviderKind(process.env) !== null &&");
-    expect(page).toContain('["not_filed", "needs_changes", "rejected", "unknown"].includes(reading.approval)');
+  it("approved business details lead straight to the approval form", () => {
+    expect(html({ status: "approved" })).toContain("Open the approval form");
+  });
+  it("a refusal shows the reason with the form that corrects it", () => {
+    const h = html({ status: "approved" }, { reason: "The phone carrier needs corrected details. Code 30485." });
+    expect(h).toContain("Changes needed");
+    expect(h).toContain("Code 30485.");
+    expect(h).toContain("Open the approval form");
   });
 });

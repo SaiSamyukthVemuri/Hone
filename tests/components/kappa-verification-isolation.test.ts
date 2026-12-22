@@ -2,7 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
-import { BusinessProfile } from "@/app/(app)/settings/integrations/text-messaging/BusinessProfile";
+import { SyntheticVerification } from "@/app/(app)/settings/integrations/text-messaging/SyntheticVerification";
 import { TollFreeVerification } from "@/app/(app)/settings/integrations/text-messaging/TollFreeVerification";
 
 const calls = vi.hoisted(() => ({ widget: vi.fn(() => null), start: vi.fn(), refresh: vi.fn(), answer: vi.fn() }));
@@ -32,10 +32,10 @@ for (const flow of ["business", "number"]) {
     try {
       calls.start.mockResolvedValue(synthetic ? { ok: true, synthetic: true } :
         { ok: true, sessionId: "test-session", sessionToken: "test-token" });
-      await act(async () => root.render(flow === "business" ?
-        createElement(BusinessProfile, { statusLine: "Draft", canSubmit: true }) :
-        createElement(TollFreeVerification, { canSubmit: true })));
-      if (flow === "number") await act(async () => host.querySelector("input")!.click());
+      await act(async () => root.render(
+        createElement(TollFreeVerification, { simulated: synthetic, business: { status: null } })));
+      const pathway = flow === "business" ? "business" : "sole_proprietor";
+      await act(async () => host.querySelector<HTMLInputElement>(`input[value="${pathway}"]`)!.click());
       async function click(label: string) {
         const button = Array.from(host.querySelectorAll("button")).find(b => b.textContent?.includes(label));
         if (!button) throw new Error("Missing " + label);
@@ -48,22 +48,15 @@ for (const flow of ["business", "number"]) {
         expect(calls.widget).not.toHaveBeenCalled();
         calls.answer.mockResolvedValueOnce({ ok: false, message: "Not recorded." });
         await click("Simulate submission");
-        expect(host.textContent).toContain("Draft");
         expect(host.textContent).toContain("Not recorded.");
         expect(calls.refresh).not.toHaveBeenCalled();
         calls.answer.mockResolvedValue({ ok: true, message: "Recorded." });
         await click("Simulate submission");
-        expect(host.textContent).toContain("Pending");
-        await click("Simulate rejection");
-        expect(host.textContent).toContain("Needs changes");
-        await click("Simulate resubmission");
-        expect(host.textContent).toContain("Pending");
-        await click("Simulate approval");
-        expect(host.textContent).toContain("Approved");
+        expect(host.textContent).not.toContain("Simulate");
         expect(host.querySelector("iframe")).toBeNull();
         expect(calls.widget).not.toHaveBeenCalled();
-        expect(calls.answer.mock.calls).toEqual([[form, "Pending"], [form, "Pending"], [form, "Needs changes"], [form, "Pending"], [form, "Approved"]]);
-        expect(calls.refresh).toHaveBeenCalledTimes(4);
+        expect(calls.answer.mock.calls).toEqual([[form, "Pending"], [form, "Pending"]]);
+        expect(calls.refresh).toHaveBeenCalledOnce();
         expect(calls.start).toHaveBeenCalledOnce();
       } else {
         expect(calls.widget).toHaveBeenCalled();
@@ -75,3 +68,25 @@ for (const flow of ["business", "number"]) {
     }
   });
 }
+
+it.each([
+  ["Pending", ["Simulate approval", "Simulate rejection"], "Simulate rejection", "Needs changes"],
+  ["Pending", ["Simulate approval", "Simulate rejection"], "Simulate approval", "Approved"],
+  ["Needs changes", ["Simulate resubmission"], "Simulate resubmission", "Pending"],
+] as const)("a request the server recorded as %s offers %j, and %s records the answer and reloads the page", async (recorded, labels, press, review) => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  try {
+    calls.answer.mockResolvedValue({ ok: true, message: "Recorded." });
+    await act(async () => root.render(createElement(SyntheticVerification, { form: "number", recorded })));
+    const buttons = [...host.querySelectorAll("button")];
+    expect(buttons.map((b) => b.textContent)).toEqual(labels);
+    await act(async () => buttons.find((b) => b.textContent === press)!.click());
+    expect(calls.answer.mock.calls).toEqual([["number", review]]);
+    expect(calls.refresh).toHaveBeenCalledOnce();
+    expect(calls.widget).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

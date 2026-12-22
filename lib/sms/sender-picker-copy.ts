@@ -1,35 +1,10 @@
-export const TEXTING_INCLUDED_COPY = "Appointment texting is included in your Hone plan.";
+import { recordedConsent } from "./setup-consent";
 
-export const PICKER_CONSENT_VERSION = "sms_sender_owner_consent_v2";
-export const PICKER_CONSENT_WORDING = {
-  testText: "Send one test text from this number to the mobile number I entered, which is my own. Message and data rates may apply.",
-  clientsOptIn:
-    "My studio is the sender of these texts. Hone sends them through this number only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
-} as const;
+const forRecorder = ({ version, clientsOptIn, second }: ReturnType<typeof recordedConsent>) => ({ version, wording: { testText: second, clientsOptIn } });
 
-export const PICKER_CONSENT_VERSION_TOLL_FREE = "sms_sender_owner_consent_v5";
-export const PICKER_CONSENT_WORDING_TOLL_FREE = {
-  testText:
-    "Hone sends no test text from this toll-free number. Hone can text clients from this number only after the carrier approves it. While I wait, appointment reminders still go out by email.",
-  clientsOptIn: PICKER_CONSENT_WORDING.clientsOptIn,
-} as const;
-
+// Constraint: the recorder's testText column holds the second statement; a toll-free number sends no test text.
 export function pickerConsentFor(tollFree: boolean) {
-  return tollFree
-    ? { version: PICKER_CONSENT_VERSION_TOLL_FREE, wording: PICKER_CONSENT_WORDING_TOLL_FREE }
-    : { version: PICKER_CONSENT_VERSION, wording: PICKER_CONSENT_WORDING };
-}
-
-export function pickerVisibility(
-  tone: string,
-  provisioning: "live" | "fake" | null,
-  canResume = false,
-): "picker" | "already_has_sender" | "in_progress" | "unavailable" | "provisioning_off" {
-  if (tone === "live") return "already_has_sender";
-  if (canResume) return provisioning === null ? "provisioning_off" : "picker";
-  if (tone === "working") return "in_progress";
-  if (tone !== "none" && tone !== "retired" && tone !== "attention") return "unavailable";
-  return provisioning === null ? "provisioning_off" : "picker";
+  return forRecorder(recordedConsent(tollFree ? "toll_free" : "dedicated"));
 }
 
 export type PickerCandidate = { phoneNumber: string; formatted: string; locality: string | null; region: string | null };
@@ -37,10 +12,10 @@ export type PickerCandidate = { phoneNumber: string; formatted: string; locality
 export type SetupField =
   | "smsDisplayName"
   | "helpContact"
-  | "confirmIdentity"
+  | "testDestination"
   | "consentTestText"
   | "consentClientsOptIn"
-  | "consent"
+  | "consentSharedNumber"
   | "areaCode";
 export type SetupFieldErrors = Partial<Record<SetupField, string>>;
 

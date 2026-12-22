@@ -10,7 +10,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { m.adm
 import { requestSharedNumberAction } from "@/app/(app)/settings/integrations/text-messaging/shared-number-actions";
 import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
 
-const GOOD = { smsDisplayName: " Maple  Studio ", helpContact: "help@example.test", confirmIdentity: "yes", consentClientsOptIn: "yes", consentSharedNumber: "yes" };
+const GOOD = { smsDisplayName: " Maple  Studio ", helpContact: "help@example.test", consentClientsOptIn: "yes", consentSharedNumber: "yes" };
 const send = (over: Record<string, string | null> = {}) => {
   const form = new FormData();
   for (const [key, value] of Object.entries({ ...GOOD, ...over })) if (value !== null) form.set(key, value);
@@ -40,7 +40,7 @@ describe("asking for Hone's shared number", () => {
   });
   it.each<[Record<string, string | null>, string]>([
     [{ smsDisplayName: "" }, "smsDisplayName"], [{ helpContact: "not a contact" }, "helpContact"],
-    [{ confirmIdentity: null }, "consent"], [{ consentClientsOptIn: null }, "consent"], [{ consentSharedNumber: null }, "consent"],
+    [{ consentClientsOptIn: null }, "consentClientsOptIn"], [{ consentSharedNumber: null }, "consentSharedNumber"],
   ])("names the field to fix for %j and sends nothing", async (over, field) => {
     const out = await send(over);
     expect(out.ok).toBe(false);

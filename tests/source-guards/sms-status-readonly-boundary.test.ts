@@ -4,7 +4,8 @@ import path from "node:path";
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const STATUS_LIB = "lib/sms/sender-status.ts";
-const CARD = "components/sms/TextingOverviewCard.tsx";
+const CARD = "app/(app)/settings/integrations/text-messaging/TextingSettingsCard.tsx";
+const VIEW = "lib/sms/texting-setup-view.ts";
 const OVERVIEW_READER = "lib/sms/texting-overview-read.ts";
 const PAGE = "app/(app)/settings/integrations/text-messaging/page.tsx";
 const codeOnly = (source: string) =>
@@ -16,14 +17,15 @@ const codeOnly = (source: string) =>
     .replace(/\/\*[\s\S]*?\*\//g, "");
 const SURFACES = [
   { name: "sender-status lib", rel: STATUS_LIB },
-  { name: "status card", rel: CARD },
+  { name: "settings card", rel: CARD },
+  { name: "setup view", rel: VIEW },
   { name: "overview reader", rel: OVERVIEW_READER },
 ] as const;
 describe("the comment stripper itself", () => {
   it("keeps code and drops prose", () => {
     const raw = read(STATUS_LIB);
     const code = codeOnly(raw);
-    expect(code).toContain("export function presentSenderStatus");
+    expect(code).toContain("export function senderApproval");
   });
 });
 describe("no provider, no orchestration, no claim", () => {
@@ -78,9 +80,8 @@ describe("authority is the database's, not this module's", () => {
     expect(page).toContain("readTextingFacts({ session, admin, studio })");
     expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
     expect(page).toMatch(/const admin = createAdminClient\(\)/);
-    expect(page).toMatch(/readOwnSenderReading\(admin, studio\.id,/);
     expect(page).toMatch(/readOwnSenderRecovery\(admin, smsRead, studio\.id, practitioner\.user_id\)/);
-    expect(page).toContain("verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null");
+    expect(page).toContain("showsApprovalForm(view) && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id)");
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
   });
@@ -89,6 +90,7 @@ describe("authority is the database's, not this module's", () => {
     expect(reader).toContain('import "server-only"');
     expect(reader).not.toMatch(/createAdminClient|createClient|SUPABASE_SERVICE_ROLE_KEY/);
     expect(reader).not.toMatch(/\.from\(/);
+    expect(reader).toContain("await readOwnSenderReading(admin, studio.id, held)");
     expect(reader.match(/readOwnStudioSmsSender\([^)]*\)/g)).toEqual(["readOwnStudioSmsSender(session, studio.id)"]);
   });
   it("the approval reader only READS: 0423's verdict and 0229's registration state, nothing else", () => {
@@ -113,18 +115,19 @@ describe("authority is the database's, not this module's", () => {
       "get_live_studio_sms_sender_registration_state",
       "get_releasable_studio_sms_claim",
     ]);
-    expect(codeOnly(read(PAGE))).toMatch(/resume=\{recovery\?\.attempt \?\? null\}/);
+    expect(codeOnly(read(PAGE))).toContain("resume: resumable ? recovery.attempt : null,");
   });
 });
-describe("the card is a server component with nothing to press", () => {
-  const raw = read(CARD);
-  it("declares no client boundary", () => {
-    expect(raw).not.toMatch(/^"use client";/m);
+describe("the settings card saves only through the two owner-checked settings actions", () => {
+  it("imports no other action, and no client of its own", () => {
+    const code = codeOnly(read(CARD));
+    expect([...code.matchAll(/from "([^"]*actions)"/g)].map((m) => m[1])).toEqual(["../../studio/sms-settings-actions", "../../waitlist/texts-actions"]);
+    expect(code).not.toMatch(/createAdminClient|createClient|fetch\(/);
   });
 });
 describe("the number picker: owner-only, one provider gate, no send of its own", () => {
   const ACTIONS = "app/(app)/settings/integrations/text-messaging/actions.ts";
-  const FORM = "app/(app)/settings/integrations/text-messaging/SenderPicker.tsx";
+  const FORMS = ["SetupFlow", "NumberStep", "TollFreeVerification"].map((name) => `app/(app)/settings/integrations/text-messaging/${name}.tsx`);
   const PICKER = "lib/sms/sender-picker.ts";
   it("the actions check the owner role before anything else and choose the provider only through pickerProviderKind", () => {
     const code = codeOnly(read(ACTIONS));
@@ -136,8 +139,8 @@ describe("the number picker: owner-only, one provider gate, no send of its own",
     expect(code).not.toContain("provisionStudioSmsSender");
     expect(code).not.toContain("adoptExistingStudioSmsSender");
   });
-  it("the client form holds no provider, no service-role client and no orchestration", () => {
-    const code = codeOnly(read(FORM));
+  it("the client forms hold no provider, no service-role client and no orchestration", () => {
+    const code = FORMS.map((form) => codeOnly(read(form))).join("\n");
     for (const symbol of ["createAdminClient", "createProvisioningStore", "twilioProvisioningProvider", "fakeSmsProvisioningProvider", "provisionStudioSmsSender", "adoptExistingStudioSmsSender", "@/lib/sms/sender-picker\""]) {
       expect(code).not.toContain(symbol);
     }

@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, closePool, seedStudio, type SeededStudio, type UserQuery } from "./helpers/harness";
 import { randomNanpTestNumber } from "../../e2e/helpers/nanp-test-number";
-import { PICKER_CONSENT_VERSION_TOLL_FREE, pickerConsentFor } from "@/lib/sms/sender-picker-copy";
+import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
 const asService = <T>(fn: (q: UserQuery) => Promise<T>): Promise<T> =>
   adminTx(async (q) => {
     await q("set local role service_role");
@@ -85,7 +85,7 @@ describe("the one writer", () => {
           accepted_clients_opt_in: true,
         });
       }
-      expect(byId.get(v3.consent_id)!.consent_version).toBe(PICKER_CONSENT_VERSION_TOLL_FREE);
+      expect(byId.get(v3.consent_id)!.consent_version).toBe(pickerConsentFor(true).version);
       expect(byId.get(v3.consent_id)!.text_test_text).not.toBe(byId.get(v2.consent_id)!.text_test_text);
     } finally {
       await adminQuery(`delete from public.studios where id = $1`, [T.studioId]);

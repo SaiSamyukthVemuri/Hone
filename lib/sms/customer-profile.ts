@@ -55,6 +55,10 @@ export type CustomerProfileRefusal =
 type Env = Readonly<Record<string, string | undefined>>;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export function businessFormConfigured(env: Env): boolean {
+  return PROFILE_SID.test(env.HONE_TWILIO_PRIMARY_PROFILE_SID?.trim() ?? "") && EMAIL.test(env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "");
+}
+
 export async function startCustomerProfile(input: {
   actor: { role: string; studioId: string };
   sender: { status: string; phone_number: string | null } | null;
@@ -67,7 +71,7 @@ export async function startCustomerProfile(input: {
   if (!input.provider) return { ok: false, reason: "provisioning_off" };
   const primaryProfileSid = input.env.HONE_TWILIO_PRIMARY_PROFILE_SID?.trim() ?? "";
   const notificationEmail = input.env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
-  if (!PROFILE_SID.test(primaryProfileSid) || !EMAIL.test(notificationEmail)) return { ok: false, reason: "not_configured" };
+  if (!businessFormConfigured(input.env)) return { ok: false, reason: "not_configured" };
   const existing = await input.store.read(input.actor.studioId);
   if (existing === "error") return { ok: false, reason: "unavailable" };
   if (existing?.status === "approved") return { ok: false, reason: "already_approved" };
@@ -120,21 +124,5 @@ export function customerProfileMessage(reason: CustomerProfileRefusal): string {
       return "Your business profile is already approved.";
     case "in_review":
       return "Your business profile is being reviewed. This page shows the answer.";
-  }
-}
-
-export function customerProfileStatusLine(status: CustomerProfileStatus | null): string {
-  switch (status) {
-    case null:
-      return "Not submitted yet.";
-    case "draft":
-      return "Started, not submitted yet.";
-    case "pending_review":
-    case "in_review":
-      return "Submitted and being reviewed.";
-    case "approved":
-      return "Approved. Your toll-free verification uses it.";
-    case "rejected":
-      return "Not approved. Open the form to correct what was flagged and submit it again.";
   }
 }

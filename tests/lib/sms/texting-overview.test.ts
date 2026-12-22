@@ -7,27 +7,21 @@ import { textingOverview, type TextingFacts, type TextingState } from "@/lib/sms
 const OWN = "+16045550100";
 const SHARED = "+16045550199";
 const ON: TextingFacts["switches"] = {
-  send_confirmation_emails: true, send_24h_reminders: true, send_2h_reminders: true, send_intake_reminders: true,
+  send_confirmation_emails: true, send_24h_reminders: true, send_2h_reminders: true,
   send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true, send_waitlist_invitation_sms: false,
 };
 const OFF: TextingFacts["switches"] = { ...ON, send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false };
-const FALLBACK: TextingFacts["switches"] = { ...ON, confirmation_email_fallback: true, reminder_24h_email_fallback: true, reminder_2h_email_fallback: true };
 
 const own = (over: Partial<TextingFacts> = {}): TextingFacts => ({
-  country: "CA", sender: { status: "active", phoneNumber: OWN }, approval: "approved", carrierReason: null, registrationForm: true,
+  country: "CA", sender: { status: "active", phoneNumber: OWN }, approval: "approved", carrierReason: null,
   shared: { kind: "not_requested" }, route: { kind: "own", phone: OWN }, pause: "not_paused", delivery: "live", switches: ON, ...over,
 });
 const shared = (over: Partial<TextingFacts> = {}): TextingFacts =>
   own({ sender: null, approval: "pending", shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED }, ...over });
 const unset = (over: Partial<TextingFacts> = {}): TextingFacts => shared({ shared: { kind: "not_requested" }, route: { kind: "none" }, ...over });
-const words = (facts: TextingFacts) => {
-  const o = textingOverview(facts);
-  return [o.headline, o.summary, o.approval.label, ...o.steps.flatMap((s) => [s.text, s.link?.label ?? ""]), ...o.messages.flatMap((m) => [m.label, m.when, m.email])].join(" ");
-};
-
 const APPROVALS: SenderApproval[] = ["approved", "pending", "not_filed", "needs_changes", "rejected", "suspended", "paused", "unknown"];
 const SHARED_STATES: SharedNumberState[] = [
-  { kind: "not_requested" }, { kind: "awaiting_approval", requestedAt: "2026-12-20T00:00:00Z" }, { kind: "declined", reason: null }, { kind: "approved" }, { kind: "unreadable" },
+  { kind: "not_available" }, { kind: "not_requested" }, { kind: "awaiting_approval", requestedAt: "2026-12-20T00:00:00Z" }, { kind: "declined", reason: null }, { kind: "approved" }, { kind: "unreadable" },
 ];
 const SENDERS: TextingFacts["sender"][] = ["unreadable", null, ...SENDER_STATUSES.map((status) => ({ status, phoneNumber: OWN })), { status: "active", phoneNumber: "+16045550111" }];
 const ROUTES: TextingFacts["route"][] = [{ kind: "own", phone: OWN }, { kind: "shared", phone: SHARED }, { kind: "none" }, { kind: "unreadable" }];
@@ -36,7 +30,7 @@ function* everyCombination(): Generator<TextingFacts> {
   for (const sender of SENDERS) for (const approval of APPROVALS) for (const sharedState of SHARED_STATES) for (const route of ROUTES)
     for (const pause of ["paused", "not_paused", "unknown"] as const) for (const delivery of ["live", "practice", "held_on_this_site", "not_connected"] as const)
       for (const country of ["CA", "US", "missing", "read_failed"] as const) for (const switches of [ON, OFF])
-        yield { sender, approval, shared: sharedState, route, pause, delivery, country, switches, carrierReason: null, registrationForm: false };
+        yield { sender, approval, shared: sharedState, route, pause, delivery, country, switches, carrierReason: null };
 }
 
 function everyGateOpen(f: TextingFacts): boolean {
@@ -53,10 +47,9 @@ describe("every gate combination", () => {
     for (const facts of everyCombination()) {
       total += 1;
       const o = textingOverview(facts);
-      const claimsOn = o.state === "active" || o.delivers || /texting is on/i.test(o.headline) || /get them from/.test(o.summary);
+      const claimsOn = o.state === "active" || o.delivers;
       if (claimsOn !== everyGateOpen(facts)) wrong.push(facts);
       if (claimsOn) on += 1;
-      if (o.state !== "active" && o.state !== "practice" && o.steps.length === 0) wrong.push(facts);
     }
     expect(wrong.slice(0, 3)).toEqual([]);
     expect(total).toBe(SENDERS.length * APPROVALS.length * SHARED_STATES.length * ROUTES.length * 3 * 4 * 4 * 2);
@@ -78,6 +71,7 @@ describe("every gate combination", () => {
     ["no provider account", own({ delivery: "not_connected" }), "not_live_yet"],
     ["shared route for a US studio", shared({ country: "US" }), "unavailable"],
     ["shared state unreadable", shared({ shared: { kind: "unreadable" } }), "unavailable"],
+    ["shared number not installed", unset({ shared: { kind: "not_available" } }), "not_set_up"],
     ["nothing started, switches on", unset(), "not_set_up"],
     ["shared requested", unset({ shared: { kind: "awaiting_approval", requestedAt: "2026-12-20T00:00:00Z" } }), "waiting_for_approval"],
     ["shared declined", unset({ shared: { kind: "declined", reason: null } }), "declined"],
@@ -95,63 +89,12 @@ describe("every gate combination", () => {
   });
 });
 
-describe("the next step", () => {
-  it("points a studio with a missing country at the country page first", () => {
-    expect(textingOverview(unset({ country: "missing" })).steps[0].link?.href).toBe("/settings/payments/country");
-  });
-  it("offers the shared number to Canadian studios only", () => {
-    expect(textingOverview(unset({ country: "CA" })).steps[0].text).toMatch(/shared number/);
-    expect(textingOverview(unset({ country: "US" })).steps[0].text).not.toMatch(/shared/);
-  });
-  it("sends a number without a form on the page to Hone support", () => {
-    const local = unset({ sender: { status: "active", phoneNumber: OWN }, approval: "rejected", registrationForm: false });
-    expect(textingOverview(local).steps[0]).toMatchObject({ link: null, text: expect.stringMatching(/Hone support/) });
-  });
-  it("keeps the shared number on while the studio's own number is still in review", () => {
-    const o = textingOverview(shared({ sender: { status: "active", phoneNumber: OWN }, approval: "pending" }));
-    expect(o).toMatchObject({ state: "active", number: { kind: "shared", phone: SHARED } });
-    expect(o.steps).toEqual([expect.objectContaining({ who: "carrier" })]);
-  });
-  it("shows the reason Hone declined", () => {
-    expect(textingOverview(unset({ shared: { kind: "declined", reason: "Name does not match." } })).summary).toContain("Name does not match.");
-  });
+it("keeps the shared number on while the studio's own number is still in review", () => {
+  const o = textingOverview(shared({ sender: { status: "active", phoneNumber: OWN }, approval: "pending" }));
+  expect(o).toEqual({ state: "active", delivers: true, sendingFrom: { kind: "shared", phone: SHARED } });
 });
 
-describe("which email still goes out", () => {
-  const line = (facts: TextingFacts, id: string) => textingOverview(facts).messages.find((m) => m.id === id)?.email;
-  it("email and text: the email never depends on the text", () => {
-    for (const facts of [own(), unset()]) for (const id of ["confirmation", "reminder_24h", "reminder_2h"]) expect(line(facts, id)).toMatch(/every client with an email address/);
-  });
-  it("email off: says no email goes, and names the intake email only when it is on", () => {
-    const off = { ...ON, send_confirmation_emails: false, send_24h_reminders: false };
-    expect(line(unset({ switches: off }), "confirmation")).toBe("Confirmation emails are off.");
-    expect(line(unset({ switches: off }), "reminder_24h")).toMatch(/emails are off\. Clients with an unfinished intake form/);
-    expect(line(unset({ switches: { ...off, send_intake_reminders: false } }), "reminder_24h")).toBe("24-hour reminder emails are off.");
-  });
-  it("text with email fallback: the confirmation email replaces a refused text", () => {
-    expect(line(unset({ switches: FALLBACK }), "confirmation")).toBe("The email goes out instead.");
-    expect(line(own({ switches: FALLBACK }), "confirmation")).toMatch(/only when the text can't be sent/);
-  });
-  it("text with email fallback and no number: the reminder goes by email instead", () => {
-    expect(reminderTextRefused("no_approved_sender")).toBe(true);
-    expect(line(unset({ switches: FALLBACK }), "reminder_24h")).toBe("The email goes out instead.");
-  });
-  it("a fenced site refuses before the number check, and that refusal does hand the reminder to email", () => {
-    expect(reminderTextRefused("non_production_deployment")).toBe(true);
-    expect(line(unset({ switches: FALLBACK, delivery: "held_on_this_site" }), "reminder_24h")).toBe("The email goes out instead.");
-  });
-  it("waitlist emails do not depend on the text", () => {
-    expect(line(unset(), "waitlist")).toBe("The waitlist email goes out either way.");
-  });
-});
-
-describe("wording", () => {
-  it("uses no provider jargon, price or em dash in any state", () => {
-    const seen = new Set<string>();
-    for (const facts of everyCombination()) {
-      if (facts.pause === "unknown" || facts.country === "read_failed") continue;
-      seen.add(words(facts));
-    }
-    for (const text of seen) expect(text).not.toMatch(/twilio|campaign|A2P|10DLC|SID|webhook|allowlist|provision|\bfee\b|\$|—/i);
-  });
+it("a refusal before the number check, or for want of a number, hands the reminder to email", () => {
+  expect(reminderTextRefused("no_approved_sender")).toBe(true);
+  expect(reminderTextRefused("non_production_deployment")).toBe(true);
 });

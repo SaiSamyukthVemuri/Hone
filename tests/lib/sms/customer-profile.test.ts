@@ -5,7 +5,6 @@ import type { CustomerProfileStatus } from "@/lib/sms/provider/types";
 import {
   approvedProfileSid,
   customerProfileMessage,
-  customerProfileStatusLine,
   refreshCustomerProfile,
   startCustomerProfile,
   type CustomerProfileStore,
@@ -111,12 +110,9 @@ describe("a registered business's own profile, verified inside Hone", () => {
     };
     expect(await refreshCustomerProfile({ actor: OWNER, store: m.store, provider })).toEqual({ ok: false });
   });
-  it("every refusal and status has owner-facing words", () => {
+  it("every refusal has owner-facing words", () => {
     for (const r of ["not_owner", "no_waiting_number", "provisioning_off", "not_configured", "unavailable", "already_approved", "in_review", "record_failed"] as const) {
       expect(customerProfileMessage(r).length).toBeGreaterThan(10);
-    }
-    for (const s of [null, "draft", "pending_review", "in_review", "approved", "rejected"] as const) {
-      expect(customerProfileStatusLine(s).length).toBeGreaterThan(5);
     }
   });
 });
@@ -215,7 +211,9 @@ describe("the business profile writes only with the live provider (previews shar
     expect(start).toContain("provider: customerProfileProviderFor(kind),");
     expect(start).toContain('return kind === "fake" ? { ok: true, synthetic: true } : out;');
     expect(start).toContain("env: verificationEnv(kind),");
-    expect(src).toContain('kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true"');
+    const availability = readFileSync("lib/sms/setup-availability.ts", "utf8");
+    expect(availability).toContain('if (kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {');
+    expect(src).toMatch(/import \{[^}]*\bverificationEnv\b[^}]*\} from "@\/lib\/sms\/setup-availability";/);
     expect(start).not.toContain("fakeSmsProvisioningProvider");
     expect(src).toContain('return kind === "live" ? twilioCustomerProfileProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null;');
     const picker = readFileSync("lib/sms/sender-picker.ts", "utf8");

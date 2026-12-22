@@ -21,6 +21,10 @@ export function verifiableTollFreeNumber(sender: { status: string; phone_number:
   return sender && VERIFIABLE_STATUSES.has(sender.status) && phone && TOLL_FREE_E164.test(phone) ? phone : null;
 }
 
+export function tollFreeFormConfigured(env: Readonly<Record<string, string | undefined>>): boolean {
+  return EMAIL.test(env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "");
+}
+
 export async function startTollFreeVerification(input: {
   actor: { role: string; studioId: string };
   sender: { status: string; phone_number: string | null } | null;
@@ -36,7 +40,7 @@ export async function startTollFreeVerification(input: {
   if (!businessType) return { ok: false, reason: "invalid_input" };
   if (!input.starter) return { ok: false, reason: "provisioning_off" };
   const notificationEmail = input.env.HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
-  if (!EMAIL.test(notificationEmail)) return { ok: false, reason: "not_configured" };
+  if (!tollFreeFormConfigured(input.env)) return { ok: false, reason: "not_configured" };
   const profile = businessType === "business" ? (input.approvedCustomerProfileSid ?? null) : null;
   const out = await input.starter.startTollfreeInquiry({
     phoneNumber: phone,

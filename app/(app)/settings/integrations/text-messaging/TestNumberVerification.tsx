@@ -3,15 +3,18 @@
 import { useEffect, useId, useRef, useState, useTransition, type KeyboardEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { PICKER_IDLE, TEST_CODE_LIMITS, type PickerActionState, type TestCodeRefusal, type TestCodeState } from "@/lib/sms/sender-picker-copy";
+import { TEST_CODE_LIMITS, type TestCodeRefusal, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { checkTestNumberCodeAction, sendTestNumberCodeAction } from "./actions";
 import { FieldError } from "./SetupFormFields";
-import { StepCheck, useNoteProgress } from "./SetupSteps";
+import { StepCheck } from "./SetupProgress";
+
+type SetupResult = { ok: boolean };
+const NOT_SUBMITTED: SetupResult = { ok: true };
 
 type Challenge = {
   id: string;
   phone: string;
-  setupResult: PickerActionState;
+  setupResult: SetupResult;
   message: string | null;
   worksUntil: number;
   simulation: TestCodeState["simulation"];
@@ -20,14 +23,13 @@ type Challenge = {
 const SPENT_CODE: ReadonlySet<TestCodeRefusal> = new Set(["expired", "not_found", "too_many_attempts"]);
 const EXPIRED = "That code has expired. Ask for a new one.";
 
-const clock = (at: number) => new Date(at).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
 const onEnter = (run: () => void) => (e: KeyboardEvent) => {
   if (e.key !== "Enter") return;
   e.preventDefault();
   run();
 };
 
-export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }: { setupResult?: PickerActionState; onVerified?: (verified: boolean) => void }) {
+export function TestNumberVerification({ setupResult = NOT_SUBMITTED, missing, onVerified }: { setupResult?: SetupResult; missing?: string; onVerified?: (verified: boolean) => void }) {
   const [phone, setPhone] = useState("");
   const [code, setCode] = useState("");
   const [challenge, setChallenge] = useState<Challenge | null>(null);
@@ -43,7 +45,6 @@ export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }
   const success = useRef<HTMLParagraphElement>(null);
   const phoneErrorId = useId();
   const codeErrorId = useId();
-  const note = useNoteProgress();
 
   const current = challenge && challenge.setupResult === setupResult && challenge.phone === phone ? challenge : null;
   const expired = current !== null && expiredId === current.id;
@@ -51,7 +52,8 @@ export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }
   const verified = verifiedId !== null;
   const needsFreshCode = !setupResult.ok && challenge !== null && challenge.setupResult !== setupResult && provedId === challenge.id;
   const spent = expired || (codeRefusal?.reason !== undefined && SPENT_CODE.has(codeRefusal.reason));
-  const codeError = expired ? EXPIRED : (codeRefusal?.message ?? null);
+  const codeError = expired ? EXPIRED : (codeRefusal?.message ?? missing ?? null);
+  const phoneError = sendRefusal?.message ?? (current ? null : (missing ?? null));
   const limitReached = (sends[phone] ?? 0) >= TEST_CODE_LIMITS.startsPerNumberPerHour;
   const busy = sending || checking;
 
@@ -63,10 +65,8 @@ export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }
   }, [challenge]);
   useEffect(() => {
     onVerified?.(verified);
-    note({ mobileVerified: verified });
     if (verified) success.current?.focus();
-  }, [verified, onVerified, note]);
-  useEffect(() => () => note({ mobileVerified: false }), [note]);
+  }, [verified, onVerified]);
 
   const send = () => {
     if (busy || limitReached || phone.trim() === "") return;
@@ -110,12 +110,8 @@ export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }
 
   return (
     <div className="flex flex-col gap-3" data-picker-step="test-number">
-      <p className="text-sm">
-        Hone asks Twilio Verify to text a 6-digit code to the mobile you enter here. Once your studio&apos;s number is set up, Hone
-        sends the same mobile one test appointment text.
-      </p>
       <div className="flex flex-col gap-1.5">
-        <FieldLabel label="Your own mobile number" required hint="We ask for it to check it is you setting this up. Clients never see it.">
+        <FieldLabel label="Your mobile" required hint="We'll text a code to check it's you.">
           <input
             ref={phoneInput}
             name="testDestination"
@@ -130,15 +126,15 @@ export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }
               setCodeRefusal(null);
             }}
             onKeyDown={onEnter(() => (current ? undefined : send()))}
-            aria-invalid={sendRefusal ? true : undefined}
-            aria-describedby={sendRefusal ? phoneErrorId : undefined}
+            aria-invalid={phoneError ? true : undefined}
+            aria-describedby={phoneError ? phoneErrorId : undefined}
             className={fieldControlClass()}
           />
         </FieldLabel>
-        {sendRefusal?.message ? <FieldError id={phoneErrorId}>{sendRefusal.message}</FieldError> : null}
+        {phoneError ? <FieldError id={phoneErrorId}>{phoneError}</FieldError> : null}
       </div>
 
-      {needsFreshCode ? <p role="status" className="text-sm">Request a new code before retrying setup.</p> : null}
+      {needsFreshCode ? <p role="status" className="text-sm">Get a new code to try again.</p> : null}
 
       {!current ? (
         <div className="flex flex-col gap-2">
@@ -151,18 +147,15 @@ export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }
 
       {current && !verified ? (
         <div className="flex flex-col gap-3">
-          <p role="status" className="text-sm">
-            {current.message} {expired ? "" : `The code works until ${clock(current.worksUntil)}.`}
-          </p>
+          <p role="status" className="text-sm">{current.message}</p>
           {current.simulation ? (
             <div data-testid="verification-simulation" role="note" aria-label="Simulation" className="flex flex-col gap-1 rounded-md border border-line bg-surface-sunken p-3 text-sm">
               <p className="font-semibold">Simulation</p>
-              <p>Test studio only. No text will arrive on this phone.</p>
-              <p>Enter <strong className="tabular-nums">{current.simulation.passCode}</strong> to pass. Any other six digits shows what a wrong code looks like.</p>
+              <p>No text will arrive. Enter <strong className="tabular-nums">{current.simulation.passCode}</strong> to pass.</p>
             </div>
           ) : null}
           <div className="flex flex-col gap-1.5">
-            <FieldLabel label="6-digit code" required hint="From the text we sent to your own mobile.">
+            <FieldLabel label="6-digit code" required>
               <input
                 ref={codeInput}
                 name="testCode"
@@ -194,7 +187,7 @@ export function TestNumberVerification({ setupResult = PICKER_IDLE, onVerified }
       {current && verified ? (
         <p ref={success} tabIndex={-1} role="status" className="flex items-center gap-2 text-sm font-medium text-success-fg outline-hidden">
           <StepCheck />
-          Mobile number verified. Finish setup by {clock(current.worksUntil)}.
+          Mobile verified
         </p>
       ) : null}
       {verifiedId ? <input type="hidden" name="testVerificationId" value={verifiedId} /> : null}

@@ -105,7 +105,7 @@ describe("an unlisted studio uses the shared number only once Hone approved it",
 describe("what the screens read", () => {
   it.each<[string, Answer, unknown]>([
     ["not requested", RECORDS[0]![1], { kind: "not_requested" }],
-    ["not applied", absent(), { kind: "not_requested" }],
+    ["not applied", absent(), { kind: "not_available" }],
     ["waiting", row("awaiting_approval"), { kind: "awaiting_approval", requestedAt: AT }],
     ["declined", row("declined", "Not a match"), { kind: "declined", reason: "Not a match" }],
     ["declined, no reason", row("declined"), { kind: "declined", reason: null }],

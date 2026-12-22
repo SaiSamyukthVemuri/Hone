@@ -3,7 +3,8 @@ import { readFileSync, readdirSync } from "node:fs";
 import { act, createElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SharedNumberState } from "@/lib/sms/shared-number-setup";
+import type { PickerResume } from "@/lib/sms/sender-picker-copy";
+import { consentDisclosures, SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
 
 const calls = vi.hoisted(() => ({ search: vi.fn(), select: vi.fn(), retry: vi.fn(), send: vi.fn(), check: vi.fn(), request: vi.fn(), refresh: vi.fn() }));
 const DIR = "app/(app)/settings/integrations/text-messaging";
@@ -16,12 +17,8 @@ vi.mock("@/app/(app)/settings/integrations/text-messaging/actions", () => ({
   checkTestNumberCodeAction: calls.check,
 }));
 vi.mock("@/app/(app)/settings/integrations/text-messaging/shared-number-actions", () => ({ requestSharedNumberAction: calls.request }));
-import { NumberChoice } from "@/app/(app)/settings/integrations/text-messaging/NumberChoice";
-import { SenderPicker } from "@/app/(app)/settings/integrations/text-messaging/SenderPicker";
-import { SetupProgress } from "@/app/(app)/settings/integrations/text-messaging/SetupSteps";
-import { SharedNumberSetup } from "@/app/(app)/settings/integrations/text-messaging/SharedNumberSetup";
+import { SetupFlow } from "@/app/(app)/settings/integrations/text-messaging/SetupFlow";
 import { TestNumberVerification } from "@/app/(app)/settings/integrations/text-messaging/TestNumberVerification";
-import type { SetupFacts } from "@/app/(app)/settings/integrations/text-messaging/setup-steps";
 
 const PREFILL = { displayName: "Maple Studio", helpContact: "help@maple.example" };
 const MOBILE = "604 555 0101";
@@ -42,7 +39,7 @@ afterEach(async () => {
 });
 const show = (node: ReactNode) => act(async () => root.render(node));
 const field = (name: string) => host.querySelector<HTMLInputElement>(`input[name="${name}"]`)!;
-const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label);
+const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === label && !b.closest("[hidden]"));
 const press = (label: string) => act(async () => button(label)!.click());
 const tick = (name: string) => act(async () => field(name).click());
 const fill = (name: string, value: string) =>
@@ -55,163 +52,287 @@ const errorOf = (input: HTMLInputElement) => {
   expect(input.getAttribute("aria-invalid")).toBe("true");
   return document.getElementById(input.getAttribute("aria-describedby")!)!.textContent;
 };
-const step = (id: string) => host.querySelector(`[data-step="${id}"]`)?.getAttribute("data-step-state");
-const facts = (over: Partial<SetupFacts> = {}): SetupFacts => ({
-  country: "CA", path: "own", sender: null, resumable: false, claimedNumber: null, approval: "unknown", simulatedRegistration: null,
-  detailsConfirmed: false, mobileVerified: false, shared: "not_requested", texting: "off", openStep: null, ...over,
-});
+const steps = () => Object.fromEntries([...host.querySelectorAll("[data-step]")].map((s) => [s.getAttribute("data-step"), s.getAttribute("data-step-state")]));
+const heading = () => host.querySelector("h3")!;
+const shownStep = () => host.querySelector("[data-setup-step]")?.getAttribute("data-setup-step");
+const flow = (over: Partial<Parameters<typeof SetupFlow>[0]> = {}) => createElement(SetupFlow, { options: ["shared", "dedicated"], step: 1, country: "CA", prefill: PREFILL, ...over });
+const sentBy = (action: typeof calls.request) => Object.fromEntries(action.mock.calls.at(-1)![1] as FormData);
+const visible = () => {
+  const copy = host.cloneNode(true) as HTMLElement;
+  for (const hidden of copy.querySelectorAll("[hidden], .sr-only, details > :not(summary)")) hidden.remove();
+  return copy.textContent ?? "";
+};
+const CANDIDATE = { phoneNumber: "+16045550102", formatted: "(604) 555-0102", locality: "Vancouver", region: "BC" };
+const OTHER = { phoneNumber: "+16045550103", formatted: "(604) 555-0103", locality: "Vancouver", region: "BC" };
+const TOLL_FREE = { phoneNumber: "+18445550123", formatted: "(844) 555-0123", locality: null, region: null };
+const finds = (...candidates: object[]) => calls.search.mockResolvedValue({ ok: true, message: null, candidates, areaCode: null, page: 0, hasMore: false });
 
-describe("Canada: two choices first", () => {
-  const choice = () => createElement(SetupProgress, { facts: facts({ path: "shared" }) } as never,
-    createElement(NumberChoice, { shared: createElement("p", null, "SHARED"), own: createElement("p", null, "OWN") }));
-  it("the shared number is recommended and preselected; choosing your own swaps the setup and its steps", async () => {
-    await show(choice());
-    const radios = [...host.querySelectorAll<HTMLInputElement>('input[name="numberChoice"]')];
-    expect(radios.map((r) => [r.value, r.checked])).toEqual([["shared", true], ["own", false]]);
-    expect(host.textContent).toContain("Use Hone's shared numberRecommended");
-    expect(host.textContent).toContain("SHARED");
-    expect(step("approval")).toBe("not_started");
-    await act(async () => radios[1]!.click());
-    expect(host.textContent).toContain("OWN");
-    expect(host.textContent).not.toContain("SHARED");
-    expect(step("approval")).toBeUndefined();
-    expect(step("number")).toBe("in_progress");
+describe("step 1: choose your number", () => {
+  it("offers both Canadian choices with the shared number recommended, and shows only the current step", async () => {
+    await show(flow());
+    expect([...host.querySelectorAll<HTMLInputElement>('input[name="numberChoice"]')].map((r) => [r.value, r.checked])).toEqual([["shared", true], ["own", false]]);
+    expect(host.textContent).toContain("Hone shared numberRecommendedStart texting using Hone's Canadian number.");
+    expect(steps()).toEqual({ number: "current", details: "todo", approval: "todo" });
+    expect(host.querySelector('[aria-current="step"]')!.getAttribute("data-step")).toBe("number");
+    expect(field("smsDisplayName")).toBeNull();
+    expect(button("Request approval")).toBeUndefined();
+    await act(async () => host.querySelector<HTMLInputElement>('input[value="own"]')!.click());
+    expect(field("areaCode")).toBeTruthy();
   });
-});
-
-describe("the shared number request", () => {
-  const setup = (state: SharedNumberState) => createElement(SharedNumberSetup, { state, prefill: PREFILL, timezone: "America/Vancouver" });
-  it("shows the example text, the STOP and reply disclosures, and no number search or owner mobile", async () => {
-    await show(setup({ kind: "not_requested" }));
-    expect(host.textContent).toContain("Maple Studio: confirmed for");
-    expect(host.textContent).toContain("texts from every studio on it stop for that phone");
-    expect(host.textContent).toContain("Clients cannot reply to your studio on this number.");
+  it.each<[SetupPath[], string, boolean]>([[["shared"], "Hone shared number", false], [["dedicated"], "Dedicated number", true]])("with only %j open there is no choice to make", async (options, title, searches) => {
+    await show(flow({ options: options as [SetupPath] }));
+    expect(field("numberChoice")).toBeNull();
+    expect(host.textContent).toContain(title);
+    expect(button("Find numbers") !== undefined).toBe(searches);
+  });
+  it("the United States sees toll-free numbers only, with no area code and no shared number", async () => {
+    finds(TOLL_FREE);
+    await show(flow({ options: ["toll_free"], country: "US" }));
+    expect(heading().textContent).toBe("Choose your toll-free number");
     expect(field("areaCode")).toBeNull();
-    expect(field("testDestination")).toBeNull();
-    expect(host.textContent).not.toMatch(/toll-free|\$|fee|price/i);
-  });
-  it("a missing answer stays beside its field, takes focus, keeps typed values and sends nothing", async () => {
-    await show(setup({ kind: "not_requested" }));
-    await fill("helpContact", "not a contact");
-    await press("Ask Hone to approve");
-    expect(calls.request).not.toHaveBeenCalled();
-    expect(errorOf(field("helpContact"))).toMatch(/email address/);
-    expect(document.activeElement).toBe(field("helpContact"));
-    expect(errorOf(field("consentSharedNumber"))).toMatch(/Tick both boxes/);
-    expect(field("helpContact").value).toBe("not a contact");
-    expect(field("smsDisplayName").value).toBe("Maple Studio");
-  });
-  it("a server refusal keeps every value and points at the field it names", async () => {
-    calls.request.mockResolvedValue({ ok: false, message: "Not sent.", fieldErrors: { smsDisplayName: "Choose another name." } });
-    await show(setup({ kind: "not_requested" }));
-    await fill("smsDisplayName", "Maple Two");
-    for (const name of ["confirmIdentity", "consentClientsOptIn", "consentSharedNumber"]) await tick(name);
-    await press("Ask Hone to approve");
-    expect(errorOf(field("smsDisplayName"))).toBe("Choose another name.");
-    expect(document.activeElement).toBe(field("smsDisplayName"));
-    expect(field("smsDisplayName").value).toBe("Maple Two");
-    expect(field("consentSharedNumber").checked).toBe(true);
-  });
-  it("sends the contract's fields once, then waits for approval", async () => {
-    let settle!: (v: unknown) => void;
-    calls.request.mockReturnValue(new Promise((r) => { settle = r; }));
-    await show(setup({ kind: "not_requested" }));
-    for (const name of ["confirmIdentity", "consentClientsOptIn", "consentSharedNumber"]) await tick(name);
-    await press("Ask Hone to approve");
-    expect(button("Sending request…")!.disabled).toBe(true);
-    await act(async () => host.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
-    expect(calls.request).toHaveBeenCalledTimes(1);
-    expect(Object.fromEntries(calls.request.mock.calls[0]![1] as FormData)).toEqual({
-      smsDisplayName: "Maple Studio", helpContact: "help@maple.example", confirmIdentity: "yes", consentClientsOptIn: "yes", consentSharedNumber: "yes",
-    });
-    await act(async () => settle({ ok: true, message: "Sent." }));
-    expect(host.textContent).toContain("Waiting for Hone's approval");
-    expect(host.querySelector("form")).toBeNull();
-    expect(calls.refresh).toHaveBeenCalledTimes(1);
-  });
-  it("a decline after a request made in the same tab shows its reason and the form again", async () => {
-    calls.request.mockResolvedValue({ ok: true, message: "Sent." });
-    await show(setup({ kind: "not_requested" }));
-    for (const name of ["confirmIdentity", "consentClientsOptIn", "consentSharedNumber"]) await tick(name);
-    await press("Ask Hone to approve");
-    await show(setup({ kind: "awaiting_approval", requestedAt: "2026-12-21T02:00:00Z" }));
-    await show(setup({ kind: "declined", reason: "Fix the name." }));
-    expect(host.textContent).toContain("Fix the name.");
-    expect(host.textContent).not.toContain("Waiting for Hone's approval");
-    expect(button("Ask Hone again")).toBeTruthy();
-  });
-  it.each<[SharedNumberState, string, boolean]>([
-    [{ kind: "awaiting_approval", requestedAt: "2026-12-21T02:00:00Z" }, "You sent your request on December 20, 2026.", false],
-    [{ kind: "approved" }, "Approved", false],
-    [{ kind: "declined", reason: "The name does not match the studio." }, "Not approvedThe name does not match the studio.", true],
-    [{ kind: "unreadable" }, "temporarily unavailable", false],
-  ])("a return visit shows %o", async (state, text, form) => {
-    await show(setup(state));
-    expect(host.textContent).toContain(text);
-    expect(host.querySelector("form") !== null).toBe(form);
-  });
-});
-
-describe("choosing an own Canadian number", () => {
-  const CANDIDATE = { phoneNumber: "+16045550102", formatted: "(604) 555-0102", locality: "Vancouver", region: "BC" };
-  const picker = () => createElement(SetupProgress, { facts: facts() } as never, createElement(SenderPicker, { country: "CA", identityPrefill: PREFILL }));
-  const reachMobile = async () => {
-    calls.search.mockResolvedValue({ ok: true, message: null, candidates: [CANDIDATE], areaCode: "604", page: 0, hasMore: false });
-    await show(picker());
-    await fill("areaCode", "604");
+    expect(host.textContent).not.toMatch(/shared|Canadian/i);
     await press("Find numbers");
-    await press("Review this number");
-    await tick("confirmIdentity");
-    await press("Continue");
-  };
+    expect(sentBy(calls.search)).toEqual({ country: "US" });
+    expect(host.textContent).toContain("(844) 555-0123");
+  });
   it("a bad area code is refused beside the field before any search", async () => {
-    await show(picker());
+    await show(flow({ options: ["dedicated"] }));
     await fill("areaCode", "60");
     await press("Find numbers");
     expect(calls.search).not.toHaveBeenCalled();
     expect(errorOf(field("areaCode"))).toMatch(/3-digit/);
     expect(field("areaCode").value).toBe("60");
   });
-  it("reveals details, then the mobile step, and keeps Enable texting closed until the server verifies the mobile", async () => {
-    await reachMobile();
-    expect(host.textContent).toContain("The number your clients see");
-    expect(host.textContent).toContain("Your own mobile, used only to check it is you");
-    expect(host.textContent).not.toMatch(/toll-free/i);
-    expect(step("mobile")).toBe("in_progress");
-    expect(button("Enable texting")!.disabled).toBe(true);
+});
+
+describe("what the owner agrees to", () => {
+  it.each<[SetupPath, "CA" | "US", string]>([["shared", "CA", "consentSharedNumber"], ["dedicated", "CA", "consentTestText"], ["toll_free", "US", "consentTestText"]])("%s: two unticked statements in the recorded wording, and every disclosure under Learn more", async (path, country, second) => {
+    finds(path === "toll_free" ? TOLL_FREE : CANDIDATE);
+    await show(flow({ options: [path], country }));
+    if (path !== "shared") await press("Find numbers");
+    await press("Continue");
+    const boxes = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+    expect(boxes.map((b) => [b.name, b.checked, b.required])).toEqual([["consentClientsOptIn", false, true], [second, false, true]]);
+    expect(boxes.map((b) => b.closest("label")!.textContent)).toEqual([SETUP_CONSENT[path].clientsOptIn.statement, SETUP_CONSENT[path].second.statement]);
+    const more = host.querySelector<HTMLDetailsElement>('[data-testid="learn-more"]')!;
+    expect(more.open).toBe(false);
+    expect([...more.querySelectorAll("li")].map((li) => li.textContent)).toEqual(consentDisclosures(path));
+  });
+});
+
+describe("the shared number request", () => {
+  const agree = async () => {
+    await tick("consentClientsOptIn");
+    await tick("consentSharedNumber");
+  };
+  it("goes from number to details to approval, and sends the contract's fields once", async () => {
+    let settle!: (v: unknown) => void;
+    calls.request.mockReturnValue(new Promise((r) => { settle = r; }));
+    await show(flow());
+    await press("Continue");
+    expect(steps()).toEqual({ number: "done", details: "current", approval: "todo" });
+    expect(document.activeElement).toBe(heading());
+    expect(host.querySelector('[data-testid="text-preview"]')!.textContent).toContain("Maple Studio: confirmed for");
+    await fill("smsDisplayName", "Maple Two");
+    expect(host.querySelector('[data-testid="text-preview"]')!.textContent).toContain("Maple Two: confirmed for");
+    expect(host.querySelector<HTMLFieldSetElement>("fieldset[hidden]")!.disabled).toBe(true);
+    await agree();
+    await press("Continue");
+    expect(steps()).toEqual({ number: "done", details: "done", approval: "current" });
+    expect(heading().textContent).toBe("Request approval");
+    expect(document.activeElement).toBe(heading());
+    expect([...host.querySelectorAll("dl > div")].map((r) => r.textContent)).toEqual(["NumberHone shared number", "Studio nameMaple Two", "Support contacthelp@maple.example"]);
+    expect(calls.request).not.toHaveBeenCalled();
+    await press("Request approval");
+    expect(button("Sending request…")!.disabled).toBe(true);
+    await act(async () => [...host.querySelectorAll("form")].at(-1)!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })));
+    expect(calls.request).toHaveBeenCalledTimes(1);
+    expect(sentBy(calls.request)).toEqual({ smsDisplayName: "Maple Two", helpContact: "help@maple.example", consentClientsOptIn: "yes", consentSharedNumber: "yes" });
+    await act(async () => settle({ ok: true, message: "Sent." }));
+    expect(visible()).toMatch(/Request submittedWe'll notify you when texting is ready\.$/);
+    expect(host.querySelector("form")).toBeNull();
+    expect(calls.refresh).toHaveBeenCalledTimes(1);
+  });
+  it("a missing answer stays beside its field, takes focus, keeps typed values and goes no further", async () => {
+    await show(flow());
+    await press("Continue");
+    await fill("helpContact", "not a contact");
+    await press("Continue");
+    expect(shownStep()).toBe("2");
+    expect(errorOf(field("helpContact"))).toMatch(/email address/);
+    expect(document.activeElement).toBe(field("helpContact"));
+    expect(errorOf(field("consentSharedNumber"))).toMatch(/Tick this box/);
+    expect(field("helpContact").value).toBe("not a contact");
+  });
+  it("a refusal that names a field goes back to that field with every value kept", async () => {
+    calls.request.mockResolvedValue({ ok: false, message: "Not sent.", fieldErrors: { smsDisplayName: "Choose another name." } });
+    await show(flow());
+    await press("Continue");
+    await fill("smsDisplayName", "Maple Two");
+    await agree();
+    await press("Continue");
+    await press("Request approval");
+    expect(shownStep()).toBe("2");
+    expect(errorOf(field("smsDisplayName"))).toBe("Choose another name.");
+    expect(document.activeElement).toBe(field("smsDisplayName"));
+    expect(field("smsDisplayName").value).toBe("Maple Two");
+    expect(field("consentSharedNumber").checked).toBe(true);
+  });
+  it("any other refusal shows on the approval step and can be tried again", async () => {
+    calls.request.mockResolvedValue({ ok: false, message: "Try again." });
+    await show(flow());
+    await press("Continue");
+    await agree();
+    await press("Continue");
+    await press("Request approval");
+    expect(shownStep()).toBe("3");
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe("Try again.");
+    await press("Request approval");
+    expect(calls.request).toHaveBeenCalledTimes(2);
+  });
+  it("Back and a changed choice keep what was typed and ticked", async () => {
+    finds(CANDIDATE);
+    await show(flow());
+    await press("Continue");
+    await fill("smsDisplayName", "Maple Two");
+    await agree();
+    await press("Continue");
+    await press("Back");
+    expect(shownStep()).toBe("2");
+    await press("Back");
+    expect(shownStep()).toBe("1");
+    await act(async () => host.querySelector<HTMLInputElement>('input[value="own"]')!.click());
+    await press("Find numbers");
+    await press("Continue");
+    expect(field("smsDisplayName").value).toBe("Maple Two");
+    expect(field("consentClientsOptIn").checked).toBe(false);
+    await press("Back");
+    await act(async () => host.querySelector<HTMLInputElement>('input[value="shared"]')!.click());
+    await press("Continue");
+    expect(field("smsDisplayName").value).toBe("Maple Two");
+    expect(field("consentSharedNumber").checked).toBe(true);
+  });
+  it("a declined request opens at the details with the reason, and can go back to choose a number", async () => {
+    await show(flow({ step: 2, changes: { reason: "The name does not match." } }));
+    expect(shownStep()).toBe("2");
+    expect(host.querySelector('[data-testid="changes-needed"]')!.textContent).toBe("Changes neededThe name does not match.");
+    expect(field("smsDisplayName").value).toBe("Maple Studio");
+    await press("Back");
+    expect(host.querySelector('[data-testid="number-choice"]')).toBeTruthy();
+  });
+});
+
+describe("choosing an own Canadian number", () => {
+  const reachDetails = async (...candidates: object[]) => {
+    finds(...(candidates.length ? candidates : [CANDIDATE]));
+    await show(flow({ options: ["dedicated"] }));
+    await fill("areaCode", "604");
+    await press("Find numbers");
+    await press("Continue");
+  };
+  const verify = async () => {
     calls.send.mockResolvedValue({ ok: true, message: "We texted a code.", verificationId: "v1" });
     calls.check.mockResolvedValue({ ok: true, message: null, verificationId: "v1", verified: true });
     await fill("testDestination", MOBILE);
     await press("Text me a code");
-    expect(step("mobile")).toBe("in_progress");
     await fill("testCode", "123456");
     await press("Check code");
-    expect(step("mobile")).toBe("completed");
-    expect(button("Enable texting")!.disabled).toBe(false);
-    await press("Enable texting");
-    expect(calls.select).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(field("consentTestText"));
-    calls.select.mockResolvedValue({ ok: false, message: "Number setup did not finish." });
-    await tick("consentTestText");
+  };
+  it("asks for the mobile before approval, and says so beside the field", async () => {
+    await reachDetails();
     await tick("consentClientsOptIn");
-    await press("Enable texting");
-    expect(Object.fromEntries(calls.select.mock.calls[0]![1] as FormData)).toMatchObject({
-      phoneNumber: "+16045550102", country: "CA", areaCode: "604", testDestination: MOBILE, testVerificationId: "v1", smsDisplayName: "Maple Studio",
+    await tick("consentTestText");
+    await press("Continue");
+    expect(shownStep()).toBe("2");
+    expect(errorOf(field("testDestination"))).toBe("Verify your mobile to continue.");
+    await verify();
+    expect(field("testDestination").getAttribute("aria-invalid")).toBeNull();
+    expect(visible()).toContain("Mobile verified");
+    await press("Continue");
+    expect(shownStep()).toBe("3");
+  });
+  it("requests approval through the select action; a failed setup keeps every value and asks for a fresh code", async () => {
+    await reachDetails();
+    await verify();
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
+    await press("Continue");
+    expect(host.querySelector("dl")!.textContent).toContain("(604) 555-0102");
+    calls.select.mockResolvedValue({ ok: false, message: "Number setup did not finish." });
+    await press("Request approval");
+    expect(sentBy(calls.select)).toMatchObject({
+      phoneNumber: "+16045550102", country: "CA", testDestination: MOBILE, testVerificationId: "v1", smsDisplayName: "Maple Studio", consentClientsOptIn: "yes", consentTestText: "yes",
     });
-    expect(host.textContent).toContain("Number setup did not finish.");
-    expect(field("smsDisplayName").value).toBe("Maple Studio");
+    expect(shownStep()).toBe("2");
+    expect(host.querySelector('[role="alert"]')!.textContent).toBe("Number setup did not finish.");
     expect(field("testDestination").value).toBe(MOBILE);
     expect(field("consentClientsOptIn").checked).toBe(true);
-    expect(step("mobile")).toBe("in_progress");
+    expect(field("testVerificationId")).toBeNull();
   });
-  it("incomplete details do not open the mobile step", async () => {
-    calls.search.mockResolvedValue({ ok: true, message: null, candidates: [CANDIDATE], areaCode: null, page: 0, hasMore: false });
-    await show(picker());
-    await press("Find numbers");
-    await press("Review this number");
+  it("a number someone else took goes back to the choice without it", async () => {
+    await reachDetails(CANDIDATE, OTHER);
+    await verify();
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
     await press("Continue");
-    expect(errorOf(field("confirmIdentity"))).toMatch(/Tick this box/);
+    calls.select.mockResolvedValue({ ok: false, message: "That number was just taken.", taken: CANDIDATE.phoneNumber });
+    await press("Request approval");
+    expect(shownStep()).toBe("1");
+    expect(host.textContent).toContain("That number was just taken.");
+    expect([...host.querySelectorAll<HTMLInputElement>('input[name="phoneNumber"][type="radio"]')].map((r) => r.value)).toEqual([OTHER.phoneNumber]);
+  });
+  it("a mobile check that lapses at the approval step returns to the details", async () => {
+    vi.useFakeTimers();
+    await reachDetails();
+    await verify();
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
+    await press("Continue");
+    expect(shownStep()).toBe("3");
+    await act(async () => vi.advanceTimersByTime(600_000));
+    expect(shownStep()).toBe("2");
+    expect(errorOf(field("testCode"))).toMatch(/expired/);
+  });
+});
+
+describe("the United States number", () => {
+  it("has no mobile check and claims the number at the end of the details", async () => {
+    finds(TOLL_FREE);
+    calls.select.mockResolvedValue({ ok: true, message: "Reserved." });
+    await show(flow({ options: ["toll_free"], country: "US" }));
+    await press("Find numbers");
+    await press("Continue");
     expect(field("testDestination")).toBeNull();
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
+    await press("Continue");
+    expect(sentBy(calls.select)).toMatchObject({ phoneNumber: "+18445550123", country: "US", consentClientsOptIn: "yes", consentTestText: "yes" });
+    expect(host.textContent).not.toContain("Request submitted");
+    expect(calls.refresh).toHaveBeenCalledTimes(1);
+  });
+  it.each<[PickerResume["method"], typeof calls.retry]>([["saved", calls.retry], ["claimed", calls.select]])("a %s setup resumes on the same number with no search and no technical field", async (method, action) => {
+    action.mockResolvedValue({ ok: false, message: "Not yet." });
+    await show(flow({ options: ["toll_free"], step: 2, country: "US", resume: { phoneNumber: TOLL_FREE.phoneNumber, country: "US", areaCode: null, method } }));
+    expect(host.textContent).toContain("Finish setting up (844) 555-0123");
+    expect(button("Find numbers")).toBeUndefined();
+    expect(button("Back")).toBeUndefined();
+    expect(host.innerHTML).not.toMatch(/messagingServiceSid|MG[0-9a-f]{32}/i);
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
+    await press("Continue");
+    expect(action).toHaveBeenCalledTimes(1);
+    expect(sentBy(action)).toMatchObject({ phoneNumber: TOLL_FREE.phoneNumber });
+    expect((method === "saved" ? calls.select : calls.retry)).not.toHaveBeenCalled();
+  });
+  it("a resumed number that was taken leaves the owner a way forward", async () => {
+    calls.select.mockResolvedValue({ ok: false, message: "That number was just taken.", taken: TOLL_FREE.phoneNumber });
+    await show(flow({ options: ["toll_free"], step: 2, country: "US", resume: { phoneNumber: TOLL_FREE.phoneNumber, country: "US", areaCode: null, method: "claimed" } }));
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
+    await press("Continue");
+    expect(visible()).not.toContain("Finish setting up");
+    expect(host.textContent).toContain("That number was just taken.");
+    expect(button("Find numbers")).toBeTruthy();
   });
 });
 
@@ -221,12 +342,11 @@ describe("the mobile check", () => {
     await fill("testDestination", MOBILE);
     await press("Text me a code");
   };
-  it("says who sends the code before sending, and shows the expiry after", async () => {
+  it("says a code is coming before sending, and shows the server's answer after", async () => {
     await show(createElement(TestNumberVerification));
-    expect(host.textContent).toContain("Hone asks Twilio Verify to text a 6-digit code");
-    expect(host.textContent).toContain("one test appointment text");
+    expect(host.textContent).toContain("We'll text a code to check it's you.");
     await sendCode();
-    expect(host.textContent).toContain("The code works until");
+    expect(host.textContent).toContain("We texted a code.");
     expect(document.activeElement).toBe(field("testCode"));
   });
   it("shows the simulation only when the server's answer carries one", async () => {
@@ -241,7 +361,6 @@ describe("the mobile check", () => {
     const box = host.querySelector('[data-testid="verification-simulation"]')!;
     expect(box.textContent).toContain("No text will arrive");
     expect(box.textContent).toContain("Enter 000000 to pass.");
-    expect(box.textContent).toContain("Any other six digits");
   });
   it("a wrong code is explained beside the code field and can be tried again", async () => {
     await show(createElement(TestNumberVerification));
@@ -315,11 +434,5 @@ describe("what no customer screen may show", () => {
     const prefill = page.slice(page.indexOf("const prefill = {"), page.indexOf("};", page.indexOf("const prefill = {")));
     expect(prefill).toContain("helpContact: identity?.helpContact ?? studio.postcare_contact_email ?? null,");
     expect(prefill).not.toMatch(/practitioner|owner|user\b|auth|account|\.email\b|phone/i);
-  });
-  it("only a Canadian studio is offered the shared number", () => {
-    const page = readFileSync(`${DIR}/page.tsx`, "utf8");
-    expect(page).toContain('const offersChoice = country === "CA" && ');
-    expect(page.match(/<SharedNumberSetup/g)).toHaveLength(1);
-    expect(page).toMatch(/offersChoice \? \(\s*<NumberChoice shared=\{<SharedNumberSetup/);
   });
 });

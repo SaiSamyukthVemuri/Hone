@@ -1,11 +1,16 @@
 "use client";
 
-import { SyntheticVerification } from "./SyntheticVerification";
 import dynamic from "next/dynamic";
-import { useState, useSyncExternalStore, useTransition } from "react";
+import { useId, useState, useSyncExternalStore, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Button } from "@/components/ui/button";
-import { refreshTollFreeVerificationAction, startTollFreeVerificationAction } from "./actions";
+import { Button, buttonClasses } from "@/components/ui/button";
+import { Card } from "@/components/ui/card";
+import type { CustomerProfileStatus } from "@/lib/sms/provider/types";
+import { refreshCustomerProfileAction, refreshTollFreeVerificationAction, startCustomerProfileAction, startTollFreeVerificationAction } from "./actions";
+import { LearnMore } from "./LearnMore";
+import { ChangesNeeded, RequestSubmitted } from "./SetupNotices";
+import { StepHeading } from "./StepHeading";
+import { SyntheticVerification } from "./SyntheticVerification";
 import { hasVerificationDocument, subscribeToNothing, verificationPath } from "./verification-document";
 
 const TwilioComplianceEmbed = dynamic(
@@ -13,105 +18,116 @@ const TwilioComplianceEmbed = dynamic(
   { ssr: false },
 );
 
-type Session = { sessionId: string; sessionToken: string };
-
+type FormKind = "approval" | "business";
+type OpenForm = { kind: FormKind; session: { sessionId: string; sessionToken: string } | "synthetic" };
+export type BusinessDetails = { status: CustomerProfileStatus | null };
 
 const PATHWAYS = [
-  { value: "sole_proprietor", label: "I work for myself (sole proprietor)" },
+  { value: "sole_proprietor", label: "I work for myself" },
   { value: "business", label: "My studio is a registered business" },
 ] as const;
 
-export function TollFreeVerification({ canSubmit, simulatedPending = false }: { canSubmit: boolean; simulatedPending?: boolean }) {
+const FORM: Record<FormKind, { button: string; frame: string }> = {
+  approval: { button: "Open the approval form", frame: "Number approval" },
+  business: { button: "Open the business form", frame: "Business details" },
+};
+
+const APPROVAL_NOTES = [
+  "Carriers check a sole proprietor and a registered business differently.",
+  "Hone pays for the number and its approval. You don't need an account anywhere else.",
+] as const;
+
+function businessLine(status: CustomerProfileStatus | null): string {
+  if (status === "rejected") return "Your business details need changes. Open the form to correct them.";
+  if (status === "pending_review" || status === "in_review") return "We're checking your business details. The approval form opens after that.";
+  return "Your business details are checked first, then the approval form opens.";
+}
+
+export function TollFreeVerification({ business, changes, simulated }: {
+  business: BusinessDetails | null;
+  changes?: { reason: string | null };
+  simulated: boolean;
+}) {
   const router = useRouter();
+  const titleId = useId();
   const direct = useSyncExternalStore(subscribeToNothing, hasVerificationDocument, () => true);
-  const [pathway, setPathway] = useState<string>("");
-  const [session, setSession] = useState<Session | "synthetic" | null>(null);
+  const [pathway, setPathway] = useState<string>(business?.status ? "business" : "");
+  const [open, setOpen] = useState<OpenForm | null>(null);
+  const [submitted, setSubmitted] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
-  const refresh = () =>
+  const businessFirst = pathway === "business" && business !== null && business.status !== "approved";
+  const businessWaiting = businessFirst && (business.status === "pending_review" || business.status === "in_review");
+  const form: FormKind = businessFirst ? "business" : "approval";
+
+  const refresh = (kind: FormKind) =>
     start(async () => {
-      await refreshTollFreeVerificationAction();
+      await (kind === "business" ? refreshCustomerProfileAction() : refreshTollFreeVerificationAction());
       router.refresh();
     });
+  const openForm = () =>
+    start(async () => {
+      const out = await (form === "business" ? startCustomerProfileAction() : startTollFreeVerificationAction(pathway));
+      setMessage(out.ok ? null : out.message);
+      if (out.ok) setOpen({ kind: form, session: "synthetic" in out ? "synthetic" : { sessionId: out.sessionId, sessionToken: out.sessionToken } });
+    });
 
-  if (session === "synthetic" || simulatedPending) {
-    return <SyntheticVerification title="Toll-free verification" form="number" recorded={simulatedPending ? "Pending" : "Draft"} close={simulatedPending ? undefined : () => setSession(null)} />;
+  if (submitted) return <RequestSubmitted path="toll_free" />;
+  if (open?.session === "synthetic") {
+    return <SyntheticVerification form={open.kind === "business" ? "business_profile" : "number"} close={() => setOpen(null)} />;
   }
-  if (session) {
+  if (open) {
+    const { kind, session } = open;
     return (
-      <div data-testid="toll-free-verification-form" className="flex flex-col gap-3 rounded-lg border border-line p-5">
+      <Card data-testid="toll-free-verification-form">
         <TwilioComplianceEmbed
           sessionId={session.sessionId}
           sessionToken={session.sessionToken}
-          iframeTitle="Toll-free number verification"
+          iframeTitle={FORM[kind].frame}
           frameWidth="100%"
           onComplete={() => {
-            setSession(null);
-            setMessage("Verification submitted. The carrier usually answers within a few business days; this page shows its answer.");
-            refresh();
+            setOpen(null);
+            if (kind === "business") setMessage("Business details sent.");
+            else setSubmitted(true);
+            refresh(kind);
           }}
-          onCancel={() => setSession(null)}
+          onCancel={() => setOpen(null)}
           onError={() => {
-            setSession(null);
-            setMessage("The verification form closed with an error. Nothing was submitted. Try again in a few minutes.");
+            setOpen(null);
+            setMessage("The form closed with an error. Nothing was submitted. Try again in a few minutes.");
           }}
         />
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div data-testid="toll-free-verification" className="flex flex-col gap-4 rounded-lg border border-line p-5">
-      <h3 className="text-sm font-semibold">Verify the toll-free number</h3>
-      {canSubmit && !direct ? (
-        <a className="inline-flex min-h-[44px] items-center underline" href={verificationPath}>Open the secure verification page</a>
-      ) : canSubmit ? (
-        <>
-          <p className="text-sm">
-            Carriers approve a toll-free number before it can text clients. Answer a few questions about your studio here; Hone
-            sends them to the carrier. You do not need to open an account anywhere else.
-          </p>
-          <fieldset className="flex flex-col gap-2">
-            <legend className="text-sm font-medium">How does your studio operate?</legend>
-            <p className="text-xs">
-              Why we ask: carriers check a sole proprietor and a registered business differently, so this opens the right form.
-              Either way Hone pays for the number and its verification.
-            </p>
-            {PATHWAYS.map((p) => (
-              <label key={p.value} className="flex min-h-[44px] items-center gap-3 text-sm">
-                <input type="radio" className="size-4 shrink-0" name="pathway" value={p.value} checked={pathway === p.value} onChange={() => setPathway(p.value)} />
-                {p.label}
-              </label>
-            ))}
-          </fieldset>
-          <div>
-            <Button
-              type="button"
-              disabled={pending || pathway === ""}
-              onClick={() =>
-                start(async () => {
-                  const out = await startTollFreeVerificationAction(pathway);
-                  if (out.ok) {
-                    setMessage(null);
-                    setSession("synthetic" in out ? "synthetic" : { sessionId: out.sessionId, sessionToken: out.sessionToken });
-                  } else {
-                    setMessage(out.message);
-                  }
-                })
-              }
-            >
-              Open the verification form
-            </Button>
-          </div>
-        </>
-      ) : null}
+    <Card as="section" aria-labelledby={titleId} data-testid="toll-free-verification" className="flex flex-col gap-4">
+      <StepHeading id={titleId}>Request approval</StepHeading>
+      {changes ? <ChangesNeeded reason={changes.reason} /> : null}
+      <fieldset className="flex flex-col">
+        <legend className="text-sm font-medium">How does your studio operate?</legend>
+        {PATHWAYS.map((p) => (
+          <label key={p.value} className="flex min-h-[44px] items-center gap-3 text-sm">
+            <input type="radio" className="size-4 shrink-0" name="pathway" value={p.value} checked={pathway === p.value} onChange={() => setPathway(p.value)} />
+            {p.label}
+          </label>
+        ))}
+      </fieldset>
+      {businessFirst ? <p role="status" className="text-sm">{businessLine(business.status)}</p> : null}
+      {businessWaiting && simulated ? <SyntheticVerification form="business_profile" recorded="Pending" /> : null}
       <div>
-        <Button type="button" variant="secondary" disabled={pending} onClick={refresh}>
-          Check the carrier&apos;s answer now
-        </Button>
+        {businessWaiting ? (
+          <Button pending={pending} busyLabel="Checking…" onClick={() => refresh("business")}>Check for an answer</Button>
+        ) : direct ? (
+          <Button variant="primary" pending={pending} busyLabel="Opening…" disabled={pathway === ""} onClick={openForm}>{FORM[form].button}</Button>
+        ) : (
+          <a className={buttonClasses({ variant: "primary", className: "inline-flex items-center" })} href={verificationPath}>Go to the secure form</a>
+        )}
       </div>
       {message ? <p role="status" className="text-sm">{message}</p> : null}
-    </div>
+      <LearnMore items={APPROVAL_NOTES} />
+    </Card>
   );
 }

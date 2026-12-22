@@ -1,8 +1,10 @@
 "use client";
 
-import { useId, useState, type InputHTMLAttributes, type ReactNode } from "react";
+import { useId, type InputHTMLAttributes, type ReactNode } from "react";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import type { SetupField, SetupFieldErrors } from "@/lib/sms/sender-picker-copy";
+import { SETUP_CONSENT, type SetupPath } from "@/lib/sms/setup-consent";
+import { SMS_DISPLAY_NAME_MAX } from "@/lib/sms/sms-identity";
 import { buildBookingConfirmationSms } from "@/lib/sms/templates";
 
 export type FieldProps = { errors: SetupFieldErrors; clear: (...fields: SetupField[]) => void };
@@ -11,7 +13,7 @@ export function FieldError({ id, children }: { id: string; children: ReactNode }
   return <p id={id} role="alert" className="text-sm text-danger-fg">{children}</p>;
 }
 
-export function SetupTextField({ label, hint, error, ...input }: { label: string; hint: string; error?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, "className">) {
+export function SetupTextField({ label, hint, error, ...input }: { label: string; hint?: string; error?: string } & Omit<InputHTMLAttributes<HTMLInputElement>, "className">) {
   const errorId = useId();
   return (
     <div className="flex flex-col gap-1.5">
@@ -23,14 +25,7 @@ export function SetupTextField({ label, hint, error, ...input }: { label: string
   );
 }
 
-export function SetupCheckbox({ name, error, invalid = Boolean(error), describedBy, onChange, children }: {
-  name: string;
-  error?: string;
-  invalid?: boolean;
-  describedBy?: string;
-  onChange: () => void;
-  children: ReactNode;
-}) {
+function SetupCheckbox({ name, checked, error, onChange, children }: { name: ConsentBox; checked: boolean; error?: string; onChange: (checked: boolean) => void; children: ReactNode }) {
   const errorId = useId();
   return (
     <div className="flex flex-col gap-1">
@@ -40,9 +35,10 @@ export function SetupCheckbox({ name, error, invalid = Boolean(error), described
           name={name}
           value="yes"
           required
-          onChange={onChange}
-          aria-invalid={invalid || undefined}
-          aria-describedby={error ? errorId : describedBy}
+          checked={checked}
+          onChange={(e) => onChange(e.target.checked)}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           className="mt-0.5 size-4 shrink-0"
         />
         <span>{children}</span>
@@ -56,60 +52,78 @@ const EXAMPLE_VISIT = { startsAt: new Date("2026-03-10T18:00:00Z"), timezone: "A
 
 function TextPreview({ name }: { name: string }) {
   return (
-    <figure data-testid="text-preview" className="flex flex-col gap-1.5">
-      <figcaption className="text-sm font-medium">How a text will look</figcaption>
-      <p className="whitespace-pre-wrap break-words rounded-md border border-line bg-surface-sunken p-3 text-sm">
-        {buildBookingConfirmationSms({ studioName: name.trim() || "Your short name", ...EXAMPLE_VISIT })}
+    <figure data-testid="text-preview" className="flex flex-col gap-1">
+      <figcaption className="text-xs text-fg-muted">Example text</figcaption>
+      <p className="w-fit max-w-sm whitespace-pre-wrap break-words rounded-2xl rounded-bl-sm bg-surface-sunken px-3 py-2 text-sm">
+        {buildBookingConfirmationSms({ studioName: name.trim() || "Your studio", ...EXAMPLE_VISIT })}
       </p>
-      <p className="text-xs text-fg-muted">An example. Real texts can also carry links to your intake form and to manage the visit.</p>
     </figure>
   );
 }
 
-const CONTACT_COPY = {
-  own: {
-    hint: "An email address or phone number. Anyone who texts HELP to your studio's number is shown it. Don't use a personal mobile number: it would be shown publicly.",
-    confirm: "Use this name in my studio's texts, and show this support contact to anyone who texts HELP.",
-  },
-  shared: {
-    hint: "An email address or phone number clients can use to reach your studio, since they cannot reply to its texts. Don't use a personal mobile number.",
-    confirm: "Use this name in my studio's texts, and record this as my studio's public support contact.",
-  },
-} as const;
-
 export type StudioDetailsPrefill = { displayName: string | null; helpContact: string | null };
+export type StudioDetails = { name: string; contact: string };
 
-export function StudioDetailsFields({ sending, prefill, errors, clear }: { sending: keyof typeof CONTACT_COPY; prefill: StudioDetailsPrefill } & FieldProps) {
-  const [name, setName] = useState(prefill.displayName ?? "");
-  const copy = CONTACT_COPY[sending];
+export function StudioDetailsFields({ details, onChange, errors, clear }: { details: StudioDetails; onChange: (next: StudioDetails) => void } & FieldProps) {
   return (
-    <fieldset className="flex flex-col gap-3" data-picker-identity>
-      <legend className="mb-2 text-sm font-medium">How your texts introduce your studio</legend>
+    <div className="flex flex-col gap-4" data-picker-identity>
       <SetupTextField
-        label="Short name for texts"
-        hint="Up to 30 characters. Clients see it in every text, so they know it is from you."
+        label="Studio name"
         name="smsDisplayName"
         required
-        maxLength={30}
+        maxLength={SMS_DISPLAY_NAME_MAX}
+        hint={details.name ? undefined : `Up to ${SMS_DISPLAY_NAME_MAX} characters.`}
         autoComplete="organization"
-        value={name}
+        value={details.name}
         error={errors.smsDisplayName}
         onChange={(e) => {
-          setName(e.target.value);
+          onChange({ ...details, name: e.target.value });
           clear("smsDisplayName");
         }}
       />
-      <TextPreview name={name} />
       <SetupTextField
-        label="Support contact for texts"
-        hint={copy.hint}
+        label="Support email or phone"
         name="helpContact"
         required
-        defaultValue={prefill.helpContact ?? undefined}
+        value={details.contact}
         error={errors.helpContact}
-        onChange={() => clear("helpContact")}
+        onChange={(e) => {
+          onChange({ ...details, contact: e.target.value });
+          clear("helpContact");
+        }}
       />
-      <SetupCheckbox name="confirmIdentity" error={errors.confirmIdentity} onChange={() => clear("confirmIdentity")}>{copy.confirm}</SetupCheckbox>
+      <TextPreview name={details.name} />
+    </div>
+  );
+}
+
+export type ConsentBox = "consentClientsOptIn" | "consentSharedNumber" | "consentTestText";
+export type ConsentTicks = Partial<Record<ConsentBox, boolean>>;
+
+// Constraint: the statements come from the same constant the server records, never from copy typed here.
+export function ConsentFields({ path, ticks, onTick, errors, clear }: { path: SetupPath; ticks: ConsentTicks; onTick: (ticks: ConsentTicks) => void } & FieldProps) {
+  const consent = SETUP_CONSENT[path];
+  const boxes: ReadonlyArray<readonly [ConsentBox, string]> = [
+    ["consentClientsOptIn", consent.clientsOptIn.statement],
+    [path === "shared" ? "consentSharedNumber" : "consentTestText", consent.second.statement],
+  ];
+  return (
+    <fieldset className="flex flex-col">
+      <legend className="sr-only">Please confirm</legend>
+      {boxes.map(([name, statement]) => (
+        <SetupCheckbox
+          key={name}
+          name={name}
+          checked={ticks[name] === true}
+          error={errors[name]}
+          onChange={(checked) => {
+            onTick({ ...ticks, [name]: checked });
+            clear(name);
+          }}
+        >
+          {statement}
+        </SetupCheckbox>
+      ))}
     </fieldset>
   );
 }

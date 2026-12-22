@@ -3,7 +3,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { readSimulatedRegistration } from "./kappa-carrier-review";
 import { isSyntheticSender, onSyntheticKappa } from "./kappa-simulation";
 import { readOwnSenderReading } from "./sender-approval-read";
-import { pickerProviderKind } from "./sender-picker";
 import { isTollFreeNumber, readOwnStudioSmsSender, type SenderApproval } from "./sender-status";
 import { readSharedNumberSetup, type SharedNumberState } from "./shared-number-setup";
 import { studioMaySendSms } from "./studio-allowlist";
@@ -44,7 +43,6 @@ const UNREADABLE: Omit<TextingFacts, "switches"> = {
   sender: "unreadable",
   approval: "unknown",
   carrierReason: null,
-  registrationForm: false,
   shared: { kind: "unreadable" },
   route: { kind: "unreadable" },
   pause: "unknown",
@@ -75,7 +73,6 @@ export async function readTextingFacts(input: {
       sender: read.ok ? (row ? { status: row.status, phoneNumber: row.phone_number } : null) : "unreadable",
       approval: simulatedLocal ? await simulatedLocalApproval(admin, studio.id, held, reading.approval) : reading.approval,
       carrierReason: reading.reason,
-      registrationForm: simulatedLocal || (isTollFreeNumber(held) && pickerProviderKind(process.env) !== null),
       shared,
       route,
       pause,

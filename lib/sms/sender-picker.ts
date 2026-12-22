@@ -46,7 +46,6 @@ export type PickerRateLimitedAction = "refresh" | "submit";
 
 export const PICKER_PAGE_SIZE = 5;
 
-export { PICKER_CONSENT_VERSION, PICKER_CONSENT_WORDING } from "./sender-picker-copy";
 export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
 export type PickerIdentity = { displayName: string; helpContact: string; confirmed: boolean };
 

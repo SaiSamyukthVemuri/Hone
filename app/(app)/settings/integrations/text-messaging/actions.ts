@@ -37,6 +37,7 @@ import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
 import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
+import { verificationEnv } from "@/lib/sms/setup-availability";
 import { ownNumberErrors } from "./setup-fields";
 import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
 import {
@@ -94,10 +95,11 @@ const consent = (form: FormData) => ({
   clientsOptIn: text(form, "consentClientsOptIn") === "yes",
 });
 
+// Constraint: the first consent statement confirms the details, so the server reads that tick as the confirmation.
 const identity = (form: FormData) => ({
   displayName: text(form, "smsDisplayName"),
   helpContact: text(form, "helpContact"),
-  confirmed: text(form, "confirmIdentity") === "yes",
+  confirmed: consent(form).clientsOptIn,
 });
 
 const refusedCode = (reason: TestCodeRefusal): TestCodeState => ({ ok: false, message: testCodeMessage({ ok: false, reason }), reason });
@@ -266,17 +268,6 @@ export async function checkTestNumberCodeAction(input: { verificationId: string;
   });
   if (!out.ok) return refusedCode(out.reason);
   return { ok: true, message: testCodeMessage({ ok: true, step: "verified" }), verificationId, verified: true };
-}
-
-// Security: Synthetic inquiry identifiers must never reach the live compliance embed.
-function verificationEnv(kind: "live" | "fake" | null) {
-  if (kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {
-    return {
-      HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL: "verification@example.test",
-      HONE_TWILIO_PRIMARY_PROFILE_SID: "BU" + "0".repeat(32),
-    };
-  }
-  return process.env;
 }
 
 export type TollFreeVerificationStart = { ok: true; synthetic: true } | { ok: true; sessionId: string; sessionToken: string } | { ok: false; message: string };

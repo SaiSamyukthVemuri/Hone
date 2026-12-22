@@ -13,6 +13,7 @@ vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySendSms: m.listed }));
 vi.mock("@/lib/sms/shared-number-setup", () => ({ readSharedNumberSetup: m.request }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake" }));
 import { textingOverview } from "@/lib/sms/texting-overview";
+import { textingSetupView } from "@/lib/sms/texting-setup-view";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 
 const NUMBER = "+16045550100";
@@ -54,9 +55,7 @@ describe("readTextingFacts", () => {
     m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender" });
     m.reading.mockResolvedValue({ approval: "pending", texting: "none", reason: null });
     m.registration.mockResolvedValue("Draft");
-    const draft = textingOverview(await read());
-    expect(draft.state).toBe("details_needed");
-    expect(draft.steps[0].link?.href).toBe("/settings/integrations/text-messaging");
+    expect(textingOverview(await read()).state).toBe("details_needed");
   });
   it("reads the studio's request, and a studio on Hone's list is approved whatever its request says", async () => {
     expect((await read()).shared.kind).toBe("not_requested");
@@ -83,7 +82,9 @@ describe("readTextingFacts", () => {
   it("the carrier's reason for a refusal reaches the owner", async () => {
     m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender" });
     m.reading.mockResolvedValue({ approval: "rejected", texting: "none", reason: "Carrier code 30499" });
-    expect(textingOverview(await read()).summary).toContain("Reason given: Carrier code 30499");
+    const facts = await read();
+    expect(facts.carrierReason).toBe("Carrier code 30499");
+    expect(textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null })).toMatchObject({ kind: "changes_needed", reason: expect.stringContaining("30499") });
   });
   it("a read that throws is reported as not checked", async () => {
     m.pause.mockRejectedValue(new Error("down"));

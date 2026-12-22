@@ -183,14 +183,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/settings/integrations/text-messaging/page.tsx",
     purpose:
-      "HON-93 slice 4: whether the owner's active number is APPROVED, from 0423's resolve_approved_studio_sms_sender, so the card never says a number is sending while its carrier campaign is pending.",
-    why: "The page calls requirePractitionerWithStudio() and refuses non-owners before reading the sender through the owner's session. The admin reader uses the server-derived studio for the approval verdict and reconciles recovery with the same sender row. The 0226 read rechecks the owner and returns the bound number of an unfinished claim. The page passes the safe recovery fields to the picker and keeps the service ID server-side. The admin client executes only definer reads. The owner-only customer profile flow uses the studio from the session and service-only profile storage.",
-    scopeGuard: "requirePractitionerWithStudio",
-  },
-  {
-    path: "app/(app)/settings/studio/text-messages/page.tsx",
-    purpose: "Tell the owner whether the texts they switched on can be sent, and what is left to do.",
-    why: "The resolver, pause and registration reads are service_role only. The page refuses a non-owner before building the admin client, passes only the studio from the session, and performs reads only.",
+      "HON-93 slice 4: whether the owner's active number is APPROVED, from 0423's resolve_approved_studio_sms_sender, so the page never says a number is sending while its carrier campaign is pending.",
+    why: "The page calls requirePractitionerWithStudio() and refuses non-owners before reading the sender through the owner's session. The admin reader uses the server-derived studio for the approval verdict and reconciles recovery with the same sender row. The 0226 read rechecks the owner and returns the bound number of an unfinished claim. The page passes the safe recovery fields to the setup form and keeps the service ID server-side. The admin client executes only definer reads. The owner-only customer profile flow uses the studio from the session and service-only profile storage.",
     scopeGuard: "requirePractitionerWithStudio",
   },
   {

@@ -1,14 +1,12 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { recordedConsent } from "./setup-consent";
 
-export const SHARED_NUMBER_CONSENT_VERSION = "sms_sender_owner_consent_v4";
-export const SHARED_NUMBER_CONSENT_WORDING = {
-  sharedNumber:
-    "My studio's texts leave from Hone's shared Canadian number, which other studios also use, and each text names my studio. They go to Canadian mobile numbers only. When a client replies STOP, texts from every studio on this number stop for that client. Hone reviews my request before any text is sent, and sends no test text.",
-  clientsOptIn:
-    "My studio is the sender of these texts. Hone sends them only to clients who agreed to them with my studio (on my booking form, on my waitlist form, or in a record I make of consent given outside Hone), only for appointments and waitlist, and never marketing. Hone stops them when a client replies STOP.",
-} as const;
+const CONSENT = recordedConsent("shared");
+export const SHARED_NUMBER_CONSENT_VERSION = CONSENT.version;
+export const SHARED_NUMBER_CONSENT_WORDING = { sharedNumber: CONSENT.second, clientsOptIn: CONSENT.clientsOptIn };
 
 export type SharedNumberState =
+  | { kind: "not_available" }
   | { kind: "not_requested" }
   | { kind: "awaiting_approval"; requestedAt: string }
   | { kind: "declined"; reason: string | null }
@@ -18,6 +16,7 @@ export type SharedNumberState =
 export type SharedNumberRequestRecord = { state: SharedNumberState; requestId: string | null };
 
 const UNREADABLE: SharedNumberRequestRecord = { state: { kind: "unreadable" }, requestId: null };
+const NOT_AVAILABLE: SharedNumberRequestRecord = { state: { kind: "not_available" }, requestId: null };
 const NOT_REQUESTED: SharedNumberRequestRecord = { state: { kind: "not_requested" }, requestId: null };
 const text = (value: unknown): string => (typeof value === "string" ? value : "");
 
@@ -49,7 +48,7 @@ function parseRecord(data: unknown): SharedNumberRequestRecord {
 export async function readSharedNumberRequest(admin: SupabaseClient, studioId: string): Promise<SharedNumberRequestRecord> {
   try {
     const { data, error } = await admin.rpc("studio_sms_shared_number_state", { p_studio_id: studioId });
-    if (error) return commandAbsent(error, "studio_sms_shared_number_state") ? NOT_REQUESTED : UNREADABLE;
+    if (error) return commandAbsent(error, "studio_sms_shared_number_state") ? NOT_AVAILABLE : UNREADABLE;
     return parseRecord(data);
   } catch {
     return UNREADABLE;
