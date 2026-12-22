@@ -86,7 +86,7 @@ describe("a route may not promise more than the orchestration allows (#749 revie
   const provisioning = read("lib/sms/provisioning.ts");
   it("the vanished number really is non-retryable in the engine", () => {
     expect(provisioning).toMatch(
-      /failWith\("number_no_longer_available",\s*false,\s*false\)/,
+      /failWith\("number_no_longer_available",\s*false,/,
     );
   });
   it("the finalize CONFLICT really is non-retryable in the engine", () => {

@@ -378,9 +378,7 @@ export async function provisionStudioSmsSender(
       if (availability.code === "lease_lost") return displaced();
       return failWith(availability.code, availability.retryable, false);
     }
-    if (!availability.available) {
-      return failWith("number_no_longer_available", false, false);
-    }
+    if (!availability.available) return releaseTakenNumber();
 
     const purchase = await provider.purchaseNumber({
       claimKey,
