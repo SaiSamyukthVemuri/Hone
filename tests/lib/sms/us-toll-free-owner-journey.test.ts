@@ -18,7 +18,9 @@ const { syncStudioCampaignBinding } = await import("@/lib/sms/campaign-binding-s
 const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
-const { SmsSenderStatusCard } = await import("@/app/(app)/settings/integrations/SmsSenderStatusCard");
+const { TextingOverviewCard } = await import("@/components/sms/TextingOverviewCard");
+const { resolveStudioSmsSender } = await import("@/lib/sms/studio-sender");
+const { textingOverview } = await import("@/lib/sms/texting-overview");
 
 // A US studio, owned by OWNER. CANADIAN is the only studio on the shared-sender allowlist, as production is set before the stack deploys.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
@@ -147,9 +149,11 @@ async function verifiedTestPhone(): Promise<string> {
   return started.verificationId;
 }
 
-function card(row: Row | undefined) {
+async function card(row: Row | undefined) {
   const phone = row?.phoneNumber ?? null;
   const verification = verificationForSender(liveState(), phone);
+  const resolution = await resolveStudioSmsSender(admin, STUDIO);
+  const approval = senderApproval(resolution, phone, verification?.status ?? null);
   const view = presentSenderStatus(
     {
       ok: true,
@@ -162,11 +166,16 @@ function card(row: Row | undefined) {
           } as StudioSmsSenderState)
         : null,
     },
-    senderApproval({ ok: false, reason: "no_active_sender" }, phone, verification?.status ?? null),
+    approval,
     "none",
     verification?.reason ?? null,
   );
-  return { view, html: renderToStaticMarkup(createElement(SmsSenderStatusCard, { view }) as ReactNode) };
+  const overview = textingOverview({
+    country: "US", sender: row ? { status: row.status, phoneNumber: phone } : null, approval, registrationForm: true,
+    shared: { kind: "not_requested" }, route: resolution.ok ? { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 } : { kind: "none" },
+    pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
+  });
+  return { view, overview, html: renderToStaticMarkup(createElement(TextingOverviewCard, { overview }) as ReactNode) };
 }
 
 const sendToClient = (textingOn = true) =>
@@ -242,9 +251,11 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(row.lastTestOkAt).toBeNull();
     expect(provider.calls.purchase).toBe(1);
     expect(provider.calls.testSend).toBe(0);
-    const c = card(row);
-    expect(c.html).toContain("Verification required");
-    expect(c.html).toContain("email reminders still go out");
+    const c = await card(row);
+    expect(c.view.headline).toBe("Verification required");
+    expect(c.view.detail).toContain("email reminders still go out");
+    expect(c.html).toContain("Send your business details for review.");
+    expect(c.overview).toMatchObject({ state: "details_needed", delivers: false });
   });
 
   it("select a number: no test number and no test code are asked for, and the owner's consent records the toll-free wording", async () => {
@@ -389,9 +400,11 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     const chosen = await provisionTollFree();
     provider.script.tollfreeVerifications = { [chosen]: reading("PENDING_REVIEW") };
     expect(await sweep()).toEqual({ result: "recorded", status: "pending" });
-    const c = card(store.live(STUDIO));
+    const c = await card(store.live(STUDIO));
+    expect(c.view.headline).toBe("Waiting for approval");
+    expect(c.view.detail).toContain("email reminders still go out");
     expect(c.html).toContain("Waiting for approval");
-    expect(c.html).toContain("email reminders still go out");
+    expect(c.overview.delivers).toBe(false);
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -416,15 +429,17 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(store.live(STUDIO)!.phoneNumber).toBe(chosen);
   });
 
-  it("rejected: the card shows the carrier's codes, texting cannot be turned on, and client texts stay skipped", async () => {
+  it("rejected: the status keeps the carrier's codes, the card asks for a correction, texting cannot be turned on, and client texts stay skipped", async () => {
     const chosen = await provisionTollFree();
     provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
     expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
-    const c = card(store.live(STUDIO));
-    expect(c.html).toContain("Action required");
+    const c = await card(store.live(STUDIO));
+    expect(c.view.headline).toBe("Action required");
     expect(c.view.errorCode).toContain("30499");
     expect(c.view.recovery).toBe("support");
-    expect(c.html).toContain("submit the verification again");
+    expect(c.view.detail).toContain("submit the verification again");
+    expect(c.html).toContain("Correct the details and send them again.");
+    expect(c.overview).toMatchObject({ state: "changes_needed", delivers: false });
     expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
     expect(activations).toBe(0);
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
@@ -437,7 +452,10 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
     expect(store.live(STUDIO)!.status).toBe("active");
     expect(provider.calls.testSend).toBe(0);
-    expect(card(store.live(STUDIO)).html).toContain("Verified \u2014 texting active");
+    const on = await card(store.live(STUDIO));
+    expect(on.view.headline).toBe("Verified \u2014 texting active");
+    expect(on.html).toContain("Texting is on");
+    expect(on.overview).toMatchObject({ delivers: true, sendingFrom: { kind: "own", phone: chosen } });
     expect((await sendToClient()).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentFrom(0)).toBe(chosen);
@@ -470,7 +488,7 @@ describe("recovering a rejected toll-free verification", () => {
     const chosen = await provisionTollFree();
     provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
     expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
-    expect(card(store.live(STUDIO)).html).toContain("Action required");
+    expect((await card(store.live(STUDIO))).overview).toMatchObject({ state: "changes_needed", delivers: false });
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
 
     const row = store.live(STUDIO)!;
@@ -486,7 +504,7 @@ describe("recovering a rejected toll-free verification", () => {
     provider.script.tollfreeVerifications = { [chosen]: reading("PENDING_REVIEW") };
     expect(await sweep()).toEqual({ result: "recorded", status: "pending" });
     expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
-    expect(card(store.live(STUDIO)).html).toContain("Waiting for approval");
+    expect((await card(store.live(STUDIO))).html).toContain("Waiting for approval");
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(activations).toBe(0);
     expect(fetchMock).not.toHaveBeenCalled();
@@ -495,7 +513,10 @@ describe("recovering a rejected toll-free verification", () => {
     expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
     expect(activations).toBe(1);
     expect(store.live(STUDIO)!.status).toBe("active");
-    expect(card(store.live(STUDIO)).html).toContain("Verified \u2014 texting active");
+    const on = await card(store.live(STUDIO));
+    expect(on.view.headline).toBe("Verified \u2014 texting active");
+    expect(on.html).toContain("Texting is on");
+    expect(on.overview).toMatchObject({ delivers: true, sendingFrom: { kind: "own", phone: chosen } });
     expect((await sendToClient()).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentFrom(0)).toBe(chosen);

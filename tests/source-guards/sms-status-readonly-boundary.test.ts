@@ -4,7 +4,8 @@ import path from "node:path";
 const ROOT = path.resolve(__dirname, "../..");
 const read = (rel: string) => readFileSync(path.join(ROOT, rel), "utf8");
 const STATUS_LIB = "lib/sms/sender-status.ts";
-const CARD = "app/(app)/settings/integrations/SmsSenderStatusCard.tsx";
+const CARD = "components/sms/TextingOverviewCard.tsx";
+const OVERVIEW_READER = "lib/sms/texting-overview-read.ts";
 const PAGE = "app/(app)/settings/integrations/text-messaging/page.tsx";
 const codeOnly = (source: string) =>
   source
@@ -16,6 +17,7 @@ const codeOnly = (source: string) =>
 const SURFACES = [
   { name: "sender-status lib", rel: STATUS_LIB },
   { name: "status card", rel: CARD },
+  { name: "overview reader", rel: OVERVIEW_READER },
 ] as const;
 describe("the comment stripper itself", () => {
   it("keeps code and drops prose", () => {
@@ -71,7 +73,9 @@ describe("authority is the database's, not this module's", () => {
   it("the page passes the request-scoped session client", () => {
     const page = codeOnly(read(PAGE));
     expect(page).toContain("readOwnStudioSmsSender");
-    expect(page).toMatch(/createClient\(\)\.then\(\(supabase\) =>\s*readOwnStudioSmsSender\(supabase, studio\.id\)/);
+    expect(page).toMatch(/const session = await createClient\(\);\s*const smsRead = await readOwnStudioSmsSender\(session, studio\.id\);/);
+    expect(page.match(/readOwnStudioSmsSender\(/g)).toHaveLength(1);
+    expect(page).toContain("readTextingFacts({ session, admin, studio })");
     expect(page.match(/createAdminClient\(/g) ?? []).toHaveLength(1);
     expect(page).toMatch(/const admin = createAdminClient\(\)/);
     expect(page).toMatch(/readOwnSenderReading\(admin, studio\.id,/);
@@ -79,6 +83,13 @@ describe("authority is the database's, not this module's", () => {
     expect(page).toContain("verificationOpen ? await createCustomerProfileStore(admin).read(studio.id) : null");
     expect(page.indexOf("createAdminClient()")).toBeGreaterThan(page.indexOf('practitioner.role !== "owner"'));
     expect(page).not.toMatch(/createAdminClient\(\)\s*\.(from|rpc)\(/);
+  });
+  it("the overview reader builds no client, and reads the owner's row through the session client", () => {
+    const reader = codeOnly(read(OVERVIEW_READER));
+    expect(reader).toContain('import "server-only"');
+    expect(reader).not.toMatch(/createAdminClient|createClient|SUPABASE_SERVICE_ROLE_KEY/);
+    expect(reader).not.toMatch(/\.from\(/);
+    expect(reader.match(/readOwnStudioSmsSender\([^)]*\)/g)).toEqual(["readOwnStudioSmsSender(session, studio.id)"]);
   });
   it("the approval reader only READS: 0423's verdict and 0229's registration state, nothing else", () => {
     const reader = codeOnly(read("lib/sms/sender-approval-read.ts"));

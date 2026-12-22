@@ -29,11 +29,6 @@ const SKIPPED: Record<string, string> = {
 export const SIMULATOR_CANCELLATION_NOTE =
   "Hone never texts about a cancellation, or when you move an appointment; those go by email. A client who moves their own appointment gets a new booking confirmation.";
 
-export const SIMULATED_REGISTRATION_COPY = {
-  Draft: { tone: "working", label: "Setup in progress", instruction: "Submit the simulated registration below to continue.", headline: "Registration not submitted yet", detail: "The number is connected. It can send texts once its registration is approved." },
-  "Needs changes": { tone: "attention", label: "Rejected", instruction: "Resubmit the simulated registration below.", headline: "The simulated carrier rejected this registration", detail: "The number is still connected. It can send texts once its registration is approved." },
-} as const;
-
 export function simulatedSkipMessage(reason: string): string {
   return `Not sent. ${SKIPPED[reason] ?? `Reason: ${reason.replace(/_/g, " ")}.`}`;
 }

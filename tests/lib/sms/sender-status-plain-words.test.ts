@@ -1,9 +1,10 @@
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { SmsSenderStatusCard } from "@/app/(app)/settings/integrations/SmsSenderStatusCard";
+import { TextingOverviewCard } from "@/components/sms/TextingOverviewCard";
 import { PROVIDER_ERROR_CODES } from "@/lib/sms/provider/types";
 import { RECOVERY_ROUTE_BY_ERROR_CODE, presentSenderStatus, type SenderTexting } from "@/lib/sms/sender-status";
+import { textingOverview } from "@/lib/sms/texting-overview";
 
 const row = (status: string, code: string | null, phone = "+15555550100") =>
   ({
@@ -16,8 +17,10 @@ const row = (status: string, code: string | null, phone = "+15555550100") =>
   }) as never;
 
 const errored = (code: string, texting: SenderTexting) => presentSenderStatus(row("error", code), "unknown", texting);
-const html = (view: ReturnType<typeof presentSenderStatus>) =>
-  renderToStaticMarkup(createElement(SmsSenderStatusCard, { view }) as ReactNode);
+const overview = textingOverview({
+  country: "CA", sender: { status: "error", phoneNumber: "+15555550100" }, approval: "unknown", registrationForm: false,
+  shared: { kind: "not_requested" }, route: { kind: "none" }, pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
+});
 
 describe("text-message setup problems are explained in words with one next step", () => {
   const codes = Object.keys(RECOVERY_ROUTE_BY_ERROR_CODE);
@@ -46,20 +49,27 @@ describe("text-message setup problems are explained in words with one next step"
     expect(errored("provider_timeout", "paused").detail).toMatch(/Hone has paused this studio's texts/);
   });
 
-  it("the card keeps a setup error's code out of the visible text, as a data attribute only", () => {
-    const out = html(errored("provider_unavailable", "shared"));
-    expect(out).not.toMatch(/Reported reason/);
-    expect(out).not.toMatch(/>provider_unavailable</);
-    expect(out).toContain('data-sender-error-code="provider_unavailable"');
+  it.each(codes)("%s: kept on the status as data, never in its words", (code) => {
+    const view = errored(code, "shared");
+    expect(view.errorCode).toBe(code);
+    expect(`${view.headline} ${view.detail}`).not.toContain(code);
   });
 
-  it("a carrier's rejection reason is still shown to the owner", () => {
+  it("the card says setup stopped, with one next step and no code", () => {
+    const out = renderToStaticMarkup(createElement(TextingOverviewCard, { overview }) as ReactNode);
+    expect(out).toContain("Setup did not finish");
+    expect(out).toContain("contact Hone support");
+    expect(out).not.toMatch(/Reported reason|provider_|finalize_|lease_/);
+    expect(overview.steps).toHaveLength(1);
+  });
+
+  it("a carrier's rejection reason is kept on the status", () => {
     const view = presentSenderStatus(row("awaiting_verification", null, "+18445550100"), "rejected", "none", "Carrier code 30499");
-    expect(html(view)).toContain("Carrier code 30499");
+    expect(view.errorCode).toBe("Carrier code 30499");
   });
 });
 
-describe("the setup page passes the resolved sender to the card", () => {
+describe("the setup page passes the resolved sender to the status", () => {
   it("presentSenderStatus gets the texting value read from the studio's resolved sender", async () => {
     const { readFileSync } = await import("node:fs");
     const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");

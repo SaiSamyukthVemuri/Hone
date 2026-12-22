@@ -512,15 +512,20 @@ describe("approved, not merely active", () => {
     }
   });
   it("no surface says 'Sender active' any more", () => {
-    for (const f of ["lib/sms/sender-status.ts", "app/(app)/settings/integrations/SmsSenderStatusCard.tsx"]) {
+    for (const f of ["lib/sms/sender-status.ts", "lib/sms/texting-overview.ts", "components/sms/TextingOverviewCard.tsx"]) {
       expect(readFileSync(path.join(process.cwd(), f), "utf8"), f).not.toContain("Sender active");
     }
   });
-  it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the card", () => {
+  it("the setup page reads the lookup's answer for every readable view and passes approval and texting to the status, and the overview card reads the same way", () => {
     const page = readFileSync(path.join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
     expect(page).toMatch(/const admin = createAdminClient\(\);\s*const \[reading, recovery\] = await Promise\.all\(\[/);
     expect(page).toMatch(/Promise\.all\(\[\s*smsRead\.ok\s*\?\s*readOwnSenderReading\(\s*admin,\s*studio\.id,\s*smsRead\.sender\?\.status === "active" \|\| smsRead\.sender\?\.status === "awaiting_verification" \? smsRead\.sender\.phone_number : null\s*\)\s*:\s*\{ approval: "unknown" as const, texting: "none" as const, reason: null \},/);
     expect(page).toMatch(/presentSenderStatus\(smsRead, reading\.approval, reading\.texting, reading\.reason\)/);
+    expect(page).toContain("const overview = textingOverview(texting);");
+    expect(page).toContain("<TextingOverviewCard overview={overview} />");
+    const facts = readFileSync(path.join(process.cwd(), "lib/sms/texting-overview-read.ts"), "utf8");
+    expect(facts).toContain('const held = row && (row.status === "active" || row.status === "awaiting_verification") ? row.phone_number : null;');
+    expect(facts).toContain("const reading = await readOwnSenderReading(admin, studio.id, held);");
     const reader = readFileSync(path.join(process.cwd(), "lib/sms/sender-approval-read.ts"), "utf8");
     expect(reader).toContain("resolveStudioSmsSender(admin, studioId)");
     expect(reader).toContain("readStudioSmsPauseState(admin, studioId)");

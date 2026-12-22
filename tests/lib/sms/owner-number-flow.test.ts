@@ -3,14 +3,16 @@ import type { ReactNode } from "react";
 import { pickerSearch, pickerSelect, type PickerContext } from "@/lib/sms/sender-picker";
 import { FakeSmsProvisioningProvider, type FakeProviderScript } from "@/lib/sms/provider/fake-provider";
 import { pickerVisibility } from "@/lib/sms/sender-picker-copy";
-import { presentSenderStatus, senderApproval, type SenderApproval, type StudioSmsSenderState } from "@/lib/sms/sender-status";
+import { presentSenderStatus, senderApproval, type StudioSmsSenderState } from "@/lib/sms/sender-status";
+import type { StudioSenderResolution } from "@/lib/sms/studio-sender";
+import { displayTextNumber, textingOverview, type TextingRoute } from "@/lib/sms/texting-overview";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
 import { InMemoryProvisioningStore, type Row } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
-const { SmsSenderStatusCard } = await import("@/app/(app)/settings/integrations/SmsSenderStatusCard");
+const { TextingOverviewCard } = await import("@/components/sms/TextingOverviewCard");
 const STUDIO = "studio-a";
 const OWNER = "user-owner-a";
 const BASE = "https://twin.example.test";
@@ -67,9 +69,19 @@ function asState(row: Row): StudioSmsSenderState {
     updated_at: "2026-12-07T00:00:00Z",
   } as StudioSmsSenderState;
 }
-const card = (row: Row | undefined, approval: SenderApproval = "unknown") => {
+const NO_SENDER: StudioSenderResolution = { ok: false, reason: "no_active_sender" };
+function routeOf(resolution: StudioSenderResolution): TextingRoute {
+  if (!resolution.ok) return { kind: resolution.reason === "no_active_sender" ? "none" : "unreadable" };
+  return { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 };
+}
+const card = (row: Row | undefined, resolution: StudioSenderResolution = NO_SENDER, campaign: string | null = null) => {
+  const approval = senderApproval(resolution, row?.phoneNumber ?? null, campaign);
   const view = presentSenderStatus({ ok: true, sender: row ? asState(row) : null }, approval);
-  return { view, html: renderToStaticMarkup(createElement(SmsSenderStatusCard, { view }) as ReactNode), picker: pickerVisibility(view.tone, "fake") };
+  const overview = textingOverview({
+    country: "CA", sender: row ? { status: row.status, phoneNumber: row.phoneNumber } : null, approval, registrationForm: false,
+    shared: { kind: "not_requested" }, route: routeOf(resolution), pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
+  });
+  return { view, overview, html: renderToStaticMarkup(createElement(TextingOverviewCard, { overview }) as ReactNode), picker: pickerVisibility(view.tone, "fake") };
 };
 async function chooseAndProvision(script: FakeProviderScript = {}) {
   const provider = new FakeSmsProvisioningProvider(script);
@@ -79,9 +91,10 @@ async function chooseAndProvision(script: FakeProviderScript = {}) {
 describe("before anything: no sender, the picker is offered, and the card does not say setup is unavailable", () => {
   it("no sender: 'No sender configured', picker shown", () => {
     const c = card(undefined);
-    expect(c.html).toContain("No sender configured");
+    expect(c.view.headline).toBe("No sender configured");
+    expect(c.html).toContain("Texting is not set up");
     expect(c.picker).toBe("picker");
-    expect(c.html).not.toMatch(/not available in Hone yet/i);
+    expect(`${c.view.detail} ${c.html}`).not.toMatch(/not available in Hone yet/i);
   });
 });
 describe("search, choose, provision (fake provider), then the card through every approval state", () => {
@@ -94,23 +107,29 @@ describe("search, choose, provision (fake provider), then the card through every
     expect(row.status).toBe("active");
     expect(flow.provider.calls.purchase).toBe(1);
     expect(flow.provider.calls.testSend).toBe(1);
-    const pending = card(row, senderApproval({ ok: false, reason: "no_active_sender" }, chosen, "pending"));
+    const pending = card(row, NO_SENDER, "pending");
+    expect(pending.view).toMatchObject({ headline: "Waiting for approval", phoneNumber: chosen, recovery: "none" });
     expect(pending.html).toContain("Waiting for approval");
-    expect(pending.html).toContain(chosen);
+    expect(pending.html).toContain("No texts go to clients until it is approved");
+    expect(pending.html).toContain(displayTextNumber(chosen));
+    expect(pending.overview.delivers).toBe(false);
     expect(pending.picker).toBe("already_has_sender");
-    const approved = card(row, senderApproval({ ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen }, chosen, "verified"));
-    expect(approved.html).toContain("Verified \u2014 texting active");
+    const approved = card(row, { ok: true, source: "studio", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: chosen }, "verified");
+    expect(approved.view).toMatchObject({ headline: "Verified \u2014 texting active", recovery: "none" });
+    expect(approved.html).toContain("Texting is on");
+    expect(approved.html).not.toContain("Hone support");
     for (const [campaign, headline] of [["failed", "Action required"], ["suspended", "Action required"]] as const) {
-      const c = card(row, senderApproval({ ok: false, reason: "no_active_sender" }, chosen, campaign));
-      expect(c.html).toContain(headline);
-      expect(c.html).toContain('data-testid="sms-sender-support"');
+      const c = card(row, NO_SENDER, campaign);
+      expect(c.view).toMatchObject({ headline, recovery: "support" });
+      expect(c.html).toContain("Contact Hone support");
+      expect(c.overview.delivers).toBe(false);
       expect(c.picker).toBe("already_has_sender");
     }
-    const unknown = card(row, senderApproval({ ok: false, reason: "read_failed" }, chosen, "failed"));
-    expect(unknown.html).toContain("could not be read");
-    expect(unknown.html).not.toContain('data-testid="sms-sender-support"');
-    expect(pending.html).not.toContain('data-testid="sms-sender-support"');
-    expect(approved.html).not.toContain('data-testid="sms-sender-support"');
+    const unknown = card(row, { ok: false, reason: "read_failed" }, "failed");
+    expect(unknown.view.detail).toContain("could not be read");
+    expect(unknown.view.recovery).toBe("none");
+    expect(unknown.html).toContain("makes no claim that texts are going out");
+    for (const c of [unknown, pending]) expect(c.html).not.toContain("Hone support");
   });
 });
 describe("provider error states (fake provider scripted to fail)", () => {
@@ -123,7 +142,7 @@ describe("provider error states (fake provider scripted to fail)", () => {
   it.each([
     ["the purchase", { purchaseFails: "provider_unavailable" }],
     ["the send test", { testSendFails: "provider_unavailable" }],
-  ] as const)("%s fails: not activated, and the card keeps the stored reason (as data, not text) instead of a live number", async (_label, script) => {
+  ] as const)("%s fails: not activated, and the status keeps the stored reason while the card shows neither the reason nor a live number", async (_label, script) => {
     const flow = await chooseAndProvision(script as FakeProviderScript);
     const chosen = (flow.found as { ok: true; candidates: Array<{ phoneNumber: string }> }).candidates[0]!.phoneNumber;
     const out = await flow.select(chosen);
@@ -131,14 +150,16 @@ describe("provider error states (fake provider scripted to fail)", () => {
     const row = store.live(STUDIO);
     expect(row?.status).not.toBe("active");
     const c = card(row);
-    expect(c.html).not.toContain("Verified \u2014 texting active");
+    expect(c.view.headline).toBe("Setup did not finish");
+    expect(c.overview).toMatchObject({ state: "setup_stopped", delivers: false });
+    expect(c.html).not.toContain("Texting is on");
     expect(c.html).not.toContain("Waiting for approval");
     expect(out).toMatchObject({ ok: false, result: "failed", reason: "provider_unavailable", retryable: true, parked: true });
     expect(row?.status).toBe("error");
     expect(row?.lastErrorCode).toBe("provider_unavailable");
     expect(c.view.tone).toBe("attention");
     expect(c.view.recovery).toBe("retry");
-    expect(c.html).toContain('data-sender-error-code="provider_unavailable"');
-    expect(c.html).not.toContain(">provider_unavailable<");
+    expect(c.view.errorCode).toBe("provider_unavailable");
+    expect(`${c.view.headline} ${c.view.detail} ${c.html}`).not.toContain("provider_unavailable");
   });
 });

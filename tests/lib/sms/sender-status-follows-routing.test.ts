@@ -2,9 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { presentSenderStatus, type SenderTexting } from "@/lib/sms/sender-status";
+import { textingOverview, type TextingFacts } from "@/lib/sms/texting-overview";
 
-// SUP-05 follow-up: the card's wording follows the resolved sender (shared, none or paused), which the page reads from
-// reading.texting, and never claims a shared number it cannot show.
 const row = (status: string, code: string | null = null) =>
   ({
     ok: true,
@@ -18,7 +17,7 @@ const row = (status: string, code: string | null = null) =>
 const detail = (status: string, texting: SenderTexting) =>
   presentSenderStatus(row(status, status === "error" ? "provider_timeout" : null), "unknown", texting).detail;
 
-describe("what the card says clients get follows the resolved sender", () => {
+describe("what the status says clients get follows the resolved sender", () => {
   it.each(["error", "off", "released"])("%s, shared: names the shared number", (status) => {
     expect(detail(status, "shared")).toMatch(/Hone's shared (number|sender)/);
   });
@@ -42,7 +41,19 @@ describe("what the card says clients get follows the resolved sender", () => {
 });
 
 describe("the chain's routing: the resolved sender", () => {
-  it("the setup page passes reading.texting to the card", () => {
+  const SHARED = "+14165550100";
+  const errored: TextingFacts = {
+    country: "CA", sender: { status: "error", phoneNumber: null }, approval: "unknown", registrationForm: false,
+    shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED }, pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
+  };
+  it("the overview card names the shared number only when the send path resolves it", () => {
+    expect(textingOverview(errored)).toMatchObject({ delivers: true, sendingFrom: { kind: "shared", phone: SHARED } });
+    expect(textingOverview({ ...errored, route: { kind: "none" } })).toMatchObject({ state: "setup_stopped", delivers: false, sendingFrom: null });
+    expect(textingOverview({ ...errored, pause: "paused" })).toMatchObject({ state: "paused", delivers: false, sendingFrom: null });
+    expect(textingOverview({ ...errored, route: { kind: "unreadable" } })).toMatchObject({ state: "unavailable", delivers: false, sendingFrom: null });
+  });
+
+  it("the setup page passes reading.texting to the status", () => {
     const page = readFileSync(join(process.cwd(), "app/(app)/settings/integrations/text-messaging/page.tsx"), "utf8");
     expect(page).toMatch(/presentSenderStatus\([^)]*reading\.texting[^)]*\)/);
   });
