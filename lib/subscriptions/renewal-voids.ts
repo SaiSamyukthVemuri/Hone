@@ -30,7 +30,6 @@ export type RenewalVoidScope = {
   subscription: string;
   customer: string;
   eventId: string;
-  alertWrittenOff: boolean;
 };
 
 function ownRenewal(invoice: StripeRenewalInvoice | undefined, id: string, scope: RenewalVoidScope): invoice is StripeRenewalInvoice {
@@ -47,22 +46,26 @@ export async function reconcileVoidedRenewals(scope: RenewalVoidScope, deps: Ren
     if (!read.has(id)) read.set(id, deps.readInvoice(id));
     return read.get(id)!;
   };
+  const newestPaidAfter = async (invoice: StripeRenewalInvoice) => {
+    let later: StripeRenewalInvoice | null = null;
+    for (const paidId of paidIds) {
+      const candidate = await fromStripe(paidId);
+      if (ownRenewal(candidate, paidId, scope) && candidate.status === "paid" && candidate.created > invoice.created &&
+          (!later || candidate.created > later.created)) later = candidate;
+    }
+    return later;
+  };
   for (const { invoice_id: invoiceId } of rows.filter((row) => !row.paid)) {
     const invoice = await fromStripe(invoiceId);
     if (!ownRenewal(invoice, invoiceId, scope)) continue;
     if (invoice.status === "void") {
-      let later: StripeRenewalInvoice | null = null;
-      for (const paidId of paidIds) {
-        const candidate = await fromStripe(paidId);
-        if (ownRenewal(candidate, paidId, scope) && candidate.status === "paid" && candidate.created > invoice.created &&
-            (!later || candidate.created > later.created)) later = candidate;
-      }
+      const later = await newestPaidAfter(invoice);
       if (later) {
         await deps.recordVoided({ p_attempt: scope.attempt, p_invoice: invoiceId, p_paid_invoice: later.id, p_event: scope.eventId });
       }
     } else if (invoice.status === "uncollectible") {
       await deps.recordWrittenOff({ p_attempt: scope.attempt, p_invoice: invoiceId });
-      if (!scope.alertWrittenOff) continue;
+      if (!(await newestPaidAfter(invoice))) continue;
       const stored = await deps.alert({
         event: "renewal_written_off_still_locked",
         stripeEventId: scope.eventId,

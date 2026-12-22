@@ -36,7 +36,7 @@ function deps(rows: Row[], atStripe: Record<string, StripeInvoice>, recorded = "
 describe("reconciling owed renewal invoices with Stripe", () => {
   it("records a void only against a paid renewal Stripe created after the voided invoice, and names it", async () => {
     const d = deps([owed("in_a"), paid("in_b")], { in_a: stripeInvoice("in_a", "void", JAN), in_b: stripeInvoice("in_b", "paid", FEB) });
-    await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
+    await reconcileVoidedRenewals(scope, d);
     expect(d.readRenewals).toHaveBeenCalledWith(ATTEMPT);
     expect(d.recordVoided).toHaveBeenCalledWith({ p_attempt: ATTEMPT, p_invoice: "in_a", p_paid_invoice: "in_b", p_event: "evt_b" });
     expect(d.alert).not.toHaveBeenCalled();
@@ -46,7 +46,7 @@ describe("reconciling owed renewal invoices with Stripe", () => {
     const d = deps([paid("in_old"), owed("in_current")], {
       in_old: stripeInvoice("in_old", "paid", JAN), in_current: stripeInvoice("in_current", "void", FEB),
     });
-    await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
+    await reconcileVoidedRenewals(scope, d);
     expect(d.recordVoided).not.toHaveBeenCalled();
   });
 
@@ -54,7 +54,7 @@ describe("reconciling owed renewal invoices with Stripe", () => {
     const d = deps([paid("in_old"), owed("in_a"), paid("in_new")], {
       in_old: stripeInvoice("in_old", "paid", JAN), in_a: stripeInvoice("in_a", "void", FEB), in_new: stripeInvoice("in_new", "paid", MAR),
     });
-    await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
+    await reconcileVoidedRenewals(scope, d);
     expect(d.recordVoided).toHaveBeenCalledWith(expect.objectContaining({ p_invoice: "in_a", p_paid_invoice: "in_new" }));
   });
 
@@ -64,7 +64,7 @@ describe("reconciling owed renewal invoices with Stripe", () => {
       stripeInvoice("in_b", "paid", FEB, { customer: "cus_other" }), stripeInvoice("in_b", "paid", FEB, { live: true }),
     ]) {
       const d = deps([owed("in_a"), paid("in_b")], { in_a: stripeInvoice("in_a", "void", JAN), in_b: later });
-      await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
+      await reconcileVoidedRenewals(scope, d);
       expect(d.recordVoided).not.toHaveBeenCalled();
     }
   });
@@ -72,19 +72,19 @@ describe("reconciling owed renewal invoices with Stripe", () => {
   it.each(["already_voided", "refused", "not_found"])(
     "accepts the database's %s answer without failing the delivery", async (answer) => {
       const d = deps([owed("in_a"), paid("in_b")], { in_a: stripeInvoice("in_a", "void", JAN), in_b: stripeInvoice("in_b", "paid", FEB) }, answer);
-      await expect(reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d)).resolves.toBeUndefined();
+      await expect(reconcileVoidedRenewals(scope, d)).resolves.toBeUndefined();
     });
 
   it("leaves open and draft invoices owed and records nothing", async () => {
     const d = deps([owed("in_a"), owed("in_b")], { in_a: stripeInvoice("in_a", "open", JAN), in_b: stripeInvoice("in_b", "draft", FEB) });
-    await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
+    await reconcileVoidedRenewals(scope, d);
     expect(d.recordVoided).not.toHaveBeenCalled();
     expect(d.recordWrittenOff).not.toHaveBeenCalled();
   });
 
   it("never treats an uncollectible (written-off) invoice as settled: it records the fact for the owner's wording and alerts once", async () => {
     const d = deps([owed("in_a"), paid("in_b")], { in_a: stripeInvoice("in_a", "uncollectible", JAN), in_b: stripeInvoice("in_b", "paid", FEB) });
-    await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
+    await reconcileVoidedRenewals(scope, d);
     expect(d.recordVoided).not.toHaveBeenCalled();
     expect(d.recordWrittenOff).toHaveBeenCalledWith({ p_attempt: ATTEMPT, p_invoice: "in_a" });
     expect(d.alert).toHaveBeenCalledTimes(1);
@@ -94,16 +94,21 @@ describe("reconciling owed renewal invoices with Stripe", () => {
     });
   });
 
-  it("does not repeat the written-off alert when asked not to (a duplicate delivery or a failure)", async () => {
-    const d = deps([owed("in_a")], { in_a: stripeInvoice("in_a", "uncollectible", JAN) });
-    await reconcileVoidedRenewals({ ...scope, alertWrittenOff: false }, d);
+  it.each([
+    ["no renewal is paid", {}],
+    ["only an older renewal is paid", { in_b: stripeInvoice("in_b", "paid", JAN - 86_400) }],
+    ["Stripe does not show the later renewal paid", { in_b: stripeInvoice("in_b", "open", FEB) }],
+  ])("records a written-off invoice but raises no alert when %s", async (_c, others: Record<string, StripeInvoice>) => {
+    const d = deps([owed("in_a"), ...Object.keys(others).map(paid)], { in_a: stripeInvoice("in_a", "uncollectible", JAN), ...others });
+    await reconcileVoidedRenewals(scope, d);
     expect(d.recordWrittenOff).toHaveBeenCalledTimes(1);
     expect(d.alert).not.toHaveBeenCalled();
   });
 
   it("fails the delivery when the written-off alert cannot be stored, so Stripe retries", async () => {
-    const d = deps([owed("in_a")], { in_a: stripeInvoice("in_a", "uncollectible", JAN) }, "voided", false);
-    await expect(reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d)).rejects.toThrow("billing_alert_unavailable");
+    const d = deps([owed("in_a"), paid("in_b")], { in_a: stripeInvoice("in_a", "uncollectible", JAN), in_b: stripeInvoice("in_b", "paid", FEB) },
+      "voided", false);
+    await expect(reconcileVoidedRenewals(scope, d)).rejects.toThrow("billing_alert_unavailable");
   });
 
   it.each([
@@ -114,14 +119,14 @@ describe("reconciling owed renewal invoices with Stripe", () => {
     ["another id", { id: "in_other" }],
   ])("ignores a void Stripe answers for %s", async (_c, over) => {
     const d = deps([owed("in_a"), paid("in_b")], { in_a: stripeInvoice("in_a", "void", JAN, over), in_b: stripeInvoice("in_b", "paid", FEB) });
-    await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
+    await reconcileVoidedRenewals(scope, d);
     expect(d.recordVoided).not.toHaveBeenCalled();
   });
 
   it("a Stripe read error fails the delivery, so Stripe retries", async () => {
     const d = deps([owed("in_a")], {});
     d.readInvoice.mockRejectedValueOnce(new Error("stripe down"));
-    await expect(reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d)).rejects.toThrow("stripe down");
+    await expect(reconcileVoidedRenewals(scope, d)).rejects.toThrow("stripe down");
     expect(d.recordVoided).not.toHaveBeenCalled();
   });
 });
@@ -148,24 +153,14 @@ function webhook(kind: "invoice.paid" | "invoice.payment_failed", result: string
 }
 
 describe("which deliveries reconcile voided renewals", () => {
-  it("a recorded paid renewal reconciles, and may raise the written-off alert", async () => {
-    const w = webhook("invoice.paid", "recorded");
+  // A failure reconciles too, so an invoice already voided behind a paid renewal never locks. A duplicate reconciles again,
+  // because it can be the retry of a delivery that failed after the renewal was stored.
+  it.each([
+    ["invoice.paid", "recorded"], ["invoice.paid", "duplicate"], ["invoice.payment_failed", "recorded"], ["invoice.payment_failed", "duplicate"],
+  ] as const)("%s answered %s reconciles", async (type, result) => {
+    const w = webhook(type, result);
     expect(await w.run()).toBe(200);
-    expect(w.reconcile).toHaveBeenCalledWith({
-      live: false, attempt: ATTEMPT, subscription: "sub_a", customer: "cus_a", eventId: "evt_b", alertWrittenOff: true,
-    });
-  });
-
-  it("a DUPLICATE paid renewal reconciles again (a crash after apply is repaired by the retry) but alerts no more", async () => {
-    const w = webhook("invoice.paid", "duplicate");
-    expect(await w.run()).toBe(200);
-    expect(w.reconcile).toHaveBeenCalledWith(expect.objectContaining({ alertWrittenOff: false }));
-  });
-
-  it("a LATE or out-of-order failure reconciles too, so an invoice already voided behind a paid renewal never locks", async () => {
-    const w = webhook("invoice.payment_failed", "recorded");
-    expect(await w.run()).toBe(200);
-    expect(w.reconcile).toHaveBeenCalledWith(expect.objectContaining({ alertWrittenOff: false }));
+    expect(w.reconcile).toHaveBeenCalledWith({ live: false, attempt: ATTEMPT, subscription: "sub_a", customer: "cus_a", eventId: "evt_b" });
   });
 
   it.each(["refused", "retry_after_initial"])("an apply answer of %s reconciles nothing", async (result) => {
@@ -186,6 +181,6 @@ it.each([[true, true, 1], [true, false, 0], [false, true, 0]] as const)("reconci
     in_a: stripeInvoice("in_a", "void", JAN, { live: owedLive }),
     in_b: stripeInvoice("in_b", "paid", FEB, { live: paidLive }),
   });
-  await reconcileVoidedRenewals({ ...scope, live: true, alertWrittenOff: true }, d);
+  await reconcileVoidedRenewals({ ...scope, live: true }, d);
   expect(d.recordVoided).toHaveBeenCalledTimes(count);
 });

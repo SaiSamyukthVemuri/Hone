@@ -173,31 +173,38 @@ export async function sweepSignupAlerts(
   if (!r.ok) return { claimed: 0, sent: 0, skipped: r.skipped };
   const now = options.now ?? Date.now;
   const worstSendMs = (deps.retry ?? OPS_ALERT_EMAIL_RETRY).budgetMs + SIGNUP_SWEEP_SEND_MARGIN_MS;
+  const outOfTime = () => options.deadlineMs !== undefined && now() + worstSendMs > options.deadlineMs;
   const seen = new Set<string>();
   let claimed = 0;
   let sent = 0;
   while (claimed < limit) {
-    if (options.deadlineMs !== undefined && now() + worstSendMs > options.deadlineMs) {
-      return { claimed, sent, stoppedAtDeadline: true };
-    }
+    if (outOfTime()) return { claimed, sent, stoppedAtDeadline: true };
     let batch: SignupAlertClaim[];
     try {
       batch = await deps.store.claimDue(1);
     } catch {
       return { claimed, sent, skipped: "store_unavailable" };
     }
-    const claim = batch[0];
-    if (!claim) break;
-    if (seen.has(claim.studioId)) {
+    let released = false;
+    let stoppedAtDeadline = false;
+    // Constraint: claim_due_signup_alerts(1) can claim more than one row, and a claimed row that is neither sent nor released is lost.
+    for (const claim of batch) {
+      const late = outOfTime();
+      if (claimed < limit && !seen.has(claim.studioId) && !late) {
+        seen.add(claim.studioId);
+        claimed += 1;
+        sent += await sendClaims([claim], r, deps);
+        continue;
+      }
+      released = true;
+      stoppedAtDeadline ||= late;
       try {
         await deps.store.finish(claim, "pending");
       } catch {
       }
-      break;
     }
-    seen.add(claim.studioId);
-    claimed += 1;
-    sent += await sendClaims([claim], r, deps);
+    if (stoppedAtDeadline) return { claimed, sent, stoppedAtDeadline: true };
+    if (released || batch.length === 0) break;
   }
   return { claimed, sent };
 }

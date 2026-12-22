@@ -9,7 +9,7 @@ import type { Studio } from "@/lib/types/database";
 
 const h = vi.hoisted(() => ({
   rpc: vi.fn(), impact: vi.fn(), actor: vi.fn(), portal: vi.fn(), invoice: vi.fn(),
-  profile: vi.fn(), invoices: vi.fn(), taxEdit: vi.fn(), ids: vi.fn(),
+  profile: vi.fn(), invoices: vi.fn(), taxEdit: vi.fn(), ids: vi.fn(), recovery: vi.fn(),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: h.actor }));
@@ -20,7 +20,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
 // The raw Stripe ids come only from the server-side command, never from the signed-in status call.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: (fn: string, args: unknown) => h.ids(fn, args) }) }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ ownerPortal: h.portal, readNoticeInvoice: h.invoice, billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxId: h.taxEdit }),
+  createBillingStripeClient: () => ({ ownerPortal: h.portal, readNoticeInvoice: h.invoice, billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxId: h.taxEdit, paymentRecovery: h.recovery }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => { throw new Error("redirect " + url); },
@@ -54,6 +54,7 @@ beforeEach(() => {
   h.profile.mockResolvedValue({ hasMethod: true, card: { brand: "visa", last4: "4242", expires: "12/2030" }, taxIds: [], renews: 1798200000, ends: null });
   h.invoices.mockResolvedValue({ rows: [], next: null });
   h.taxEdit.mockResolvedValue(true);
+  h.recovery.mockResolvedValue({ state: "due", amount: 9900, currency: "usd", nextAttempt: null });
 });
 afterEach(() => vi.unstubAllEnvs());
 

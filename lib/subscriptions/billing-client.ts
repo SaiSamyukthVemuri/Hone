@@ -2,7 +2,7 @@ import Stripe from "stripe";
 import type { CancelChange, TierChange } from "./subscription-change";
 import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
-import { readBillingInvoices, readBillingProfile } from "./billing-overview";
+import { readBillingInvoices, readBillingProfile, readPaymentRecovery } from "./billing-overview";
 import { isBillingLive } from "./billing-mode";
 
 export interface BillingPrice {
@@ -175,6 +175,7 @@ export function createBillingStripeClient(
   return {
     billingProfile: (customer: string, subscription: string) => readBillingProfile(stripe, customer, subscription, live),
     billingInvoices: (customer: string, subscription: string, after?: string) => readBillingInvoices(stripe, customer, subscription, live, after),
+    paymentRecovery: (customer: string, subscription: string, invoice: string) => readPaymentRecovery(stripe, customer, subscription, invoice, live),
 
     async applyOwnerChange(change: TierChange): Promise<"applied" | "refused"> {
       const sub = await ownedSubscription(change);

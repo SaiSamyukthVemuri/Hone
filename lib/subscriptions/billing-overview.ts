@@ -14,8 +14,30 @@ export type InvoiceRow = {
 
 export type InvoicePage = { rows: InvoiceRow[]; next: string | null };
 
+type AmountDue = { amount: number; currency: string; nextAttempt: number | null };
+
+export type PaymentRecovery =
+  | ({ state: "due" } & AmountDue)
+  | { state: "void"; newer: ({ id: string; hosted: string } & AmountDue) | null }
+  | { state: "settled" };
+
 function ref(value: string | { id: string } | null | undefined) {
   return typeof value === "string" ? value : value?.id;
+}
+
+function requireOwnInvoice(invoice: Stripe.Invoice, customer: string, subscription: string, live: boolean) {
+  if (invoice.livemode !== live || ref(invoice.customer) !== customer ||
+      ref(invoice.parent?.subscription_details?.subscription) !== subscription) {
+    throw new Error("Unexpected billing invoice");
+  }
+}
+
+function isPayable(invoice: Stripe.Invoice) {
+  return (invoice.status === "open" || invoice.status === "uncollectible") && invoice.amount_remaining > 0;
+}
+
+function amountDue(invoice: Stripe.Invoice): AmountDue {
+  return { amount: invoice.amount_remaining, currency: invoice.currency, nextAttempt: invoice.next_payment_attempt ?? null };
 }
 
 export async function readBillingProfile(stripe: Stripe, customerId: string, subscriptionId: string, live: boolean) {
@@ -53,16 +75,38 @@ export async function readBillingInvoices(stripe: Stripe, customer: string, subs
   const list = await stripe.invoices.list({ customer, subscription, limit: 6, ...(after && { starting_after: after }) });
   const rows: InvoiceRow[] = [];
   for (const invoice of list.data) {
-    if (invoice.livemode !== live || ref(invoice.customer) !== customer || ref(invoice.parent?.subscription_details?.subscription) !== subscription) {
-      throw new Error("Unexpected billing invoice");
-    }
+    requireOwnInvoice(invoice, customer, subscription, live);
     if (!invoice.status || invoice.status === "draft") continue;
     rows.push({
       id: invoice.id, date: invoice.effective_at ?? invoice.created, total: invoice.total,
       currency: invoice.currency, status: invoice.status, pdf: invoicePdfUrl(invoice.invoice_pdf ?? null),
       hosted: hostedInvoiceUrl(invoice.hosted_invoice_url ?? null),
-      payable: (invoice.status === "open" || invoice.status === "uncollectible") && invoice.amount_remaining > 0,
+      payable: isPayable(invoice),
     });
   }
   return { rows, next: list.has_more ? list.data.at(-1)?.id ?? null : null };
+}
+
+// Constraint: only a paid renewal created after a voided invoice clears it at Hone (renewal-voids.ts).
+async function readVoidRecovery(stripe: Stripe, voided: Stripe.Invoice, customer: string, subscription: string, live: boolean): Promise<PaymentRecovery> {
+  const list = await stripe.invoices.list({ customer, subscription, created: { gt: voided.created }, limit: 100 });
+  for (const invoice of list.data) requireOwnInvoice(invoice, customer, subscription, live);
+  const later = list.data.filter(invoice => invoice.billing_reason === "subscription_cycle").sort((a, b) => a.created - b.created);
+  const voidedAt = voided.status_transitions?.voided_at ?? Infinity;
+  if (later.some(invoice => invoice.status === "paid" && (invoice.status_transitions?.paid_at ?? 0) >= voidedAt)) return { state: "settled" };
+  for (const invoice of later) {
+    const hosted = hostedInvoiceUrl(invoice.hosted_invoice_url ?? null);
+    if (hosted && isPayable(invoice)) return { state: "void", newer: { id: invoice.id, hosted, ...amountDue(invoice) } };
+  }
+  return { state: "void", newer: null };
+}
+
+export async function readPaymentRecovery(stripe: Stripe, customer: string, subscription: string, invoiceId: string, live: boolean): Promise<PaymentRecovery> {
+  const invoice = await stripe.invoices.retrieve(invoiceId);
+  requireOwnInvoice(invoice, customer, subscription, live);
+  if (invoice.id !== invoiceId) throw new Error("Unexpected billing invoice");
+  if (invoice.status === "paid") return { state: "settled" };
+  if (invoice.status === "void") return readVoidRecovery(stripe, invoice, customer, subscription, live);
+  if (!isPayable(invoice)) throw new Error("Unexpected billing invoice state");
+  return { state: "due", ...amountDue(invoice) };
 }

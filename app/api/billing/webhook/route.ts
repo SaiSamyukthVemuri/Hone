@@ -75,6 +75,7 @@ export async function POST(request: Request): Promise<Response> {
           stripeEventId: alert.stripeEventId,
           route: "/api/billing/webhook",
           safeDetails: alert.details,
+          dedupeKey: alert.details.invoice_id,
         }),
       });
     };

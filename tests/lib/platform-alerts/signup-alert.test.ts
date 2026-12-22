@@ -259,6 +259,27 @@ describe("the recovery sweep (Codex P2 on #1955: an owed alert must not stay owe
     expect(h.finished.map((f) => f.result)).toEqual(["sent", "sent"]);
   });
 
+  // Seen on a real database: with some query plans 0413's claim_due_signup_alerts(1) marks every owed row and returns them all.
+  it("sends each owed alert once even when one claim hands out every row", async () => {
+    const h = harness({ claims: [CLAIM, second] });
+    h.store.claimDue = async () => h.due.splice(0);
+    const finish = h.store.finish;
+    h.store.finish = async (c, result) => {
+      await finish(c, result);
+      if (result === "pending") h.due.push(c);
+    };
+    expect(await sweepSignupAlerts(h.deps(), 10)).toEqual({ claimed: 2, sent: 2 });
+    expect(h.sent.map((s) => s.key)).toEqual([signupAlertIdempotencyKey(CLAIM.deliveryKey), signupAlertIdempotencyKey(second.deliveryKey)]);
+    expect(h.due).toEqual([]);
+  });
+
+  it("releases what one oversized claim hands out beyond the limit, so those alerts stay owed", async () => {
+    const h = harness({ claims: [CLAIM, second] });
+    h.store.claimDue = async () => h.due.splice(0);
+    expect(await sweepSignupAlerts(h.deps(), 1)).toEqual({ claimed: 1, sent: 1 });
+    expect(h.finished).toEqual([{ claim: CLAIM, result: "sent" }, { claim: second, result: "pending" }]);
+  });
+
   it("claims nothing while the list is unconfigured or there is no transport, so the alerts stay owed", async () => {
     const h = harness();
     expect(await sweepSignupAlerts(h.deps({ env: {} }), 10)).toEqual({ claimed: 0, sent: 0, skipped: "recipient_not_configured" });
