@@ -12,6 +12,7 @@ import {
 } from "@/app/(app)/appointment-settlement-actions";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
+import { SETTLEMENT_ACTION_LABEL } from "@/lib/billing/settlement-types";
 const whoami = getCurrentPractitionerWithStudio as unknown as Mock;
 const client = createClient as unknown as Mock;
 const STUDIO = "0b5f3c1e-7a2d-4c8e-9f10-2a3b4c5d6e7f";
@@ -163,5 +164,31 @@ describe.each(ACTIONS)("%s: visit_is_billed (PY004)", (action, run) => {
     rpc.mockResolvedValue({ data: null, error: { code: "PY004", message: "x" } });
     const out = await run();
     expect(!out.ok && out.code).toBe("visit_billed");
+  });
+});
+const NOT_FOR_US = {
+  code: "23514",
+  message: "settlement_method_unavailable: paid_e_transfer (Interac e-Transfer) is not recorded for a studio whose payment country is US; record paid_other_external",
+};
+describe("e-transfer refused for a US studio", () => {
+  const RUNS = [
+    ["record", () => recordAppointmentSettlementAction(form({ appointment_id: APPT, method: "paid_e_transfer", amount_cents: "4500" }))],
+    ["supersede", () => supersedeAppointmentSettlementAction(form({
+      settlement_id: SETTLEMENT, appointment_id: APPT, method: "paid_e_transfer", amount_cents: "4500", reason: "typed the wrong method",
+    }))],
+  ] as const;
+  it.each(RUNS)("%s names the method to use instead of blaming the owner's permission", async (_action, run) => {
+    rpc.mockResolvedValue({ data: null, error: NOT_FOR_US });
+    const out = await run();
+    expect(out).toEqual({
+      ok: false,
+      code: "settlement_method_unavailable",
+      message: `E-transfer is not used for a US studio, so nothing was recorded. Choose "${SETTLEMENT_ACTION_LABEL.paid_other_external}" instead.`,
+    });
+    expect(out.message).not.toContain("paid_other_external");
+  });
+  it("the same words later in another error are not taken for this refusal", async () => {
+    rpc.mockResolvedValue({ data: null, error: { code: "P0001", message: `wrapped: ${NOT_FOR_US.message}` } });
+    expect(await RUNS[0][1]()).toEqual({ ok: false, code: "unavailable", message: NOT_AUTHORIZED });
   });
 });
