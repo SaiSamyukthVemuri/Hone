@@ -67,6 +67,12 @@ describe("the steps from booked service value to money collected", () => {
     expectExact(m, visits, 12500);
   });
 
+  it("a payment for a visit that is not in the book keeps its own row, so it can still be opened", () => {
+    const m = build([visit("a", "completed", 10000, agreed(10000))], [paid("a", 10000), paid("gone", 4000), paid(undefined, 500)]);
+    expect(m.steps.find((s) => s.key === "unmatched")!.rows.map((r) => [r.appointmentId, r.date, r.cents])).toEqual([["gone", "2026-11-10", 4000], [null, "2026-11-10", 500]]);
+    expect(m.unexplained).toEqual({ cents: 4500, rows: 2 });
+  });
+
   it("money taken without a recorded price is named as unexplained, but a matching payment needs no step", () => {
     expect(build([visit("a", "completed", 10000)], [paid("a", 8000)])).toMatchObject({ unexplained: { cents: -2000, rows: 1 } });
     expect(amounts(build([visit("a", "completed", 10000)], [paid("a", 10000)]))).toEqual({});
