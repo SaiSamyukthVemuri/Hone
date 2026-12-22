@@ -218,6 +218,30 @@ export async function notifyClientOfRefundSafely(args: { studioId: string; refun
   }
 }
 
+const EXTERNAL_RETRY_PAUSES_MS = [1000, 2000];
+const UNCONFIRMED: ReadonlySet<string> = new Set(["send_retry", "send_failed", "claim_failed", "read_failed", "error"]);
+
+// Constraint: no Stripe event retries a cash or e-transfer refund email; false means staff tell the client.
+export async function notifyClientOfExternalRefundSafely(
+  args: { studioId: string; refundId: string },
+  deps?: RefundConfirmationDeps,
+  pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+): Promise<boolean> {
+  if (!refundConfirmationEmailEnabled(deps?.env)) return true;
+  try {
+    const d = deps ?? (await defaultDeps());
+    let outcome = await notifyClientOfRefund(args, d);
+    for (const ms of EXTERNAL_RETRY_PAUSES_MS) {
+      if (outcome !== "send_retry") break;
+      await pause(ms);
+      outcome = await notifyClientOfRefund(args, d);
+    }
+    return !UNCONFIRMED.has(outcome);
+  } catch {
+    return false;
+  }
+}
+
 export function stripeRefundIdsOfEvent(event: { type: string; data: { object: unknown } }): string[] {
   const obj = event.data.object as { id?: unknown; object?: unknown; refunds?: { data?: Array<{ id?: unknown }> } | null };
   const ids = event.type.startsWith("refund.")

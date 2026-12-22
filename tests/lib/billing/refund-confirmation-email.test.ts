@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import {
   REFUND_CONFIRMATION_TEMPLATE_KEY,
+  notifyClientOfExternalRefundSafely,
   notifyClientOfRefund,
   notifyClientsOfStripeRefundEventSafely,
   refundConfirmationDedupeKey,
@@ -266,6 +267,39 @@ describe("refund confirmation: only a settled refund, only once", () => {
   it("a card refund requested weeks ago that settled an hour ago is confirmed: the age runs from settlement", async () => {
     tables.payment_refunds = [refundRow({ requested_at: "2026-11-20T00:00:00.000Z", settled_at: "2026-12-17T11:00:00.000Z" })];
     expect(await notify()).toBe("sent");
+  });
+
+  describe("a cash or e-transfer refund, which no Stripe event retries", () => {
+    const external = (pauses: number[], sendOutcomes: Array<{ ok: boolean; retryable?: boolean }>) =>
+      notifyClientOfExternalRefundSafely({ studioId: STUDIO, refundId: REFUND }, {
+        ...deps(),
+        send: async (m) => { sent.push(m); return sendOutcomes.shift() ?? { ok: true }; },
+      }, async (ms) => { pauses.push(ms); });
+
+    it("tries again after a temporary failure, under the same provider key", async () => {
+      const pauses: number[] = [];
+      expect(await external(pauses, [{ ok: false, retryable: true }, { ok: true }])).toBe(true);
+      expect(new Set(sent.map((m) => m.idempotencyKey)).size).toBe(1);
+      expect(sent).toHaveLength(2);
+      expect(pauses).toHaveLength(1);
+    });
+
+    it("stops after three tries and says the email is not confirmed", async () => {
+      const pauses: number[] = [];
+      expect(await external(pauses, Array(5).fill({ ok: false, retryable: true }))).toBe(false);
+      expect(sent).toHaveLength(3);
+      expect(pauses).toHaveLength(2);
+    });
+
+    it("does not repeat a refusal, and says it is not confirmed", async () => {
+      expect(await external([], [{ ok: false }])).toBe(false);
+      expect(sent).toHaveLength(1);
+    });
+
+    it("has nothing to report when the email is off", async () => {
+      expect(await notifyClientOfExternalRefundSafely({ studioId: STUDIO, refundId: REFUND }, deps({} as NodeJS.ProcessEnv))).toBe(true);
+      expect(sent).toHaveLength(0);
+    });
   });
 
   it.each([

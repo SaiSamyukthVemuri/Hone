@@ -20,10 +20,12 @@ const S = vi.hoisted(() => ({
   injectAttempt: false,
   liveDeployment: false,
   refundNotices: [] as unknown[],
+  refundNoticeConfirmed: true,
   steps: [] as unknown[],
 }));
 vi.mock("@/lib/billing/refund-confirmation-email", () => ({
   notifyClientOfRefundSafely: async (a: unknown) => { S.refundNotices.push(a); return "disabled"; },
+  notifyClientOfExternalRefundSafely: async (a: unknown) => { S.refundNotices.push(a); return S.refundNoticeConfirmed; },
 }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: async () => S.quote }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -86,7 +88,7 @@ beforeEach(() => {
   S.steps = [];
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
-  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundNotices = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
+  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundNotices = []; S.refundNoticeConfirmed = true; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
 });
 describe("who may act", () => {
@@ -179,6 +181,17 @@ describe("transfers and refunds", () => {
       await refundExternalPaymentAction(form(base));
     }
     expect(S.refundNotices).toHaveLength(1);
+  });
+});
+describe("an external refund whose client email could not be sent", () => {
+  const refund = () => refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, kind: "payment_reversal" }));
+  it("stays recorded, and staff are told to let the client know", async () => {
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    const plain = await refund();
+    S.refundNoticeConfirmed = false;
+    const out = await refund();
+    expect(out).toMatchObject({ ok: true, code: plain.code, note: { tone: plain.note.tone } });
+    expect(out.note.message).toBe(`${plain.note.message} Hone couldn't confirm the refund email to the client, so please let them know.`);
   });
 });
 describe("a card for reserved money never reaches Stripe", () => {
