@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
+import { pressGuardRest } from "./helpers/press-guard";
 import { NO_CARD_ON_FILE_REASON, type SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 const { record, waive, finishWaive, refresh, getContext } = vi.hoisted(() => ({ record: vi.fn(), waive: vi.fn(), finishWaive: vi.fn(), refresh: vi.fn(), getContext: vi.fn() }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getQuickCheckoutContextAction: getContext }));
@@ -54,7 +55,10 @@ function control<T extends HTMLElement>(id: string): T {
   if (!element) throw new Error(`Missing ${id}`);
   return element;
 }
-async function click(id: string) { await act(async () => control<HTMLButtonElement>(id).click()); }
+async function click(id: string) {
+  if (id.startsWith("settlement-confirm-")) await pressGuardRest();
+  await act(async () => control<HTMLButtonElement>(id).click());
+}
 async function enter(id: string, value: string) {
   const input = control<HTMLInputElement>(id);
   await act(async () => {
@@ -134,6 +138,7 @@ describe("checkout method selection in the actual session payment card", () => {
     }});
     const confirm = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(el => el.textContent === "Record waiver");
     expect(confirm).toBeTruthy();
+    await pressGuardRest();
     await act(async () => confirm!.click());
     expect(waive).toHaveBeenCalledTimes(1);
     expect(Object.fromEntries(waive.mock.calls[0][0])).toMatchObject({

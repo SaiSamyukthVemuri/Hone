@@ -207,7 +207,7 @@ export function DashboardCheckoutEntry({
     : recordMethod === "still_owes" ? "Record amount owed"
     : recordMethod ? (confirmationCents === null ? "Record payment" : `Record ${formatMoney(confirmationCents, currency)}`)
     : "Complete appointment";
-  const press = usePressGuard(confirmLabel, checking);
+  const press = usePressGuard(confirmLabel, checking, true);
   const confirmDescription = checking ? "Checking the price and payment status for this visit."
     : freeVisit ? "Completes the appointment. No payment is due."
     : reviewWaiver ? "Completes the appointment and waives its fee."

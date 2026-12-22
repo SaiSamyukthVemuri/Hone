@@ -155,7 +155,7 @@ export function ConfirmDialog({
             disabled={pending}
             data-testid="confirm-dialog-confirm"
             {...confirmProps}
-            className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${confirmProps ? "sm:min-w-64" : ""} ${confirmClass}`}
+            className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 ${confirmClass}`}
           >
             {pending ? busyLabel ?? "Working…" : confirmLabel}
           </button>
