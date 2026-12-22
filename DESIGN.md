@@ -37,6 +37,24 @@ Aim for two lines or fewer per helper at its intended width. Move optional
 explanations into a disclosure. Keep essential warnings, consent, clinical
 instructions and payment details visible in full. Never truncate to fit.
 
+## Visual benchmark
+
+The owner chose Books as the visual and interaction benchmark for all of Hone on 22 Dec 2026.
+The visual kit (contract 4b) carries it to the other screens. A colour has one meaning everywhere:
+
+| Colour | Means |
+|---|---|
+| Green | Money in, done, on track |
+| Amber | Needs a person, spending, near a limit |
+| Red | Over, failed, overdue, refused |
+| Blue | Result, target, information, booked |
+| Purple | Comparison, a second series |
+| Grey | Nothing to do |
+
+A word or a shape always goes with the colour. Rose stays reserved for clinical cautions (LAW 11).
+Practitioner and service colours stay data (LAW 10). In a list of categories, such as spending by
+category, the same colours only tell the parts apart.
+
 ## How to read this file
 
 | Tag | Meaning | May an agent act on it? |
@@ -134,6 +152,7 @@ beside them.
 | 2d | **NAV-ACK-SHELL-HANDOFF** — the *transient-surface* case of 2c, and **bounded to `app/(app)/MobileMenu.tsx` + `app/(app)/GlobalSearch.tsx`**. Where a navigation control lives inside a panel that **intentionally unmounts on activation**, the acknowledgement is hosted on that **same surface's persistent retained root**, driven by a `useTransition()` that outlives the panel | LAW 4 |
 | 3 | `components/ui/section-label.tsx` — `SectionLabel` | LAW 1 |
 | 4 | `components/ui/status-pill.tsx` — `StatusPill`; primitive owns shape, caller owns meaning | LAW 9 |
+| 4b | **The visual kit**: tiles, panels, segmented control, switch, options and states in `components/ui/`, and the charts in `components/charts/`, drawn with the `--color-data-*` tokens. Usage: [docs/engineering/visual-kit.md](docs/engineering/visual-kit.md) | LAW 4, 5, 6, 9 |
 | 5 | `components/ui/field.tsx` | LAW 4, 6 |
 | 6 | `components/ui/skeleton.tsx` | LAW 4, 13 |
 | 7 | `components/confirm-dialog.tsx` — `ConfirmDialog` | LAW 4, 7 |
