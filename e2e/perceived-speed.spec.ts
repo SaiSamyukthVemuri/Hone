@@ -204,6 +204,9 @@ async function provesTheTappedControlAcknowledges(
   await expect(liveRegion).toBeAttached();
   await expect(liveRegion).toHaveText("");
 
+  // On a phone the day buttons can start below the first screen, and a click scrolls to them. Scroll first, so only the
+  // control itself moving can change the box.
+  await todayLink.scrollIntoViewIfNeeded();
   const resting = await todayLink.boundingBox();
   expect(resting).not.toBeNull();
   // The 44px interaction floor is a property of the RESTING control.
