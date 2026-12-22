@@ -72,6 +72,7 @@ export function SetupFlow({ options, step: openAt, country, prefill, resume: res
     : picked && picked.phoneNumber !== taken ? picked : null;
   // Constraint: a taken number or a lapsed mobile check takes the owner back to the step that can fix it.
   const shown: SetupStep = path !== "shared" && !chosen ? 1 : step === 3 && path === "dedicated" && !mobileVerified ? 2 : step;
+  if (shown !== step) setStep(shown);
   const accepted = answer.path !== null && answer.ok;
 
   const form = useSetupForm({

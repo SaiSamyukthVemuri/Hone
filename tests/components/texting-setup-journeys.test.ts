@@ -269,6 +269,38 @@ describe("choosing an own Canadian number", () => {
     expect(field("consentClientsOptIn").checked).toBe(true);
     expect(field("testVerificationId")).toBeNull();
   });
+  it.each<[string, () => Promise<unknown>]>([
+    ["a refused request", async () => {
+      calls.select.mockResolvedValue({ ok: false, message: "Number setup did not finish." });
+      await press("Request approval");
+    }],
+    ["a lapsed mobile check", () => act(async () => vi.advanceTimersByTime(600_000))],
+  ])("after %s, checking the mobile again cannot skip the details", async (_name, goBack) => {
+    vi.useFakeTimers();
+    await reachDetails();
+    await verify();
+    await tick("consentClientsOptIn");
+    await tick("consentTestText");
+    await press("Continue");
+    expect(shownStep()).toBe("3");
+    await goBack();
+    expect(shownStep()).toBe("2");
+    await fill("smsDisplayName", "");
+    await fill("helpContact", "junk");
+    await tick("consentClientsOptIn");
+    calls.send.mockResolvedValue({ ok: true, message: "We texted a code.", verificationId: "v2" });
+    calls.check.mockResolvedValue({ ok: true, message: null, verificationId: "v2", verified: true });
+    await press(button("Resend code") ? "Resend code" : "Text me a code");
+    await fill("testCode", "123456");
+    await press("Check code");
+    expect(visible()).toContain("Mobile verified");
+    expect(shownStep()).toBe("2");
+    calls.select.mockClear();
+    await press("Continue");
+    expect(shownStep()).toBe("2");
+    for (const name of ["smsDisplayName", "helpContact", "consentClientsOptIn"]) expect(field(name).getAttribute("aria-invalid"), name).toBe("true");
+    expect(calls.select).not.toHaveBeenCalled();
+  });
   it("a number someone else took goes back to the choice without it", async () => {
     await reachDetails(CANDIDATE, OTHER);
     await verify();
