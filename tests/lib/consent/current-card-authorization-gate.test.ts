@@ -145,21 +145,12 @@ describe("portal page computes current vs out-of-date state", () => {
     expect(PORTAL_PAGE).toMatch(/Review updated authorization/);
   });
 
-  it("the unsigned-templates filter includes out-of-date card_authorization", () => {
-    expect(PORTAL_PAGE).toMatch(
-      /t\.form_type === "card_authorization"[\s\S]{0,200}sig\.template_version !== t\.version/,
-    );
-  });
-
-  it("the unsigned-templates filter does NOT special-case other form_types", () => {
-    // Defense against accidentally forcing every consent re-sign
-    // on every edit. Only card_authorization gets the re-sign
-    // treatment in v1.
-    const filterBlock =
-      PORTAL_PAGE.match(/const unsignedConsentTemplates = consentTemplates\.filter[\s\S]{0,800}\}\)\;/)?.[0] ?? "";
-    expect(filterBlock).not.toMatch(/treatment_consent/);
-    expect(filterBlock).not.toMatch(/photo_consent/);
-    expect(filterBlock).not.toMatch(/policy_acknowledgement/);
+  it("requires re-signing through the one canonical outstanding-forms rule", () => {
+    expect(PORTAL_PAGE).toMatch(/const unsignedConsentTemplates = consentTemplates\.filter\(\(t\) => outstandingById\.get\(t\.id\) === true\)/);
+    expect(PORTAL_PAGE).toMatch(/consentFormOutstanding\(/);
+    const rule = readSrc("lib/consent/outstanding-forms.ts");
+    expect(rule).toMatch(/t\.form_type === "card_authorization"\) return !own\.some\(\(s\) => s\.template_version === t\.version\)/);
+    expect(rule).toMatch(/r\.template_hash === t\.templateHash && r\.response === "accepted"/);
   });
 });
 

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
+import { readBlockSaveGuard } from "../fixtures/block-save-guard";
 
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 
@@ -335,8 +336,9 @@ describe("switching machine or mode clears the collected draft", () => {
   it("the PANEL remounts the collector on any identity change", () => {
     // All four parts, because each one changes what the same numbers mean.
     const src = read(PANEL_SRC);
-    const arm = src.slice(src.indexOf("!blockId && onSettingDraft && mode ?"));
-    expect(arm).toMatch(/key=\{`\$\{chosen\.device\.deviceId\}::\$\{chosen\.profile\.profileId\}::\$\{chosen\.profile\.version\}::\$\{mode\.key\}`\}/);
+    expect(src).toMatch(/const settingIdentity = chosen && mode \? \{\s*deviceId: chosen\.device\.deviceId,\s*profileId: chosen\.profile\.profileId,\s*profileVersion: chosen\.profile\.version,\s*modeKey: mode\.key,\s*\} : null;/);
+    expect(src).toMatch(/const settingKey = settingIdentity && `\$\{settingIdentity\.deviceId\}::\$\{settingIdentity\.profileId\}::\$\{settingIdentity\.profileVersion\}::\$\{settingIdentity\.modeKey\}`;/);
+    expect(src).toMatch(/<MachineSettingDraft\s+frozen=\{settingDraftFrozen\}\s+key=\{settingKey\}/);
   });
 
   it("the PANEL clears the host's draft when NO collector renders", () => {
@@ -988,10 +990,7 @@ describe("switching machine or mode clears the collected draft", () => {
 
     // AND SAVE MUST NOT BE, or the freeze is a trap with no way out: pressing
     // Save again unchanged is the whole recovery.
-    const save = src.match(
-      /onClick=\{submit\}\s*\n\s*disabled=\{([^}]*)\}/,
-    );
-    expect(save, "the Save button's disabled expression was not found").toBeTruthy();
+    const save = readBlockSaveGuard(src);
     // ASSERTED AS THE RULE: Save observes NO unresolved or frozen state at
     // all, whatever it is called. The first spelling named two flags —
     // `saveUnresolved|draftFrozen` — and round 20 added a third, so
@@ -1005,11 +1004,11 @@ describe("switching machine or mode clears the collected draft", () => {
     // the area and closes the form - unmounting the entry and discarding its
     // retry key - and the revision's recovery is the entry's own retry.
     expect(
-      save![1],
+      save,
       "Save must stay live through every CREATE-mode unresolved state — it is the recovery",
     ).not.toMatch(/saveUnresolved|[Ff]rozen/);
     expect(
-      save![1],
+      save,
       "Save must be held while a machine REVISION is unresolved, or it closes the form and discards the retry key",
     ).toMatch(/revisionUnresolved/);
   });
@@ -1048,9 +1047,10 @@ describe("switching machine or mode clears the collected draft", () => {
     ].filter((id) => !["true", "false", "null", "undefined"].includes(id));
 
   it("the host Save observes ONLY a listed set of flags (R1: create-mode flags are listed positively)", () => {
-    const save = read(FORM_SRC).match(/onClick=\{submit\}\s*\n\s*disabled=\{([\s\S]*?)\}\s*\n\s*data-testid="save-treatment-area"/);
-    expect(save, "the Save button's disabled expression was not found - this guard would be blind").toBeTruthy();
-    const ids = saveDisabledIdentifiers(save![1]!);
+    const save = readBlockSaveGuard(read(FORM_SRC));
+    const reuseHold = /Boolean\(reuse\?\.settingsUnavailable\s*\|\|\s*\(reuse\?\.machine\.identity\s*&&\s*!draftMachineSelected\)\)/;
+    expect(save, "Reuse holds Save only while its setup could not be loaded or its required machine is unselected").toMatch(reuseHold);
+    const ids = saveDisabledIdentifiers(save.replace(reuseHold, ""));
     expect(ids.length, "the identifier scan found nothing").toBeGreaterThanOrEqual(5);
     expect(
       ids.filter((id) => !SAVE_DISABLED_ALLOWED.includes(id)),
@@ -1282,8 +1282,9 @@ describe("switching machine or mode clears the collected draft", () => {
     ).toMatch(/const identityFrozen = settingDraftFrozen \|\| revisionUnresolved/);
     // The selector is dead only when NOTHING can be chosen (no native unit AND no existing-workflow option), or while a write or an
     // unresolved save holds it.
-    expect(src).toMatch(/\(selectable\.length === 0 && !legacyMachine\) \|\|\s*selectionPending \|\|\s*identityFrozen/);
-    expect(src).toMatch(/disabled=\{selectionPending \|\| identityFrozen\}/);
+    expect(src).toMatch(/\(pickerDevices\.length === 0 && !legacyMachine\) \|\|\s*selectionPending \|\|\s*identityFrozen\s*\}\s*data-testid="machine-select"/);
+    expect(src).toMatch(/\{pickerDevices\s*\.map\(\(\{ device, profile \}\)/);
+    expect(src).toMatch(/disabled=\{selectionPending \|\| identityFrozen\}\s*aria-pressed=\{m\.key === mode\?\.key\}\s*data-testid=\{`machine-mode-\$\{m\.key\}`\}/);
   });
 
   it("a rejected selection write is SETTLED as a failure, not dropped", () => {

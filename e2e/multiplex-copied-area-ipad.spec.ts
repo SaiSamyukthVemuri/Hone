@@ -2,6 +2,7 @@ import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
 const T = 30_000;
 test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "webkit-ipad-multiplex", "runs in the webkit-ipad-multiplex project"); });
@@ -54,9 +55,9 @@ async function expectReadingsOnCard(page: Page, areaId: string) {
 }
 async function seedCopy() {
   const s = await seedE2eStudio();
-  const member = await seedE2eMember(s);
+  const member = await seedE2eMember(s, { chartingView: "current" });
   for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === XCELL)) {
-    await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
+    await publishMachineContractFixture(c);
   }
   const clientId = randomUUID(), previousSessionId = randomUUID(), todaySessionId = randomUUID(), blockId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, s.studioId, `Synthetic Client ${s.studioId.slice(0, 4)}`, `c-${s.studioId.slice(0, 8)}@example.test`]);

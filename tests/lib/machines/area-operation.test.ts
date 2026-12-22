@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import nodePath from "node:path";
+import { readBlockSaveGuard } from "../../fixtures/block-save-guard";
 
 import {
   AREA_OP_PARAM,
@@ -417,17 +418,16 @@ describe("the create form carries the key in the URL", () => {
     //   resumedNeedsSettings — a resumed save with an EMPTY draft would send
     //               NO key and duplicate (Codex, #922 4305550889).
     const src = read(FORM_SRC);
-    const save = /onClick=\{submit\}[\s\S]{0,400}?disabled=\{([\s\S]*?)\}\s*\n\s*data-testid="save-treatment-area"/.exec(
-      src,
-    );
-    expect(save, "the Save button's disabled expression was not found").toBeTruthy();
+    const save = readBlockSaveGuard(src);
+    expect(src).toMatch(/function runSave\(\): Promise<SaveOutcome> \{\s*const labelOnlyIdle = [^\n]*\n\s*return runSaveFor\([^\n]*\n\s*\}/);
+    expect(src).toMatch(/function runSaveFor\(draft: Draft, labelOnlyIdle: boolean\): Promise<SaveOutcome> \{\s*if \(saveBlocked\) return Promise\.resolve\(\{ status: "held"/);
     for (const term of [
       "pending",
       'resume.state === "checking"',
       'resume.state === "saved"',
       "resumedNeedsSettings",
     ]) {
-      expect(save![1], `Save is not held for ${term}`).toContain(term);
+      expect(save, `Save is not held for ${term}`).toContain(term);
     }
   });
 
