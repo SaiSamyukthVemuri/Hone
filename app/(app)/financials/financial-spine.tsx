@@ -1,6 +1,7 @@
 import Link from "next/link";
 
-import { SectionLabel } from "@/components/ui/section-label";
+import { DataDot } from "@/components/ui/data-dot";
+import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
 import type { FinancialBriefing } from "@/lib/finance/financial-briefing";
 import {
   DISPOSITION_CHAIN_NOT_YET,
@@ -71,10 +72,10 @@ function Unknown({ cause }: { cause: FinancialUnknownCause }) {
   const actionable = ACTIONABLE.has(cause);
   return (
     <div
-      className={`flex gap-2 rounded-md border p-3 ${
+      className={`flex gap-2 rounded-lg p-3 ${
         actionable
-          ? "border-warning-fg/25 bg-warning-surface text-warning-fg"
-          : "border-line bg-surface-sunken text-fg"
+          ? "bg-warning-surface text-warning-fg"
+          : "bg-surface-sunken text-fg"
       }`}
     >
       <Mark cause={cause} />
@@ -109,14 +110,16 @@ function Row({ label, fact }: { label: string; fact: Fact<number> }) {
   );
 }
 
+const PANEL = "flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4";
+
 export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
   const { calendar } = briefing;
   return (
-    <div className="flex w-full max-w-[920px] flex-col gap-8">
+    <div className="flex w-full max-w-[920px] flex-col gap-4">
       <header className="flex flex-col gap-4">
         <h1 className="text-2xl font-semibold tracking-tight">Financials</h1>
 
-        <nav className="flex flex-wrap gap-2" aria-label="Reporting period">
+        <nav className={`${SEGMENT_TRACK} self-start`} aria-label="Reporting period">
           {PERIODS.map((p) => {
             const active = p.key === briefing.period;
             return (
@@ -124,11 +127,7 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
                 key={p.key}
                 href={`/financials?period=${p.key}`}
                 aria-current={active ? "page" : undefined}
-                className={`hone-transition-press inline-flex min-h-[44px] items-center rounded-md border px-4 text-sm ${
-                  active
-                    ? "border-accent bg-accent text-on-accent"
-                    : "border-line-strong text-fg hover:bg-surface-sunken active:scale-[0.97]"
-                }`}
+                className={segmentClass(active)}
               >
                 {p.label}
               </Link>
@@ -142,8 +141,8 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
         </p>
       </header>
 
-      <section className="flex flex-col gap-3">
-        <SectionLabel as="h2">The calendar</SectionLabel>
+      <section className={PANEL}>
+        <h2 className="text-sm font-semibold">The calendar</h2>
         <div className="flex flex-col">
           <Row label="Appointments in this period" fact={calendar.booked} />
           <Row label="Still to happen" fact={calendar.stillToHappen} />
@@ -159,12 +158,12 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
         ) : null}
       </section>
 
-      <section className="flex flex-col gap-2 border-y border-line-strong py-6">
-        <SectionLabel as="h2">Work actually completed</SectionLabel>
+      <section className={PANEL}>
+        <h2 className="flex items-center gap-2 text-sm font-semibold"><DataDot tone="positive" />Work actually completed</h2>
         {calendar.completed.known ? (
-          <p className="text-4xl font-semibold tracking-tight">
+          <p className="text-2xl font-semibold tabular-nums tracking-tight">
             {calendar.completed.value.toLocaleString()}
-            <span className="ml-2 text-base font-normal text-fg-muted">
+            <span className="ml-2 text-sm font-normal text-fg-muted">
               {calendar.completed.value === 1 ? "visit" : "visits"}
             </span>
           </p>
@@ -176,14 +175,14 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
         </p>
       </section>
 
-      <section className="flex flex-col gap-3">
-        <SectionLabel as="h2">Where the completed work went</SectionLabel>
+      <section className={PANEL}>
+        <h2 className="text-sm font-semibold">Where the completed work went</h2>
         <Unknown cause="not_yet_supported" />
         <p className="text-sm text-fg">{DISPOSITION_CHAIN_NOT_YET}</p>
       </section>
 
-      <section className="flex flex-col gap-3">
-        <SectionLabel as="h2">Money in this period</SectionLabel>
+      <section className={PANEL}>
+        <h2 className="text-sm font-semibold">Money in this period</h2>
         <Unknown cause="not_yet_supported" />
         <p className="text-sm text-fg">{MONEY_BRIDGES_NOT_YET}</p>
       </section>
