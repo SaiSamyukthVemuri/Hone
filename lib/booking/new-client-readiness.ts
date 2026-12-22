@@ -177,6 +177,34 @@ export function windowFitsDuration(
   return close - open >= durationMinutes;
 }
 
+type BookingEvidence = Pick<NewClientReadinessEvidence, "services" | "availability">;
+
+function bookableHoursBlockerKeys({ services, availability }: BookingEvidence): NewClientBlockerKey[] {
+  const keys: NewClientBlockerKey[] = [];
+  const bookable = services.ok ? services.services.filter((s) => isBookableByNewClient(s)) : null;
+  const openWindows = availability.ok ? availability.days.filter(isOpenDay) : null;
+  if (bookable?.length === 0) keys.push("consultation_service");
+  if (openWindows?.length === 0) keys.push("availability");
+  if (bookable?.length && openWindows?.length) {
+    const anyPairFits = openWindows.some((w) =>
+      bookable.some((s) => windowFitsDuration(w, s.default_duration_minutes)),
+    );
+    if (!anyPairFits) keys.push("bookable_window");
+  }
+  return keys;
+}
+
+export type BookingPageSignal =
+  | { state: "ready" }
+  | { state: "blocked"; label: string; href: string }
+  | { state: "unknown" };
+
+export function bookingPageSignal(evidence: BookingEvidence & { slug: string | null }): BookingPageSignal {
+  const key = nonEmpty(evidence.slug) ? bookableHoursBlockerKeys(evidence)[0] : "booking_link";
+  if (key) return { state: "blocked", ...BLOCKERS[key] };
+  return evidence.services.ok && evidence.availability.ok ? { state: "ready" } : { state: "unknown" };
+}
+
 export function computeNewClientReadiness(
   evidence: NewClientReadinessEvidence,
 ): NewClientReadiness {
@@ -206,22 +234,7 @@ export function computeNewClientReadiness(
   ) {
     proven.push("booking_settings");
   }
-  if (services.ok && !services.services.some((s) => isBookableByNewClient(s))) {
-    if (structuralApplies) proven.push("consultation_service");
-  }
-  if (availability.ok && !availability.days.some(isOpenDay)) {
-    if (structuralApplies) proven.push("availability");
-  }
-  if (services.ok && availability.ok) {
-    const bookable = services.services.filter((s) => isBookableByNewClient(s));
-    const openWindows = availability.days.filter(isOpenDay);
-    const anyPairFits = openWindows.some((w) =>
-      bookable.some((s) => windowFitsDuration(w, s.default_duration_minutes)),
-    );
-    if (bookable.length > 0 && openWindows.length > 0 && !anyPairFits) {
-      if (structuralApplies) proven.push("bookable_window");
-    }
-  }
+  if (structuralApplies) proven.push(...bookableHoursBlockerKeys({ services, availability }));
   if (treatmentConsent.ok && !treatmentConsent.ready) {
     proven.push("treatment_consent");
   }

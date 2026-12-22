@@ -1,6 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getActiveServices } from "@/lib/booking/queries";
+import { bookingPageSignal, type BookingPageSignal } from "@/lib/booking/new-client-readiness";
+import { getStudioWideDefaultsSafe } from "@/lib/booking/studio-wide-availability";
 import {
   CONSENT_SETTINGS_HREF,
   getTreatmentConsentReadiness,
@@ -32,7 +34,7 @@ export type GettingStarted = {
 export type GettingStartedSignals = {
   studioName: string;
   practitionerName: string;
-  hasSlug: boolean;
+  bookingPage: BookingPageSignal;
   activeServices: number;
   appointments: number;
   clients: number;
@@ -65,7 +67,8 @@ export function checklistLinkDestination(href: string): string {
   if (path === "/records" || path.startsWith("/records/")) return "records";
   if (path === "/settings/profile") return "profile settings";
   if (path === "/settings/services") return "services";
-  if (path === "/settings/booking") return "booking settings";
+  if (path === "/settings/booking" || path.startsWith("/settings/booking/")) return "booking settings";
+  if (path === "/settings/availability") return "availability";
   if (path === "/settings/payments") return "payment settings";
   if (path === "/settings/consent") return "consent settings";
   if (path === "/settings/studio/email") return "email settings";
@@ -141,13 +144,22 @@ export function buildGettingStarted(
           s.activeServices > 0,
           "/settings/services",
         ),
-        auto(
-          "booking-page",
-          "Booking page available",
-          "Your public booking link needs a studio URL and at least one service.",
-          s.hasSlug && s.activeServices > 0,
-          "/settings/booking",
-        ),
+        s.bookingPage.state === "unknown"
+          ? review(
+              "booking-page",
+              "Booking page available",
+              "Couldn't check your opening hours just now. Open Availability to confirm.",
+              "/settings/availability",
+            )
+          : auto(
+              "booking-page",
+              "Booking page available",
+              s.bookingPage.state === "blocked"
+                ? s.bookingPage.label
+                : "Your booking link, a consultation service and an open day are set up.",
+              s.bookingPage.state === "ready",
+              s.bookingPage.state === "blocked" ? s.bookingPage.href : "/settings/booking",
+            ),
       ],
     },
     {
@@ -376,11 +388,10 @@ export function buildGettingStarted(
           true,
           null,
         ),
-        auto(
+        review(
           "stripe-connect",
           "Stripe Connect (per studio)",
           "Connect status, payouts, and live/test readiness are shown in Settings \u2192 Payments.",
-          true,
           "/settings/payments",
         ),
       ],
@@ -423,6 +434,7 @@ export async function getGettingStartedSignals(
     treatmentConsent,
     blocksRes,
     notesRes,
+    availability,
   ] = await Promise.all([
     getActiveServices(studio.id),
     count("appointments"),
@@ -452,6 +464,10 @@ export async function getGettingStartedSignals(
       .is("deleted_at", null)
       .order("started_at", { ascending: false })
       .limit(NOTE_SIGNAL_CAP + 1),
+    getStudioWideDefaultsSafe(supabase, studio.id).then(
+      (days) => ({ ok: true, days }) as const,
+      () => ({ ok: false }) as const,
+    ),
   ]);
 
   const blockRows = blocksRes.data;
@@ -476,7 +492,10 @@ export async function getGettingStartedSignals(
     (b) => (b.electrolysis_entries?.length ?? 0) >= EMBEDDED_ROW_CEILING,
   );
 
+  const bookingPage = bookingPageSignal({ slug: studio.slug, services: { ok: true, services }, availability });
+
   const nextStepSignalsAvailable =
+    bookingPage.state !== "unknown" &&
     !appointments.error &&
     !clients.error &&
     !sterile.error &&
@@ -496,7 +515,7 @@ export async function getGettingStartedSignals(
   return {
     studioName: studio.name,
     practitionerName,
-    hasSlug: !!studio.slug,
+    bookingPage,
     activeServices: services.length,
     appointments: appointments.count ?? 0,
     clients: clients.count ?? 0,
@@ -531,7 +550,7 @@ export async function readGettingStartedComplete(
 ): Promise<boolean> {
   try {
     const signals = await getGettingStartedSignals(studio, practitionerName, opts);
-    if (signals.liveTreatmentConsent === null) return false;
+    if (signals.liveTreatmentConsent === null || signals.bookingPage.state === "unknown") return false;
     return isGettingStartedComplete(buildGettingStarted(signals));
   } catch {
     return false;

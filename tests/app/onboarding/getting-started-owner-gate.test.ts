@@ -31,7 +31,7 @@ function paymentsItem(paymentAttempts: number | null) {
   const signals = {
     studioName: "Synthetic Studio",
     practitionerName: "Synthetic",
-    hasSlug: true,
+    bookingPage: { state: "ready" as const },
     activeServices: 1,
     appointments: 1,
     clients: 1,
