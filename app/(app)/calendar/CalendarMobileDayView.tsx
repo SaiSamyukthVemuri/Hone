@@ -18,6 +18,7 @@ import type {
 import { addDays, minutesToHHMM, type TimeFormat } from "@/lib/booking/tz";
 import { HOUR_END, HOUR_START } from "./calendar-constants";
 import { QuickBookDrawer, type QuickBookClient } from "./QuickBookDrawer";
+import { DrawerLayer } from "./DrawerLayer";
 import { QuickBlockDrawer, type QuickBlockDraft } from "./QuickBlockDrawer";
 import { DragActionChooser, type DragRangeDraft } from "./DragActionChooser";
 import { TimedBlockEditDrawer } from "./TimedBlockEditDrawer";
@@ -310,6 +311,7 @@ export function CalendarMobileDayView({
         +
       </button>
 
+      <DrawerLayer open={chooserDraft !== null}>
       <DragActionChooser
         open={chooserDraft !== null}
         draft={chooserDraft}
@@ -335,7 +337,9 @@ export function CalendarMobileDayView({
           setChooserDraft(null);
         }}
       />
+      </DrawerLayer>
 
+      <DrawerLayer open={draft !== null}>
       <QuickBookDrawer
         open={draft !== null}
         draft={draft}
@@ -349,6 +353,8 @@ export function CalendarMobileDayView({
         currentPractitionerName={currentPractitionerName}
         onClose={() => setDraft(null)}
       />
+      </DrawerLayer>
+      <DrawerLayer open={blockDraft !== null}>
       <QuickBlockDrawer
         open={blockDraft !== null}
         draft={blockDraft}
@@ -356,6 +362,8 @@ export function CalendarMobileDayView({
         onClose={() => setBlockDraft(null)}
         scope={quickBlockScopeFor({ names: blockScopeNames, isOwner, currentPractitionerId, currentPractitionerName })}
       />
+      </DrawerLayer>
+      <DrawerLayer open={editingBlock !== null}>
       <TimedBlockEditDrawer
         block={editingBlock}
         blockScopeNames={blockScopeNames}
@@ -364,6 +372,7 @@ export function CalendarMobileDayView({
         timeFormat={timeFormat}
         onClose={() => setEditingBlock(null)}
       />
+      </DrawerLayer>
     </div>
   );
 }

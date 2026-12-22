@@ -158,7 +158,7 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
       await loginAsOwner(page, seed);
       await openDashboard(page);
       await expect(page.getByText("No appointments today.")).toHaveCount(1);
-      const emptyCard = page.locator("div.border-dashed").filter({
+      const emptyCard = page.getByTestId("dashboard-empty-day").filter({
         hasText: "No appointments today.",
       });
       await expect(emptyCard).toHaveCount(1);
@@ -173,20 +173,23 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
       ).toHaveCount(0);
       await expectNoHorizontalScroll(page);
     });
-    test("a non-empty day still summarises appointment and client counts", async ({
+    test("today's count is in the tile, and the day summary shows only for another day", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();
       await seedE2eDashboardMemoryClient(seed, { cautionNote: null });
       await loginAsOwner(page, seed);
       await openDashboard(page);
+      await expect(page.getByTestId("tile-today")).toContainText("1 booked");
       const strip = page.getByTestId("dashboard-summary-strip");
-      await expect(strip.getByTestId("summary-appointments-value")).toHaveText("1");
-      await expect(strip.getByTestId("summary-clients-sublabel")).toHaveText("1 client");
+      await expect(strip).toHaveCount(0);
       await expect(page.getByText("No appointments today.")).toHaveCount(0);
       const bookToday = page.getByRole("main").getByRole("link", { name: "Book appointment" });
       await expect(bookToday).toHaveCount(1);
       await expect(bookToday).toHaveAttribute("href", "/calendar");
+      await page.getByTestId("dashboard-next-day").click();
+      await expect(strip.getByTestId("summary-appointments-value")).toHaveText("0");
+      await expect(page.getByTestId("tile-today")).toContainText("1 booked");
     });
     test("Review intake opens the canonical practitioner surface for the right client and intake", async ({
       page,

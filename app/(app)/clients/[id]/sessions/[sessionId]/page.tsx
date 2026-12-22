@@ -1062,7 +1062,7 @@ function LaserEntriesSection({
 }) {
   if (entries.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="rounded-lg border border-neutral-200 bg-white px-5 py-8 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
         No entries yet.
       </div>
     );

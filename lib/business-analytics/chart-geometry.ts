@@ -40,6 +40,16 @@ export function segmentShares(parts: ReadonlyArray<{ key: string; value: number 
   return clean.map((p) => ({ ...p, fraction: p.value / total }));
 }
 
+export function ringPartAt(shares: ReadonlyArray<{ key: string; fraction: number }>, x: number, y: number): string | null {
+  const turn = (Math.atan2(x, -y) / (2 * Math.PI) + 1) % 1;
+  let end = 0;
+  for (const s of shares) {
+    end += s.fraction;
+    if (turn < end) return s.key;
+  }
+  return shares.at(-1)?.key ?? null;
+}
+
 export type LinePoint = { x: number; y: number };
 
 export function drawnValues(values: ReadonlyArray<number | null>, slots: number): Array<number | null> {

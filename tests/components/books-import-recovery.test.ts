@@ -7,6 +7,7 @@ import type { PracticeFinanceApi } from "@/components/practice-finance/api";
 import { syntheticStudio } from "@/preview/financials/synthetic";
 
 const submit = vi.hoisted(() => vi.fn());
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/financials/books/actions", () => ({ importBatchAction: submit }));
 let api: PracticeFinanceApi;
 vi.mock("@/components/practice-finance/practice-finance-app", () => ({
@@ -21,7 +22,7 @@ it.each(["partial", "disconnected"])("withholds stale reports after a %s import 
   const el = document.createElement("div");
   const root = createRoot(el);
   try {
-    act(() => root.render(createElement(BooksClient, { data: syntheticStudio({ multi: false, taxKnown: false }).data, studioId: "demo" })));
+    act(() => root.render(createElement(BooksClient, { data: syntheticStudio({ multi: false, taxKnown: false }).data, reads: { service: Promise.resolve({ ok: false as const, reason: "read_failed" as const }), owed: Promise.resolve({ status: "off" as const }) }, studioId: "demo" })));
     const input = { clientRequestId: "request", source: "CSV", expenses: [], income: [] };
     submit.mockResolvedValueOnce({ ok: false, message: "Invalid date" });
     await act(async () => { await api.importBatch(input); });

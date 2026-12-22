@@ -3,7 +3,9 @@ import type { CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch } from "@/lib/practice-finance/data";
 import type { ExpenseFormInput, PracticeExpense } from "@/lib/practice-finance/expense";
 import type { ExternalIncome, ExternalIncomeInput } from "@/lib/practice-finance/income";
+import type { OutstandingRead } from "@/lib/practice-finance/outstanding";
 import type { RecurringExpense } from "@/lib/practice-finance/recurring";
+import type { ServiceBookRead } from "@/lib/practice-finance/service-book";
 import type { ReceiptFields } from "@/lib/vendor/freshbos/receipt-normalize";
 
 export type SaveExpenseResult =
@@ -20,8 +22,12 @@ export type ImportInput = { clientRequestId: string; source: string; expenses: E
 
 export type Done = { ok: true } | { ok: false; message: string };
 
+export type OverviewReads = { readonly service: Promise<ServiceBookRead>; readonly owed: Promise<OutstandingRead> };
+
 type ImportInputs = Parameters<typeof import("@/lib/practice-finance/notion-import").planImport>[0];
 export interface PracticeFinanceApi {
+  loadServiceBook(start: string, end: string): Promise<ServiceBookRead>;
+  loadOutstanding(): Promise<OutstandingRead>;
   importHistory(start: string, end: string): Promise<{ expenses: ImportInputs["existingExpenses"]; income: ImportInputs["existingIncome"] } | null>;
   saveExpense(input: { id?: string; clientRequestId: string; form: ExpenseFormInput }): Promise<SaveExpenseResult>;
   voidExpense(id: string): Promise<{ ok: boolean }>;

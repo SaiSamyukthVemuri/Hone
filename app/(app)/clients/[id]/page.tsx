@@ -757,7 +757,7 @@ export default async function ClientCheatSheetPage({
             <span
               aria-hidden
               data-testid="client-profile-avatar"
-              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface-sunken text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
+              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
             >
               {clientAvatarInitials(clientDisplay)}
             </span>
@@ -887,13 +887,19 @@ export default async function ClientCheatSheetPage({
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
 
       {activeTab === "overview" && (
-        <div data-testid="profile-overview-grid" className="grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]">
+        <div data-testid="profile-overview-grid" className={cx("grid gap-[15px] lg:grid-cols-[minmax(0,1.85fr)_minmax(0,1fr)] lg:items-start lg:gap-[22px]", client.allergies && "lg:grid-rows-[auto_auto_1fr]")}>
           <div data-testid="profile-memory-row" className="grid gap-2.5 md:grid-cols-2 md:gap-3.5 lg:col-span-2">
             {pinnedNotesCard}
             <RememberToday briefing={beforeToday} timeZone={studio.timezone} />
           </div>
 
-          <div className="flex min-w-0 flex-col gap-3.5 md:gap-[18px]">
+          {client.allergies && (
+            <div className="min-w-0 lg:col-start-2">
+              <ClinicalCautionBox text={client.allergies} />
+            </div>
+          )}
+
+          <div className={cx("flex min-w-0 flex-col gap-3.5 md:gap-[18px]", client.allergies && "lg:col-start-1 lg:row-span-2 lg:row-start-2")}>
             <LastVisitCard
               timeZone={studio.timezone}
               clientId={client.id}
@@ -919,11 +925,7 @@ export default async function ClientCheatSheetPage({
             <ImportedTreatmentMemoryPanel importedMemory={importedMemory} />
           </div>
 
-          <aside aria-label="Supporting client information" className="flex min-w-0 flex-col gap-3.5 md:gap-[18px]">
-            {client.allergies && (
-              <ClinicalCautionBox text={client.allergies} />
-            )}
-
+          <aside aria-label="Supporting client information" className={cx("flex min-w-0 flex-col gap-3.5 md:gap-[18px]", client.allergies && "lg:col-start-2")}>
             <NeedsAttention
               briefing={beforeToday}
               editHref={`/clients/${client.id}/edit`}

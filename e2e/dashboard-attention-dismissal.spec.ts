@@ -105,7 +105,9 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     const start = await counts(page);
     expect(start.clients).toBe(3);
     expect(start.items).toBeGreaterThanOrEqual(3);
-    await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
+    await expect(page.getByTestId("tile-attention").locator("strong")).toHaveText(String(start.clients));
+    await expect(page.getByTestId("tile-attention")).toContainText(`${start.items} items`);
+    await expect(page.getByTestId("dashboard-tiles")).not.toContainText(/clients to review/i);
     const before = await moneyHashes(seed);
     await page.locator("li[data-attention-client]").filter({ hasText: unpaid.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
     await expect(heading).toHaveText(`${start.clients} clients, ${start.items - 1} ${start.items - 1 === 1 ? "item" : "items"}`, { timeout: T });
@@ -196,7 +198,7 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page.getByTestId("attention-dismissals-unavailable")).toHaveCount(0);
     await expect(page.locator("main")).not.toContainText(/could not read your dismissed/i);
     await expect(page.getByTestId("needs-attention-unpaid-toggle")).toBeVisible();
-    await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
+    await expect(page.getByTestId("dashboard-tiles")).not.toContainText(/clients to review/i);
   });
   (UNPAID_ON ? test.skip : test)("unpaid gate OFF: no unpaid section, even at ?unpaid=all; the one count and other reminders still work", async ({ page }) => {
     const { seed, unpaid, partial, intakeClient } = await seedStudioWithMoney();
@@ -217,7 +219,7 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       const main = page.locator("main");
       await expect(main).not.toContainText(/not fully paid|Payment could not be checked|Show all outstanding|unpaid balances/i);
       await expectNoAmount(page);
-      await expect(page.getByTestId("dashboard-summary-strip")).not.toContainText(/clients to review/i);
+      await expect(page.getByTestId("dashboard-tiles")).not.toContainText(/clients to review/i);
       if (!GATE_ON) {
         await expect(page.getByTestId("attention-dismiss")).toHaveCount(0);
         await expect(page.getByTestId("attention-dismissed")).toHaveCount(0);

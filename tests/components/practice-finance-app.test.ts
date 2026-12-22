@@ -6,11 +6,12 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { Donut } from "@/components/practice-finance/charts";
+import { Donut } from "@/components/charts/donut";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import { memoryApi } from "@/preview/financials/memory-api";
 import { syntheticStudio } from "@/preview/financials/synthetic";
+import { syntheticReads } from "@/preview/financials/synthetic-overview";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -26,7 +27,7 @@ function mount(multi = false, taxKnown = false, tweak?: (d: ReturnType<typeof sy
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
-  act(() => root!.render(createElement(PracticeFinanceApp, { data, api })));
+  act(() => root!.render(createElement(PracticeFinanceApp, { data, api, reads: syntheticReads(data, visits, multi).reads })));
   return { data, api };
 }
 const text = () => host!.textContent ?? "";
@@ -98,6 +99,7 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("Mar 15 to 31, 2026");
     expect(text()).toContain("May 1 to 10, 2026");
     expect(text()).toContain("Refundable deposits paid");
+    expect(text()).toContain("Card disputes are not taken off. Check Stripe.");
     setValue(from!, "2024-11-01");
     expect(text()).toContain("isn't available here");
   });
@@ -360,7 +362,7 @@ it("shows net refunds separately without inflating the positive share", () => {
   document.body.append(host);
   root = createRoot(host);
   act(() => root!.render(createElement(Donut, {
-    parts: [{ key: "rent", label: "Rent", cents: 10000, color: "red" }, { key: "ppe", label: "PPE", cents: -5000, color: "blue" }],
+    parts: [{ key: "rent", label: "Rent", value: 10000, tone: "result" }, { key: "ppe", label: "PPE", value: -5000, tone: "positive" }],
     total: 5000, format: String, centerLabel: "Total",
   })));
   expect(text()).toContain("Total5000");

@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const h = vi.hoisted(() => ({ role: "owner", money: vi.fn(), unpaid: vi.fn() }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/link", () => ({ default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never) }));
+vi.mock("next/link", () => ({ default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never), useLinkStatus: () => ({ pending: false }) }));
 vi.mock("@/lib/finance/practice-money", () => ({ loadPracticeMoneyFigures: h.money }));
 vi.mock("@/lib/dashboard/unpaid-attention", () => ({ loadUnpaidAttention: h.unpaid, UNPAID_DEFAULT_WINDOW_DAYS: 90 }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -59,6 +59,7 @@ describe("every figure taken off the dashboard has a home on the owner's Financi
     expect(figure(html, "Payments charged")).toBe("2");
     expect(figure(html, "Refunds")).toBe("3");
     expect(html).toContain("Values are based on booked service prices, not collected live payments.");
+    expect(html).toContain('href="/financials/books#service-value"');
   });
 
   it.each([["today"], ["week"], ["month"]])("reads the %s figures for the signed-in owner's studio", async (period) => {

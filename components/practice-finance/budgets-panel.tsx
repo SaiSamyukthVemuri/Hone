@@ -10,7 +10,7 @@ import { decimal } from "@/lib/practice-finance/format";
 
 import type { PracticeFinanceApi } from "./api";
 import { Notice } from "./bits";
-import { Panel } from "./charts";
+import { Panel } from "@/components/ui/panel";
 
 export function BudgetsPanel({ api, plan, categories, currency, onSaved }: { api: PracticeFinanceApi; plan: BudgetPlan; categories: CategorySet; currency: string; onSaved: (p: BudgetPlan) => void }) {
   const ops = pickableCategories(categories).filter((c) => c.kind === "operating");

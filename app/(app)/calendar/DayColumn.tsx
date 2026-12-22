@@ -45,6 +45,8 @@ import {
   ROW_MINUTES,
   VISIBLE_MINUTES,
 } from "./calendar-constants";
+import { AppointmentStatusMark } from "./AppointmentStatusMark";
+import { DrawerLayer } from "./DrawerLayer";
 import { NowLine } from "./NowLine";
 import { calendarBlockScopeLabel, quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import { appointmentCardClasses } from "@/lib/calendar/service-colors";
@@ -206,6 +208,11 @@ export function DayColumn({
   } | null>(null);
   const [dragState, setDragState] = useState<DragState | null>(null);
   const buttonRef = useRef<HTMLButtonElement | null>(null);
+  const groupButtonRef = useRef<HTMLButtonElement | null>(null);
+  function openGroup(button: HTMLButtonElement, ids: string[]) {
+    groupButtonRef.current = button;
+    setOverlapIds(ids);
+  }
 
   const gridTopMinutes = HOUR_START * 60;
   const tintRegions: Array<{ top: number; height: number }> = [];
@@ -693,15 +700,17 @@ export function DayColumn({
               "--appointment-lane-right": `calc(${100 * (lane.columns - lane.column - 1) / lane.columns}% + 4px)`,
             } as CSSProperties}
             title={[...titleParts, statusTag].filter(Boolean).join(" · ")}
-            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:brightness-[0.97] dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
+            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:shadow-lift hover:brightness-[0.97] active:shadow-none active:brightness-95 dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
           >
             {twoLine ? (
               <>
-                <div className="flex min-w-0 gap-1 font-semibold">
+                <div className="flex min-w-0 items-center gap-1 font-semibold">
+                  {noShow && <AppointmentStatusMark status={ds} />}
                   {noShow && <span className="shrink-0">No-show ·</span>}
                   <span className="truncate">{clientName}</span>
                 </div>
-                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-80">
+                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-90">
+                  {trailingTag && <AppointmentStatusMark status={ds} />}
                   <span className="truncate">
                     {timeRange}
                     {trailingTag ? ` · ${trailingTag}` : ""}
@@ -721,13 +730,14 @@ export function DayColumn({
                   />
                 )}
                 {serviceName && (
-                  <div className="truncate text-[10px] opacity-70">
+                  <div className="truncate text-[10px] opacity-90">
                     {serviceName}
                   </div>
                 )}
               </>
             ) : (
               <div className="truncate font-semibold">
+                <AppointmentStatusMark status={ds} className="mr-1 align-[-2px]" />
                 {noShow && "No-show · "}
                 {practitionerIdentity && (
                   <span
@@ -736,7 +746,7 @@ export function DayColumn({
                   />
                 )}
                 {clientName}{" "}
-                <span className="font-normal tabular-nums opacity-70">
+                <span className="font-normal tabular-nums opacity-90">
                   {timeRange}
                   {trailingTag ? ` · ${trailingTag}` : ""}
                 </span>
@@ -751,7 +761,7 @@ export function DayColumn({
             <button key={group.ids.join(":")} type="button" style={{ top: group.top, height: group.height }}
               aria-label={`Choose from ${group.ids.length} calendar items`}
               className="absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 border-neutral-500 bg-neutral-100 px-2 py-1 text-left text-sm text-neutral-900 dark:bg-neutral-900 dark:text-neutral-100"
-              onClick={(event) => { event.stopPropagation(); setOverlapIds(group.ids); }}>
+              onClick={(event) => { event.stopPropagation(); openGroup(event.currentTarget, group.ids); }}>
               <span className="block font-semibold">{group.ids.length} calendar items</span>
             </button>
           );
@@ -765,14 +775,15 @@ export function DayColumn({
           onClick={(event) => {
             event.stopPropagation();
             if (members.length === 1) setPreview(a);
-            else setOverlapIds(group.ids);
+            else openGroup(event.currentTarget, group.ids);
           }}>
           {members.length === 1 ? <OverlapAppointmentSummary showPractitioner={practitionerCapacityEnabled && !teamColumn} appointment={a} tz={tz} timeFormat={timeFormat} /> : <OverlapSummaryRows members={members} height={group.height} showPractitioner={practitionerCapacityEnabled && !teamColumn} tz={tz} timeFormat={timeFormat} />}
         </button>;
       })}
-      <AppointmentOverlapChooser blockScopeNames={blockScopeNames} timedBlocks={selectedBlocks} onSelectBlock={(block) => setEditingBlock(block)} appointments={selectedOverlaps} tz={tz} timeFormat={timeFormat} returnTo={returnTo}
-        onClose={() => setOverlapIds(null)} onSelect={(a) => setPreview(a)} />
+      <AppointmentOverlapChooser blockScopeNames={blockScopeNames} timedBlocks={selectedBlocks} onSelectBlock={(block) => { groupButtonRef.current?.focus({ preventScroll: true }); setEditingBlock(block); }} appointments={selectedOverlaps} tz={tz} timeFormat={timeFormat} returnTo={returnTo}
+        onClose={() => setOverlapIds(null)} onSelect={(a) => { groupButtonRef.current?.focus({ preventScroll: true }); setPreview(a); }} />
 
+      <DrawerLayer open={draft !== null}>
       <QuickBookDrawer
         open={draft !== null}
         draft={draft}
@@ -787,7 +798,9 @@ export function DayColumn({
         preferredPractitionerId={teamColumn?.practitionerId ?? undefined}
         onClose={() => setDraft(null)}
       />
+      </DrawerLayer>
 
+      <DrawerLayer open={chooserDraft !== null}>
       <DragActionChooser
         open={chooserDraft !== null}
         timeFormat={timeFormat}
@@ -803,6 +816,7 @@ export function DayColumn({
         onCancel={() => setChooserDraft(null)}
         onBook={() => {
           if (!chooserDraft) return;
+          buttonRef.current?.focus({ preventScroll: true });
           setDraft({
             localDate: chooserDraft.date,
             localTime: chooserDraft.startLocal,
@@ -812,6 +826,7 @@ export function DayColumn({
         }}
         onBlock={() => {
           if (!chooserDraft) return;
+          buttonRef.current?.focus({ preventScroll: true });
           setBlockDraft({
             localDate: chooserDraft.date,
             startLocal: chooserDraft.startLocal,
@@ -820,7 +835,9 @@ export function DayColumn({
           setChooserDraft(null);
         }}
       />
+      </DrawerLayer>
 
+      <DrawerLayer open={blockDraft !== null}>
       <QuickBlockDrawer
         open={blockDraft !== null}
         draft={blockDraft}
@@ -829,7 +846,9 @@ export function DayColumn({
 
         scope={quickBlockScopeFor({ names: blockScopeNames, isOwner, currentPractitionerId, currentPractitionerName })}
       />
+      </DrawerLayer>
 
+      <DrawerLayer open={editingBlock !== null}>
       <TimedBlockEditDrawer
         block={editingBlock}
         blockScopeNames={blockScopeNames}
@@ -838,7 +857,9 @@ export function DayColumn({
         timeFormat={timeFormat}
         onClose={() => setEditingBlock(null)}
       />
+      </DrawerLayer>
 
+      <DrawerLayer open={preview !== null}>
       <AppointmentPreviewDrawer
         appointment={preview}
         studioTimezone={tz}
@@ -846,6 +867,7 @@ export function DayColumn({
         returnTo={returnTo}
         onClose={() => setPreview(null)}
       />
+      </DrawerLayer>
     </div>
   );
 }
@@ -926,7 +948,7 @@ function BlockoutCard({
           <div className="truncate font-medium">
             {purpose && <span aria-hidden="true" className="mr-1">{purpose.glyph}</span>}{label}
             {scope && <span data-block-scope="" className="font-normal"> · {scope}</span>}{" "}
-            <span className="opacity-70">· {startLocal}–{endLocal}</span>
+            <span className="opacity-90">· {startLocal}–{endLocal}</span>
           </div>
         )}
       </div>

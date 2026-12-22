@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { act, createElement, type ComponentProps } from "react";
+import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
@@ -79,8 +80,8 @@ describe("checkout method selection in the actual session payment card", () => {
   it.each(["paid_e_transfer", "paid_cash", "paid_other_external"] as const)("records the confirmed %s amount without a card or Stripe call", async method => {
     await show(cardless, method);
     const choices = [...host.querySelectorAll<HTMLButtonElement>("fieldset button")];
-    expect(choices.map(button => button.textContent)).toEqual(["Card", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]);
-    expect(choices.filter(button => button.disabled).map(button => button.textContent)).toEqual(["Card"]);
+    expect(choices.map(accessibleName)).toEqual(["Card", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]);
+    expect(choices.filter(button => button.disabled).map(accessibleName)).toEqual(["Card"]);
     expect(host.querySelector('a[href*="tab=messages"]')).toBeNull();
     expect(control(`settlement-open-${method}`).getAttribute("aria-pressed")).toBe("true");
     expect(control(`settlement-confirm-${method}`).textContent).toBe("Confirm payment · $90.00 CAD");

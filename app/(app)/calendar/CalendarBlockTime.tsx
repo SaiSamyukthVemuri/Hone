@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
+import { DrawerLayer } from "./DrawerLayer";
 import { QuickBlockDrawer, type QuickBlockDraft } from "./QuickBlockDrawer";
 
 export function CalendarBlockTime({ showTrigger = true, date, studioTimezone, blockScopeNames, isOwner, currentPractitionerId, currentPractitionerName }: {
@@ -17,8 +18,8 @@ export function CalendarBlockTime({ showTrigger = true, date, studioTimezone, bl
         Block time
       </Button>
     )}
-    <QuickBlockDrawer open={draft !== null} draft={draft}
+    <DrawerLayer open={draft !== null}><QuickBlockDrawer open={draft !== null} draft={draft}
       studioTimezone={studioTimezone} onClose={() => setDraft(null)}
-      scope={quickBlockScopeFor({ names: blockScopeNames, isOwner, currentPractitionerId, currentPractitionerName })} />
+      scope={quickBlockScopeFor({ names: blockScopeNames, isOwner, currentPractitionerId, currentPractitionerName })} /></DrawerLayer>
   </>;
 }

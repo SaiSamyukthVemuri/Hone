@@ -1,10 +1,6 @@
 import { PendingLink } from "@/components/pending-link";
+import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
 import type { RosterScope } from "@/lib/dashboard/roster-scope";
-
-const SEGMENT =
-  "inline-flex min-h-[44px] items-center justify-center px-3 text-sm font-medium focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
-const ACTIVE = " bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900";
-const IDLE = " text-neutral-700 hover:bg-neutral-100 dark:text-neutral-200 dark:hover:bg-neutral-800";
 
 export function RosterScopeToggle({
   scope,
@@ -23,15 +19,15 @@ export function RosterScopeToggle({
     <nav
       aria-label="Show appointments for"
       data-testid="roster-scope"
-      className="inline-flex shrink-0 overflow-hidden rounded-lg border border-neutral-300 dark:border-neutral-700"
+      className={`${SEGMENT_TRACK} shrink-0`}
     >
-      {options.map((o, i) => (
+      {options.map((o) => (
         <PendingLink
           key={o.key}
           href={o.href}
           data-scope={o.key}
           aria-current={scope === o.key ? "page" : undefined}
-          className={SEGMENT + (scope === o.key ? ACTIVE : IDLE) + (i > 0 ? " border-l border-neutral-300 dark:border-neutral-700" : "")}
+          className={segmentClass(scope === o.key)}
           pendingLabel="Loading…"
         >
           {o.label}

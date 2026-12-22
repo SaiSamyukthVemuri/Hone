@@ -63,10 +63,10 @@ test.describe("Portal V6 booking steps", () => {
       await expect(servicePrice).toBeVisible();
       expect(await page.content()).not.toMatch(/1234567|\$12345\.67/);
       if (vp.name === "desktop") {
-        const treatment = page.getByRole("combobox", { name: /^Treatment\b/ });
-        await treatment.selectOption({ label: "Second service · 30 min" });
+        const treatment = page.getByRole("group", { name: "Treatment" });
+        await treatment.getByRole("radio", { name: "Second service", exact: true }).check();
         await expect(page.getByText("$12345.67 before tax · $0 due today", { exact: true })).toBeVisible();
-        await treatment.selectOption({ label: `${seed.serviceName} · 30 min` });
+        await treatment.getByRole("radio", { name: seed.serviceName, exact: true }).check();
         await expect(servicePrice).toBeVisible();
       }
       const firstTime = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).first();

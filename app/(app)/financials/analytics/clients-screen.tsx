@@ -2,6 +2,10 @@ import type { ReactNode } from "react";
 
 import { PendingLink } from "@/components/pending-link";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { DataDot } from "@/components/ui/data-dot";
+import type { DataTone } from "@/components/ui/data-tone";
+import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
+import { StatusPill } from "@/components/ui/status-pill";
 import {
   ANALYTICS_ACCESS_NOTE,
   BEYOND_USUAL_FILTER_NOTE,
@@ -24,7 +28,7 @@ import type { OverviewView } from "@/lib/business-analytics/overview-model";
 import { overviewQuery, type OverviewParams } from "@/lib/business-analytics/overview-params";
 import { DEFAULT_BEYOND_USUAL_FACTOR } from "@/lib/business-analytics/visit-metrics";
 
-import { BUTTON, CLIENTS_PATH, Controls, OVERVIEW_PATH, PageTitle, Tabs } from "./overview-screen";
+import { BIG, BUTTON, CLIENTS_PATH, Controls, OVERVIEW_PATH, PageTitle, Tabs } from "./overview-screen";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 function shownDate(iso: string | null): string {
@@ -32,7 +36,6 @@ function shownDate(iso: string | null): string {
   return m ? `${Number(m[3])} ${MONTHS[Number(m[2]) - 1]} ${m[1]}` : "Not available";
 }
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const BIG = "text-3xl font-semibold tabular-nums tracking-tight text-fg";
 
 export type ClientsScreenProps = {
   view: OverviewView;
@@ -43,11 +46,11 @@ export type ClientsScreenProps = {
   format: (cents: number) => string;
 };
 
-function FigureCard<T>({ id, title, figure, children }: { id: string; title: string; figure: Figure<T>; children: (v: T) => ReactNode }) {
+function FigureCard<T>({ id, title, figure, tone, children }: { id: string; title: string; figure: Figure<T>; tone: DataTone; children: (v: T) => ReactNode }) {
   return (
     <section aria-labelledby={id} className="space-y-2 rounded-xl border border-line bg-surface p-4" data-figure={id}>
-      <h3 id={id} className="text-sm font-medium text-fg-muted">{title}</h3>
-      {figure.available ? children(figure.value) : <p className="text-sm text-fg" role="status">{FIGURE_UNAVAILABLE_COPY[figure.reason]}</p>}
+      <h3 id={id} className="flex items-center gap-2 text-xs text-fg-muted"><DataDot tone={tone} />{title}</h3>
+      {figure.available ? children(figure.value) : <p className="text-sm text-fg-muted" role="status">{FIGURE_UNAVAILABLE_COPY[figure.reason]}</p>}
     </section>
   );
 }
@@ -95,7 +98,7 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
   const href = (patch: Partial<ClientsParams>) => `${CLIENTS_PATH}${clientsQuery(base, clients, patch)}`;
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <header className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <PageTitle />
@@ -121,14 +124,14 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
         ) : null}
       </header>
 
-      <section aria-label="Headline figures" className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <FigureCard id="cl-seen" title="Clients seen" figure={view.activeClients}>
+      <section aria-label="Headline figures" className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <FigureCard id="cl-seen" title="Clients seen" tone="result" figure={view.activeClients}>
           {(a) => <p className={BIG}>{a.count}</p>}
         </FigureCard>
-        <FigureCard id="cl-visits" title="Completed visits" figure={view.completedVisits}>
+        <FigureCard id="cl-visits" title="Completed visits" tone="result" figure={view.completedVisits}>
           {(v) => <p className={BIG}>{v.count}</p>}
         </FigureCard>
-        <FigureCard id="cl-collected" title="Collected (by visit date)" figure={view.collected}>
+        <FigureCard id="cl-collected" title="Collected (by visit date)" tone="positive" figure={view.collected}>
           {(c) => (
             <p className={BIG}>
               {formatWhole(c.headlineCents)}
@@ -136,23 +139,23 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
             </p>
           )}
         </FigureCard>
-        <FigureCard id="cl-beyond" title="Beyond their usual visit interval" figure={view.beyondUsual}>
+        <FigureCard id="cl-beyond" title="Beyond their usual visit interval" tone={view.beyondUsual.available && view.beyondUsual.value.count === 0 ? "neutral" : "attention"} figure={view.beyondUsual}>
           {(b) => <p className={BIG}>{b.count}</p>}
         </FigureCard>
       </section>
 
       <section aria-labelledby="cl-table-h" className="space-y-3" data-clients-table="">
-        <h2 id="cl-table-h" className="text-xl font-semibold tracking-tight text-fg">Clients seen</h2>
+        <h2 id="cl-table-h" className="text-lg font-semibold tracking-tight text-fg">Clients seen</h2>
         <p className="hidden text-sm text-fg-muted print:block" data-print-only-note="">{CLIENTS_PRINT_NOTE}</p>
         <div className="space-y-3 print:hidden" data-print-hidden="">
           {table.available ? (
             <>
-              <nav aria-label="Filter clients" className="flex flex-wrap gap-2">
+              <nav aria-label="Filter clients" className={SEGMENT_TRACK}>
                 {CHIPS.map(({ chip, label }) => {
                   const n = chip === "all" ? table.value.chipCounts.all : chip === "no_next_booking" ? table.value.chipCounts.noNextBooking : table.value.chipCounts.beyondUsual;
                   if (n === null) {
                     return (
-                      <span key={chip} aria-disabled="true" data-chip-unavailable="" className="inline-flex items-center rounded-full border border-line bg-surface px-3 py-1 text-sm text-fg-muted">
+                      <span key={chip} aria-disabled="true" data-chip-unavailable="" className="inline-flex min-h-[44px] items-center px-3 text-sm text-fg-muted">
                         {label} (not available)
                       </span>
                     );
@@ -162,7 +165,7 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
                       key={chip}
                       href={href({ chip, page: 1 })}
                       aria-current={table.value.chip === chip ? "true" : undefined}
-                      className={cx("inline-flex items-center rounded-full border border-line px-3 py-1 text-sm", FOCUS_RING, table.value.chip === chip ? "bg-surface-sunken font-semibold text-fg" : "bg-surface text-fg-muted")}
+                      className={segmentClass(table.value.chip === chip)}
                     >
                       {label} ({n === null ? "not available" : n})
                     </PendingLink>
@@ -176,9 +179,9 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
                 <div className="overflow-x-auto rounded-xl border border-line bg-surface">
                   <table className="w-full min-w-[56rem] text-sm">
                     <thead>
-                      <tr className="border-b border-line text-left text-fg-muted">
+                      <tr className="border-b border-line bg-surface-sunken text-left text-xs text-fg-muted">
                         {COLUMNS.map((c) => (
-                          <th key={c.key} scope="col" aria-sort={c.sort && c.sort === table.value.sort && !columnUnknown(c.key, table.value) ? "descending" : undefined} className={cx("px-3 py-2 font-medium", c.align === "right" && "text-right")}>
+                          <th key={c.key} scope="col" aria-sort={c.sort && c.sort === table.value.sort && !columnUnknown(c.key, table.value) ? "descending" : undefined} className={cx("px-3 py-2.5 font-medium", c.align === "right" && "text-right")}>
                             {c.sort ? (
                               <PendingLink href={href({ sort: c.sort, page: 1 })} className={cx("underline-offset-2 hover:underline", FOCUS_RING, c.sort === table.value.sort && "font-semibold text-fg")}>{c.label}</PendingLink>
                             ) : (
@@ -191,14 +194,14 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
                     <tbody>
                       {table.value.rows.map((r) => (
                         <tr key={r.rowKey} className="border-b border-line last:border-0">
-                          <th scope="row" className="px-3 py-2 text-left font-medium text-fg">{r.name}</th>
-                          <td className="px-3 py-2 text-fg-muted">{shownDate(r.firstVisitDate)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{r.periodVisits}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{r.periodPaidCents === null ? "Not available" : format(r.periodPaidCents)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{!table.value.lifetime.available || r.lifetimePaidCents === null ? "Not available" : format(r.lifetimePaidCents)}</td>
-                          <td className="px-3 py-2 text-right tabular-nums">{r.averageGapDays === null ? "Not available" : `${Math.round(r.averageGapDays)} days`}</td>
-                          <td className="px-3 py-2 text-fg-muted">{shownDate(r.lastVisitDate)}</td>
-                          <td className="px-3 py-2 text-fg-muted">{followUp(r)}</td>
+                          <th scope="row" className="px-3 py-2.5 text-left font-medium text-fg">{r.name}</th>
+                          <td className="px-3 py-2.5 text-fg-muted">{shownDate(r.firstVisitDate)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{r.periodVisits}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{r.periodPaidCents === null ? "Not available" : format(r.periodPaidCents)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{!table.value.lifetime.available || r.lifetimePaidCents === null ? "Not available" : format(r.lifetimePaidCents)}</td>
+                          <td className="px-3 py-2.5 text-right tabular-nums">{r.averageGapDays === null ? "Not available" : `${Math.round(r.averageGapDays)} days`}</td>
+                          <td className="px-3 py-2.5 text-fg-muted">{shownDate(r.lastVisitDate)}</td>
+                          <td className="px-3 py-2.5 text-fg-muted">{r.hasNextBooking === false || r.beyondUsual === true ? <StatusPill tone="warning">{followUp(r)}</StatusPill> : followUp(r)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -246,7 +249,7 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
 
       <section aria-labelledby="cl-recon-h" className="space-y-2">
         <details className="rounded-xl border border-line bg-surface p-4" data-reconciliation="">
-          <summary id="cl-recon-h" className="cursor-pointer text-sm font-medium text-fg">Paid in period: how the clients&rsquo; money adds up</summary>
+          <summary id="cl-recon-h" className={cx("cursor-pointer text-sm font-semibold text-fg", FOCUS_RING)}>Paid in period: how the clients&rsquo; money adds up</summary>
           <div className="mt-3 space-y-2 text-sm">
             <p className="text-fg-muted">{CLIENTS_RECON_INTRO}</p>
             {view.clientsReconciliation && view.clientsReconciliation.available ? (

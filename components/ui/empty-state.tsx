@@ -7,6 +7,7 @@ export type EmptyStateProps = {
   description: ReactNode;
   action?: ReactNode;
   headingLevel?: 2 | 3 | 4 | 5 | 6;
+  inset?: boolean;
   className?: string;
 };
 
@@ -15,14 +16,15 @@ export function EmptyState({
   description,
   action,
   headingLevel,
+  inset = false,
   className,
 }: EmptyStateProps) {
   const Title = headingLevel ? (`h${headingLevel}` as const) : "p";
   return (
     <div
       className={cx(
-        "flex flex-col items-center gap-2 rounded-lg border border-dashed border-line-strong",
-        "bg-surface-sunken px-5 py-12 text-center",
+        "flex flex-col items-center gap-2 text-center",
+        inset ? "px-2 py-6" : "rounded-lg border border-line bg-surface px-5 py-12",
         className,
       )}
     >

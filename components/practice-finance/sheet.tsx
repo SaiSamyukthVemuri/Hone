@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 
+import { Presence } from "@/components/motion/presence";
 import { Button } from "@/components/ui/button";
 import { money, shortDate } from "@/lib/practice-finance/format";
 import type { DrillRow } from "@/lib/practice-finance/drill";
@@ -30,18 +31,19 @@ export function Sheet({ open, title, onClose, children, wide = false }: { open: 
       if (opener.current instanceof HTMLElement) opener.current.focus();
     };
   }, [open, onClose]);
-  if (!open) return null;
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div aria-hidden="true" className="absolute inset-0 bg-black/40" />
-      <div ref={panel} role="dialog" aria-modal="true" aria-labelledby={titleId} className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-xl sm:rounded-2xl ${wide ? "max-w-3xl" : "max-w-xl"}`}>
-        <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
-          <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
-          <Button size="sm" variant="quiet" onClick={onClose}>Close</Button>
+    <Presence open={open} returnFocus={false}>
+      <div className="fixed inset-0 z-50 flex items-end justify-center sm:items-center sm:p-4" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+        <div aria-hidden="true" data-motion="backdrop" className="absolute inset-0 bg-black/40" />
+        <div ref={panel} data-motion="sheet" role="dialog" aria-modal="true" aria-labelledby={titleId} className={`relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-2xl bg-surface shadow-xl sm:rounded-2xl ${wide ? "max-w-3xl" : "max-w-xl"}`}>
+          <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-3">
+            <h2 id={titleId} className="text-lg font-semibold">{title}</h2>
+            <Button size="sm" variant="quiet" onClick={onClose}>Close</Button>
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">{children}</div>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]">{children}</div>
       </div>
-    </div>
+    </Presence>
   );
 }
 

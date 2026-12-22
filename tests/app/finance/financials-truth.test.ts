@@ -544,7 +544,7 @@ describe("NC-mobile/a11y — order carries the meaning, colour never does", () =
   });
 
   it("headings are real headings, not styled captions", () => {
-    const h2s = CODE.spine.match(/<SectionLabel as="h2">/g) ?? [];
+    const h2s = CODE.spine.match(/<h2 className="[^"]*text-sm font-semibold[^"]*">/g) ?? [];
     expect(h2s.length).toBeGreaterThanOrEqual(4);
     expect((CODE.spine.match(/<h1/g) ?? []).length).toBe(1);
   });

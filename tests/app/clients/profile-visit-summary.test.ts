@@ -35,6 +35,29 @@ describe("three distinct values, none replacing another", () => {
     expect(cell(out, "profile-last-visit")).not.toContain("Oct 20");
   });
 });
+describe("the next visit reads first, and a tile that opens somewhere is one target", () => {
+  const out = html({ lastVisit: { kind: "appointment", id: "a9", at: "2026-10-30T15:00:00Z" }, next: { id: "a10", at: "2026-11-12T15:00:00Z" }, chartedSessions: 2 });
+  const classes = (id: string) => out.match(new RegExp(`data-testid="${id}" class="([^"]*)"`))![1]!;
+  it("puts Next appointment before Last visit", () => {
+    expect(out.indexOf("profile-next-appointment")).toBeLessThan(out.indexOf("profile-last-visit"));
+  });
+  it("covers the whole tile with its link, and gives a tile with nothing to open no hover", () => {
+    for (const id of ["profile-next-appointment", "profile-last-visit"]) {
+      expect(cell(out, id)).toContain("after:inset-0");
+      expect(classes(id)).toContain("cursor-pointer");
+    }
+    for (const id of ["profile-last-charted-treatment", "profile-charted-sessions"]) {
+      expect(cell(out, id)).not.toContain("<a ");
+      expect(classes(id)).not.toContain("cursor-pointer");
+    }
+  });
+  it("links each tile to the visit it names, with the date alone as the link's name", () => {
+    expect(cell(out, "profile-next-appointment")).toContain('href="/calendar/a10"');
+    expect(cell(out, "profile-last-visit")).toContain('href="/calendar/a9"');
+    const link = cell(out, "profile-last-visit").match(/<a [^>]*>(.*?)<\/a>/)![0];
+    expect([...link.matchAll(/>([^<>]+)</g)].map((m) => m[1]).join("")).toBe("Oct 30, 2026");
+  });
+});
 describe("the fourth cell counts charted sessions", () => {
   it("shows the count from treatment intelligence", () => {
     expect(cell(html({ chartedSessions: 13 }), "profile-charted-sessions")).toContain(">13<");

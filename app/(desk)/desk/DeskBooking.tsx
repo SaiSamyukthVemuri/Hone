@@ -4,7 +4,11 @@ import { useEffect, useRef, useState, useTransition, type FormEvent } from "reac
 import { useRouter } from "next/navigation";
 import type { DeskBookingClient, DeskBookingOptions, DeskOpening } from "@/lib/desk/booking";
 import { Button } from "@/components/ui/button";
+import { DISCLOSURE_CHEVRON, FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { ErrorState } from "@/components/ui/feedback-state";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
+import { Option } from "@/components/ui/option";
+import { SuccessCheck } from "@/components/ui/success-check";
 import { addDays, todayInTz } from "@/lib/booking/tz";
 import { formatStudioDateTime, formatStudioTime } from "@/lib/desk/time";
 import {
@@ -33,10 +37,12 @@ export function DeskBooking({ studioId, options: suppliedOptions, initiallyOpen,
   const [options, setOptions] = useState<DeskBookingOptions | null>(initiallyOpen ? scopedOptions : null);
   const [loading, startLoading] = useTransition();
   const [notice, setNotice] = useState("");
+  const [saved, setSaved] = useState(false);
   const panel = useRef<HTMLElement>(null);
 
   function start() {
     setNotice("");
+    setSaved(false);
     if (scopedOptions) { setOptions(scopedOptions); return; }
     startLoading(async () => {
       try {
@@ -50,8 +56,9 @@ export function DeskBooking({ studioId, options: suppliedOptions, initiallyOpen,
     });
   }
 
-  function close(message = "") {
+  function close(message = "", booked = false) {
     setOptions(null);
+    setSaved(booked);
     setNotice(message);
     requestAnimationFrame(() => panel.current?.querySelector("button")?.focus());
   }
@@ -60,14 +67,15 @@ export function DeskBooking({ studioId, options: suppliedOptions, initiallyOpen,
     <section ref={panel} aria-label="Desk booking" className="space-y-3">
       {!options && <Button type="button" variant="primary" pending={loading} disabled={context.visiblePractitionerIds?.length === 0}
         onClick={start}>Find an opening</Button>}
-      {notice && <p role="status" className="text-sm">{notice}</p>}
+      {notice && <p role="status" className={cx("flex items-start gap-2 rounded-lg px-4 py-3 text-sm", saved ? "bg-success-surface text-success-fg" : "bg-warning-surface text-warning-fg")}>
+        {saved && <span className="mt-0.5 flex"><SuccessCheck /></span>}{notice}</p>}
       {options && <DeskBookingForm {...context} options={options} onClose={close} />}
     </section>
   );
 }
 
 function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds, initialPractitionerId, initialStartTime, onBooked }:
-  BookingContext & { options: DeskBookingOptions; onClose: (message?: string) => void }) {
+  BookingContext & { options: DeskBookingOptions; onClose: (message?: string, booked?: boolean) => void }) {
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   const today = todayInTz(options.timezone);
@@ -99,10 +107,8 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
   }
 
   function openingButton(time: DeskOpening) {
-    return <Button type="button" key={time.practitionerId + time.start} className="h-auto justify-start whitespace-normal text-left"
-      onClick={() => { setError(""); setOpening(time); }}>
-      {formatStudioDateTime(time.start, options.timezone)} · {time.practitionerName} · until {formatStudioTime(time.end, options.timezone)}
-    </Button>;
+    return <Option key={time.practitionerId + time.start} kind="button" selected={false} onClick={() => { setError(""); setOpening(time); }}
+      label={`${formatStudioDateTime(time.start, options.timezone)} · ${time.practitionerName}`} description={`until ${formatStudioTime(time.end, options.timezone)}`} />;
   }
 
   function clearTimes() {
@@ -165,7 +171,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
         if (result.ok) {
           onBooked?.(opening.date, opening.practitionerId);
           router.refresh();
-          onClose(`Booked ${formatStudioDateTime(opening.start, options.timezone)} with ${opening.practitionerName}. No booking confirmation was sent.`);
+          onClose(`Booked ${formatStudioDateTime(opening.start, options.timezone)} with ${opening.practitionerName}. No booking confirmation was sent.`, true);
         } else {
           clearTimes();
           setError(result.error);
@@ -182,7 +188,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
     <fieldset disabled={pending} aria-busy={pending} className="min-w-0 space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5">
       <div className="flex items-center justify-between gap-2">
         <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">{opening ? "Book appointment" : "Find an opening"}</h2>
-        <Button type="button" size="sm" variant="quiet" onClick={() => onClose()}>Close</Button>
+        <Button type="button" variant="quiet" onClick={() => onClose()}>Close</Button>
       </div>
       {!opening && <>
         {options.services.length === 0 ? <p className="text-sm">No services are available for booking.</p> :
@@ -202,9 +208,9 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
             <FieldLabel label="Through"><input type="date" required min={from} max={from ? addDays(from, 6) : undefined}
               value={through} className={fieldControlClass()} onChange={e => { clearTimes(); setThrough(e.target.value); }} /></FieldLabel>
             {from && <div className="flex flex-wrap gap-1 sm:col-span-2">
-              <Button type="button" size="sm" variant="quiet" aria-pressed={through === from}
+              <Button type="button" variant="quiet" className="aria-pressed:bg-surface-sunken aria-pressed:text-fg" aria-pressed={through === from}
                 onClick={() => { clearTimes(); setThrough(from); }}>Selected day</Button>
-              <Button type="button" size="sm" variant="quiet" aria-pressed={through === addDays(from, 6)}
+              <Button type="button" variant="quiet" className="aria-pressed:bg-surface-sunken aria-pressed:text-fg" aria-pressed={through === addDays(from, 6)}
                 onClick={() => { clearTimes(); setThrough(addDays(from, 6)); }}>Next 7 days</Button>
             </div>}
             <FieldLabel label="Time of day"><select value={timeWindow} className={fieldControlClass()} onChange={event => {
@@ -223,20 +229,21 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
           <h3 className="text-sm font-semibold">First opening per practitioner</h3>
           <p className="text-xs text-fg-muted">{options.timezone}</p>
           {times.length === 0 && <p role="status" className="text-sm">No openings match. Try another service, practitioner, or time window.</p>}
-          <div className="flex flex-wrap gap-2">{[...firstByPractitioner.values()].map(openingButton)}</div>
-          {otherTimes.length > 0 && <details className="space-y-2">
-            <summary className="cursor-pointer text-sm font-medium">Other available times</summary>
-            <div className="flex flex-wrap gap-2">{otherTimes.slice(0, shownCount).map(openingButton)}</div>
-            {otherTimes.length > shownCount && <Button type="button" size="sm" onClick={() => setShownCount(shownCount + 8)}>Show more times</Button>}
+          <div className="grid gap-2 sm:grid-cols-2">{[...firstByPractitioner.values()].map(openingButton)}</div>
+          {otherTimes.length > 0 && <details className="group space-y-2">
+            <summary className={cx("flex min-h-11 w-fit cursor-pointer items-center gap-1.5 rounded-sm text-sm font-medium", FOCUS_RING, UI_TRANSITION)}>Other available times
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" className={cx("size-4 text-fg-muted", DISCLOSURE_CHEVRON)}><path d="m4 6 4 4 4-4" /></svg></summary>
+            <div className="grid gap-2 sm:grid-cols-2">{otherTimes.slice(0, shownCount).map(openingButton)}</div>
+            {otherTimes.length > shownCount && <Button type="button" onClick={() => setShownCount(shownCount + 8)}>Show more times</Button>}
           </details>}
           {limited && <p className="text-sm text-fg-muted">More openings are available. Narrow the dates, time, or practitioner to see them.</p>}
         </div>}
       </>}
       {opening && <>
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-md bg-surface-sunken p-3">
-          <div><p className="font-medium">{formatStudioDateTime(opening.start, options.timezone)} · {opening.practitionerName}</p>
+          <div><p className="text-lg font-medium tracking-tight tabular-nums">{formatStudioDateTime(opening.start, options.timezone)} · {opening.practitionerName}</p>
             <p className="text-sm text-fg-muted">{service?.name} · {service?.durationMinutes} min · {options.timezone}</p></div>
-          <Button type="button" size="sm" onClick={() => { setOpening(null); setClient(null); setClients(null); setQuery(""); setError(""); }}>Change time</Button>
+          <Button type="button" onClick={() => { setOpening(null); setClient(null); setClients(null); setQuery(""); setError(""); }}>Change time</Button>
         </div>
         <form onSubmit={findClients} className="flex flex-wrap items-end gap-2">
           <FieldLabel label="Find an existing client" className="min-w-0 flex-1">
@@ -246,14 +253,12 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
           </FieldLabel>
           <Button type="submit" disabled={query.trim().length < 2}>Find client</Button>
         </form>
-        {clients && <div className="space-y-1">
+        {clients && <div className="grid gap-2 sm:grid-cols-2">
           {clients.length === 0 && <p role="status" className="text-sm">No matching clients.</p>}
           {clients.map(match => {
             const ambiguous = clients.some(other => other.id !== match.id && other.displayName === match.displayName && other.contactHint === match.contactHint);
-            return <Button key={match.id} type="button" disabled={ambiguous} aria-pressed={client?.id === match.id}
-              className="mr-1 aria-pressed:bg-sky-100 aria-pressed:text-sky-900" onClick={() => setClient(match)}>
-              {match.displayName}{match.contactHint && ` · ${match.contactHint}`}{ambiguous && " · Refine search"}
-            </Button>;
+            return <Option key={match.id} kind="button" selected={client?.id === match.id} onClick={() => setClient(match)}
+              label={match.contactHint ? `${match.displayName} · ${match.contactHint}` : match.displayName} disabledReason={ambiguous ? "Refine search" : undefined} />;
           })}
         </div>}
         {client && <Button type="button" variant="primary" pending={pending} busyLabel="Booking…" onClick={confirm}>
@@ -261,7 +266,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
         </Button>}
       </>}
       {pending && !submitting.current && <p role="status" className="text-sm text-fg-muted">Loading…</p>}
-      {error && <p role="alert" className="text-sm text-danger-solid">{error}</p>}
+      {error && <ErrorState title={error} />}
     </fieldset>
   );
 }

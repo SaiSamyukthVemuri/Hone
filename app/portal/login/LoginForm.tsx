@@ -1,6 +1,8 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { CLIENT_PRIMARY, DoneMark } from "@/components/booking/client-visit";
+import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { requestPortalMagicLinkAction } from "./actions";
 
 export function PortalLoginForm({
@@ -37,8 +39,8 @@ export function PortalLoginForm({
     <form onSubmit={submit} className="flex flex-col gap-6">
       <label className="flex flex-col gap-2">
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Email
         </span>
@@ -49,34 +51,26 @@ export function PortalLoginForm({
           autoComplete="email"
           required
           placeholder="name@example.com"
-          className="w-full bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+          className={cx("min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px]", FOCUS_RING, UI_TRANSITION)}
         />
       </label>
       <div className="flex flex-col gap-3">
         <button
           type="submit"
           disabled={pending}
-          className="self-start px-8 py-4 text-[14px] font-medium uppercase disabled:opacity-50"
-          style={{
-            backgroundColor: "#0A0A0A",
-            color: "#FAFAF7",
-            letterSpacing: "0.1em",
-          }}
+          aria-busy={pending || undefined}
+          className={cx("w-full sm:w-auto sm:self-start", CLIENT_PRIMARY)}
         >
           {pending ? "Sending…" : "Send secure link"}
         </button>
         {message && (
-          <p
-            className="text-[14px] leading-relaxed"
-            style={{ color: "#0A0A0A" }}
-            role="status"
-          >
-            {message}
-          </p>
+          <div role="status" className="flex items-center gap-3 rounded-2xl border border-[#dedfd8] bg-white p-4 text-[15px] leading-relaxed">
+            <DoneMark />
+            <p>{message}</p>
+          </div>
         )}
         {error && (
-          <p className="text-[13px] text-red-600" role="alert">
+          <p className="text-sm text-danger-fg" role="alert">
             {error}
           </p>
         )}

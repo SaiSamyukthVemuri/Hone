@@ -122,4 +122,16 @@ describe("booking from the receptionist desk", () => {
     expect(el.textContent).toMatch(/selected studio changed/);
     expect(el.querySelector("form")).toBeNull();
   });
+  it("ticks a confirmed booking only, never an outcome it could not confirm", async () => {
+    await chooseTime();
+    await chooseClient();
+    await click(/^Book appointment for/);
+    expect(el.querySelector('p[role="status"] svg')).not.toBeNull();
+    api.bookDeskOpeningAction.mockRejectedValue(new Error("offline"));
+    await chooseTime();
+    await chooseClient();
+    await click(/^Book appointment for/);
+    expect(el.querySelector('p[role="status"]')?.textContent).toMatch(/couldn.t confirm/);
+    expect(el.querySelector('p[role="status"] svg')).toBeNull();
+  });
 });

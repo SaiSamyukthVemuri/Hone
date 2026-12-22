@@ -25,7 +25,7 @@ export function VisitActionRow({
 }) {
   return (
     <div data-testid="today-row-actions" className="order-1 ml-[5.75rem] flex min-w-0 basis-full flex-wrap items-start gap-x-1.5 gap-y-1">
-      {checkout && <div data-testid="today-row-checkout" className="min-w-0 [&>div]:flex [&>div]:flex-wrap [&>div]:items-center [&>div]:gap-x-2 [&>div>p]:m-0">{checkout}</div>}
+      {checkout && <div data-testid="today-row-checkout" className="min-w-0 [&>div.flex-col]:items-start sm:[&_[data-testid=mark-complete-not-started]]:-mr-72">{checkout}</div>}
       <div role="group" aria-label="Visit links" className="flex min-w-0 flex-wrap items-start gap-1.5">
         {chartHref && (
           <PendingLink href={chartHref} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={CHART_ACTION_CLASS}>
@@ -66,7 +66,7 @@ export function NextSessionReminder({ note }: { note: string }) {
       title={note}
       className="mb-2 min-w-0 whitespace-pre-wrap break-words rounded-md border border-blue-200 bg-blue-50 px-3 py-2 text-xs dark:border-blue-900 dark:bg-blue-950/40"
     >
-      <h3 className="text-[10px] font-semibold uppercase tracking-wider text-blue-800 dark:text-blue-300">From last visit, for today</h3>{" "}
+      <h3 className="text-[11px] font-medium text-blue-800 dark:text-blue-300">From last visit, for today</h3>{" "}
       <p className="mt-0.5 whitespace-pre-wrap break-words leading-5 text-blue-950 dark:text-blue-100">{note}</p>
     </section>
   );

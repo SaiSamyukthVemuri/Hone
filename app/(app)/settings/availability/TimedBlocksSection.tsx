@@ -395,7 +395,7 @@ export function TimedBlocksSection({
                 }
               >
                 <span className="flex items-baseline gap-3">
-                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
+                  <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[11px] text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400">
                     {formatCategory(b.category)}
                   </span>
                   <span className="font-medium">{startFmt.date}</span>

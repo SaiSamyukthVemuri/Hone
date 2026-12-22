@@ -29,7 +29,7 @@ export default async function FinancialsPage({
 
   if (view.access === "refused") {
     return (
-      <section className="rounded-lg border border-line bg-surface-sunken p-6 text-sm text-fg">
+      <section className="rounded-xl border border-line bg-surface-sunken p-6 text-sm text-fg">
         Only the studio owner can see studio financials.
       </section>
     );

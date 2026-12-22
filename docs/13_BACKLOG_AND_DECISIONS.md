@@ -19,6 +19,16 @@
 
 This section **is** maintained as current. Everything under "Decision log" below is history.
 
+### The Dashboard shows the day, never money: `Decided 2026-12-22`
+
+Clients can see the practitioner's screen during a visit. By the owner's decision the Dashboard shows no studio money in any form (`DESIGN.md`, law 17). Money lives in Books and Financials. An earlier version of this entry approved money tiles for the owner; it is withdrawn.
+
+* An owner sees seven tiles: appointments today, the next appointment, treatment hours and open time for the next 7 days, unfinished charting, clients needing attention, and clients with no next booking.
+* A practitioner sees five tiles about their own work only: today, the next appointment, treatment hours, charting within 24 hours and unfinished charting. No studio totals.
+* Each figure comes from the function its list or page uses (`lib/dashboard/tile-figures.ts`, `open-time.ts`, `no-next-visit.ts`, `unfinished-visits.ts`). The next appointment never names the client.
+* The tiles always describe today and the days ahead, also when another day is selected below them.
+* The role is checked on the server before any read. A failed read says "Not available", never zero.
+
 ### SMS-03 — a fresh reminder after a practitioner moves an already-reminded appointment — `Open, specified, not started`
 
 **Status (2026-10-07; updated 2026-10-09): OPEN. Deliberately left out of the SMS P0 slice by operator decision, to keep that slice bounded.** The slice is SMS-00 (#812, merged), then SMS-02 and SMS-01 as sequential replacement PRs for the closed #813 and #814: SMS-02 is #818 (merged), and SMS-01 is #819 (open, with `0208` migration-first). Needs a migration of its own; derive its number with `npm run migration:state` at the moment of claim.

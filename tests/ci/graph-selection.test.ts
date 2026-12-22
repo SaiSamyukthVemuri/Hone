@@ -36,7 +36,7 @@ const sel = (...files: string[]) => selectBrowserGroups(files) as Sel;
 
 describe("Analytics and the Desk select their own groups; the Dashboard and Checkout are deliberately not narrowed", () => {
   it("the Analytics screens and what only they import select owner_admin", () => {
-    for (const f of ["app/(app)/financials/analytics/charts.tsx", "app/(app)/financials/analytics/page.tsx", "lib/business-analytics/chart-geometry.ts"]) {
+    for (const f of ["app/(app)/financials/analytics/charts.tsx", "app/(app)/financials/analytics/page.tsx", "lib/business-analytics/overview-csv.ts"]) {
       const s = sel(f);
       expect(s.extended, f).toBe(false);
       expect(s.groups, f).toEqual(["owner_admin", "smoke"]);
@@ -44,8 +44,16 @@ describe("Analytics and the Desk select their own groups; the Dashboard and Chec
     expect(specsForGroups(sel("app/(app)/financials/analytics/charts.tsx").groups)).toContain("statements-month-navigation.spec.ts");
   });
 
+  it("the Analytics model feeds only owner money screens, because the dashboard shows no money", () => {
+    expect(sel("lib/business-analytics/overview-model.ts").groups).toEqual(["owner_admin", "smoke"]);
+  });
+
+  it("the chart maths is shared with the visual kit's charts, so a change to it runs the extended suite", () => {
+    expect(sel("lib/business-analytics/chart-geometry.ts").extended).toBe(true);
+  });
+
   it("the Dashboard is NOT narrowed: thirty-one specs in six groups land on it, so it and everything only it reaches stay extended", () => {
-    for (const f of ["app/(app)/dashboard/page.tsx", "app/(app)/dashboard/practice-snapshot.tsx", "lib/dashboard/attention-card.ts"]) {
+    for (const f of ["app/(app)/dashboard/page.tsx", "app/(app)/dashboard/practice-snapshot.tsx", "app/(app)/dashboard/no-next-visit/page.tsx", "lib/dashboard/no-next-visit.ts", "lib/dashboard/attention-card.ts"]) {
       expect(sel(f).extended, f).toBe(true);
     }
   });
@@ -71,15 +79,15 @@ describe("FAIL-SAFE: anything the graph cannot prove still runs the extended sui
     for (const m of ["scripts/import-graph.mjs", "scripts/browser-groups.mjs", "scripts/classify-changes.mjs", "scripts/test-dependencies.mjs"]) {
       expect(sel(m).extended, m).toBe(true);
       expect(sel(m, "app/(app)/calendar/CalendarToolbar.tsx").extended, `${m} + calendar file`).toBe(true);
-      expect(sel("lib/business-analytics/chart-geometry.ts", m).extended, `${m} + analytics file`).toBe(true);
+      expect(sel("lib/business-analytics/overview-csv.ts", m).extended, `${m} + analytics file`).toBe(true);
     }
   });
   it("shared infrastructure beside a graph-derived file is still extended", () => {
-    expect(sel("lib/business-analytics/chart-geometry.ts", "lib/supabase/server.ts").extended).toBe(true);
-    expect(sel("lib/business-analytics/chart-geometry.ts", "e2e/helpers/seed.ts").extended).toBe(true);
+    expect(sel("lib/business-analytics/overview-csv.ts", "lib/supabase/server.ts").extended).toBe(true);
+    expect(sel("lib/business-analytics/overview-csv.ts", "e2e/helpers/seed.ts").extended).toBe(true);
   });
   it("an unattributed file beside a derived one is not cancelled by it", () => {
-    expect(sel("lib/business-analytics/chart-geometry.ts", "lib/finance/client-statement-read.ts").extended).toBe(true);
+    expect(sel("lib/business-analytics/overview-csv.ts", "lib/finance/client-statement-read.ts").extended).toBe(true);
   });
   it("a file the graph does not contain (deleted, or not TypeScript) is extended", () => {
     expect(sel("lib/business-analytics/no-such-file.ts").extended).toBe(true);
@@ -227,18 +235,28 @@ describe("the derivation is proved against the real import graph (second, indepe
   });
 
   it("every file selected through the graph selects EXACTLY the union of its reaching entries' groups, never fewer", () => {
-    let derivedCount = 0;
+    const derived: string[] = [];
     for (const f of files) {
       const s = sel(f);
       if (s.extended || !/\(import graph\)/.test(s.reason)) continue;
-      derivedCount++;
+      derived.push(f);
       const want = new Set<string>();
       for (const e of entriesOf(f)) for (const g of own(e) ?? ["__unattributed__"]) want.add(g);
       expect(want.has("__unattributed__"), `${f} reaches an unattributed entry`).toBe(false);
       expect(entriesOf(f).length, f).toBeGreaterThan(0);
       expect(s.groups.filter((g) => g !== "smoke").sort(), f).toEqual([...want].sort());
     }
-    expect(derivedCount).toBeGreaterThan(10);
+    expect(derived).toEqual(expect.arrayContaining([
+      "components/charts/line-readout.tsx",
+      "lib/business-analytics/clients-csv.ts",
+      "lib/business-analytics/clients-params.ts",
+      "lib/business-analytics/overview-csv.ts",
+      "lib/business-analytics/server/waitlist-read.ts",
+      "lib/business-analytics/sources-csv.ts",
+      "lib/business-analytics/waitlist-model.ts",
+      "lib/desk/read.ts",
+      "lib/desk/time.ts",
+    ]));
   });
 
   it("no file imported from e2e, scripts or config is ever selected through the graph", () => {

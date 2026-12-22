@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 
-type Format = "datetime" | "date" | "time" | "weekday-date";
+type Format = "datetime" | "date" | "time" | "weekday-date" | "visit";
 
 type Props = {
   iso: string;
@@ -19,6 +19,8 @@ function optionsFor(format: Format): Intl.DateTimeFormatOptions {
       return { hour: "numeric", minute: "2-digit" };
     case "weekday-date":
       return { weekday: "long", month: "long", day: "numeric" };
+    case "visit":
+      return { weekday: "long", month: "long", day: "numeric", hour: "numeric", minute: "2-digit" };
     default:
       return {
         month: "short",
@@ -34,7 +36,7 @@ function formatInZone(iso: string, format: Format, timeZone: string | undefined)
   const date = new Date(iso);
   if (!timeZone) return date.toLocaleString([], optionsFor(format));
   const options: Intl.DateTimeFormatOptions =
-    format === "datetime" || format === "time" ? { ...optionsFor(format), timeZoneName: "short" } : optionsFor(format);
+    format === "datetime" || format === "time" || format === "visit" ? { ...optionsFor(format), timeZoneName: "short" } : optionsFor(format);
   try {
     return date.toLocaleString([], { ...options, timeZone });
   } catch {

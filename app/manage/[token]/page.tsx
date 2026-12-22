@@ -3,6 +3,8 @@ import Link from "next/link";
 import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
+import { CLIENT_PRIMARY, CLIENT_SECONDARY, VisitFact, VisitFacts } from "@/components/booking/client-visit";
+import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } from "@/lib/booking/free-consult-reschedule-policy";
@@ -29,13 +31,13 @@ export default async function ManageAppointmentPage({
       }}
       className="min-h-screen font-[var(--font-inter)]"
     >
-      <section className="px-6 py-20 md:px-12 lg:px-16">
-        <div className="mx-auto max-w-[640px] flex flex-col gap-10">
+      <section className="px-6 py-10 md:px-12 md:py-20 lg:px-16">
+        <div className="mx-auto max-w-[640px] flex flex-col gap-6">
           {result.ok ? (
             <>
               <div>
                 <h1
-                  className="font-[var(--font-fraunces)] text-[36px] font-bold leading-tight md:text-[48px]"
+                  className="font-[var(--font-fraunces)] text-[30px] font-bold leading-tight md:text-[40px]"
                   style={{ letterSpacing: "-0.025em" }}
                 >
                   Manage appointment
@@ -48,23 +50,13 @@ export default async function ManageAppointmentPage({
                 </p>
               </div>
 
-              <dl
-                className="flex flex-col gap-3 p-6"
-                style={{
-                  backgroundColor: "#FAFAF7",
-                  border: "1px solid #E5E2D9",
-                }}
-              >
-                <SummaryRow label="Service">
-                  {result.summary.serviceName}
-                </SummaryRow>
-                <SummaryRow label="When">
-                  <FormattedDateTime iso={result.summary.startsAt} timeZone={result.summary.studioTimezone} />
-                </SummaryRow>
-                <SummaryRow label="Where">
-                  {result.summary.studioName}
-                </SummaryRow>
-              </dl>
+              <VisitFacts>
+                <VisitFact label="When" lead>
+                  <FormattedDateTime iso={result.summary.startsAt} format="visit" timeZone={result.summary.studioTimezone} />
+                </VisitFact>
+                <VisitFact label="Service">{result.summary.serviceName}</VisitFact>
+                <VisitFact label="Where">{result.summary.studioName}</VisitFact>
+              </VisitFacts>
 
               <PublicPolicyReminderCard
                 cancellationPolicyText={result.summary.cancellationPolicyText}
@@ -99,12 +91,7 @@ export default async function ManageAppointmentPage({
                   !result.summary.freeConsultationWaitlistOnly && (
                   <Link
                     href={`/reschedule/${token}`}
-                    className="px-8 py-4 text-center text-[14px] font-medium uppercase"
-                    style={{
-                      backgroundColor: "#0A0A0A",
-                      color: "#FAFAF7",
-                      letterSpacing: "0.1em",
-                    }}
+                    className={CLIENT_PRIMARY}
                   >
                     Reschedule appointment
                   </Link>
@@ -112,12 +99,7 @@ export default async function ManageAppointmentPage({
                 {result.summary.cancellationEnabled && (
                   <Link
                     href={`/cancel/${token}`}
-                    className="px-8 py-4 text-center text-[14px] font-medium uppercase"
-                    style={{
-                      border: "1px solid #0A0A0A",
-                      color: "#0A0A0A",
-                      letterSpacing: "0.1em",
-                    }}
+                    className={CLIENT_SECONDARY}
                   >
                     Cancel appointment
                   </Link>
@@ -128,13 +110,7 @@ export default async function ManageAppointmentPage({
               <div className="pt-2">
                 <Link
                   href={result.summary.portalHref}
-                  className="inline-flex items-center gap-2 text-[13px] font-medium uppercase"
-                  style={{
-                    letterSpacing: "0.12em",
-                    color: "#0A0A0A",
-                    borderBottom: "1px solid #0A0A0A",
-                    paddingBottom: "2px",
-                  }}
+                  className={cx("inline-flex min-h-11 items-center gap-2 rounded-sm text-[14px] font-medium underline underline-offset-4", FOCUS_RING)}
                 >
                   &larr; Back to client portal
                 </Link>
@@ -158,26 +134,6 @@ export default async function ManageAppointmentPage({
       </section>
       <MarketingFooter />
     </main>
-  );
-}
-
-function SummaryRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
-      <dt
-        className="flex-none text-[11px] font-medium uppercase sm:w-20"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
-      >
-        {label}
-      </dt>
-      <dd className="text-[15px] text-[#0A0A0A]">{children}</dd>
-    </div>
   );
 }
 

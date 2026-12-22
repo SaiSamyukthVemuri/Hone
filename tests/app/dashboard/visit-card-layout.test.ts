@@ -57,6 +57,18 @@ describe("1. ONE action row, one size", () => {
     expect(reason).toBeTruthy();
     expect(attr(tags(visit, /<button\b[^>]*>/g)[0] ?? "", "aria-describedby")).toBe(reason);
   });
+  it("a Checkout that is not ready yet starts at the left edge, and its reason takes no width from the actions beside it", () => {
+    const html = actionRow(createElement(MarkAppointmentCompleteControl, {
+      appointmentId: "planned", startsAt: "2099-08-01T10:00:00Z", buttonClassName: VISIT_ACTION_CLASS,
+    }));
+    const wrapper = attr(tags(html, /<div\b[^>]*data-testid="today-row-checkout"[^>]*>/g)[0] ?? "", "class").replaceAll("&gt;", ">").replaceAll("&amp;", "&").split(" ");
+    const control = attr(tags(html.slice(html.indexOf("today-row-checkout")), /<div\b[^>]*>/g)[0] ?? "", "class").split(" ");
+    expect(control).toContain("flex-col");
+    expect(wrapper).toContain("[&>div.flex-col]:items-start");
+    expect(wrapper.filter((c) => c.startsWith("[&>div]:")), "nothing restyles the payment window, which opens inside this wrapper").toEqual([]);
+    expect(wrapper).toContain("sm:[&_[data-testid=mark-complete-not-started]]:-mr-72");
+    expect(html).toContain("Available once the appointment has started");
+  });
   it("every action uses the same compact size and Chart stands out", () => {
     const html = actionRow(checkoutControl);
     const buttons = tags(html, /<(a|button)\b[^>]*>/g).filter(t => /today-|mark-appointment-complete/.test(t));
