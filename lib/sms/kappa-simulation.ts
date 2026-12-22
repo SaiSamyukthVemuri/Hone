@@ -15,6 +15,11 @@ export function onSyntheticKappa(): boolean {
   return process.env.KAPPA_OWNER_ACCEPTANCE === "true";
 }
 
+// Security: a fictional 555 number for the shared sender; undefined on every other build.
+export function syntheticSharedSender(): string | undefined {
+  return onSyntheticKappa() ? "+14165550100" : undefined;
+}
+
 export function textSimulationActive(): boolean {
   return onSyntheticKappa() && active.getStore() !== undefined;
 }

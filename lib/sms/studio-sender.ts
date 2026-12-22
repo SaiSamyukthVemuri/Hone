@@ -7,13 +7,15 @@ import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission } from "./studio-allow
 import { SMS_SHARED_SENDER_COUNTRIES_ENV, sharedSenderCountries } from "./shared-sender-countries";
 import { readStudioSmsCountry } from "./studio-country";
 import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
+import { syntheticSharedSender } from "./kappa-simulation";
+import { readSharedNumberSetup } from "./shared-number-setup";
 
 export type StudioSenderRefusal =
   | "no_active_sender"
   | "ambiguous_active_sender"
   | "read_failed";
 
-// Constraint: an approved row wins; else the shared number, for a listed Canadian studio while CA is configured.
+// Constraint: an approved own number wins; else the shared one, for a Canadian studio listed or approved by Hone.
 export type StudioSenderResolution =
   | { ok: true; source: "studio"; messagingServiceSid: string; senderE164: string }
   | { ok: true; source: "shared"; messagingServiceSid: string | null; senderE164: string }
@@ -67,7 +69,16 @@ async function sharedSenderFor(
   const permission = sharedSenderPermission(studioId, env);
   if (permission === "malformed") await alertMalformedAllowlist(env);
   if (permission === "unset") await alertUnsetAllowlist(env);
-  if (permission !== "allowed") return { ok: false, reason: "no_active_sender" };
+  if (permission === "malformed") return { ok: false, reason: "no_active_sender" };
+  // Security: a listed studio never consults its request, so no request state can stop its texts.
+  if (permission !== "allowed") {
+    const request = await readSharedNumberSetup(admin, studioId);
+    // Constraint: an unreadable request refuses as an unlisted studio always has, so the allowlist alarm still fires.
+    if (request.kind === "unreadable") {
+      console.error(JSON.stringify({ event: "sms_shared_number_request_unreadable", timestamp: new Date().toISOString() }));
+    }
+    if (request.kind !== "approved") return { ok: false, reason: "no_active_sender" };
+  }
   const countries = sharedSenderCountries(env);
   if (!countries.ok) {
     await alertMalformedSharedCountries(env);
@@ -81,9 +92,9 @@ async function sharedSenderFor(
     return { ok: false, reason: "no_active_sender" };
   }
   const service = currentMessagingServiceSid(env);
-  const raw = env.TWILIO_FROM_NUMBER;
+  const raw = env.TWILIO_FROM_NUMBER || syntheticSharedSender();
   if (raw === undefined || !SHARED_CA_FROM.test(raw)) return { ok: false, reason: "no_active_sender" };
-  const from = currentSmsSender(env);
+  const from = currentSmsSender({ ...env, TWILIO_FROM_NUMBER: raw });
   // Security: use the same verified number for consent and provider delivery.
   if (from !== raw) return { ok: false, reason: "no_active_sender" };
   const pause = await readStudioSmsPauseState(admin, studioId);
@@ -143,7 +154,7 @@ async function alertUnsetAllowlist(env: Record<string, string | undefined>): Pro
     await recordOpsAlert({
       severity: "critical",
       event: "sms_studio_allowlist_unset",
-      message: "HONE_SMS_STUDIO_ALLOWLIST is unset in production, so no studio texts from the shared notification number. Set it to the studios approved for it.",
+      message: "HONE_SMS_STUDIO_ALLOWLIST is unset in production, so only a studio whose request Hone approved texts from the shared notification number. Set it to the studios approved for it.",
       route: "lib/sms/studio-sender",
       safeDetails: {},
     });
