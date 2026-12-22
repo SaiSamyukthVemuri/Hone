@@ -6,6 +6,8 @@ import {
 } from "@/components/last-session-summary";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import type { AreaSummary, LastSessionSummary } from "@/lib/sessions/clinical-summary";
+import { StatusPill } from "@/components/ui/status-pill";
+import { TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { PROFILE_PANEL, PROFILE_TEXT_ACTION, ProfilePanelHeading } from "@/components/profile-panel";
 
 type LastVisitCardProps = {
@@ -85,15 +87,13 @@ export function LastVisitCard({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             {aftercareExplainedAt ? (
-              <span className="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300">
-                Aftercare explained
-              </span>
+              <StatusPill tone="success">Aftercare explained</StatusPill>
             ) : (
               <span className="text-xs text-fg-muted">Aftercare not marked</span>
             )}
             <Link
               href={`/clients/${clientId}/sessions/${sessionId}`}
-              className="inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-fg hover:underline"
+              className={cx("inline-flex min-h-[44px] min-w-[44px] items-center text-[13px] font-medium text-fg", TEXT_LINK_FEEDBACK)}
             >
               Open treatment record <span aria-hidden className="ml-1">↗</span>
             </Link>
