@@ -26,14 +26,14 @@ export default async function StatementsClientsPage({ searchParams }: { searchPa
   const current = yearMonthOf(localDateString(now, studio.timezone));
   const { month, fellBack, page } = parseClientsParams(await searchParams, current);
 
-  const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
-  const currency: PaymentCurrency | null = jurisdiction.ok ? jurisdiction.jurisdiction.currency : null;
-
-  const read = await timed("statements.domain", () => loadStatementDirectory(practitioner, studio, currency, month, now));
+  async function readMonth() {
+    const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
+    const currency: PaymentCurrency | null = jurisdiction.ok ? jurisdiction.jurisdiction.currency : null;
+    return { currency, read: await timed("statements.domain", () => loadStatementDirectory(practitioner, studio, currency, month, now)) };
+  }
+  const [{ currency, read }, finder] = await Promise.all([readMonth(), loadFinderState(practitioner, studio)]);
   const directory: ClientsViewProps["directory"] =
     read.access === "granted" && read.ok ? { ok: true, value: read.directory } : { ok: false, reason: read.access === "granted" && !read.ok ? read.reason : "read_failed" };
-
-  const finder = await loadFinderState(practitioner, studio);
 
   return (
     <div className="bg-surface min-[1140px]:-mx-[45px]">

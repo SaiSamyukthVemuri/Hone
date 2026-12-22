@@ -167,6 +167,35 @@ describe("last visit dates for same-name clients", () => {
     expect(r).toEqual({ access: "granted", ok: true, lastVisit: { c1: "2026-11-03", c2: null } });
     expect(calls.filter((c) => c.method === "eq").map((c) => c.args.join("="))).toEqual(["studio_id=s1", "client_id=c1", "status=completed", "studio_id=s1", "client_id=c2", "status=completed"]);
   });
+  it("asks for up to ten clients at a time and keeps each date with its own client", async () => {
+    const asked: string[] = [];
+    let open = 0;
+    let most = 0;
+    const client = {
+      from: () => {
+        let id = "";
+        const q = {
+          select: () => q,
+          eq: (column: string, value: string) => { if (column === "client_id") id = value; return q; },
+          order: () => q,
+          limit: async () => {
+            asked.push(id);
+            open += 1;
+            most = Math.max(most, open);
+            await new Promise((r) => setTimeout(r, 0));
+            open -= 1;
+            return { data: [{ starts_at: `2026-11-${id.slice(1).padStart(2, "0")}T17:00:00Z` }], error: null };
+          },
+        };
+        return q;
+      },
+    };
+    const ids = Array.from({ length: 23 }, (_, i) => `c${i + 1}`);
+    const r = await loadLastVisitDates({ role: "owner" }, studioTz, ids, client as never);
+    expect(asked).toEqual(ids);
+    expect(most).toBe(10);
+    expect(r).toEqual({ access: "granted", ok: true, lastVisit: Object.fromEntries(ids.map((id, i) => [id, `2026-11-${String(i + 1).padStart(2, "0")}`])) });
+  });
   it("beyond the cap, or on any error, it is not-ok: never a partial answer", async () => {
     const many = Array.from({ length: 41 }, (_, i) => `c${i}`);
     expect(await loadLastVisitDates({ role: "owner" }, studioTz, many, recording({}).client)).toEqual({ access: "granted", ok: false });
