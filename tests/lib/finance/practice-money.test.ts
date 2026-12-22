@@ -1,25 +1,31 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type Read = { table: string; columns: string; filters: Array<[string, string, unknown]> };
+type Read = { table: string; columns: string; filters: Array<[string, string, unknown]>; order: string[] };
+const API_ROW_LIMIT = 1000;
 const fixture = vi.hoisted(() => ({ reads: [] as Read[], rows: {} as Record<string, unknown[]>, fail: "", livemode: false }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => fixture.livemode }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
-      const read: Read = { table, columns: "", filters: [] };
+      const read: Read = { table, columns: "", filters: [], order: [] };
+      let page: [number, number] = [0, API_ROW_LIMIT - 1];
       fixture.reads.push(read);
       const query: Record<string, unknown> = {
         select: (columns: string) => { read.columns = columns; return query; },
+        returns: () => query,
         then: (resolve: (v: unknown) => unknown) =>
           Promise.resolve(
             fixture.fail === table
               ? { data: null, error: { message: "synthetic private row diagnostic" } }
-              : { data: fixture.rows[table] ?? [], error: null },
+              : { data: (fixture.rows[table] ?? []).slice(page[0], Math.min(page[1] + 1, page[0] + API_ROW_LIMIT)), error: null },
           ).then(resolve),
       };
       for (const op of ["eq", "gte", "lt"]) {
         query[op] = (column: string, value: unknown) => { read.filters.push([op, column, value]); return query; };
       }
+      query.not = (column: string, op: string, value: unknown) => { read.filters.push([`not ${op}`, column, value]); return query; };
+      query.order = (column: string) => { read.order.push(column); return query; };
+      query.range = (from: number, to: number) => { page = [from, to]; return query; };
       return query;
     },
   }),
@@ -96,20 +102,32 @@ describe("the loader", () => {
     expect(fixture.reads).toEqual([
       {
         table: "appointments",
-        columns: "status, service:services(price_cents)",
+        columns: "id, status, service:services(price_cents)",
+        order: ["id"],
         filters: [["eq", "studio_id", "studio-A"], ["gte", "starts_at", start], ["lt", "starts_at", end]],
       },
       {
         table: "payment_charge_attempts",
         columns: "id, status, refund_status",
+        order: ["id"],
         filters: [["eq", "studio_id", "studio-A"], ["eq", "stripe_livemode", false], ["gte", "created_at", start], ["lt", "created_at", end]],
       },
       {
         table: "payment_refunds",
-        columns: "attempt_id",
-        filters: [["eq", "studio_id", "studio-A"], ["eq", "legacy", false], ["eq", "status", "succeeded"], ["gte", "requested_at", start]],
+        columns: "id, attempt_id",
+        order: ["id"],
+        filters: [["eq", "studio_id", "studio-A"], ["eq", "legacy", false], ["eq", "status", "succeeded"], ["not is", "attempt_id", null], ["gte", "requested_at", start]],
       },
     ]);
+  });
+  it("counts every visit, payment and refund of a studio with more rows than one answer holds", async () => {
+    const many = (n: number, row: (i: number) => object) => Array.from({ length: n }, (_, i) => ({ id: `row-${i}`, ...row(i) }));
+    fixture.rows = {
+      appointments: many(1200, () => ({ status: "completed", service: { price_cents: 6500 } })),
+      payment_charge_attempts: many(1100, () => ({ status: "succeeded", refund_status: null })),
+      payment_refunds: many(1002, (i) => ({ attempt_id: i < 1000 ? "another-period" : "row-1099" })),
+    };
+    expect(await load("month")).toMatchObject({ bookedValueCents: 7_800_000, completedValueCents: 7_800_000, charged: 1100, refunds: 2 });
   });
   it("live mode counts live payments", async () => {
     fixture.livemode = true;
