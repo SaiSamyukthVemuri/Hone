@@ -159,6 +159,8 @@ export async function notifyClientOfRefund(
     p_suppress_seconds: null,
   });
   if (claim.error) return "claim_failed";
+  // Constraint: another sender holds the claim and may still fail, so this caller is asked to come back.
+  if (claim.data === "in_flight") return "send_retry";
   if (claim.data === "duplicate" || claim.data === "suppressed") return claim.data;
   if (claim.data !== "claimed") return "claim_failed";
 

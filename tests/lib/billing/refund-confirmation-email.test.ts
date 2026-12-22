@@ -78,7 +78,7 @@ function fakeAdmin() {
       if (name === "claim_client_email_send") {
         if (claimError) return Promise.resolve({ data: null, error: claimError });
         const state = claims.get(key);
-        if (state === "sent" || state === "claimed") return Promise.resolve({ data: "duplicate", error: null });
+        if (state) return Promise.resolve({ data: state === "sent" ? "duplicate" : state === "claimed" ? "in_flight" : "claimed", error: null });
         claims.set(key, "claimed");
         return Promise.resolve({ data: "claimed", error: null });
       }
@@ -211,6 +211,16 @@ describe("refund confirmation: only a settled refund, only once", () => {
     expect(await notifyClientsOfStripeRefundEventSafely({ type: "refund.updated", data: { object: { object: "refund", id: "re_synthetic1" } } }, STUDIO, deps())).toEqual(["duplicate"]);
     expect(sent).toHaveLength(1);
     expect([...claims.keys()]).toEqual([`${STUDIO}/${REFUND_CONFIRMATION_TEMPLATE_KEY}/${refundConfirmationDedupeKey(REFUND)}`]);
+  });
+
+  it("a webhook that arrives while the action is still sending asks Stripe to come back, so a failed send is not lost", async () => {
+    const event = { type: "charge.refunded", data: { object: { refunds: { data: [{ id: "re_synthetic1" }] } } } };
+    claims.set(`${STUDIO}/${REFUND_CONFIRMATION_TEMPLATE_KEY}/${refundConfirmationDedupeKey(REFUND)}`, "claimed");
+    expect(await notifyClientsOfStripeRefundEventSafely(event, STUDIO, deps())).toEqual(["send_retry"]);
+    expect(sent).toHaveLength(0);
+    claims.set(`${STUDIO}/${REFUND_CONFIRMATION_TEMPLATE_KEY}/${refundConfirmationDedupeKey(REFUND)}`, "failed");
+    expect(await notifyClientsOfStripeRefundEventSafely(event, STUDIO, deps())).toEqual(["sent"]);
+    expect(sent).toHaveLength(1);
   });
 
   it("a webhook first, then the action, still sends once", async () => {
