@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { readSharedNumberSetup } from "./shared-number-setup";
 import { rpcAcrossStackSignatures } from "./stack-objects";
 
 
@@ -18,6 +19,14 @@ export async function studioHasApprovedOwnSender(studioId: string): Promise<bool
   try {
     const r = await rpcAcrossStackSignatures(createAdminClient(), "resolve_approved_studio_sms_sender", [{ p_studio_id: studioId }]);
     return r.ok && Array.isArray(r.data) && r.data.length === 1;
+  } catch {
+    return false;
+  }
+}
+
+export async function studioHasApprovedSharedNumber(studioId: string): Promise<boolean> {
+  try {
+    return (await readSharedNumberSetup(createAdminClient(), studioId)).kind === "approved";
   } catch {
     return false;
   }

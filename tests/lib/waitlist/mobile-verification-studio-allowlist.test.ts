@@ -4,10 +4,13 @@ import { FakeMobileVerificationProvider } from "@/lib/waitlist/mobile-verificati
 vi.unmock("@/lib/sms/studio-allowlist");
 let ownSenderRows: unknown = [];
 let ownSenderError: unknown = null;
+let sharedRequest: unknown = { state: "not_requested" };
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string) =>
-      fn === "resolve_approved_studio_sms_sender" ? { data: ownSenderRows, error: ownSenderError } : { data: "verified", error: null },
+      fn === "resolve_approved_studio_sms_sender" ? { data: ownSenderRows, error: ownSenderError }
+      : fn === "studio_sms_shared_number_state" ? { data: sharedRequest, error: null }
+      : { data: "verified", error: null },
   }),
 }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({
@@ -31,6 +34,7 @@ beforeEach(() => {
   fake.reset();
   ownSenderRows = [];
   ownSenderError = null;
+  sharedRequest = { state: "not_requested" };
 });
 afterEach(() => vi.unstubAllEnvs());
 async function startWith(allowlist: string | undefined) {
@@ -92,6 +96,27 @@ describe("Sam 11 Dec 2026 (decision 1): a studio with its own approved number st
     ownSenderRows = [{ messaging_service_sid: `MG${"7".repeat(32)}`, phone_number: "+16045550111" }];
     ownSenderError = { message: "read failed" };
     const { out, spy } = await startWith(CLAIMED_STUDIO);
+    expect(out.ok).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+  });
+});
+describe("a studio Hone approved for the shared number on request starts Verify without the allowlist", () => {
+  const request = (state: string) => ({ state, request_id: "44444444-4444-4444-8444-444444444444", requested_at: "2026-12-21T20:00:00Z", reason: null });
+  it("approved: starts a challenge", async () => {
+    sharedRequest = request("approved");
+    const { out, spy } = await startWith(CLAIMED_STUDIO);
+    expect(out.ok).toBe(true);
+    expect(spy).toHaveBeenCalledTimes(1);
+  });
+  it.each(["awaiting_approval", "declined", "not_requested", "surprise"])("%s: sends nothing", async (state) => {
+    sharedRequest = request(state);
+    const { out, spy } = await startWith(CLAIMED_STUDIO);
+    expect(out.ok).toBe(false);
+    expect(spy).not.toHaveBeenCalled();
+  });
+  it("a malformed allowlist still stops every studio on the shared number", async () => {
+    sharedRequest = request("approved");
+    const { out, spy } = await startWith(`${RESOLVED_STUDIO},`);
     expect(out.ok).toBe(false);
     expect(spy).not.toHaveBeenCalled();
   });

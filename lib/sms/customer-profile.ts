@@ -131,10 +131,10 @@ export function customerProfileStatusLine(status: CustomerProfileStatus | null):
       return "Started, not submitted yet.";
     case "pending_review":
     case "in_review":
-      return "Submitted. Twilio is reviewing it.";
+      return "Submitted and being reviewed.";
     case "approved":
       return "Approved. Your toll-free verification uses it.";
     case "rejected":
-      return "Not approved. Open the form to correct what Twilio flagged and submit it again.";
+      return "Not approved. Open the form to correct what was flagged and submit it again.";
   }
 }

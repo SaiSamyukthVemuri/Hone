@@ -11,7 +11,7 @@ import {
 } from "@/lib/waitlist/mobile-verification-server";
 import type { MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { sharedSenderPermission } from "@/lib/sms/studio-allowlist";
-import { studioHasApprovedOwnSender, studioSmsPaused } from "@/lib/sms/studio-pause";
+import { studioHasApprovedOwnSender, studioHasApprovedSharedNumber, studioSmsPaused } from "@/lib/sms/studio-pause";
 
 
 export type VerificationAuthorization = {
@@ -39,6 +39,13 @@ function afterResolution(succeeded: boolean): FlowOutcome {
   return succeeded ? { ok: true } : { ok: false, code: UNRESOLVED_CONTEXT_REFUSAL };
 }
 
+// Constraint: the same ways in as the text sender: listed, approved by Hone on request, or an approved own number.
+async function studioMayText(studioId: string): Promise<boolean> {
+  const permission = sharedSenderPermission(studioId);
+  if (permission === "allowed" || (await studioHasApprovedOwnSender(studioId))) return true;
+  return permission !== "malformed" && (await studioHasApprovedSharedNumber(studioId));
+}
+
 export async function runStartMobileVerification(
   authorization: VerificationAuthorization,
   resolve: VerificationContextResolver,
@@ -51,9 +58,7 @@ export async function runStartMobileVerification(
   const context = await resolve(authorization);
   if (!context) return afterResolution(false);
 
-  if (sharedSenderPermission(context.studioId) !== "allowed" && !(await studioHasApprovedOwnSender(context.studioId))) {
-    return afterResolution(false);
-  }
+  if (!(await studioMayText(context.studioId))) return afterResolution(false);
   if (await studioSmsPaused(context.studioId)) return afterResolution(false);
 
   const entryGate = await limitMobileVerificationEntry("start", {

@@ -41,7 +41,7 @@ export function BusinessProfile({ statusLine, canSubmit, simulatedPending = fals
           frameWidth="100%"
           onComplete={() => {
             setSession(null);
-            setMessage("Business profile submitted. Twilio reviews it; this page shows the answer.");
+            setMessage("Business profile submitted. It is now being reviewed, and this page shows the answer.");
             refresh();
           }}
           onCancel={() => setSession(null)}
@@ -58,7 +58,7 @@ export function BusinessProfile({ statusLine, canSubmit, simulatedPending = fals
     <div data-testid="business-profile" className="flex flex-col gap-3 rounded-lg border border-line p-5">
       <h3 className="text-sm font-semibold">Business profile (registered businesses)</h3>
       <p className="text-sm">
-        A registered business can verify its business details once, here in Hone. Once Twilio approves them, Hone uses
+        A registered business can verify its business details once, here in Hone. Once they are approved, Hone uses
         them for your toll-free verification. Sole proprietors skip this step.
       </p>
       <p className="text-sm" role="status">{statusLine}</p>
@@ -85,7 +85,7 @@ export function BusinessProfile({ statusLine, canSubmit, simulatedPending = fals
           </Button>
         ) : null}
         <Button type="button" variant="secondary" disabled={pending} onClick={refresh}>
-          Check Twilio&apos;s answer now
+          Check for an answer now
         </Button>
       </div>
       {message ? <p role="status" className="text-sm">{message}</p> : null}
