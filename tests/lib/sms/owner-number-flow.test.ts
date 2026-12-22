@@ -64,9 +64,9 @@ async function chooseAndProvision(script: FakeProviderScript = {}) {
   const found = await pickerSearch(ctx(provider), { country: "CA", areaCode: "416" });
   return { provider, found, select: async (phoneNumber: string) => pickerSelect(ctx(provider), { country: "CA", areaCode: "416", phoneNumber, testDestination: OWNER_PHONE, testVerificationId: await verified(), identity: IDENTITY, consent: CONSENT }) };
 }
-describe("before anything: no sender, the number choices are offered", () => {
-  it("no sender: step 1 with both choices, and nothing is sending", () => {
-    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "setup", step: 1, options: ["shared", "dedicated"] } });
+describe("before anything: no sender, only the shared number is offered in Canada", () => {
+  it("no sender: step 1 with the shared number alone, and nothing is sending", () => {
+    expect(screen(undefined)).toEqual({ delivers: false, view: { kind: "setup", step: 1, options: ["shared"] } });
   });
 });
 describe("search, choose, provision (fake provider), then the page through every approval state", () => {

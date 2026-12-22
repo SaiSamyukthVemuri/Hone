@@ -11,18 +11,18 @@ import { useSetupForm } from "./use-setup-form";
 
 const OPTION: Record<Exclude<SetupPath, "toll_free">, { title: string; detail: string }> = {
   shared: { title: "Hone shared number", detail: "Start texting using Hone's Canadian number." },
-  dedicated: { title: "Dedicated number", detail: "Choose a local number exclusively for your studio." },
+  dedicated: { title: "Dedicated number", detail: "Choose a number exclusively for your studio." },
 };
 
 const choiceRow =
   "flex min-h-[44px] cursor-pointer gap-3 rounded-md border border-line p-3 text-sm has-[:checked]:border-current has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus-ring";
 
-function OptionText({ path }: { path: Exclude<SetupPath, "toll_free"> }) {
+function OptionText({ path, recommended = false }: { path: Exclude<SetupPath, "toll_free">; recommended?: boolean }) {
   return (
     <span className="flex flex-col gap-1 text-sm">
       <span className="flex flex-wrap items-center gap-2 font-medium">
         {OPTION[path].title}
-        {path === "shared" ? <StatusPill tone="success">Recommended</StatusPill> : null}
+        {recommended ? <StatusPill tone="success">Recommended</StatusPill> : null}
       </span>
       <span className="text-fg-muted">{OPTION[path].detail}</span>
     </span>
@@ -39,7 +39,7 @@ export function NumberChoice({ options, path, onChange }: { options: readonly Se
         option === "toll_free" ? null : (
           <label key={option} className={`${choiceRow} items-start`}>
             <input type="radio" name="numberChoice" value={option === "shared" ? "shared" : "own"} checked={path === option} onChange={() => onChange(option)} className="mt-0.5 size-4 shrink-0" />
-            <OptionText path={option} />
+            <OptionText path={option} recommended={option === "shared"} />
           </label>
         ),
       )}

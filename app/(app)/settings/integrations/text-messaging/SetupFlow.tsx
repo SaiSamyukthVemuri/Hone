@@ -112,7 +112,7 @@ export function SetupFlow({ options, step: openAt, country, prefill, resume: res
 
   const refusal = !answer.ok && answer.message && answer.path === path && read !== answer ? <p role="alert" className="text-sm text-danger-fg">{answer.message}</p> : null;
   const back = (to: SetupStep) => <Button variant="quiet" disabled={submitting} onClick={() => go(to)}>Back</Button>;
-  const title = shown === 3 ? "Request approval" : shown === 2 ? "Confirm your details" : path === "toll_free" ? "Choose your toll-free number" : "Choose your number";
+  const title = shown === 3 ? "Request approval" : shown === 2 ? "Confirm your details" : path === "toll_free" ? "Choose your toll-free number" : options.length === 1 && path === "shared" ? "Your number" : "Choose your number";
 
   return (
     <div className="flex flex-col gap-5">

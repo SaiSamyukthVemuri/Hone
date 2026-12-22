@@ -299,8 +299,9 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>
           <strong>Who handles them:</strong> we use Twilio, our service
-          provider, to deliver the texts, and a studio&rsquo;s texting number
-          is registered with US carriers through The Campaign Registry. We do not sell your mobile number or
+          provider, to deliver the texts. A US studio&rsquo;s own toll-free
+          number is verified by the carrier through Twilio, and the shared
+          number is Hone&rsquo;s. We do not sell your mobile number or
           your text-message consent, and we do not share them with third
           parties for marketing or promotional purposes.
         </li>

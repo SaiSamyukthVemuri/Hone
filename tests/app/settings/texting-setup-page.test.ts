@@ -76,14 +76,14 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the texting setup page", () => {
-  it("Canada, nothing set up: progress first, then one step with only the choices that can be completed", async () => {
+  it.each([false, true])("Canada, nothing set up: progress first, then the shared number alone (own numbers open: %s)", async (open) => {
+    m.own.mockReturnValue(open);
     const html = await render();
     expect(view(html)).toBe("setup");
     expect(steps(html)).toEqual(["current", "todo", "todo"]);
     expect(html.indexOf('data-testid="setup-progress"')).toBeLessThan(html.indexOf('data-testid="shared-number-setup"'));
-    expect(html).not.toMatch(/data-testid="number-choice"|Dedicated number|data-testid="text-preview"/);
-    m.own.mockReturnValue(true);
-    expect(await render()).toMatch(/data-testid="number-choice"[\s\S]*Hone shared number[\s\S]*Dedicated number/);
+    expect(html).toMatch(/>Your number<[\s\S]*Hone shared number/);
+    expect(html).not.toMatch(/number-choice|dedicated|Recommended|Choose|area code|text-preview/i);
   });
   it("a studio with no country is told who can add it, with no dead link", async () => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: null });
@@ -99,6 +99,16 @@ describe("the texting setup page", () => {
     expect(view(html)).toBe("closed");
     expect(html).toContain("Text setup isn't open for your studio yet. Email reminders still go out.");
     expect(html).not.toMatch(/<button|<input|shared number/i);
+  });
+  it("a declined Canadian studio sees why and can ask again for the shared number, never for its own", async () => {
+    m.own.mockReturnValue(true);
+    m.shared.mockResolvedValue({ kind: "declined", reason: null });
+    const html = await render();
+    expect(view(html)).toBe("changes_needed");
+    expect(html).toContain("Contact Hone support for help.");
+    expect(html).toContain('data-testid="shared-number-setup"');
+    expect(html).toMatch(/name="consentSharedNumber"[\s\S]*>Continue</);
+    expect(html).not.toMatch(/dedicated|testDestination/i);
   });
   it("the details are prefilled from the studio only", async () => {
     m.shared.mockResolvedValue({ kind: "declined", reason: "Add your studio's name." });
@@ -158,9 +168,10 @@ describe("the texting setup page", () => {
     expect(html).not.toMatch(/Texting enabled|data-step-check/);
   });
   it("an interrupted setup resumes at the details with the number and details kept, and no choice", async () => {
+    inCountry("US");
     m.own.mockReturnValue(true);
-    m.sender.mockResolvedValue(row({ status: "error", phone_number: "+16045550102", last_error_code: "provider_timeout" }));
-    m.recovery.mockResolvedValue({ attempt: { phoneNumber: "+16045550102", country: "CA", areaCode: null, method: "saved" }, messagingServiceSid: "MG" + "a".repeat(32) });
+    m.sender.mockResolvedValue(row({ status: "error", phone_number: "+18445550123", last_error_code: "provider_timeout" }));
+    m.recovery.mockResolvedValue({ attempt: { phoneNumber: "+18445550123", country: "US", areaCode: null, method: "saved" }, messagingServiceSid: "MG" + "a".repeat(32) });
     m.identity.mockResolvedValue({ displayName: "Maple", helpContact: "hello@maple.example" });
     const html = await render();
     expect(html).toContain("Finish setting up");
@@ -168,7 +179,8 @@ describe("the texting setup page", () => {
     expect(html).not.toMatch(/number-choice|MGa|messaging service/i);
     expect(steps(html)).toEqual(["done", "current", "todo"]);
   });
-  it("an interrupted setup that cannot be finished now offers no form", async () => {
+  it("an interrupted Canadian setup offers no form, even where own numbers are open", async () => {
+    m.own.mockReturnValue(true);
     m.sender.mockResolvedValue(row({ status: "error", phone_number: "+16045550102", last_error_code: "provider_timeout" }));
     m.recovery.mockResolvedValue({ attempt: { phoneNumber: "+16045550102", country: "CA", areaCode: null, method: "saved" }, messagingServiceSid: "MG" + "a".repeat(32) });
     const html = await render();

@@ -16,6 +16,7 @@ import {
   pickerVerificationProvider,
   startOwnerTestVerification,
 } from "@/lib/sms/test-phone-verification";
+import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { studioMaySetUpOwnNumber } from "@/lib/sms/studio-allowlist";
 import { studioSmsPaused } from "@/lib/sms/studio-pause";
 import {
@@ -64,9 +65,14 @@ async function context(): Promise<ActionContext | PickerActionState> {
     createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id)),
     headers(),
   ]);
+  const confirmedCountry = jurisdiction.ok ? jurisdiction.jurisdiction.country : null;
+  // Security: every own-number action starts here, so a refused country reaches no provider, claim or code.
+  if (!ownNumberPath(confirmedCountry)) {
+    return { ok: false, message: pickerMessage({ ok: false, reason: confirmedCountry ? "own_number_not_offered" : "country_not_confirmed" }) };
+  }
   return {
     admin,
-    confirmedCountry: jurisdiction.ok ? jurisdiction.jurisdiction.country : null,
+    confirmedCountry,
     // Security: an unreadable sender counts as a held claim, so the claim's write-once rule decides.
     holdsClaim: !sender.ok || (sender.sender !== null && CLAIM_BOUND.has(sender.sender.status)),
     rateLimit: (action) =>
@@ -222,7 +228,7 @@ async function connectNumber(
 
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
   const ctx = await context();
-  if (!("actor" in ctx)) return refusedCode("not_owner");
+  if (!("actor" in ctx)) return { ok: false, message: ctx.message };
   const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
   if (!provider) return refusedCode("sender_not_ready");
   const out = await startOwnerTestVerification({
@@ -241,7 +247,7 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
 
 export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
   const ctx = await context();
-  if (!("actor" in ctx)) return refusedCode("not_owner");
+  if (!("actor" in ctx)) return { ok: false, message: ctx.message };
   const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
   if (!provider) return refusedCode("sender_not_ready");
   const verificationId = typeof input?.verificationId === "string" ? input.verificationId : "";

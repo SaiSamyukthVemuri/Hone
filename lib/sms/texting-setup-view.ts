@@ -1,3 +1,4 @@
+import { ownNumberPath } from "./own-number-countries";
 import type { PickerResume } from "./sender-picker-copy";
 import { isTollFreeNumber, type SenderStatus } from "./sender-status";
 import type { SetupPath } from "./setup-consent";
@@ -37,8 +38,8 @@ function carrierReason(recorded: string | null): string {
 function setupOptions(facts: TextingFacts, ability: SetupAbility): SetupPath[] {
   const options: SetupPath[] = [];
   if (facts.country === "CA" && (facts.shared.kind === "not_requested" || facts.shared.kind === "declined")) options.push("shared");
-  if (ability.ownNumberOpen && facts.country === "CA") options.push("dedicated");
-  if (ability.ownNumberOpen && facts.country === "US") options.push("toll_free");
+  const own = ownNumberPath(facts.country);
+  if (ability.ownNumberOpen && own) options.push(own);
   return options;
 }
 
@@ -61,7 +62,7 @@ function ownNumberProgress(facts: TextingFacts, phone: string | null): OwnNumber
 
 export function textingSetupView(facts: TextingFacts, ability: SetupAbility): TextingSetupView {
   const overview = textingOverview(facts);
-  const { resume } = ability;
+  const resume = ownNumberPath(facts.country) ? ability.resume : null;
   const own = startedSender(facts);
   const phone = own?.phoneNumber ?? null;
   const path = pathForNumber(phone);

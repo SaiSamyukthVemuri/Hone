@@ -73,7 +73,8 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
     await page.goto(SETUP);
 
     const picker = page.getByTestId("sender-picker");
-    await expect(picker.locator("[data-picker-country='US']")).toBeVisible();
+    await expect(picker.getByRole("heading", { name: "Choose your toll-free number" })).toBeVisible();
+    await expect(page.getByText(/shared number/i), "the shared number is for Canadian studios").toHaveCount(0);
     await expect(picker.getByLabel("Area code")).toHaveCount(0);
     await picker.getByRole("button", { name: "Find numbers" }).click();
     const candidates = picker.locator("[data-picker-candidate] input[type=radio]");
@@ -101,39 +102,38 @@ test.describe("US studio owner sets up texting with Hone's toll-free number (fak
     }
     expect(chosen, "a rerun on the same stack picks a number no earlier run held").toBeTruthy();
     await picker.locator(`[data-picker-candidate] input[value="${chosen}"]`).check();
-    await picker.getByRole("button", { name: "Review this number" }).click();
+    await picker.getByRole("button", { name: "Continue" }).click();
 
     const confirm = picker.locator("[data-picker-step='confirm']");
     await expect(confirm).toBeVisible();
     await expect(confirm.locator("input[name=testDestination]"), "no test text for a toll-free number").toHaveCount(0);
-    await confirm.getByLabel(/Short name for texts/).fill("E2E Studio");
-    await confirm.getByLabel(/Support contact for texts/).fill("help@harness.local");
-    await confirm.locator("input[name=confirmIdentity]").check();
+    await confirm.getByLabel(/Studio name/).fill("E2E Studio");
+    await confirm.getByLabel(/Support email or phone/).fill("help@harness.local");
     await confirm.locator("input[name=consentTestText]").check();
     await confirm.locator("input[name=consentClientsOptIn]").check();
-    await confirm.getByRole("button", { name: "Enable texting" }).click();
+    await confirm.getByRole("button", { name: "Continue" }).click();
     await expect.poll(() => liveSenders(s.studioId), { timeout: 30_000 }).toEqual([expect.objectContaining({ phone_number: chosen, status: "awaiting_verification" })]);
 
     await page.goto(SETUP);
-    await expect(page.getByText("Verification required").first()).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Request approval" })).toBeVisible();
     const verification = page.getByTestId("toll-free-verification");
-    await verification.getByLabel("I work for myself (sole proprietor)").check();
-    await verification.getByRole("button", { name: "Open the verification form" }).click();
+    await verification.getByLabel("I work for myself").check();
+    await verification.getByRole("button", { name: "Open the approval form" }).click();
     await expect.poll(() => inquiries.length, { timeout: 20_000 }).toBeGreaterThanOrEqual(1);
 
     await carrierAnswers(s.studioId, "pending", null);
     await page.goto(SETUP);
-    await expect(page.getByText("Waiting for approval").first()).toBeVisible();
-    await expect(page.getByRole("button", { name: "Open the verification form" })).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Request submitted" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Open the approval form" })).toHaveCount(0);
 
     await carrierAnswers(s.studioId, "rejected", "Carrier code 30499");
     await page.goto(SETUP);
-    await expect(page.getByText("Action required").first()).toBeVisible();
+    await expect(page.getByText("Changes needed").first()).toBeVisible();
     await expect(page.getByText(/30499/).first()).toBeVisible();
 
     const before = inquiries.length;
-    await page.getByTestId("toll-free-verification").getByLabel("I work for myself (sole proprietor)").check();
-    await page.getByRole("button", { name: "Open the verification form" }).click();
+    await page.getByTestId("toll-free-verification").getByLabel("I work for myself").check();
+    await page.getByRole("button", { name: "Open the approval form" }).click();
     await expect.poll(() => inquiries.length, { timeout: 20_000 }).toBeGreaterThan(before);
 
     expect(await liveSenders(s.studioId), "the resubmission keeps the same number and buys nothing new").toEqual([

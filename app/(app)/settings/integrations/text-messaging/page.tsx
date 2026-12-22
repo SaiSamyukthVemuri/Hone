@@ -41,7 +41,7 @@ export default async function TextMessagingSetupPage() {
   ]);
   const resumable = recovery !== null && ownNumberSetupOpen(studio.id, pathForNumber(recovery.attempt.phoneNumber));
   const view = textingSetupView(facts, {
-    ownNumberOpen: ownNumberSetupOpen(studio.id, facts.country === "US" ? "toll_free" : "dedicated"),
+    ownNumberOpen: ownNumberSetupOpen(studio.id, "toll_free"),
     carrierFormOpen: tollFreeFormOpen(),
     resume: resumable ? recovery.attempt : null,
   });

@@ -48,6 +48,8 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
       return "Too many tries for now. Wait a few minutes, then try again. Nothing was set up.";
     case "country_not_confirmed":
       return "Confirm your studio's country first. Texting setup follows it. Nothing was set up.";
+    case "own_number_not_offered":
+      return "Canadian studios can't set up their own number yet. Ask for Hone's shared number instead. Nothing was set up.";
     case "consent_record_failed":
       return "Your confirmation could not be saved, so nothing was set up. Try again.";
     case "identity_invalid":

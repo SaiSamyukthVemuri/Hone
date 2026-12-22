@@ -935,3 +935,45 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
     }
   });
 });
+
+describe("the phone-hash keys must be both unset, or both set and usable by the runtime", () => {
+  const KEY = Buffer.alloc(32, 0x5a).toString("base64");
+  const SHORT = Buffer.alloc(16, 0x5a).toString("base64");
+  const keyed = (keys: string | undefined, active: string | undefined) => {
+    const env: Record<string, string> = { ...PRODUCTION_BASELINE };
+    if (keys !== undefined) env.SMS_PHONE_HASH_KEYS = keys;
+    if (active !== undefined) env.SMS_PHONE_HASH_ACTIVE_KEY = active;
+    return run(env);
+  };
+  it.each<[string, string | undefined, string | undefined, string]>([
+    ["both unset", undefined, undefined, "both unset"],
+    ["both empty, which the runtime reads as unset", "", "", "both unset"],
+    ["one key", JSON.stringify({ idsentinel: KEY }), "idsentinel", "set and usable"],
+    ["a second key kept beside the active one", JSON.stringify({ old: Buffer.alloc(32, 0x5b).toString("base64"), idsentinel: KEY }), "idsentinel", "set and usable"],
+  ])("PASSES with %s", (_name, keys, active, said) => {
+    const r = keyed(keys, active);
+    expect(r.status, r.stdout + r.stderr).toBe(0);
+    expect(r.stdout).toMatch(new RegExp(`^PASS sms-phone-hash-env: .*${said}`, "m"));
+    for (const secret of [KEY, "idsentinel"]) expect(r.stdout + r.stderr).not.toContain(secret);
+  });
+  it.each<[string, string | undefined, string | undefined, string]>([
+    ["only the keys", JSON.stringify({ idsentinel: KEY }), undefined, "SMS_PHONE_HASH_ACTIVE_KEY is unset while the other is set"],
+    ["only the active key", undefined, "idsentinel", "SMS_PHONE_HASH_KEYS is unset while the other is set"],
+    ["a blank active key", JSON.stringify({ idsentinel: KEY }), "  ", "one of the two holds only spaces"],
+    ["an active key that is not in the list", JSON.stringify({ idsentinel: KEY }), "othersentinel", "SMS_PHONE_HASH_ACTIVE_KEY is not a key id"],
+    ["a short key", JSON.stringify({ idsentinel: SHORT }), "idsentinel", "32 random bytes in base64"],
+    ["a short key beside a good active one", JSON.stringify({ idsentinel: KEY, old: SHORT }), "idsentinel", "32 random bytes in base64"],
+    ["a list that is not JSON", `idsentinel=${KEY}`, "idsentinel", "32 random bytes in base64"],
+    ["an empty list", "{}", "idsentinel", "32 random bytes in base64"],
+    ["a published test key", JSON.stringify({ idsentinel: Buffer.alloc(32, 0x11).toString("base64") }), "idsentinel", "published test key"],
+  ])("FAILS with %s, and prints no value", (_name, keys, active, problem) => {
+    const r = keyed(keys, active);
+    expect(r.status, r.stdout + r.stderr).toBe(1);
+    expect(r.stderr).toMatch(/^FAIL sms-phone-hash-env: /m);
+    expect(r.stderr).toContain(problem);
+    for (const secret of [KEY, SHORT, "idsentinel", "othersentinel"]) expect(r.stdout + r.stderr).not.toContain(secret);
+  });
+  it("is not checked off production", () => {
+    expect(run({ VERCEL_ENV: "preview", SMS_PHONE_HASH_ACTIVE_KEY: "idsentinel" }).status).toBe(0);
+  });
+});

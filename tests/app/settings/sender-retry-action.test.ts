@@ -4,7 +4,7 @@ import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
 const mocks = vi.hoisted(() => ({ actor: vi.fn(), recover: vi.fn(), connect: vi.fn(), read: vi.fn(), admin: vi.fn(), select: vi.fn() }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
-vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { country: "CA", currency: "cad" } }) }));
+vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { country: "US", currency: "usd" } }) }));
 vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allowed: true }) }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.actor }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ session: true }) }));
@@ -16,7 +16,7 @@ vi.mock("@/lib/sms/provider", () => ({ fakeSmsProvisioningProvider: () => ({ nam
 
 const { retrySavedSenderNumberAction, selectSenderNumberAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");
 const { revalidatePath } = await import("next/cache");
-const number = "+16045550102";
+const number = "+12125550102";
 const sid = `MG${"a".repeat(32)}`;
 
 beforeEach(() => {
@@ -24,14 +24,14 @@ beforeEach(() => {
   mocks.actor.mockResolvedValue({ practitioner: { role: "owner", user_id: "owner" }, studio: { id: "studio", name: "Studio" } });
   mocks.admin.mockReturnValue({});
   mocks.read.mockResolvedValue({ ok: true, sender: { id: "sender" } });
-  mocks.recover.mockResolvedValue({ attempt: { method: "saved", country: "CA", phoneNumber: number }, messagingServiceSid: sid });
+  mocks.recover.mockResolvedValue({ attempt: { method: "saved", country: "US", phoneNumber: number }, messagingServiceSid: sid });
   mocks.connect.mockResolvedValue({ ok: false, result: "failed", reason: "provider_timeout" });
 });
 
 describe("retry a saved sender", () => {
   it("takes the matched phone and service from the server and uses a fresh test verification", async () => {
     const form = new FormData();
-    form.set("country", "US");
+    form.set("country", "CA");
     form.set("phoneNumber", "+12125550123");
     form.set("messagingServiceSid", `MG${"b".repeat(32)}`);
     form.set("testDestination", "+16045550103");
@@ -39,7 +39,7 @@ describe("retry a saved sender", () => {
     await retrySavedSenderNumberAction(PICKER_IDLE, form);
     expect(mocks.recover).toHaveBeenCalledExactlyOnceWith({}, { ok: true, sender: { id: "sender" } }, "studio", "owner");
     expect(mocks.connect).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ actor: expect.objectContaining({ studioId: "studio" }) }), expect.objectContaining({
-      country: "CA",
+      country: "US",
       phoneNumber: number,
       messagingServiceSid: sid,
       testDestination: "+16045550103",
