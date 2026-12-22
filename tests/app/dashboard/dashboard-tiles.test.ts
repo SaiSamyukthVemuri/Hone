@@ -107,7 +107,7 @@ describe("owner tiles say how the day is going", () => {
     const page = await html(owner({ unfinished: Promise.resolve(0), attention: Promise.resolve({ clients: 0, items: 0 }), noNextBooking: Promise.resolve(0) }));
     expect(words(tile(page, "tile-unfinished"))).toBe("Unfinished charting 0 Nothing to finish");
     expect(words(tile(page, "tile-attention"))).toBe("Clients needing attention 0 Nothing right now");
-    expect(words(tile(page, "tile-no-next-booking"))).toBe("Clients with no next booking 0 Everyone is booked");
+    expect(words(tile(page, "tile-no-next-booking"))).toBe("Clients with no next booking 0 No one to rebook");
   });
 
   it("a failed read says Not available with no digit, and the other tiles still show", async () => {
