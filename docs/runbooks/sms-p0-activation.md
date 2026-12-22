@@ -234,7 +234,8 @@ studios that have no approved number of their own. It is enabled per studio by c
   defines; never the timezone) is in `HONE_SMS_SHARED_SENDER_COUNTRIES` (default `CA`). A studio with no verified jurisdiction row
   is refused. The recipient is bounded too: a text from the shared number goes only to a phone with a Canadian area code
   (`lib/sms/ca-us-area-codes.json`), and only while `CA` is listed. Any other phone is refused before the provider call
-  (`sms_destination_outside_sender_scope`).
+  (`sms_destination_outside_sender_scope`). An appointment text to one is skipped earlier still (`outside_sender_scope`): no ledger
+  row, no attempt spent, no alert.
 - A studio must pass **both**, and the code refuses every studio whose verified payment country is not Canada, whatever either
   setting says: a US studio, a studio with no or an unreadable jurisdiction never texts from the shared number (its email
   continues). The shared number texts Canadian phones only, whatever the list says (owner decision, 13 Dec 2026); a US phone is
@@ -466,7 +467,7 @@ This is the rule the send check uses (`stamp_explained` in `0426`). It matches p
 A stamp with no usable phone needs nothing: that row cannot be texted.
 
 **Find their message ids, read-only.** The older application wrote each one in the audit log. Set the start to when `0410` was applied, or
-to when the rollback began. The output is message ids and times only:
+to when the rollback began. The output is message ids and times only. An empty list while the count above is not 0 means the start is too late:
 
 ```sql
 select a.metadata->>'twilio_message_sid' as message_sid, min(a.created_at) as received_about
@@ -507,7 +508,12 @@ Each write needs the owner's per-change approval. For each message id:
      ) x;
    ```
 
-3. Record the STOP: `select public.record_sms_keyword('<To>', '<From>', 'stop', '<MessageSid>');`
+3. Record the STOP:
+
+   ```sql
+   select public.record_sms_keyword('<To>', '<From>', 'stop', '<MessageSid>') as recorded;
+   ```
+
    The answer is `recorded`, or `duplicate` when that message id is already there. Repeating it is safe.
    Once the ledger holds hashed rows this call is refused (55000). Once `SMS_PHONE_HASH_KEYS` is set, do not use it even if it would
    work, because it stores the plain number. Pass the hashes the application makes (`ledgerPhoneArgs` in `lib/sms/phone-hash-core.ts`)
@@ -547,7 +553,8 @@ node scripts/sms-continuity-check.mjs compare before.json after.json
 The first two print one read-only statement each. Run the first before `0409` is applied and the second after the deploy and the two
 recoveries above, with `supabase db query --linked`, and keep each result as JSON. They hold counts and switches, no client details.
 The third prints one line for each value and exits 1 on any change that is not on its list. A `STOP` line means do not go on.
-A client who agreed, sent STOP or was archived between the two runs changes a count: name that client's change before accepting it.
+Bookings, cancellations and new consents after `--at` do not count. A client who sent STOP, changed phone, was archived or was moved to
+another time between the two runs still changes a count: find that change before accepting it.
 
 ## 7. Rollback
 

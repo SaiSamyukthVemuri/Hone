@@ -8,7 +8,7 @@ import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../../e2e/helpers/loc
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
 import { compareContinuity } from "../../../scripts/sms-continuity-check.mjs";
 import { adminQuery, closePool, resolveLocalDbUrl } from "../../db/helpers/harness";
-import { EXPECTED, EXPECTED_WAITLIST, RELEASE, type Person, type Stage, type WaitlistPerson } from "./expected";
+import { EXPECTED, EXPECTED_ALERTS, EXPECTED_WAITLIST, RELEASE, type Person, type Stage, type WaitlistPerson } from "./expected";
 import { RECOVERY, runbookSql } from "./runbook-sql";
 import {
   addClient, AUTH_TOKEN, book, changePhone, fakeProviders, inviteAgain, kindOf, loadWorld, newSid, ORIGIN, reservePhones, saveResult, saveWorld,
@@ -89,6 +89,7 @@ const tally = (kind: string, texts: Provider["texts"]) => {
   for (const t of texts) if (kindOf(t.body) === kind) out[nameFor(t.to)] = (out[nameFor(t.to)] ?? 0) + 1;
   return out;
 };
+const BOOKED_ON_THE_FORM = new Set<string>(["agreed_in_the_gap", "agreed_on_new", "agreed_in_the_rollback"] satisfies Person[]);
 const sentOnly = (row: Record<string, number>) => Object.fromEntries(Object.entries(row).filter(([, n]) => n > 0));
 
 async function runReminders() {
@@ -167,10 +168,17 @@ async function everyone(expected: Partial<Record<Person, number>>) {
   // The reminder email goes to everyone with an address, texted or not.
   expect(emailed.sort()).toEqual(people.filter((name) => person(name).email !== null).sort());
 
-  const wording = Object.fromEntries((["confirmation", "24h", "2h"] as const).map((kind) => [kind, [...new Set(texts.filter((t) => kindOf(t.body) === kind).map((t) => wordingOf(t.body)))].join(" || ")]));
-  found.wording = wording;
-  w.texts ??= wording;
-  expect(wording, "clients read the same words as before the release").toEqual(w.texts);
+  // A client who booked on the form still has an intake form to fill in, and today's reminders ask for it.
+  const wordingFor = (onTheForm: boolean) =>
+    Object.fromEntries((["confirmation", "24h", "2h"] as const).map((kind) => [kind, [...new Set(texts.filter((t) => kindOf(t.body) === kind && BOOKED_ON_THE_FORM.has(nameFor(t.to)) === onTheForm).map((t) => wordingOf(t.body)))].join(" || ")]));
+  found.wording = wordingFor(false);
+  w.texts ??= wordingFor(false);
+  expect(found.wording, "clients read the same words as before the release").toEqual(w.texts);
+  if (people.some((name) => BOOKED_ON_THE_FORM.has(name))) {
+    found.wording_with_intake = wordingFor(true);
+    w.textsWithIntake ??= wordingFor(true);
+    expect(found.wording_with_intake, "and so do clients with an intake form to fill in").toEqual(w.textsWithIntake);
+  }
 
   for (const t of texts) {
     const toUs = nameFor(t.to) === "agreed_us_phone";
@@ -199,14 +207,13 @@ async function waitlist(expected: Record<WaitlistPerson, number>) {
 }
 
 // What the previous stage left: a reminder that was due and not yet sent, and one another process has claimed and not finished.
-async function acrossTheSwitch(expectedToSend: Record<string, number>) {
+async function acrossTheSwitch(expectedToSend: Record<string, number>, twoHourRemindersToo: Record<string, number> = {}) {
   const claimed = await book(w, person("agreed_no_email").id, "24h");
   const window = [claimed.id, "reminder_24h", new Date(Date.now()).toISOString(), new Date(Date.now() + 2 * 86_400_000).toISOString()];
   expect((await adminQuery("select result from public.claim_reminder_sms_send($1, $2, $3, $4)", window)).rows[0]!.result).toBe("claimed");
   const { texts } = await runReminders();
-  found.sent_first_after_the_switch = tally("24h", texts);
-  expect(tally("24h", texts)).toEqual(expectedToSend);
-  expect(texts.length, "nothing the other release sent goes again").toBe(Object.values(expectedToSend).reduce((a, b) => a + b, 0));
+  found.sent_first_after_the_switch = { reminders_24h: tally("24h", texts), reminders_2h: tally("2h", texts) };
+  expect(found.sent_first_after_the_switch, "nothing the other release sent goes again").toEqual({ reminders_24h: expectedToSend, reminders_2h: twoHourRemindersToo });
   await adminQuery("select public.record_sms_result($1, 'reminder_24h', true)", [claimed.id]);
 }
 const leaveOneReminderUnsent = async (...names: Person[]) => {
@@ -253,7 +260,8 @@ const stages: Record<Stage, () => Promise<void>> = {
     found.replies = { STOP: await inbound(person("stopped").phone, "STOP"), START: await inbound(person("stopped_then_started").phone, "START"), HELP: await inbound(person("agreed").phone, "HELP") };
     await everyone(EXPECTED[STAGE as "1-today"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "1-today"]);
-    for (const name of ["agreed", "agreed_no_email", "agreed_us_phone", "no_consent", "stopped"] as const) await book(w, person(name).id, "in_36_hours");
+    for (const name of ["agreed_no_email", "agreed_us_phone", "no_consent", "stopped"] as const) await book(w, person(name).id, "in_36_hours");
+    const cancelledLater = await book(w, person("agreed").id, "in_36_hours");
     w.times.check_at = new Date().toISOString();
     w.before = await continuityCheck("before", w.times.check_at);
     found.continuity = w.before;
@@ -262,10 +270,13 @@ const stages: Record<Stage, () => Promise<void>> = {
       switches: { confirmations: true, reminder_24h: true, reminder_2h: true, waitlist: true },
       textable: { confirmations: 7, reminders: 7, united_states: 1, without_email: 1 },
       waitlist: { sendable: 2, recorded_by_studio: 1 },
-      due_48h: { reminder_24h: 2, reminder_2h: 2, united_states: 1, without_email: 1 },
+      // The two-hour reminders are the two in 36 hours and the seven people whose 24-hour reminder just went.
+      due_48h: { reminder_24h: 2, reminder_2h: 9, united_states: 2, without_email: 2 },
       last_7_days: { failed: 3 },
     });
+    // A booking and a cancellation between the two readings must not look like a change in texting.
     await leaveOneReminderUnsent("agreed");
+    await adminQuery("update public.appointments set status = 'cancelled', cancelled_at = now() where id = $1", [cancelledLater.id]);
   },
   "2-today-after-migrations": async () => {
     // Taken before anyone does anything new, so only the migrations can have changed it.
@@ -298,6 +309,7 @@ const stages: Record<Stage, () => Promise<void>> = {
 
     found.replies = { STOP: await inbound(person("stopped_on_new").phone, "STOP"), START: await inbound(person("started_on_new").phone, "START"), HELP: await inbound(person("agreed").phone, "HELP") };
     const form = await agreeOnTheBookingForm("agreed_on_new");
+    expect(found.replies).toMatchObject({ STOP: "", START: expect.stringMatching(/^We can't turn texts back on from here yet\./) });
     expect(form.booked).toMatchObject({ smsConsentNotSaved: false });
     expect(form.confirmations).toEqual({ agreed_on_new: 1 });
     await everyone(EXPECTED[STAGE as "3-new"]);
@@ -306,7 +318,9 @@ const stages: Record<Stage, () => Promise<void>> = {
     await leaveOneReminderUnsent("agreed", "agreed_on_new");
   },
   "4-rolled-back": async () => {
-    await acrossTheSwitch({ agreed: 1, agreed_on_new: 1 });
+    // Going back, today's rules also send what the new release held back without texting, if it is still due.
+    const heldBack = { agreed_us_phone: 1, changed_phone_after_the_apply: 1 };
+    await acrossTheSwitch({ agreed: 1, agreed_on_new: 1, ...heldBack }, heldBack);
     await inbound(person("stopped_in_the_rollback").phone, "STOP");
     await agreeOnTheBookingForm("agreed_in_the_rollback");
     await everyone(EXPECTED[STAGE as "4-rolled-back"]);
@@ -321,9 +335,10 @@ const stages: Record<Stage, () => Promise<void>> = {
     await everyone(EXPECTED[STAGE as "5-forward-again"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "5-forward-again"]);
     // The recorded STOP is the shared number's own, so the client can undo it.
-    await inbound(person("stopped_in_the_rollback").phone, "START");
+    found.reply_to_start = await inbound(person("stopped_in_the_rollback").phone, "START");
     await book(w, person("stopped_in_the_rollback").id, "24h");
-    expect(tally("24h", (await runReminders()).texts)).toEqual({ stopped_in_the_rollback: 1 });
+    // This one, and the two held since the STOP that are still due.
+    expect(tally("24h", (await runReminders()).texts)).toEqual({ stopped_in_the_rollback: 3 });
   },
   "6-failures": failures,
 };
@@ -388,7 +403,15 @@ async function failures() {
     expect(out, name).toEqual({ texts_during: 0, reminder_email_during: true, reminder_after: { agreed: 1 }, confirmation_after: {}, attempts: 1 });
   };
   const listed = w.studio.studioId;
-  await recovers("allowlist_missing_at_run_time", () => delete process.env.HONE_SMS_STUDIO_ALLOWLIST, () => (process.env.HONE_SMS_STUDIO_ALLOWLIST = listed));
+  // As production runs it: these two alerts are raised there only.
+  const allowlist = (ids: string | undefined) => () => {
+    if (ids === undefined) delete process.env.HONE_SMS_STUDIO_ALLOWLIST;
+    else process.env.HONE_SMS_STUDIO_ALLOWLIST = ids;
+    if (ids === listed) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = "production";
+  };
+  await recovers("allowlist_missing_at_run_time", allowlist(undefined), allowlist(listed));
+  await recovers("allowlist_names_another_studio", allowlist(w.other.studioId), allowlist(listed));
   await recovers("permission_read_fails", () => provider.failDatabase.add("sms_send_permission_facts"), () => provider.failDatabase.clear());
   await recovers("sender_read_fails", () => provider.failDatabase.add("resolve_approved_studio_sms_sender"), () => provider.failDatabase.clear());
   await recovers("country_read_fails", () => provider.failDatabase.add("studio_payment_jurisdictions"), () => provider.failDatabase.clear());
@@ -430,5 +453,17 @@ function spawnPause(on: boolean) {
 }
 
 describe(`texting continuity, stage ${STAGE} (${RELEASE_NOW === "today" ? "today's application" : "the new application"})`, () => {
-  it("texts exactly the people it should, once each", stages[STAGE]);
+  it("texts exactly the people it should, once each", async () => {
+    await stages[STAGE]();
+    const twice = await adminQuery(
+      `select count(*)::int as n from (select 1 from public.sms_outbound_messages where appointment_id is not null and status not in ('claimed', 'skipped', 'refused')
+        group by appointment_id, purpose having count(*) > 1) x`,
+    );
+    found.texted_twice_for_one_appointment = twice.rows[0]!.n;
+    expect(found.texted_twice_for_one_appointment).toBe(0);
+    await new Promise((done) => setTimeout(done, 1000)); // an alert is written after the send returns
+    const raised = await adminQuery("select event, count(*)::int as n from public.ops_alerts where created_at >= $1 group by 1", [w.times[`${STAGE} start`]]);
+    found.alerts = Object.fromEntries(raised.rows.map((r) => [String(r.event), r.n]));
+    expect(found.alerts).toEqual(EXPECTED_ALERTS[STAGE]);
+  });
 });

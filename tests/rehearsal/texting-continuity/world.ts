@@ -19,6 +19,7 @@ export type World = {
   people: Partial<Record<Person, { id: string; phone: string; email: string | null }>>;
   waitlist: Record<WaitlistPerson, Entry>;
   texts?: Record<string, string>;
+  textsWithIntake?: Record<string, string>;
   times: Record<string, string>;
   before?: Record<string, unknown>;
 };
@@ -68,7 +69,7 @@ async function openStudio(label: string, name: string, timezone: string): Promis
   await adminQuery(
     `update public.studios set name = $2, slug = $3, timezone = $4, buffer_minutes = 0, practitioner_capacity_enabled = true,
             send_confirmation_sms = true, send_24h_sms_reminders = true, send_2h_sms_reminders = true, send_waitlist_invitation_sms = true,
-            send_24h_reminders = true, send_2h_reminders = true
+            send_24h_reminders = true, send_2h_reminders = true, booking_steps_v6_enabled = false
       where id = $1`,
     [s.studioId, name, `rehearsal-${s.studioId.slice(0, 8)}`, timezone],
   );
@@ -157,7 +158,7 @@ export async function book(w: World, clientId: string, kind: Kind | "in_36_hours
     studio.studioId,
     `practitioner-${practitionerId.slice(0, 8)}@harness.local`,
   ]);
-  const startsAt = new Date(Math.ceil((Date.now() + LEAD_MINUTES[kind] * 60_000) / 60_000) * 60_000);
+  const startsAt = new Date(Math.floor((Date.now() + LEAD_MINUTES[kind] * 60_000) / 60_000) * 60_000);
   const endsAt = new Date(startsAt.getTime() + 30 * 60_000);
   const r = await adminQuery(
     `insert into public.appointments (studio_id, client_id, practitioner_id, service_id, starts_at, ends_at, duration_minutes, buffer_minutes_snapshot, blocked_ends_at, status)
@@ -220,7 +221,7 @@ export const kindOf = (body: string): Kind | "waitlist" | "other" =>
 export const wordingOf = (body: string): string =>
   body
     .replace(/https?:\/\/[^\s]+?(?=\.? |\.?$)/g, "<link>")
-    .replace(/[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}(?:, \d{4})?(?: at \d{1,2}:\d{2} ?[AP]M)?/gi, "<when>")
+    .replace(/[A-Z][a-z]+day, [A-Z][a-z]+ \d{1,2}(?:, \d{4})?(?: at \d{1,2}:\d{2} ?[AP]M)?(?: \S+ \([^)]*\))?/gi, "<when>")
     .replace(/\d{1,2}:\d{2} ?[AP]M/gi, "<when>");
 
 export function twilioRequest(pathname: string, params: Record<string, string>): Request {

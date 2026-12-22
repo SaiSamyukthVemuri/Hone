@@ -9,7 +9,7 @@ export const USAGE = [
   "  node scripts/sms-continuity-check.mjs compare <before.json> <after.json>               exit 1 when texting changed",
   "",
   "'before' runs on the schema without 0409, 'after' on the schema with 0409 to 0576. --at is an ISO 8601 time with a zone, taken once,",
-  "so both runs look at the same reminders and the same seven days.",
+  "so both runs look at the same reminders and the same seven days. Bookings, cancellations and consents after --at do not count.",
 ].join("\n");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -56,14 +56,13 @@ export function continuitySql({ studio, phase, at }) {
 opted_out as (${OPTED_OUT_ROWS}
 ),
 base as (
-  select c.id, c.studio_id, c.sms_consent_at, c.sms_opted_out_at, public.sms_normalized_phone(c.phone) as phone,
+  select c.id, c.studio_id, coalesce(c.sms_consent_at <= ask.at, false) as consented, c.sms_opted_out_at, public.sms_normalized_phone(c.phone) as phone,
          coalesce(c.email, c.pending_email) is not null as has_email
-    from public.clients c, ask where c.studio_id = ask.studio_id and c.archived_at is null
+    from public.clients c, ask where c.studio_id = ask.studio_id and c.archived_at is null and c.created_at <= ask.at
 ),
 judged as (
   select b.*, substring(b.phone from '^\\+1([0-9]{3})[0-9]{7}$') = any (${codes(AREA_CODES.canada)}) as in_canada,
          substring(b.phone from '^\\+1([0-9]{3})[0-9]{7}$') = any (${codes(AREA_CODES.unitedStates)}) as in_united_states,
-         b.sms_consent_at is not null as consented,
          b.phone is not null and (${rule.stopped}) as stopped,
          b.phone is not null and (${rule.agreed.confirmations}) as agreed_confirmations,
          b.phone is not null and (${rule.agreed.reminders}) as agreed_reminders
@@ -80,7 +79,8 @@ due as (
          a.starts_at > ask.at + interval '24 hours' and a.starts_at <= ask.at + interval '72 hours' and s.send_24h_sms_reminders as due_24h,
          a.starts_at > ask.at + interval '2 hours' and a.starts_at <= ask.at + interval '50 hours' and s.send_2h_sms_reminders as due_2h
     from ask join public.studios s on s.id = ask.studio_id
-    join public.appointments a on a.studio_id = s.id and a.status = 'confirmed'
+    join public.appointments a on a.studio_id = s.id and a.created_at <= ask.at
+     and (a.status = 'confirmed' or a.status = 'cancelled' and a.cancelled_at > ask.at)
     join verdict v on v.id = a.client_id
 ),
 sent as (
@@ -90,7 +90,7 @@ sent as (
 waiting as (
   select ${rule.waitlistConsent} as sendable, w.sms_consent_source = 'practitioner' as recorded_by_studio
     from public.new_client_waitlist_entries w, ask
-   where w.studio_id = ask.studio_id and w.status in ('waiting', 'claimed', 'invited') and w.sms_opted_out_at is null and w.sms_consent_at is not null
+   where w.studio_id = ask.studio_id and w.status in ('waiting', 'claimed', 'invited') and w.sms_opted_out_at is null and w.sms_consent_at <= ask.at
 )
 select jsonb_build_object(
   'phase', '${phase}', 'studio', ask.studio_id, 'at', ask.at,
