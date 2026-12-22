@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -148,7 +149,7 @@ describe("Balance due counts a pending transfer", () => {
     expect(cell(html, "visit-money-still_to_collect")).toBe("$100.00 CAD");
   });
   it("the page feeds the summary from owedCents, not collectableCents", () => {
-    const src = require("node:fs").readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8") as string;
+    const src = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
     expect(src).toMatch(/billedStillToCollectCents = [^\n]*owedCents/);
     expect(src).not.toMatch(/billedStillToCollectCents = [^\n]*collectableCents/);
   });
