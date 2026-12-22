@@ -120,7 +120,8 @@ for (const w of WIDTHS) {
           const other = await portalPage(browser, seed, stranger.clientId, { width: w.width, height: w.height });
           try {
             await other.goto("/portal?view=payments");
-            await expect(other.getByTestId("portal-receipts").getByRole("link", { name: /^View receipt for/ })).toHaveCount(0);
+            await expect(other.getByText("No receipts yet.")).toBeVisible({ timeout: T });
+            await expect(other.getByRole("link", { name: /^View receipt for/ })).toHaveCount(0);
             expect((await other.request.get(`${href}/download`)).status()).toBe(404);
             expect((await other.goto(href!))?.status()).toBe(404);
           } finally {

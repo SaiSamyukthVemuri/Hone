@@ -180,7 +180,7 @@ export async function loadPortalReceipt(attemptId: string): Promise<PaymentRecei
   );
 }
 
-// Security: service_role cannot read the bill or refund rows, so the client's tax comes from the frozen receipt and refunds from SQL.
+// Security: service_role cannot read bills or refunds, so tax comes from the frozen receipt and refunds from SQL.
 async function portalCardDocument(document: ReceiptDocument, attempt: ViewableAttempt, issued: IssuedReceipt, scope: ReceiptScope): Promise<ReceiptDocument | null> {
   const { snapshot } = issued;
   if (!snapshot || snapshot.clientId !== scope.clientId || snapshot.currency !== attempt.currency
