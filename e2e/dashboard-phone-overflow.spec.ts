@@ -49,7 +49,21 @@ async function assertNoSidewaysOverflow(page: Page, width: number) {
   }, width);
   expect(report.scrollWidth, `document scrollWidth ${report.scrollWidth}`).toBeLessThanOrEqual(width);
   expect(report.offenders, report.offenders.join("\n")).toEqual([]);
-  await assertSummaryStripTextInsideCells(page);
+  await assertTileTextInsideTiles(page);
+}
+async function assertTileTextInsideTiles(page: Page) {
+  const bad = await page.evaluate(() => {
+    const tiles = [...document.querySelectorAll<HTMLElement>('[data-testid="dashboard-tiles"] [data-testid^="tile-"]')];
+    if (tiles.length === 0) return ["no dashboard tile found"];
+    return tiles.flatMap((tile) => {
+      const box = tile.getBoundingClientRect();
+      return [...tile.querySelectorAll<HTMLElement>("span, strong")].flatMap((el) => {
+        const r = el.getBoundingClientRect();
+        return r.right > box.right + 0.5 || r.left < box.left - 0.5 ? [`${tile.dataset.testid}: "${(el.textContent ?? "").trim()}" right ${Math.round(r.right)} vs ${Math.round(box.right)}`] : [];
+      });
+    });
+  });
+  expect(bad, bad.join("\n")).toEqual([]);
 }
 async function assertSummaryStripTextInsideCells(page: Page) {
   const bad = await page.evaluate(() => {
@@ -82,6 +96,9 @@ for (const width of [320, 390]) {
       await expect(page.getByTestId("today-row-client-name").first()).toBeVisible({ timeout: T });
       await expect(page.locator("[data-attention-client]").first()).toBeVisible({ timeout: T });
       await assertNoSidewaysOverflow(page, width);
+      await page.getByTestId("dashboard-next-day").click();
+      await expect(page.getByTestId("dashboard-summary-strip")).toBeVisible({ timeout: T });
+      await assertSummaryStripTextInsideCells(page);
     });
     test(`practitioner: no sideways scroll with the same name on their own appointments`, async ({ page }) => {
       const { seed, clientId, tz } = await seedStudioWithName();

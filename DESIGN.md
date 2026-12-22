@@ -136,6 +136,18 @@ wrongly.
     selectively, on evidence, and conform to these laws. They do not import their
     own.
 
+**Privacy**
+
+17. **The dashboard never shows studio money.** Clients can see the screen during
+    an appointment, so the dashboard and every panel on it leave out revenue,
+    money collected, earnings, service value, outstanding amounts, and trends or
+    charts of money. That includes hover text, tooltips, labels for assistive
+    technology, expanded areas, loading and error states, and the data sent to
+    the browser. The dashboard shows operational figures instead. Studio money
+    lives in Books and Financials, opened on purpose by a person allowed to see
+    it. The checkout window opened for one client is the only exception. This
+    applies on phone, iPad and desktop. *(Owner decision, 2026-12-22.)*
+
 ---
 
 ## `[CONTRACT]` — the current mechanisms
@@ -387,6 +399,7 @@ None of these is decided. None may be smuggled into a polish PR.
 - Show an internal code, identifier or status string to a practitioner or client.
 - Soften a clinical caution into a general warning tone.
 - Add a second way to express something this file already has one way to express.
+- Put studio money on the dashboard, in any form or state (LAW 17).
 
 ---
 

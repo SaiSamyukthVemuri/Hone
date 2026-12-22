@@ -12,7 +12,6 @@ import type {
 import { cardHasReaction } from "@/lib/dashboard/attention-card";
 import type { DashboardTodoItem } from "@/lib/dashboard/todo-model";
 import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard/needs-attention-visibility";
-import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { FOCUS_RING, INTERACTIVE_ROW, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
@@ -83,12 +82,6 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
   );
 }
 
-function unpaidLine(item: AttentionClient["items"][number]): string {
-  if (item.balance?.kind !== "owed") return "Amount unavailable";
-  const currency = parsePaymentCurrency(item.balance.currency.toLowerCase());
-  return `Hone can see ${formatMoney(item.balance.outstandingCents, currency)} still owed`;
-}
-
 function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
   return (
     <li
@@ -125,11 +118,6 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
                   {item.label}
                 </span>
               </span>
-              {item.kind === "unpaid" && (
-                <span data-testid="attention-unpaid-amount" className="break-words text-sm font-medium text-fg">
-                  {unpaidLine(item)}
-                </span>
-              )}
               {item.detail && (
                 <span className="break-words text-xs text-fg-muted">{item.detail}</span>
               )}
@@ -278,7 +266,6 @@ export function NeedsAttentionPanel({
         {unpaid.windowDays === null
           ? "Unpaid appointments: all finished appointments with a balance."
           : `Unpaid appointments: finished in the last ${unpaid.windowDays} days.`}{" "}
-        Amounts are what Hone can see from recorded payments.{" "}
         {unpaid.unlisted > 0 && (
           <span data-testid="needs-attention-unpaid-unlisted">
             {unpaid.unlisted === 1 ? "1 finished visit has" : `${unpaid.unlisted} finished visits have`} no price or payment detail Hone can verify, so {unpaid.unlisted === 1 ? "it is" : "they are"} not listed.{" "}

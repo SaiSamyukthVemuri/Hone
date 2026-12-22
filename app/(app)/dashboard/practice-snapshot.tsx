@@ -12,10 +12,6 @@ const PERIODS: Array<{ key: ReportingPeriod; label: string }> = [
   { key: "month", label: "This month" },
 ];
 
-function formatCad(cents: number): string {
-  return `$${(cents / 100).toFixed(2)}`;
-}
-
 function Card({
   title,
   children,
@@ -44,7 +40,6 @@ function Stat({ label, value, tone }: { label: string; value: string | number; t
 
 export function PracticeSnapshot({
   metrics,
-  livemode = false,
   selectedDay,
   todayLocal,
   who = null,
@@ -52,7 +47,6 @@ export function PracticeSnapshot({
   children,
 }: {
   metrics: PracticeDashboardMetrics;
-  livemode?: boolean;
   selectedDay: string;
   todayLocal: string;
   who?: string | null;
@@ -60,7 +54,6 @@ export function PracticeSnapshot({
   children?: React.ReactNode;
 }) {
   const a = metrics.appointments;
-  const money = metrics.money;
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -81,60 +74,26 @@ export function PracticeSnapshot({
       </div>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        <Card title={`Appointments ${metrics.periodLabel}`}>
-          <p className="text-2xl font-semibold tabular-nums tracking-tight">{a.total}</p>
-          <p className="text-xs text-fg-muted">
-            {a.total === 1 ? "appointment" : "appointments"}{" "}
-            {metrics.periodLabel}
-          </p>
-          <Stat label="Completed" tone="positive" value={a.completed} />
-          <Stat label="Upcoming" tone="result" value={a.upcoming} />
-          <Stat label="Cancelled" tone="neutral" value={a.cancelled} />
-          <Stat label="No-shows" tone={a.noShows > 0 ? "attention" : "neutral"} value={a.noShows} />
-          {!staffManaged && (
-            <Stat label="Late cancellations" tone={a.lateCancellations > 0 ? "attention" : "neutral"} value={a.lateCancellations} />
-          )}
-        </Card>
-
-        {money && (
-          <Card title="Service value">
-            <Stat
-              label="Booked service value"
-              value={formatCad(money.bookedValueCents)}
-            />
-            <Stat
-              label="Completed service value"
-              value={formatCad(money.completedValueCents)}
-            />
+      <Card title={`Appointments ${metrics.periodLabel}`}>
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:gap-10">
+          <div className="shrink-0">
+            <p className="text-2xl font-semibold tabular-nums tracking-tight">{a.total}</p>
             <p className="text-xs text-fg-muted">
-              Values are based on booked service prices, not collected live
-              payments.
+              {a.total === 1 ? "appointment" : "appointments"}{" "}
+              {metrics.periodLabel}
             </p>
-          </Card>
-        )}
-
-        {money && (
-          <Card title="Payments">
-            <Stat label="Live payments" value={livemode ? "On" : "Off"} />
-            {!livemode && <Stat label="Test payments" value="Available" />}
-            <div className="mt-1 border-t border-line pt-2">
-              <p className="text-xs font-medium text-fg-muted">
-                {livemode ? "Live payments" : "Test mode only"} (
-                {metrics.periodLabel})
-              </p>
-              <Stat
-                label={livemode ? "Payments charged" : "Test payments charged"}
-                value={money.testPayments.charged}
-              />
-              <Stat
-                label={livemode ? "Refunds" : "Test refunds"}
-                value={money.testPayments.refunds}
-              />
-            </div>
-          </Card>
-        )}
-      </div>
+          </div>
+          <div className="grid min-w-0 flex-1 gap-x-10 gap-y-2 sm:grid-cols-2">
+            <Stat label="Completed" tone="positive" value={a.completed} />
+            <Stat label="Upcoming" tone="result" value={a.upcoming} />
+            <Stat label="Cancelled" tone="neutral" value={a.cancelled} />
+            <Stat label="No-shows" tone={a.noShows > 0 ? "attention" : "neutral"} value={a.noShows} />
+            {!staffManaged && (
+              <Stat label="Late cancellations" tone={a.lateCancellations > 0 ? "attention" : "neutral"} value={a.lateCancellations} />
+            )}
+          </div>
+        </div>
+      </Card>
       {children}
     </section>
   );

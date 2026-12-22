@@ -1,3 +1,5 @@
+import { cache } from "react";
+
 import { createClient } from "@/lib/supabase/server";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -81,7 +83,7 @@ export async function loadUnfinishedPage(
   return { rows, total: count, page, pageCount: Math.max(1, Math.ceil(count / UNFINISHED_PAGE_SIZE)), pageSize: UNFINISHED_PAGE_SIZE };
 }
 
-export async function countUnfinishedVisits(studioId: string, nowIso: string, practitionerId: string | null = null): Promise<number> {
+export const countUnfinishedVisits = cache(async (studioId: string, nowIso: string, practitionerId: string | null = null): Promise<number> => {
   const supabase = await createClient();
   const base = supabase
     .from("appointments")
@@ -95,6 +97,6 @@ export async function countUnfinishedVisits(studioId: string, nowIso: string, pr
     .is("sessions.deleted_at", null);
   if (error || count == null) throw new Error("Failed to load unfinished visits");
   return count;
-}
+});
 
 export const UNFINISHED_VIEW_ALL_HREF = "/dashboard/unfinished";

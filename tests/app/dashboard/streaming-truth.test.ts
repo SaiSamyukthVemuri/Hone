@@ -76,8 +76,11 @@ describe("1 — the roster does not wait for the secondary stack", () => {
       "followUpAssistantPromise",
       "expiringSuppliesPromise",
       "gettingStartedSignalsPromise",
-      "bookedTilePromise",
+      "daysAheadPromise",
+      "openTimePromise",
       "unfinishedTilePromise",
+      "attentionCountPromise",
+      "noNextBookingPromise",
     ]) {
       expect(
         PAGE_CODE,
