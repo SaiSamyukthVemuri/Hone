@@ -1,3 +1,4 @@
+import { unfinishedVisitHref } from "@/lib/dashboard/unfinished-visits";
 import { TODO_DISCLOSURE_LIMIT } from "@/lib/dashboard/todo-model";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -22,7 +23,7 @@ export type MissingRecordItem = {
   reason: string;
   date: string | null;
   href: string;
-  actionLabel: "Chart appointment" | "Review session" | "Open intake" | "Finish visit" | "Finish chart";
+  actionLabel: "Chart appointment" | "Review session" | "Open intake" | "Finish visit" | "Open visit" | "Finish chart";
   chip: string;
   sessionId?: string | null;
   appointmentId?: string | null;
@@ -37,7 +38,7 @@ export type UnchartedAppointment = {
 
 export type UnfinishedAppointment = {
   appointmentId: string;
-  sessionId: string;
+  sessionId: string | null;
   clientId: string;
   clientName: string;
   startedAt: string;
@@ -103,8 +104,8 @@ export function buildMissingRecordsAssistant(
       clientName: a.clientName,
       reason: "Appointment is past but not marked finished.",
       date: a.startedAt,
-      href: `${clientHref(a.clientId)}/sessions/${a.sessionId}`,
-      actionLabel: "Finish visit",
+      href: unfinishedVisitHref(a),
+      actionLabel: a.sessionId ? "Finish visit" : "Open visit",
       chip: "Not finished",
       sessionId: a.sessionId,
       appointmentId: a.appointmentId,
@@ -419,7 +420,7 @@ export async function getMissingRecordsAssistant(
         supabase
           .from("appointments")
           .select(
-            `id, client_id, starts_at, ends_at, status, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions!inner(id, studio_id, deleted_at)`,
+            `id, client_id, starts_at, ends_at, status, client:clients(id, name, ${preferredNameColumn(withPreferred)}archived_at), sessions(id, studio_id, deleted_at)`,
           )
           .eq("studio_id", studioId),
       )
@@ -436,12 +437,11 @@ export async function getMissingRecordsAssistant(
     const unfinishedAppointments: UnfinishedAppointment[] = [];
     for (const appt of (openRows ?? []) as unknown as OpenApptRow[]) {
       const sess = Array.isArray(appt.sessions) ? (appt.sessions[0] ?? null) : appt.sessions;
-      if (!sess) continue;
       const client = joinedClient(appt.client);
       if (!client || client.archived_at) continue;
       unfinishedAppointments.push({
         appointmentId: appt.id,
-        sessionId: sess.id,
+        sessionId: sess?.id ?? null,
         clientId: appt.client_id,
         clientName: clientDisplayName(client),
         startedAt: appt.starts_at,
