@@ -14,10 +14,11 @@ import { readClientNames } from "./client-names-read";
 import { readReferralSources } from "./referral-sources-read";
 import type { ClientChip, ClientSort } from "../clients-table";
 import type { NameLookup } from "../named-clients";
-import { buildOverview, candidateClientIds, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
+import { buildOverview, candidateClientIds, noNextBookingFigure, type FollowThroughData, type HistoryData, type OverviewView, type PractitionerInfo, type WindowData } from "../overview-model";
 import { parseOverviewParams, type OverviewParams, type RawParams } from "../overview-params";
 import { resolvePeriod, windowInstants, type PeriodWindow, type ResolvedPeriod } from "../period";
 import type { PriceEvidenceClass } from "../service-value";
+import { ALL_PRACTITIONERS } from "../visit-metrics";
 
 export const CLASSES_READ: readonly PriceEvidenceClass[] = ["recorded_at_visit"];
 
@@ -69,7 +70,7 @@ async function sourcesFor(supabase: SupabaseClient, studioId: string, current: A
 
 const readFailure = (reason: "read_failed" | "too_many_appointments"): { ok: false; reason: "read_failed" | "too_many_appointments" } => ({ ok: false, reason });
 
-export type AppointmentReadStrategy = "shared" | "separate";
+export type AppointmentReadStrategy = "shared" | "separate" | "period_only";
 type ApptSets = { current: ApptRead; comparison: ApptRead; history: ApptRead; past: ApptRead; future: ApptRead };
 
 export async function readSetsSeparately(supabase: SupabaseClient, studioId: string, timezone: string, period: ResolvedPeriod, now: Date): Promise<ApptSets> {
@@ -83,6 +84,28 @@ export async function readSetsSeparately(supabase: SupabaseClient, studioId: str
     readAppointmentsKeyset(supabase, studioId, { startUtc: now.toISOString() }),
   ]);
   return { current, comparison, history, past, future };
+}
+
+async function readPeriodOnly(supabase: SupabaseClient, studioId: string, timezone: string, period: ResolvedPeriod): Promise<ApptSets> {
+  const [current, comparison] = await Promise.all([period.current, period.comparison].map((w) => readAppointmentsKeyset(supabase, studioId, windowInstants(w, timezone))));
+  const notRead = readFailure("read_failed");
+  return { current: current!, comparison: comparison!, history: notRead, past: notRead, future: notRead };
+}
+
+export async function loadNoNextBooking(
+  practitioner: { readonly role: string },
+  studio: Pick<Studio, "id" | "timezone">,
+  now: Date,
+  supabaseClient: SupabaseClient | undefined = undefined,
+): Promise<{ access: "refused" } | { access: "granted"; figure: OverviewView["noNextBooking"] }> {
+  if (practitioner.role !== "owner") return { access: "refused" };
+  const supabase = supabaseClient ?? (await createClient());
+  const nowIso = now.toISOString();
+  const [past, future] = await Promise.all([
+    readAppointmentsKeyset(supabase, studio.id, { endUtc: nowIso }),
+    readAppointmentsKeyset(supabase, studio.id, { startUtc: nowIso }),
+  ]);
+  return { access: "granted", figure: noNextBookingFigure({ followThrough: followThroughFrom(past, future), filter: ALL_PRACTITIONERS, timezone: studio.timezone, nowIso }) };
 }
 
 const SUB_MILLISECOND = /\.\d{3}\d*[1-9]/;
@@ -132,7 +155,7 @@ export async function loadOverview(
 
   const [people, appointmentCount] = await Promise.all([
     timed("analytics.people", () => readStudioPractitioners(supabase, studio.id)),
-    opts.appointmentReads === "separate" ? Promise.resolve(null) : countAppointments(supabase, studio.id),
+    (opts.appointmentReads ?? "shared") !== "shared" ? Promise.resolve(null) : countAppointments(supabase, studio.id),
   ]);
   if (!people.ok) return { access: "granted", ok: false, reason: "read_failed", notices: [] };
 
@@ -153,7 +176,7 @@ export async function loadOverview(
   const period: ResolvedPeriod = resolved.period;
 
   const strategy = (opts.appointmentReads ?? "shared") === "shared" && !(appointmentCount !== null && appointmentCount >= APPOINTMENT_READ_CAP) ? "shared" : "separate";
-  const sets = await timed("analytics.appointments", async () => (strategy === "shared" ? await readSetsShared(supabase, studio.id, studio.timezone, period, now) : null) ?? (await readSetsSeparately(supabase, studio.id, studio.timezone, period, now)));
+  const sets = await timed("analytics.appointments", async () => opts.appointmentReads === "period_only" ? readPeriodOnly(supabase, studio.id, studio.timezone, period) : (strategy === "shared" ? await readSetsShared(supabase, studio.id, studio.timezone, period, now) : null) ?? (await readSetsSeparately(supabase, studio.id, studio.timezone, period, now)));
   const history = historyFrom(sets.history);
   const followThrough = followThroughFrom(sets.past, sets.future);
   const [current, comparison, lifetimeHistory, sources] = await Promise.all([

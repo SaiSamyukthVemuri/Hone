@@ -40,6 +40,7 @@ import {
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { DISCLOSURE_CHEVRON, INTERACTIVE_CARD, cx } from "@/components/ui/control-base";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type AttentionSources = readonly [
@@ -157,7 +158,7 @@ export async function SecondaryStack({
   const capacityLink = (
     <PendingContainerLink
       href="/dashboard/capacity"
-      className="flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4 text-sm hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100"
+      className={cx("flex min-h-11 flex-wrap items-center justify-between gap-x-3 gap-y-0.5 rounded-xl border border-line bg-surface px-4 py-3 text-sm", INTERACTIVE_CARD)}
     >
       <span className="font-medium">Practice capacity</span>
       <span className="text-fg-muted">
@@ -172,7 +173,7 @@ export async function SecondaryStack({
         <p
           role="status"
           data-testid="staff-managed-unknown"
-          className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200"
+          className="rounded-xl bg-warning-surface px-4 py-3 text-sm text-warning-fg"
         >
           Could not read your client cancel and reschedule settings just now.
           Figures below use the standard view and may include items (such as
@@ -217,7 +218,7 @@ export async function SecondaryStack({
       {isOwner && !onboardingV2On && !setupComplete && (
         <Link
           href="/getting-started"
-          className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-neutral-200 px-4 py-3 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-600"
+          className={cx("flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-surface px-4 py-3", INTERACTIVE_CARD)}
         >
           <span className="text-sm font-medium">Getting started</span>
           <span className="text-xs text-neutral-500">
@@ -279,14 +280,14 @@ function BirthdaysThisMonth({
     );
   };
   return (
-    <section data-testid="dashboard-birthdays" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-lg border border-neutral-200 px-4 py-2.5 lg:-order-1 lg:col-span-2 dark:border-neutral-800">
+    <section data-testid="dashboard-birthdays" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-4 py-2.5 lg:-order-1 lg:col-span-2">
       <h2 className="text-sm font-semibold">Birthdays this month</h2>
       {rest.length > 0 && (
         <details className="group peer ml-auto">
           <summary aria-controls="dashboard-birthday-list" className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-surface-sunken focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
             <span className="group-open:hidden">Show {rest.length} more</span>
             <span className="hidden group-open:inline">Show fewer</span>
-            <svg aria-hidden="true" viewBox="0 0 16 16" className="size-4 fill-none stroke-current stroke-2 group-open:rotate-180 motion-safe:transition-transform motion-safe:duration-150">
+            <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 fill-none stroke-current stroke-2", DISCLOSURE_CHEVRON)}>
               <path d="m4 6 4 4 4-4" />
             </svg>
           </summary>
@@ -510,7 +511,7 @@ async function HeadingCountValue(props: OwnerNeedsInputs) {
   return (
     <span
       data-testid="needs-attention-heading-count"
-      className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
+      className="rounded-full bg-status-neutral-surface px-2.5 py-0.5 text-xs font-medium text-status-neutral-fg"
     >
       {text}
     </span>

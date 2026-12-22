@@ -375,7 +375,7 @@ Hone is not trying to become another generic booking calendar. Its strategic moa
 
 For Chloe/practitioner: the next action is obvious; previous treatment context is available without searching; charting starts from truth rather than memory; checkout and rebooking are part of the same visit workflow.
 
-For the owner: money, capacity, due clients and unresolved work are truthful, separate from the practitioner daily Dashboard, and traceable to authoritative timestamps and records.
+For the owner: money, capacity, due clients and unresolved work are truthful, never shown on a practitioner's Dashboard, and traceable to authoritative timestamps and records. By the owner's decision of 22 Dec 2026, the owner's own Dashboard shows four tiles above Today: collected, completed visits, booked time and clients with no next booking. Each uses the figure of the page it opens.
 
 For a new studio: launch does not require Sam to perform hidden configuration or rescue partial imports.
 

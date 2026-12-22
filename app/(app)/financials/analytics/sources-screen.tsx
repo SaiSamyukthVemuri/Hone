@@ -41,7 +41,7 @@ export function SourcesScreen({ view, params, notices, practitionerOptions, form
   const count = (n: number | null) => (n === null ? NOT_AVAILABLE : String(n));
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <header className="space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <PageTitle />
@@ -68,7 +68,7 @@ export function SourcesScreen({ view, params, notices, practitionerOptions, form
 
       <section aria-labelledby="src-h" className="space-y-3">
         <div className="space-y-1">
-          <h2 id="src-h" className="text-lg font-semibold text-fg">{SOURCES_TITLE}</h2>
+          <h2 id="src-h" className="text-lg font-semibold tracking-tight text-fg">{SOURCES_TITLE}</h2>
           <p className="text-sm text-fg-muted">{SOURCES_INTRO}</p>
         </div>
         {figure.available ? (
@@ -76,29 +76,29 @@ export function SourcesScreen({ view, params, notices, practitionerOptions, form
             <div className="overflow-x-auto rounded-xl border border-line bg-surface" data-figure="src-table">
               <table className="w-full min-w-[36rem] text-sm">
                 <thead>
-                  <tr className="border-b border-line text-left text-fg-muted">
-                    <th scope="col" className="px-3 py-2 font-medium">Source</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">New clients</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">Bookings</th>
-                    <th scope="col" className="px-3 py-2 text-right font-medium">Collected (by visit date){currencyWord ? ` (${currencyWord})` : ""}</th>
+                  <tr className="border-b border-line bg-surface-sunken text-left text-xs text-fg-muted">
+                    <th scope="col" className="px-3 py-2.5 font-medium">Source</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">New clients</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">Bookings</th>
+                    <th scope="col" className="px-3 py-2.5 text-right font-medium">Collected (by visit date){currencyWord ? ` (${currencyWord})` : ""}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {figure.value.rows.map((r) => (
                     <tr key={r.key} className="border-b border-line" data-source={r.key}>
-                      <th scope="row" className="px-3 py-2 text-left font-medium text-fg">{r.label}</th>
-                      <td className="px-3 py-2 text-right tabular-nums">{count(r.newClients)}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{r.bookings}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{money(r.collectedCents)}</td>
+                      <th scope="row" className="px-3 py-2.5 text-left font-medium text-fg">{r.label}</th>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{count(r.newClients)}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{r.bookings}</td>
+                      <td className="px-3 py-2.5 text-right tabular-nums">{money(r.collectedCents)}</td>
                     </tr>
                   ))}
                 </tbody>
                 <tfoot>
-                  <tr className="font-semibold" data-source="total">
-                    <th scope="row" className="px-3 py-2 text-left text-fg">Total</th>
-                    <td className="px-3 py-2 text-right tabular-nums">{count(figure.value.total.newClients)}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{figure.value.total.bookings}</td>
-                    <td className="px-3 py-2 text-right tabular-nums">{money(figure.value.total.collectedCents)}</td>
+                  <tr className="bg-surface-sunken font-semibold" data-source="total">
+                    <th scope="row" className="px-3 py-2.5 text-left text-fg">Total</th>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{count(figure.value.total.newClients)}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{figure.value.total.bookings}</td>
+                    <td className="px-3 py-2.5 text-right tabular-nums">{money(figure.value.total.collectedCents)}</td>
                   </tr>
                 </tfoot>
               </table>

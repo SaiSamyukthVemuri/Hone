@@ -9,19 +9,18 @@ import type { WaitlistRead } from "@/lib/business-analytics/server/waitlist-read
 import { WAITLIST_HORIZONS } from "@/lib/business-analytics/waitlist-model";
 import { countText } from "@/lib/waitlist/invitation-booking-summary";
 import type { WindowCapacityResult } from "@/app/(app)/settings/waitlist/window-capacity-actions";
-import { BUTTON, PageTitle, Tabs } from "./overview-screen";
+import { BIG, BUTTON, PageTitle, Tabs } from "./overview-screen";
 
-const BIG = "text-3xl font-semibold tabular-nums tracking-tight text-fg";
 const INPUT = cx("rounded-lg border border-line bg-surface px-2 text-fg", CONTROL_MIN_TOUCH, FOCUS_RING);
 const waitText = (pool: { total: number; agedCount: number } | null, days: number | null | undefined) =>
   !pool ? "Not available" : pool.total === 0 ? "No one waiting" : pool.agedCount === 0 || days == null ? "Not available" : daysText(days);
 const daysText = (days: number) => `${Math.round(days * 10) / 10} ${Math.round(days * 10) / 10 === 1 ? "day" : "days"}`;
 
 function Panel({ title, children, note }: { title: string; children: ReactNode; note?: string }) {
-  return <section className="space-y-3 rounded-xl border border-line bg-surface p-4"><h2 className="text-xl font-semibold tracking-tight text-fg">{title}</h2>{children}{note ? <p className="text-xs text-fg-muted">{note}</p> : null}</section>;
+  return <section className="space-y-3 rounded-xl border border-line bg-surface p-4"><h2 className="text-sm font-semibold text-fg">{title}</h2>{children}{note ? <p className="text-xs text-fg-muted">{note}</p> : null}</section>;
 }
 function Metric({ title, value, note }: { title: string; value: string; note?: string }) {
-  return <section className="space-y-2 rounded-xl border border-line bg-surface p-4"><h3 className="text-sm font-medium text-fg-muted">{title}</h3><p className={/^\d/.test(value) ? BIG : "text-sm text-fg"}>{value}</p>{note ? <p className="text-xs text-fg-muted">{note}</p> : null}</section>;
+  return <section className="space-y-2 rounded-xl border border-line bg-surface p-4"><h3 className="text-xs text-fg-muted">{title}</h3><p className={/^\d/.test(value) ? BIG : "text-sm text-fg-muted"}>{value}</p>{note ? <p className="text-xs text-fg-muted">{note}</p> : null}</section>;
 }
 function Row({ label, value, nested = false }: { label: string; value: string; nested?: boolean }) {
   return <div className="flex items-start justify-between gap-4 border-b border-line py-2 text-sm last:border-b-0"><dt className={cx("text-fg-muted", nested && "pl-4")}>{label}</dt><dd className="text-right font-medium tabular-nums text-fg">{value}</dd></div>;
@@ -34,11 +33,11 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
   const available = capacity?.ok === true ? capacity : null;
   const service = services.find((s) => s.id === params.serviceId);
   const nextMove = !available ? "Review your waitlist and availability." : available.open > 0 ? `Capacity for up to ${available.open} more ${available.open === 1 ? "invitation" : "invitations"}.` : "Review the invitations already outstanding.";
-  return <div className="space-y-8">
+  return <div className="space-y-6">
     <header className="space-y-5">
       <PageTitle />
       <div className="border-b border-line pb-5"><Tabs current="Waitlist" /></div>
-      <div className="space-y-1"><h2 className="text-xl font-semibold tracking-tight text-fg">Waitlist</h2><p className="text-sm text-fg-muted">Invitations, waiting time and the consultation capacity you can offer next.</p><p className="text-xs text-fg-muted">Studio-wide figures. Invitations are not assigned to a treating practitioner.</p></div>
+      <div className="space-y-1"><h2 className="text-lg font-semibold tracking-tight text-fg">Waitlist</h2><p className="text-sm text-fg-muted">Invitations, waiting time and the consultation capacity you can offer next.</p><p className="text-xs text-fg-muted">Studio-wide figures. Invitations are not assigned to a treating practitioner.</p></div>
       {params.notices.length > 0 ? <ul className="space-y-1 text-sm text-fg" role="status">{params.notices.map((notice) => <li key={notice}>{notice}</li>)}</ul> : null}
     </header>
 
@@ -49,7 +48,7 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
     </section>
 
     <section aria-labelledby="wl-cohort" className="space-y-3">
-      <div className="space-y-1"><h2 id="wl-cohort" className="text-xl font-semibold tracking-tight text-fg">From invitation to booking</h2><p className="text-sm text-fg-muted">Invitations issued in the last 30 days (since {new Intl.DateTimeFormat("en-US", { timeZone: view.timezone, dateStyle: "medium" }).format(new Date(view.periodStartIso))}, up to now). Outcomes reflect the latest read.</p></div>
+      <div className="space-y-1"><h2 id="wl-cohort" className="text-lg font-semibold tracking-tight text-fg">From invitation to booking</h2><p className="text-sm text-fg-muted">Invitations issued in the last 30 days (since {new Intl.DateTimeFormat("en-US", { timeZone: view.timezone, dateStyle: "medium" }).format(new Date(view.periodStartIso))}, up to now). Outcomes reflect the latest read.</p></div>
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Metric title="Invitations issued" value={countText(summary.invitationsSent)} note="Counts invitation records, not delivery receipts or message retries." />
         <Metric title="People invited" value={countText(summary.peopleInvited)} note="Distinct waitlist entries in this invitation cohort." />
@@ -69,7 +68,7 @@ export function WaitlistScreen({ read, capacity }: { read: Extract<WaitlistRead,
     </section>
 
     <section aria-labelledby="wl-planning" className="space-y-3">
-      <div className="flex flex-wrap items-end justify-between gap-4"><div className="space-y-1"><h2 id="wl-planning" className="text-xl font-semibold tracking-tight text-fg">Capacity to offer next</h2><p className="text-sm text-fg-muted">These controls change the capacity estimate only, not the 30-day invitation cohort.</p></div>
+      <div className="flex flex-wrap items-end justify-between gap-4"><div className="space-y-1"><h2 id="wl-planning" className="text-lg font-semibold tracking-tight text-fg">Capacity to offer next</h2><p className="text-sm text-fg-muted">These controls change the capacity estimate only, not the 30-day invitation cohort.</p></div>
         <PendingGetForm action="/financials/analytics/waitlist" className="flex flex-wrap items-end gap-2" aria-label="Consultation capacity">
           <label className="flex flex-col gap-1 text-xs text-fg-muted">Consultation service<select name="service" defaultValue={params.serviceId ?? ""} className={INPUT} disabled={services.length === 0}><option value="" disabled>Choose a consultation</option>{services.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           <label className="flex flex-col gap-1 text-xs text-fg-muted">Look ahead<select name="days" defaultValue={params.days} className={INPUT}>{WAITLIST_HORIZONS.map((days) => <option key={days} value={days}>Next {days} days</option>)}</select></label>

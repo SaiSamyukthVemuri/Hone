@@ -1,9 +1,12 @@
 import { MarkAllReadForm } from "./MarkAllReadForm";
 import { OpenNotificationLink } from "./OpenNotificationLink";
 import { Card } from "@/components/ui/card";
+import { INTERACTIVE_ROW, PRESS_TRANSITION, FOCUS_RING, cx } from "@/components/ui/control-base";
+import { DataDot } from "@/components/ui/data-dot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { SectionLabel } from "@/components/ui/section-label";
+import { StatusPill } from "@/components/ui/status-pill";
 import Link from "next/link";
 import { safeInAppHref } from "@/lib/notifications/safe-href";
 import { createClient } from "@/lib/supabase/server";
@@ -67,7 +70,7 @@ export default async function NotificationsPage() {
         <p
           role="status"
           data-testid="disinfectant-check-unavailable"
-          className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-200"
+          className="rounded-lg bg-warning-surface px-4 py-3 text-sm text-warning-fg"
         >
           Couldn&apos;t check disinfectant dates. Reload to try again.
         </p>
@@ -75,7 +78,7 @@ export default async function NotificationsPage() {
 
       {overdueAlerts.length > 0 && (
         <section aria-label="Operational alerts" className="flex flex-col gap-2">
-          <SectionLabel as="h2" tone="inherit" className="text-amber-800 dark:text-amber-300">
+          <SectionLabel as="h2" tone="inherit" className="text-warning-fg">
             Operational alerts
           </SectionLabel>
           <ul className="flex flex-col gap-2" data-testid="operational-alerts">
@@ -93,7 +96,7 @@ export default async function NotificationsPage() {
           description="Operational alerts and new bookings, cancellations, and reschedules will show up here."
         />
       ) : notifications.length > 0 ? (
-        <Card as="ul" padded={false} className="flex flex-col divide-y divide-line overflow-hidden">
+        <Card as="ul" padded={false} className="flex flex-col divide-y divide-line overflow-hidden rounded-xl">
           {notifications.map((n) => (
             <NotificationRow key={n.id} notification={n} />
           ))}
@@ -109,28 +112,26 @@ function OverdueDisinfectantCard({
   alert: OverdueDisinfectantAlert;
 }) {
   return (
-    <li className="overflow-hidden rounded-lg border border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
+    <li className="overflow-hidden rounded-xl border border-line bg-surface">
       <div className="flex flex-col gap-1.5 px-4 py-3">
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-amber-900 dark:text-amber-100">
-            <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[11px] font-medium text-amber-900 dark:bg-amber-800 dark:text-amber-100">
-              Overdue
-            </span>
+          <p className="flex flex-wrap items-center gap-2 text-sm font-semibold text-fg">
+            <StatusPill tone="danger">Overdue</StatusPill>
             {alert.title}
           </p>
-          <p className="text-[11px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
+          <p className="text-xs text-fg-muted">
             Operational alert
           </p>
         </div>
-        <p className="text-sm text-amber-900/90 dark:text-amber-100/90">
+        <p className="text-sm text-fg">
           {alert.body}
         </p>
-        <p className="break-words text-xs text-amber-800 dark:text-amber-200">
+        <p className="break-words text-xs text-fg-muted">
           {alert.contextLabel} · Replace by {alert.dueDate} · {alert.daysOverdueText}
         </p>
         <Link
           href={alert.href}
-          className="mt-1 inline-flex min-h-[44px] items-center self-start rounded-md border border-amber-400 bg-white px-3 text-sm font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-neutral-950 dark:text-amber-100 dark:hover:bg-amber-950/50"
+          className={cx("mt-1 inline-flex min-h-[44px] items-center self-start rounded-md border border-line-strong bg-surface px-3 text-sm font-medium text-fg hover:bg-surface-sunken active:bg-line", FOCUS_RING, PRESS_TRANSITION)}
         >
           {alert.actionLabel}
         </Link>
@@ -147,28 +148,25 @@ function NotificationRow({
   const isUnread = notification.read_at == null;
   const inner = (
     <div
-      className={`flex flex-col gap-1 px-4 py-3 ${isUnread ? "bg-amber-50/60 dark:bg-amber-950/20" : ""}`}
+      className="flex flex-col gap-1 px-4 py-3"
     >
       <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-        <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
+        <p className={cx("min-w-0 break-words text-sm text-fg", isUnread && "font-semibold")}>
 
           {isUnread && (
             <>
               <span className="sr-only">Unread. </span>
-              <span
-                aria-hidden
-                className="mr-2 inline-block h-2 w-2 rounded-full bg-rose-600 align-middle"
-              />
+              <DataDot tone="result" className="mr-2 align-middle" />
             </>
           )}
           {notification.title}
         </p>
-        <p className="text-[11px] uppercase tracking-wider text-neutral-500">
+        <p className="text-xs text-fg-muted">
           <FormattedDateTime iso={notification.created_at} />
         </p>
       </div>
       {notification.body && (
-        <p className="text-sm text-neutral-700 dark:text-neutral-300">
+        <p className="break-words text-sm text-fg-muted">
           {notification.body}
         </p>
       )}
@@ -182,7 +180,7 @@ function NotificationRow({
           id={notification.id}
           href={href}
           unread={isUnread}
-          className="block hover:bg-neutral-50 dark:hover:bg-neutral-900"
+          className={cx("block", INTERACTIVE_ROW)}
         >
           {inner}
         </OpenNotificationLink>

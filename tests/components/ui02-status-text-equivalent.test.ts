@@ -112,8 +112,9 @@ describe("UI-02: the slice stayed inside its boundary", () => {
       `quiet mark now emits {${[...set(shape, quiet)].sort().join(" ")}}`,
     ).toBe(true);
 
-    // And the notification dot is genuinely untouched.
-    expect(NOTIF).toContain("h-2 w-2 rounded-full bg-rose-600");
+    // The unread dot is the shared information colour: rose is kept for clinical cautions (DESIGN.md, Visual benchmark).
+    expect(NOTIF).toMatch(/<span className="sr-only">Unread\. <\/span>\s*<DataDot tone="result"/);
+    expect(NOTIF).not.toMatch(/rose-/);
   });
 
   it("the pinned base sets still match real history, where history exists", (ctx) => {
