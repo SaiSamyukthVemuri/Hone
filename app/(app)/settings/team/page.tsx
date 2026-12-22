@@ -10,6 +10,7 @@ import type {
 } from "@/lib/types/database";
 import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
 import { PLANS } from "@/lib/subscriptions/plans";
+import { hasTeamSeat } from "@/lib/subscriptions/team-seats";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -126,12 +127,12 @@ export default async function TeamSettingsPage() {
 
       <PendingInvitations invitations={invitations} />
 
-      <FrontDesk receptionists={receptionists} />
+      <FrontDesk receptionists={receptionists} canInvite={receptionistInvites !== "off" && (!seats || hasTeamSeat(seats, "receptionist"))} />
     </div>
   );
 }
 
-function FrontDesk({ receptionists }: { receptionists: ReceptionistRow[] }) {
+function FrontDesk({ receptionists, canInvite }: { receptionists: ReceptionistRow[]; canInvite: boolean }) {
   const active = receptionists.filter((r) => r.active).length;
   return (
     <section className="flex flex-col gap-4">
@@ -179,9 +180,11 @@ function FrontDesk({ receptionists }: { receptionists: ReceptionistRow[] }) {
           ))}
         </ul>
       )}
-      <p className="text-xs text-neutral-500">
-        Invite a receptionist above by choosing the Receptionist role. They sign in with that email and land on the front desk.
-      </p>
+      {canInvite && (
+        <p className="text-xs text-neutral-500">
+          Invite a receptionist above by choosing the Receptionist role. They sign in with that email and land on the front desk.
+        </p>
+      )}
     </section>
   );
 }
@@ -208,7 +211,7 @@ function CurrentPractitioners({
             ? "Just you."
             : `${practitioners.length} active.`}
         </p>
-        {showReviewLink && (
+        {showReviewLink ? (
           <p className="mt-2 text-sm">
             <Link
               href="/calendar/check-practitioner"
@@ -219,16 +222,17 @@ function CurrentPractitioners({
             </Link>
             <span className="text-neutral-500"> to check who is recorded on open appointments.</span>
           </p>
+        ) : (
+          <p className="mt-2 text-xs text-neutral-500">
+            <Link
+              href="/calendar/check-practitioner"
+              data-testid="team-review-assignments-quiet"
+              className="underline underline-offset-2"
+            >
+              Practitioner assignment review
+            </Link>
+          </p>
         )}
-        <p className="mt-2 text-xs text-neutral-500">
-          <Link
-            href="/calendar/check-practitioner"
-            data-testid="team-review-assignments-quiet"
-            className="underline underline-offset-2"
-          >
-            Practitioner assignment review
-          </Link>
-        </p>
       </div>
       <ul className="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
         {practitioners.map((p) => {

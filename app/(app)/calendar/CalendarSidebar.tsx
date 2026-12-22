@@ -34,6 +34,7 @@ export type SidebarPractitioner = {
 };
 
 const DESKTOP_QUERY = "(min-width: 768px)";
+const WIDE_QUERY = "(min-width: 1024px)";
 
 export function CalendarSidebar({
   rebook = null,
@@ -78,10 +79,12 @@ export function CalendarSidebar({
   const pathname = usePathname();
   const search = useSearchParams();
   const [, startTransition] = useTransition();
-  const [open, setOpen] = useState(true);
+  const [choice, setChoice] = useState<"open" | "closed" | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [isDesktop, setIsDesktop] = useState(true);
+  const [isWide, setIsWide] = useState(true);
   const startInFinder = Boolean(findTime.rebookId) || search.get("find") === "1";
+  const open = choice ? choice === "open" : isWide || startInFinder;
   const [mode, setMode] = useState<"browse" | "find" | "check">(startInFinder ? "find" : "browse");
   const [opening, setOpening] = useState<CalendarOpening | null>(null);
   const [booking, setBooking] = useState(false);
@@ -101,17 +104,26 @@ export function CalendarSidebar({
 
   useEffect(() => {
     try {
-      if (!startInFinder && window.localStorage.getItem(SIDEBAR_STORAGE_KEY) === "closed") setOpen(false);
+      const stored = window.localStorage.getItem(SIDEBAR_STORAGE_KEY);
+      if (!startInFinder && (stored === "open" || stored === "closed")) setChoice(stored);
     } catch {
     }
   }, [startInFinder]);
   useEffect(() => {
     const mq = window.matchMedia(DESKTOP_QUERY);
-    const apply = () => setIsDesktop(mq.matches);
+    const wide = window.matchMedia(WIDE_QUERY);
+    const apply = () => {
+      setIsDesktop(mq.matches);
+      setIsWide(wide.matches);
+    };
     apply();
     if (startInFinder && !mq.matches) setDrawerOpen(true);
     mq.addEventListener("change", apply);
-    return () => mq.removeEventListener("change", apply);
+    wide.addEventListener("change", apply);
+    return () => {
+      mq.removeEventListener("change", apply);
+      wide.removeEventListener("change", apply);
+    };
   }, [startInFinder]);
 
   const replaceWith = useCallback(
@@ -173,7 +185,7 @@ export function CalendarSidebar({
 
   const showPanel = useCallback((next: "find" | "check") => {
     setMode(next);
-    if (isDesktop) setOpen(true);
+    if (isDesktop) setChoice("open");
     else setDrawerOpen(true);
   }, [isDesktop]);
   const findTimeMode = () => showPanel("find");
@@ -195,10 +207,10 @@ export function CalendarSidebar({
 
   function toggleSidebar() {
     if (isDesktop) {
-      const next = !open;
-      setOpen(next);
+      const next = open ? "closed" : "open";
+      setChoice(next);
       try {
-        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next ? "open" : "closed");
+        window.localStorage.setItem(SIDEBAR_STORAGE_KEY, next);
       } catch {
       }
     } else {
@@ -225,7 +237,9 @@ export function CalendarSidebar({
     drawerOpen
       ? "fixed inset-y-0 left-0 z-50 block w-72 overflow-y-auto border-r border-neutral-200 bg-white p-4 shadow-xl dark:border-neutral-800 dark:bg-neutral-950"
       : "hidden",
-    open
+    choice === null && !startInFinder
+      ? "md:hidden lg:static lg:z-auto lg:block lg:w-60 lg:overflow-visible lg:border-0 lg:bg-transparent lg:p-0 lg:shadow-none dark:lg:bg-transparent"
+      : open
       ? "md:static md:z-auto md:block md:w-60 md:overflow-visible md:border-0 md:bg-transparent md:p-0 md:shadow-none dark:md:bg-transparent"
       : "md:hidden",
   ].join(" ");
