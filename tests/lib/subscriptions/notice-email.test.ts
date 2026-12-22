@@ -82,13 +82,26 @@ describe("owner subscription email", () => {
       "HONE-0042",
       "Billing period",
       "Paid on",
-      "3.50",
-      ((base + 350) / 100).toFixed(2),
+      "Tax: $3.50 USD",
+      "Total: $" + ((base + 350) / 100).toFixed(2) + " USD",
       invoice.hostedUrl,
       "download PDFs",
       billingUrl,
     ])
       expect(result.text).toContain(value);
+  });
+  // The deadline is failed_at + 168 hours in the database (tests/db/paid-studio-signup.db.test.ts pins that). This pins how
+  // the email shows it in the studio's confirmed zone when the seven days cross the 14 March 2027 spring-forward: New York
+  // shows 11:00 AM for a 10:00 AM failure, Vancouver (UTC-7 all year from November 2026) keeps 10:00 AM. The exact 168 hours
+  // stay (OPS, 16 Dec); the zone abbreviation tells the owner which clock the deadline is in.
+  it.each([
+    { timezone: "America/New_York", failedAt: "2027-03-10T15:00:00.000Z", shown: "Mar 17, 2027, 11:00 AM EDT" },
+    { timezone: "America/Vancouver", failedAt: "2027-03-10T17:00:00.000Z", shown: "Mar 17, 2027, 10:00 AM PDT" },
+  ])("shows a grace deadline across the spring-forward in the studio's zone ($timezone)", ({ timezone, failedAt, shown }) => {
+    const deadline = new Date(Date.parse(failedAt) + 168 * 3_600_000).toISOString();
+    const mail = subscriptionEmail({ ...notice, kind: "warning", timezone, deadline }, unpaid, ENV_ON, billingUrl, from)!;
+    expect(mail.text).toContain(shown);
+    expect(mail.text).not.toContain("EST");
   });
   it("warns with the exact local deadline, and makes paused access and recovery explicit", () => {
     for (const kind of ["warning", "paused"] as const) {
@@ -106,6 +119,7 @@ describe("owner subscription email", () => {
         kind === "warning" ? "keep using Hone" : "view your records",
       );
       expect(mail.text).toContain("Pay invoice");
+      expect(mail.text).toContain("Outstanding on this invoice: $49.00 USD");
     }
   });
   it("skips a paid or void invoice before a late failure notice", () => {
@@ -120,7 +134,14 @@ describe("owner subscription email", () => {
         ),
       ).toBeNull();
   });
-  it("refuses another account, subscription or invoice and live data", () => {
+  it("HON-249: a live key sends for a live invoice and refuses a test one; any other key fails closed", () => {
+    const LIVE = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture" };
+    const mail = subscriptionEmail(notice, { ...invoice, live: true }, LIVE, billingUrl, from);
+    expect(mail?.to).toBe(notice.recipient);
+    expect(() => subscriptionEmail(notice, { ...invoice, live: false }, LIVE, billingUrl, from)).toThrow();
+    expect(() => subscriptionEmail(notice, invoice, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture" }, billingUrl, from)).toThrow();
+  });
+  it("refuses another account, subscription or invoice and an invoice in the other mode", () => {
     for (const patch of [
       { customer: "other" },
       { subscription: "other" },
@@ -203,5 +224,117 @@ describe("end-of-period cancellation emails", () => {
     }
     const plain = subscriptionEmail({ ...notice, kind: "warning" }, unpaid, ENV_ON, billingUrl, from)!;
     expect(plain.text).not.toContain("scheduled to end");
+  });
+});
+
+// HON-204 (launch): a live invoice was refused outright, so with live billing no receipt, renewal, overdue or pause email
+// could ever go out. The live-billing decision is the billing account's key mode (HONE_BILLING_STRIPE_SECRET_KEY, sk_live_
+// or sk_test_), the same signal the billing client reads (lib/subscriptions/billing-mode.ts); no new setting. An invoice is accepted only when its
+// mode matches that decision, and every exact invoice, customer and subscription check stays.
+describe("live and test-mode invoices follow the billing key's mode", () => {
+  const LIVE = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_unit" };
+  const TEST = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_unit" };
+  const live = { ...invoice, live: true };
+
+  it("live invoice and live billing on: the owner's receipt is produced, without any test or sandbox wording", () => {
+    const mail = subscriptionEmail(notice, live, LIVE, billingUrl, from)!;
+    expect(mail.to).toBe(notice.recipient);
+    expect(mail.subject).toBe("Your Hone subscription receipt");
+    expect(mail.text + mail.html).not.toMatch(/\[Test\]|Sandbox|No real payment/);
+  });
+
+  it.each(["receipt", "warning", "paused"] as const)("live billing on: a live %s notice is sent once", async (kind) => {
+    const input = { ...inputs(), env: LIVE, readInvoice: vi.fn(async () => (kind === "receipt" ? live : { ...unpaid, live: true })) };
+    expect(await deliverSubscriptionNotice({ ...notice, kind }, input)).toBe("accepted");
+    expect(input.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("live billing on: a cancellation confirmation carries no test wording", () => {
+    const mail = subscriptionEmail({ ...notice, kind: "cancel_scheduled", cancel_at: "2027-01-01T00:00:00Z" } as Notice, null, LIVE, billingUrl, from)!;
+    expect(mail.subject).not.toMatch(/\[Test\]/);
+    expect(mail.text).not.toMatch(/Sandbox/);
+  });
+
+  it.each([
+    ["a live invoice while live billing is off (test key)", live, TEST],
+    ["a live invoice with no billing key", live, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: undefined }],
+    ["a test-mode invoice while live billing is on (production)", invoice, LIVE],
+  ])("%s is refused and nothing is sent", async (_label, inv, env) => {
+    const refused = /Unexpected billing invoice|must be a Stripe secret key/;
+    expect(() => subscriptionEmail(notice, inv, env, billingUrl, from)).toThrow(refused);
+    const input = { ...inputs(), env, readInvoice: vi.fn(async () => inv) };
+    await expect(deliverSubscriptionNotice(notice, input)).rejects.toThrow(refused);
+    expect(input.authorize).not.toHaveBeenCalled();
+    expect(input.send).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["invoice", { id: "in_other" }],
+    ["customer", { customer: "cus_other" }],
+    ["subscription", { subscription: "sub_other" }],
+  ])("live billing on: a live invoice with another %s is still refused", (_label, change) => {
+    expect(() => subscriptionEmail(notice, { ...live, ...change }, LIVE, billingUrl, from)).toThrow("Unexpected billing invoice");
+  });
+
+  it("test mode output is unchanged: the [Test] subject and the sandbox line stay", () => {
+    const mail = subscriptionEmail(notice, invoice, TEST, billingUrl, from)!;
+    expect(mail.subject).toBe("[Test] Your Hone subscription receipt");
+    expect(mail.text.endsWith("\n\nSandbox billing email. No real payment was taken.")).toBe(true);
+  });
+});
+
+// Stripe cancels the subscription itself once its payment retries are exhausted (cancellation_details.reason
+// 'payment_failed'). The owner gets one email with the reason, the date it took effect, what stops and what stays, and
+// how to restart. Its deadline is the date Hone recorded the cancellation, which is when the lock began.
+describe("subscription canceled by Stripe after failed payments", () => {
+  const ended: Notice = {
+    ...notice,
+    kind: "payment_canceled",
+    invoice_id: "sub_1",
+    deadline: "2026-12-20T15:00:00.000Z",
+    plan: "solo",
+  };
+
+  it("states the reason, the effective date, what stops, what stays and how to restart, without reading any invoice", async () => {
+    const mail = subscriptionEmail(ended, null, ENV_ON, billingUrl, from)!;
+    expect(mail.to).toBe(notice.recipient);
+    expect(mail.subject).toBe("[Test] Your Hone subscription was canceled");
+    const lines = mail.text.split("\n");
+    expect(lines).toEqual(expect.arrayContaining([
+      "Your Hone Solo subscription was canceled on Dec 20, 2026 because we couldn’t collect your subscription payment after several attempts.",
+      "New bookings and new unscheduled sessions are no longer accepted. Sessions already under way can still be finished.",
+      "Your existing records stay in Hone: you can still view, edit and export them, and Settings → Subscription stays available.",
+      "To reactivate, open Settings → Subscription and choose Restart. Your studio, team, appointments and records are kept.",
+      "Restart subscription: " + billingUrl,
+    ]));
+    for (const line of lines.slice(2, 6)) expect(mail.html).toContain(line);
+    expect(mail.html).toContain('href="' + billingUrl + '"');
+    expect(mail.text).not.toMatch(/You canceled|undo/i);
+    const ports = inputs();
+    expect(await deliverSubscriptionNotice(ended, ports)).toBe("accepted");
+    expect(ports.readInvoice).not.toHaveBeenCalled();
+    expect(ports.send).toHaveBeenCalledTimes(1);
+    expect(ports.send).toHaveBeenCalledWith(expect.objectContaining({ subject: mail.subject, to: notice.recipient }), "hone-subscription/" + ended.id);
+  });
+
+  it("names the date in the studio's time zone and omits an unknown plan", () => {
+    const late = { ...ended, deadline: "2026-12-21T03:00:00.000Z", plan: null };
+    expect(subscriptionEmail(late, null, ENV_ON, billingUrl, from)!.text).toContain(
+      "Your Hone subscription was canceled on Dec 20, 2026 because",
+    );
+    expect(subscriptionEmail({ ...late, timezone: null }, null, ENV_ON, billingUrl, from)!.text).toContain("canceled on Dec 21, 2026");
+  });
+
+  it("refuses to render without the cancellation date, so nothing is sent", async () => {
+    expect(() => subscriptionEmail({ ...ended, deadline: null }, null, ENV_ON, billingUrl, from)).toThrow("Cancellation date unavailable");
+    const ports = inputs();
+    await expect(deliverSubscriptionNotice({ ...ended, deadline: null }, ports)).rejects.toThrow();
+    expect(ports.send).not.toHaveBeenCalled();
+  });
+
+  it("live billing on: carries no test wording", () => {
+    const mail = subscriptionEmail(ended, null, { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_unit" }, billingUrl, from)!;
+    expect(mail.subject).toBe("Your Hone subscription was canceled");
+    expect(mail.text + mail.html).not.toMatch(/\[Test\]|Sandbox|No real payment/);
   });
 });

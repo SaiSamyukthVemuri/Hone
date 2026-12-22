@@ -121,3 +121,11 @@ it("sends a paid restart to the restarting notice", async () => {
   await expect(restartSubscription("studio-1")).rejects.toThrow("notice=restarting");
   expect(s.calls.createCheckoutSession).toHaveLength(0);
 });
+
+it("with no webhook signing secret, claims no restart and reopens no existing checkout", async () => {
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "");
+  stripe({ id: "cs_prior", status: "open", url: checkoutUrl, expires_at: nowS() + 20 * 60 });
+  database(intent("restart-1", 5 * 60), intent("restart-new", 0));
+  await expect(restartSubscription("studio-1")).rejects.toThrow("error=restart");
+  expect(claims()).toEqual([]);
+});

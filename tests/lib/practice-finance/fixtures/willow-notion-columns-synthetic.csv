@@ -1,0 +1,15 @@
+Name,Date,Month,Total Cost,Expense Categories,Invoice,Total Amount,Income Categories
+Probes order,"January 8, 2025",January 2025,CA$215.70,Supplies & Equipment,ballet-jan.pdf,,
+January rent,"January 1, 2025",January 2025,"CA$2,090.50",Rent and Deposits,,,
+Studio insurance,"January 2, 2025",January 2025,C$85.00,Insurance,,,
+Booking software,"January 5, 2025",January 2025,US$29.00,Software subscriptions,inv-123.pdf,,
+Glove refund,"January 20, 2025",January 2025,-CA$45.20,Supplies & Equipment,,,
+January treatments,"January 31, 2025",January 2025,,,,"CA$8,120.00",Electrolysis
+Aftercare,"February 15, 2025",February 2025,,,,$140.00,Retail
+Retail return,"February 20, 2025",February 2025,,,,($25.00),Retail
+March treatments,"March 31, 2025",March 2025,,,,"CA$9,400.00",Electrolysis
+Wrong month,"February 3, 2025",January 2025,CA$50.00,Administration,,,
+Two currencies,"January 9, 2025",January 2025,US$10.00 CAD,Administration,,,
+Comma cents,"January 10, 2025",January 2025,"€97,61",Studio Decor,,,
+Both amounts,"January 11, 2025",January 2025,CA$10.00,Administration,,CA$10.00,Retail
+Bad month,"January 12, 2025",2026-13,CA$12.00,Administration,,,

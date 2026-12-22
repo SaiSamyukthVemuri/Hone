@@ -11,7 +11,7 @@ import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitl
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
-import { isSelfServeCheckoutEnabled } from "@/lib/subscriptions/plans";
+import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import type { SettingsNavContext, SettingsNavEntry } from "./nav";
 
 const BOTH = ["owner", "practitioner"] as const;
@@ -136,7 +136,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     href: "/settings/subscription",
     roles: OWNER,
     visibleWhen: async ({ studio }) => {
-      if (!isSelfServeCheckoutEnabled(process.env)) return false;
+      if (!billingRuntimeEnabled(process.env)) return false;
       const { billing, error } = await readOwnerBilling(studio.id);
       return Boolean(billing || error);
     },

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { assertMayMutateFrontDeskRollout } from "./helpers/rollout-mutation-guard";
-import { adminQuery, closePool, userQuery } from "./helpers/harness";
+import { adminQuery, closePool, userQuery, verifyAuthUser } from "./helpers/harness";
 
 beforeAll(async () => {
   await assertMayMutateFrontDeskRollout();
@@ -17,6 +17,7 @@ afterAll(async () => {
 async function authUser() {
   const id = randomUUID();
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())", [id, id + "@example.test"]);
+  await verifyAuthUser(id);
   return id;
 }
 

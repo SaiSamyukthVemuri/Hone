@@ -63,6 +63,12 @@ export async function sql<T = Record<string, unknown>>(
   }
 }
 
+// Only fixtures exercising the saved Classic layout opt in. New practitioners
+// otherwise have no preference and must receive the application default.
+export function syntheticClassicView() {
+  return { user_metadata: { charting_view: "current" } };
+}
+
 /**
  * Switches the Front Desk on for a studio with `seats` receptionist seats, as the platform admin commands would (0390). Since 0390 a receptionist cannot
  * be invited, accepted, reactivated or act without it, so seedE2eStudio does it for every fixture studio.
@@ -77,7 +83,10 @@ export async function enableFrontDeskForE2e(studioId: string, seats = 5): Promis
   );
 }
 
-export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2eSeed> {
+export async function seedE2eStudio(
+  studioId: string = randomUUID(),
+  options: { chartingView?: "current" } = {},
+): Promise<E2eSeed> {
   const runId = randomUUID().slice(0, 8);
   const slug = `e2e-studio-${runId}`;
   const studioName = `E2E Studio ${runId}`;
@@ -135,7 +144,10 @@ export async function seedE2eStudio(studioId: string = randomUUID()): Promise<E2
       Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email: ownerEmail, email_confirm: true }),
+    body: JSON.stringify({
+      email: ownerEmail, email_confirm: true,
+      ...(options.chartingView ? syntheticClassicView() : {}),
+    }),
   });
   if (!response.ok) {
     throw new Error(
@@ -186,7 +198,7 @@ export async function seedE2eMember(
   // A fake-Resend mode prefix for the member's address (e.g. "success+"). The
   // lane defaults the fake to `reject`, so a spec that needs the member's mail
   // ACCEPTED asks for it here. Default: nothing, exactly as before.
-  options: { recipientModePrefix?: string } = {},
+  options: { recipientModePrefix?: string; chartingView?: "current" } = {},
 ): Promise<{ email: string; displayName: string; practitionerId: string }> {
   const uniq = randomUUID().slice(0, 8);
   const email = `${options.recipientModePrefix ?? ""}e2e-member-${seed.runId}-${uniq}@harness.local`;
@@ -203,7 +215,10 @@ export async function seedE2eMember(
       Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`,
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ email, email_confirm: true }),
+    body: JSON.stringify({
+      email, email_confirm: true,
+      ...(options.chartingView ? syntheticClassicView() : {}),
+    }),
   });
   if (!response.ok) {
     throw new Error(
@@ -3008,7 +3023,7 @@ export async function seedE2eCardOnFileCapability(seed: E2eSeed): Promise<void> 
 }
 
 /**
- * Turn the xCell MultiPlex and New view rollout ON for ONE studio on the OWNED LOCAL stack (the platform tables have no client grant, so this is a
+ * Turn the xCell MultiPlex rollout ON for ONE studio on the OWNED LOCAL stack (the platform tables have no client grant, so this is a
  * direct database write by the harness, like every other fixture here). The app reads it per request, so no server restart is needed.
  *
  * Never a platform-wide mode change: Playwright workers share the stack, so flipping the mode to 'all' or 'off' changed what every other worker's
@@ -3019,7 +3034,7 @@ export async function enrollStudioInChartingRollout(studioId: string): Promise<v
   await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('charting_new_view_xcell', $1) on conflict do nothing`, [studioId]);
 }
 
-/** Whether the xCell MultiPlex and New view rollout answers ON for a studio, read through the app's own function. */
+/** Whether the xCell MultiPlex rollout answers ON for a studio, read through the app's own function. */
 export async function chartingRolloutEnabledFor(studioId: string): Promise<boolean> {
   const [row] = await sql<{ on: boolean }>(`select public.platform_rollout_enabled_for('charting_new_view_xcell', $1) as on`, [studioId]);
   return row!.on;

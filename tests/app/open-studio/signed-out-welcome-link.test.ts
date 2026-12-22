@@ -24,12 +24,12 @@ vi.mock("next/navigation", () => ({
   },
 }));
 vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
   cookies: async () => ({
     get: (name: string) => (S.jar.has(name) ? { name, value: S.jar.get(name) } : undefined),
     delete: (name: string) => S.jar.delete(name),
     set: () => undefined,
   }),
-  headers: async () => new Headers(),
 }));
 vi.mock("@/lib/analytics/server", () => ({ identifyServerUser: vi.fn(), captureServerEvent: vi.fn() }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ scheduleOwnerSignupAlerts: vi.fn() }));
@@ -95,6 +95,7 @@ beforeEach(() => {
   S.reconcile = null;
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "http://localhost:54321");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon");
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", ORIGIN);
 });

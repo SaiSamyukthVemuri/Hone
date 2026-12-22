@@ -79,6 +79,18 @@ describe("createSubscriptionCheckout", () => {
     expect(client.calls.createCheckoutSession).toEqual([]);
   });
 
+  it.each([undefined, "", "   ", "whsec_", "sk_test_x", "whsec_x\n"])(
+    "opens no new or restart checkout when the webhook signing secret is missing or malformed (%j)",
+    async (secret) => {
+      const env = { ...ENV_ON, HONE_BILLING_WEBHOOK_SECRET: secret };
+      for (const over of [{}, { attemptId: "original", restart: { id: "replacement", customer: "cus_existing" } }]) {
+        const { result, client } = await run({ env, ...over });
+        expect(result).toEqual({ ok: false, reason: "checkout_disabled" });
+        expect(client.calls.createCheckoutSession).toEqual([]);
+      }
+    },
+  );
+
   it("requires an authenticated user", async () => {
     for (const user of [null, { id: "" }]) {
       const { result, client } = await run({ user });
@@ -96,7 +108,7 @@ describe("createSubscriptionCheckout", () => {
   });
 
   it("refuses when the plan has no configured price", async () => {
-    const { result } = await run({ env: { HONE_SELF_SERVE_CHECKOUT_ENABLED: "true" } });
+    const { result } = await run({ env: { HONE_SELF_SERVE_CHECKOUT_ENABLED: "true", HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture" } });
     expect(result).toEqual({ ok: false, reason: "price_not_configured" });
   });
 
@@ -114,7 +126,7 @@ describe("createSubscriptionCheckout", () => {
     ["wrong amount", { unit_amount: 4800 }, "price_amount"],
     ["inactive price", { active: false }, "price_inactive"],
     ["one-time price", { type: "one_time", recurring: null }, "price_not_recurring"],
-    ["live-mode price", { livemode: true }, "price_livemode"],
+    ["live-mode price under a test key", { livemode: true }, "price_mode_mismatch"],
     ["different price id returned", { id: "price_other" }, "price_mismatch"],
   ];
   it.each(bad)("refuses %s", async (_name, over, reason) => {

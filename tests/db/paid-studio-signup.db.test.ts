@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import Stripe from "stripe";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, asRole, closePool, userQuery } from "./helpers/harness";
+import { adminQuery, asRole, closePool, userQuery, verifyAuthUser } from "./helpers/harness";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import {
   acceptBillingInvoice,
@@ -27,6 +27,7 @@ async function fixture(plan: "solo" | "studio" = "solo") {
     "insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())",
     [user, email],
   );
+  await verifyAuthUser(user);
   const claim = async () =>
     (
       await adminQuery(
@@ -60,6 +61,7 @@ async function fixture(plan: "solo" | "studio" = "solo") {
     collected: amount,
     live: false,
     price,
+    created: 1_800_000_000,
   };
   const signer = new Stripe("sk_test_fixture");
   const secret = "whsec_local_fixture";
@@ -169,6 +171,7 @@ describe("sandbox paid signup", () => {
   it("hands the checkout generation to exactly one of several overlapping claims, and none once a session is bound", async () => {
     const user = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    await verifyAuthUser(user);
     const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','Test studio','Test owner','US') as a", [user])).rows[0].a;
     // Only the service worker may call it: revoked by name from public, anon, authenticated and service_role, then granted to service_role alone.
     const priv = (await adminQuery(
@@ -194,6 +197,7 @@ describe("sandbox paid signup", () => {
   it("hands the lease back only to the request that holds it, so an immediate retry claims the next generation (0407)", async () => {
     const user = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    await verifyAuthUser(user);
     const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','Test studio','Test owner','US') as a", [user])).rows[0].a;
     const sig = "public.release_hone_checkout_generation(uuid,uuid,integer)";
     const priv = (await adminQuery(
@@ -225,6 +229,7 @@ describe("sandbox paid signup", () => {
   it("refuses to expire an attempt while a checkout generation is leased, and expires it once the lease is gone", async () => {
     const user = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    await verifyAuthUser(user);
     const attempt = (await adminQuery("select public.claim_hone_signup($1,'studio','Test studio','Test owner','US') as a", [user])).rows[0].a;
     await adminQuery("update public.hone_signup_attempts set created_at = now() - interval '31 minutes' where id=$1", [attempt.id]);
     const claim = async () => (await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [attempt.id, user])).rows[0].g as number | null;
@@ -238,6 +243,7 @@ describe("sandbox paid signup", () => {
     // A released lease no longer blocks expiry (a fresh attempt, since this one is bound).
     const user2 = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user2, user2 + "@example.test"]);
+    await verifyAuthUser(user2);
     const a2 = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner','US') as a", [user2])).rows[0].a;
     expect((await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [a2.id, user2])).rows[0].g).toBe(1);
     expect((await adminQuery("select public.expire_hone_checkout($1,$2,null) as e", [a2.id, user2])).rows[0].e).toBe(false);
@@ -246,6 +252,7 @@ describe("sandbox paid signup", () => {
     // A lapsed lease (crashed request) no longer blocks expiry either.
     const user3 = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user3, user3 + "@example.test"]);
+    await verifyAuthUser(user3);
     const a3 = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner','US') as a", [user3])).rows[0].a;
     expect((await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [a3.id, user3])).rows[0].g).toBe(1);
     await adminQuery("update public.hone_signup_attempts set checkout_claimed_at = now() - interval '3 minutes' where id=$1", [a3.id]);
@@ -261,6 +268,7 @@ describe("sandbox paid signup", () => {
   it("expires an unbound attempt under the caller's own lease, and under no one else's", async () => {
     const user = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    await verifyAuthUser(user);
     const attempt = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner','US') as a", [user])).rows[0].a;
     await adminQuery("update public.hone_signup_attempts set created_at = now() - interval '32 minutes' where id=$1", [attempt.id]);
     const sig = "public.expire_hone_checkout(uuid,uuid,text,integer)";
@@ -286,6 +294,7 @@ describe("sandbox paid signup", () => {
     // A stale generation cannot expire under a newer holder's lease.
     const user2 = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user2, user2 + "@example.test"]);
+    await verifyAuthUser(user2);
     const a2 = (await adminQuery("select public.claim_hone_signup($1,'solo','Test studio','Test owner','US') as a", [user2])).rows[0].a;
     const g = async () => (await adminQuery("select public.claim_hone_checkout_generation($1,$2) as g", [a2.id, user2])).rows[0].g as number | null;
     expect(await g()).toBe(1);
@@ -476,6 +485,7 @@ describe("sandbox paid signup", () => {
     // An invited owner (Admin -> New studio, then sign-in): the owner membership becomes active.
     const invitedUser = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [invitedUser, invitedUser + "@example.test"]);
+    await verifyAuthUser(invitedUser);
     const invitedStudio = (await adminQuery("insert into public.studios(name,owner_email,slug) values('Invited studio',$1,$2) returning id",
       [invitedUser + "@example.test", "studio-" + randomUUID()])).rows[0].id as string;
     await adminQuery("insert into public.practitioners(studio_id,user_id,display_name,email,role,active) values($1,$2,'Owner',$3,'owner',true)",

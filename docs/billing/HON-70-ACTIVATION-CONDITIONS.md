@@ -7,6 +7,50 @@ separate decision from activation.
 
 Where the flag is defined: `isSelfServeCheckoutEnabled` in `lib/subscriptions/plans.ts`.
 
+## Controlled live acceptance: three switches
+
+These let named buyers buy while public signup stays off, and keep billing running for studios that
+have already paid. All three are defined in `lib/subscriptions/plans.ts`.
+
+| Variable | Values | What it controls |
+|---|---|---|
+| `HONE_SELF_SERVE_CHECKOUT_ENABLED` | only `true` turns it on | Public signup: `/pricing`, the home page, the site header, the login layout and Google sign-in. Anyone may buy. |
+| `HONE_BILLING_ACCEPTANCE_EMAILS` | comma-separated emails | Who may buy while public signup is off. While it is non-empty, `/signup` renders and billing runs. |
+| `HONE_BILLING_RUNTIME_ENABLED` | only `true` turns it on | Billing for studios that have already paid: the billing webhook, both subscription crons, owner billing settings, the billing notice and team seat limits. It opens no checkout. |
+
+* **List format.** Entries are trimmed and lowercased. Empty segments are skipped and duplicates count
+  once. Matching is exact: no wildcards and no plus-tag stripping.
+* **The list fails closed.** One malformed entry voids the whole list. A Vercel deployment other than
+  Production ignores the list.
+* **The runtime flag behaves like the public flag in every environment.** It opens no sale. It only
+  answers events and runs jobs for subscriptions Hone already created. Where a Preview gets it is
+  decided by that environment's configuration, the same as the public flag.
+* **The three functions.**
+  * `checkoutAllowedFor(email)` is the public flag, or the email is on the list. It is checked on the
+    typed email before any sign-in code is sent, at `/no-access`, and on the verified session email
+    before the signup claim and Stripe checkout.
+  * `signupPageOpen` is the public flag, or a non-empty list. It decides whether `/signup` renders.
+  * `billingRuntimeEnabled` is `signupPageOpen`, or the runtime flag.
+* **What an unlisted buyer sees.**
+  * An email typed at `/signup` while the list is set gets the existing invite-only copy, and no
+    code is sent.
+  * A signed-in unlisted user gets a 404 at `/signup` and the unchanged invite-only page at
+    `/no-access`.
+  * A signed-out visitor sees the email form while the list is set.
+* **Launch.** Set `HONE_BILLING_RUNTIME_ENABLED=true` together with the list.
+* **Kill switch for new sales.** Unset or empty the list and redeploy. Every new checkout is then
+  refused and `/signup` is a 404. Studios that have paid keep their renewals, payment failures,
+  cancellations, notices and billing settings, because the runtime flag stays on.
+* **Full stop.** Also unset the runtime flag and redeploy. Every route returns to today's off state.
+  For studios that have already paid, a full stop breaks the following:
+  * the billing webhook answers 404. Stripe retries and then gives up, so renewals, payment failures
+    and cancellations are not recorded in Hone, and Hone's access state drifts from Stripe's.
+  * the plan-change cron and the subscription-notice cron stop, so scheduled tier changes and
+    billing emails stop.
+  * owners lose Settings, Subscription (card update, invoices, cancel or restart) and the billing
+    notice, and team seat limits are no longer read.
+  * Stripe keeps charging. Cancel and refund in Stripe as well.
+
 **Paid signup stays OFF until migration 0413 is applied** (HON-84, #1955). A paid studio's announcement is the
 one internal signup email per new studio, and 0413's `studio_signup_alerts` record is what keeps it to one
 across the paid path and the owner-activation path. Without 0413 the paid path's call finds no record: it sends

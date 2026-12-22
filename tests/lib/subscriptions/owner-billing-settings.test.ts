@@ -44,6 +44,7 @@ beforeEach(() => {
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("HONE_BILLING_PORTAL_CONFIGURATION", "bpc_test");
   vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://hone.example.test");
+  vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
   h.actor.mockResolvedValue({ studio, practitioner: { role: "owner" } });
   h.rpc.mockResolvedValue({ data: { plan: billing.plan, overdue: true, status: billing.status, deadline: billing.deadline } });
   h.ids.mockResolvedValue({ data: { customer: billing.customer, subscription: billing.subscription, invoice: billing.invoice } });
@@ -59,7 +60,7 @@ afterEach(() => vi.unstubAllEnvs());
 it("lists Subscription for subscribed owners, including paused owners, and shows local deadlines", async () => {
   expect((await nav("owner")).items.map(i => i.label)).toEqual(["Subscription"]);
   const overdue = await page();
-  for (const label of ["Studio plan", "US$99 per month", "Payment overdue", "10:00", "EST", "Update card", "Pay outstanding invoice", "View invoices and receipts"]) {
+  for (const label of ["Studio plan", "$99 USD/month", "Payment overdue", "10:00", "EST", "Update card", "Pay outstanding invoice", "View invoices and receipts"]) {
     expect(overdue).toContain(label);
   }
   h.rpc.mockResolvedValue({ data: { ...billing, status: "paused" } });
@@ -67,8 +68,11 @@ it("lists Subscription for subscribed owners, including paused owners, and shows
   expect(await page()).toContain("Access paused");
   h.rpc.mockResolvedValue({ data: { ...billing, plan: "solo", status: "active", deadline: null, invoice: null } });
   const active = await page();
-  for (const label of ["Solo plan", "US$49 per month", "Active", "no receptionist", "Update card"]) expect(active).toContain(label);
+  for (const label of ["Solo plan", "$49 USD/month", "Active", "no receptionist", "Update card"]) expect(active).toContain(label);
   expect(active).not.toContain("Pay outstanding invoice");
+  expect(active).not.toContain("US$");
+  h.rpc.mockResolvedValue({ data: { ...billing, status: "canceled", deadline: null, invoice: null } });
+  expect(await page()).toContain("Restart Studio · $99 USD/month");
 });
 
 it("never mistakes a failed ledger read for an active subscription", async () => {
@@ -173,7 +177,7 @@ it("shows the renewal, masked card, editable tax ID and real invoice links for a
   h.invoices.mockResolvedValue({ rows: [{ id: "in_paid", date: 1795600000, total: 9900, currency: "usd",
     status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false }], next: "in_paid" });
   const html = await page();
-  for (const label of ["Renews December", "4242", "12/2030", "Add tax ID", "US$99.00", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
+  for (const label of ["Renews December", "4242", "12/2030", "Add tax ID", "$99.00 USD", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
   h.profile.mockResolvedValue({ hasMethod: false, taxIds: [], renews: null, ends: 1798200000 });
   h.taxEdit.mockResolvedValue(false);
   const ending = await page();
@@ -312,4 +316,36 @@ it("retains billing and invoice history after voluntary cancellation", async () 
   expect(html).toContain("Studio access is paused");
   expect(html).toContain("View invoices and receipts");
   for (const text of ["Renews December", "Change tier", "Cancel at end of billing period"]) expect(html).not.toContain(text);
+});
+
+// Controlled live acceptance: a buyer list keeps owner billing working with public signup off; unsetting it turns it off.
+it("works with public signup off and a buyer list set, and the kill switch turns it off again", async () => {
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+  vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "buyer+acceptance@example.test");
+  expect((await nav("owner")).items.map(i => i.label)).toEqual(["Subscription"]);
+  expect(await page()).toContain("Payment overdue");
+  await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect https://billing.stripe.com/");
+  for (const list of ["", "buyer+acceptance@example.test,*"]) {
+    h.portal.mockClear();
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", list);
+    expect(await nav("owner")).toEqual({ items: [], reachable: [] });
+    await expect(page()).rejects.toThrow("404");
+    await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect /settings");
+    expect(h.portal).not.toHaveBeenCalled();
+  }
+});
+
+it("keeps working for a paid studio after the list is unset while the billing runtime flag stays on", async () => {
+  vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+  vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+  expect((await nav("owner")).items.map(i => i.label)).toEqual(["Subscription"]);
+  expect(await page()).toContain("Payment overdue");
+  await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect https://billing.stripe.com/");
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "");
+  h.portal.mockClear();
+  expect(await nav("owner")).toEqual({ items: [], reachable: [] });
+  await expect(page()).rejects.toThrow("404");
+  await expect(openOwnerBilling(studio.id)).rejects.toThrow("redirect /settings");
+  expect(h.portal).not.toHaveBeenCalled();
 });

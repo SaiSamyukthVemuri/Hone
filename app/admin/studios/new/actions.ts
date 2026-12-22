@@ -189,6 +189,19 @@ export async function createStudioWithOwnerInvite(
     }
   }
 
+  const { error: premarkErr } = await admin
+    .from("studio_onboarding")
+    .upsert({ studio_id: studio.id, completed_steps: ["timezone"] }, { onConflict: "studio_id" });
+  if (premarkErr) {
+    console.error(
+      JSON.stringify({
+        event: "new_studio_timezone_premark_failed",
+        studio_id: studio.id,
+        timestamp: new Date().toISOString(),
+      }),
+    );
+  }
+
   const { data: invited, error: inviteErr } = await admin.rpc("hone_admin_invite_studio_owner", {
     p_studio: studio.id,
     p_email: input.ownerEmail,
@@ -229,16 +242,17 @@ export async function createStudioWithOwnerInvite(
     properties: { studio_id: studio.id },
   });
 
-  await welcomeNewAdminStudio(admin, {
-    studioId: studio.id,
-    ownerDisplayName: input.ownerDisplayName,
-    ownerEmail: input.ownerEmail,
-    studioName: input.name,
-    plan,
-    invited: true,
-    origin: getRequiredAppOrigin(),
-    onboarding: enableOnboardingV2,
-  });
+  if (enableOnboardingV2) {
+    await welcomeNewAdminStudio(admin, {
+      studioId: studio.id,
+      ownerDisplayName: input.ownerDisplayName,
+      ownerEmail: input.ownerEmail,
+      studioName: input.name,
+      plan,
+      invited: true,
+      origin: getRequiredAppOrigin(),
+    });
+  }
 
   redirect(`${BASE}?created=${studio.id}`);
 }

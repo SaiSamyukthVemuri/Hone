@@ -31,7 +31,7 @@ async function noOverflow(page: Page) {
 test("preview creates zero blocks; commit copies areas+settings with BLANK minutes @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eClientWithPreviousAreas(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${todaySessionId}`;

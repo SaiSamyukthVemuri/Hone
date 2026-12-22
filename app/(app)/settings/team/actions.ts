@@ -13,6 +13,7 @@ import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
 import { seatRefusalMessage } from "@/lib/team-seats/errors";
+import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -116,6 +117,7 @@ export async function invitePractitionerAction(
     return { ok: false, error: "Enter a valid email address." };
   }
   const email = rawEmail.toLowerCase();
+  const emailPattern = email.replace(/[\\%_]/g, "\\$&");
 
   const roleRaw = formData.get("role");
   const role = roleRaw ?? "practitioner";
@@ -141,7 +143,7 @@ export async function invitePractitionerAction(
     .from("practitioners")
     .select("id")
     .eq("studio_id", studioId)
-    .ilike("email", email)
+    .ilike("email", emailPattern)
     .eq("active", true)
     .maybeSingle();
   if (existingErr) {
@@ -172,15 +174,15 @@ export async function invitePractitionerAction(
 
   const { data: existingInvite, error: inviteErr } = await supabase
     .from("pending_invitations")
-    .select("id")
+    .select("*")
     .eq("studio_id", studioId)
-    .ilike("email", email)
+    .ilike("email", emailPattern)
     .eq("status", "pending")
     .maybeSingle();
   if (inviteErr) {
     return { ok: false, error: "Could not check existing invitations." };
   }
-  if (existingInvite) {
+  if (existingInvite && hasLivePendingInvitation([existingInvite], new Date())) {
     return {
       ok: false,
       error: `${email} already has a pending invite at this studio.`,
@@ -194,6 +196,19 @@ export async function invitePractitionerAction(
       ok: false,
       error: `Your studio has sent ${STUDIO_DAILY_INVITATION_LIMIT} invitations today. You can send more tomorrow.`,
     };
+  }
+
+  if (existingInvite) {
+    const { error: endErr } = await supabase
+      .from("pending_invitations")
+      .update({ status: "revoked" })
+      .eq("id", existingInvite.id)
+      .eq("studio_id", studioId)
+      .eq("status", "pending")
+      .lte("expires_at", new Date().toISOString());
+    if (endErr) {
+      return { ok: false, error: userFacingDbFailure("send the invite", endErr, "team_invite_end_expired_failed") };
+    }
   }
 
   const { error } = await supabase.from("pending_invitations").insert({

@@ -20,6 +20,10 @@ const createClientMock = vi.fn();
 vi.mock("@/lib/supabase/server", () => ({
   createClient: (...a: unknown[]) => createClientMock(...a),
 }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers(),
+  cookies: async () => ({ get: () => undefined, delete: () => undefined }),
+}));
 vi.mock("@/lib/app-origin", () => ({
   getRequiredAppOrigin: () => "https://app.example.test",
 }));
@@ -67,7 +71,7 @@ describe("/signup page and middleware", () => {
   it("the page 404s unless the flag is exactly true", () => {
     const src = strip(read("app/signup/page.tsx"));
     expect(src).toMatch(
-      /if \(!isSelfServeCheckoutEnabled\(process\.env\)\) notFound\(\)/,
+      /if \(!signupPageOpen\(process\.env\)\) notFound\(\)/,
     );
     expect(src).toMatch(/robots:\s*\{\s*index:\s*false/);
   });
@@ -90,6 +94,7 @@ describe("/signup page and middleware", () => {
 describe("owner signup", () => {
   beforeEach(() => {
     createClientMock.mockReset();
+    vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
     vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   });
   afterEach(() => vi.unstubAllEnvs());

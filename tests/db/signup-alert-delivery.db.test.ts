@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, closePool } from "./helpers/harness";
+import { adminQuery, closePool, verifyAuthUser } from "./helpers/harness";
 import {
   deliverOwnerSignupAlerts,
   deliverStudioSignupAlert,
@@ -90,6 +90,7 @@ async function invitedOwner(): Promise<{ studioId: string; userId: string }> {
     email,
   ]);
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [userId, email]);
+  await verifyAuthUser(userId);
   return { studioId, userId };
 }
 

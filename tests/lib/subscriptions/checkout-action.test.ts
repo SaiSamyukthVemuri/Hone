@@ -197,6 +197,14 @@ it.each([
   },
 );
 
+it("with no webhook signing secret, claims nothing and sends no one to an existing checkout", async () => {
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "");
+  hooks.billing.mockReturnValue(fakeBilling());
+  hooks.rpc.mockResolvedValue({ data: { ...attempt(), url: checkoutUrl, session: "cs_test" } });
+  await expect(submit()).rejects.toThrow(/^redirect \/no-access$/);
+  expect(hooks.rpc).not.toHaveBeenCalled();
+});
+
 it("reuses a bound checkout and refuses to start a different plan alongside it", async () => {
   const stripe = fakeBilling();
   hooks.billing.mockReturnValue(stripe);
@@ -624,5 +632,51 @@ describe("names come from the account until onboarding", () => {
   });
   it("no longer refuses a form without names", async () => {
     await expect(planOnly()).rejects.not.toThrow(/checkout-input/);
+  });
+});
+
+// Controlled live acceptance: with public signup off, only a listed buyer's VERIFIED session email reaches checkout.
+describe("with public signup off and a buyer list", () => {
+  beforeEach(() => vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false"));
+
+  it("a listed buyer (any case) reaches real checkout with the chosen country", async () => {
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", " OWNER@example.test ,second@example.test");
+    const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+    hooks.billing.mockReturnValue(stripe);
+    hooks.rpc.mockResolvedValueOnce({ data: attempt() }).mockResolvedValueOnce({ data: 1 }).mockResolvedValueOnce({ data: true });
+    await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
+    expect(hooks.rpc.mock.calls[0]?.[0]).toBe("claim_hone_signup");
+    expect(hooks.rpc.mock.calls[0]?.[1]).toMatchObject({ p_country: "US" });
+    expect(stripe.calls.createCheckoutSession).toHaveLength(1);
+  });
+
+  it.each([
+    ["an unlisted buyer", "second@example.test"],
+    ["an empty list", ""],
+    ["a malformed list", "owner@example.test,*"],
+  ])("%s is sent to /no-access before any signup claim or Stripe call", async (_label, list) => {
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", list);
+    const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+    hooks.billing.mockReturnValue(stripe);
+    await expect(submit()).rejects.toThrow(/^redirect \/no-access$/);
+    expect(hooks.rpc).not.toHaveBeenCalled();
+    expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  });
+
+  it("with only the billing runtime flag on, every buyer is refused before any claim", async () => {
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    const stripe = fakeBilling({ prices: { [SOLO_PRICE]: price({ id: SOLO_PRICE, unit_amount: 4900 }) }, checkoutUrl });
+    hooks.billing.mockReturnValue(stripe);
+    await expect(submit()).rejects.toThrow(/^redirect \/no-access$/);
+    expect(hooks.rpc).not.toHaveBeenCalled();
+    expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+  });
+
+  it("an unconfirmed listed email is refused", async () => {
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", user.email);
+    hooks.user.mockResolvedValue({ data: { user: { ...user, email_confirmed_at: null } } });
+    await expect(submit()).rejects.toThrow(/^redirect \/(login|no-access)$/);
+    expect(hooks.rpc).not.toHaveBeenCalled();
   });
 });

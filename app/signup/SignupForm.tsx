@@ -2,14 +2,16 @@
 import { useState } from "react";
 import Link from "next/link";
 import { startOwnerSignIn, confirmOwnerCode } from "./actions";
-import { PLAN_KEYS, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
+import { PLAN_KEYS, planPriceLabel, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 
 export function SignupForm({
   plan: initialPlan,
   mode = initialPlan ? "start" : "signin",
+  google = true,
 }: {
   plan: PlanKey | null;
   mode?: "start" | "signin";
+  google?: boolean;
 }) {
   const starting = mode === "start";
   const [plan, setPlan] = useState<PlanKey | null>(starting ? initialPlan : null);
@@ -56,7 +58,7 @@ export function SignupForm({
       {starting && plan && !choosing && (
         <div>
           <strong>
-            {PLANS[plan].label} · US${PLANS[plan].unitAmount / 100}/month
+            {PLANS[plan].label} · {planPriceLabel(plan)}
           </strong>
           <p>{teamAllowance(plan)}</p>
           <button
@@ -88,7 +90,7 @@ export function SignupForm({
               />
               <span>
                 <strong>
-                  {PLANS[key].label} · US${PLANS[key].unitAmount / 100}/month
+                  {PLANS[key].label} · {planPriceLabel(key)}
                 </strong>
                 <span className="block text-sm">{teamAllowance(key)}</span>
               </span>
@@ -102,13 +104,15 @@ export function SignupForm({
           payment. Your subscription starts when you pay.
         </p>
       )}
-      <button
-        className="rounded border px-4 py-3"
-        disabled={busy}
-        onClick={() => submit("google")}
-      >
-        Continue with Google
-      </button>
+      {google && (
+        <button
+          className="rounded border px-4 py-3"
+          disabled={busy}
+          onClick={() => submit("google")}
+        >
+          Continue with Google
+        </button>
+      )}
       <form
         className="grid gap-3"
         onSubmit={(e) => {

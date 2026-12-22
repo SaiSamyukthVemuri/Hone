@@ -11,7 +11,7 @@
 
 import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
-import { adminQuery, closePool } from "./helpers/harness";
+import { adminQuery, closePool, verifyAuthUser } from "./helpers/harness";
 
 afterAll(closePool);
 
@@ -22,6 +22,7 @@ async function owner(plan: "solo" | "studio" = "solo") {
   const user = randomUUID();
   const email = user + "@example.test";
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, email]);
+  await verifyAuthUser(user);
   const attempt = (await adminQuery("select public.claim_hone_signup($1,$2,'Test studio','Test owner','US') as a", [user, plan])).rows[0].a;
   expect(attempt.state).toBe("open");
   const n = randomUUID();
@@ -114,6 +115,7 @@ describe("0424: one paid purchase, one studio, no orphaned subscription", () => 
     const studio = await o.adminStudio({ accepted: true });
     const other = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [other, other + "@example.test"]);
+    await verifyAuthUser(other);
     await adminQuery("insert into public.practitioners(studio_id,user_id,display_name,email,role,active) values($1,$2,'Second',$3,'practitioner',true)", [studio, other, other + "@example.test"]);
     expect(await o.pay()).toBe("held");
     expect((await o.row()).held_reason).toBe("seat_limit");

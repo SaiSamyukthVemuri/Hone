@@ -25,8 +25,24 @@
       "schedule": "0 4 * * *"
     },
     {
+      "path": "/api/cron/drain-profile-photo-deletions",
+      "schedule": "0 5 * * *"
+    },
+    {
       "path": "/api/cron/lead-alerts",
       "schedule": "0 13 * * *"
+    },
+    {
+      "path": "/api/cron/subscription-changes",
+      "schedule": "* * * * *"
+    },
+    {
+      "path": "/api/cron/subscription-emails",
+      "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/subscription-retention",
+      "schedule": "30 3 * * *"
     }
   ]
 }

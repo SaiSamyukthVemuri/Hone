@@ -90,6 +90,7 @@ beforeEach(() => {
   S.paid = false;
   S.paidAsked = [];
   S.memberships = [];
+  vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
   vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "true");
 });
@@ -172,7 +173,12 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     expect(text).toContain("Where is your studio?");
     expect(text).toContain("Canada Your clients are charged in CAD.");
     expect(text).toContain("United States Your clients are charged in USD.");
-    expect(text).toContain("Your Hone subscription is billed in US dollars either way.");
+    expect(text).toContain("Your Hone subscription is billed in US dollars (USD) either way.");
+    // Sam (16 Dec): the plan step names USD on both prices before the owner confirms, for Canadian and US studios alike.
+    const plans = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    expect(plans).toContain("Solo · $49 USD/month");
+    expect(plans).toContain("Studio · $99 USD/month");
+    expect(plans).not.toContain("CAD/month");
   });
 
   it("a purchase refused for a missing country says why", async () => {
@@ -280,5 +286,40 @@ describe("a purchase refused because the account may not buy a new studio (reaso
     const html = await render({ plan: "solo", reason: "another-ineligible" });
     expect(html).toContain('<p role="alert">This account can’t start a new studio. Email hello@hone.care.</p>');
     expect(html).not.toContain('href="/accept-invitation"');
+  });
+});
+
+// Controlled live acceptance: with public signup off, the signed-in user's own email decides. A listed buyer gets the
+// purchase form with the mandatory Canada/United States choice; anyone else gets today's invite-only page, byte for byte.
+describe("with public signup off and a buyer list", () => {
+  const offToday = async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
+    return render({ plan: "solo" });
+  };
+
+  it("a listed buyer (any case) gets the purchase form with the country choice", async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "false");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "Owner-1@Example.test");
+    const html = await render({ plan: "solo" });
+    expect(html).toMatch(PURCHASE);
+    expect(html).toContain('name="country" value="CA"');
+    expect(html).toContain('name="country" value="US"');
+  });
+
+  it.each([
+    ["an unlisted buyer", "someone-else@example.test"],
+    ["a malformed list", "owner-1@example.test,*"],
+  ])("%s sees today's invite-only page unchanged", async (_label, list) => {
+    const today = await offToday();
+    expect(today).toContain("Hone is currently invite-only");
+    vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", list);
+    expect(await render({ plan: "solo" })).toBe(today);
+  });
+
+  it("with only the billing runtime flag on, a buyer sees today's invite-only page unchanged", async () => {
+    const today = await offToday();
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    expect(await render({ plan: "solo" })).toBe(today);
   });
 });

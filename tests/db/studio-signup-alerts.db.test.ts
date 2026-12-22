@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, asRole, closePool, enableFrontDesk, userQuery } from "./helpers/harness";
+import { adminQuery, asRole, closePool, enableFrontDesk, userQuery, verifyAuthUser } from "./helpers/harness";
 
 // HON-84 / 0413: the durable once-per-studio "signup alert" record. EXACTLY ONE signup email per new studio, whichever path
 // announces it: the invited owner's activation, or (#1878) the paid signup's studio creation. Both paths claim THIS row.
@@ -23,6 +23,7 @@ async function newAuthUser(prefix: string): Promise<{ id: string; email: string 
   const id = randomUUID();
   const email = `${prefix}-${tag()}@harness.local`;
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [id, email]);
+  await verifyAuthUser(id);
   return { id, email };
 }
 

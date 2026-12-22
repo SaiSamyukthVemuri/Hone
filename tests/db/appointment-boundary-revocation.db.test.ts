@@ -872,9 +872,11 @@ describe("0172 — no trigger or function drift", () => {
         order by g.tgname`,
     );
     expect(apptTriggers.rows.map((x) => x.tgname as string)).toEqual([
+      "appointments_clear_awaiting_first_booking", // 0470: clears the Portal signup workflow marker for this client.
       "appointments_enforce_buffer_trg",
       // B6 / 0175: refuses illegal lifecycle edges. Writes no audit row.
       "appointments_enforce_transition_trg",
+      "appointments_require_new_booking_card",
       "appointments_set_capacity_enabled_trg",
       // B6 / 0175: DB-authoritative updated_at. Writes no audit row.
       "appointments_set_updated_at_trg",
@@ -887,7 +889,7 @@ describe("0172 — no trigger or function drift", () => {
       // existing appointments stay readable and editable. Writes no audit row.
       "subscription_allows_new_booking",
     ]);
-    expect(byTable.appointments, "appointments non-internal triggers").toBe(10);
+    expect(byTable.appointments, "appointments non-internal triggers").toBe(12);
     // B5/0174 added EXACTLY TWO triggers to appointment_audit, and they are
     // named here rather than counted loosely so a third one cannot arrive
     // unnoticed. Neither writes an audit EVENT — one derives trusted FIELDS at

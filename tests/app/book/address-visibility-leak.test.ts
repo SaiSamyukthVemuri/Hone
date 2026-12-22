@@ -7,6 +7,8 @@ if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
   (globalThis as { WebSocket?: unknown }).WebSocket = class WebSocketStub {};
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
+vi.mock("@/lib/portal/session", () => ({ getCurrentPortalSessionState: async () => ({ kind: "none" }) }));
+vi.mock("@/app/portal/login/LoginForm", () => ({ PortalLoginForm: () => null }));
 class NotFoundSignal extends Error {}
 vi.mock("next/navigation", async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),

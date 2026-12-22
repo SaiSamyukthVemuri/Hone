@@ -158,8 +158,12 @@ access is complete.
   **audit outcome** is truthful (closed set from migration 0113): `sent →
   succeeded`, `failed → failed`, `not_configured → blocked`, `already_in_progress
   → blocked` (nothing sent = a prevented/no-op send, not a success); the exact
-  result is preserved verbatim in `metadata.welcome_email_result`.
-- **"Accepted"** is derived from `pending_invitations.status`, not from email.
+  result is preserved verbatim in `metadata.delivery_result`.
+- **Owner invite state** comes from `pending_invitations` (status and `expires_at`), not from email: Accepted,
+  Pending, Expired, Cancelled or None. While it is Expired or Cancelled and nobody has joined, the resend is refused
+  and the page offers **Send a new invitation** (`sendNewOwnerInvitationAction`, operator-only): it ends the lapsed
+  row with `expire_pending_invitations`, invites the same address through `hone_admin_invite_studio_owner` and sends
+  the welcome email once. An owner who already has a studio or a paid signup needs the operator's tick first.
 - **Fake transport** (E2E): `HONE_E2E_FAKE_RESEND=1` (server-only, refused in any
   deployed runtime) selects `lib/email/e2e-fake-resend.ts`. Mode is chosen
   **per-recipient** from the `owner_email` local-part prefix — `reject+…` /
@@ -304,7 +308,8 @@ so two studios can invite the same person. Each invitation carries `expires_at`,
 14 days after it is created (operator decision, 9 Dec 2026); after that it
 counts as gone everywhere (acceptance, the signup hook, the chooser list) and
 `expire_pending_invitations()` (service role) marks it `expired`, which is final
-like `accepted` and `revoked`. At apply, `0447` first revokes every invitation
+like `accepted` and `revoked`. Nothing schedules it: Admin calls it when an operator sends a new owner invitation.
+On the Team page a lapsed invitation says it expired, and inviting the same address again closes it as `revoked` first. At apply, `0447` first revokes every invitation
 still pending that was created more than 14 days earlier (operator decision,
 9 Dec 2026), so no stale invitation becomes acceptable again; the invitations
 still pending take `expires_at` = apply time + 14 days. The revocation is final
