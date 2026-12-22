@@ -59,7 +59,7 @@ export default async function ManageAppointmentPage({
                   {result.summary.serviceName}
                 </SummaryRow>
                 <SummaryRow label="When">
-                  <FormattedDateTime iso={result.summary.startsAt} />
+                  <FormattedDateTime iso={result.summary.startsAt} timeZone={result.summary.studioTimezone} />
                 </SummaryRow>
                 <SummaryRow label="Where">
                   {result.summary.studioName}
@@ -124,10 +124,10 @@ export default async function ManageAppointmentPage({
                 )}
               </div>
 
-              {result.summary.portalEnabled && (
+              {result.summary.portalHref && (
               <div className="pt-2">
                 <Link
-                  href="/portal"
+                  href={result.summary.portalHref}
                   className="inline-flex items-center gap-2 text-[13px] font-medium uppercase"
                   style={{
                     letterSpacing: "0.12em",

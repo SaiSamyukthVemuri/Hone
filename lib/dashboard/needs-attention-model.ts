@@ -11,6 +11,7 @@ export type AttentionIssueKind =
   | "intake_incomplete"
   | "unfinished"
   | "charting"
+  | "chart_open"
   | "aftercare"
   | "probe_lot"
   | "record_details";
@@ -34,12 +35,12 @@ export type AttentionEntry = {
 
 export type AttentionItemKind = AttentionIssueKind | "treatment_memory" | "unpaid";
 
-export type UnpaidAttention = {
+export type UnpaidVisit = {
   appointmentId: string;
   clientId: string;
   clientName: string;
   endsAt: string;
-  balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unavailable" };
+  balance: { kind: "owed" | "unavailable" };
 };
 
 export type AttentionItem = {
@@ -50,7 +51,6 @@ export type AttentionItem = {
   href: string;
   actionLabel: string;
   stamp?: string | null;
-  balance?: UnpaidAttention["balance"];
 };
 
 export type AttentionClient = {
@@ -107,7 +107,7 @@ export function buildNeedsAttention(input: {
   upcomingVisitClientIds?: ReadonlySet<string>;
   detailsWindow?: number | null;
   treatmentMemoryNotReturned?: number;
-  unpaid?: ReadonlyArray<UnpaidAttention>;
+  unpaid?: ReadonlyArray<UnpaidVisit>;
   recordDetailGaps?: ReadonlyArray<{
     sessionId: string;
     clientId: string;
@@ -213,7 +213,7 @@ export function buildNeedsAttention(input: {
       continue;
     }
     if (
-      (item.type === "aftercare" || item.type === "probe_lot") &&
+      (item.type === "aftercare" || item.type === "probe_lot" || item.type === "chart_open") &&
       item.sessionId
     ) {
       add(
@@ -313,15 +313,16 @@ export function buildNeedsAttention(input: {
       stamp: item.state || item.occurredAt || null,
     });
   }
+  // Security: clients can see this screen. The item says a visit is not fully paid and never how much is owed.
   for (const u of input.unpaid ?? []) {
     touch(u.clientId, u.clientName, u.endsAt).items.push({
       id: `unpaid:${u.appointmentId}`,
       kind: "unpaid",
-      label: "Appointment finished, payment outstanding",
+      label: u.balance.kind === "owed" ? "Visit not fully paid" : "Payment could not be checked",
       detail: null,
       href: `/calendar/${u.appointmentId}`,
       actionLabel: "Open appointment",
-      balance: u.balance,
+      stamp: u.balance.kind === "owed" ? "owed" : null,
     });
   }
   const rank = (c: AttentionClient) =>

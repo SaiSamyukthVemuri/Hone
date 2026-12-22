@@ -153,6 +153,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 95,
   },
   {
+    id: "financials",
+    title: "Financials",
+    category: "Navigation",
+    href: "/financials",
+    description: "Service value and payments for the day, week or month",
+    keywords: ["financials", "service value", "booked value", "money", "payments", "refunds", "business"],
+    visibility: "owner",
+    priority: 93,
+  },
+  {
     id: "financials-statement",
     title: "Statements",
     category: "Navigation",
@@ -612,6 +622,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 342,
   },
   {
+    id: "settings-booking-intake-policy",
+    title: "New-client intake form",
+    category: "Settings",
+    href: "/settings/booking/window",
+    description: "Choose when new clients complete the intake form during online booking",
+    keywords: ["new-client intake form", "intake form", "intake", "questionnaire", "health form", "new client form", "before confirmation", "after booking", "booking requirements"],
+    visibility: "owner",
+    priority: 343,
+  },
+  {
     id: "settings-public-address",
     title: "Public address",
     category: "Settings",
@@ -826,6 +846,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Owner-only Analytics is reached from the Business menu. Global Search discovery is outside this menu change.",
   },
   {
+    route: "/financials/books",
+    reason: "Owner-only Books (expenses, profit and loss, accountant export) is reached from the Business menu. Global Search discovery is a separate decision.",
+  },
+  {
     route: "/financials/analytics/clients",
     reason: "The owner-only Clients tab of Analytics is reached from the Overview tab strip, never searched. It lists clients by name, so it must never become discoverable through Global Search.",
   },
@@ -938,11 +962,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/settings/payments/return",
     reason:
       "Payment-provider onboarding callback landing page, not a navigable setting.",
-  },
-  {
-    route: "/financials",
-    reason:
-      "FIN-01A Slice 1 establishes the owner financial truth surface and deliberately answers no money question yet: the disposition chain and the two money bridges say, on screen, that they are not supported in this release. Advertising it would resolve to a destination that names four figures it cannot show. It gains a NAV_ENTRIES row in its own registration slice, once those land.",
   },
   {
     route: "/admin",

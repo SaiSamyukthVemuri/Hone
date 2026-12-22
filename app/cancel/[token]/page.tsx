@@ -63,7 +63,7 @@ export default async function CancelAppointmentPage({
                   {result.summary.serviceName}
                 </SummaryRow>
                 <SummaryRow label="When">
-                  <FormattedDateTime iso={result.summary.startsAt} />
+                  <FormattedDateTime iso={result.summary.startsAt} timeZone={result.summary.studioTimezone} />
                 </SummaryRow>
                 <SummaryRow label="Where">
                   {result.summary.studioName}
@@ -115,6 +115,7 @@ export default async function CancelAppointmentPage({
                 }
                 waitlistBookingSlug={result.summary.waitlistBookingSlug}
                 rescheduleEnabled={result.summary.rescheduleEnabled}
+                portalHref={result.summary.portalHref}
               />
             </>
           ) : result.code === "cancellation_disabled" ? (

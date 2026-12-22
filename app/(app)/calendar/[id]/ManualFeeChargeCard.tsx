@@ -235,7 +235,7 @@ function PreparePanel({
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-4">
+    <form id="fee-prepare" onSubmit={submit} className="flex flex-col gap-4">
       <dl className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-4 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
         <PreviewRow label="Charge type">
           {chargeTypeLabel(chargeType)}
@@ -375,6 +375,8 @@ function AttemptStatusPanel({
       return <NeedsActionPanel />;
     case "cancelled":
       return <CancelledPanel attempt={attempt} />;
+    case "expired":
+      return <ExpiredPanel attempt={attempt} />;
     default:
       return <UnclearPanel attempt={attempt} />;
   }
@@ -750,6 +752,20 @@ function FailedPanel({
           <FormattedDateTime iso={attempt.failed_at} />
         </p>
       )}
+    </div>
+  );
+}
+
+function ExpiredPanel({ attempt }: { attempt: FeeCardAttempt }) {
+  return (
+    <div data-testid="fee-expired-panel" className="flex flex-col gap-2 rounded-md border border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+      <h4 className="font-medium">Expired</h4>
+      <p className="text-xs">
+        This fee was prepared <FormattedDateTime iso={attempt.created_at} /> and never charged, so it expired after 24 hours. Nothing was taken.
+      </p>
+      <a href="#fee-prepare" className="self-start text-xs font-medium underline underline-offset-2">
+        Prepare a new charge
+      </a>
     </div>
   );
 }

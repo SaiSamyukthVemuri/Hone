@@ -60,6 +60,7 @@ export async function getExpiringSterileItems(
     .select("id, item_description, manufacturer_name, expiry_date")
     .eq("studio_id", studioId)
     .is("date_discarded", null)
+    .is("used_up_on", null)
     .not("expiry_date", "is", null)
     .lte("expiry_date", horizon)
     .order("expiry_date", { ascending: true })
@@ -79,7 +80,7 @@ export async function getProbeLotInventory(
   const { data } = await supabase
     .from("record_keeping_sterile_items")
     .select(
-      "id, probe_key, lot_number, item_description, manufacturer_name, expiry_date, date_discarded",
+      "id, probe_key, lot_number, item_description, manufacturer_name, expiry_date, date_discarded, used_up_on",
     )
     .eq("studio_id", studioId)
     .not("probe_key", "is", null)
@@ -95,6 +96,7 @@ export async function getProbeLotInventory(
     manufacturer_name: string | null;
     expiry_date: string | null;
     date_discarded: string | null;
+    used_up_on: string | null;
   }>).map((r) => ({
     id: r.id,
     probeKey: r.probe_key,
@@ -103,6 +105,7 @@ export async function getProbeLotInventory(
     manufacturerName: r.manufacturer_name ?? null,
     expiryDate: r.expiry_date,
     dateDiscarded: r.date_discarded,
+    usedUpOn: r.used_up_on,
   }));
   return buildProbeLotOptions(rows, today);
 }
@@ -245,6 +248,7 @@ export type InventoryLifecycleFact = {
   id: string;
   expiryDate: string | null;
   dateDiscarded: string | null;
+  usedUpOn: string | null;
 };
 
 export async function getInventoryLifecycleByIds(
@@ -258,7 +262,7 @@ export async function getInventoryLifecycleByIds(
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("record_keeping_sterile_items")
-    .select("id, expiry_date, date_discarded")
+    .select("id, expiry_date, date_discarded, used_up_on")
     .eq("studio_id", studioId)
     .in("id", unique);
   if (error) return { ok: false };
@@ -267,11 +271,13 @@ export async function getInventoryLifecycleByIds(
     id: string;
     expiry_date: string | null;
     date_discarded: string | null;
+    used_up_on: string | null;
   }>) {
     byId.set(r.id, {
       id: r.id,
       expiryDate: r.expiry_date,
       dateDiscarded: r.date_discarded,
+      usedUpOn: r.used_up_on,
     });
   }
   return { ok: true, byId };

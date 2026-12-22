@@ -405,3 +405,38 @@ export async function updateExposureIncidentRecordAction(
   revalidatePath("/records");
   return { ok: true };
 }
+
+const ITEM_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export async function setSterileItemUsedUpAction(
+  itemId: string,
+  usedUp: boolean,
+): Promise<RecordActionResult> {
+  if (typeof itemId !== "string" || !ITEM_ID_RE.test(itemId) || typeof usedUp !== "boolean") {
+    return { ok: false, error: GENERIC_ERROR };
+  }
+  let studioId: string;
+  try {
+    const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+    if (practitioner.active === false) return { ok: false, error: GENERIC_ERROR };
+    studioId = studio.id;
+  } catch {
+    return { ok: false, error: GENERIC_ERROR };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("set_sterile_item_used_up", {
+    p_studio_id: studioId,
+    p_item_id: itemId,
+    p_used_up: usedUp,
+  });
+  if (error) return { ok: false, error: GENERIC_ERROR };
+  const result = (Array.isArray(data) ? data[0] : data)?.result as string | undefined;
+  if (result === "not_found" || result === "not_member") {
+    return { ok: false, error: "That record isn't in your studio's records." };
+  }
+  if (result !== "marked" && result !== "undone" && result !== "unchanged") {
+    return { ok: false, error: GENERIC_ERROR };
+  }
+  revalidatePath("/records");
+  return { ok: true };
+}
