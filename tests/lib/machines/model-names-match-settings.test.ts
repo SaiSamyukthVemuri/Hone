@@ -7,6 +7,7 @@ import { MACHINE_CATALOGUE } from "../../../lib/machines/catalogue";
 import { machineModelLabel, machineUnitLabel } from "../../../lib/machines/display-name";
 import { legacyMachineOffer } from "../../../lib/machines/legacy-machine";
 import { listStudioMachines, machinesByIds, type MachineDb, type RecordedReading } from "../../../lib/machines/machine-queries";
+import type { StudioDevice } from "../../../lib/machines/selection";
 import { STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "../../../lib/machines/studio-machine-settings";
 import { XCELL_PUR_PROFILE_ID } from "../../../lib/machines/xcell-pur";
 
@@ -93,5 +94,27 @@ describe("stored unit names are read with their Settings name", () => {
     const card = (unit: string) => renderToStaticMarkup(createElement(MachinePriorSetup, { readings: [reading], catalogue: MACHINE_CATALOGUE, unitNames: { u1: unit } }));
     expect(card("Apilus XCell Pur").match(/Apilus XCell Pur/g)).toHaveLength(1);
     expect(card("Room 2")).toMatch(/Room 2.*Apilus XCell Pur/);
+  });
+});
+
+describe("a record made with no registered machine never names a Pur (MultiPlex placeholder)", () => {
+  const placeholder: StudioDevice = {
+    deviceId: "u9", studioId: "s1", profileId: XCELL_PUR_PROFILE_ID, profileVersion: pur.version,
+    displayName: "Machine not specified", installedOptions: [], retiredAt: null, isUnspecified: true,
+  };
+
+  it("the picker label is generic, while a registered Pur keeps its name", () => {
+    expect(machineUnitLabel(placeholder, pur)).toBe("Machine not specified · Apilus XCell");
+    expect(machineUnitLabel({ ...placeholder, displayName: "Room 2", isUnspecified: false }, pur)).toBe("Room 2 · Apilus XCell Pur");
+  });
+
+  it("the previous treatment card is generic", () => {
+    const reading = {
+      captureId: "c1", deviceId: "u9", profileId: pur.profileId, profileVersion: pur.version, modeKey: pur.modes[0]!.key, groupKey: "g1", channels: [], revision: 1,
+      fieldKey: "k", nativeUnit: null, decimals: 0, value: { kind: "text", value: "x" }, recordedAt: null, stageKey: null,
+    } as unknown as RecordedReading;
+    const html = renderToStaticMarkup(createElement(MachinePriorSetup, { readings: [reading], catalogue: MACHINE_CATALOGUE, unitNames: { u9: "Machine not specified" } }));
+    expect(html).toContain("Apilus XCell");
+    expect(html).not.toContain("Apilus XCell Pur");
   });
 });

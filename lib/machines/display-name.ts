@@ -27,8 +27,12 @@ export function shownUnitName(storedName: string, profileId: string): string {
   return autoNamed ? (SETTINGS_NAMES.get(profileId) ?? storedName) : storedName;
 }
 
-export function machineUnitLabel(device: { displayName: string }, p: Named): string {
-  const model = machineModelLabel(p);
+export function deviceModelLabel(device: { isUnspecified?: boolean }, p: Named): string {
+  return device.isUnspecified === true ? UNSPECIFIED_XCELL_LABEL : machineModelLabel(p);
+}
+
+export function machineUnitLabel(device: { displayName: string; isUnspecified?: boolean }, p: Named): string {
+  const model = deviceModelLabel(device, p);
   const unit = shownUnitName(device.displayName, p.profileId);
   return unit === model ? model : `${unit} · ${model}`;
 }

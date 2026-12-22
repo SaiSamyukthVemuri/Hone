@@ -164,6 +164,32 @@ describe("readMachineSetups uses the session page's reader for native blocks onl
   });
 });
 
+describe("a saved treatment on the MultiPlex placeholder is summarised without a model", () => {
+  const block = { id: "b1", session_id: "s1", machine_profile_id: XCELL_PUR_PROFILE_ID, studio_machine_id: "dev-1" };
+  const row = {
+    session_block_id: "b1", machine_profile_id: XCELL.profileId, machine_profile_version: XCELL.version, mode_key: XCELL.modes[0]!.key,
+    group_key: "g1", channels: [], stage_key: null, field_key: "k", value_numeric: 3, absence_reason: null, native_unit: "", decimals: 0,
+    revision: 1, capture_id: "c1", studio_machine_id: "dev-1", observation_source: null, recorded_at: "2026-11-02T10:00:00Z",
+  };
+  async function machineFor(lookup: { data: unknown; error: { message: string } | null }) {
+    const q: Record<string, unknown> = {};
+    for (const m of ["select", "eq"]) q[m] = () => q;
+    q.limit = async () => lookup;
+    const db = { rpc: async () => ({ data: [row], error: null, status: 200 }), from: () => q } as unknown as MachineDb;
+    const setup = (await readMachineSetups([block], async () => db)).get("b1");
+    return setup && setup !== "unavailable" ? setup.machine : setup;
+  }
+
+  it("names a Pur only when the unit is a registered one", async () => {
+    expect(await machineFor({ data: [{ id: "dev-1" }], error: null })).toBe("Apilus XCell");
+    expect(await machineFor({ data: [{ id: "other" }], error: null })).toBe("Apilus XCell Pur");
+  });
+
+  it("stays generic when it cannot tell", async () => {
+    expect(await machineFor({ data: null, error: { message: "denied" } })).toBe("Apilus XCell");
+  });
+});
+
 describe("Treatment intelligence latest setup", () => {
   const sessions = [{ id: "s1", started_at: "2026-11-02T10:00:00Z", modality: "electrolysis" }];
   const intelBlock = (id: string, extra: Record<string, unknown> = {}) => ({

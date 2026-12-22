@@ -1,4 +1,5 @@
-import { machineModelLabel } from "@/lib/machines/display-name";
+import { deviceModelLabel } from "@/lib/machines/display-name";
+import { UNSPECIFIED_MACHINE_LABEL } from "@/lib/machines/unspecified-machine";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { SectionLabel } from "@/components/ui/section-label";
 import {
@@ -96,11 +97,10 @@ export function MachinePriorSetup({
     byGroup.set(r.groupKey, list);
   }
 
-  const machine = profile
-    ? machineModelLabel(profile)
-    : first.profileId;
-
   const unitName = unitNames[first.deviceId] ?? null;
+  const machine = profile
+    ? deviceModelLabel({ isUnspecified: unitName === UNSPECIFIED_MACHINE_LABEL }, profile)
+    : first.profileId;
 
   const recordedIso = (() => {
     const iso = first.recordedAt;
