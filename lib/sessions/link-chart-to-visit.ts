@@ -14,7 +14,7 @@ export const LINK_CHART_CODES = [
 
 export type LinkChartCode = (typeof LINK_CHART_CODES)[number];
 
-export type LinkableVisit = { id: string; timeLabel: string };
+export type LinkableVisit = { id: string; timeLabel: string; dateLabel?: string };
 
 export type LinkChartOutcome = { ok: true } | { ok: false; error: string };
 
@@ -29,7 +29,7 @@ const SENTENCE: Record<Exclude<LinkChartCode, "linked" | "already_linked">, stri
   different_practitioner: "That visit is booked with another practitioner.",
   not_checkout_eligible: "That visit is cancelled or not booked, so it cannot be checked out.",
   appointment_has_chart: "That visit already has its own chart. Check out from that chart instead.",
-  chart_has_card_attempt: "A card was already charged on this chart, so it cannot be moved to a visit. Contact Hone support.",
+  chart_has_card_attempt: "A card payment was already started on this chart, so it cannot be linked to a visit. Contact Hone support.",
 };
 
 export function linkChartOutcome(code: unknown): LinkChartOutcome {

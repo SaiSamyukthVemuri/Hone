@@ -119,37 +119,44 @@ function LinkVisitForm({ sessionId, clientId, visit }: { sessionId: string; clie
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="appointment_id" value={visit.id} />
       <button type="submit" disabled={pending} className={cx(PANEL_BUTTON, "bg-neutral-900 text-white hover:bg-neutral-800 disabled:opacity-60 dark:bg-white dark:text-neutral-900", FOCUS_RING)}>
-        {pending ? "Linking…" : `Link to today's ${visit.timeLabel} visit`}
+        {pending ? "Linking…" : visit.dateLabel ? `Link to the ${visit.timeLabel} visit on ${visit.dateLabel}` : `Link to today's ${visit.timeLabel} visit`}
       </button>
       {state && !state.ok && <p role="alert" className="text-sm text-danger-fg">{state.error}</p>}
     </form>
   );
 }
 
-export function ChartUnlinkedCheckout({ sessionId, clientId, visits }: {
+export function ChartUnlinkedCheckout({ sessionId, clientId, visits, pricePaidRecorded = false }: {
   sessionId: string;
   clientId: string;
-  visits: readonly LinkableVisit[];
+  visits: readonly LinkableVisit[] | null;
+  pricePaidRecorded?: boolean;
 }) {
-  if (useChartingView() !== "new") return null;
   return (
     <section className={styles.paymentDue} data-testid="chart-checkout-unlinked">
       <div>
         <h2>Not linked to a visit</h2>
         <p>
-          {visits.length > 0
-            ? "Checkout runs on a visit. Link this chart to today's visit to check out."
-            : "Checkout runs on a visit, and this client has none today. Book one, then link this chart to it here."}
+          {visits === null
+            ? "Checkout runs on a visit, but this client's visits could not be loaded. Reload the page to try again."
+            : visits.length > 0
+              ? "Checkout runs on a visit. Link this chart to the visit it belongs to. A link cannot be changed later."
+              : "Checkout runs on a visit, and there is none this chart can use. Book one for today with the practitioner on this chart, then link it here."}
         </p>
+        {pricePaidRecorded && (
+          <p>This chart already has a price recorded as paid. Check it before you take payment again.</p>
+        )}
       </div>
-      <div className="flex flex-wrap items-start gap-2">
-        {visits.map((visit) => (
-          <LinkVisitForm key={visit.id} sessionId={sessionId} clientId={clientId} visit={visit} />
-        ))}
-        <Link href={`/clients/${clientId}?book=1`} className={cx(PANEL_BUTTON, "border border-neutral-300 dark:border-neutral-700", FOCUS_RING)}>
-          Book a visit
-        </Link>
-      </div>
+      {visits !== null && (
+        <div className="flex flex-wrap items-start gap-2">
+          {visits.map((visit) => (
+            <LinkVisitForm key={visit.id} sessionId={sessionId} clientId={clientId} visit={visit} />
+          ))}
+          <Link href={`/clients/${clientId}?book=1`} className={cx(PANEL_BUTTON, "border border-neutral-300 dark:border-neutral-700", FOCUS_RING)}>
+            Book a visit
+          </Link>
+        </div>
+      )}
     </section>
   );
 }

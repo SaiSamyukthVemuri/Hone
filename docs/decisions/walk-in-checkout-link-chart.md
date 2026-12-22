@@ -6,7 +6,7 @@
 | **Date** | 2026-12-17 |
 | **Decided by** | Sam (operator), relayed by OPS on 2026-12-17: walk-in checkout is prepared for separate review in its own pull request, with its migration HELD. |
 | **Status** | PROPOSED. The migration `0516` is HELD: it is not applied anywhere hosted, and this pull request does not merge until Sam approves the apply. |
-| **Scope of this record** | The database command and its rules. The chart screen change that calls it is a follow-up in this same branch, and ships only after `0516` is applied. |
+| **Scope of this record** | The database command, its rules, and the chart screen panel that calls it. The panel ships only after `0516` is applied. |
 
 ## The problem
 
@@ -48,15 +48,23 @@ Advisory locks come before row locks, in the order the other commands use, so no
 
 ## Order and rollback
 
-- **ORDER:** apply `0516` before the application change that calls it. `0516` alone changes no behaviour: nothing calls it yet.
+- **ORDER:** apply `0516` before the application change that calls it. `0516` alone changes no behaviour. If `0518` or a later number is applied first, applying `0516` needs `--include-all`.
 - **Rollback:** `supabase/rollbacks/0516_link_chart_to_appointment.down.sql` drops the command. Links it made stay, because each is an ordinary `sessions.appointment_id` value.
 
 ## Proof
 
 - `tests/migrations/link-chart-to-appointment-0516.test.ts`: transaction, grants, lock order and refusal codes.
-- `tests/db/link-chart-to-appointment.db.test.ts`: every code except `chart_has_card_attempt` on a local stack, plus the `anon` and `service_role` refusals. The CI database lane runs it.
+- `tests/db/link-chart-to-appointment.db.test.ts`: every code on a local stack, two simultaneous links, a double submit, that linking changes no money or visit row and leaves a finished chart finished (`0558`), plus the `anon` and `service_role` refusals. The CI database lane runs it.
+
+## What the chart screen offers
+
+An owner sees "Not linked to a visit" on an unlinked chart, in both charting views. Nothing is linked, completed or charged until they press a button, and linking takes no payment.
+
+- **Visits offered:** the client's confirmed and completed visits on the chart's own studio day first, then today's, at most five. Only visits the command would accept are offered. A visit from another day is named with its date, because a link cannot be changed later.
+- **No visit to use:** the owner is sent to book one for today. Hone books only future times, so a visit cannot be booked for an earlier day.
+- **Visits could not be read:** the panel says so. It never says that there is no visit.
+- **A price already recorded as paid on the chart:** the panel asks the owner to check it before taking payment again, because Checkout does not subtract that older record.
 
 ## Not decided here
 
-- How the chart screen offers the visits to link (the client's confirmed and completed visits that day without a chart is the proposal).
 - Whether linking should also book the visit when none exists. That needs a product decision.

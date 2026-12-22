@@ -310,9 +310,12 @@ for (const w of WIDTHS) {
       }
     });
 
-    test("standalone chart: no Checkout, and a plain way to the appointment", async ({ page }) => {
+    test("standalone chart: linking it to its visit opens Checkout and takes no payment", async ({ page }) => {
       const seed = await seedVisit(`r2-solo-${w.name}`, { priceCents: 12000 });
-      await adminQuery(`update public.sessions set appointment_id = null where id = $1`, [seed.sessionId]);
+      await adminQuery(
+        `update public.sessions set appointment_id = null, started_at = (select starts_at from public.appointments where id = $2) where id = $1`,
+        [seed.sessionId, seed.appointmentId],
+      );
       try {
         await openChart(page, seed);
         const card = page.getByTestId("chart-checkout-unlinked");
@@ -322,6 +325,17 @@ for (const w of WIDTHS) {
         await expect(card.getByRole("link", { name: "Book a visit" })).toHaveAttribute("href", `/clients/${seed.clientId}?book=1`);
         await expect(card.locator('a[href="/calendar"]')).toHaveCount(0);
         await expect(checkoutButtons(page)).toHaveCount(0);
+        const link = card.getByRole("button", { name: /^Link to / });
+        await expect(link).toHaveCount(1);
+        expect((await link.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
+        await link.click();
+        await expect(card).toHaveCount(0, { timeout: T });
+        await expect(checkoutButtons(page).first()).toBeVisible({ timeout: T });
+        const linked = (await adminQuery(`select appointment_id from public.sessions where id = $1`, [seed.sessionId])).rows[0].appointment_id;
+        expect(linked).toBe(seed.appointmentId);
+        expect(await appointmentStatus(seed.appointmentId)).toBe("confirmed");
+        expect(await settlements(seed.appointmentId)).toHaveLength(0);
+        expect(await getSessionPaymentAttemptRows(seed.sessionId)).toHaveLength(0);
       } finally {
         await cleanup(seed);
       }

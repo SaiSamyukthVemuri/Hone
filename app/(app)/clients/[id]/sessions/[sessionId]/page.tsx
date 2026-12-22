@@ -10,7 +10,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
-import { loadTodaysLinkableVisits } from "@/lib/sessions/link-chart-candidates";
+import { loadLinkableVisits } from "@/lib/sessions/link-chart-candidates";
 import {
   getClientById,
   sessionPerformerName,
@@ -498,18 +498,8 @@ export default async function SessionDetailPage({
 
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
-  const linkableVisits =
-    isOwner && !linkedAppointmentId && !isFinalized
-      ? await loadTodaysLinkableVisits(await createClient(), {
-          studioId: studio.id,
-          clientId: id,
-          practitionerId: session.practitioner_id,
-          timezone: studio.timezone,
-          timeFormat: resolveTimeFormat(studio),
-        })
-      : [];
 
-  const [chartingInitialView, pinned, chartPaymentState] = await Promise.all([
+  const [chartingInitialView, pinned, chartPaymentState, linkableVisits] = await Promise.all([
     chartingViewForPage(async () => {
       const {
         data: { user: authUser },
@@ -521,6 +511,16 @@ export default async function SessionDetailPage({
       ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
           .then((states) => states.get(linkedAppointmentId) ?? null)
           .catch(() => null)
+      : null,
+    isOwner && !linkedAppointmentId && !isFinalized
+      ? createClient().then((db) => loadLinkableVisits(db, {
+          studioId: studio.id,
+          clientId: id,
+          practitionerId: session.practitioner_id,
+          chartStartedAt: session.started_at,
+          timezone: studio.timezone,
+          timeFormat: resolveTimeFormat(studio),
+        }))
       : null,
   ]);
   domainSpan.end();
@@ -997,7 +997,12 @@ export default async function SessionDetailPage({
       <ChartPaymentDue due={dueSummary} />
       <ChartFinishCheckout />
       {isOwner && !linkedAppointmentId && !isFinalized && (
-        <ChartUnlinkedCheckout sessionId={session.id} clientId={id} visits={linkableVisits} />
+        <ChartUnlinkedCheckout
+          sessionId={session.id}
+          clientId={id}
+          visits={linkableVisits}
+          pricePaidRecorded={(session.price_paid_cents ?? 0) > 0}
+        />
       )}
       {!isFinalized && <ChartActionBar states={states} finish={chartFinish} />}
       </div>
