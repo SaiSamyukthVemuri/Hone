@@ -14,6 +14,7 @@ const MESSAGE: Record<RecordedReceiptEmailResult, string> = {
   no_email: "The client has no email address.",
   unavailable: "The receipt could not be emailed. Try again.",
   failed: "The email could not be sent. Try again.",
+  not_sent_held: "The receipt was not sent, and it cannot be sent again until Hone support clears it. Download the PDF instead.",
   not_authorized: "Only studio owners can email receipts.",
 };
 

@@ -97,4 +97,35 @@ describe("emailing a studio-recorded receipt", () => {
     await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("failed");
     expect(m.rpc.mock.calls.at(-1)?.[1]).toMatchObject({ p_outcome: "failed", p_failure_code: "invalid_recipient" });
   });
+
+  const refuseSettle = (answer: { data: unknown; error: unknown }) =>
+    m.rpc.mockImplementation(async (name: string) => (name === "claim_payment_receipt_send" ? { data: "claimed", error: null } : answer));
+
+  it.each([
+    ["a database error", { data: null, error: { code: "57014", message: "Dana client@example.test" } }],
+    ["an answer that nothing was settled", { data: "not_sending", error: null }],
+  ])("says a refused receipt is stuck, not retryable, when recording the failure meets %s", async (_, answer) => {
+    refuseSettle(answer);
+    m.send.mockResolvedValue({ ok: false, error: "invalid_recipient", retryable: false });
+    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("not_sent_held");
+    expect(m.alert).toHaveBeenCalledWith(expect.objectContaining({
+      event: "recorded_receipt_settle_failed", severity: "critical", safeDetails: expect.objectContaining({ outcome: "failed", payment_id: id(3) }),
+    }));
+    expect(JSON.stringify(m.alert.mock.calls)).not.toMatch(/Dana|client@example\.test/);
+  });
+
+  it("says a receipt whose PDF failed is stuck when its claim cannot be released", async () => {
+    refuseSettle({ data: null, error: { code: "57014" } });
+    m.view.mockResolvedValue({ ok: true, document: { ...document, get studioDisplayName(): string { throw new Error("synthetic render failure"); } } });
+    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("not_sent_held");
+    expect(m.send).not.toHaveBeenCalled();
+    expect(m.alert).toHaveBeenCalledWith(expect.objectContaining({ safeDetails: expect.objectContaining({ outcome: "released" }) }));
+  });
+
+  it("still reports a delivered receipt as sent when recording it fails, and raises an alert", async () => {
+    refuseSettle({ data: null, error: { code: "57014" } });
+    m.alert.mockRejectedValue(new Error("alert store down"));
+    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("sent");
+    expect(m.alert).toHaveBeenCalledWith(expect.objectContaining({ event: "recorded_receipt_settle_failed" }));
+  });
 });
