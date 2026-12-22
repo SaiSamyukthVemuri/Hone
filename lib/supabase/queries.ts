@@ -247,28 +247,32 @@ async function loadStudioClientDirectory(studioId: string, archived: boolean): P
   let afterId: string | null = null;
   const failure = archived ? "Failed to load archived clients" : "Failed to load clients";
   for (;;) {
-    let query = supabase.from("clients").select(CLIENT_DIRECTORY_COLUMNS).eq("studio_id", studioId);
+    let query = supabase
+      .from("clients")
+      .select(CLIENT_DIRECTORY_COLUMNS, afterId === null ? { count: "exact" } : undefined)
+      .eq("studio_id", studioId);
     query = archived ? query.not("archived_at", "is", null) : query.is("archived_at", null);
     if (afterId !== null) query = query.gt("id", afterId);
-    const { data, error } = await query
+    const { data, error, count } = await query
       .order("id", { ascending: true })
       .range(0, 999);
     if (error) throw new Error(failure);
     const rows = (data ?? []) as DirectoryClient[];
-    if (rows.length === 0) {
-      return clients.sort((a, b) => (
-        archived
-          ? Date.parse(b.archived_at!) - Date.parse(a.archived_at!)
-          : a.name.localeCompare(b.name, "en")
-      ) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-    }
+    if (rows.length === 0) break;
     for (const row of rows) {
       if (seen.has(row.id)) throw new Error(failure);
       seen.add(row.id);
       clients.push(row);
     }
+    // Constraint: stop early only when page one holds its own exact count; else page to empty.
+    if (afterId === null && typeof count === "number" && rows.length >= count) break;
     afterId = rows[rows.length - 1].id;
   }
+  return clients.sort((a, b) => (
+    archived
+      ? Date.parse(b.archived_at!) - Date.parse(a.archived_at!)
+      : a.name.localeCompare(b.name, "en")
+  ) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 export async function getClientsForStudio(studioId: string): Promise<DirectoryClient[]> {
