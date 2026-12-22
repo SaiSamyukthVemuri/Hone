@@ -4,6 +4,7 @@ import { AA_TEXT, contrastRatio } from "./contrast";
 import { parseCareText } from "./care-text";
 import { BODY_FONT, type Theme } from "./designs";
 import { cancellationDeadline, clockTime, deadlineLabel, durationLabel, longDate, noticePeriodLabel, resolveField, timeZoneLabel } from "./fields";
+import { MANAGE_LABEL } from "./registry";
 import type { ActionKey, ButtonAction, EmailData, Inline, NoticeKey, RenderedEmail, RichText, Section, TemplateContent } from "./types";
 
 export class EmailRenderError extends Error {}
@@ -252,14 +253,15 @@ function section(s: Section, ctx: Ctx): Out {
     case "hero":
       return EMPTY;
     case "primaryAction": {
-      const label = plainInlines(s.label, data) ?? "Manage appointment";
+      const label = plainInlines(s.label, data) ?? MANAGE_LABEL;
       const manage = actionHref(data, "manage");
       if (manage) return { html: row(button(ctx, manage, label)), text: `${label}: ${manage}` };
       const re = actionHref(data, "reschedule");
       const cancel = actionHref(data, "cancel");
       if (re || cancel) {
-        const html = row([re ? button(ctx, re, "Reschedule") : "", cancel ? `<p style="margin:10px 0 0 0; text-align:center; font-family:${BODY_FONT}; font-size:15px;">${link(ctx, cancel, "Cancel appointment")}</p>` : ""].join(""));
-        return { html, text: [re ? `Reschedule: ${re}` : "", cancel ? `Cancel: ${cancel}` : ""].filter(Boolean).join("\n") };
+        const reLabel = label === MANAGE_LABEL ? "Reschedule" : label;
+        const html = row([re ? button(ctx, re, reLabel) : "", cancel ? `<p style="margin:10px 0 0 0; text-align:center; font-family:${BODY_FONT}; font-size:15px;">${link(ctx, cancel, "Cancel appointment")}</p>` : ""].join(""));
+        return { html, text: [re ? `${reLabel}: ${re}` : "", cancel ? `Cancel: ${cancel}` : ""].filter(Boolean).join("\n") };
       }
       const line = `To change or cancel this appointment, please contact ${data.studio.name} directly.`;
       return { html: row(P(ctx, escapeHtml(line))), text: line };

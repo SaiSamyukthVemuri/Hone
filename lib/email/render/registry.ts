@@ -1,6 +1,8 @@
 import type { ActionKey, FieldKey, Inline, RichText, Section, SectionKind, TemplateContent } from "./types";
 import type { SampleKind } from "./sample-data";
 
+export const MANAGE_LABEL = "Manage appointment";
+
 const t = (text: string): Inline => ({ type: "text", text });
 const f = (key: FieldKey): Inline => ({ type: "field", key });
 const para = (...children: Inline[]): RichText => [{ type: "paragraph", children }];
@@ -65,7 +67,7 @@ const REMOVABLE: ReadonlyArray<SectionKind> = ["calendar", "location", "text", "
 function appointmentSections(opts: { tag: string; heading: Inline[]; portal: boolean }): Section[] {
   const sections: Section[] = [
     { id: "hero", kind: "hero", tag: [t(opts.tag)], heading: opts.heading, details: { duration: true, practitioner: true, service: false } },
-    { id: "manage", kind: "primaryAction", label: [t("Manage appointment")] },
+    { id: "manage", kind: "primaryAction", label: [t(MANAGE_LABEL)] },
     { id: "calendar", kind: "calendar", label: [t("Add to calendar")] },
     {
       id: "forms",
@@ -172,6 +174,8 @@ function missedSections(): Section[] {
   ];
 }
 
+const SELF_SERVICE_ACTIONS: ReadonlyArray<ActionKey> = APPOINTMENT_ACTIONS.filter((a) => a !== "manage");
+
 export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
   booking_confirmation: {
     key: "booking_confirmation",
@@ -182,7 +186,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     group: "Booking",
     description: "Sent when an appointment is booked.",
     fields: APPOINTMENT_FIELDS,
-    actions: APPOINTMENT_ACTIONS,
+    actions: SELF_SERVICE_ACTIONS,
     removableSections: REMOVABLE,
     defaultContent: () => ({
       subject: [t("Your appointment with "), f("studio.name"), t(" is confirmed")],
@@ -199,7 +203,7 @@ export const TEMPLATES: Readonly<Record<TemplateKey, TemplateDefinition>> = {
     group: "Booking",
     description: "Sent before each appointment, on your reminder schedule.",
     fields: APPOINTMENT_FIELDS,
-    actions: APPOINTMENT_ACTIONS,
+    actions: SELF_SERVICE_ACTIONS,
     removableSections: REMOVABLE,
     defaultContent: () => ({
       subject: [t("Reminder: your appointment with "), f("studio.name")],

@@ -62,6 +62,8 @@ export function sampleEmailData(input: {
     change: { previousStartsAt: new Date(startsAt.getTime() - 26 * 3_600_000), cancelledBy: "client" },
     actions: {
       manage: SAMPLE_LINK,
+      reschedule: SAMPLE_LINK,
+      cancel: SAMPLE_LINK,
       addToCalendar: googleCalendarUrl(event),
       ...(input.intake ? { completeIntake: SAMPLE_LINK } : {}),
       ...(input.portal ? { openPortal: SAMPLE_LINK } : {}),

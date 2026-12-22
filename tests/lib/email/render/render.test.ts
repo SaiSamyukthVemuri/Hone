@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { contrastRatio } from "@/lib/email/render/contrast";
 import { BRAND_SWATCHES, DESIGNS, resolveTheme } from "@/lib/email/render/designs";
 import { EmailRenderError, renderEmail } from "@/lib/email/render/render";
+import { renderPreview } from "@/lib/email/render/preview";
 import { TEMPLATE_KEYS, TEMPLATES } from "@/lib/email/render/registry";
 import { SAMPLE_SCENARIO_KEYS, sampleScenario } from "@/lib/email/render/sample-data";
 import { DESIGN_KEYS, type EmailData, type TemplateContent } from "@/lib/email/render/types";
@@ -171,6 +172,20 @@ describe("safety", () => {
     const out = render(content, { ...s.data, actions: { manage: "javascript:alert(1)" } });
     expect(out.html).not.toMatch(/javascript:/i);
     expect(out.text).toContain("Click");
+  });
+
+  it.each(["booking_confirmation", "appointment_reminder"] as const)("%s: the studio's own button text reaches the reschedule button, and the preview shows the links clients get", (key) => {
+    const content = TEMPLATES[key].defaultContent();
+    const data = { ...s.data, actions: { reschedule: "https://hone.example/r", cancel: "https://hone.example/c" } };
+    expect(render(content, data).text).toContain("Reschedule: https://hone.example/r");
+    const edited: TemplateContent = { ...content, sections: content.sections.map((x) => (x.kind === "primaryAction" ? { ...x, label: [{ type: "text", text: "Change my visit" }] } : x)) };
+    const out = render(edited, data);
+    expect(out.text).toContain("Change my visit: https://hone.example/r");
+    expect(out.html).toContain(">Change my visit &rarr;</a>");
+    expect(out.html).not.toContain("Reschedule");
+    const preview = renderPreview({ templateKey: key, designKey: "hone_default", source: "default", studio: { name: "X", timezone: "America/Toronto", address: null, contactEmail: null }, test: false, assetOrigin: null });
+    expect(preview.text).toMatch(/Reschedule: .*\nCancel: /);
+    expect(preview.text).not.toContain("Manage appointment");
   });
 
   it("keeps calendar entries free of treatment details", () => {
