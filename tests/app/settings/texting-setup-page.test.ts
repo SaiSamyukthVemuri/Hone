@@ -128,6 +128,15 @@ describe("the texting setup page", () => {
     expect(html).toContain("Choose your toll-free number");
     expect(html).not.toMatch(/number-choice|shared-number|shared number/i);
   });
+  it("a US studio on the shared-number list is still offered only its own toll-free number", async () => {
+    inCountry("US");
+    m.listed.mockReturnValue(true);
+    m.own.mockReturnValue(true);
+    const html = await render();
+    expect(view(html)).toBe("setup");
+    expect(html).toContain("Choose your toll-free number");
+    expect(html).not.toMatch(/Texting enabled|shared number/i);
+  });
   it("a return after asking for the shared number lands on the submitted request and nothing else", async () => {
     m.shared.mockResolvedValue(AWAITING);
     const html = await render();
