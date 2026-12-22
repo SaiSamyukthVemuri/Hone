@@ -2,7 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
-import { readRecordedTaxLines, type RecordedTaxLines } from "@/lib/billing/tax/recorded-sale-tax";
+import { readRecordedTaxLines, recordedBillTax, type RecordedTaxLines } from "@/lib/billing/tax/recorded-sale-tax";
 import { aggregateRefundGaps, billedOutstanding, keepsRefundForBilledVisit, type BilledOutstanding, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
 
 // Constraint: tax lines belong to a bill's first version; a price reduction writes later versions without lines.
@@ -24,8 +24,8 @@ export async function readBilledVisits(
 ): Promise<{ ok: true; billed: Map<string, BilledVisitRows> } | { ok: false }> {
   const billed = new Map<string, BilledVisitRows>();
   if (appointmentIds.length === 0) return { ok: true, billed };
-  const bills = await readInChunks<{ appointment_id: string; total_cents: number; currency: string }>(appointmentIds, (chunk) =>
-    supabase.from("visit_bills").select("appointment_id, total_cents, currency").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
+  const bills = await readInChunks<{ appointment_id: string; total_cents: number; currency: string; tax_settings_id?: string | null; subtotal_cents?: number | null; tax_cents?: number | null }>(appointmentIds, (chunk) =>
+    supabase.from("visit_bills").select("appointment_id, total_cents, currency, tax_settings_id, subtotal_cents, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
   );
   if (!bills.ok) return { ok: false };
   if (bills.rows.length === 0) return { ok: true, billed };
@@ -43,11 +43,13 @@ export async function readBilledVisits(
   if (!ext.ok || !refs.ok || !attempts.ok || !reviews.ok) return { ok: false };
   const marks = await readRefundFailureReviews(supabase, studioId, [...new Set(refs.rows.filter((r) => r.status === "failed").map((r) => r.appointment_id))]);
   if (!marks.ok) return { ok: false };
+  const billTax = await readBillTaxLines(supabase, studioId, bills.rows.filter((b) => b.tax_settings_id != null).map((b) => b.appointment_id));
   const testAttempts = new Set(attempts.rows.filter((a) => a.stripe_livemode !== true).map((a) => a.id));
   const billedAttempts = new Set(attempts.rows.map((a) => a.id));
   for (const b of bills.rows) {
     billed.set(b.appointment_id, {
       totalCents: b.total_cents,
+      ...(b.tax_settings_id != null ? { tax: recordedBillTax(b, billTax.ok ? (billTax.bySale.get(b.appointment_id) ?? []) : []) } : {}),
       currency: b.currency,
       reviewOpen: reviews.rows.some((r) => r.appointment_id === b.appointment_id),
       cards: attempts.rows.filter((a) => a.appointment_id === b.appointment_id && a.stripe_livemode === true).map((a) => ({ status: a.status, amountCents: a.amount_cents, currency: a.currency })),

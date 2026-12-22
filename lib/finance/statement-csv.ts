@@ -73,7 +73,7 @@ function collectedRows(doc: StatementDocument, format: StatementCsvFormat): stri
 
 export function statementCsvLines(doc: StatementDocument, offDocumentWithMoney = 0, format: StatementCsvFormat = "legacy"): string[][] {
   const currency = doc.currency.toUpperCase();
-  const balance = balanceText(doc.balanceDue, decimalAmount);
+  const balance = balanceText(doc.balanceDue, decimalAmount, "Balance due");
   const balanceLine = balance.hint ? `${balance.text} ${balance.hint}` : balance.text;
   const balanceTax = balanceTaxText(doc, decimalAmount);
   const notice = offDocumentMoneyNotice(offDocumentWithMoney);

@@ -5,6 +5,7 @@ import {
   type ReportingPeriod,
 } from "@/lib/booking/reporting-period";
 import { loadFinancialsView } from "@/lib/finance/financial-briefing";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 import { FinancialSpine } from "./financial-spine";
@@ -36,7 +37,7 @@ export default async function FinancialsPage({
   }
 
   return (
-    <FinancialSpine briefing={view.briefing}>
+    <FinancialSpine briefing={view.briefing} showOutstanding={unpaidBalancesEnabled()}>
       <Suspense key={period} fallback={<PracticeFiguresPending />}>
         <PracticeFigures
           studio={{ id: studio.id, timezone: studio.timezone }}

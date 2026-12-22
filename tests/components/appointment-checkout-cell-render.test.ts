@@ -209,6 +209,35 @@ describe("HON-45: a part payment is never badged as the visit paid", () => {
     expect(html).not.toContain("emerald");
   });
 });
+describe("a part payment shows its total, paid and balance owing beside the badge", () => {
+  const partPaid = { totalCents: 11300, paidCents: 5000, owedCents: 6300, waivedCents: 0, returnedCents: 0, unconfirmedCents: 0 };
+  const part = (over: Record<string, unknown>) => renderToStaticMarkup(createElement(AppointmentCheckoutCell, { appointmentId: APPT, status: "completed", partPaid, ...over } as never) as ReactNode);
+  it("on a recorded payment", () => {
+    const html = part({ paymentState: "settled_cash_part" });
+    expect(html).toContain("Part paid · cash");
+    expect(html).toContain("Total $113.00 · Paid $50.00 · Balance owing $63.00");
+  });
+  it("on the dashboard, only the words Part paid and no amount", () => {
+    const html = part({ partPaid: undefined, isPartPaid: true, paymentState: "chargeable", billed: true });
+    expect(html).toContain(">Part paid<");
+    expect(html).not.toContain("Not paid yet");
+    expect(html).not.toMatch(/\$|\d\.\d{2}|Balance owing/);
+    expect(part({ partPaid: undefined, isPartPaid: true, paymentState: "settled_cash_part" })).not.toContain("$");
+  });
+  it("on a billed visit, which is Part paid and not Not paid yet, and keeps Checkout", () => {
+    const html = part({ paymentState: "chargeable", billed: true });
+    expect(html).toContain(">Part paid<");
+    expect(html).not.toContain("Not paid yet");
+    expect(html).toContain("Balance owing $63.00");
+    expect(hasCheckout(html)).toBe(true);
+  });
+  it("an unconfirmed record says Payment not confirmed with no balance and no Checkout", () => {
+    const html = render("payment_not_confirmed");
+    expect(html).toContain("Payment not confirmed");
+    expect(html).not.toMatch(/Balance owing|Part paid|\$/);
+    expect(hasCheckout(html)).toBe(false);
+  });
+});
 describe("a completed, unpaid, chargeable visit reads Not paid yet", () => {
   it("chargeable renders the Not paid yet label AND the ordinary Checkout", () => {
     const html = render("chargeable");
@@ -231,6 +260,7 @@ describe("a completed, unpaid, chargeable visit reads Not paid yet", () => {
     "settled_waived",
     "settled_owing",
     "settled_collected_none",
+    "payment_not_confirmed",
   ])("%s never renders the Not paid yet label (no claim beyond what is known)", (state) => {
     expect(render(state)).not.toContain("Not paid yet");
   });
