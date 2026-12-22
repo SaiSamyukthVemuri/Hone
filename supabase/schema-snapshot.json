@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 338,
+    "count": 339,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "d8ee9a5c12d72cd9c87e0d2a4212d75d5821712788da3860c3f17dda7c5553f7"
+    "sha256": "49cc9cbf5b3d4b74fac2e3e10d2ab39351874bc213d9e2f1417547837550abc6"
   },
   "public": {
     "tables": [
@@ -248,6 +248,7 @@
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
       "begin_waitlist_invitation_proof",
+      "block_area_set",
       "block_holds_legacy_readings",
       "booking_card_eligible",
       "booking_card_enforce_scope",
@@ -602,6 +603,7 @@
       "reconcile_setup_intent_succeeded",
       "record_adjusted_appointment_settlement",
       "record_appointment_settlement",
+      "record_block_area_set_change",
       "record_block_machine_identity",
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",
