@@ -125,6 +125,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         },
         then: (resolve: (value: unknown) => unknown) => {
           if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve);
+          if (table === "client_reminder_preferences") return Promise.resolve({ data: [], error: null }).then(resolve);
           if (table !== "appointments" || !selected.startsWith("*")) throw new Error(`Unexpected list read on ${table}`);
           h.candidateQueries.push(f);
           const t = (iso: string) => Date.parse(iso);

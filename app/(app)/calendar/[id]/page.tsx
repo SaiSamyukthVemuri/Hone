@@ -47,6 +47,12 @@ import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { ManualFeeChargeCard } from "./ManualFeeChargeCard";
+import { BookingPolicyAcceptanceCard } from "@/components/appointment/booking-policy-acceptance-card";
+import {
+  BOOKING_POLICY_ACCEPTANCE_COLUMNS,
+  bookingPolicyAcceptanceView,
+  type BookingPolicyAcceptanceRow,
+} from "@/lib/booking/policy-acceptance-view";
 import { projectFeeEligibility } from "@/lib/billing/manual-fee-card-view";
 import { CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { getManualFeeChargeEligibility } from "@/lib/billing/manual-fee-eligibility";
@@ -220,7 +226,7 @@ export default async function AppointmentDetailPage({
     | "no_show";
 
   const checkoutStates =
-    isOwner && typedStatus === "completed"
+    isOwner && (typedStatus === "completed" || typedStatus === "confirmed")
       ? await getAppointmentPaymentStates(studio.id, [id], studio.timezone, isOwner)
       : null;
   const checkoutPaymentState = checkoutStates ? (checkoutStates.get(id) ?? "unavailable") : "no_session";
@@ -244,6 +250,14 @@ export default async function AppointmentDetailPage({
       ? await loadAppointmentRepairStateAction(id)
       : null;
 
+  const policyAcceptance = isOwner
+    ? await supabase
+        .from("booking_policy_acceptances")
+        .select(BOOKING_POLICY_ACCEPTANCE_COLUMNS)
+        .eq("studio_id", studio.id)
+        .eq("appointment_id", id)
+        .maybeSingle<BookingPolicyAcceptanceRow>()
+    : null;
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
   let intake: ClientIntakeForm | null = null;
@@ -413,6 +427,7 @@ export default async function AppointmentDetailPage({
             status={typedStatus}
             startsAt={data.starts_at}
             endsAt={data.ends_at}
+            completeHere={!isOwner}
           />
         </section>
       )}
@@ -429,8 +444,14 @@ export default async function AppointmentDetailPage({
 
       {
 }
-      {isOwner && typedStatus === "completed" && (
-        <section className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
+      {policyAcceptance?.error ? (
+        <p role="status" className="text-sm text-neutral-500">The booking policy record for this appointment could not be loaded. Reload to try again.</p>
+      ) : policyAcceptance?.data ? (
+        <BookingPolicyAcceptanceCard acceptance={bookingPolicyAcceptanceView(policyAcceptance.data)} />
+      ) : null}
+
+      {isOwner && (typedStatus === "completed" || typedStatus === "confirmed") && (
+        <section data-testid="calendar-checkout" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
             Payment
           </h2>
@@ -441,6 +462,7 @@ export default async function AppointmentDetailPage({
           <AppointmentCheckoutCell
             appointmentId={id}
             status={typedStatus}
+            dashboardStartsAt={data.starts_at}
             paymentState={checkoutPaymentState}
             billed={checkoutBilled}
             refundReviewedNote={checkoutReviewedNote}

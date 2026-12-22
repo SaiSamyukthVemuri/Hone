@@ -54,6 +54,7 @@ const race = vi.hoisted(() => ({
   intakeReads: [] as Array<{ data: { id: string; status: string } | null; error: { message: string } | null }>,
   freshMissing: false,
   readErrorWithData: false,
+  preferences: [] as { reminder: string; enabled: boolean }[] | null,
   authority: "legacy" as "legacy" | "operation" | "unavailable",
   probe: vi.fn(),
   op: vi.fn(),
@@ -216,6 +217,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           error: race.readError ? { message: "synthetic read failure" } : null,
         }); },
         then: (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => {
+          if (table === "client_reminder_preferences") return Promise.resolve({
+            data: race.preferences, error: race.preferences ? null : { message: "synthetic read error" },
+          }).then(resolve, reject);
           if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve, reject);
           if (race.incidentRead === "throw") { answer(); return Promise.reject(race.incidentThrown).then(resolve, reject); }
           if (race.incidentRead === "timeout_once" && race.pages.length === 0) { answer(); return new Promise(() => undefined); }
@@ -239,6 +243,7 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     race.start = "2026-10-22T12:00:00.000Z"; race.freshStart = race.start;
     race.claimRpcMode = "normal"; race.claimRpc.mockClear();
     race.authority = "legacy"; race.probe.mockReset(); race.op.mockReset().mockResolvedValue({ kind: "held" });
+    race.preferences = [];
     race.intakeEnabled = false;
     race.showTreatmentTime = false;
     race.treatmentContext.mockReset().mockResolvedValue({ sessionCount: 0, totalMinutes: 0 });
@@ -252,6 +257,31 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     race.record.mockReset().mockImplementation(async () => undefined);
   });
   afterEach(() => { vi.useRealTimers(); });
+
+  it.each(["legacy", "operation", "sms"] as const)("respects a portal opt-out before the %s send", async (mode) => {
+    if (mode === "sms") race.backlog = { channel: "sms", reason: "toggle", skipped: 0, eligible: 1 };
+    else race.authority = mode;
+    race.preferences = [{ reminder: mode === "sms" ? "sms_24h" : "email_24h", enabled: false }];
+    expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
+    expect(race.smsSend).not.toHaveBeenCalled();
+    expect(race.send).not.toHaveBeenCalled();
+    expect(race.op).not.toHaveBeenCalled();
+    expect(race.claimRpc).not.toHaveBeenCalled();
+  });
+
+  it("holds a reminder on preference failure without consuming the claim", async () => {
+    race.preferences = null;
+    expect((await GET(new Request("https://example.invalid"))).status).toBe(500);
+    expect(race.claimRpc).not.toHaveBeenCalled();
+    expect(race.send).not.toHaveBeenCalled();
+    expect(race.heartbeat).not.toHaveBeenCalled();
+  });
+
+  it("keeps 24h email independent of 2h email and SMS", async () => {
+    race.preferences = [{ reminder: "email_2h", enabled: false }, { reminder: "sms_24h", enabled: false }];
+    expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
+    expect(race.send).toHaveBeenCalledTimes(1);
+  });
 
   it.each([["probe", false], ["live", false], ["probe", true], ["live", true]] as const)("INTAKE_AUTH %s error with data=%s cannot masquerade as submitted", async (stage, withData) => {
     race.intakeOnly = true;

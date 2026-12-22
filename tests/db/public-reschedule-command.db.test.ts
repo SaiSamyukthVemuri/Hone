@@ -1077,11 +1077,16 @@ describe("0171 — the financial census is complete", () => {
         // Not payment state:
         "appointment_audit", //            evidence, stays on the original
         "appointment_policy_acknowledgements", // evidence, stays on the original
+        // 0508 booking policy acceptance (appointment_id, ON DELETE CASCADE, unique per appointment, never updated).
+        // Evidence of the wording and fee terms the client accepted at booking; fee_terms holds the studio's terms,
+        // no amount owed or paid and no payment reference. Stays on the original.
+        "booking_policy_acceptances",
         "appointments", //                 the lineage self-reference
         "booking_tracking_consents", //    marketing consent, ON DELETE SET NULL
         "ops_alerts", //                   operator signal, ON DELETE SET NULL
         "practitioner_notifications", //   in-app notice, ON DELETE SET NULL
         "sessions", //                     clinical record, ON DELETE SET NULL
+        "public_booking_holds", //         0470 consumed-slot linkage, ON DELETE SET NULL, with no price or payment state
         "sms_outbound_messages", //        SMS-00 delivery ledger, ON DELETE CASCADE; no money
         "email_outbound_messages", //      0212 email delivery ledger, ON DELETE CASCADE; no money
         "delivery_concerns", //            0221 owner-reported delivery concern, ON DELETE CASCADE; no money

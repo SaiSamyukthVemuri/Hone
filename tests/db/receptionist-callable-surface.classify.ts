@@ -1,7 +1,7 @@
 export function isEmptyish(v: unknown): boolean {
   return v === null || v === false || v === 0 || v === "" || (Array.isArray(v) && v.length === 0) || (typeof v === "object" && v !== null && !Array.isArray(v) && Object.keys(v as object).length === 0);
 }
-export const STATUS_REFUSALS = new Set(["not_authorized", "owner_only", "forbidden", "not_found", "studio_not_found", "no_invitation", "refused"]);
+export const STATUS_REFUSALS = new Set(["not_authorized", "owner_only", "not_owner", "not_member", "forbidden", "not_found", "studio_not_found", "no_invitation", "refused"]);
 const DENIAL_KEYS = new Set(["ok", "code", "status", "result", "error", "message", "choose_studio"]);
 const DENIAL_VOCAB = new Set([...STATUS_REFUSALS, "invalid_item"]);
 const isDenialWord = (v: unknown) => typeof v === "string" && DENIAL_VOCAB.has(v);

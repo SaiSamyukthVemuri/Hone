@@ -337,24 +337,29 @@ describe("provenance copy is truthful", () => {
 describe("form wiring — provenance is PER PROBE, not a global latch", () => {
   const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
   const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
+  const guard = "if (draftFrozen || draft.probeKey === lotOwnerProbeKey) return;";
 
-  it("the effect exits while the SAME probe is selected (so a typed/copied value survives re-renders)", () => {
-    expect(FORM).toMatch(/if \(draft\.probeKey === lotOwnerProbeKey\) return;/);
+  it("leaves a frozen draft or an unchanged probe's lot alone", () => {
+    expect(FORM).toContain(guard);
   });
 
-  it("a probe CHANGE always re-resolves — there is no manual latch that can survive it", () => {
-    // The old global `lotEditedManually` boolean latched true on the first
-    // keystroke and never cleared, so one probe's lot stayed attached to the
-    // next probe she selected. It is gone entirely.
+  it("a changed probe gets a fresh patch from manual selection or the shared resolver", () => {
     expect(FORM).not.toMatch(/lotEditedManually/);
-    const guard = "if (draft.probeKey === lotOwnerProbeKey) return;";
-    const start = FORM.indexOf(guard) + guard.length;
-    const body = FORM.slice(start, FORM.indexOf("}, [draft.probeKey", start));
-    // Nothing between the same-probe guard and the resolve can skip the resolve.
+    const guardAt = FORM.indexOf(guard);
+    expect(guardAt).toBeGreaterThanOrEqual(0);
+    const start = guardAt + guard.length;
+    const end = FORM.indexOf("}, [draft.probeKey", start);
+    expect(end).toBeGreaterThan(start);
+    const body = FORM.slice(start, end);
     expect(body).not.toMatch(/\breturn;/);
-    expect(body).toMatch(/resolveProbeLotAutofill\(\{/);
+    expect(FORM).toMatch(/const manualLotSelection = isNewView && !isEdit && !reuse;/);
+    expect(body).toMatch(/const result = manualLotSelection\s*\? \{ kind: "none" \} as const\s*: resolveProbeLotAutofill\(\{/);
     expect(body).toMatch(/setLotOwnerProbeKey\(draft\.probeKey\);/);
     expect(body).toMatch(/const patch = probeLotDraftPatch\(result\);/);
+    expect(body).toMatch(/setDraftRef\.current\(\(d\) => \(\{ \.\.\.d, \.\.\.patch \}\)\);/);
+    expect(probeLotDraftPatch({ kind: "none" })).toEqual({
+      probeLotNumber: "", probeInventoryItemId: null, probeLotConfirmed: false,
+    });
   });
 
   it("every value-setting path binds the value to the probe selected at that moment", () => {

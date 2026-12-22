@@ -352,7 +352,7 @@ describe("0179 — a successful apply means 39/39 VALIDATED", () => {
 });
 
 describe("0179 — catalog shape", () => {
-  it("leaves exactly the expected eleven simple practitioner FKs", async () => {
+  it("keeps the exact simple practitioner foreign-key inventory", async () => {
     const res = await adminQuery(`
       select ct.relname || '.' ||
              (select a.attname from pg_attribute a
@@ -375,6 +375,7 @@ describe("0179 — catalog shape", () => {
       "electrolysis_entries.deleted_by",
       "laser_entries.deleted_by",
       "practitioner_notifications.practitioner_id",
+      "public_booking_holds.practitioner_id", // 0470: the reservable practitioner on a temporary hold
       "record_keeping_disinfectants.operator_practitioner_id",
       "session_audit.edited_by_practitioner_id",
       "sessions.aftercare_and_risks_explained_by",
@@ -403,6 +404,7 @@ describe("0179 — catalog shape", () => {
         "calendar_connections",
         "client_note_drafts", // HON-130: transient autosaved text, author-private, swept; never the record
         "google_oauth_states",
+        "public_booking_holds", // 0470: schedule reservations expire, and the linked appointment is independent.
         "service_practitioners",
         "studio_availability_default",
         "studio_availability_overrides",
