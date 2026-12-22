@@ -14,6 +14,7 @@ import {
   type IntakeConsentResponse,
 } from "@/lib/intake/consent-forms";
 import { IntakeQuestionField } from "@/components/intake/intake-question-field";
+import { revealFirstInvalid } from "@/lib/forms/reveal-first-invalid";
 import {
   buildIntakeConsentClaims,
   findIncompleteConsentForms,
@@ -24,6 +25,8 @@ import { saveIntakeStepAction, submitIntakeAction } from "./actions";
 
 type Responses = Record<string, unknown>;
 
+const NO_KEYS: readonly string[] = [];
+
 type Props = {
   questionnaireSnapshot: unknown;
   token: string;
@@ -33,6 +36,9 @@ type Props = {
   initialRevision: string | null;
   alreadySubmitted: boolean;
   consentForms: RenderedConsentForm[];
+  submittedHref?: string;
+  onDeferredChange?: (payload: { expectedRevision: string | null; responses: Responses }) => void;
+  hiddenKeys?: readonly string[];
 };
 
 export function IntakeWizard({
@@ -44,6 +50,9 @@ export function IntakeWizard({
   initialRevision,
   alreadySubmitted,
   consentForms,
+  submittedHref = "/intake/thank-you",
+  onDeferredChange,
+  hiddenKeys = NO_KEYS,
 }: Props) {
   const catalogue = useMemo(() => questionnaireForRow(questionnaireSnapshot), [questionnaireSnapshot]);
   const INTAKE_STEPS = catalogue.steps;
@@ -103,10 +112,9 @@ export function IntakeWizard({
   const onConsentPhase = step === CONSENT_PHASE;
   const current: Step | undefined = stepById(step, INTAKE_STEPS);
 
-  const visibleQuestions = useMemo(
-    () => visibleQuestionsForStep(step, responses, INTAKE_STEPS),
-    [step, responses, INTAKE_STEPS],
-  );
+  const askedOnStep = (stepId: number) =>
+    visibleQuestionsForStep(stepId, responses, INTAKE_STEPS).filter((q) => !hiddenKeys.includes(q.key));
+  const visibleQuestions = askedOnStep(step);
 
   if (catalogue.kind === "invalid") return <p>{QUESTIONNAIRE_UNAVAILABLE}</p>;
 
@@ -149,7 +157,31 @@ export function IntakeWizard({
     });
   }
 
+  function showErrors(stepErrors: Record<string, string>, questions: ReadonlyArray<{ key: string }>) {
+    setErrors(stepErrors);
+    revealFirstInvalid(questions.map((q) => q.key), stepErrors);
+  }
+
+  function firstIncompleteStep(): { stepId: number; stepErrors: Record<string, string>; questions: ReadonlyArray<{ key: string }> } | null {
+    for (const s of INTAKE_STEPS) {
+      const questions = askedOnStep(s.id);
+      const stepErrors = validateVisibleAnswers(questions, responses, Date.now());
+      if (Object.keys(stepErrors).length > 0) return { stepId: s.id, stepErrors, questions };
+    }
+    return null;
+  }
+
   function submit() {
+    const incomplete = firstIncompleteStep();
+    if (incomplete) {
+      setStep(incomplete.stepId);
+      showErrors(incomplete.stepErrors, incomplete.questions);
+      return;
+    }
+    if (onDeferredChange) {
+      onDeferredChange({ expectedRevision: revision, responses: outbound() });
+      return;
+    }
     startTransition(async () => {
       const res = await submitIntakeAction({ token, expectedRevision: revision, responses: outbound() });
       if (!res.ok) {
@@ -157,7 +189,7 @@ export function IntakeWizard({
         setConflict(res.code === "conflict" || res.code === "terminal");
         return;
       }
-      router.push("/intake/thank-you");
+      router.push(submittedHref);
     });
   }
 
@@ -169,6 +201,7 @@ export function IntakeWizard({
       );
       if (Object.keys(incomplete).length > 0) {
         setConsentErrors(incomplete);
+        revealFirstInvalid(consentForms.map((f) => f.templateId), incomplete, (id) => `consent-form-${id}`);
         return;
       }
       setConsentErrors({});
@@ -183,7 +216,7 @@ export function IntakeWizard({
       Date.now(),
     );
     if (Object.keys(stepErrors).length > 0) {
-      setErrors(stepErrors);
+      showErrors(stepErrors, visibleQuestions);
       return;
     }
     setErrors({});
@@ -286,7 +319,7 @@ export function IntakeWizard({
           {isPending
             ? "Saving..."
             : step === lastPhase
-              ? "Submit intake"
+              ? onDeferredChange ? "Continue to review" : "Submit intake"
               : "Continue"}
         </button>
       </div>

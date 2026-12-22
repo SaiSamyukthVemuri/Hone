@@ -6,6 +6,7 @@ const PORTAL_PATH = path.resolve(
   "../../../app/portal/page.tsx",
 );
 const SOURCE = readFileSync(PORTAL_PATH, "utf8");
+const DOCUMENTS = readFileSync(path.resolve(__dirname, "../../../app/portal/PortalDocuments.tsx"), "utf8");
 describe("header now carries the Email <studio> contact action", () => {
   it("renders an Email button gated on contactHref in the header cluster", () => {
     const headerBlock =
@@ -52,7 +53,7 @@ describe("section headings reflect the new top-level structure", () => {
   });
   it("the legacy 'Signed forms' h3 is replaced by 'Completed forms'", () => {
     expect(SOURCE).not.toMatch(/>\s*Signed forms\s*</);
-    expect(SOURCE).toMatch(/<h3[^>]*>\s*Completed forms\s*</);
+    expect(DOCUMENTS).toContain("Completed forms");
   });
   it("the Needs you section is still present and unchanged", () => {
     expect(SOURCE).toMatch(/>\s*Needs you\s*</);
@@ -69,29 +70,17 @@ describe("care instructions are open by default", () => {
     expect(careHeadingOccurrences.length).toBe(1);
   });
 });
-describe("completed forms render as quiet records, not actionable cards", () => {
-  it("non-photo rows use 'Completed ' as the caption prefix", () => {
-    expect(SOURCE).toMatch(/:\s*"Completed ";/);
-    expect(SOURCE).not.toMatch(/:\s*"Signed ";/);
+describe("completed forms show the signed version once with PDF access", () => {
+  it("uses historical snapshots with the response rather than today's template", () => {
+    expect(DOCUMENTS).toContain("template_title_snapshot");
+    expect(DOCUMENTS).toContain("template_version");
+    expect(DOCUMENTS).toContain("response");
+    expect(SOURCE).not.toContain("{signedConsentTemplates.map(");
   });
-  it("rows drop the heavy bordered card style and use a soft border-top divider list", () => {
-    const completedFormsBlock =
-      SOURCE.match(
-        /\{signedConsentTemplates\.length > 0 && \(([\s\S]*?)\)\}/,
-      )?.[1] ?? "";
-    expect(completedFormsBlock).toMatch(/border-t py-3/);
-    expect(completedFormsBlock).not.toMatch(
-      /backgroundColor:\s*"#FAFAF7"[\s\S]{0,200}border:\s*"1px solid #E5E2D9"/,
-    );
-  });
-  it("title rows lost the bold weight (no longer reads as a button label)", () => {
-    const completedFormsBlock =
-      SOURCE.match(
-        /\{signedConsentTemplates\.length > 0 && \(([\s\S]*?)\)\}/,
-      )?.[1] ?? "";
-    expect(completedFormsBlock).not.toMatch(
-      /\{t\.title\}[\s\S]{0,300}font-medium/,
-    );
+  it("keeps the title as text and uses a separate download link", () => {
+    expect(DOCUMENTS).toContain("Download PDF");
+    expect(DOCUMENTS).toContain("divide-y");
+    expect(DOCUMENTS).not.toMatch(/<a[^>]*>\{row.title\}/);
   });
 });
 describe("PR #158 card-authorization guidance is preserved", () => {

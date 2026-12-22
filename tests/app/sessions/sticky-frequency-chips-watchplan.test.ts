@@ -87,7 +87,7 @@ describe("merged observation & reaction chips render consistently", () => {
     FORM.indexOf("save-treatment-area"),
   );
   it("every merged chip (including reaction labels) renders with a leading + when unselected", () => {
-    expect(box).toMatch(/MERGED_OBSERVATION_CHIPS\.map/);
+    expect(box).toMatch(/observationChipGroups\(MERGED_OBSERVATION_CHIPS\)\.map/);
     expect(box).toMatch(/selected \? c : `\+ \$\{c\}`/);
     expect(FORM).not.toMatch(/\+ \{reactionTypeLabel\(r\)\}/);
   });
