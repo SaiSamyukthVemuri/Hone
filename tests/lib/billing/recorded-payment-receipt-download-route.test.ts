@@ -47,6 +47,9 @@ beforeEach(() => {
       case "studios":
         expect(url.searchParams.get("id")).toBe(`eq.${studioId}`);
         return Response.json([{ name: "Willow Studio", owner_email: "payments@willow.example" }]);
+      case "client_legal_identities":
+        expect(url.searchParams.get("client_id")).toBe(`eq.${clientId}`);
+        return Response.json([{ client_id: clientId, legal_given_name: "Dana", legal_family_name: "Reed" }]);
       default:
         throw new Error("Unexpected receipt identity read");
     }
@@ -54,7 +57,7 @@ beforeEach(() => {
 });
 
 describe("recorded payment PDF download", () => {
-  it("rechecks the exact owner-scoped record and renders an attachment with studio-recorded wording and the preferred name only", async () => {
+  it("rechecks the exact owner-scoped record and renders an attachment with studio-recorded wording", async () => {
     const response = await request();
     expect(response.status).toBe(200);
     expect(response.headers.get("content-disposition")).toBe('attachment; filename="recorded-payment-receipt.pdf"');
@@ -64,11 +67,9 @@ describe("recorded payment PDF download", () => {
     expect(mocks.practitioner).toHaveBeenCalledExactlyOnceWith({ pageStudioId: studioId });
     expect(mocks.load).toHaveBeenCalledExactlyOnceWith({ viewer: { role: "owner" }, studioId, clientId, reference });
     const text = await extractPdfText(new Uint8Array(await response.arrayBuffer()));
-    for (const value of ["Willow Studio", "outside Hone", "$75.00 USD", "Studio-recorded payment receipt", "Hi Dani,"]) {
+    for (const value of ["Willow Studio", "outside Hone", "$75.00 USD", "Studio-recorded payment receipt", "Hi Dani,", "Dana Reed"]) {
       expect(text).toContain(value);
     }
-    expect(text.match(/\bDani\b/g)).toHaveLength(2);
-    expect(text).not.toMatch(/Dana|Reed/);
   });
 
   it.each(["practitioner", "receptionist"])("refuses a %s before checking financial records", async (role) => {
