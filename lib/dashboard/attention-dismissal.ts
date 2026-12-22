@@ -24,10 +24,3 @@ export function partitionByDismissal<T>(
   }
   return { shown, dismissed };
 }
-
-export function unpaidStaysDismissed(
-  dismissedCents: number,
-  outstandingCents: number,
-): boolean {
-  return outstandingCents <= dismissedCents;
-}

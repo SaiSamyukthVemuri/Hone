@@ -69,7 +69,7 @@ export default async function UpcomingPage() {
                     {a.client ? clientDisplayName(a.client) : "Client"} · {a.service?.name ?? "Appointment"}
                   </div>
                   <div className="text-xs text-neutral-500">
-                    <FormattedDateTime iso={a.starts_at} /> · {a.duration_minutes} min
+                    <FormattedDateTime iso={a.starts_at} timeZone={studio.timezone} /> · {a.duration_minutes} min
                   </div>
                 </div>
                 <span className="text-sm text-neutral-400">›</span>
