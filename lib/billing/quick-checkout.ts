@@ -158,6 +158,7 @@ export async function resolveQuickCheckoutContext(
   }
   const sessionId = sessionRow.id as string;
 
+  const jurisdiction = settlement.canRecord ? await getStudioPaymentJurisdiction(args.studioId) : null;
   const eligibility = await getSessionPaymentEligibility({
     studioId: args.studioId,
     sessionId,
@@ -184,6 +185,6 @@ export async function resolveQuickCheckoutContext(
     },
     eligibility,
     amountResult,
-    settlement,
+    settlement: { ...settlement, currency: jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null },
   };
 }

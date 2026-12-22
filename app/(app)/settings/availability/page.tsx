@@ -119,7 +119,6 @@ export default async function AvailabilitySettingsPage({
     return (
       <section className="flex flex-col gap-10">
         <Header />
-        {}
         <PractitionerHoursSwitch enabled={false} savedHoursKept={savedKept} />
         <AvailabilityClient
           studioSlug={studio.slug}

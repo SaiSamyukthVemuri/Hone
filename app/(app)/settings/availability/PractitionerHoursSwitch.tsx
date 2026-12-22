@@ -14,7 +14,10 @@ export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { e
     startTransition(async () => {
       const fd = new FormData();
       fd.set("enabled", String(next));
-      const r = await setPractitionerHoursEnabledAction(fd);
+      const r = await setPractitionerHoursEnabledAction(fd).catch(() => ({
+        ok: false as const,
+        error: "Could not save this setting. Check your connection and try again.",
+      }));
       if (!r.ok) {
         setOn(!next);
         setError(r.error);
@@ -53,7 +56,7 @@ export function PractitionerHoursSwitch({ enabled, savedHoursKept = false }: { e
         </p>
       )}
       {error && (
-        <p role="status" className="text-sm text-red-600">
+        <p role="alert" className="text-sm text-red-600">
           {error}
         </p>
       )}

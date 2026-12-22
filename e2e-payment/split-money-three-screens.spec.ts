@@ -2,7 +2,7 @@ import { test, expect, type Locator, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loginAsOwner } from "../e2e/helpers/flows";
-import { seedEligiblePaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
+import { seedClassicPaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout } from "./helpers/checkout-flow";
 
@@ -46,7 +46,7 @@ const connectLive = () => adminQuery(
 test.beforeEach(async () => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
-  seed = await seedEligiblePaymentWithLogin({ label: "money3", bookedService: { name: "Three Screens Service", priceCents: 22500 } });
+  seed = await seedClassicPaymentWithLogin({ label: "money3", bookedService: { name: "Three Screens Service", priceCents: 22500 } });
   await adminQuery(`update public.clients set email = $2 where id = $1`, [seed.clientId, `success+money3-${seed.scenario.runId}@harness.local`]);
   await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'split_payments' and mode = 'off'`);
   await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('split_payments', $1) on conflict do nothing`, [seed.studioId]);

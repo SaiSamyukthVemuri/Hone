@@ -1,6 +1,5 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { isRepoMax } from "./helpers/migration-state";
 const UP = readFileSync("supabase/migrations/0565_practitioner_hours_switch.sql", "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0565_practitioner_hours_switch.down.sql", "utf8");
 const code = (s: string) => s.replace(/--[^\n]*/g, "");
@@ -20,9 +19,6 @@ const READERS: [string, string][] = [
   ["0150_single_row_schedule_writers_locked.sql", "validate_schedule_scope"],
 ];
 describe("0565 is shaped like a sealed migration", () => {
-  it("is the repository maximum while nothing sits above it", () => {
-    expect(isRepoMax("0565")).toBe(true);
-  });
   it("says it must be applied before the application change ships", () => {
     expect(UP).toMatch(/^-- ORDER: apply this BEFORE the application change ships$/m);
   });

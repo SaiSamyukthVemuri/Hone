@@ -1,6 +1,7 @@
 // Security: these routes carry a replayable bearer credential in the path; possession of the URL is access.
 export const TOKEN_ROUTE_PREFIXES = [
   "/portal/verify",
+  "/portal/signup",
   "/cancel",
   "/reschedule",
   "/manage",

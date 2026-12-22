@@ -6,7 +6,7 @@ import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { listStudioMachines, publishedModesFor, type MachineDb } from "@/lib/machines/machine-queries";
 import { listableProfiles } from "@/lib/machines/listable-profiles";
 import { activeModes, activeProfiles, currentProfile } from "@/lib/machines/profile-contract";
-import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
+import { catalogueForRuntime, sandboxXcellProEnabled } from "@/lib/machines/synthetic-profile";
 import { registerMachineAction } from "../../clients/[id]/sessions/[sessionId]/machine-setup-actions";
 import {
   MachineRegisterForm,
@@ -14,7 +14,7 @@ import {
 } from "@/components/machines/machine-register-form";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
-import { readStudioMachineSwitches, STUDIO_MACHINE_MODELS } from "@/lib/machines/studio-machine-settings";
+import { readStudioMachineSwitches, studioMachineChartable, STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { saveStudioMachinesAction } from "./switch-actions";
 import { isPublicationGated } from "@/lib/machines/published-offer";
@@ -41,7 +41,7 @@ export default async function MachineSettingsPage() {
 
       {switches.kind === "on" ? (
         <StudioMachinesForm
-          models={await studioMachineRows()}
+          models={await studioMachineRows(studio.id)}
           initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
           save={saveStudioMachinesAction}
         />
@@ -54,11 +54,13 @@ export default async function MachineSettingsPage() {
   );
 }
 
-async function studioMachineRows(): Promise<StudioMachineRow[]> {
+async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> {
   const db = (await createClient()) as unknown as MachineDb;
-  const catalogue = catalogueForRuntime();
+  const catalogue = catalogueForRuntime(process.env, studioId);
+  const sandboxPro = sandboxXcellProEnabled(studioId);
   return Promise.all(STUDIO_MACHINE_MODELS.map(async (m) => {
-    const profile = m.chartable ? currentProfile(catalogue, m.modelId) : undefined;
+    const chartable = studioMachineChartable(m, sandboxPro);
+    const profile = chartable ? currentProfile(catalogue, m.modelId) : undefined;
     const gated = profile !== undefined && isPublicationGated(profile);
     let published: readonly string[] | null = null;
     if (gated) {
@@ -66,14 +68,15 @@ async function studioMachineRows(): Promise<StudioMachineRow[]> {
       published = res.ok ? res.value : null;
     }
     const modes = gated ? activeModes(profile).map((mode) => ({ key: mode.key, label: mode.nativeLabel })) : [];
-    const availability = machineAvailability({ chartable: m.chartable, gated, published, modes });
-    return { modelId: m.modelId, group: m.fields === "xcell" ? "XCell" : "3G", name: m.name, ...availability };
+    const availability = machineAvailability({ chartable, gated, published, modes });
+    const name = profile?.profileId === XCELL_PRO_PROFILE_ID ? machineModelLabel(profile) : m.name;
+    return { modelId: m.modelId, group: m.fields === "xcell" ? "XCell" : "3G", name, ...availability };
   }));
 }
 
 async function legacyRegistration(studioId: string) {
   const db = (await createClient()) as unknown as MachineDb;
-  const catalogue = catalogueForRuntime();
+  const catalogue = catalogueForRuntime(process.env, studioId);
   const active = activeProfiles(catalogue);
   const published = new Map<string, readonly string[] | null>();
   let checkFailed = false;
