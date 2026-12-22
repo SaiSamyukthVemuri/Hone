@@ -13,6 +13,9 @@
 --   * the service is this studio's ('invalid_service');
 --   * at least one practitioner ('empty_selection');
 --   * every id is an ACTIVE practitioner of this studio ('invalid_practitioner');
+--   * every ACTIVE practitioner was on the page the owner saved from ('team_changed'): someone reactivated after the page
+--     loaded, even between the action's read and this lock, is never removed by an owner who was not shown them. A missing
+--     list refuses too;
 --   * every active OWNER is kept ('owner_required'): with the client practitioner choice off, public booking
 --     (create_public_appointment, last redefined in 0416) still assigns the single active owner and refuses a service
 --     that owner is not eligible for.
@@ -30,7 +33,8 @@ create or replace function public.set_service_practitioners_locked(
   p_studio_id             uuid,
   p_actor_practitioner_id uuid,
   p_service_id            uuid,
-  p_practitioner_ids      uuid[]
+  p_practitioner_ids      uuid[],
+  p_shown_practitioner_ids uuid[]
 ) returns text
 language plpgsql
 security definer
@@ -68,6 +72,14 @@ begin
 
   if exists (
     select 1 from public.practitioners pr
+     where pr.studio_id = p_studio_id and pr.active = true
+       and not (pr.id = any (coalesce(p_shown_practitioner_ids, '{}'::uuid[])))
+  ) then
+    return 'team_changed';
+  end if;
+
+  if exists (
+    select 1 from public.practitioners pr
      where pr.studio_id = p_studio_id and pr.active = true and pr.role = 'owner'
        and not (pr.id = any (v_ids))
   ) then
@@ -91,10 +103,10 @@ begin
 end;
 $$;
 
-revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[]) from public;
-revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[]) from anon;
-revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[]) from authenticated;
-revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[]) from service_role;
-grant execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[]) to service_role;
+revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[], uuid[]) from public;
+revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[], uuid[]) from anon;
+revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[], uuid[]) from authenticated;
+revoke execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[], uuid[]) from service_role;
+grant execute on function public.set_service_practitioners_locked(uuid, uuid, uuid, uuid[], uuid[]) to service_role;
 
 commit;

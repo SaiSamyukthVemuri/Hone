@@ -10,9 +10,10 @@ const owner = () => B.practitioners[0].practitionerId;
 const ana = () => B.practitioners[1].practitionerId;
 const bea = () => B.practitioners[2].practitionerId;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const SET_SQL = `select public.set_service_practitioners_locked($1,$2,$3,$4::uuid[]) r`;
-const setSet = (actor: string, service: string, ids: string[], studio = B.studioId) =>
-  adminQuery(SET_SQL, [studio, actor, service, ids]).then((r) => r.rows[0].r as string);
+const SET_SQL = `select public.set_service_practitioners_locked($1,$2,$3,$4::uuid[],$5::uuid[]) r`;
+const everyone = () => [owner(), ana(), bea()];
+const setSet = (actor: string, service: string, ids: string[], shown: string[] | null = everyone()) =>
+  adminQuery(SET_SQL, [B.studioId, actor, service, ids, shown]).then((r) => r.rows[0].r as string);
 const eligible = async (service = serviceId) =>
   (await adminQuery(`select practitioner_id from public.service_practitioners where service_id = $1 order by practitioner_id`, [service]))
     .rows.map((r) => r.practitioner_id as string);
@@ -57,6 +58,8 @@ describe("0563 — refusals write nothing", () => {
     ["another studio's practitioner", () => setSet(owner(), serviceId, [owner(), A.practitioners[0].practitionerId]), "invalid_practitioner"],
     ["an inactive practitioner", () => adminQuery(`update public.practitioners set active = false where id = $1`, [bea()])
       .then(() => setSet(owner(), serviceId, [owner(), bea()])), "invalid_practitioner"],
+    ["an active practitioner the owner was not shown", () => setSet(owner(), serviceId, [owner()], [owner(), ana()]), "team_changed"],
+    ["no list of who was shown", () => setSet(owner(), serviceId, [owner(), ana()], null), "team_changed"],
     ["leaving out the active owner", () => setSet(owner(), serviceId, [ana()]), "owner_required"],
   ];
   it.each(cases)("%s", async (_label, run, code) => {
@@ -66,9 +69,9 @@ describe("0563 — refusals write nothing", () => {
   });
   it("no browser role can execute it", async () => {
     const r = await adminQuery(
-      `select has_function_privilege('anon', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[])', 'execute') a,
-              has_function_privilege('authenticated', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[])', 'execute') u,
-              has_function_privilege('service_role', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[])', 'execute') s`,
+      `select has_function_privilege('anon', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[],uuid[])', 'execute') a,
+              has_function_privilege('authenticated', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[],uuid[])', 'execute') u,
+              has_function_privilege('service_role', 'public.set_service_practitioners_locked(uuid,uuid,uuid,uuid[],uuid[])', 'execute') s`,
     );
     expect(r.rows[0]).toEqual({ a: false, u: false, s: true });
   });
@@ -80,7 +83,7 @@ describe("0563 — concurrent saves serialize", () => {
     try {
       await c1.query("set statement_timeout = '15s'");
       await c1.query("begin");
-      expect((await c1.query(SET_SQL, [B.studioId, owner(), serviceId, [owner(), ana()]])).rows[0].r).toBe("ok");
+      expect((await c1.query(SET_SQL, [B.studioId, owner(), serviceId, [owner(), ana()], everyone()])).rows[0].r).toBe("ok");
       let done = false;
       const second = setSet(owner(), serviceId, [owner(), bea()]).then((r) => { done = true; return r; });
       await sleep(200);
@@ -91,5 +94,24 @@ describe("0563 — concurrent saves serialize", () => {
       await c1.end();
     }
     expect(await eligible()).toEqual(sorted([owner(), bea()]));
+  });
+  it("someone reactivated while the save waits for the lock keeps offering the service", async () => {
+    await adminQuery(`update public.practitioners set active = false where id = $1`, [bea()]);
+    const c1 = new Client({ connectionString: resolveLocalDbUrl() });
+    await c1.connect();
+    try {
+      await c1.query("set statement_timeout = '15s'");
+      await c1.query("begin");
+      expect((await c1.query("select public.set_practitioner_active_locked($1,$2,$3,true) r", [B.studioId, owner(), bea()])).rows[0].r).toBe("ok");
+      let done = false;
+      const save = setSet(owner(), serviceId, [owner(), ana()], [owner(), ana()]).then((r) => { done = true; return r; });
+      await sleep(200);
+      expect(done).toBe(false);
+      await c1.query("commit");
+      expect(await save).toBe("team_changed");
+    } finally {
+      await c1.end();
+    }
+    expect(await eligible()).toEqual(sorted([owner(), ana(), bea()]));
   });
 });

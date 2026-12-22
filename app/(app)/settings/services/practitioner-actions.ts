@@ -31,6 +31,8 @@ function refusalCopy(code: unknown): string {
       return OWNER_REQUIRED;
     case "empty_selection":
       return EMPTY;
+    case "team_changed":
+      return TEAM_CHANGED;
     default:
       return NOT_SAVED;
   }
@@ -67,7 +69,8 @@ export async function setServicePractitionersAction(formData: FormData): Promise
     return actionFailed(PRACTITIONER_GONE);
   }
   const shown = new Set(formData.getAll("shown_practitioner_id").map(trimmed));
-  if (shown.size > 0 && [...active.keys()].some((id) => !shown.has(id))) {
+  if ([...shown].some((id) => !UUID_RE.test(id))) return actionFailed(RELOAD);
+  if ([...active.keys()].some((id) => !shown.has(id))) {
     return actionFailed(TEAM_CHANGED);
   }
   const owners = [...active].filter(([, role]) => role === "owner").map(([id]) => id);
@@ -81,6 +84,7 @@ export async function setServicePractitionersAction(formData: FormData): Promise
     p_actor_practitioner_id: practitioner.id,
     p_service_id: serviceId,
     p_practitioner_ids: chosen,
+    p_shown_practitioner_ids: [...shown],
   });
   if (error || data !== "ok") {
     console.error(JSON.stringify({
