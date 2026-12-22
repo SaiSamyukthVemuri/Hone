@@ -243,9 +243,11 @@ function drawReceipt(
     cur.y -= 8;
   }
 
-  paragraph(doc.taxDisclaimer, sans, 10, MUTED, 15);
-  cur.y -= 4;
-  paragraph(doc.supportLine, sans, 10, MUTED, 15);
+  if (doc.taxDisclaimer) {
+    paragraph(doc.taxDisclaimer, sans, 10, MUTED, 15);
+    cur.y -= 4;
+  }
+  if (doc.supportLine) paragraph(doc.supportLine, sans, 10, MUTED, 15);
 
   if (doc.platformNote) {
     cur.y -= 4;

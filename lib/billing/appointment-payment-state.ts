@@ -8,7 +8,9 @@ import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement"
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { readBilledVisits, billedPaymentState } from "@/lib/billing/billed-visits";
-import { billedRefundAnswer, billedRefundReviewedLabel, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
+import type { PartPaid, SettledPayment } from "@/lib/billing/part-paid";
+import { readSettledPayments } from "@/lib/billing/settled-fee-tax";
+import { billedOutstanding, billedPartPaid, billedRefundAnswer, billedRefundReviewedLabel, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 
 export type AppointmentPaymentState =
@@ -32,6 +34,7 @@ export type AppointmentPaymentState =
   | "settled_waived"
   | "settled_owing"
   | "settled_collected_none"
+  | "payment_not_confirmed"
   | "refunded_full";
 
 const PART_STATE_BY_METHOD: Partial<Record<SettlementMethod, AppointmentPaymentState>> = {
@@ -64,6 +67,7 @@ export const SETTLEMENT_STATE_BY_METHOD: Record<
 };
 
 type AttemptRow = {
+  currency?: string | null;
   status: string | null;
   refund_status: string | null;
   amount_cents?: number | null;
@@ -237,6 +241,11 @@ export function refundReviewedNote(states: ReadonlyMap<string, AppointmentPaymen
   return REVIEWED_NOTES.get(states)?.get(appointmentId) ?? null;
 }
 
+const PART_PAID = new WeakMap<object, Map<string, PartPaid>>();
+export function appointmentPartPaid(states: ReadonlyMap<string, AppointmentPaymentState>, appointmentId: string): PartPaid | null {
+  return PART_PAID.get(states)?.get(appointmentId) ?? null;
+}
+
 export async function getAppointmentPaymentStates(
   studioId: string,
   appointmentIds: ReadonlyArray<string>,
@@ -248,6 +257,8 @@ export async function getAppointmentPaymentStates(
   BILLED_IDS.set(out, billedIds);
   const reviewedNotes = new Map<string, string>();
   REVIEWED_NOTES.set(out, reviewedNotes);
+  const partPaidVisits = new Map<string, PartPaid>();
+  PART_PAID.set(out, partPaidVisits);
   const ids = [...new Set(appointmentIds)].filter(Boolean);
   if (ids.length === 0) return out;
 
@@ -347,6 +358,13 @@ export async function getAppointmentPaymentStates(
 
   const billedLoad = await billedLoadPromise;
 
+  const settledPayments = settlementLoad.ok ? await readSettledPayments(studioId, [...settlementLoad.byAppointmentId.values()]) : new Map<string, SettledPayment>();
+  const setSettlementState = (apptId: string, state: AppointmentPaymentState) => {
+    const payment = settledPayments.get(apptId);
+    if (payment?.kind === "part") partPaidVisits.set(apptId, payment.partPaid);
+    out.set(apptId, payment?.kind === "not_confirmed" ? "payment_not_confirmed" : state);
+  };
+
   for (const apptId of ids) {
     const bill = billedLoad.ok ? billedLoad.billed.get(apptId) : undefined;
     if (!billedLoad.ok) {
@@ -357,7 +375,12 @@ export async function getAppointmentPaymentStates(
       billedIds.add(apptId);
       const note = billedRefundReviewedNote(bill);
       if (note) reviewedNotes.set(apptId, note);
-      out.set(apptId, billedVisitPaymentState(bill, bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? [])));
+      const cards = bill.cards ? bill.cards.map((c) => ({ status: c.status, amount_cents: c.amountCents, currency: c.currency })) : (attemptsByAppt.get(apptId) ?? []);
+      const state = billedVisitPaymentState(bill, cards);
+      out.set(apptId, state);
+      const owed = state === "chargeable" ? billedOutstanding(bill, cards.map((c) => ({ status: c.status, amountCents: c.amount_cents ?? null, currency: c.currency ?? null }))) : null;
+      const part = owed?.kind === "owed" ? billedPartPaid(bill, owed.outstandingCents) : null;
+      if (part) partPaidVisits.set(apptId, part);
       continue;
     }
     const hasSession = apptHasSession.has(apptId);
@@ -382,12 +405,8 @@ export async function getAppointmentPaymentStates(
       const settlement = settlementLoad.ok
         ? settlementLoad.byAppointmentId.get(apptId)
         : undefined;
-      out.set(
-        apptId,
-        settlement && settlement.method !== "still_owes"
-          ? settlementDisplayState(settlement)
-          : "refunded_full",
-      );
+      if (settlement && settlement.method !== "still_owes") setSettlementState(apptId, settlementDisplayState(settlement));
+      else out.set(apptId, "refunded_full");
       continue;
     }
     if (!settlementLoad.ok) {
@@ -396,7 +415,7 @@ export async function getAppointmentPaymentStates(
     }
     const settlement = settlementLoad.byAppointmentId.get(apptId);
     if (settlement) {
-      out.set(apptId, settlementDisplayState(settlement));
+      setSettlementState(apptId, settlementDisplayState(settlement));
       continue;
     }
     if (!freeLoad.ok) {

@@ -3,6 +3,7 @@ import { BilledPaymentEntry, billedEntryState } from "@/components/billed-paymen
 import { CheckoutButton } from "@/components/checkout-button";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
+import { PAYMENT_NOT_CONFIRMED_LABEL, PART_PAID_LABEL, partPaidText, type PartPaid } from "@/lib/billing/part-paid";
 import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
 import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
@@ -29,16 +30,22 @@ type AppointmentCheckoutProps = {
   buttonClassName?: string;
   billed?: boolean;
   refundReviewedNote?: string | null;
+  partPaid?: PartPaid | null;
+  // Security: clients can see the dashboard, so it sends only that a visit is part paid and never the amounts.
+  isPartPaid?: boolean;
 };
 
-export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, dashboardChartOpenable, buttonClassName, refundReviewedNote, ...visit }: AppointmentCheckoutProps) {
-  const decided = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} />;
-  const outcome = refundReviewedNote && visit.paymentState !== "refund_needs_review" ? (
-    <span className="inline-flex flex-wrap items-center gap-2">
-      {decided}
-      <span data-testid="appointment-payment-refund-reviewed" className="text-xs text-neutral-600 dark:text-neutral-400">{refundReviewedNote}</span>
+export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, dashboardChartOpenable, buttonClassName, refundReviewedNote, partPaid, isPartPaid, ...visit }: AppointmentCheckoutProps) {
+  const decision = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} isPartPaid={isPartPaid || Boolean(partPaid)} />;
+  const reviewedNote = visit.paymentState === "refund_needs_review" ? null : refundReviewedNote;
+  // Constraint: one fixed wrapper, so a balance arriving mid-checkout never closes the open payment panel.
+  const outcome = (
+    <span className={partPaid || reviewedNote ? "inline-flex flex-wrap items-center gap-2" : "contents"}>
+      {decision}
+      {partPaid ? <span data-testid="appointment-part-paid" className="text-xs tabular-nums text-neutral-700 dark:text-neutral-300">{partPaidText(partPaid)}</span> : null}
+      {reviewedNote ? <span data-testid="appointment-payment-refund-reviewed" className="text-xs text-neutral-600 dark:text-neutral-400">{reviewedNote}</span> : null}
     </span>
-  ) : decided;
+  );
   if (dashboardStartsAt && (visit.status === "confirmed" || visit.status === "completed")) {
     return (
       <DashboardCheckoutEntry
@@ -58,7 +65,7 @@ export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel
   return visit.status === "completed" ? outcome : null;
 }
 
-function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, buttonClassName, billed }: AppointmentCheckoutProps) {
+function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, buttonClassName, billed, isPartPaid }: AppointmentCheckoutProps) {
   if (billed && billedEntryState(paymentState)) {
     return <BilledPaymentEntry appointmentId={appointmentId} status={status} state={paymentState} buttonClassName={buttonClassName} />;
   }
@@ -139,6 +146,17 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     );
   }
 
+  if (paymentState === "payment_not_confirmed") {
+    return (
+      <span
+        data-testid="appointment-payment-not-confirmed"
+        className="inline-flex items-center rounded-full bg-amber-100 px-2.5 py-1 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200"
+      >
+        {PAYMENT_NOT_CONFIRMED_LABEL}
+      </span>
+    );
+  }
+
   if (paymentState === "processing") {
     return (
       <span
@@ -176,10 +194,10 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
         <span
-          data-testid="appointment-not-paid-yet"
+          data-testid={isPartPaid ? "appointment-billed-part-paid" : "appointment-not-paid-yet"}
           className="inline-flex items-center rounded-full bg-neutral-100 px-2.5 py-1 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300"
         >
-          Not paid yet
+          {isPartPaid ? PART_PAID_LABEL : "Not paid yet"}
         </span>
         <CheckoutButton appointmentId={appointmentId} status={status} variant="compact" />
       </span>

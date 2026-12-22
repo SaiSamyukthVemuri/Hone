@@ -2,7 +2,11 @@ import "server-only";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
-import { buildReceiptDocument } from "@/lib/billing/receipt-document";
+import { buildReceiptDocument, type ReceiptDocument } from "@/lib/billing/receipt-document";
+import { withFrozenCardTax } from "@/lib/billing/card-receipt-tax";
+import { receiptReferenceKey, withReceiptNumber } from "@/lib/billing/receipt-number";
+import { issueClientReceipts } from "@/lib/billing/receipt-number-issue";
+import type { ReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 import { renderReceiptPdf } from "@/lib/billing/receipt-pdf";
 import { UnsupportedReceiptCharacterError } from "@/lib/billing/receipt-fonts";
 import {
@@ -127,6 +131,27 @@ async function releaseAfterPdfFailure(args: {
     });
   }
 
+  if (args.error instanceof ReceiptTaxUnavailableError) {
+    logInternal("payment_receipt_tax_unavailable", { attemptId: args.attempt.id });
+    await recordOpsAlert({
+      severity: "warning",
+      event: "payment_receipt_tax_unavailable",
+      message:
+        "The charge records tax but its frozen receipt tax could not be read, so no receipt email was sent. " +
+        "The charge is unaffected; check the receipt record before sending it again.",
+      studioId: args.studioId,
+      clientId: args.attempt.client_id,
+      route: "lib/billing/payment-receipt:releaseAfterPdfFailure",
+      safeDetails: { attempt_id: args.attempt.id },
+    });
+    return {
+      ok: false,
+      reason: "receipt_pdf_unavailable",
+      message:
+        "Hone could not confirm the tax for this receipt, so no receipt was sent. The payment is unaffected. " +
+        "Try sending the receipt again, or contact support if this continues.",
+    };
+  }
   logInternal("payment_receipt_pdf_failed", {
     attemptId: args.attempt.id,
     errorClass: thrownErrorClass(args.error),
@@ -212,7 +237,16 @@ type AttemptRow = {
   receipt_status: string | null;
   receipt_sent_at: string | null;
   receipt_email_to: string | null;
+  tax_settings_id?: string | null;
+  tax_cents?: number | null;
+  visit_bill_id?: string | null;
 };
+
+class ReceiptTaxUnavailableError extends Error {
+  constructor() {
+    super("The charge records tax, but its frozen receipt tax could not be read.");
+  }
+}
 
 type StudioRow = {
   id: string;
@@ -244,6 +278,25 @@ function resolveStudioContactEmail(studio: StudioRow): string | null {
   return studioClientContactEmail(studio);
 }
 
+type CardReceiptIssue = { number: string; snapshot: ReceiptSnapshot };
+
+async function issuedCardReceipt(studioId: string, attempt: AttemptRow): Promise<CardReceiptIssue | null> {
+  const reference = { source: "charge_attempt", id: attempt.id } as const;
+  const issued = (await issueClientReceipts(studioId, attempt.client_id, [reference]))?.get(receiptReferenceKey(reference));
+  if (!issued?.snapshot || issued.snapshot.clientId !== attempt.client_id) return null;
+  return { number: issued.number, snapshot: issued.snapshot };
+}
+
+// Constraint: F32-04 and G1, a charge that records tax is emailed only with its frozen tax rows.
+function asIssued(document: ReceiptDocument, attempt: AttemptRow, issued: CardReceiptIssue | null): ReceiptDocument {
+  const recordsTax = attempt.tax_settings_id != null || attempt.tax_cents != null || attempt.visit_bill_id != null;
+  const taxed = issued && withFrozenCardTax(document, issued.snapshot);
+  if (!taxed && recordsTax) throw new ReceiptTaxUnavailableError();
+  if (!issued) return document;
+  // Security: the emailed card receipt names no treatment; the service and visit date stay on the signed-in copy.
+  return withReceiptNumber(taxed ?? document, issued.number);
+}
+
 export type ReceiptClaimPolicy = "automatic" | "manual";
 
 export async function sendPaymentChargeReceipt(args: {
@@ -259,7 +312,7 @@ export async function sendPaymentChargeReceipt(args: {
   const { data: attemptRow } = await admin
     .from("payment_charge_attempts")
     .select(
-      "id, studio_id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id, receipt_status, receipt_sent_at, receipt_email_to",
+      "id, studio_id, client_id, charge_reason, amount_cents, currency, status, stripe_livemode, stripe_payment_intent_id, stripe_charge_id, charged_at, client_payment_method_id, receipt_status, receipt_sent_at, receipt_email_to, tax_settings_id, tax_cents, visit_bill_id",
     )
     .eq("id", args.attemptId)
     .eq("studio_id", args.studioId)
@@ -442,16 +495,21 @@ export async function sendPaymentChargeReceipt(args: {
     cardLast4 = raw ? raw : null;
   }
 
+  const issued = await issuedCardReceipt(args.studioId, attempt);
+  const frozen = issued?.snapshot ?? null;
+  const shownClient = frozen ? { name: frozen.clientName, preferred_name: frozen.clientPreferredName } : client;
   const greetingName = clientCommunicationName({
-    name: client.name,
-    preferred_name: client.preferred_name,
+    name: shownClient.name,
+    preferred_name: shownClient.preferred_name,
   });
   const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
 
   const baseFacts = toReceiptFacts({
-    studioName: studio.name,
-    studioContactEmail: resolveStudioContactEmail(studio),
-    clientName: client.name,
+    studioName: frozen ? frozen.studio.name : studio.name,
+    studioContactEmail: frozen
+      ? studioClientContactEmail({ postcare_contact_email: frozen.studio.postcareContactEmail, owner_email: frozen.studio.ownerEmail })
+      : resolveStudioContactEmail(studio),
+    clientName: shownClient.name,
     chargeReasonLabel: chargeReasonLabel(attempt.charge_reason),
     amountCents: attempt.amount_cents,
     currencyCode: attempt.currency,
@@ -462,18 +520,18 @@ export async function sendPaymentChargeReceipt(args: {
     livemode: attempt.stripe_livemode,
   });
   const hon58Facts = { ...baseFacts, clientName: greetingName, documentClientName: legalName };
-  const hon58NamesInPlay = greetingName !== client.name || legalName !== null;
+  const hon58NamesInPlay = greetingName !== shownClient.name || legalName !== null;
 
   let receiptPdf: Buffer;
   let pdfFileName: string;
   let receiptDoc: ReturnType<typeof buildReceiptDocument>;
   try {
     try {
-      receiptDoc = buildReceiptDocument(hon58Facts);
+      receiptDoc = asIssued(buildReceiptDocument(hon58Facts), attempt, issued);
       receiptPdf = Buffer.from(await renderReceiptPdf(receiptDoc));
     } catch (err) {
       if (!(hon58NamesInPlay && err instanceof UnsupportedReceiptCharacterError)) throw err;
-      receiptDoc = buildReceiptDocument(baseFacts);
+      receiptDoc = asIssued(buildReceiptDocument(baseFacts), attempt, issued);
       receiptPdf = Buffer.from(await renderReceiptPdf(receiptDoc));
     }
     pdfFileName = receiptDoc.pdfFileName;

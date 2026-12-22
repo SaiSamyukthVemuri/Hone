@@ -4,6 +4,7 @@ import {
   type ReceiptFacts,
 } from "@/lib/billing/receipt-document";
 import { escapeHtml } from "@/lib/email/escape-html";
+import { receiptDetailRowsHtml } from "@/lib/billing/receipt-email-body";
 
 export type PaymentReceiptEmailInput = {
   studioName: string;
@@ -77,7 +78,8 @@ export function renderReceiptEmail(doc: ReceiptDocument): PaymentReceiptEmail {
   if (doc.contact) {
     lines.push("", doc.contact.line);
   }
-  lines.push("", doc.taxDisclaimer, doc.supportLine);
+  const notes = [doc.taxDisclaimer, doc.supportLine].filter(Boolean);
+  if (notes.length) lines.push("", ...notes);
   if (doc.platformNote) {
     lines.push("", doc.platformNote);
   }
@@ -85,14 +87,7 @@ export function renderReceiptEmail(doc: ReceiptDocument): PaymentReceiptEmail {
   const text = lines.join("\n") + "\n";
 
   const contactH = doc.contact ? escapeHtml(doc.contact.email) : null;
-  const detailRowsHtml = doc.detailRows
-    .map((r) => {
-      const value = r.monospace
-        ? `<span style="font-family:monospace; word-break:break-all;">${escapeHtml(r.value)}</span>`
-        : escapeHtml(r.value);
-      return `<strong>${escapeHtml(r.label)}:</strong> ${value}`;
-    })
-    .join("<br/>\n          ");
+  const detailRowsHtml = receiptDetailRowsHtml(doc);
 
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8" /><title>${escapeHtml(doc.subject)}</title></head>
@@ -120,12 +115,9 @@ export function renderReceiptEmail(doc: ReceiptDocument): PaymentReceiptEmail {
             </td></tr>`
             : ""
         }
-        <tr><td style="padding-top:20px; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.6; color:#6B6B6B;">
-          ${escapeHtml(doc.taxDisclaimer)}
-        </td></tr>
-        <tr><td style="padding-top:8px; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.6; color:#6B6B6B;">
-          ${escapeHtml(doc.supportLine)}
-        </td></tr>
+        ${notes.map((note, index) => `<tr><td style="padding-top:${index === 0 ? 20 : 8}px; font-family:-apple-system, system-ui, sans-serif; font-size:13px; line-height:1.6; color:#6B6B6B;">
+          ${escapeHtml(note)}
+        </td></tr>`).join("\n        ")}
         ${
           doc.platformNote
             ? `<tr><td style="padding-top:8px; font-family:-apple-system, system-ui, sans-serif; font-size:12px; line-height:1.6; color:#9A9A9A;">

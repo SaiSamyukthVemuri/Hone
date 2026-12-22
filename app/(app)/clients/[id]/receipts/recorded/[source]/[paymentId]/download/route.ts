@@ -51,7 +51,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       headers: {
         ...PRIVATE_HEADERS,
         "Content-Type": "application/pdf",
-        "Content-Disposition": 'attachment; filename="recorded-payment-receipt.pdf"',
+        "Content-Disposition": `attachment; filename="${result.document.pdfFileName}"`,
       },
     });
   } catch {

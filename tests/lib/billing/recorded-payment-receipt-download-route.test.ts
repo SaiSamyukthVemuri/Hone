@@ -2,6 +2,10 @@ import { createClient } from "@supabase/supabase-js";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ practitioner: vi.fn(), load: vi.fn(), createClient: vi.fn(), fetch: vi.fn() }));
+vi.mock("@/lib/billing/receipt-number-issue", () => ({
+  issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: null, state: "current" }])),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.practitioner }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
@@ -46,7 +50,7 @@ beforeEach(() => {
         return Response.json([{ id: clientId, name: "Dana Reed", preferred_name: "Dani" }]);
       case "studios":
         expect(url.searchParams.get("id")).toBe(`eq.${studioId}`);
-        return Response.json([{ name: "Willow Studio", owner_email: "payments@willow.example" }]);
+        return Response.json([{ name: "Willow Studio", owner_email: "payments@willow.example", timezone: "America/Toronto" }]);
       case "client_legal_identities":
         expect(url.searchParams.get("client_id")).toBe(`eq.${clientId}`);
         return Response.json([{ client_id: clientId, legal_given_name: "Dana", legal_family_name: "Reed" }]);
@@ -57,19 +61,20 @@ beforeEach(() => {
 });
 
 describe("recorded payment PDF download", () => {
-  it("rechecks the exact owner-scoped record and renders an attachment with studio-recorded wording", async () => {
+  it("rechecks the exact owner-scoped record and renders an attachment with the client wording", async () => {
     const response = await request();
     expect(response.status).toBe(200);
-    expect(response.headers.get("content-disposition")).toBe('attachment; filename="recorded-payment-receipt.pdf"');
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="payment-receipt-2026-03-07.pdf"');
     expect(response.headers.get("content-type")).toBe("application/pdf");
     expect(response.headers.get("cache-control")).toBe("private, no-store");
     expect(response.headers.get("x-content-type-options")).toBe("nosniff");
     expect(mocks.practitioner).toHaveBeenCalledExactlyOnceWith({ pageStudioId: studioId });
     expect(mocks.load).toHaveBeenCalledExactlyOnceWith({ viewer: { role: "owner" }, studioId, clientId, reference });
     const text = await extractPdfText(new Uint8Array(await response.arrayBuffer()));
-    for (const value of ["Willow Studio", "outside Hone", "$75.00 USD", "Studio-recorded payment receipt", "Hi Dani,", "Dana Reed"]) {
-      expect(text).toContain(value);
+    for (const value of ["Willow Studio", "Thank you for your payment of $75.00 USD to Willow Studio.", "Payment receipt", "March 7, 2026", "Hi Dani,", "Dana Reed"]) {
+      expect(text.replace(/\s+/g, " ")).toContain(value);
     }
+    expect(text).not.toMatch(/outside Hone|studio-recorded|UTC/i);
   });
 
   it.each(["practitioner", "receptionist"])("refuses a %s before checking financial records", async (role) => {

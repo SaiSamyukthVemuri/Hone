@@ -17,6 +17,8 @@ import {
 import { parseCadAmountToCents, centsToAmountInputValue } from "@/lib/billing/cad-amount";
 import { currencyLabel, formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { plainCardBlock } from "@/lib/billing/session-payment-blocked-copy";
+import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
+import { splitCurrency } from "@/lib/finance/statement-money";
 import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import type { AppointmentSettlementContext } from "@/lib/billing/quick-checkout";
 import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
@@ -99,6 +101,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
   const owedParse = owed ? parseCadAmountToCents(received, SESSION_PAYMENT_AMOUNT_CEILING_CENTS) : null;
   const receivedCents = owedParse ? (owedParse.ok ? owedParse.cents : null) : draft ? checkoutReceivedCents(draft, saleTax) : null;
   const dueCents = draft ? checkoutTaxedFinalCents(draft, saleTax) : null;
+  const owedTax = owed ? formatRecordedTax(owed.settlement.settledFeeTax, (c) => splitCurrency(formatMoney(c, currency)).amount) : null;
   const money = (cents: number | null) => cents === null ? "" : ` ${formatMoney(cents, currency)}`;
 
   const confirmLabel = !route ? "Loading…"
@@ -174,7 +177,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
         <div className="mt-4">
           {owed ? (
             <div data-testid="checkout-owed" className="mb-3 grid gap-3 sm:grid-cols-2">
-              <p className="text-sm sm:col-span-2">Still owes <strong className="tabular-nums">{formatMoney(owed.owedCents, currency)}</strong></p>
+              <p className="text-sm sm:col-span-2">Still owes <strong className="tabular-nums">{formatMoney(owed.owedCents, currency)}</strong>{owedTax && <span data-testid="checkout-owed-tax" className="block text-xs text-neutral-600 dark:text-neutral-400">{owedTax}</span>}</p>
               {method !== "stripe" && <>
                 <label className="text-sm font-medium">
                   Amount received{currency && ` (${currencyLabel(currency)})`}

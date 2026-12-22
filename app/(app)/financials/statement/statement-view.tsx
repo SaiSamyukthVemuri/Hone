@@ -33,7 +33,8 @@ import {
   unreadableFormsLine,
 } from "@/lib/finance/statement-copy";
 import { bucketMethodBreakdown, SHORT_METHOD_LABEL, studioVisitStatus, visitCollectedCents, type VisitStatus } from "@/lib/finance/statement-methods";
-import { clientStatementHref } from "@/lib/finance/statement-screen";
+import { balanceOwingText, partPaidText } from "@/lib/billing/part-paid";
+import { clientStatementHref, moneyLineText, visitBalanceStatus } from "@/lib/finance/statement-screen";
 import { splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst, slicePage } from "@/lib/finance/statement-paging";
 import type { StatementView as View } from "@/lib/finance/statement-read";
@@ -142,7 +143,10 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
   const info = view.visitInfo[v.appointmentId];
   const when = new Date(v.startsAt);
   const ymd = localDateString(when, view.timezone);
-  const status: VisitStatus = v.noPayment ? { label: "No payment recorded", tone: "neutral" } : studioVisitStatus(v.lines, view.settlementQuotes[v.appointmentId] ?? null);
+  const balance = view.visitBalances?.[v.appointmentId] ?? null;
+  const status: VisitStatus = v.noPayment ? { label: "No payment recorded", tone: "neutral" } : balance ? visitBalanceStatus(balance) : studioVisitStatus(v.lines, view.settlementQuotes[v.appointmentId] ?? null);
+  const part = balance?.kind === "part" ? balance.partPaid : null;
+  const amount = (c: number) => splitCurrency(format(c)).amount;
   const collected = v.noPayment ? null : visitCollectedCents(v.lines);
   const methods = v.lines.filter((l) => (COLLECTED_KINDS.includes(l.kind) && l.cents !== null) || (collected !== null && (l.kind === "still_owes_note" || l.kind === "waived")));
   const serviceText = info?.minutes ? `${info.minutes} min` : info?.serviceName ?? "";
@@ -166,6 +170,7 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
           <span className={cx(TAG, PILL_TONE[status.tone])}>{status.label}</span>
           {status.reason ? <span className="block text-xs text-fg-muted">{status.reason}</span> : null}
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{SHORT_METHOD_LABEL[l.kind] ?? STATEMENT_METHOD_LABELS[l.kind]}</span>)}
+          {part ? <span className="block text-xs tabular-nums text-fg">{balanceOwingText(part.owedCents, amount)}</span> : null}
         </span>
         <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">{collected === null ? <><span aria-hidden="true">N/A</span><span className="sr-only">{STATEMENT_NO_TOTAL}</span></> : splitCurrency(format(collected)).amount}</span>
         <span aria-hidden="true" className="inline-flex size-[26px] items-center justify-center rounded-lg border border-line-strong bg-white text-fg group-open:bg-surface-sunken">
@@ -177,9 +182,10 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
         {v.noPayment ? <p>No payment recorded for this visit.</p> : null}
         <ul className="space-y-1">
           {v.lines.map((l, i) => (
-            <li key={i}>{STATEMENT_METHOD_LABELS[l.kind]}: {AMOUNT_KINDS.includes(l.kind) && l.cents !== null ? format(l.cents) : STATEMENT_NO_TOTAL}</li>
+            <li key={i}>{moneyLineText(l, format)}</li>
           ))}
         </ul>
+        {part ? <p data-testid="statement-visit-owed" className="mt-1 font-medium tabular-nums">{partPaidText(part, amount)}</p> : null}
         <div className="mt-3 border-t border-line pt-2">
           <SectionLabel>Insurer details</SectionLabel>
           <ul className="mt-1 space-y-1">

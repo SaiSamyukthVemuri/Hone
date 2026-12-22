@@ -4,7 +4,7 @@ import {
   TOTAL_PAID_DEFINITION,
   awaitingVisitLine,
   formatLocalDate,
-  paidSummaryLine,
+  awaitingSummary,
   partialRefundedCents,
   refundPendingCents,
   type DocumentVisit,
@@ -13,13 +13,13 @@ import {
 import { offDocumentMoneyNotice } from "@/lib/finance/statement-directory";
 import { STATEMENT_NOT_AN_INVOICE, scopeLabel } from "@/lib/finance/statement-csv";
 import { COLLECTED_KINDS, AMOUNT_KINDS } from "@/lib/finance/statement";
-import { STATEMENT_METHOD_LABELS, STATEMENT_NO_TOTAL } from "@/lib/finance/statement-copy";
+import { STATEMENT_METHOD_LABELS } from "@/lib/finance/statement-copy";
 import { SHORT_METHOD_LABEL, visitCollectedCents } from "@/lib/finance/statement-methods";
 import { formatClock12h, splitCurrency } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, balanceText, moneyLineTexts, visitFeeWithBasis, visitStateLabel } from "@/lib/finance/statement-screen";
+import { FEE_ITEM_STATE_LABEL, balanceTaxText, balanceText, moneyLineText, moneyLineTexts, visitFeeText, visitFeeWithBasis, visitOwedText, visitStateLabel, visitTaxText } from "@/lib/finance/statement-screen";
 
-import { MONEY_LABELS, REFUND_PENDING_LABEL, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
+import { REFUND_PENDING_LABEL, STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { PrintButton } from "./print-button";
 
 export const PRINT_CSS = `
@@ -48,7 +48,7 @@ function paymentLines(v: DocumentVisit, format: (c: number) => string): string[]
     if (l.kind === "excluded") continue;
     const amount = AMOUNT_KINDS.includes(l.kind) && l.cents !== null ? splitCurrency(format(l.cents)).amount : null;
     if (COLLECTED_KINDS.includes(l.kind) && amount !== null) out.push(`${(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? STATEMENT_METHOD_LABELS[l.kind]} · Collected · ${amount}`);
-    else out.push(`${STATEMENT_METHOD_LABELS[l.kind]}: ${amount ?? STATEMENT_NO_TOTAL}`);
+    else out.push(moneyLineText(l, (c) => splitCurrency(format(c)).amount));
   }
   return out;
 }
@@ -88,13 +88,14 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
       </header>
 
       <section aria-label="Summary" className="space-y-2">
-        <p className="text-xl font-semibold">{`${MONEY_LABELS.collected} ${amt(money.collectedCents)}`}</p>
-        <p className="text-sm">{`${MONEY_LABELS.refunded} ${amt(money.refundedCents)} · ${MONEY_LABELS.net} ${amt(money.netCents)}`}</p>
+        <p className="text-xl font-semibold">{`${STATEMENT_MONEY_LABELS.collected} ${amt(money.collectedCents)}`}</p>
+        <p className="text-sm">{`${STATEMENT_MONEY_LABELS.refunded} ${amt(money.refundedCents)} · ${STATEMENT_MONEY_LABELS.net} ${amt(money.netCents)}`}</p>
         {refundStatusLabel(money) ? <p className="text-sm">{refundStatusLabel(money)}</p> : null}
         {money.refundPendingCents > 0 ? <p className="text-sm">{`${REFUND_PENDING_LABEL} ${amt(money.refundPendingCents)}`}</p> : null}
         {moneyRows(money, { statement: true }).notFinalNote ? <p className="text-sm">{moneyRows(money, { statement: true }).notFinalNote}</p> : null}
-        <p className="text-sm">{paidSummaryLine(doc, format)}</p>
+        {awaitingSummary(doc) ? <p className="text-sm">{awaitingSummary(doc)}</p> : null}
         <p className="text-sm">{balance.text}{balance.hint ? ` ${balance.hint}` : ""}</p>
+        {balanceTaxText(doc, format) ? <p className="text-sm text-fg-muted">{balanceTaxText(doc, format)}</p> : null}
         {awaiting.length > 0 ? <ul className="space-y-1 text-sm">{awaiting.map((v) => <li key={v.appointmentId}>{awaitingVisitLine(v, format)}</li>)}</ul> : null}
         <p className="text-xs text-fg-muted">{TOTAL_PAID_DEFINITION}</p>
         {off ? <p className="text-sm">{off}</p> : null}
@@ -112,7 +113,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                 <th scope="col" className="py-1 pr-3">Date &amp; time</th>
                 <th scope="col" className="py-1 pr-3">Visit</th>
                 <th scope="col" className="py-1 pr-3">Payment details</th>
-                <th scope="col" className="py-1 text-right">Paid</th>
+                <th scope="col" className="py-1 text-right">Collected</th>
               </tr>
             </thead>
             <tbody>
@@ -127,8 +128,10 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                       <span className="block text-fg-muted">{v.practitionerName ?? "Practitioner not recorded"}</span>
                     </td>
                     <td className="py-1 pr-3">
-                      {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v.state, collected)}</span> : null}
+                      {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v)}</span> : null}
                       {lines.length === 0 ? <span className="block">No payment recorded</span> : lines.map((t, i) => <span key={i} className="block">{t}</span>)}
+                      {visitTaxText(v, format) ? <span className="block text-fg-muted">{`Fee ${visitFeeText(v, format)}: ${visitTaxText(v, format)}`}</span> : null}
+                      {visitOwedText(v, format) ? <span className="block font-medium">{visitOwedText(v, format)}</span> : null}
                     </td>
                     <td className="py-1 text-right tabular-nums">{collected === null ? "N/A" : splitCurrency(format(collected)).amount}</td>
                   </tr>

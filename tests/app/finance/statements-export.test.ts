@@ -107,6 +107,27 @@ describe("the CSV route", () => {
     expect(await hist.text()).toContain("Not completed,2026-11-02");
     expect(await (await call("?month=2026-11")).text()).not.toContain("Not completed,");
   });
+  it("PD-P17-01: with no format the file keeps the legacy Paid row and paid column; format=v2 carries Gross collected, Refunded and Net collected", async () => {
+    h.read.mockResolvedValue(granted({ visits: [visit(), visit({ appointmentId: "a2", localDate: "2026-11-04", lines: [{ kind: "refunded_card_session", cents: 6000, source: "card" }] })] }));
+    const legacy = await (await call("?month=2026-11")).text();
+    expect(legacy).toContain("\nPaid,60.00\nRefunded,60.00\nWaived,");
+    expect(legacy).toContain("\nrow_type,date,time,service,practitioner,fee_state,fee,state,reasons,paid,refunded,waived,owed,currency\n");
+    expect(legacy).not.toMatch(/Gross collected|Net collected|gross_collected/);
+    const r = await call("?month=2026-11&format=v2");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-disposition")).toBe('attachment; filename="statement-2026-11-v2.csv"');
+    const v2 = await r.text();
+    expect(v2).toContain("\nGross collected,120.00\nRefunded,60.00\nNet collected,60.00\nWaived,");
+    expect(v2).toContain(",reasons,gross_collected,refunded,");
+    expect(v2).not.toMatch(/\nPaid,/);
+  });
+  it("a format that is not v2 or legacy, or is repeated, is a 400 with nothing read", async () => {
+    for (const qs of ["?month=2026-11&format=v3", "?month=2026-11&format=", "?month=2026-11&format=V2", "?month=2026-11&format=v2&format=v2"]) {
+      expect((await call(qs)).status, qs).toBe(400);
+    }
+    expect(h.read).not.toHaveBeenCalled();
+    expect((await call("?month=2026-11&format=legacy")).headers.get("content-disposition")).toBe('attachment; filename="statement-2026-11.csv"');
+  });
   it("the file is built from the SAME loader the screen uses, for the client named in the URL only", async () => {
     await call("?month=2026-11");
     expect(h.read).toHaveBeenCalledTimes(1);
@@ -156,14 +177,16 @@ describe("the print view", () => {
     expect(out).toContain("November 2026");
     expect(out).toMatch(/Prepared Nov 19, 2026/);
   });
-  it("says what the screen says: paid summary, the balance omitted with its hint, the awaiting line and the off-document notice", () => {
+  it("says what the screen says: the collected figures, the balance omitted with its hint, the awaiting line and the off-document notice", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-07", lines: [] });
     const out = html(printDoc([visit(), unpaid]), 2);
-    expect(out).toMatch(/\$60\.00 paid · 1 visit awaiting payment confirmation/);
-    expect(out).toMatch(/Balance due is not shown yet/);
+    expect(out).toContain("Gross collected $60.00");
+    expect(out).toContain("Refunded $0.00 · Net collected $60.00");
+    expect(out).toMatch(/>1 visit awaiting payment confirmation</);
+    expect(out).toMatch(/Balance owing is not shown yet/);
     expect(out).toMatch(/Nov 7, 2026 · \$60\.00 agreed fee · No payment recorded/);
     expect(out).toMatch(/2 upcoming bookings have payments recorded/);
-    expect(out).not.toMatch(/Balance due \$/);
+    expect(out).not.toMatch(/Balance owing \$/);
   });
   it("is one plain table of visits (split payments in one row), Not completed only in the history", () => {
     const split = visit({ lines: [{ kind: "collected_card_session", cents: 4000, source: "card" }, { kind: "collected_cash", cents: 2000, source: "settlement" }] });
@@ -188,10 +211,14 @@ describe("links and the client profile", () => {
     expect(statementExportHref(CLIENT, "2026-11", "month")).toBe(`/financials/statements/${CLIENT}/export.csv?month=2026-11`);
     expect(statementExportHref(CLIENT, "2026-11", "history")).toBe(`/financials/statements/${CLIENT}/export.csv?month=2026-11&view=history`);
     expect(statementPrintHref(CLIENT, "2026-11", "month")).toBe(`/financials/statements/${CLIENT}/print?month=2026-11`);
+    expect(statementExportHref(CLIENT, "2026-11", "month", "v2")).toBe(`/financials/statements/${CLIENT}/export.csv?month=2026-11&format=v2`);
+    expect(statementExportHref(CLIENT, "2026-11", "history", "v2")).toBe(`/financials/statements/${CLIENT}/export.csv?month=2026-11&view=history&format=v2`);
   });
   it("the statement screen offers Export CSV and Print / Save as PDF, and still no Invoice control", () => {
     const view = src("app/(app)/financials/statements/client-statement-view.tsx");
     expect(view).toMatch(/Export CSV/);
+    expect(view).toMatch(/statementExportHref\(clientId, month, view, "v2"\)/);
+    expect(view).toMatch(/Export CSV with gross and net/);
     expect(view).toMatch(/Print \/ Save as PDF/);
     expect(view).not.toMatch(/Invoice/);
   });

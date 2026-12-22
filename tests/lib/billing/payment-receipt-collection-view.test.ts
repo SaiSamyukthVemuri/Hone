@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ signedIn: vi.fn(), admin: vi.fn(), mode: vi.fn() }));
+vi.mock("@/lib/billing/receipt-number-issue", () => ({
+  issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: null, state: "current" }])),
+}));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.signedIn }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }));
@@ -51,6 +55,7 @@ function from(realm: string, table: string) {
     if (table === "studios") return { id: studioId, name: "Example Studio", owner_email: null };
     if (table === "client_legal_identities") return { client_id: clientId, legal_given_name: "Legal", legal_family_name: "Example" };
     if (table === "client_payment_methods") return [{ id: cardId, last4: "1234" }];
+    if (table === "sale_tax_lines") return [];
     throw new Error(`Unexpected read of ${table}`);
   };
   const query = {
@@ -58,6 +63,8 @@ function from(realm: string, table: string) {
     eq: (key: string, value: unknown) => { filters[key] = value; return query; },
     is: (key: string, value: unknown) => { filters[key] = value; return query; },
     limit: () => query,
+    order: () => query,
+    overrideTypes: () => query,
     in: (key: string, values: string[]) => { filters[key] = values; return query; },
     maybeSingle: async () => ({ data: read(), error: null }),
     then: (resolve: (result: { data: unknown; error: null }) => unknown) => resolve({ data: read(), error: null }),
@@ -105,7 +112,8 @@ describe("owner receipt collection documents", () => {
       Amount: "$45.00 USD", "Original visit total": "$100.00 USD", "Visit subtotal": "$90.00 USD", "Visit tax": "$10.00 USD",
     });
     expect(rows[1]).not.toHaveProperty("Tax");
-    expect(reads.map((read) => read.table)).not.toContain("sale_tax_lines");
+    expect(reads.filter((read) => read.table === "sale_tax_lines").map((read) => [read.filters.sale_kind, read.filters.sale_id]))
+      .toEqual([["visit_bill", billId]]);
   });
 
   it("refuses the whole collection if an original visit bill does not belong to the payment", async () => {
