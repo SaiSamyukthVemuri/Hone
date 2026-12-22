@@ -61,4 +61,18 @@ describe("Keep both appointments books what the warning described", () => {
     expect(sent.get("starts_at")).toBe(at(10).start);
     expect(sent.get(SAME_DAY_ACK_FIELD)).toBe("ack-1");
   });
+  it("keeps the client profile's panel open until a booking is answered, and closing it drops the warning", async () => {
+    let answer!: (v: unknown) => void;
+    calls.book.mockReturnValueOnce(new Promise((r) => { answer = r; }));
+    await act(async () => root.render(surfaces["the client profile"]()));
+    await press("10:00");
+    await press("Confirm");
+    await press("Close");
+    expect(host.textContent).toContain("Booking…");
+    await act(async () => answer(warning));
+    expect(document.body.textContent).toContain("Keep both appointments");
+    await press("Close");
+    await press("Book appointment");
+    expect(document.body.textContent).not.toContain("Keep both appointments");
+  });
 });

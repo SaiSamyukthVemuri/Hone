@@ -152,6 +152,12 @@ export function BookAppointment({
     setOpen(true);
     if (serviceId && date) loadForService(serviceId, date);
   }
+  function handleClose() {
+    if (booking) return;
+    askedRef.current = null;
+    setSameDay(null);
+    setOpen(false);
+  }
   function handleService(v: string) {
     setServiceId(v);
     if (v && date) loadForService(v, date);
@@ -249,8 +255,9 @@ export function BookAppointment({
         <h3 className="text-base font-medium">Book appointment</h3>
         <button
           type="button"
-          onClick={() => setOpen(false)}
-          className="text-xs text-neutral-500 hover:underline"
+          onClick={handleClose}
+          disabled={booking}
+          className="text-xs text-neutral-500 hover:underline disabled:opacity-50"
         >
           Close
         </button>
