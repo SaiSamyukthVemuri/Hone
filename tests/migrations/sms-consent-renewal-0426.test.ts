@@ -80,7 +80,7 @@ describe("0426: renewal facts and the practitioner-requested source", () => {
     expect(s).toContain(`'${RECORD6}'`);
     expect(s).not.toContain("the 6-argument record_sms_consent still exists");
   });
-  it("HELP's studio lookup (Privacy addenda C.5 and D): service_role only, names the studio for exactly one ACTIVE number, nothing else", () => {
+  it("HELP's studio lookup: service_role only, names the studio for exactly one ACTIVE number, nothing else", () => {
     const s = sql();
     const body = fnBody(s, "sms_help_studio_for_number");
     expect(body).toContain("p_phone_number text");

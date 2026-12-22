@@ -2,7 +2,7 @@
 -- 0426 -- RENEWED SMS CONSENT: THE VERSION READ, AND THE PRACTITIONER-REQUESTED SOURCE (HON-93)
 -- ---------------------------------------------------------------------------
 --
--- The v3 opt-in wording names the STUDIO as the sender (Privacy review 1.3). Every stored consent is kept exactly as given -- its text,
+-- The v3 opt-in wording names the STUDIO as the sender. Every stored consent is kept exactly as given -- its text,
 -- version and time are never rewritten. last_version is reported so the application can decide renewal for a future wording change;
 -- today it decides none: lib/sms/consent-ledger.ts RENEWAL_REQUIRED_VERSIONS is empty, and v2 consent stays valid (owner, 12 Dec). For that:
 --
@@ -13,7 +13,7 @@
 --   3. record_sms_consent takes the source as an explicit argument. The 6-argument form stays, as a wrapper that writes public_booking
 --      through the 7-argument form: it is #1941's booking call, so a client who books while 0426 is applied ahead of #1997's deploy still
 --      gets a ledger row. It was only ever the booking form's writer, so it names no new source. Both forms are service_role only.
---   4. sms_help_studio_for_number: what a HELP reply to a studio's number may say (Privacy addenda C.5 and D). 0191 revoked every
+--   4. sms_help_studio_for_number: what a HELP reply to a studio's number may say. 0191 revoked every
 --      privilege on studio_sms_senders from service_role, so the route cannot read the table; this definer returns the studio's name (and,
 --      after #2012, its display name and confirmed contact) only when exactly one ACTIVE sender holds the number. Not affected by 0427's
 --      pause. service_role only. Reads; writes nothing.
@@ -250,7 +250,7 @@ revoke execute on function public.sms_send_permission_facts(uuid, text, timestam
 grant execute on function public.sms_send_permission_facts(uuid, text, timestamptz, jsonb, text[]) to service_role;
 
 -- ---------------------------------------------------------------------------
--- 4. HELP: the studio for a sender number (0423's resolver pattern; Privacy addenda C.5 and D)
+-- 4. HELP: the studio for a sender number (0423's resolver pattern)
 -- ---------------------------------------------------------------------------
 -- Returns ONLY what a HELP reply may say: the studio's name, and its display name and owner-confirmed texting contact. On this tree the
 -- last two are always null (they arrive with #2012's studio_sms_identities, which redefines this body and returns a contact only once the
@@ -279,7 +279,7 @@ as $$
 $$;
 
 comment on function public.sms_help_studio_for_number(text) is
-  'HON-93 (Privacy addenda C.5, D). What a HELP reply to this +E.164 number may say: the studio name, display name and owner-confirmed texting contact (the last two null until #2012). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
+  'HON-93. What a HELP reply to this +E.164 number may say: the studio name, display name and owner-confirmed texting contact (the last two null until #2012). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
 
 -- Supabase's ALTER DEFAULT PRIVILEGES grants EXECUTE to anon, authenticated AND service_role at function-create time; every one is revoked
 -- by name first, then service_role alone is granted.

@@ -29,8 +29,8 @@ export default function SmsTermsPage() {
       <P>
         Hone Care, Inc., a Delaware corporation (&ldquo;Hone&rdquo;), operates the Hone software that studios use to manage appointments.
         The studio is the sender: it decides whether to use text messages and which reminders to turn on, and its texts leave from the
-        studio&rsquo;s own approved number, which Hone operates for it, or, for a studio without one, from a shared notification number
-        that Hone operates. A studio Hone has not approved for either sends no texts.
+        studio&rsquo;s own approved number, which Hone operates for it, or, for a Canadian studio Hone has approved for it, from a shared
+        notification number that Hone operates. A studio Hone has not approved for either sends no texts.
       </P>
       <P>
         {APPOINTMENT_SMS_PROGRAM_NAME} are text messages that a studio sends, using Hone, from the studio&rsquo;s own approved number or

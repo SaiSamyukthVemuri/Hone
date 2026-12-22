@@ -107,8 +107,8 @@ export default function SmsConsentPage() {
       <UL>
         <li>
           <strong>Name:</strong> {APPOINTMENT_SMS_PROGRAM_NAME}. Each studio is the sender of its own texts: they leave from that
-          studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a studio without one, and name the
-          studio, using Hone, the studio&rsquo;s booking software.
+          studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a Canadian studio Hone has approved for it,
+          and name the studio, using Hone, the studio&rsquo;s booking software.
         </li>
         <li>
           <strong>Purpose:</strong> appointment confirmations and reminders, and waitlist updates from a studio. No marketing or promotional texts.

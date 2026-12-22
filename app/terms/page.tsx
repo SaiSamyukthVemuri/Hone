@@ -58,7 +58,7 @@ export default function TermsOfServicePage() {
         studio&rsquo;s booking page, the studio sends that client appointment
         confirmations and reminders by text message, using Hone, from the
         studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a
-        studio without one; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
+        Canadian studio Hone has approved for it; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
         and two reminders); a rescheduled booking starts again, and the
         number depends on a person&rsquo;s appointments and waitlist activity. Message and data rates
         may apply. Reply HELP for help (or email support@hone.care).{" "}

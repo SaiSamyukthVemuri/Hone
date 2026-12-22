@@ -250,7 +250,7 @@ describe("the owner's consent is captured before any number is claimed", () => {
     expect(consents.records).toEqual([]);
   });
 });
-describe("the owner's test number persists nowhere (privacy review 2.1.5)", () => {
+describe("the owner's test number persists nowhere", () => {
   it("after select and connect it is in no provisioning row, no consent record and no log line; it reaches only the provider's test send", async () => {
     const DIGITS = "4165559999";
     const logged: string[] = [];
@@ -289,7 +289,7 @@ describe("the owner's test number persists nowhere (privacy review 2.1.5)", () =
     }
   });
 });
-describe("the consent wording keeps what the privacy review asked for (2.2)", () => {
+describe("the consent wording says what the owner agrees to", () => {
   it("statement 1 says the number is the owner's own and rates may apply; statement 2 names the studio as the sender", () => {
     const { version, wording } = pickerConsentFor(false);
     expect(version).toBe("sms_sender_owner_consent_v7");

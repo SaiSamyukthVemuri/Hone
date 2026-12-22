@@ -133,7 +133,7 @@ async function alertMalformedAllowlist(env: Record<string, string | undefined>):
 const OWN_SENDER_SCOPE: SmsDestinationScope = new Set(["CA", "US"] as const);
 const NO_DESTINATIONS: SmsDestinationScope = new Set();
 export function smsDestinationScope(
-  sender: Extract<StudioSenderResolution, { ok: true }>,
+  sender: Pick<Extract<StudioSenderResolution, { ok: true }>, "source">,
   env: Record<string, string | undefined> = process.env,
 ): SmsDestinationScope {
   if (sender.source === "studio") return OWN_SENDER_SCOPE;

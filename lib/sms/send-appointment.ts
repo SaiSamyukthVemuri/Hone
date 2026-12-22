@@ -36,6 +36,7 @@ import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
+import { readStudioSmsPauseState } from "./studio-pause";
 
 type PhoneSuppressionRead = (phone: string) => Promise<PhoneSuppressionAnswer>;
 
@@ -456,11 +457,7 @@ async function sendReminder(
       body,
       sender,
       budget: args.ledgerBudget,
-      recheckPermission: async () => {
-        const latest = await readPermission();
-        if (!latest.ok) return latest.reason;
-        return latest.notApplied && !permission.notApplied ? "permission_read_failed" : null;
-      },
+      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, permission, readPermission),
       mayDispatch: args.dispatchAllowed ? (nowMs) => args.dispatchAllowed!(nowMs, startsAt) : undefined,
     });
   } catch {
@@ -522,7 +519,7 @@ const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
   reminder_2h: "appointment_reminder_2h",
 };
 
-type PermissionSkip = Extract<AppointmentSmsPermission, { ok: false }>["reason"];
+type PermissionSkip = Extract<AppointmentSmsPermission, { ok: false }>["reason"] | "no_approved_sender" | "sender_read_failed";
 type LedgeredAttempt = { result: SendSmsResult; messageId: string | null; permissionSkip?: PermissionSkip };
 
 const LEDGER_SKIP_REASON: Record<PermissionSkip, SmsSkipReason> = {
@@ -532,7 +529,23 @@ const LEDGER_SKIP_REASON: Record<PermissionSkip, SmsSkipReason> = {
   needs_fresh_consent: "no_consent",
   needs_renewed_consent: "no_consent",
   no_consent_for_purpose: "no_consent",
+  no_approved_sender: "no_approved_sender",
+  sender_read_failed: "sender_read_failed",
 };
+
+// Constraint: a paused studio is recorded as the sender lookup records it, no approved sender.
+async function recheckBeforeSend(
+  admin: SupabaseClient,
+  studioId: string,
+  first: Extract<AppointmentSmsPermission, { ok: true }>,
+  readPermission: () => Promise<AppointmentSmsPermission>,
+): Promise<PermissionSkip | null> {
+  const [latest, pause] = await Promise.all([readPermission(), readStudioSmsPauseState(admin, studioId)]);
+  if (!latest.ok) return latest.reason;
+  if (latest.notApplied && !first.notApplied) return "permission_read_failed";
+  if (pause === "not_paused") return null;
+  return pause === "paused" ? "no_approved_sender" : "sender_read_failed";
+}
 
 export const LEDGER_STEP_BOUND_MS = 5_000;
 
@@ -600,7 +613,7 @@ async function sendWithLedgerRow(args: {
   body: string;
   sender: ApprovedSender;
   budget?: LedgerBudget;
-  recheckPermission?: () => Promise<PermissionSkip | null>;
+  recheckPermission: () => Promise<PermissionSkip | null>;
   mayDispatch?: (nowMs: number) => boolean;
 }): Promise<LedgeredAttempt> {
   const messageId = await boundedLedgerStep(
@@ -614,11 +627,11 @@ async function sendWithLedgerRow(args: {
     null,
     args.budget,
   );
-  // Security: a STOP can land during ledger I/O, so permission is read again before the provider.
-  const permissionSkip = await args.recheckPermission?.();
+  // Security: a STOP or a studio pause can land during ledger I/O, so both are read again before the provider.
+  const permissionSkip = await args.recheckPermission();
   if (permissionSkip) {
     return {
-      result: { ok: false, error: permissionSkip, retryable: permissionSkip === "permission_read_failed", attempt: "none" },
+      result: { ok: false, error: permissionSkip, retryable: permissionSkip === "permission_read_failed" || permissionSkip === "sender_read_failed", attempt: "none" },
       messageId,
       permissionSkip,
     };
@@ -690,7 +703,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
   }
 
-  const permission = await checkAppointmentSmsPermission(args.admin, {
+  const readPermission = () => checkAppointmentSmsPermission(args.admin, {
     studioId: args.studio.id,
     phone: gate.normalizedPhone,
     sender: sender.senderE164,
@@ -699,6 +712,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     smsType: args.smsType,
     appointmentId: args.appointmentId,
   });
+  const permission = await readPermission();
   if (!permission.ok) {
     return { ok: false, skipped: true, reason: permission.reason };
   }
@@ -732,11 +746,14 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
       to,
       body,
       sender,
+      recheckPermission: () => recheckBeforeSend(args.admin, args.studio.id, permission, readPermission),
     });
     const result = attempt.result;
     success = result.ok;
     if (result.ok) {
       outcome = { ok: true, messageSid: result.messageSid };
+    } else if (attempt.permissionSkip) {
+      outcome = { ok: false, skipped: true, reason: attempt.permissionSkip };
     } else {
       outcome = {
         ok: false,

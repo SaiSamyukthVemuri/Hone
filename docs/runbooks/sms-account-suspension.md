@@ -226,7 +226,7 @@ Pause the studio (2a) as soon as one studio clearly stands out. Investigate afte
 
 ## 8. When to move to per-studio subaccounts
 
-This is a product decision for the owner (the 6 Dec privacy review). These are the criteria to bring them:
+This is a product decision for the owner. These are the criteria to bring them:
 
 - Any account-level suspension, or a credible threat of one, caused by a single studio.
 - The number of studios grows to the point where one studio's mistake affecting everyone is no longer acceptable.

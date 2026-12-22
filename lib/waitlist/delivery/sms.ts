@@ -103,18 +103,18 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const phone = claim.target.phone as string;
-  const suppression = await (args.phoneSuppression ??
-    ((p: string) =>
-      lookupPhoneWideSuppression(args.admin, p, {
-        scope: "waitlist_send",
-        sender: sender.senderE164,
-        entryStamp: claim.target.smsOptedOutAt,
-      })))(phone);
-  const suppressionSkip: SmsSkipReason | null = !suppression.ok
-    ? "suppression_check_failed"
-    : suppression.suppressed
-      ? "opted_out"
-      : null;
+  const readSuppressionSkip = async (): Promise<SmsSkipReason | null> => {
+    const suppression = await (args.phoneSuppression ??
+      ((p: string) =>
+        lookupPhoneWideSuppression(args.admin, p, {
+          scope: "waitlist_send",
+          sender: sender.senderE164,
+          entryStamp: claim.target.smsOptedOutAt,
+        })))(phone);
+    if (!suppression.ok) return "suppression_check_failed";
+    return suppression.suppressed ? "opted_out" : null;
+  };
+  const suppressionSkip = await readSuppressionSkip();
   if (suppressionSkip) {
     await settleSmsMessage(args.admin, claim.messageId, {
       outcome: "skipped",
@@ -137,6 +137,14 @@ export async function sendWaitlistInvitationSms(args: {
     await (args.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(
       WAITLIST_SMS_RETRY_DELAY_MS,
     );
+    // Security: a STOP or an email-only choice can land during the wait, so both are read again.
+    const retrySkip =
+      (await textChoiceSkip(choice.read)) ?? choice.senderSkip(sender.senderE164) ?? (await readSuppressionSkip());
+    if (retrySkip) {
+      await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: retrySkip });
+      log({ outcome: "skipped", reason: retrySkip });
+      return { state: "skipped", reason: retrySkip };
+    }
     result = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) });
   }
   await noteProviderOptOut(args.admin, to, result, sender.senderE164);

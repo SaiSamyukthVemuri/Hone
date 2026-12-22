@@ -278,9 +278,11 @@ export default function PrivacyPolicyPage() {
         <li>
           <strong>Who decides and who sends:</strong> the studio is the
           sender. It decides whether to use text messages and which reminders
-          to turn on, and its texts leave from the studio&rsquo;s own approved
-          number, which Hone operates for it; Hone&rsquo;s software handles
-          your reply. A studio without an approved number sends no texts.
+          to turn on. A studio in Canada can text from Hone&rsquo;s shared
+          number after Hone approves it. A studio in the US texts only from its
+          own verified toll-free number, which Hone operates for it.
+          Hone&rsquo;s software handles your reply. A studio with no number
+          approved for it sends no texts.
         </li>
         <li>
           <strong>When a studio owner sets up the number:</strong> Twilio
@@ -341,8 +343,7 @@ export default function PrivacyPolicyPage() {
         <li>Supabase (database and authentication)</li>
         <li>Vercel (web hosting)</li>
         <li>Resend (transactional email delivery)</li>
-        <li>Twilio (SMS delivery, when enabled by practitioner)</li>
-        <li>The Campaign Registry (registration of a studio&rsquo;s texting number with US carriers, when enabled by practitioner)</li>
+        <li>Twilio (SMS delivery, and verification of a US studio&rsquo;s own toll-free number, when enabled by practitioner)</li>
         <li>Stripe (payment processing, when enabled by practitioner)</li>
         <li>Anthropic (AI-assisted features, when enabled, with data minimization)</li>
       </UL>
@@ -622,16 +623,12 @@ export default function PrivacyPolicyPage() {
         set a fixed deletion date.
       </P>
       <P>
-        Twilio and The Campaign Registry keep the registration details of a
-        studio&rsquo;s texting program, such as the studio&rsquo;s business
-        details and sample messages, under their own privacy policies, and
-        Hone cannot promise to delete them there. See{" "}
+        Twilio keeps the verification details of a US studio&rsquo;s toll-free
+        number, such as the studio&rsquo;s business details and sample
+        messages, under its own privacy policy, and Hone cannot promise to
+        delete them there. See{" "}
         <a className="underline" href="https://www.twilio.com/en-us/legal/privacy">
           Twilio&rsquo;s privacy policy
-        </a>{" "}
-        and{" "}
-        <a className="underline" href="https://www.campaignregistry.com/privacy-policy/">
-          The Campaign Registry&rsquo;s privacy policy
         </a>
         .
       </P>

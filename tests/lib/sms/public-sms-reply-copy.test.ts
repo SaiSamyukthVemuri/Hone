@@ -191,11 +191,11 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     );
     const terms = flat("app/sms-terms/page.tsx");
     expect(terms).toContain("PUBLIC_SMS_START_LINES, PUBLIC_SMS_SHARED_NUMBER_LINE]");
-    expect(terms).toContain("or, for a studio without one, from a shared notification number that Hone operates. A studio Hone has not approved for either sends no texts.");
+    expect(terms).toContain("or, for a Canadian studio Hone has approved for it, from a shared notification number that Hone operates. A studio Hone has not approved for either sends no texts.");
     expect(terms).toContain("from the studio's own approved number or from Hone's shared notification number, to a person who opted in");
     expect(terms).not.toContain("A studio without an approved number sends no texts.");
-    expect(flat("app/sms-consent/page.tsx")).toContain("studio's own approved number, or from Hone's shared notification number for a studio without one, and name the studio");
-    expect(flat("app/terms/page.tsx")).toContain("studio's own approved number, or from Hone's shared notification number for a studio without one; each text names the studio.");
+    expect(flat("app/sms-consent/page.tsx")).toContain("studio's own approved number, or from Hone's shared notification number for a Canadian studio Hone has approved for it, and name the studio");
+    expect(flat("app/terms/page.tsx")).toContain("studio's own approved number, or from Hone's shared notification number for a Canadian studio Hone has approved for it; each text names the studio.");
   });
   it("/sms-terms and /privacy name the studio as the sender, and no page says Hone sends on a studio's behalf", () => {
     expect(flat("app/sms-terms/page.tsx")).toContain("are text messages that a studio sends, using Hone, from the studio's own approved number or from Hone's shared notification number");
@@ -223,7 +223,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     expect(t).not.toContain("Turning waitlist texts back on");
     expect(t).not.toMatch(/\d+-digit code/);
   });
-  it("4a, wording A and 4b are on /privacy, rewritten for studio numbers (PROPOSED for Privacy re-review)", () => {
+  it("4a, wording A and 4b are on /privacy, rewritten for studio numbers", () => {
     const t = flat("app/privacy/page.tsx");
     for (const s of [
       'Text-message opt-outs. When you reply STOP to a text from a studio that uses Hone, or send a clear request such as "stop texting me", we keep a short record so that we keep honouring it',
@@ -244,15 +244,24 @@ describe("per-studio senders: the wording describes the scope the code enforces 
     }
     expect(t).not.toContain("SHARED-SENDER DEPENDENCY");
   });
-  it("The Campaign Registry is named beside Twilio, with retention criteria and both policies linked, and no period (Privacy addendum A)", () => {
+  it("/privacy says which number a studio texts from, by country, and no page says a US studio can use the shared number", () => {
     const t = flat("app/privacy/page.tsx");
-    expect(t).toContain("The Campaign Registry (registration of a studio's texting number with US carriers, when enabled by practitioner)");
     expect(t).toContain(
-      "Twilio and The Campaign Registry keep the registration details of a studio's texting program, such as the studio's business details and sample messages, under their own privacy policies, and Hone cannot promise to delete them there.",
+      "It decides whether to use text messages and which reminders to turn on. A studio in Canada can text from Hone's shared number after Hone approves it. A studio in the US texts only from its own verified toll-free number, which Hone operates for it. Hone's software handles your reply. A studio with no number approved for it sends no texts.",
+    );
+    expect(t).not.toContain("its texts leave from the studio's own approved number");
+    for (const f of PAGES) expect(flat(f), f).not.toContain("a studio without one");
+  });
+  it("Twilio alone is named for a toll-free number's verification, with retention criteria and its policy linked, and no period", () => {
+    const t = flat("app/privacy/page.tsx");
+    expect(t).toContain("Twilio (SMS delivery, and verification of a US studio's own toll-free number, when enabled by practitioner)");
+    expect(t).toContain(
+      "Twilio keeps the verification details of a US studio's toll-free number, such as the studio's business details and sample messages, under its own privacy policy, and Hone cannot promise to delete them there.",
     );
     expect(t).toContain('href="https://www.twilio.com/en-us/legal/privacy"');
-    expect(t).toContain('href="https://www.campaignregistry.com/privacy-policy/"');
-    const para = t.slice(t.indexOf("Twilio and The Campaign Registry keep"), t.indexOf("Twilio and The Campaign Registry keep") + 600);
+    for (const f of PAGES) expect(read(f), f).not.toMatch(/campaign ?registry/i);
+    const at = t.indexOf("Twilio keeps the verification details");
+    const para = t.slice(at, at + 600);
     expect(para).not.toMatch(/\b\d+\s*(day|month|year)s?\b/i);
   });
   it("removal requests: wording B (the owner's choice) and the minimum-data sentence, never option C", () => {

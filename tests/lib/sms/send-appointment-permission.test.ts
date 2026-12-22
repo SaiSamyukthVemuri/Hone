@@ -16,6 +16,7 @@ function admin(facts: Facts | "error", senderRows: unknown[] | "error" = [{ mess
       if (fn === "resolve_approved_studio_sms_sender") {
         return Promise.resolve(senderRows === "error" ? { data: null, error: { code: "08006" } } : { data: senderRows, error: null });
       }
+      if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
       rpcs.push(fn);
       if (fn === "record_sms_provider_stop") {
         providerStops.push(args ?? {});

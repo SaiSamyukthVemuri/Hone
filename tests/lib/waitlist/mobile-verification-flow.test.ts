@@ -50,7 +50,7 @@ vi.mock("@/lib/rate-limit/public", () => ({
   },
 }));
 const fake = new FakeMobileVerificationProvider();
-const STORED = "+15555550123";
+const STORED = "+16045550123";
 const CONTEXT: ResolvedVerificationContext = {
   entryId: "11111111-1111-4111-8111-111111111111",
   studioId: "22222222-2222-4222-8222-222222222222",

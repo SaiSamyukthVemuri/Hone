@@ -40,7 +40,7 @@ describe("0427 up", () => {
     expect(v0426).toContain("u as (select max(s.occurred_at) as unknown_stop_at from ev s where s.sender_e164 is null and s.kind = 'stop')");
   });
 });
-describe("0427 up: Privacy addendum D fixes", () => {
+describe("0427 up: session user, privilege self-check and platform numbers", () => {
   it("records the session user, not the definer owner", () => {
     expect(code(UP)).not.toMatch(/default current_user/);
     expect((code(UP).match(/db_user\s+text\s+not null default session_user/g) ?? []).length).toBe(3);

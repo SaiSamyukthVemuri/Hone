@@ -25,12 +25,12 @@
 --    legacy backfill, an unusable To) blocks every sender and no START lifts it; a START never creates consent and never lifts a
 --    practitioner-recorded withdrawal on a client row.
 --
--- 3. PLATFORM NUMBERS (Privacy addendum D.1, finding 1). sms_platform_numbers lists Hone's own sending identities (no real number is
+-- 3. PLATFORM NUMBERS. sms_platform_numbers lists Hone's own sending identities (no real number is
 --    seeded here: an operator registers them with scripts/sms-platform-number.mjs). A trigger on studio_sms_senders refuses any claim,
 --    adoption or finalize that would give a studio a listed number or Messaging Service, so a STOP or START to Hone's shared number can
 --    never act on a studio's own sender.
 --
--- STUDIO DELETION (finding 2). Sender rows are deleted with their studio (0191 cascade). A STOP sent to a deleted studio's former
+-- STUDIO DELETION. Sender rows are deleted with their studio (0191 cascade). A STOP sent to a deleted studio's former
 -- number stays keyed to that number: it blocks that number if it is ever used again, and no other.
 --
 -- PRIVILEGES. The table and the helper are revoked from public, anon, authenticated AND service_role by name. EXECUTE on the writer
@@ -238,7 +238,7 @@ create table public.sms_platform_numbers (
   id                    bigint      generated always as identity primary key,
   -- Hone's own number (E.164), or null when only the Messaging Service is listed.
   phone_e164            text        unique check (phone_e164 is null or phone_e164 ~ '^\+[1-9][0-9]{7,14}$'),
-  -- ONE canonical spelling (MG + lowercase hex; Privacy addendum I.1): every comparison is case-blind, and the list holds no duplicates by case.
+  -- ONE canonical spelling (MG + lowercase hex): every comparison is case-blind, and the list holds no duplicates by case.
   messaging_service_sid text        unique check (messaging_service_sid is null or messaging_service_sid ~ '^MG[0-9a-f]{32}$'),
   actor                 text        not null check (char_length(btrim(actor)) between 1 and 80),
   db_user               text        not null default session_user,
@@ -348,7 +348,7 @@ begin
   if exists (
     select 1 from public.sms_platform_numbers x
      where (x.phone_e164 is not null and x.phone_e164 in (new.claimed_phone_number, new.phone_number))
-        -- Case-blind (Privacy addendum I.1): studio_sms_senders accepts either case, so the same id in the other case is still refused.
+        -- Case-blind: studio_sms_senders accepts either case, so the same id in the other case is still refused.
         or (x.messaging_service_sid is not null and lower(x.messaging_service_sid) = lower(new.messaging_service_sid))
   ) then
     raise exception 'sms_platform_number: Hone''s own sending identity cannot be a studio sender' using errcode = 'check_violation';

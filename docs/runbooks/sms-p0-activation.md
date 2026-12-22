@@ -57,6 +57,10 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 
 **One release (rows 10 to 20).** These rows ship together from one head, so the strictest order in them governs: apply `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0458`, `0463`, `0464`, `0476`, `0513` and `0576` in that (numeric) order, then merge and deploy at once. The application before this release keeps working on the new schema. The gap has one cost: a client who agrees to texts on the old booking form after `0409` is applied and before the new application is live has consent on the client row only, so the new application asks for a fresh agreement and texts them nothing until then (their email is unaffected). Run the release outside booking hours and count those rows straight after the deploy, read-only: `select count(*) from public.clients c where c.sms_consent_at is not null and c.sms_opted_out_at is null and not exists (select 1 from public.sms_consent_events e where e.client_id = c.id);`. Any correction is its own approved change.
 
+After the same deploy, also count the STOPs that the older application took and the ledger does not have: §6, *STOPs the older application took*.
+
+**Accepted by the owner, knowingly: consent follows the phone a client has today.** `0409` copies a client's recorded consent to the phone number on the client row when it is applied. Hone keeps no history of phone changes. If a client agreed with an earlier number and the number was changed since, the copied consent sits on the new number, and nothing in the data can show it. A client who texts STOP to it is stopped as usual.
+
 **Whether a migration is still pending is DERIVED, never restated:** run `npm run migration:state` on the head. A unit's migration-first gate holds while it reads **MIGRATION-FIRST PENDING** for that unit's migration.
 
 Merging and deploying the five original units (rows 1–5) **sends nothing new by itself**:
@@ -324,7 +328,7 @@ Since Roadmap v1.25 (operator decision D4(2), 2026-10-08), `prospectMayReceiveSm
 
 **What still protects the prospect:**
 - **Consent bound to one number.** Consent is recorded only beside a phone, and a stored phone can never be replaced or cleared (0202/0203). The claim reads both from one locked row, so the text goes to the number the consent was given with.
-- **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`.
+- **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`. The invitation text reads it again before its one retry. The join text's one retry (750 ms later) does not.
 - **Phone validation.** A number that does not normalise is recorded `skipped` / `invalid_phone` and never tried.
 - **The production fence.** Previews and other non-production deployments record `skipped` / `non_production_deployment`.
 - **Quiet hours (owner decision, 13 Dec 2026).** Texts leave only between 8 AM and 9 PM in the studio's own timezone.
@@ -426,6 +430,93 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
   URL in the Twilio console. A studio sender the picker provisions gets it automatically (`lib/sms/sender-picker.ts`), and adopting
   an existing Messaging Service requires its inbound URL to carry it.
 
+### STOPs the older application took (after the deploy, and after any rollback)
+
+The application before this release stamps the matching client and waitlist rows on a STOP. It never writes the ledger. So the ledger
+misses each STOP that arrived between the apply of `0410` and the deploy, or while a rollback was live. The row stamp still blocks that
+row on every number. Two things go wrong until the STOP is recorded. The client's later START cannot lift the stamp. A phone with no
+row at the time, or with a row already stamped by an earlier STOP, has no trace of the new STOP.
+
+**Count them, read-only, straight after the deploy.** The output is two counts, with no client details:
+
+```sql
+with stamped as (
+  select 'client' as row_kind, public.sms_normalized_phone(c.phone) as phone, c.sms_opted_out_at as stamped_at
+    from public.clients c where c.sms_opt_out_source = 'twilio_stop' and c.sms_opted_out_at is not null
+  union all
+  select 'waitlist entry', public.sms_normalized_phone(w.phone), w.sms_opted_out_at
+    from public.new_client_waitlist_entries w where w.sms_opt_out_source = 'twilio_stop' and w.sms_opted_out_at is not null
+)
+select k.row_kind,
+       count(s.row_kind) filter (where s.phone is not null) as stamps_with_no_ledger_stop,
+       count(s.row_kind) filter (where s.phone is null) as stamps_with_no_usable_phone
+  from (values ('client'), ('waitlist entry')) k(row_kind)
+  left join stamped s on s.row_kind = k.row_kind and not exists (
+    select 1 from public.sms_keyword_events e
+     where e.kind = 'stop' and e.phone_e164 = s.phone
+       and (date_trunc('milliseconds', e.occurred_at) = date_trunc('milliseconds', s.stamped_at)
+            or exists (select 1 from public.sms_stop_holds h
+                        where h.message_sid = e.message_sid
+                          and date_trunc('milliseconds', h.held_at) = date_trunc('milliseconds', s.stamped_at))))
+ group by k.row_kind order by k.row_kind;
+```
+
+This is the rule the send check uses (`stamp_explained` in `0426`). It matches plain phone numbers, so it is exact only while
+`select count(*) from public.sms_keyword_events where phone_hash is not null;` is 0. Hashed rows would be counted as missing.
+A stamp with no usable phone needs nothing: that row cannot be texted.
+
+**Find their message ids, read-only.** The older application wrote each one in the audit log. Set the start to when `0410` was applied, or
+to when the rollback began. The output is message ids and times only:
+
+```sql
+select a.metadata->>'twilio_message_sid' as message_sid, min(a.created_at) as received_about
+  from public.audit_logs a
+ where a.action = 'sms_opt_out' and a.metadata->>'source' = 'twilio_stop' and a.created_at >= '<start>'
+   and not exists (select 1 from public.sms_inbound_receipts r where r.message_sid = a.metadata->>'twilio_message_sid')
+ group by 1 order by 2;
+```
+
+The audit log lists only STOPs that stamped a row. Twilio's inbound log is the full list, and after a rollback it is the one to use (§7).
+
+**Record each one, oldest first.** No script does this. The writer is `public.record_sms_keyword`, the function the inbound route calls.
+Each write needs the owner's per-change approval. For each message id:
+
+1. Open the message in the Twilio console (Monitor → Messaging logs). Read its From (the client) and its To (the number they texted).
+   Keep both out of tickets, chats and command lines. Put the SQL in a file only you can read, run it with `--file`, then delete it.
+2. Tie the row stamps to the message, so that a later START can lift them. This prints a count only, and 0 or empty means no row was stamped:
+
+   ```sql
+   select sum(public.record_sms_stop_holds('<MessageSid>', x.stamped_at, x.client_ids, x.entry_ids)) as rows_held
+     from (
+       select s.stamped_at,
+              array_agg(s.id) filter (where s.row_kind = 'client') as client_ids,
+              array_agg(s.id) filter (where s.row_kind = 'new_client_waitlist_entry') as entry_ids
+         from (
+           select 'client' as row_kind, c.id, c.sms_opted_out_at as stamped_at
+             from public.clients c where c.sms_opt_out_source = 'twilio_stop'
+           union all
+           select 'new_client_waitlist_entry', w.id, w.sms_opted_out_at
+             from public.new_client_waitlist_entries w where w.sms_opt_out_source = 'twilio_stop'
+         ) s
+        where exists (
+          select 1 from public.audit_logs a
+           where a.action = 'sms_opt_out' and a.entity_type = s.row_kind and a.entity_id = s.id
+             and a.metadata->>'twilio_message_sid' = '<MessageSid>'
+             and a.created_at between s.stamped_at - interval '10 minutes' and s.stamped_at + interval '10 minutes')
+        group by s.stamped_at
+     ) x;
+   ```
+
+3. Record the STOP: `select public.record_sms_keyword('<To>', '<From>', 'stop', '<MessageSid>');`
+   The answer is `recorded`, or `duplicate` when that message id is already there. Repeating it is safe.
+   Once the ledger holds hashed rows this call is refused (55000). Once `SMS_PHONE_HASH_KEYS` is set, do not use it even if it would
+   work, because it stores the plain number. Pass the hashes the application makes (`ledgerPhoneArgs` in `lib/sms/phone-hash-core.ts`)
+   as `p_phone_hashes`, `p_active_key_id` and `p_key_ids`. No script prints them for a real number, so that case needs a small reviewed tool first.
+4. Run the count again. A stamp that still has no ledger STOP keeps blocking its row. Leave it, and report how many are left.
+
+A STOP recorded late counts from the moment it is recorded. If that client has already texted START, the STOP blocks them again until they
+send START once more. That is the safe direction.
+
 ## 7. Rollback
 
 - **Per studio, immediate:** turn the switches off (§4 with `false`). The next cron fire, or the next invitation, sends nothing.
@@ -439,8 +530,13 @@ select waitlist_entry_id, count(*) from public.sms_outbound_messages
 
 ### Rolling the application back over the texting stack (HON-93)
 
-Every STOP keeps working in every direction: the stack's inbound route stamps every matching client row on every STOP, exactly as main does, so an older application refuses those clients. These limits remain. Each one leaves texting stricter, or needs the operator check named here before the rollback:
+A STOP taken by this release keeps working after a rollback: its inbound route stamps every matching client row on every STOP, so an older application refuses those clients. A STOP taken by the older application during the rollback is not in the ledger, so it must be recorded before rolling forward (next step). These limits remain. Each one leaves texting stricter, or needs the operator check named here before the rollback:
 
+- **After any rollback, before rolling forward: record the STOPs that arrived meanwhile.** The older application writes no ledger row. It leaves nothing at all for a phone with no client or waitlist row, or for a row that an earlier STOP already stamped, even if the client has since sent START. It also does not read a plain request such as "stop texting me".
+  1. Read-only first. In the Twilio console (Monitor → Messaging logs), list the inbound messages to every number Hone sends from (the shared number and each studio's own), from the moment the rollback went live. Note the MessageSid of each message that is an opt-out word or a plain request to stop (`SMS_OPT_OUT_KEYWORDS` and `FREE_TEXT_STOP_PHRASES` in `lib/sms/keywords.ts`). Keep no phone number and no message text.
+  2. Drop the ones the ledger already has: `select m.sid from (values ('<MessageSid>'), ('<MessageSid>')) m(sid) where not exists (select 1 from public.sms_inbound_receipts r where r.message_sid = m.sid);`
+  3. Record the rest oldest first with `public.record_sms_keyword`, as in §6, *STOPs the older application took*. Record the STOPs only, never a START: a client who sent both stays stopped until they send START again.
+  4. Roll forward. Then list once more from step 1 up to the moment the deploy went live, and record any that arrived in between.
 - **Back to the application before this release after `0409`/`0410` are applied: row-consent rules return** (documented, not changed). Main reads only the client row: row consent and no row stamp means texts. Consent recorded only in the ledger (per purpose, per wording version) is not read. Before this rollback, the operator counts (read-only) the clients whose row shows consent but whose latest ledger consent covers fewer purposes than main would text. If any exist, turn the confirmation and reminder switches off for their studios first.
 - **START does not clear row stamps** (documented, fails closed). A START lifts the STOP in the ledger only. After a rollback to main, a client who sent START stays stopped there until they opt in again.
 - **Bookings taken by main during a rollback need a fresh opt-in afterwards** (documented, fails closed). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until they agree again on the renewal page.

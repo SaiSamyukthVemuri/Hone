@@ -35,6 +35,10 @@ describe("Twilio Verify challenges", () => {
     expect(src).toContain('return permission !== "malformed" && (await studioHasApprovedSharedNumber(studioId));');
     expect(gate).toBeGreaterThan(body.indexOf("const context = await resolve(authorization);"));
     expect(gate).toBeLessThan(body.indexOf("startMobileVerification("));
+    const destination = body.indexOf("if (!(await studioMayTextDestination(context.studioId, context.storedPhone))) return afterResolution(false);");
+    expect(src).toContain("return isSmsDestinationInScope(destination, smsDestinationScope({ source }));");
+    expect(destination).toBeGreaterThan(gate);
+    expect(destination).toBeLessThan(body.indexOf("startMobileVerification("));
   });
   it("the picker's owner test-number code: allowlist and pause before its record and the provider; only the fenced live adapter", () => {
     const src = read("lib/sms/test-phone-verification.ts");
