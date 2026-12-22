@@ -23,11 +23,15 @@ describe("playwright.charting.config.ts", () => {
   });
 });
 describe("e2e/charting-new-view.spec.ts", () => {
-  it("enrolls every studio it seeds, never changes the platform-wide mode, and reads no environment variable for it", () => {
+  it("exercises both machine rollout states without changing the platform-wide mode or using an environment flag", () => {
     // Playwright workers share one stack: a platform-wide 'all' or 'off' changed every other worker's studio mid-test.
     const seeds = spec.match(/const seed = await seedE2eStudio\(\);\n/g) ?? [];
     expect(seeds.length).toBeGreaterThan(0);
-    expect(spec.match(/const seed = await seedE2eStudio\(\);\n  await enrollStudioInChartingRollout\(seed\.studioId\);/g) ?? []).toHaveLength(seeds.length);
+    const enrolled = spec.match(/const seed = await seedE2eStudio\(\);\n  await enrollStudioInChartingRollout\(seed\.studioId\);/g) ?? [];
+    const outside = spec.match(/const seed = await seedE2eStudio\(\);\n  expect\(await chartingRolloutEnabledFor\(seed\.studioId\)\)\.toBe\(false\);/g) ?? [];
+    expect(enrolled.length).toBeGreaterThan(0);
+    expect(outside).toHaveLength(2);
+    expect(enrolled.length + outside.length).toBe(seeds.length);
     expect(spec).not.toMatch(/setPlatformRolloutMode|update public\.platform_rollouts/);
     expect(spec).not.toMatch(/HONE_CHARTING_NEW_VIEW_STUDIO_IDS|test\.skip\(process\.env/);
   });
@@ -47,8 +51,16 @@ describe("e2e/charting-new-view.spec.ts", () => {
     expect(pay).toMatch(/configureFakeStripeOutcome/);
     expect(pay).not.toMatch(/supabase\.co|vercel\.app|sk_live|pk_live/);
   });
-  it("proves the rollout row took effect instead of skipping silently", () => {
-    expect(spec).toMatch(/the switch must exist: the studio must be enrolled in the platform rollout/);
+  it("proves both authorized roles get the switch before machine enrollment", () => {
+    for (const name of ["an owner outside the machine rollout", "outside the machine rollout, practitioners"]) {
+      const start = spec.indexOf(`test("${name}`);
+      expect(start).toBeGreaterThanOrEqual(0);
+      const nextCase = spec.indexOf('\ntest("', start + 1);
+      const body = spec.slice(start, nextCase === -1 ? undefined : nextCase);
+      expect(body).toContain("expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false)");
+      expect(body).toMatch(/await expect\([^\n]*\)\.toBeVisible\(\{ timeout: T \}\)/);
+      expect(body).not.toContain("await enrollStudioInChartingRollout");
+    }
   });
 });
 const DROPPED = /^(NEXT_PUBLIC_SUPABASE_.*|SUPABASE_.*|E2E_.*|HONE_LOCAL_DB_URL|STRIPE_SECRET_KEY|STRIPE_ALLOW_LIVE_MODE)$/;

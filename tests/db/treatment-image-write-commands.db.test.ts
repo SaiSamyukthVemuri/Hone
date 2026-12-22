@@ -381,6 +381,7 @@ describe("0168 — preserved protections and privileges", () => {
       "treatment_images_clear_stage_without_session",
       "treatment_images_enforce_integrity",
       "treatment_images_guard_finalized",
+      "treatment_images_note_chart_edit",
       "treatment_images_set_updated_at",
     ]);
   });
@@ -423,7 +424,7 @@ describe("0168 — preserved protections and privileges", () => {
         ],
       ],
     );
-    expect(r.rows).toHaveLength(4);
+    expect(r.rows).toHaveLength(5); // 0547 adds a second set_treatment_image_note form
     for (const row of r.rows) {
       const isHelper = row.proname === "treatment_image_actor";
       expect(row.auth_x, `${row.proname} authenticated`).toBe(!isHelper);
@@ -432,7 +433,7 @@ describe("0168 — preserved protections and privileges", () => {
     }
   });
 
-  it("27. all four are SECURITY DEFINER with an EMPTY search_path", async () => {
+  it("27. all five are SECURITY DEFINER with an EMPTY search_path", async () => {
     const r = await adminQuery(
       `select p.proname, p.prosecdef, array_to_string(p.proconfig, ',') cfg
          from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -446,7 +447,7 @@ describe("0168 — preserved protections and privileges", () => {
         ],
       ],
     );
-    expect(r.rows).toHaveLength(4);
+    expect(r.rows).toHaveLength(5); // 0547 adds a second set_treatment_image_note form
     for (const row of r.rows) {
       expect(row.prosecdef, `${row.proname} definer`).toBe(true);
       expect(row.cfg, `${row.proname} search_path`).toBe('search_path=""');

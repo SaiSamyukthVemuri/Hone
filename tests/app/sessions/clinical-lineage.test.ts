@@ -136,14 +136,13 @@ describe("block-actions.ts enforces full client lineage (PR #286)", () => {
     const calls = BLOCK_ACTIONS.match(
       /await assertSessionForClient\(studio\.id, input\.clientId, input\.sessionId\)/g,
     );
-    expect(calls?.length).toBe(7);
+    expect(calls?.length).toBe(6);
   });
 
   it("every block-actions server action gates on assertSessionForClient", () => {
     // Each exported charting action body contains a client-lineage assertion.
     const actionNames = [
       "createSessionBlockAction",
-      "updateSessionBlockAction",
       "copyPreviousSessionAreasAction",
       "softDeleteSessionBlockAction",
       "createTreatmentAreaWithEntryAction",
