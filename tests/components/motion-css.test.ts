@@ -150,6 +150,24 @@ describe("a layer that opens", () => {
   });
 });
 
+describe("content that replaces other content", () => {
+  const frames = () => {
+    const out: Array<{ name: string; props: Array<[string, string]> }> = [];
+    css.walkAtRules("keyframes", (k) => {
+      if (!k.params.startsWith("hone-swap-")) return;
+      const props: Array<[string, string]> = [];
+      k.walkDecls((d) => { props.push([d.prop, flat(d.value)]); });
+      out.push({ name: k.params, props });
+    });
+    return out;
+  };
+  it("is readable from its first frame: the ground behind it changes, the words are never faded", () => {
+    expect(frames().map((f) => f.name).sort()).toEqual(["hone-swap-even", "hone-swap-odd"]);
+    // visual-kit-tokens.test.ts holds every text colour to 4.5:1 on this ground.
+    for (const f of frames()) expect(f.props).toEqual([["background-color", "var(--color-surface-sunken)"]]);
+  });
+});
+
 describe("limits", () => {
   it("animates paint, not layout: native disclosure height is the only exception", () => {
     const layout = /(^|[\s,])(height|width|top|left|right|bottom|margin|padding|inset|grid-template-rows|max-height|all)(?=[\s,]|$)/;

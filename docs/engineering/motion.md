@@ -57,7 +57,8 @@ Keep the indicator mounted on every tab. It fades and widens in place, so nothin
 
 ## Content that replaces other content
 
-`ContentSwap` fades its content in when `swapKey` changes. It never remounts and never fades on first render.
+`ContentSwap` puts a light tint behind its content when `swapKey` changes and fades the tint away. The words are never
+faded, so they can be read from the first frame. It never remounts and does nothing on first render.
 
 ```tsx
 import { ContentSwap } from "@/components/motion/content-swap";
@@ -67,7 +68,7 @@ import { ContentSwap } from "@/components/motion/content-swap";
 ```
 
 For content that replaces a Suspense fallback, add `reveal` inside the boundary: `<ContentSwap reveal>…</ContentSwap>`.
-It fades when the content arrives later and does nothing for content already in the server's page.
+The tint shows when the content arrives later. Content already in the server's page gets nothing.
 
 ## Something that opens and closes
 

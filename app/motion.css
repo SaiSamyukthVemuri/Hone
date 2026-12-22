@@ -277,8 +277,10 @@
   }
 }
 
-/* CONTENT THAT REPLACES OTHER CONTENT fades in where it stands. `ContentSwap`
- * alternates the two names, which restarts the fade without remounting anything. */
+/* CONTENT THAT REPLACES OTHER CONTENT arrives on a tint that fades away behind it.
+ * The words are at full strength from the first frame: fading them took small text
+ * below 4.5:1 while people were already reading it. `ContentSwap` alternates the two
+ * names, which restarts the tint without remounting anything. */
 @media not print {
   [data-swap="odd"] {
     animation: hone-swap-odd var(--hone-duration-ui) ease-out;
@@ -289,12 +291,12 @@
 }
 @keyframes hone-swap-odd {
   from {
-    opacity: 0;
+    background-color: var(--color-surface-sunken);
   }
 }
 @keyframes hone-swap-even {
   from {
-    opacity: 0;
+    background-color: var(--color-surface-sunken);
   }
 }
 
