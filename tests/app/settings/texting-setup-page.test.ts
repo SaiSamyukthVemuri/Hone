@@ -24,7 +24,7 @@ vi.mock("@/lib/sms/studio-sender", async (load) => ({ ...(await load<object>()),
 vi.mock("@/lib/sms/studio-pause", async (load) => ({ ...(await load<object>()), readStudioSmsPauseState: m.pause }));
 vi.mock("@/lib/sms/kappa-carrier-review", () => ({ readSimulatedRegistration: m.registration }));
 vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: m.smsCountry }));
-vi.mock("@/lib/sms/studio-allowlist", async (load) => ({ ...(await load<object>()), studioMaySendSms: m.listed }));
+vi.mock("@/lib/sms/studio-allowlist", async (load) => ({ ...(await load<object>()), studioMaySendSms: m.listed, studioMaySetUpOwnNumber: m.listed }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerWebhookUrls: () => ({}) }));
 vi.mock("@/lib/sms/test-phone-verification", () => ({ pickerVerificationProvider: () => ({}) }));
 vi.mock("@/lib/sms/customer-profile", async (load) => ({ ...(await load<object>()), createCustomerProfileStore: () => ({ read: m.profile }) }));

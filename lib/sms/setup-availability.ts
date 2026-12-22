@@ -2,7 +2,7 @@ import "server-only";
 import { businessFormConfigured } from "./customer-profile";
 import { pickerProviderKind, pickerWebhookUrls } from "./sender-picker";
 import type { SetupPath } from "./setup-consent";
-import { studioMaySendSms } from "./studio-allowlist";
+import { studioMaySetUpOwnNumber } from "./studio-allowlist";
 import { pickerVerificationProvider } from "./test-phone-verification";
 import { tollFreeFormConfigured } from "./toll-free-verification";
 
@@ -20,7 +20,7 @@ export function verificationEnv(kind: "live" | "fake" | null): Readonly<Record<s
 // Constraint: the same checks the setup actions refuse on, so no offered number choice can dead-end.
 export function ownNumberSetupOpen(studioId: string, path: Exclude<SetupPath, "shared">): boolean {
   const kind = pickerProviderKind(process.env);
-  if (!kind || !pickerWebhookUrls(process.env) || !studioMaySendSms(studioId)) return false;
+  if (!kind || !pickerWebhookUrls(process.env) || !studioMaySetUpOwnNumber(studioId)) return false;
   return path === "toll_free" ? tollFreeFormOpen() : pickerVerificationProvider(kind) !== null;
 }
 

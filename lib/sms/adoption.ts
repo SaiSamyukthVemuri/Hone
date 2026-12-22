@@ -2,7 +2,7 @@ import "server-only";
 import { fenceProviderMutations } from "./provider/fenced";
 import { TOLL_FREE_E164, type SmsProvisioningProvider } from "./provider/types";
 import { canonicalClaimPhoneNumber } from "./claim-phone-number";
-import { STUDIO_NOT_ALLOWLISTED, studioMaySendSms } from "./studio-allowlist";
+import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpOwnNumber } from "./studio-allowlist";
 import { STUDIO_SMS_PAUSED, studioSmsPaused } from "./studio-pause";
 import { safeResourceId } from "./provider/association";
 import type { NumberAssociation } from "./provider/types";
@@ -67,7 +67,7 @@ export async function adoptExistingStudioSmsSender(
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
 
-  if (!studioMaySendSms(input.studioId)) {
+  if (!studioMaySetUpOwnNumber(input.studioId)) {
     return { ok: false, result: "refused", reason: STUDIO_NOT_ALLOWLISTED };
   }
   if (await studioSmsPaused(input.studioId)) {

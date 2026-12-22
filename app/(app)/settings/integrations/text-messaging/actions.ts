@@ -16,7 +16,7 @@ import {
   pickerVerificationProvider,
   startOwnerTestVerification,
 } from "@/lib/sms/test-phone-verification";
-import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
+import { studioMaySetUpOwnNumber } from "@/lib/sms/studio-allowlist";
 import { studioSmsPaused } from "@/lib/sms/studio-pause";
 import {
   fakeSmsProvisioningProvider,
@@ -233,7 +233,7 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
   const out = await startOwnerTestVerification({
     store: ctx.testVerifications,
     provider,
-    studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),
+    studioMaySend: async (studioId: string) => studioMaySetUpOwnNumber(studioId) && !(await studioSmsPaused(studioId)),
     phoneSuppression: (e164: string) => lookupPhoneWideSuppression(ctx.admin, e164),
     env: ctx.env,
     studioId: ctx.actor.studioId,

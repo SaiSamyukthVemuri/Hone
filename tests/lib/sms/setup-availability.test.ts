@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ kind: vi.fn(), webhooks: vi.fn(), listed: vi.fn(), verify: vi.fn() }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerWebhookUrls: m.webhooks }));
-vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySendSms: m.listed }));
+vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySetUpOwnNumber: m.listed }));
 vi.mock("@/lib/sms/test-phone-verification", () => ({ pickerVerificationProvider: m.verify }));
 import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 
@@ -22,7 +22,7 @@ describe("a number choice is open only when the actions behind it would accept i
   it("open when every piece is in place", () => expect(open()).toEqual([true, true]));
   it.each<[string, () => void]>([
     ["no number provider", () => m.kind.mockReturnValue(null)],
-    ["the studio is not on Hone's list", () => m.listed.mockReturnValue(false)],
+    ["the studio may not set up its own number", () => m.listed.mockReturnValue(false)],
     ["no address for replies", () => m.webhooks.mockReturnValue(null)],
   ])("shut for both when there is %s", (_name, remove) => {
     remove();

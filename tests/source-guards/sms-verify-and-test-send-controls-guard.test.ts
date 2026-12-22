@@ -49,7 +49,7 @@ describe("Twilio Verify challenges", () => {
     const callers = appCode().filter((f) => /\bstartOwnerTestVerification\(/.test(read(f)) && f !== "lib/sms/test-phone-verification.ts");
     expect(callers).toEqual(["app/(app)/settings/integrations/text-messaging/actions.ts"]);
     const action = read(callers[0]);
-    expect(action).toContain("studioMaySend: async (studioId: string) => studioMaySendSms(studioId) && !(await studioSmsPaused(studioId)),");
+    expect(action).toContain("studioMaySend: async (studioId: string) => studioMaySetUpOwnNumber(studioId) && !(await studioSmsPaused(studioId)),");
     expect(action).not.toMatch(/studioMaySend:\s*\(\)\s*=>/);
     expect(action.match(/pickerVerificationProvider\([^)]*\)/g)).toEqual([
       "pickerVerificationProvider(pickerProviderKind(ctx.env)",
@@ -87,7 +87,7 @@ describe("provisioning test texts", () => {
     expect(callers).toEqual(["lib/sms/adoption.ts", "lib/sms/provisioning.ts"]);
     for (const f of callers) {
       const src = read(f);
-      const gate = src.indexOf("if (!studioMaySendSms(input.studioId)) {");
+      const gate = src.indexOf("if (!studioMaySetUpOwnNumber(input.studioId)) {");
       expect(gate, f).toBeGreaterThan(-1);
       expect(gate, f).toBeLessThan(src.indexOf("await input.store.claim("));
       expect(gate, f).toBeLessThan(src.indexOf("sendProvisioningTest("));
