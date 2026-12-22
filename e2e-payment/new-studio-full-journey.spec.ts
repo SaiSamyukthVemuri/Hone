@@ -364,6 +364,7 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
     await expect(moneyIn).toContainText("$130.00", { timeout: T });
   });
 
-  expect(outside.filter((host) => /stripe|resend|twilio/.test(host)), "no browser reached a provider").toEqual([]);
+  // The booking and portal pages ask for Stripe's browser script as they load; openContext refuses it like any outside request.
+  expect(outside.filter((host) => host !== "js.stripe.com" && /stripe|resend|twilio/.test(host)), "no browser asked a provider for anything else").toEqual([]);
   for (const { context } of [operator, owner, client]) await context.close();
 });
