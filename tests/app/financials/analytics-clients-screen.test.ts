@@ -391,3 +391,13 @@ describe("the Clients spreadsheet: exact rows with nonzero values", () => {
     expect(row(none, "Team members,")).toBe("Team members,Bookings with no team member (filtered)");
   });
 });
+describe("the Clients tab: a named client's part payment", () => {
+  it("is not counted as that client's paid money, and is left in the difference", () => {
+    const extra = [...appointments, appt("part-paid", "completed", "2026-11-12T15:00:00Z", "pr-1", "client-part")];
+    const withMoney = { ...money, settlementRows: [...money.settlementRows, { appointmentId: "part-paid", method: "paid_cash", amountCents: 2000, currency: "cad", quotedAmountCents: 9000 }] };
+    const v = view({}, { current: { ok: true, value: { appointments: extra, money: { ok: true, value: withMoney as never } } }, followThrough: { ok: true, value: { past: extra, future: [] } } });
+    const r = v.clientsReconciliation;
+    expect(r && r.available && r.value.clientsPaidCents).toBe(9000 + 9500 + 3000);
+    expect(r && r.available && r.value.differenceCents).toBe(2000);
+  });
+});
