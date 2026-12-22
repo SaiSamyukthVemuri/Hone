@@ -1,7 +1,7 @@
 import { channelMode, type ModeNotification, type ModeRow } from "@/lib/messages/channel-mode";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { formatSmsSenderNumber } from "./sender-display";
-import type { SenderApproval, SenderStatus } from "./sender-status";
+import { isTollFreeNumber, type SenderApproval, type SenderStatus } from "./sender-status";
 import type { SharedNumberState } from "./shared-number-setup";
 
 export const TEXT_NUMBER_HREF = "/settings/integrations/text-messaging";
@@ -145,6 +145,8 @@ function approvedNotSending(): Verdict {
   };
 }
 
+const TOLL_FREE_WAIT = " Each review usually takes 3 to 5 business days, and starts again if the carrier asks for changes.";
+
 function ownVerdict(facts: TextingFacts, sender: OwnSender): Verdict {
   switch (sender.status) {
     case "suspended":
@@ -165,7 +167,7 @@ function ownVerdict(facts: TextingFacts, sender: OwnSender): Verdict {
     case "not_filed":
       return unready("details_needed", NO_TEXTS, [fix("Send your business details for review.")]);
     case "pending":
-      return unready("waiting_for_approval", "The phone carrier is reviewing your number. No texts go to clients until it is approved.", [
+      return unready("waiting_for_approval", `The phone carrier is reviewing your number. No texts go to clients until it is approved.${isTollFreeNumber(sender.phoneNumber) ? TOLL_FREE_WAIT : ""}`, [
         carrier("The phone carrier has to approve your number."),
       ]);
     case "needs_changes":
@@ -212,7 +214,7 @@ function sharedVerdict(facts: TextingFacts): Verdict {
       ]);
     case "declined":
       return unready("declined", shared.reason ? `Reason given: ${shared.reason}` : NO_TEXTS, [
-        you("Choose a number of your own, or contact Hone support about the shared number.", CHOOSE_NUMBER),
+        you("Correct your details and ask again, or choose a number of your own.", OPEN_NUMBER),
       ]);
     case "approved":
       return approvedNotSending();

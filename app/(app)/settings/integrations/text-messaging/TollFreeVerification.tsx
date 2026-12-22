@@ -70,7 +70,7 @@ export function TollFreeVerification({ canSubmit, simulatedPending = false }: { 
         <>
           <p className="text-sm">
             Carriers approve a toll-free number before it can text clients. Answer a few questions about your studio here; Hone
-            sends them to the carrier. You do not need your own Twilio account.
+            sends them to the carrier. You do not need to open an account anywhere else.
           </p>
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">How does your studio operate?</legend>

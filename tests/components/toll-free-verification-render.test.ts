@@ -16,7 +16,7 @@ describe("the toll-free verification step on the texting page", () => {
     const h = html(true);
     expect(h).toContain("I work for myself (sole proprietor)");
     expect(h).toContain("My studio is a registered business");
-    expect(h).toContain("You do not need your own Twilio account.");
+    expect(h).toContain("You do not need to open an account anywhere else.");
     expect(h).toContain("Open the verification form");
     expect(h).toContain("Check the carrier&#x27;s answer now");
   });
