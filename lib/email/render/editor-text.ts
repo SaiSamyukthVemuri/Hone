@@ -25,6 +25,10 @@ export const FIELD_LABELS: Readonly<Record<FieldKey, string>> = {
   "refund.originalAmount": "Original payment",
 };
 
+// Constraint: the editor and the save check share these, so text the editor accepts is never refused on save.
+export const MESSAGE_TEXT_MAX = 4000;
+export const MESSAGE_BLOCKS_MAX = 50;
+
 const KEY_BY_LABEL = new Map(Object.entries(FIELD_LABELS).map(([k, v]) => [v.toLowerCase(), k as FieldKey]));
 
 export const fieldToken = (key: FieldKey) => `{${FIELD_LABELS[key]}}`;
@@ -79,4 +83,11 @@ export function textToRich(text: string, allowed: ReadonlySet<FieldKey>): RichTe
     }
   }
   return blocks;
+}
+
+export function messageProblem(blocks: RichText): string | null {
+  if (blocks.length > MESSAGE_BLOCKS_MAX) return `This message has ${blocks.length} paragraphs. Shorten it to ${MESSAGE_BLOCKS_MAX} or fewer to save.`;
+  const longest = Math.max(0, ...blocks.map((b) => (b.type === "list" ? b.items.length : 0)));
+  if (longest > MESSAGE_BLOCKS_MAX) return `One list has ${longest} lines. Shorten it to ${MESSAGE_BLOCKS_MAX} or fewer to save.`;
+  return null;
 }

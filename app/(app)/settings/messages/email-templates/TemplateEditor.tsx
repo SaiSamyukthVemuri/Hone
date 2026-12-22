@@ -9,7 +9,7 @@ import { CONTROL_DISABLED, FOCUS_RING, LEAF_CONTROL_PRESS, cx } from "@/componen
 const PRESSABLE = cx(LEAF_CONTROL_PRESS, FOCUS_RING, CONTROL_DISABLED);
 import { BRAND_SWATCHES, DESIGNS, resolveTheme } from "@/lib/email/render/designs";
 import { darkPreviewHtml } from "@/lib/email/render/dark-preview";
-import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
+import { FIELD_LABELS, MESSAGE_TEXT_MAX, fieldToken, inlinesToText, messageProblem, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
 import { isHexColor } from "@/lib/email/render/contrast";
 import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
 import { sampleCaption, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
@@ -97,13 +97,15 @@ function InlineField(props: { label: string; value: Inline[]; allowed: ReadonlyS
 function RichField(props: { label: string; value: RichText; allowed: ReadonlySet<FieldKey>; onChange: (v: RichText) => void }) {
   const { focus } = useContext(FocusContext);
   const [text, setText] = useState(() => richToText(props.value));
+  const problem = messageProblem(props.value);
   const set = (v: string) => {
     setText(v);
     props.onChange(textToRich(v, props.allowed));
   };
   return (
     <FieldLabel label={props.label} hint="A blank line starts a new paragraph. Start lines with “- ” for a list.">
-      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={4000} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: false })} onChange={(e) => set(e.target.value)} />
+      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={MESSAGE_TEXT_MAX} aria-invalid={problem ? true : undefined} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: false })} onChange={(e) => set(e.target.value)} />
+      {problem && <span role="alert" className="text-xs text-danger-fg">{problem}</span>}
     </FieldLabel>
   );
 }

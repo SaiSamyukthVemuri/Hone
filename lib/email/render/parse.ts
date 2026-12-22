@@ -1,5 +1,5 @@
 import { isHexColor } from "./contrast";
-import { FIELD_LABELS } from "./editor-text";
+import { FIELD_LABELS, MESSAGE_BLOCKS_MAX, MESSAGE_TEXT_MAX } from "./editor-text";
 import { TEMPLATES, type TemplateKey } from "./registry";
 import {
   CARE_SOURCES,
@@ -20,9 +20,9 @@ import {
   type TemplateContent,
 } from "./types";
 
-const MAX_TEXT = 2000;
+const MAX_TEXT = MESSAGE_TEXT_MAX;
 const MAX_INLINES = 200;
-const MAX_BLOCKS = 50;
+const MAX_BLOCKS = MESSAGE_BLOCKS_MAX;
 const MAX_SECTIONS = 20;
 const MAX_TEXT_SECTIONS = 5;
 const SECTION_ID = /^[a-z][a-z0-9-]{0,39}$/;
