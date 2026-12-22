@@ -109,6 +109,17 @@ describe("base rules for controls", () => {
   });
 });
 
+describe("a keyboard user's focus ring", () => {
+  it("is there on the first frame of every shared control, not faded in with its shadow", () => {
+    const eased = declared("transition-duration").filter((d) => /^\.hone-transition-(press|ui)$/.test(d.selector) && d.at === "").map((d) => d.selector);
+    expect(eased.sort()).toEqual([".hone-transition-press", ".hone-transition-ui"]);
+    const instant = rule((r) => r.selector.includes(".hone-transition-ui:focus-visible"));
+    expect(instant.selector).toContain(".hone-transition-press:focus-visible");
+    expect(value(instant, "transition-duration")).toBe("0s");
+    expect(around(instant)).toBe("");
+  });
+});
+
 describe("a layer that opens", () => {
   const ruleOf = (d: Declaration): string => {
     let p: unknown = d.parent;

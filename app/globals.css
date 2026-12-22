@@ -272,6 +272,12 @@
 .hone-transition-ui {
   transition-duration: var(--hone-duration-ui);
 }
+/* The ring is a shadow, so it would fade in with the rest. A keyboard user sees
+ * it on the first frame (DESIGN.md law 6). */
+.hone-transition-press:focus-visible,
+.hone-transition-ui:focus-visible {
+  transition-duration: 0s;
+}
 
 /* Reduced motion: the primitives become instant rather than losing their
  * state change. 1ms (not 0) so transitionend still fires for anything that
