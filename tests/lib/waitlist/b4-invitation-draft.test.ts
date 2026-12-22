@@ -862,6 +862,9 @@ describe("this module is UNREACHABLE from the application", () => {
     "app/(app)/waitlist/over-invite/page.tsx", // same owner page, at the standalone route
     // The background route that sends the owner's CONFIRMED batches (cron pattern): the same delivery function, reached through the run module.
     "app/api/cron/waitlist-invitation-batches/route.ts",
+    // Synthetic Kappa's text simulator calls the same owner invite action; every other build refuses it before any read.
+    ...["BusinessProfile.tsx", "SharedNumberReview.tsx", "SyntheticVerification.tsx", "TextSimulator.tsx", "TollFreeVerification.tsx", "page.tsx", "simulator-actions.ts", "simulator-visits.ts"]
+      .map((file) => `app/(app)/settings/integrations/text-messaging/${file}`),
   ];
 
   it("no prototype entry point is reachable from the SHIPPED APPLICATION, at ANY depth", { timeout: 30_000 }, () => {

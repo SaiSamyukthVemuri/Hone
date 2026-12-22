@@ -4,12 +4,14 @@ import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import {
+  checkStopReachAction,
+  inviteNextWaitlistPersonAction,
   openSimulatedConsentAction,
   sendSimulatedTextAction,
   simulateDeliveryAction,
   simulateReplyAction,
 } from "./simulator-actions";
-import { SIMULATED_TEXT_LABELS, type SimulatedDelivery, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
+import { SIMULATED_TEXT_LABELS, SIMULATOR_CANCELLATION_NOTE, type SimulatedDelivery, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
 
 export type SimulatorVisit = { id: string; label: string };
 
@@ -90,6 +92,8 @@ export function TextSimulator({ visits }: { visits: SimulatorVisit[] }) {
               <Button type="button" disabled={pending} onClick={() => run(() => sendSimulatedTextAction({ appointmentId: visitId, kind, carrier: "accepts" }))}>Send simulated text</Button>
               <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => sendSimulatedTextAction({ appointmentId: visitId, kind, carrier: "unreachable" }))}>Fail this send</Button>
             </div>
+            <p className="text-sm">Fail a send, then send it to see the retry. Send it again to see the duplicate refused.</p>
+            <p className="text-sm">{SIMULATOR_CANCELLATION_NOTE}</p>
           </div>
           <div className="flex flex-col gap-2">
             <h4 className="text-sm font-medium">3. Delivery report</h4>
@@ -107,11 +111,17 @@ export function TextSimulator({ visits }: { visits: SimulatorVisit[] }) {
               {(["STOP", "START", "HELP"] as const).map((reply) => (
                 <Button key={reply} type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateReplyAction(visitId, reply))}>Reply {reply}</Button>
               ))}
+              <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => checkStopReachAction(visitId))}>Check another studio after STOP</Button>
             </div>
+          </div>
+          <div className="flex flex-col gap-2">
+            <h4 className="text-sm font-medium">5. Waitlist invitation</h4>
+            <div><Button type="button" variant="secondary" disabled={pending} onClick={() => run(inviteNextWaitlistPersonAction)}>Invite the next person on your waitlist</Button></div>
           </div>
           <div role="status" className="flex flex-col gap-2 text-sm">
             {result ? <p>{result.message}</p> : null}
             {result?.body ? <p className="whitespace-pre-wrap break-words rounded-md border border-line p-3">{result.body}</p> : null}
+            {result?.note ? <p>{result.note}</p> : null}
             {result?.consentPath ? <a className="underline" href={result.consentPath} target="_blank" rel="noreferrer">Open the client&apos;s agreement page</a> : null}
           </div>
         </>

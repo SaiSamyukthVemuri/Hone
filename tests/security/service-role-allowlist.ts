@@ -177,7 +177,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/settings/integrations/text-messaging/simulator-actions.ts",
     purpose: "HON-93 synthetic Kappa only: the owner's simulated carrier answers, texts, delivery reports and replies.",
-    why: "simulatorOwner() refuses unless the build carries KAPPA_OWNER_ACCEPTANCE and the signed-in practitioner owns the studio, before the admin client is built. The studio comes from the session; the appointment and client are read through that session. The admin client drives only the existing service-only SMS commands and one read of the studio's own ledger row. No real provider is reached: sends happen only inside simulateTexts, from a synthetic 555 number, and webhooks are signed with a per-process random key.",
+    why: "simulatorOwner() refuses unless the build carries KAPPA_OWNER_ACCEPTANCE and the signed-in practitioner owns the studio, before the admin client is built. The studio comes from the session; the appointment and client are read through that session. The admin client drives only the existing service-only SMS commands, including 0576's decision on this studio's own waiting request, and one read of the studio's own ledger row. The STOP check looks up another studio on the shared number and returns only whether the phone is stopped there, never which studio. No real provider is reached: sends happen only inside simulateTexts, from a synthetic 555 number, and webhooks are signed with a per-process random key.",
     scopeGuard: "getCurrentPractitionerWithStudio",
   },
   {

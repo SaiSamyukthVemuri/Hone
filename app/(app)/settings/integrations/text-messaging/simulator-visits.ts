@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { onSyntheticKappa } from "@/lib/sms/kappa-simulation";
+import { isUsSmsNumber, normalizePhoneForSms } from "@/lib/sms/phone";
 import type { SimulatorVisit } from "./TextSimulator";
 
 const MAX_VISITS = 20;
@@ -19,12 +20,12 @@ export async function readSimulatorVisits(session: SupabaseClient, studio: { id:
   if (visits.error || !visits.data?.length) return [];
   const clients = await session
     .from("clients")
-    .select("id, name")
+    .select("id, name, phone")
     .eq("studio_id", studio.id)
     .not("phone", "is", null)
     .in("id", [...new Set(visits.data.map((v) => v.client_id))]);
   if (clients.error) return [];
-  const names = new Map(clients.data.map((c) => [c.id, c.name]));
+  const names = new Map(clients.data.map((c) => [c.id, isUsSmsNumber(normalizePhoneForSms(c.phone) ?? "") ? `${c.name} (US phone)` : c.name]));
   const when = new Intl.DateTimeFormat("en-US", { timeZone: studio.timezone, dateStyle: "medium", timeStyle: "short" });
   return visits.data.flatMap((v) => (names.has(v.client_id) ? [{ id: v.id, label: `${names.get(v.client_id)}, ${when.format(new Date(v.starts_at))}` }] : []));
 }
