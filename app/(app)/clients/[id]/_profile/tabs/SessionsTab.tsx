@@ -249,7 +249,7 @@ export function SessionsTab(props: Props) {
           </nav>
         )}
       </section>
-      {timeline.otherAppointments.length > 0 && <ClientAppointmentTimeline clientId={clientId} rows={timeline.otherAppointments} />}
+      {timeline.otherAppointments.length > 0 && <ClientAppointmentTimeline clientId={clientId} rows={timeline.otherAppointments} canEdit={props.isOwner} />}
     </div>
   );
 }

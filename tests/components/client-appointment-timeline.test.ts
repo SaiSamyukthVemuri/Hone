@@ -110,7 +110,7 @@ describe("client profile Sessions tab embeds the appointment timeline", () => {
   });
   it("renders appointments outside the treatment timeline with the resolved client id", () => {
     expect(TAB_SOURCE).toMatch(
-      /<ClientAppointmentTimeline clientId=\{clientId\} rows=\{timeline\.otherAppointments\} \/>/,
+      /<ClientAppointmentTimeline clientId=\{clientId\} rows=\{timeline\.otherAppointments\} canEdit=\{props\.isOwner\} \/>/,
     );
     expect(PAGE_SOURCE).toMatch(
       /planSessionTimeline\(sessions, appointmentTimeline, visitNowMs, sp\.sessions_page\)/,

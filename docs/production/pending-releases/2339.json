@@ -1,0 +1,8 @@
+{
+  "pr": 2339,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0517_edit_appointment.sql"],
+  "release_receipt": "01-ops/2339-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The edit form calls edit_appointment and reads studios.appointment_edit_notice_enabled, both added by 0517, which itself requires 0507's rearm_appointment_reminders; apply 0507 and 0517 before deploying."
+}

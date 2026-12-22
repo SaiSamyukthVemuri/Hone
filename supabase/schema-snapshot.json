@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 339,
+    "count": 340,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "601b274f4dbf813749c9437f5ca00e124a3c17949956b9bf40e076132988da77"
+    "sha256": "1dfdedff3df7a2470199f39d5be38939a167cb29f187cf4013fe02c4da5ccb1d"
   },
   "public": {
     "tables": [
@@ -387,6 +387,7 @@
       "delivery_concerns_server_defaults",
       "discard_client_note_draft",
       "dismiss_attention_item",
+      "edit_appointment",
       "edit_client_pinned_note",
       "edit_session_started_at",
       "edit_studio_portal_presentation",

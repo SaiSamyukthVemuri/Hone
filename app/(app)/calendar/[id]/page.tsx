@@ -15,6 +15,7 @@ import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { referralSourceLabel } from "@/lib/booking/referral-source";
 import { resolveTimeFormat } from "@/lib/booking/tz";
 import { MoveAppointmentButton } from "../MoveAppointmentButton";
+import { EditAppointmentButton } from "../EditAppointmentButton";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { loadLastChartedTreatmentForClient } from "@/lib/sessions/last-treatment-loader";
 import {
@@ -588,12 +589,14 @@ export default async function AppointmentDetailPage({
         <>
           <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
             <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
-              Reschedule
+              Change this appointment
             </h2>
             <p className="text-xs text-neutral-500">
-              Move this appointment to a new time. Same appointment and details,
-              only the time changes, and the client is notified.
+              Edit the service, length, time or notes. It stays the same appointment.
             </p>
+            {(isOwner || data.practitioner_id === practitioner.id) && (
+              <EditAppointmentButton appointmentId={id} variant="primary" showPrices />
+            )}
             <MoveAppointmentButton
               appointment={{
                 id,
