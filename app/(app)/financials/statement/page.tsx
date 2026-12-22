@@ -38,7 +38,11 @@ export default async function StatementPage({ searchParams }: { searchParams: Pr
     const currency: PaymentCurrency | null = jurisdiction.ok ? jurisdiction.jurisdiction.currency : null;
     return { jurisdiction, currency, view: await timed("statements.domain", () => loadStatementView(practitioner, studio, month, currency)) };
   }
-  const [{ jurisdiction, currency, view }, finder] = await Promise.all([readMonth(), loadFinderState(practitioner, studio)]);
+  const monthRead = readMonth();
+  // Constraint: a failed month read still throws at its own await; this only stops an early unhandled rejection.
+  monthRead.catch(() => undefined);
+  const finder = await loadFinderState(practitioner, studio);
+  const { jurisdiction, currency, view } = await monthRead;
   return (
     <div className="bg-surface min-[1140px]:-mx-[45px]">
       <StatementView

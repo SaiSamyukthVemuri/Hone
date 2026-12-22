@@ -31,7 +31,11 @@ export default async function StatementsClientsPage({ searchParams }: { searchPa
     const currency: PaymentCurrency | null = jurisdiction.ok ? jurisdiction.jurisdiction.currency : null;
     return { currency, read: await timed("statements.domain", () => loadStatementDirectory(practitioner, studio, currency, month, now)) };
   }
-  const [{ currency, read }, finder] = await Promise.all([readMonth(), loadFinderState(practitioner, studio)]);
+  const monthRead = readMonth();
+  // Constraint: a failed month read still throws at its own await; this only stops an early unhandled rejection.
+  monthRead.catch(() => undefined);
+  const finder = await loadFinderState(practitioner, studio);
+  const { currency, read } = await monthRead;
   const directory: ClientsViewProps["directory"] =
     read.access === "granted" && read.ok ? { ok: true, value: read.directory } : { ok: false, reason: read.access === "granted" && !read.ok ? read.reason : "read_failed" };
 

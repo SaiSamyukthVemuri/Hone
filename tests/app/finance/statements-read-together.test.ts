@@ -48,6 +48,11 @@ describe("the statements client search loads alongside the figures", () => {
     h.jurisdiction.mockImplementation(async () => { await settle(); return cad; });
     await expect(open()).rejects.toThrow("no session");
   });
+  it.each([["Clients", clientsPage], ["Studio", studioPage]])("%s: a month read that throws first still fails the page", async (_name, open) => {
+    h.jurisdiction.mockRejectedValue(new Error("month failed"));
+    h.finder.mockImplementation(async () => { await settle(); return { state: "ok", clients: [], lastVisits: null }; });
+    await expect(open()).rejects.toThrow("month failed");
+  });
   it("the studio's currency is still known before the month is read", async () => {
     await clientsPage();
     expect(h.directory.mock.calls[0][2]).toBe("cad");

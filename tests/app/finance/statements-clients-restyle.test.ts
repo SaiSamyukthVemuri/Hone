@@ -56,7 +56,7 @@ describe("Find a client on the Studio tab", () => {
   });
   it("the Studio page loads the finder only after the owner gate (source guard)", () => {
     const src = readFileSync("app/(app)/financials/statement/page.tsx", "utf8");
-    expect(src.indexOf('practitioner.role !== "owner"')).toBeLessThan(src.indexOf(" loadFinderState(practitioner"));
+    expect(src.indexOf('practitioner.role !== "owner"')).toBeLessThan(src.indexOf("await loadFinderState("));
     expect(src).toContain("finder={finder}");
   });
   it("the Studio view tells the finder it has no month counts, so a result states none (source guard)", () => {

@@ -345,7 +345,7 @@ describe("what reaches the browser, and where a last visit date may go", () => {
     for (const f of ["app/(app)/financials/statements/page.tsx", "app/(app)/financials/statement/page.tsx"]) {
       const page = strip(read(f));
       const gate = page.indexOf('practitioner.role !== "owner"');
-      const call = page.indexOf(" loadFinderState(practitioner");
+      const call = page.indexOf("await loadFinderState(");
       expect(gate, f).toBeGreaterThan(-1);
       expect(call, f).toBeGreaterThan(gate);
     }
