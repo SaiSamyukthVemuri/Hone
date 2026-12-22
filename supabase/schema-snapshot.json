@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 339,
+    "count": 340,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "ec829da8cc9918581dc701d1b1797fa25df72b6fb728c3ef60bd33d1aaad2b84"
+    "sha256": "33836f8735d81608350e488aae075d2e53b8be2b5c1c5b5282558127521989df"
   },
   "public": {
     "tables": [
@@ -482,6 +482,7 @@
       "link_waitlist_followup_appointment",
       "list_dismissed_attention",
       "list_platform_rollout",
+      "list_waitlist_invitations_to_remind",
       "list_waitlist_times_feedback",
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
@@ -571,8 +572,10 @@
       "public_cancel_appointment_with_token",
       "public_reschedule_slot_candidates",
       "read_waitlist_admission_round_consumed",
+      "read_waitlist_entry_for_client_email",
       "read_waitlist_followup_status",
       "read_waitlist_followups",
+      "read_waitlist_invitation_for_client_email",
       "reading_write_share_lock_block",
       "rebuild_blockout_reservations_for_studio_tz",
       "rebuild_recurring_break_occurrences_for_studio_tz",
