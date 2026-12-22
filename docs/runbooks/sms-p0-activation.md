@@ -520,6 +520,9 @@ Each write needs the owner's per-change approval. For each message id:
    as `p_phone_hashes`, `p_active_key_id` and `p_key_ids`. No script prints them for a real number, so that case needs a small reviewed tool first.
 4. Run the count again. A stamp that still has no ledger STOP keeps blocking its row. Leave it, and report how many are left.
 
+A client who sent STOP before this release and START after it stays on email. `0409` copies no consent over a STOP, so they must agree
+again on the booking form, and the reply to START says texts cannot be turned back on from there. START does undo a STOP this release took.
+
 A STOP recorded late counts from the moment it is recorded. If that client has already texted START, the STOP blocks them again until they
 send START once more. That is the safe direction.
 
@@ -577,6 +580,7 @@ A STOP taken by this release keeps working after a rollback: its inbound route s
   3. Record the rest oldest first with `public.record_sms_keyword`, as in §6, *STOPs the older application took*. Record the STOPs only, never a START: a client who sent both stays stopped until they send START again.
   4. Roll forward. Then list once more from step 1 up to the moment the deploy went live, and record any that arrived in between.
 - **Back to the application before this release after `0409`/`0410` are applied: row-consent rules return** (documented, not changed). Main reads only the client row: row consent and no row stamp means texts. Consent recorded only in the ledger (per purpose, per wording version) is not read. Before this rollback, the operator counts (read-only) the clients whose row shows consent but whose latest ledger consent covers fewer purposes than main would text. If any exist, turn the confirmation and reminder switches off for their studios first.
+- **The older application sends what this release held back, if it is still due:** reminders to a US phone (the carrier refuses them) and to a phone the studio changed after `0409`. Nothing already sent goes again.
 - **START does not clear row stamps** (documented, fails closed). A START lifts the STOP in the ledger only. After a rollback to main, a client who sent START stays stopped there until they opt in again.
 - **Bookings taken by main during a rollback: copy their consents when you roll forward** (§6, *Consents the older application took*). Main records consent on the row only. Rolled forward, the stack reads such a consent as needing renewal, so those clients get email until it is copied.
 - **Below this release after `0427` is applied: the operator pause is not read** (documented, not changed). The older application does not call `studio_sms_pause_state`. Before this rollback, turn off every switch (§4) for each paused studio; a paused studio's switches stay off until it is unpaused.
