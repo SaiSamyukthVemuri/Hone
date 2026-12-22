@@ -875,7 +875,7 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
       "The full list behind the dashboard's 'N visits not finished · View all' line (HON-45). A drill-down from the dashboard, not a destination to search for.",
   },
   {
-    route: "/dashboard/no-next-booking",
+    route: "/dashboard/no-next-visit",
     reason:
       "The owner's list behind the dashboard's 'Clients with no next booking' tile. A drill-down from the dashboard, not a destination to search for.",
   },

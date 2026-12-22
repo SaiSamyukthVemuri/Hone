@@ -5,7 +5,7 @@ export type OpenStretch = { startMs: number; endMs: number };
 
 type OpenDay = Pick<DaySlotInput, "dateStr" | "tz" | "duration" | "buffer" | "openTime" | "closeTime" | "reservations">;
 
-// Constraint: a stretch is time where buildDaySlots can still place a whole visit of this length; the two must agree.
+// Constraint: must agree with buildDaySlots on where a whole visit of this length still fits.
 export function openStretches(day: OpenDay, now: Date): OpenStretch[] {
   const neededMs = day.duration * 60_000;
   const bufferMs = Math.max(0, day.buffer) * 60_000;

@@ -25,7 +25,7 @@ Clients can see the practitioner's screen during a visit. By the owner's decisio
 
 * An owner sees seven tiles: appointments today, the next appointment, treatment hours and open time for the next 7 days, unfinished charting, clients needing attention, and clients with no next booking.
 * A practitioner sees five tiles about their own work only: today, the next appointment, treatment hours, charting within 24 hours and unfinished charting. No studio totals.
-* Each figure comes from the function its list or page uses (`lib/dashboard/tile-figures.ts`, `open-time.ts`, `no-next-booking.ts`, `unfinished-visits.ts`). The next appointment never names the client.
+* Each figure comes from the function its list or page uses (`lib/dashboard/tile-figures.ts`, `open-time.ts`, `no-next-visit.ts`, `unfinished-visits.ts`). The next appointment never names the client.
 * The tiles always describe today and the days ahead, also when another day is selected below them.
 * The role is checked on the server before any read. A failed read says "Not available", never zero.
 

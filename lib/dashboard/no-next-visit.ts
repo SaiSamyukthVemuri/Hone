@@ -6,7 +6,7 @@ import { fetchAllRows } from "@/lib/export/paginate";
 import { timed } from "@/lib/observability/perf-timing";
 import { createClient } from "@/lib/supabase/server";
 
-export const NO_NEXT_BOOKING_HREF = "/dashboard/no-next-booking";
+export const NO_NEXT_BOOKING_HREF = "/dashboard/no-next-visit";
 export const NO_NEXT_BOOKING_PAGE_SIZE = 25;
 
 export type ClientWithoutBooking = { clientId: string; name: string; lastVisit: string };

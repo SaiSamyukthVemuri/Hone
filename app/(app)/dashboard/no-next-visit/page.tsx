@@ -3,7 +3,7 @@ import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { INTERACTIVE_ROW, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { SuccessCheck } from "@/components/ui/success-check";
-import { loadClientsWithNoNextBooking, NO_NEXT_BOOKING_HREF, NO_NEXT_BOOKING_PAGE_SIZE } from "@/lib/dashboard/no-next-booking";
+import { loadClientsWithNoNextBooking, NO_NEXT_BOOKING_HREF, NO_NEXT_BOOKING_PAGE_SIZE } from "@/lib/dashboard/no-next-visit";
 import { practitionerFilterForScope, resolveRosterScope, rosterScopeParam, type RosterScope } from "@/lib/dashboard/roster-scope";
 import { parseUnfinishedPage } from "@/lib/dashboard/unfinished-visits";
 import { getPractitionersForStudio, requirePractitionerWithStudio } from "@/lib/supabase/queries";

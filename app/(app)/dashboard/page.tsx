@@ -125,7 +125,7 @@ import {
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
 import { OwnerTiles, PractitionerTiles } from "./dashboard-tiles";
-import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-booking";
+import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-visit";
 import { loadOpenTime } from "@/lib/dashboard/open-time";
 import { loadDaysAhead } from "@/lib/dashboard/tile-figures";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";

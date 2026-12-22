@@ -56,7 +56,7 @@ describe("owner tiles say how the day is going", () => {
       ["tile-open-time", "Open time, next 7 days 12 h 30 min First today 3:30 PM", "/calendar?find=1"],
       ["tile-unfinished", "Unfinished charting 2 Chart still open", "/dashboard/unfinished"],
       ["tile-attention", "Clients needing attention 3 5 items", "#needs-attention"],
-      ["tile-no-next-booking", "Clients with no next booking 14 Nothing booked", "/dashboard/no-next-booking"],
+      ["tile-no-next-booking", "Clients with no next booking 14 Nothing booked", "/dashboard/no-next-visit"],
     ];
     for (const [id, text, href] of expected) {
       expect(words(tile(page, id)), id).toBe(text);

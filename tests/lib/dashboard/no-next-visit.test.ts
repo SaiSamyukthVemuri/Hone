@@ -36,8 +36,8 @@ vi.mock("next/link", () => ({
   useLinkStatus: () => ({ pending: false }),
 }));
 
-import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-booking";
-import NoNextBookingPage from "@/app/(app)/dashboard/no-next-booking/page";
+import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-visit";
+import NoNextBookingPage from "@/app/(app)/dashboard/no-next-visit/page";
 
 const NOW = "2026-11-19T18:00:00.000Z";
 const owner = { role: "owner" };
@@ -111,7 +111,7 @@ describe("the list the tile opens", () => {
     const last = await page({ page: "9", who: "mine" });
     expect(last.match(/<li /g)).toHaveLength(6);
     expect(last).toContain("Page 2 of 2");
-    expect(last).toContain('href="/dashboard/no-next-booking?who=mine"');
+    expect(last).toContain('href="/dashboard/no-next-visit?who=mine"');
     expect(last).toContain('href="/dashboard?who=mine"');
   });
 

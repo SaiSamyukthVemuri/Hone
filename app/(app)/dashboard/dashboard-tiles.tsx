@@ -9,7 +9,7 @@ import { formatInsightHours } from "@/lib/calendar/time-insights";
 import type { ChartedWithin24hMetrics } from "@/lib/dashboard/practice-metrics";
 import type { CHECK_UNAVAILABLE } from "@/lib/dashboard/needs-attention-model";
 import type { NoOpenTime, OpenTime } from "@/lib/dashboard/open-time";
-import { NO_NEXT_BOOKING_HREF } from "@/lib/dashboard/no-next-booking";
+import { NO_NEXT_BOOKING_HREF } from "@/lib/dashboard/no-next-visit";
 import type { DayMinutes, DaysAhead, TodayTile } from "@/lib/dashboard/tile-figures";
 import { UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 
