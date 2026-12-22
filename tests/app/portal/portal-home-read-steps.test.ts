@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   session: true,
   card: null as unknown,
   cardThrows: false,
+  cardFormReady: false,
 }));
 const held = <T,>(name: string, value: T): Promise<T> => {
   h.steps[h.steps.length - 1].push(name);
@@ -43,7 +44,7 @@ vi.mock("@/lib/portal/queries", () => ({
 const template = { id: "auth", title: "Card authorization", form_type: "card_authorization", version: 1, body: "Synthetic" };
 vi.mock("@/lib/consent/queries", () => ({
   checkActiveConsentTemplatesForPortal: () => held("templates", { status: "ok", templates: [template] }),
-  getLatestSignaturesByTemplateForPortal: () => held("signatures", new Map()),
+  getLatestSignaturesByTemplateForPortal: () => held("signatures", h.cardFormReady ? new Map([["auth", { template_id: "auth", template_version: 1 }]]) : new Map()),
   getLatestIntakeResponsesForPortal: () => held("intake answers", { responses: null }),
 }));
 vi.mock("@/lib/payment-methods/in-flight-charge", () => ({ readCardChargeInFlight: () => held("charge in flight", false) }));
@@ -54,7 +55,7 @@ vi.mock("@/lib/payment-methods/queries", () => ({
     return card;
   },
 }));
-vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: () => held("card form key", { ok: false, reason: "missing" }) }));
+vi.mock("@/lib/stripe/studio-publishable-key", () => ({ resolveStudioPublishableKey: () => held("card form key", h.cardFormReady ? { ok: true, publishableKey: "pk_test_synthetic" } : { ok: false, reason: "missing" }) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 const { default: PortalHome } = await import("@/app/portal/page");
 
@@ -81,6 +82,7 @@ beforeEach(() => {
   h.session = true;
   h.card = null;
   h.cardThrows = false;
+  h.cardFormReady = false;
 });
 
 describe("the client portal home asks its independent questions together", () => {
@@ -97,7 +99,10 @@ describe("the client portal home asks its independent questions together", () =>
     const { steps } = await open();
     expect(steps[2]).toEqual(["charge in flight"]);
   });
-  it("never asks for a card when the card read failed", async () => {
+  it("asks for a card when none is saved, and never when the card read failed", async () => {
+    h.cardFormReady = true;
+    expect((await open()).html).toContain("ADD CARD");
+    h.steps = [[]];
     h.cardThrows = true;
     const { html, steps } = await open();
     expect(html).not.toContain("ADD CARD");
