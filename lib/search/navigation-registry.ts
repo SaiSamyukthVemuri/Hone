@@ -182,7 +182,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["outstanding", "outstanding balances", "owed", "owing", "unpaid", "balances", "collect", "debtors", "accounts receivable"],
     visibility: "owner",
     requiresFlag: "unpaidBalances",
-    priority: 93,
+    priority: 97,
   },
 
   {

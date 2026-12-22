@@ -11,7 +11,7 @@ const src = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 
 describe("the outstanding balances list is easy to reach, for owners only, while the unpaid switch is on", () => {
   it("is a Business menu item that the base list does not carry, so the switch decides", () => {
-    expect(OUTSTANDING_MENU_ITEM).toEqual({ href: "/financials/outstanding", label: "Outstanding balances", testId: "nav-business-outstanding" });
+    expect(OUTSTANDING_MENU_ITEM).toEqual({ href: "/financials/outstanding", label: "Outstanding balances", testId: "nav-business-outstanding", match: "section" });
     expect(BUSINESS_MENU_ITEMS.map((i) => i.href)).not.toContain("/financials/outstanding");
     expect(isBusinessPath("/financials/outstanding")).toBe(true);
     expect(isBusinessPath("/financials/outstanding/")).toBe(true);
