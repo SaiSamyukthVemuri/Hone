@@ -29,7 +29,7 @@ export async function readOutstandingPart(who: Who, now: Date): Promise<Outstand
     .sort((a, b) => a.endsAt.localeCompare(b.endsAt) || a.appointmentId.localeCompare(b.appointmentId))
     .map((v) => {
       const visitDate = localDateString(new Date(v.endsAt), who.studio.timezone);
-      return { visitDate, balanceCents: v.outstandingCents, currency: v.currency, ageDays: dayNumber(today) - dayNumber(visitDate), atCurrentPrice: v.atCurrentPrice, ...(v.tax ? { serviceCents: v.tax.subtotalCents, taxCents: v.tax.taxCents, settledCents: v.settledCents } : {}) };
+      return { visitDate, balanceCents: v.outstandingCents, currency: v.currency, ageDays: dayNumber(today) - dayNumber(visitDate), atCurrentPrice: v.atCurrentPrice, totalCents: v.outstandingCents + v.settledCents, partPaid: v.partPaid, ...(v.tax ? { serviceCents: v.tax.subtotalCents, taxCents: v.tax.taxCents, settledCents: v.settledCents } : {}) };
     });
   return { status: "included", rows, unverifiedVisits: load.unverifiable.length };
 }

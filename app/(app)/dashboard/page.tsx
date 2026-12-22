@@ -17,6 +17,7 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import {
   getAppointmentPaymentStates,
+  appointmentPartPaid,
   isBilledVisit,
   refundReviewedNote,
   type AppointmentPaymentState,
@@ -156,6 +157,7 @@ import { getOnboardingSignals } from "@/lib/onboarding/signals";
 import { getOnboardingRow, toPersisted } from "@/lib/onboarding/state";
 import { OnboardingSurface } from "./onboarding/OnboardingSurface";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
+import type { PartPaid } from "@/lib/billing/part-paid";
 import type {
   Appointment,
   AppointmentStatus,
@@ -713,6 +715,7 @@ export default async function DashboardPage({
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
                   billed={isBilledVisit(paymentStates, appt.id)}
                   refundReviewedNote={refundReviewedNote(paymentStates, appt.id)}
+                  partPaid={appointmentPartPaid(paymentStates, appt.id)}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
                   historyAsked={viewingToday}
@@ -832,6 +835,7 @@ function AppointmentRow({
   paymentState,
   billed,
   refundReviewedNote,
+  partPaid,
   isOwner,
   portalEnabled,
   prepSummary,
@@ -854,6 +858,7 @@ function AppointmentRow({
   paymentState: AppointmentPaymentState;
   billed: boolean;
   refundReviewedNote: string | null;
+  partPaid: PartPaid | null;
   isOwner: boolean;
   prepSummary: DashboardPrepSummary;
   historyAsked: boolean;
@@ -1023,6 +1028,7 @@ function AppointmentRow({
               paymentState={paymentState}
               billed={billed}
               refundReviewedNote={refundReviewedNote}
+              partPaid={partPaid}
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}

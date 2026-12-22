@@ -11,7 +11,7 @@ import {
   getAppointmentSettlements,
   resolveAppointmentQuotedAmountCents,
 } from "@/lib/billing/appointment-settlement";
-import { readSettledFeeTax } from "@/lib/billing/settled-fee-tax";
+import { readSettledFeeTax, settledInOtherCurrency } from "@/lib/billing/settled-fee-tax";
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
 import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
@@ -26,6 +26,7 @@ export type AppointmentSettlementContext = {
   settledQuotedCents: number | null;
   settledSubtotalCents?: number | null;
   settledFeeTax?: RecordedTax | null;
+  settledOtherCurrency?: boolean;
   quotedAmountCents: number | null;
   currency?: PaymentCurrency | null;
   saleTax?: AppointmentSaleTax | null;
@@ -62,6 +63,10 @@ type Args = {
   appointmentId: string;
   viewerIsOwner: boolean;
 };
+
+function inStudioCurrency(settlement: AppointmentSettlementContext, settled: string | null, currency: PaymentCurrency | null): AppointmentSettlementContext {
+  return { ...settlement, currency, ...(settledInOtherCurrency(settled, currency) ? { settledOtherCurrency: true } : {}) };
+}
 
 export async function resolveQuickCheckoutContext(
   args: Args,
@@ -157,7 +162,7 @@ export async function resolveQuickCheckoutContext(
         "No treatment session for this appointment yet, so a card charge is not available.",
       clientId,
       noChart: true,
-      settlement: { ...settlement, currency: jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null },
+      settlement: inStudioCurrency(settlement, live?.currency ?? null, jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null),
     };
   }
   const sessionId = sessionRow.id as string;
@@ -189,6 +194,6 @@ export async function resolveQuickCheckoutContext(
     },
     eligibility,
     amountResult,
-    settlement: { ...settlement, currency: jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null },
+    settlement: inStudioCurrency(settlement, live?.currency ?? null, jurisdiction?.ok ? jurisdiction.jurisdiction.currency : null),
   };
 }

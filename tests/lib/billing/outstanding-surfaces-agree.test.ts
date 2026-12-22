@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CLIENT_ID, SCENARIO_NOW, SCENARIOS, STUDIO, fakeSupabase, scenarioRows, type Rows, type Scenario } from "../finance/fixtures/recorded-tax-scenarios";
+import { CLIENT_ID, SCENARIO_NOW, PART_PAID_SCENARIOS, SCENARIOS, STUDIO, fakeSupabase, scenarioRows, type Rows, type Scenario } from "../finance/fixtures/recorded-tax-scenarios";
 
 const db = vi.hoisted(() => ({ rows: {} as Rows, queried: [] as string[] }));
 const owner = { id: "p", role: "owner" };
@@ -29,8 +29,13 @@ const { getAppointmentSettlements } = await import("@/lib/billing/appointment-se
 const { readSettledFeeTax } = await import("@/lib/billing/settled-fee-tax");
 const { completedCheckoutRoute } = await import("@/components/completed-visit-checkout");
 const { AppointmentSettlementControls } = await import("@/components/appointment-settlement-controls");
+const { loadStatementView } = await import("@/lib/finance/statement-read");
+const { StatementView } = await import("@/app/(app)/financials/statement/statement-view");
+const { appointmentPartPaid, getAppointmentPaymentStates, isBilledVisit } = await import("@/lib/billing/appointment-payment-state");
+const { AppointmentCheckoutCell } = await import("@/components/appointment-checkout-cell");
 const { default: OutstandingBalancesPage } = await import("@/app/(app)/financials/outstanding/page");
 
+const ALL = [...SCENARIOS, ...PART_PAID_SCENARIOS];
 const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
 const list = () => loadOutstandingBalances({ studioId: STUDIO.id, studioTimezone: STUDIO.timezone, viewerIsOwner: true, now: SCENARIO_NOW });
 
@@ -79,7 +84,7 @@ afterEach(() => {
 });
 
 describe("the Outstanding list, Statements, the client profile, the dashboard and Books show one balance", () => {
-  it.each(SCENARIOS)("$name", async (s) => {
+  it.each(ALL)("$name", async (s) => {
     db.rows = scenarioRows(s);
     const seen = { list: await listOwed(), statement: await statementOwed(), dashboard: await dashboardOwed(), books: await booksOwed() };
     expect(seen).toEqual({ list: s.owed, statement: s.owed, dashboard: s.owed, books: s.owed });
@@ -98,8 +103,70 @@ describe("the Outstanding list, Statements, the client profile, the dashboard an
   });
 });
 
+const figures = (p: { totalCents: number; paidCents: number; owedCents: number } | null | undefined) => (p ? { total: p.totalCents, paid: p.paidCents, owed: p.owedCents } : null);
+
+async function studioStatement() {
+  const view = await loadStatementView(owner, STUDIO, "2026-10", "cad", fakeSupabase(db) as never);
+  if (view.access !== "granted" || !view.ok) throw new Error("studio statement read failed");
+  const html = renderToStaticMarkup(createElement(StatementView, { view, currency: "cad", format: (c: number) => `${dollars(c)} CAD` } as never));
+  return { view, row: html.slice(html.indexOf('aria-labelledby="stmt-visits"')) };
+}
+
+async function appointmentCell() {
+  const states = await getAppointmentPaymentStates(STUDIO.id, ["a1"], STUDIO.timezone, true);
+  const state = states.get("a1");
+  const partPaid = appointmentPartPaid(states, "a1");
+  return { state, partPaid, html: renderToStaticMarkup(createElement(AppointmentCheckoutCell, { appointmentId: "a1", status: "completed", paymentState: state, billed: isBilledVisit(states, "a1"), partPaid } as never)) };
+}
+
+describe("a part payment reads Part paid with one total, paid and balance owing on every surface", () => {
+  it.each(ALL)("$name", async (s) => {
+    db.rows = scenarioRows(s);
+    const expected = s.part ? { total: s.part.total, paid: s.part.paid, owed: s.part.owed } : null;
+    const load = await list();
+    const unpaid = await loadUnpaidAttention({ studioId: STUDIO.id, studioTimezone: STUDIO.timezone, viewerIsOwner: true, now: SCENARIO_NOW, windowDays: null });
+    const books = await readOutstandingPart({ practitioner: owner, studio } as never, SCENARIO_NOW);
+    if (!load.ok || !unpaid.ok || books.status !== "included") throw new Error("read failed");
+    const cell = await appointmentCell();
+    const studioView = await studioStatement();
+    const balance = studioView.view.visitBalances.a1;
+    expect({
+      list: figures(load.clients[0]?.visits[0]?.partPaid),
+      dashboard: figures(unpaid.items[0]?.partPaid),
+      books: figures(books.rows[0]?.partPaid),
+      cell: figures(cell.partPaid),
+      studioStatement: figures(balance?.kind === "part" ? balance.partPaid : null),
+    }).toEqual({ list: expected, dashboard: expected, books: expected, cell: expected, studioStatement: expected });
+
+    const profile = await loadBillingTabView({ activeTab: "billing", practitioner: owner, studio, clientId: CLIENT_ID, now: SCENARIO_NOW });
+    if (!profile?.ok) throw new Error("profile read failed");
+    expect(profile.rows[0].status === "Part paid").toBe(Boolean(s.part));
+    if (s.part) expect(profile.rows[0].balance).toBe(s.part.text);
+
+    const page = renderToStaticMarkup(await OutstandingBalancesPage({ searchParams: Promise.resolve({}) }));
+    for (const html of [page, cell.html, studioView.row]) {
+      if (s.part) {
+        expect(html).toContain("Part paid");
+        expect(html).toContain(s.part.text);
+      } else expect(html).not.toContain("Part paid");
+    }
+    if (s.owed !== 0) expect(cell.html).not.toMatch(/>\s*Paid(<| ·)/);
+    expect(studioView.view.statement.all.collectedCents).toBe(s.collected);
+  });
+
+  it.each(ALL.filter((s) => s.owed === "not_established"))("no balance and no paid claim while the money is unconfirmed: $name", async (s) => {
+    db.rows = scenarioRows(s);
+    const page = renderToStaticMarkup(await OutstandingBalancesPage({ searchParams: Promise.resolve({}) }));
+    const profile = await loadBillingTabView({ activeTab: "billing", practitioner: owner, studio, clientId: CLIENT_ID, now: SCENARIO_NOW });
+    if (!profile?.ok) throw new Error("profile read failed");
+    expect(page).toContain("Payment not confirmed");
+    expect(profile.rows[0]).toMatchObject({ status: "Payment not confirmed", balance: null });
+    for (const html of [(await studioStatement()).row, page, (await appointmentCell()).html]) expect(html).not.toMatch(/Balance owing|Part paid|>\s*Paid(<| ·)/);
+  });
+});
+
 describe("checkout shows the same recorded amount", () => {
-  it.each(SCENARIOS.filter((s) => typeof s.owed === "number" && s.owed > 0 && s.rows.appointment_settlements))("$name", async (s) => {
+  it.each(ALL.filter((s) => typeof s.owed === "number" && s.owed > 0 && s.rows.appointment_settlements))("$name", async (s) => {
     db.rows = scenarioRows(s);
     const { live, tax } = await checkout();
     if (!live) throw new Error("no settlement");
@@ -108,6 +175,7 @@ describe("checkout shows the same recorded amount", () => {
     } as never));
     expect(html).toContain(dollars(s.owed as number));
     if (s.tax) expect(html).toContain(s.tax);
+    if (s.part) expect(html).toContain(s.part.text);
     if (live.method !== "still_owes") return;
     const route = completedCheckoutRoute({ ok: false, isOwner: true, settlement: { canRecord: true, quotedAmountCents: 10000, settledMethod: live.method, settledId: live.id, settledAmountCents: live.amountCents } } as never, { enabled: false, billed: false });
     expect(route).toMatchObject({ kind: "owed", owedCents: s.owed });

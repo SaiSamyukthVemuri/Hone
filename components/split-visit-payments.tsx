@@ -2,12 +2,14 @@
 
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState } from "react";
-import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
+import { VisitPaymentStatusLine } from "@/components/visit-money-block";
+import { BALANCE_OWING_LABEL } from "@/lib/billing/part-paid";
+import { moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { PendingLink } from "@/components/pending-link";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
-  canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
+  canStartCharge, visitPaymentStatus, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
   TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type CardPhase, type ExternalMethod, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
 import { formatPriceReduction, priceReductionBreakdown, type BillTax } from "@/lib/billing/tax/refund-breakdown";
@@ -172,6 +174,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const summary = visitMoneySummary(ledger);
   const money = moneyRows(summary);
   const refundStatus = refundStatusLabel(summary);
+  const status = visitPaymentStatus(ledger);
   return (
     <section aria-labelledby="split-title" data-testid="split-visit-payments" className="flex flex-col gap-4">
       <h3 id="split-title" className="text-base font-semibold">Payments for this visit</h3>
@@ -184,17 +187,20 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
           )}
           <dt>Bill total</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
           {money.rows.map((r) => (<Fragment key={r.key}><dt data-testid={`money-${r.key}-label`}>{r.label}</dt><dd className="text-right font-medium" data-testid={`money-${r.key}`}>{fmt(r.cents)}</dd></Fragment>))}
-          <dt className="font-semibold">{BALANCE_DUE_LABEL}</dt>
-          <dd className="text-right text-lg font-semibold" data-testid="split-collectable">{fmt(balance.owedCents)}</dd>
+          {status.kind !== "not_confirmed" && (<>
+            <dt className="font-semibold">{BALANCE_OWING_LABEL}</dt>
+            <dd className="text-right text-lg font-semibold" data-testid="split-collectable">{fmt(balance.owedCents)}</dd>
+          </>)}
         </dl>
       )}
+      {balance && <VisitPaymentStatusLine status={status} testId="split-status" />}
       {balance && refundStatus ? <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="money-refund-status">{refundStatus}</p> : null}
       {balance && money.notFinalNote && (
         <p role="status" data-testid="money-not-final" className="text-sm text-neutral-600 dark:text-neutral-400">{money.notFinalNote}</p>
       )}
       {balance && balance.pendingCents > 0 && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
-          {fmt(balance.pendingCents)} is awaiting confirmation (a pending transfer). It stays in Balance due until you confirm it.
+          {fmt(balance.pendingCents)} is awaiting confirmation (a pending transfer). It stays in {BALANCE_OWING_LABEL} until you confirm it.
         </p>
       )}
 
@@ -365,7 +371,7 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
 export function refundEffectCopy(v: { kind: "price_reduction" | "payment_reversal"; amount: string; card: boolean; method: string; balanceDue: string | null; settled: boolean }): string {
   const where = v.card ? "to the card" : `back to the client (${v.method.toLowerCase()})`;
   const verb = v.kind === "price_reduction" ? `Reduce the bill by ${v.amount} and refund ${v.amount}` : `Refund ${v.amount}`;
-  const tail = v.balanceDue === null ? "" : v.settled ? ` The visit stays paid: ${BALANCE_DUE_LABEL} stays ${v.balanceDue}.` : ` ${BALANCE_DUE_LABEL} stays ${v.balanceDue}.`;
+  const tail = v.balanceDue === null ? "" : v.settled ? ` The visit stays paid: ${BALANCE_OWING_LABEL} stays ${v.balanceDue}.` : ` ${BALANCE_OWING_LABEL} stays ${v.balanceDue}.`;
   return `${verb} ${where}.${tail}`;
 }
 

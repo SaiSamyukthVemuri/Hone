@@ -2,6 +2,7 @@ import Link from "next/link";
 import { CheckoutButton } from "@/components/checkout-button";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { loadOutstandingBalances, pageOf, type OutstandingClient, type OutstandingVisit } from "@/lib/billing/outstanding-list";
+import { PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
 import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
 import { splitCurrency } from "@/lib/finance/statement-money";
@@ -111,6 +112,11 @@ function OutstandingBody({
                     <li key={v.appointmentId} className="flex flex-wrap items-center justify-between gap-2 text-sm">
                       <span>
                         Ended {fmtDate(v.endsAt, timezone)} · {money(v.outstandingCents, v.currency)} owed{v.atCurrentPrice ? " at today’s price" : ""}
+                        {v.partPaid && (
+                          <span data-testid="outstanding-visit-part-paid" className="block tabular-nums">
+                            {PART_PAID_LABEL} · {partPaidText(v.partPaid)}
+                          </span>
+                        )}
                         {v.tax && <span data-testid="outstanding-visit-tax" className="block text-xs text-fg-muted">{taxLine(v)}</span>}
                       </span>
                       <CheckoutButton appointmentId={v.appointmentId} status="completed" label="Collect" variant="compact" />
@@ -145,7 +151,7 @@ function OutstandingBody({
           <ul className="flex flex-col gap-1 text-sm">
             {load.unverifiable.map((u) => (
               <li key={u.appointmentId} className="flex flex-wrap items-center justify-between gap-2">
-                <span>{u.clientName} · ended {fmtDate(u.endsAt, timezone)}</span>
+                <span>{u.clientName} · ended {fmtDate(u.endsAt, timezone)} · {PAYMENT_NOT_CONFIRMED_LABEL}</span>
                 <Link href={`/calendar/${u.appointmentId}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">Open visit</Link>
               </li>
             ))}

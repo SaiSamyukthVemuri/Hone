@@ -153,17 +153,17 @@ describe("issue 2: the accountant export refuses to be silently incomplete", () 
   });
   it("lists balances still owed in their own currency and says which ones use the current price", () => {
     const r = buildAccountantExport({ ...base, outstanding: { status: "included", unverifiedVisits: 1, rows: [
-      { visitDate: "2026-10-01", balanceCents: 8000, currency: "cad", ageDays: 45, atCurrentPrice: false },
-      { visitDate: "2026-11-02", balanceCents: 10050, currency: "cad", ageDays: 13, atCurrentPrice: true },
-      { visitDate: "2026-11-03", balanceCents: 6300, currency: "cad", ageDays: 12, atCurrentPrice: false, serviceCents: 10000, taxCents: 1300, settledCents: 5000 },
+      { visitDate: "2026-10-01", balanceCents: 8000, currency: "cad", ageDays: 45, atCurrentPrice: false, totalCents: 8000, partPaid: null },
+      { visitDate: "2026-11-02", balanceCents: 10050, currency: "cad", ageDays: 13, atCurrentPrice: true, totalCents: 10050, partPaid: null },
+      { visitDate: "2026-11-03", balanceCents: 6300, currency: "cad", ageDays: 12, atCurrentPrice: false, serviceCents: 10000, taxCents: 1300, settledCents: 5000, totalCents: 11300, partPaid: { totalCents: 11300, paidCents: 5000, owedCents: 6300, waivedCents: 0, returnedCents: 0, unconfirmedCents: 0 } },
     ] } });
     if (!r.ok) throw new Error("refused");
     const text = (n: string) => r.files.find((f) => f.name === n)!.text;
     expect(text("outstanding.csv").trim().split(/\r?\n/)).toEqual([
-      "Visit date,Balance,Currency,Days outstanding,Based on,Service before tax,Recorded tax,Already settled",
-      "2026-10-01,80.00,CAD,45,Recorded fee,,,",
-      "2026-11-02,100.50,CAD,13,Price on the export date,,,",
-      "2026-11-03,63.00,CAD,12,Recorded fee,100.00,13.00,50.00",
+      "Visit date,Balance,Currency,Days outstanding,Based on,Service before tax,Recorded tax,Already settled,Total,Paid,Status",
+      "2026-10-01,80.00,CAD,45,Recorded fee,,,,80.00,0.00,Not paid",
+      "2026-11-02,100.50,CAD,13,Price on the export date,,,,100.50,0.00,Not paid",
+      "2026-11-03,63.00,CAD,12,Recorded fee,100.00,13.00,50.00,113.00,50.00,Part paid",
     ]);
     expect(text("export-checks.csv")).toMatch(/Outstanding balances,Included,3 balances; 1 finished visit left out because the amount owed isn't confirmed/);
   });

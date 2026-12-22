@@ -1,4 +1,5 @@
 import type { QuickbooksRow } from "@/lib/finance/quickbooks-export";
+import { PART_PAID_LABEL, type PartPaid } from "@/lib/billing/part-paid";
 import { rowsToCsv } from "@/lib/csv";
 
 import { categoryFor, DEFAULT_EXPENSE_CATEGORIES, KIND_LABEL, PAYMENT_METHODS, type CategorySet } from "./categories";
@@ -8,7 +9,7 @@ import { columnLabel, decimal, percentFromBp } from "./format";
 import { BOTTOM_LINE_LABEL, type ProfitAndLoss } from "./profit-and-loss";
 
 export type OutstandingPart =
-  | { readonly status: "included"; readonly rows: ReadonlyArray<{ visitDate: string; balanceCents: number; currency: string; ageDays: number; atCurrentPrice: boolean; serviceCents?: number; taxCents?: number; settledCents?: number }>; readonly unverifiedVisits: number }
+  | { readonly status: "included"; readonly rows: ReadonlyArray<{ visitDate: string; balanceCents: number; currency: string; ageDays: number; atCurrentPrice: boolean; serviceCents?: number; taxCents?: number; settledCents?: number; totalCents?: number; partPaid?: PartPaid | null }>; readonly unverifiedVisits: number }
   | { readonly status: "not_available"; readonly reason: string };
 
 export type AccountantExportInput = {
@@ -195,7 +196,7 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { name: "tax-summary.csv", text: taxSummaryCsv(input.pnl, input.taxLabel) },
   ];
   if (input.outstanding.status === "included") {
-    files.push({ name: "outstanding.csv", text: rowsToCsv(["Visit date", "Balance", "Currency", "Days outstanding", "Based on", "Service before tax", "Recorded tax", "Already settled"], input.outstanding.rows.map((o) => ({ "Visit date": o.visitDate, Balance: decimal(o.balanceCents), Currency: o.currency.toUpperCase(), "Days outstanding": String(o.ageDays), "Based on": o.atCurrentPrice ? "Price on the export date" : "Recorded fee", "Service before tax": optionalDecimal(o.serviceCents), "Recorded tax": optionalDecimal(o.taxCents), "Already settled": optionalDecimal(o.settledCents) }))) });
+    files.push({ name: "outstanding.csv", text: rowsToCsv(["Visit date", "Balance", "Currency", "Days outstanding", "Based on", "Service before tax", "Recorded tax", "Already settled", "Total", "Paid", "Status"], input.outstanding.rows.map((o) => ({ "Visit date": o.visitDate, Balance: decimal(o.balanceCents), Currency: o.currency.toUpperCase(), "Days outstanding": String(o.ageDays), "Based on": o.atCurrentPrice ? "Price on the export date" : "Recorded fee", "Service before tax": optionalDecimal(o.serviceCents), "Recorded tax": optionalDecimal(o.taxCents), "Already settled": optionalDecimal(o.settledCents), Total: optionalDecimal(o.totalCents), Paid: optionalDecimal(o.partPaid ? o.partPaid.paidCents : o.totalCents === o.balanceCents ? 0 : undefined), Status: o.partPaid ? PART_PAID_LABEL : "Not paid" }))) });
   }
   return { ok: true, files };
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import type { HistoryLine } from "@/lib/billing/visit-payments-core";
+import type { HistoryLine, VisitPaymentStatus } from "@/lib/billing/visit-payments-core";
 import { VisitMoneyBlock } from "@/components/visit-money-block";
 import type { VisitMoneySummary } from "@/lib/billing/visit-money";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
@@ -157,6 +157,7 @@ export function SessionPaymentPrepareCard({
   settledQuotedCents = null,
   settledSubtotalCents = null,
   settledFeeTax = null,
+  settledOtherCurrency = false,
   settlementQuotedAmountCents = null,
   saleTax = null,
   canRecordSettlement = true,
@@ -164,6 +165,7 @@ export function SessionPaymentPrepareCard({
   visitBilled = false,
   billedMoney = null,
   billedStillToCollectCents = null,
+  billedPaymentStatus = null,
   billedEntries,
   billedCurrency = null,
   onSettlementRecorded,
@@ -190,6 +192,7 @@ export function SessionPaymentPrepareCard({
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
   settledFeeTax?: RecordedTax | null;
+  settledOtherCurrency?: boolean;
   settlementQuotedAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   canRecordSettlement?: boolean;
@@ -197,6 +200,7 @@ export function SessionPaymentPrepareCard({
   visitBilled?: boolean;
   billedMoney?: VisitMoneySummary | null;
   billedStillToCollectCents?: number | null;
+  billedPaymentStatus?: VisitPaymentStatus | null;
   billedEntries?: ReadonlyArray<HistoryLine>;
   billedCurrency?: PaymentCurrency | null;
   onSettlementRecorded?: () => void | Promise<void>;
@@ -403,7 +407,7 @@ export function SessionPaymentPrepareCard({
         </p>
       </header>
 
-      {visitBilled && billedMoney && <VisitMoneyBlock summary={billedMoney} currency={billedCurrency} stillToCollectCents={billedStillToCollectCents} entries={billedEntries} />}
+      {visitBilled && billedMoney && <VisitMoneyBlock summary={billedMoney} currency={billedCurrency} stillToCollectCents={billedStillToCollectCents} status={billedPaymentStatus} entries={billedEntries} />}
       {!(visitBilled && billedMoney && activeAttempt?.status === "succeeded") && (<>
       {activeAttempt && (
         <AttemptStatusPanel
@@ -462,6 +466,7 @@ export function SessionPaymentPrepareCard({
           settledQuotedCents={settledQuotedCents}
           settledSubtotalCents={settledSubtotalCents}
           settledFeeTax={settledFeeTax}
+          settledOtherCurrency={settledOtherCurrency}
           saleTax={saleTax}
           defaultAmountCents={
             presentation.prepareFormAmount?.amountCents ??

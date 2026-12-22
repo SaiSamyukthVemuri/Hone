@@ -63,6 +63,20 @@ describe("the panel", () => {
     expect(html.match(/data-testid="attention-dismiss"/g)).toHaveLength(2);
     expect(html).not.toMatch(/\$0\.00 still owed/);
   });
+  it("a part-paid visit is badged Part paid with its total, paid and balance owing; an unpaid one stays Unpaid", () => {
+    const part = buildNeedsAttention({
+      assistant: { items: [], hasItems: false, totalFound: 0, allItems: [], allTotal: 0 } as never,
+      intakesAwaitingReview: [],
+      todo: { items: [], moreCount: 0 } as never,
+      unpaid: [{ appointmentId: "a1", clientId: "c2", clientName: "Bo Client", endsAt: "2026-11-01T15:00:00Z", balance: { kind: "owed", outstandingCents: 6300, currency: "cad" }, partPaid: { totalCents: 11300, paidCents: 5000, owedCents: 6300, waivedCents: 0, returnedCents: 0, unconfirmedCents: 0 } }],
+    });
+    const html = render({ isOwner: true, needs: part });
+    expect(html).toContain(">Part paid<");
+    expect(html).not.toContain(">Unpaid<");
+    expect(html).toContain("Total $113.00 · Paid $50.00 · Balance owing $63.00");
+    expect(render({ isOwner: true })).toContain(">Unpaid<");
+    expect(render({ isOwner: true })).not.toContain("Part paid");
+  });
   it("non-owner: no Dismiss, no Dismissed view, even if rows were passed", () => {
     const html = render({ isOwner: false, dismissed: [{ itemKey: "k", instanceToken: "1", who: "X", label: "L", detail: null, kind: "studio", href: "/h", actionLabel: "Open" }] });
     expect(html).not.toContain("attention-dismiss");

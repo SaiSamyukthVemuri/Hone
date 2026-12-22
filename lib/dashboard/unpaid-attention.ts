@@ -7,11 +7,12 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { outstandingForAppointment } from "@/lib/billing/outstanding-balance";
+import { partPaid, type PartPaid } from "@/lib/billing/part-paid";
 import { readRecordedTaxLines, taxOnRecordedFee, type RecordedTax, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
 import type { UnpaidAttention } from "./needs-attention-model";
 import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
-import { billedOutstanding } from "@/lib/billing/visit-payments-core";
+import { billedOutstanding, billedPartPaid } from "@/lib/billing/visit-payments-core";
 import { readBilledVisits } from "@/lib/billing/billed-visits";
 
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
@@ -41,6 +42,7 @@ export type FinishedVisitOutcome = {
   atCurrentPrice: boolean;
   tax: RecordedTax | null;
   settledCents: number;
+  partPaid: PartPaid | null;
 };
 
 export async function loadUnpaidAttention(opts: {
@@ -91,6 +93,7 @@ export async function loadUnpaidAttention(opts: {
       clientName: o.clientName,
       endsAt: o.visit.ends_at,
       balance: o.balance,
+      partPaid: o.partPaid,
     });
   }
   const examinedCapped = appts.length >= UNPAID_ROW_CAP * 3;
@@ -272,6 +275,7 @@ export async function evaluateFinishedVisits(
     const bill = billed.get(a.id);
     const recorded = bill ? (bill.tax ?? null) : ((settlements.get(a.id) ?? []).map((s) => taxOnRecordedFee(quote, s))[0] ?? null);
     const tax = recorded && recorded.taxCents > 0 ? recorded : null;
+    const totalCents = tax ? tax.subtotalCents + tax.taxCents : quote;
     outcomes.push({
       visit: a,
       clientId: a.client_id ?? `appointment:${a.id}`,
@@ -282,7 +286,8 @@ export async function evaluateFinishedVisits(
           : { kind: "unverifiable" },
       atCurrentPrice: !billed.has(a.id) && !settledQuote.has(a.id),
       tax,
-      settledCents: result.kind === "owed" ? (tax ? tax.subtotalCents + tax.taxCents : quote) - result.outstandingCents : 0,
+      settledCents: result.kind === "owed" ? totalCents - result.outstandingCents : 0,
+      partPaid: result.kind !== "owed" ? null : bill ? billedPartPaid(bill, result.outstandingCents) : partPaid({ totalCents, owedCents: result.outstandingCents }),
     });
   }
   return { ok: true, outcomes };

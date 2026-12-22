@@ -218,8 +218,8 @@ describe("the list in the accountant export", () => {
       status: "included",
       unverifiedVisits: 1,
       rows: [
-        { visitDate: "2026-10-05", balanceCents: 10000, currency: "cad", ageDays: 30, atCurrentPrice: true },
-        { visitDate: "2026-11-01", balanceCents: 10000, currency: "cad", ageDays: 3, atCurrentPrice: true },
+        { visitDate: "2026-10-05", balanceCents: 10000, currency: "cad", ageDays: 30, atCurrentPrice: true, totalCents: 10000, partPaid: null },
+        { visitDate: "2026-11-01", balanceCents: 10000, currency: "cad", ageDays: 3, atCurrentPrice: true, totalCents: 10000, partPaid: null },
       ],
     });
     expect(JSON.stringify(part)).not.toMatch(/Client c/);
