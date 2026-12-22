@@ -16,6 +16,7 @@ import { buildIntakeReminderEmail } from "@/lib/email/templates/intake-reminder"
 import { buildIntakeRequestEmail } from "@/lib/email/templates/intake-request";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
+import { buildRefundConfirmationEmail } from "@/lib/email/templates/refund-confirmation";
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
@@ -236,6 +237,10 @@ const DECISIONS: Record<string, Decision[]> = {
   buildCardDeclinedEmail: [{
     kind: "PER_EVENT", event: "each declined late-cancellation or no-show fee charge (the visit's booking reference)",
     build: (s, ref) => buildCardDeclinedEmail({ studioName: s, clientName: CLIENT, chargeLabel: "Late cancellation fee", appointmentDateLabel: "Tuesday, March 4", amountLabel: "$25.00 CAD", cardLabel: "Visa ending in 4242", updateCardUrl: "https://hone.care/portal/login?studio=synthetic", studioContactEmail: "studio@example.test", reference: ref }),
+  }],
+  buildRefundConfirmationEmail: [{
+    kind: "PER_EVENT", event: "each settled refund (the visit's booking reference, or the payment reference)",
+    build: (s, ref) => buildRefundConfirmationEmail({ studioName: s, clientName: CLIENT, scope: "partial", refundAmountLabel: "$30.00 CAD", originalAmountLabel: "$90.00 CAD", method: "card", appointmentDateLabel: "Tuesday, March 4", studioContactEmail: "studio@example.test", reference: ref }),
   }],
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],

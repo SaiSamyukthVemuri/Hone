@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getSessionPaymentStripe } from "@/lib/stripe/session-payment-stripe";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { notifyClientOfRefundSafely } from "@/lib/billing/refund-confirmation-email";
 
 const FAILURE_CODE_MAX = 100;
 const MODE_MISMATCH_MESSAGE = "This payment's mode does not match the current deployment mode.";
@@ -104,7 +105,10 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
   const settle = async (refund: Stripe.Refund): Promise<PartialCardRefundOutcome> => {
     if (refund.status === "succeeded") {
       const f = await finish("succeeded", refund.id, refund.status, null, args.feeReturnedCents);
-      if (f.ok) return { outcome: f.result === "already_settled" ? "already_settled" : "succeeded", message: "Refund recorded." };
+      if (f.ok) {
+        await notifyClientOfRefundSafely({ studioId: row.studioId, refundId: row.id });
+        return { outcome: f.result === "already_settled" ? "already_settled" : "succeeded", message: "Refund recorded." };
+      }
       await alert("payment_refund_partial_succeeded_write_failed", "Stripe returned this partial refund but Hone could not record it. The refund row remains pending_stripe until reconciled.", { stripe_refund_id: refund.id });
       return UNKNOWN;
     }
