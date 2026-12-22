@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 338,
+    "count": 339,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "d8ee9a5c12d72cd9c87e0d2a4212d75d5821712788da3860c3f17dda7c5553f7"
+    "sha256": "ec829da8cc9918581dc701d1b1797fa25df72b6fb728c3ef60bd33d1aaad2b84"
   },
   "public": {
     "tables": [
@@ -27,6 +27,7 @@
       "client_budget_context",
       "client_clinical_notes",
       "client_consent_signatures",
+      "client_email_sends",
       "client_id_photo_audit",
       "client_id_photo_consents",
       "client_id_photo_pending_object_deletions",
@@ -269,6 +270,7 @@
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
       "claim_calendar_sync_op",
+      "claim_client_email_send",
       "claim_conversion_delivery",
       "claim_email_provider_events",
       "claim_email_send",
@@ -448,6 +450,7 @@
       "guard_retired_signed_ledger_insert",
       "guard_scoped_recurring_rule_capacity",
       "guard_scoped_source_capacity",
+      "guard_send_card_declined_email",
       "guard_service_practitioner_active",
       "guard_snapshot_append_only",
       "guard_sterile_item_used_up_writer",
@@ -605,6 +608,7 @@
       "record_block_machine_identity",
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",
+      "record_client_email_result",
       "record_client_id_photo_consent",
       "record_clinical_records_audit",
       "record_email_attempt",

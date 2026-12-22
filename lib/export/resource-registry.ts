@@ -1776,6 +1776,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "The outbound email delivery ledger, live since migration 0212 (DELIVERY-EVENTS-01), the email counterpart of sms_outbound_messages. One row per appointment email attempt, with its purpose, status, skip reason, normalised provider reason codes and timestamps. It holds no recipient address, subject or body. It is studio-scoped operational history, so PENDING rather than EXCLUDED. It is field-review-required for the same reason as sms_outbound_messages: provider_email_id is Hone's provider identifier for one message and means nothing to a customer, while the status history is something a studio would recognise (whether a reminder reached a client's mail server). No export surface ships in DELIVERY-EVENTS-01.",
   },
+  client_email_sends: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Introduced by migration 0514. One send claim per client email that is not keyed by an appointment (the declined fee-charge email first): the template key, a dedupe key built from internal ids, an optional suppression key (a client id or the Stripe payment method id), the claim state, attempt count and timestamps. No recipient, subject, body, name or amount. These emails do not write email_outbound_messages, so this is the only record that one was sent: studio-scoped operational history, PENDING rather than EXCLUDED. Field review first, for the same provider-identifier reason as email_outbound_messages (the suppression key can carry a Stripe payment method id).",
+  },
   email_provider_events: {
     kind: "excluded",
     category: "platform",

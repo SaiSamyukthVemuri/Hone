@@ -132,6 +132,7 @@ export async function sendEmailSafely(opts: {
   icsContent?: string;
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
   studioIdentity?: StudioEmailIdentity;
+  idempotencyKey?: string;
 }): Promise<EmailSendResult> {
   const transport = getResendTransport();
   if (!transport) {
@@ -180,7 +181,9 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    const sendPromise = transport.emails.send(payload);
+    const sendPromise = opts.idempotencyKey
+      ? transport.emails.send(payload, { idempotencyKey: opts.idempotencyKey })
+      : transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
         reject(new Error("__timeout__")),

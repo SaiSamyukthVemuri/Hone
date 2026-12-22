@@ -311,6 +311,13 @@ export class PaymentDeclineCleanupRetryError extends Error {
   }
 }
 
+export class ClientEmailRetryError extends Error {
+  constructor() {
+    super("client_email_retry");
+    this.name = "ClientEmailRetryError";
+  }
+}
+
 async function verifyPaymentEventIdentity(args: {
   attempt: AttemptRow;
   event: Stripe.Event;
@@ -842,6 +849,7 @@ export async function handlePaymentIntentPaymentFailed(
 
   if (attempt.status === "failed") {
     const cleanup = await closeDeclinedOriginalIntent(event, attempt, pi);
+    await handOffCardDeclineEmail(attempt, pi);
     return {
       eventType: event.type,
       attemptId: attempt.id,
@@ -934,12 +942,28 @@ export async function handlePaymentIntentPaymentFailed(
   }
 
   const cleanup = await closeDeclinedOriginalIntent(event, attempt, pi);
+  await handOffCardDeclineEmail(attempt, pi);
   return {
     eventType: event.type,
     attemptId: attempt.id,
     reconciledFromStatus: attempt.status,
     ...cleanup,
   };
+}
+
+// Constraint: the decline is recorded first; a retry only asks Stripe to redeliver, at most 3 sends (0514).
+async function handOffCardDeclineEmail(
+  attempt: { id: string; studio_id: string },
+  pi: Stripe.PaymentIntent,
+): Promise<void> {
+  let outcome: string;
+  try {
+    const { notifyClientOfCardDeclineSafely } = await import("@/lib/billing/card-declined-email");
+    outcome = await notifyClientOfCardDeclineSafely({ attemptId: attempt.id, studioId: attempt.studio_id, paymentIntent: pi as never });
+  } catch {
+    return;
+  }
+  if (outcome === "send_retry") throw new ClientEmailRetryError();
 }
 
 async function closeDeclinedOriginalIntent(
