@@ -147,10 +147,10 @@ export async function inviteAgain(w: World, entry: Entry): Promise<string> {
 }
 
 export type Kind = "confirmation" | "24h" | "2h";
-const LEAD_MINUTES: Record<Kind, number> = { confirmation: 5 * 24 * 60, "24h": 24 * 60, "2h": 2 * 60 };
+const LEAD_MINUTES: Record<Kind | "in_36_hours", number> = { confirmation: 5 * 24 * 60, "24h": 24 * 60, "2h": 2 * 60, in_36_hours: 36 * 60 };
 
 // Each appointment has its own practitioner, so appointments in the same reminder window never overlap.
-export async function book(w: World, clientId: string, kind: Kind, studio: SeededStudio = w.studio): Promise<{ id: string; startsAt: Date }> {
+export async function book(w: World, clientId: string, kind: Kind | "in_36_hours", studio: SeededStudio = w.studio): Promise<{ id: string; startsAt: Date }> {
   const practitionerId = randomUUID();
   await adminQuery("insert into public.practitioners (id, studio_id, display_name, email, role, active) values ($1, $2, 'Rehearsal Practitioner', $3, 'practitioner', true)", [
     practitionerId,

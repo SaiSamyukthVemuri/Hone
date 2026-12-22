@@ -253,17 +253,26 @@ const stages: Record<Stage, () => Promise<void>> = {
     found.replies = { STOP: await inbound(person("stopped").phone, "STOP"), START: await inbound(person("stopped_then_started").phone, "START"), HELP: await inbound(person("agreed").phone, "HELP") };
     await everyone(EXPECTED[STAGE as "1-today"]);
     await waitlist(EXPECTED_WAITLIST[STAGE as "1-today"]);
+    for (const name of ["agreed", "agreed_no_email", "agreed_us_phone", "no_consent", "stopped"] as const) await book(w, person(name).id, "in_36_hours");
     w.times.check_at = new Date().toISOString();
     w.before = await continuityCheck("before", w.times.check_at);
     found.continuity = w.before;
+    expect(w.before).toMatchObject({
+      country: "CA",
+      switches: { confirmations: true, reminder_24h: true, reminder_2h: true, waitlist: true },
+      textable: { confirmations: 7, reminders: 7, united_states: 1, without_email: 1 },
+      waitlist: { sendable: 2, recorded_by_studio: 1 },
+      due_48h: { reminder_24h: 2, reminder_2h: 2, united_states: 1, without_email: 1 },
+      last_7_days: { failed: 3 },
+    });
     await leaveOneReminderUnsent("agreed");
   },
   "2-today-after-migrations": async () => {
     // Taken before anyone does anything new, so only the migrations can have changed it.
     const { lines } = compareContinuity(w.before, await continuityCheck("after", w.times.check_at!)) as { lines: string[] };
     found.before_and_after = lines;
-    expect(lines.filter((l) => !l.startsWith("same: ")).map((l) => l.split(" ").slice(0, 2).join(" "))).toEqual([
-      "expected: textable.united_states", "STOP: waitlist.sendable", "expected: due_48h.united_states", "STOP: waitlist",
+    expect(lines.filter((l) => !l.startsWith("same: ")).map((l) => l.split(" ").slice(0, 2).join(" ")).sort()).toEqual([
+      "STOP: waitlist", "STOP: waitlist.sendable", "expected: due_48h.united_states", "expected: textable.united_states",
     ]);
     await acrossTheSwitch({ agreed: 1 });
     person("changed_phone_after_the_apply").phone = await changePhone(person("changed_phone_after_the_apply").id);
