@@ -1,5 +1,12 @@
 import { PULSE_COUNT_DEFAULT, PULSE_DELAY_DEFAULT } from "@/lib/constants";
 import type { GroupSubmission } from "@/lib/machines/setting-groups";
+import type { RecordedReading } from "@/lib/machines/machine-queries";
+
+export type ReusedMachineSetup = {
+  identity: { deviceId: string | null; modeKey: string | null; profileId: string | null } | null;
+  unitName: string | null;
+  readings: readonly RecordedReading[];
+};
 
 export type PendingSetupIdentity = {
   deviceId: string;
