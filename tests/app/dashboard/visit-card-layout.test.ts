@@ -61,7 +61,7 @@ describe("1. ONE action row, one size", () => {
     const html = actionRow(createElement(MarkAppointmentCompleteControl, {
       appointmentId: "planned", startsAt: "2099-08-01T10:00:00Z", buttonClassName: VISIT_ACTION_CLASS,
     }));
-    const wrapper = attr(tags(html, /<div\b[^>]*data-testid="today-row-checkout"[^>]*>/g)[0] ?? "", "class").replaceAll("&amp;", "&").replaceAll("&gt;", ">").split(" ");
+    const wrapper = attr(tags(html, /<div\b[^>]*data-testid="today-row-checkout"[^>]*>/g)[0] ?? "", "class").replaceAll("&gt;", ">").replaceAll("&amp;", "&").split(" ");
     const control = attr(tags(html.slice(html.indexOf("today-row-checkout")), /<div\b[^>]*>/g)[0] ?? "", "class").split(" ");
     expect(control).toContain("flex-col");
     expect(wrapper).toContain("[&>div.flex-col]:items-start");

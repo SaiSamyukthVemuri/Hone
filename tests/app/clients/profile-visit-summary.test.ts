@@ -54,7 +54,8 @@ describe("the next visit reads first, and a tile that opens somewhere is one tar
   it("links each tile to the visit it names, with the date alone as the link's name", () => {
     expect(cell(out, "profile-next-appointment")).toContain('href="/calendar/a10"');
     expect(cell(out, "profile-last-visit")).toContain('href="/calendar/a9"');
-    expect(cell(out, "profile-last-visit").match(/<a [^>]*>(.*?)<\/a>/)![1]!.replace(/<[^>]*>/g, "")).toBe("Oct 30, 2026");
+    const link = cell(out, "profile-last-visit").match(/<a [^>]*>(.*?)<\/a>/)![0];
+    expect([...link.matchAll(/>([^<>]+)</g)].map((m) => m[1]).join("")).toBe("Oct 30, 2026");
   });
 });
 describe("the fourth cell counts charted sessions", () => {
