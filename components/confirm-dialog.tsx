@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
 import { Presence, usePresenceClosing } from "@/components/motion/presence";
 import { buttonClasses } from "@/components/ui/button";
 
@@ -15,6 +15,7 @@ export type ConfirmDialogProps = {
   tone?: "default" | "danger";
   pending?: boolean;
   error?: string | null;
+  confirmProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "aria-disabled" | "onPointerDown" | "onKeyDown">;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -47,6 +48,7 @@ export function ConfirmDialog({
   tone = "default",
   pending = false,
   error = null,
+  confirmProps,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -169,8 +171,9 @@ export function ConfirmDialog({
               onClick={onConfirm}
               disabled={pending}
               data-testid="confirm-dialog-confirm"
+              {...confirmProps}
               {...(answering ? null : LEAVING)}
-              className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary" })}
+              className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary", className: confirmProps ? "aria-disabled:cursor-not-allowed aria-disabled:opacity-50 sm:min-w-64" : "" })}
             >
               <BusyLabel pending={pending} label={confirmLabel} busyLabel={busyLabel ?? "Working…"} />
             </button>

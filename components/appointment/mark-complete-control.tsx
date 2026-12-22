@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { buttonClasses } from "@/components/ui/button";
 import { SuccessCheck } from "@/components/ui/success-check";
+import type { PressGuard } from "@/components/use-press-guard";
 import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
 
 export const COMPLETE_CONFIRM_MESSAGE =
@@ -25,6 +26,7 @@ export type MarkAppointmentCompleteControlProps = {
     visitLabel?: string;
     confirmLabel?: string;
     confirmDescription?: string;
+    press?: PressGuard;
     finishAndSettle?: () => Promise<{ ok: true; message: string } | { ok: false; error: string; completed?: boolean }>;
     onSettleFailure?: (error: string) => void;
     onCompleted: () => void;
@@ -91,6 +93,7 @@ export function MarkAppointmentCompleteControl({
 
   function handleConfirm() {
     if (pending) return;
+    if (checkout?.press?.accepts() === false) return;
     setError(null);
     const fd = new FormData();
     fd.set("appointment_id", appointmentId);
@@ -173,6 +176,7 @@ export function MarkAppointmentCompleteControl({
         busyLabel={checkout?.finishAndSettle ? "Recording…" : checkout ? "Completing…" : "Marking completed…"}
         pending={pending}
         error={confirming ? error : null}
+        confirmProps={checkout?.press?.buttonProps}
         onConfirm={handleConfirm}
         onCancel={handleCancel}
       >

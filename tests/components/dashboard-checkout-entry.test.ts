@@ -47,7 +47,11 @@ function button(label: string) {
   if (!match) throw new Error(`Missing ${label}`);
   return match;
 }
-const click = (label: string) => act(async () => { button(label).click(); });
+const seeNewWords = () => vi.isFakeTimers() ? vi.advanceTimersByTimeAsync(750) : new Promise(r => setTimeout(r, 750));
+const click = async (label: string) => {
+  if (button(label).getAttribute("aria-disabled") === "true") await act(async () => { await seeNewWords(); });
+  await act(async () => { button(label).click(); });
+};
 const checkout = () => host.querySelector('[role="dialog"]');
 describe("checkout for a confirmed dashboard visit", () => {
   it("offers one enabled way to finish the visit and review the saved-card charge", async () => {
