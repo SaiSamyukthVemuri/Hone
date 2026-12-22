@@ -10,6 +10,7 @@ function builder(table: string) {
   const b: Record<string, unknown> = {};
   for (const m of ["select", "eq", "ilike"]) b[m] = () => b;
   b.maybeSingle = async () => ({ data: (ctx.rows[table] ?? [])[0] ?? null, error: null });
+  b.then = (resolve: (v: unknown) => void) => resolve({ data: ctx.rows[table] ?? [], error: null });
   b.insert = async (row: Record<string, unknown>) => {
     if (ctx.insertError) return { error: ctx.insertError };
     ctx.inserted.push({ table, row });
@@ -64,7 +65,7 @@ describe("inviting a receptionist", () => {
     ]);
   });
   it("refuses an email already on this studio's front desk", async () => {
-    ctx.rows = { studio_receptionists: [{ id: "existing" }] };
+    ctx.rows = { studio_receptionists: [{ id: "existing", email: "Desk@Example.test" }] };
     const r = await invitePractitionerAction(form({ email: "desk@example.test", role: "receptionist" }));
     expect(r).toEqual({ ok: false, error: "desk@example.test is already on this studio's front desk." });
     expect(ctx.inserted).toEqual([]);

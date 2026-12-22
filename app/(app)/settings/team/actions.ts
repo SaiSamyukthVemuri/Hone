@@ -4,19 +4,16 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import type { InvitationRole } from "@/lib/types/database";
+import type { InvitationRole, PendingInvitation } from "@/lib/types/database";
+import { planInvitation, readOpenInvitation, sameAddress, writeInvitation } from "@/lib/team/invitation-plan";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
-import { userFacingDbFailure } from "@/lib/logging/user-facing-db-failure";
-import { seatRefusalMessage } from "@/lib/team-seats/errors";
 import { STUDIO_DAILY_INVITATION_LIMIT, limitStudioInvitations } from "@/lib/rate-limit/public";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const VALID_ROLES: ReadonlyArray<InvitationRole> = ["owner", "practitioner", "receptionist"];
-const PG_UNIQUE_VIOLATION = "23505";
-const PG_RAISE_EXCEPTION = "P0001";
 
 export type InviteResult =
   | { ok: true; email: string }
@@ -131,20 +128,26 @@ export async function invitePractitionerAction(
       error: err instanceof Error && err.message === OWNER_ONLY_MESSAGE ? OWNER_ONLY_MESSAGE : "Unauthorized.",
     };
   }
-  const { studioId, practitionerId, inviterName, studioName } = context;
+  return issueInvitation(context, { email, role, displayName });
+}
 
+async function issueInvitation(
+  { studioId, practitionerId, inviterName, studioName }: OwnerContext,
+  { email, role, displayName }: { email: string; role: InvitationRole; displayName: string | null },
+): Promise<InviteResult> {
   const supabase = await createClient();
 
-  const { data: existingPractitioner, error: existingErr } = await supabase
+  const { data: activePractitioners, error: existingErr } = await supabase
     .from("practitioners")
-    .select("id")
+    .select("id, email")
     .eq("studio_id", studioId)
-    .ilike("email", email)
-    .eq("active", true)
-    .maybeSingle();
+    .eq("active", true);
   if (existingErr) {
     return { ok: false, error: "Could not check existing practitioners." };
   }
+  const existingPractitioner = ((activePractitioners ?? []) as Array<{ email: string | null }>).some((p) =>
+    sameAddress(p.email, email),
+  );
   if (existingPractitioner) {
     return {
       ok: false,
@@ -153,35 +156,33 @@ export async function invitePractitionerAction(
   }
 
   if (role === "receptionist") {
-    const { data: existingDesk, error: deskErr } = await supabase
+    const { data: activeDesk, error: deskErr } = await supabase
       .from("studio_receptionists")
-      .select("id")
+      .select("id, email")
       .eq("studio_id", studioId)
-      .eq("email", email)
-      .eq("active", true)
-      .maybeSingle();
+      .eq("active", true);
     if (deskErr) {
       return { ok: false, error: "Could not check the front desk team." };
     }
-    if (existingDesk) {
+    if (((activeDesk ?? []) as Array<{ email: string | null }>).some((d) => sameAddress(d.email, email))) {
       return { ok: false, error: `${email} is already on this studio's front desk.` };
     }
   }
 
-  const { data: existingInvite, error: inviteErr } = await supabase
-    .from("pending_invitations")
-    .select("id")
-    .eq("studio_id", studioId)
-    .ilike("email", email)
-    .eq("status", "pending")
-    .maybeSingle();
-  if (inviteErr) {
+  const openRead = await readOpenInvitation(supabase, studioId, email);
+  if (!openRead.ok) {
     return { ok: false, error: "Could not check existing invitations." };
   }
-  if (existingInvite) {
+  const openInvite = openRead.open;
+  const now = new Date();
+  const plan = planInvitation(openInvite, role, now);
+  if (plan.kind === "refuse_pending") {
     return {
       ok: false,
-      error: `${email} already has a pending invite at this studio.`,
+      error:
+        plan.role === role || openInvite?.expires_at == null
+          ? `${email} already has a pending invite at this studio.`
+          : `${email} already has a pending invite at this studio as ${plan.role === "owner" ? "an" : "a"} ${plan.role}. Revoke it first to invite them with a different role.`,
     };
   }
 
@@ -194,36 +195,75 @@ export async function invitePractitionerAction(
     };
   }
 
-  const { error } = await supabase.from("pending_invitations").insert({
-    studio_id: studioId,
-    email,
-    invited_by: practitionerId,
-    role,
-    display_name: displayName,
-    status: "pending",
-  });
+  const inviteeName = plan.kind === "refresh" ? (displayName ?? plan.displayName) : displayName;
+  const write = await writeInvitation(
+    supabase,
+    plan,
+    { studioId, email, invitedBy: practitionerId, role, displayName: inviteeName },
+    now,
+  );
 
-  if (error) {
-    const seatRefusal = error.code === PG_RAISE_EXCEPTION ? seatRefusalMessage(error) : null;
-    if (seatRefusal) return { ok: false, error: seatRefusal };
-    if (error.code === PG_UNIQUE_VIOLATION) {
+  if (!write.ok) {
+    if (write.reason === "changed") {
+      return { ok: false, error: "That invitation changed while you were sending it. Reload the page and try again." };
+    }
+    if (write.reason === "duplicate_here") {
+      return { ok: false, error: `Someone at this studio just invited ${email}. Reload the page to see that invitation.` };
+    }
+    if (write.reason === "duplicate_elsewhere") {
       return {
         ok: false,
         error: `${email} can't be invited right now because an earlier invitation to this address is still open. Contact Hone support to clear it, then invite them again.`,
       };
     }
-    return { ok: false, error: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
+    return { ok: false, error: write.message };
   }
 
   await sendInvitationEmail({
     inviteeEmail: email,
-    inviteeDisplayName: displayName,
+    inviteeDisplayName: inviteeName,
     studioName,
     inviterName,
   });
 
   revalidatePath("/settings/team");
   return { ok: true, email };
+}
+
+export async function resendInvitationAction(formData: FormData): Promise<InviteResult> {
+  const id = formData.get("id");
+  if (typeof id !== "string" || !id) {
+    return { ok: false, error: "Missing invitation id." };
+  }
+  let context: OwnerContext;
+  try {
+    context = await assertOwner();
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error && err.message === OWNER_ONLY_MESSAGE ? OWNER_ONLY_MESSAGE : "Unauthorized.",
+    };
+  }
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("pending_invitations")
+    .select("*")
+    .eq("id", id)
+    .eq("studio_id", context.studioId)
+    .in("status", ["pending", "expired"])
+    .maybeSingle();
+  if (error) {
+    return { ok: false, error: "Could not load that invitation." };
+  }
+  const invitation = data as PendingInvitation | null;
+  if (!invitation) {
+    return { ok: false, error: "That invitation is no longer open. Reload the page." };
+  }
+  return issueInvitation(context, {
+    email: invitation.email.toLowerCase(),
+    role: invitation.role,
+    displayName: invitation.display_name,
+  });
 }
 
 export async function revokeInvitationAction(formData: FormData): Promise<void> {
