@@ -11,7 +11,8 @@ export type PortalRebookRefusalCode =
   | "portal_disabled"
   | "steps_pending"
   | "hold_expired"
-  | "new_clients_closed";
+  | "new_clients_closed"
+  | "policy_changed";
 
 export const PORTAL_REBOOK_SESSION_EXPIRED =
   "Your session has ended. Please sign in again to book.";
@@ -40,3 +41,6 @@ export const PORTAL_BOOKING_HOLD_EXPIRED =
 
 export const PORTAL_BOOKING_NEW_CLIENTS_CLOSED =
   "This studio isn't taking new clients online right now. Please contact the studio.";
+
+export const PORTAL_BOOKING_POLICY_CHANGED =
+  "The studio updated its booking policy. Reload the page to read it, then confirm again.";

@@ -315,6 +315,7 @@ export const NO_ROW: Record<string, string> = {
   appointment_settlements: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   audit_logs: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   block_write_receipts: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  booking_policy_acceptances: "No row on a fresh stack (a record is written only when a client confirms a booking); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to any client role). Owner-only reads and refused writes are proven with real rows in tests/db/booking-policy-acceptances-0508.db.test.ts.",
   booking_tracking_consents: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   calendar_connection_secrets: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   calendar_connections: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
