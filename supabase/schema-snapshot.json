@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 339,
+    "count": 340,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "e24e5c3a1eb36af2168ab02c059681db2811a065d6d07b81a220f562fd826e3d"
+    "sha256": "f5e2d4e8056e83c4b1251ad036be9d1e0ebf81db77de9cd2a863edc7127f17e6"
   },
   "public": {
     "tables": [
@@ -727,6 +727,7 @@
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
+      "set_service_practitioners_locked",
       "set_session_aftercare_explained",
       "set_session_performer",
       "set_session_price",
