@@ -22,20 +22,20 @@ export async function UnfinishedVisitsNote({
     total = await countUnfinishedVisits(studioId, nowIso, practitionerId);
   } catch {
     return (
-      <p data-testid="unfinished-total-unavailable" className="text-sm text-neutral-600 dark:text-neutral-300">
+      <p data-testid="unfinished-total-unavailable" className="text-sm text-fg-muted">
         Could not check for unfinished visits. Nothing was changed. Reload to try again.
       </p>
     );
   }
   if (total === 0) return null;
   return (
-    <p data-testid="unfinished-total" className="rounded-md bg-neutral-50 px-3 py-2 text-sm text-neutral-700 dark:bg-neutral-900 dark:text-neutral-200">
+    <p data-testid="unfinished-total" className="rounded-lg bg-warning-surface px-3 py-2 text-sm text-warning-fg">
       <span className="font-medium">{unfinishedTotalLabel(total, practitionerId !== null)}</span>
       {" · "}
-      <Link data-testid="unfinished-view-all" href={viewAllHref} className="underline underline-offset-2">
+      <Link data-testid="unfinished-view-all" href={viewAllHref} className="inline-flex min-h-6 items-center rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-2">
         View all
       </Link>
-      <span className="ml-2 text-xs text-neutral-500">The list below shows the most recent only.</span>
+      <span className="ml-2 text-xs">The list below shows the most recent only.</span>
     </p>
   );
 }
