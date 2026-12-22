@@ -305,7 +305,7 @@ describe("Books Overview: loading, failed and empty", () => {
   it("a new studio is told what will show here", async () => {
     await mount({ studio: emptyStudio() });
     expect(text(service())).toContain("No visits on the calendar yet");
-    expect(text(panel("Money collected"))).toContain("No payments in these dates");
+    expect(text(panel("Money collected"))).toContain("No confirmed payments in these dates");
     expect(text(panel("Outstanding payments"))).toContain("No unpaid visits");
     expect(text(panel("Looking ahead"))).toContain("No visits booked");
   });

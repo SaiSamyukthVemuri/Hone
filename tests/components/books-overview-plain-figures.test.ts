@@ -237,14 +237,19 @@ describe("small points", () => {
     await open(HALIFAX, "2026-12-15 14:00", (k) => { k.visit("a", "2026-12-14 10:00", "ex"); k.settle("a", "paid_cash", 8000, { currency: "usd" }); });
     const p = text(panel("Money collected"));
     expect(p).toContain("1 visit has a payment in another currency, which is not counted here.");
-    expect(p).not.toContain("No payments in these dates");
+    expect(p).not.toMatch(/No (confirmed )?payments in these dates/);
   });
 
   it("a card payment with a refund that is still settling is not called no payments", async () => {
     await open(CHICAGO, "2026-12-15 14:00", (k) => { k.visit("a", "2026-12-14 10:00"); k.card("a", 12000, { refund_status: "pending_stripe", refund_amount_cents: 12000 }); });
     const p = text(panel("Money collected"));
     expect(p).toContain("1 payment is still settling, so it is not counted yet.");
-    expect(p).not.toContain("No payments in these dates");
+    expect(p).not.toMatch(/No (confirmed )?payments in these dates/);
+  });
+
+  it("a card payment still going through is called not confirmed, not no payment", async () => {
+    await open(CHICAGO, "2026-12-15 14:00", (k) => { k.visit("a", "2026-12-14 10:00"); k.card("a", 12000, { status: "pending_stripe", charged_at: null }); });
+    expect(text(panel("Money collected"))).toContain("No confirmed payments in these dates");
   });
 
   it("a range that is too long says so", async () => {

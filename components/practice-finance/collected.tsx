@@ -58,7 +58,7 @@ export function Collected({ revenue, period, today, currency, taxLabel, moneyIn,
         <MetricTile size="compact" label="Refunds" value={m(0 - t.refundsCents)} onClick={open("Refunds", "refunds", 0 - t.refundsCents)} />
       </div>
       {t.listedApartCents > 0 ? <p className="text-sm">Statements and Analytics show {m(t.netCollectedCents + t.listedApartCents)} collected for these dates. They list {m(t.listedApartCents)} of refunds separately. Books takes those refunds off, which leaves {m(t.netCollectedCents)}.</p> : null}
-      {none ? <EmptyState inset title={notCounted ? "No payments counted in these dates" : "No payments in these dates"} description={notCounted || "Payments show here on the day of the visit they pay for."} /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.4fr_1fr]">
+      {none ? <EmptyState inset title={notCounted ? "No payments counted in these dates" : "No confirmed payments in these dates"} description={notCounted || "Payments show here on the day of the visit they pay for."} /> : <div className="grid grid-cols-1 gap-5 lg:grid-cols-[1.4fr_1fr]">
         <div className="flex min-w-0 flex-col gap-3">
           <SegmentedControl kind="buttons" label="Show collections by" value={unit} onChange={setPicked} className="self-start" items={COLLECTION_UNITS.map((key) => ({ key, label: UNIT_LABEL[key], disabled: !unitFits(key, period) }))} />
           {buckets === null ? <p className="text-sm text-fg-muted">Payments for these dates are only known by the month. Choose Month to see them.</p>
