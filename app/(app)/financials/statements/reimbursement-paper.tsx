@@ -26,6 +26,11 @@ function practitionerText(v: ReimbursementVisit): string {
   return v.practitioners.flatMap((p) => p.name ?? []).join(", ") || "Practitioner name not recorded";
 }
 
+function bookedText(v: ReimbursementVisit): string {
+  if (!v.bookedMinutes || new RegExp(`(?<![\\d.])${v.bookedMinutes}[\\s-]*min`, "i").test(v.serviceName)) return "";
+  return `, ${v.bookedMinutes} min booked`;
+}
+
 export function ReimbursementPaper({ result }: { result: ReimbursementRead }) {
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const [licences, setLicences] = useState<Readonly<Record<string, string>>>({});
@@ -130,7 +135,7 @@ export function ReimbursementPaper({ result }: { result: ReimbursementRead }) {
                   </td>
                   <td className="py-3 pr-3"><span className="block min-w-14 sm:whitespace-nowrap">{date}</span></td>
                   <td className="py-3 pr-3">
-                    <span className="block font-medium">{v.serviceName}{v.bookedMinutes ? `, ${v.bookedMinutes} min booked` : ""}</span>
+                    <span className="block font-medium">{v.serviceName}{bookedText(v)}</span>
                     <span className="block text-fg-muted">{practitionerText(v)}</span>
                     {v.practitioners.length > 1 ? <span data-print-hide className="block">The charts for this visit name more than one practitioner. Check them before you print.</span> : null}
                     {paymentText(v, amount).map((line, i) => <span key={i} className="block text-fg-muted">{line}</span>)}

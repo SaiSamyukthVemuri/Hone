@@ -102,6 +102,17 @@ describe("the receipt", () => {
     for (const part of ["Studio One", "Studio One Inc.", "1 Example Street", "Adaline Record", "Practitioner One", "Mar 10, 2026", "Electrolysis, 60 min booked", "Cash $113.00", "Includes $13.00 tax", "Refunded $20.00", "Total paid, 2 visits", "$163.00 CAD"]) expect(text).toContain(part);
     expect(text).toContain("This is a receipt, not an insurance claim. The insurer decides what it will pay.");
   });
+  it.each([
+    ["Electrolysis 60 min", false],
+    ["60-minute electrolysis", false],
+    ["Electrolysis 45 min", true],
+    ["Electrolysis 160 min", true],
+  ])("says the booked length once: %s", async (serviceName, said) => {
+    h.load.mockResolvedValue({ ok: true, currency: "cad", receipt: receipt({ visits: [visit("a1", { serviceName, bookedMinutes: 60 })] }) });
+    const text = paper(await mount());
+    expect(text).toContain(serviceName);
+    expect(text.includes(", 60 min booked")).toBe(said);
+  });
   it("keeps the left-out visits and the date of birth off the paper until asked", async () => {
     const el = await mount();
     expect(el.textContent).toContain("Payment not confirmed");
