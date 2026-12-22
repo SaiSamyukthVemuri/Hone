@@ -1,5 +1,7 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import postcss, { type AtRule } from "postcss";
 import { describe, expect, it } from "vitest";
 
 const ROOT = process.cwd();
@@ -33,16 +35,98 @@ describe("calendar controls meet the touch floor on a coarse pointer (MOB-03, UX
   });
 });
 
+describe("the calendar's view, layout and sidebar controls meet it too", () => {
+  it("Day, Week and Month reach 44px whether or not they are current", () => {
+    const src = read("app/(app)/calendar/ViewToggle.tsx");
+    expect((src.match(new RegExp(COARSE_HEIGHT.source, "g")) ?? []).length).toBe(2);
+  });
+
+  it("the calendars toggle and the week layout links reach 44px", () => {
+    const sidebar = read("app/(app)/calendar/CalendarSidebar.tsx");
+    const toggle = sidebar.slice(sidebar.indexOf('data-testid="calendar-sidebar-toggle"'));
+    expect(toggle.slice(0, 400)).toMatch(COARSE_HEIGHT);
+    const page = read("app/(app)/calendar/page.tsx");
+    const layout = page.slice(page.indexOf('aria-label="Week layout"'));
+    expect(layout.slice(0, layout.indexOf("</nav>"))).toMatch(COARSE_HEIGHT);
+  });
+});
+
+type ScopedRule = { media: string; selector: string; declarations: Record<string, string> };
+
+function workspaceRules(): ScopedRule[] {
+  const rules: ScopedRule[] = [];
+  postcss.parse(read("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css")).walkRules((rule) => {
+    const parent = rule.parent;
+    const declarations: Record<string, string> = {};
+    rule.walkDecls((d) => {
+      declarations[d.prop] = d.value;
+    });
+    rules.push({ media: parent?.type === "atrule" ? (parent as AtRule).params : "", selector: rule.selector, declarations });
+  });
+  return rules;
+}
+
+function matching(node: Element, rules: ScopedRule[]): ScopedRule[] {
+  return rules.filter((r) => node.matches(r.selector.replace(/:focus-visible/g, "").replace(/:global\(([^)]*)\)/g, "$1")));
+}
+
+describe("every Charting V11 control meets the touch floor and shows focus", () => {
+  function chart(view: "new" | "classic", control: string): Element {
+    document.body.innerHTML = `<div data-charting-view="${view}"><div class="page"><div class="editor">${control}</div></div></div>`;
+    return document.querySelector("[data-control]")!;
+  }
+  const touch = () => workspaceRules().filter((r) => r.media === "(pointer: coarse)" && r.declarations["min-height"] === "2.75rem");
+  const focus = () => workspaceRules().filter((r) => r.selector.includes(":focus-visible") && r.declarations.outline);
+
+  it.each([
+    ["a text button", '<button data-control class="text-xs underline">Edit</button>'],
+    ["a small bordered button", '<button data-control class="px-2 py-1 text-xs">Remove</button>'],
+    ["a disclosure", "<details><summary data-control>Payment details</summary></details>"],
+    ["a menu", "<select data-control></select>"],
+    ["a reading field", '<input data-control type="number">'],
+    ["a field with no type", "<input data-control>"],
+  ])("%s", (_name, control) => {
+    expect(matching(chart("new", control), touch()).length).toBeGreaterThan(0);
+    expect(matching(chart("new", control), focus()).length).toBeGreaterThan(0);
+  });
+
+  it("a small button is 44px wide too", () => {
+    const rules = matching(chart("new", "<button data-control>×</button>"), touch());
+    expect(rules.some((r) => r.declarations["min-width"] === "2.75rem")).toBe(true);
+  });
+
+  it("the crumb back to the client and the photo links reach 44px", () => {
+    const rules = touch();
+    document.body.innerHTML = `<div data-charting-view="new"><div class="page"><div class="header"><a id="crumb" href="/x">Back</a></div><div class="photos"><a id="photo" href="/y">Photos</a></div></div></div>`;
+    for (const id of ["crumb", "photo"]) {
+      const hit = matching(document.getElementById(id)!, rules);
+      expect(hit.some((r) => r.declarations.display === "inline-flex"), id).toBe(true);
+    }
+  });
+
+  it("checkboxes, radios and the hidden file input keep their size", () => {
+    for (const type of ["checkbox", "radio", "file", "hidden"]) {
+      expect(matching(chart("new", `<input data-control type="${type}">`), touch()), type).toEqual([]);
+    }
+  });
+
+  it("the classic view and a fine pointer are unchanged", () => {
+    expect(matching(chart("classic", "<button data-control>Edit</button>"), [...touch(), ...focus()])).toEqual([]);
+  });
+});
+
 describe("charting chips and probe actions meet the touch floor (UX-CHART-02)", () => {
   it("the shared chip recipe carries the coarse-pointer floor", () => {
     const src = read("lib/sessions/charting-input-styles.ts");
     expect(src).toMatch(/CHIP_BASE =\s*"[^"]*min-h-11 pointer-fine:min-h-0/);
   });
 
-  it("observation chips carry the same floor", () => {
-    const src = read("app/(app)/clients/[id]/sessions/[sessionId]/simplified-entry-form.tsx");
-    const chips = src.slice(src.indexOf("MERGED_OBSERVATION_CHIPS.map"), src.indexOf("<SelectedObservations"));
-    expect((chips.match(new RegExp(COARSE_HEIGHT.source, "g")) ?? []).length).toBe(2);
+  it.each(["simplified-entry-form.tsx", "block-setup-form.tsx"])("observation chips in %s carry the same floor", (file) => {
+    const src = read(`app/(app)/clients/[id]/sessions/[sessionId]/${file}`);
+    const from = src.indexOf("data-testid={`obs-chip-${c}`}");
+    expect(from).toBeGreaterThan(0);
+    const chip = src.slice(from, src.indexOf("</button>", from));
+    expect((chip.match(new RegExp(COARSE_HEIGHT.source, "g")) ?? []).length).toBe(2);
   });
 
   it("probe Change, Clear and Done are at least 44 by 44 on a coarse pointer", () => {
@@ -82,6 +166,16 @@ describe("Quick Book is a real modal dialog (UX-CAL-01)", () => {
   it("shows keyboard focus with the shared ring, not only a border colour", () => {
     expect(src()).not.toMatch(/outline-none placeholder:text-neutral-400 focus:border-neutral-900/);
     expect(src()).not.toMatch(/text-sm outline-none focus:border-neutral-900/);
+  });
+
+  it("fields and client rows reach 44px on a coarse pointer", () => {
+    const code = src();
+    expect(code).toMatch(/FIELD_FLOOR_AND_RING = cx\("min-h-11 pointer-fine:min-h-0", FOCUS_RING\)/);
+    const fields = code.match(/<(?:input|select|textarea)\b/g) ?? [];
+    const checkboxes = code.match(/type="checkbox"/g) ?? [];
+    expect((code.match(/, FIELD_FLOOR_AND_RING\)\}/g) ?? []).length).toBe(fields.length - checkboxes.length);
+    const row = code.slice(code.indexOf("onClick={() => setSelectedClient(c)}"));
+    expect(row.slice(0, 200)).toMatch(COARSE_HEIGHT);
   });
 
   it("announces the booking error", () => {
