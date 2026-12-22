@@ -1045,7 +1045,7 @@ export const RPC_NAMES: readonly string[] = [
   "consume_portal_signup_link",
   "create_public_booking_hold",
   "release_public_booking_hold",
-  "confirm_public_booking_hold",
+  "confirm_public_booking_hold_with_policy",
   // 0430 (#1878): the Welcome to Hone email (service-role only) and the period-end cancellation (service-role only).
   "claim_studio_welcome_email",
   "finish_hone_cancel_change",
@@ -1103,7 +1103,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   consume_portal_signup_link: "--sD",
   create_public_booking_hold: "--sD",
   release_public_booking_hold: "--sD",
-  confirm_public_booking_hold: "--sD",
+  confirm_public_booking_hold_with_policy: "--sD",
   upsert_client_budget_context: "-u-I",
   replace_practice_budget: "-u-I",
   add_electrolysis_pass: "-u-D",
