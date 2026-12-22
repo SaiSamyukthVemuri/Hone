@@ -45,9 +45,10 @@ describe("Needs attention: each item opens its own action", () => {
     expect(item.action).toEqual({ href: "/clients?filter=intake_review", label: "Review intakes" });
   });
 
-  it("the panel renders Collect as the checkout button, so one tap opens checkout", () => {
+  it("the panel owns one checkout for the visit Collect was pressed on, not one inside each row", () => {
     const panel = readFileSync("app/(app)/dashboard/needs-attention-panel.tsx", "utf8");
-    expect(panel).toMatch(/import \{ CheckoutButton \} from "@\/components\/checkout-button";/);
-    expect(panel).toMatch(/item\.checkoutAppointmentId\s*\?\s*\(?\s*<CheckoutButton[^>]*appointmentId=\{item\.checkoutAppointmentId\}[^>]*status="completed"/);
+    expect(panel).toMatch(/item\.checkoutAppointmentId\s*\?/);
+    expect(panel).toMatch(/onClick=\{\(\) => onCollect\(item\.checkoutAppointmentId!\)\}/);
+    expect(panel.match(/<CompletedVisitCheckout\b/g)).toHaveLength(1);
   });
 });

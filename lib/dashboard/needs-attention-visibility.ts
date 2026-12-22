@@ -65,7 +65,7 @@ export function applyDismissals(
           detail: item.detail,
           kind: item.kind,
           href: item.href,
-          actionLabel: item.actionLabel,
+          actionLabel: item.checkoutAppointmentId ? "Open appointment" : item.actionLabel,
         });
       } else keep.push(item);
     }

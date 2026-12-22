@@ -211,7 +211,7 @@ where studio_id = '<STUDIO_ID>';
 ### 2.5 Surface verification (each loads, empty but not broken)
 
 - [ ] hone.care/book/<SLUG> loads, shows her studio only; no slots until availability is set, then slots appear.
-- [ ] Dashboard loads: zeroed practice snapshot, Getting Started card, empty Today list. Before Today previews and Treatment Intelligence simply do not render content for clients with no history; confirm no error states.
+- [ ] Dashboard loads: Getting Started card, empty Today list. Business > Practice snapshot shows zeroes. Before Today previews and Treatment Intelligence simply do not render content for clients with no history; confirm no error states.
 - [ ] Clients page loads (empty), client creation works.
 - [ ] /records loads: all four sections render their empty states; Client Procedure Records shows the filter bar with an empty client list.
 - [ ] /records/print?section=procedures renders the printable empty state.

@@ -48,7 +48,7 @@ describe("an unfinished chart is its own Needs attention item", () => {
     const open = items.find((i) => i.kind === "chart_open");
     const unpaid = items.find((i) => i.kind === "unpaid");
     expect(open).toMatchObject({ label: "Chart open", actionLabel: "Finish chart", href: "/clients/c1/sessions/s1" });
-    expect(unpaid).toMatchObject({ actionLabel: "Open appointment" });
+    expect(unpaid).toMatchObject({ actionLabel: "Collect", checkoutAppointmentId: "a1" });
     expect(open!.id).not.toBe(unpaid!.id);
   });
 });
