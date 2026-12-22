@@ -2,7 +2,7 @@ import "server-only";
 
 import { loadOutstandingBalances } from "@/lib/billing/outstanding-list";
 import { localDateString } from "@/lib/booking/tz";
-import { unpaidBalancesEnabled } from "@/lib/finance/unpaid-switch";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 
 import type { OutstandingPart } from "./accountant-export";
 import type { Who } from "./repository";

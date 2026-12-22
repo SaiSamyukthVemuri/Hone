@@ -6,7 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { shiftYearMonth, yearMonthOf } from "@/lib/finance/statement-period";
-import { unpaidBalancesEnabled } from "@/lib/finance/unpaid-switch";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
 

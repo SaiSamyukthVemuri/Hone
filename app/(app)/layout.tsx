@@ -8,7 +8,7 @@ import { HeaderCluster } from "./HeaderCluster";
 import { NotificationsProvider } from "./NotificationsProvider";
 import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
-import { unpaidBalancesEnabled } from "@/lib/finance/unpaid-switch";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { SignOutFlightProvider } from "./signout-flight";
 import { PageStudioGuard } from "@/components/page-studio-guard";
 import { pageStudioStatusAction } from "./page-studio-actions";

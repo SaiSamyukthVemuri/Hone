@@ -30,7 +30,7 @@ import {
 import { clientDisplayName } from "@/lib/clients/identity";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 import { PREFERRED_NAME_COLUMN, preferredNameColumn } from "@/lib/clients/preferred-name-read";
-import { unpaidBalancesEnabled } from "@/lib/finance/unpaid-switch";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import {
   hasNameQuery,
   matchesClientSearch,

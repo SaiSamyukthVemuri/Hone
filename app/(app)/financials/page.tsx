@@ -3,7 +3,7 @@ import {
   type ReportingPeriod,
 } from "@/lib/booking/reporting-period";
 import { loadFinancialsView } from "@/lib/finance/financial-briefing";
-import { unpaidBalancesEnabled } from "@/lib/finance/unpaid-switch";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 import { FinancialSpine } from "./financial-spine";
