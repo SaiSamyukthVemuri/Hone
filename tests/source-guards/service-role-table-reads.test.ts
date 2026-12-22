@@ -15,7 +15,7 @@ const READ = /\.from\(\s*["'`](\w+)["'`]/g;
 function closedTo(role: "service_role" | "authenticated", sql: string): Set<string> {
   const closed = new Set<string>();
   for (const [, verb, privileges, target, roles] of sql.matchAll(
-    /\b(grant|revoke)\s+([\w\s,()]+?)\s+on\s+(?:table\s+)?((?:public\.\w+\s*,?\s*)+)\s+(?:to|from)\s+([\w\s,]+?);/gi,
+    /\b(grant|revoke)\s+([\w\s,()]+?)\s+on\s+(?:table\s+)?(public\.\w+(?:\s*,\s*public\.\w+)*)\s+(?:to|from)\s+([\w\s,]+?);/gi,
   )) {
     if (!roles.toLowerCase().split(/[\s,]+/).includes(role)) continue;
     for (const [, table] of target.matchAll(/public\.(\w+)/g)) {

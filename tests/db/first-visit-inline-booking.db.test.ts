@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, adminTx, closePool } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, enableFrontDesk } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 
 // 0471: a new client books inline. Synthetic studio and clients only.
@@ -127,6 +127,7 @@ describe("owner booking policies", () => {
     const client = retry.client_id;
     expect(client).toBe(first.client_id);
     const rollback = new Error("discard synthetic payment records");
+    await enableFrontDesk(B.studioId);
     await expect(adminTx(async (q) => {
       const studio = B.studioId;
       const account = "acct_" + hash64().slice(0, 16);
@@ -202,9 +203,6 @@ describe("owner booking policies", () => {
       // Both authenticated desk RPCs reach the same trigger, including direct PostgREST calls.
       const user = randomUUID();
       await q("insert into auth.users(id,email) values ($1,$2)", [user, user + "@harness.local"]);
-      await q("update public.platform_rollouts set mode='pilot' where key='front_desk' and mode='off'");
-      await q("insert into public.platform_rollout_studios(rollout_key,studio_id) values ('front_desk',$1) on conflict do nothing", [studio]);
-      await q("insert into public.studio_front_desk_seats(studio_id,seats,source,reason,granted_by_admin) values ($1,1,'custom_agreed','test seat','ops@example.test')", [studio]);
       const desk = (await q("insert into public.studio_receptionists(studio_id,user_id,display_name) values ($1,$2,'Desk') returning id",
         [studio, user])).rows[0].id;
       const at = startsAt(12, 10);
