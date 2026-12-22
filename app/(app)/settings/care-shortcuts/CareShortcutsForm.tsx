@@ -74,7 +74,7 @@ export function CareShortcutsForm({
               </label>
               {value !== r.label && (
                 <button type="button" className={BUTTON} disabled={pending}
-                  onClick={() => run(rename, form({ id: r.id, updated_at: r.updatedAt, label: value }), () => setEdits((m) => { const n = { ...m }; delete n[r.id]; return n; }))}>
+                  onClick={() => run(rename, form({ id: r.id, updated_at: r.updatedAt, label: value }), () => setEdits((m) => { if (m[r.id] !== value) return m; const n = { ...m }; delete n[r.id]; return n; }))}>
                   Save wording
                 </button>
               )}
@@ -94,7 +94,7 @@ export function CareShortcutsForm({
           <input className={INPUT} maxLength={80} value={newLabel} placeholder="e.g. Used HydraPlus post treatment" onChange={(e) => setNewLabel(e.target.value)} />
         </label>
         <button type="button" className={BUTTON} disabled={pending || newLabel.trim() === "" || active.length >= 20}
-          onClick={() => run(create, form({ label: newLabel }), () => setNewLabel(""))}>
+          onClick={() => run(create, form({ label: newLabel }), () => setNewLabel((now) => (now === newLabel ? "" : now)))}>
           Add shortcut
         </button>
       </div>
