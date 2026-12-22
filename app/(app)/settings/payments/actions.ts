@@ -1,6 +1,7 @@
 "use server";
 
-import { ACCOUNT_MISMATCH_MESSAGE } from "@/lib/stripe/studio-platform";
+import { ACCOUNT_MISMATCH_MESSAGE, StripePlatformUnavailableError, type StudioPlatformRefusal } from "@/lib/stripe/studio-platform";
+import { actionFailed } from "@/lib/actions/action-result";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -39,12 +40,39 @@ function logInternal(event: string, detail: unknown) {
   }
 }
 
-function sanitizeForUser(err: unknown): string {
-  if (err instanceof Error && SAFE_USER_FACING_MESSAGES.has(err.message)) {
-    return err.message;
-  }
-  return GENERIC_STRIPE_ERROR;
+const COUNTRY_NOT_SET = "Your studio's payment country is not set yet. Contact Hone support to set it.";
+const COUNTRY_UNCONFIRMED = "Hone could not confirm this studio's payment country. Contact Hone support.";
+const COUNTRY_NOT_AVAILABLE = "Payments are not available for this studio's payment country yet. Contact Hone support.";
+
+const PLATFORM_REFUSAL_MESSAGE: Record<StudioPlatformRefusal, string> = {
+  missing: COUNTRY_NOT_SET,
+  invalid: COUNTRY_UNCONFIRMED,
+  jurisdiction_unverified: COUNTRY_UNCONFIRMED,
+  platform_not_configured: COUNTRY_NOT_AVAILABLE,
+  invalid_key: COUNTRY_NOT_AVAILABLE,
+  platform_keys_identical: COUNTRY_NOT_AVAILABLE,
+  mode_mismatch: COUNTRY_NOT_AVAILABLE,
+  platform_mismatch: "This studio's payment country does not match its Stripe account. Contact Hone support.",
+  account_mismatch: ACCOUNT_MISMATCH_MESSAGE,
+  read_failed: "Hone could not check this studio's payment setup. Wait a moment, then try again.",
+};
+
+function knownRefusal(err: unknown): string | null {
+  if (err instanceof StripePlatformUnavailableError) return PLATFORM_REFUSAL_MESSAGE[err.reason];
+  return err instanceof Error && SAFE_USER_FACING_MESSAGES.has(err.message) ? err.message : null;
 }
+
+function sanitizeForUser(err: unknown): string {
+  return knownRefusal(err) ?? GENERIC_STRIPE_ERROR;
+}
+
+function refuseOrThrow(err: unknown): StripeRedirectRefusal {
+  const known = knownRefusal(err);
+  if (known) return actionFailed(known);
+  throw new Error(GENERIC_STRIPE_ERROR);
+}
+
+type StripeRedirectRefusal = { ok: false; error: string };
 
 function isNextRedirect(err: unknown): boolean {
   if (typeof err !== "object" || err === null) return false;
@@ -52,10 +80,10 @@ function isNextRedirect(err: unknown): boolean {
   return typeof digest === "string" && digest.startsWith("NEXT_REDIRECT");
 }
 
-export async function startStripeConnectOnboardingAction(): Promise<void> {
+export async function startStripeConnectOnboardingAction(): Promise<StripeRedirectRefusal> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
-    throw new Error("Only the studio owner can connect Stripe.");
+    return actionFailed("Only the studio owner can connect Stripe.");
   }
 
   let stripeAccountId: string;
@@ -69,7 +97,7 @@ export async function startStripeConnectOnboardingAction(): Promise<void> {
       errorClass: thrownErrorClass(err),
       ...stripeErrorFields(err),
     });
-    throw new Error(sanitizeForUser(err));
+    return refuseOrThrow(err);
   }
 
   let url: string;
@@ -86,7 +114,7 @@ export async function startStripeConnectOnboardingAction(): Promise<void> {
       errorClass: thrownErrorClass(err),
       ...stripeErrorFields(err),
     });
-    throw new Error(sanitizeForUser(err));
+    return refuseOrThrow(err);
   }
 
   redirect(url);
@@ -143,10 +171,10 @@ export async function refreshStripeStatusAction(): Promise<RefreshStatusResult> 
   }
 }
 
-export async function openStripeDashboardAction(): Promise<void> {
+export async function openStripeDashboardAction(): Promise<StripeRedirectRefusal> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") {
-    throw new Error("Only the studio owner can open the Stripe dashboard.");
+    return actionFailed("Only the studio owner can open the Stripe dashboard.");
   }
 
   const admin = createAdminClient();
@@ -157,12 +185,10 @@ export async function openStripeDashboardAction(): Promise<void> {
     .eq("stripe_livemode", inferStripeLivemode())
     .maybeSingle();
   if (!settings?.stripe_account_id) {
-    throw new Error("No Stripe account yet. Complete onboarding first.");
+    return actionFailed("No Stripe account yet. Complete onboarding first.");
   }
   if (!settings.stripe_charges_enabled && !settings.stripe_payouts_enabled) {
-    throw new Error(
-      "Stripe dashboard is available after onboarding is complete.",
-    );
+    return actionFailed("Stripe dashboard is available after onboarding is complete.");
   }
 
   let url: string;
@@ -175,7 +201,7 @@ export async function openStripeDashboardAction(): Promise<void> {
       errorClass: thrownErrorClass(err),
       ...stripeErrorFields(err),
     });
-    throw new Error(sanitizeForUser(err));
+    return refuseOrThrow(err);
   }
 
   redirect(url);

@@ -16,6 +16,7 @@ import {
   type StatusTone,
 } from "@/components/ui/status-pill";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
+import { bookingCardCollection, bookingCardCopy, bookingCardPolicyCopy } from "@/lib/payments/payment-status-presenter";
 
 type Status =
   | "ready"
@@ -68,6 +69,7 @@ export default async function LaunchChecklistPage() {
     return status === "needs_setup" ? "manual" : status;
   };
 
+  const bookingCardMessage = bookingCardPolicyCopy(studio) ?? bookingCardCopy(bookingCardCollection());
   const hasAftercare = studioHasAftercare(studio);
   const hasBothPolicies = studioHasBothPolicies(studio);
   const hasFeedToken = nonEmpty(practitioner.calendar_feed_token_hash);
@@ -217,8 +219,7 @@ export default async function LaunchChecklistPage() {
     {
       title: "Card-on-file",
       status: "manual",
-      detail:
-        "Clients save a card in the client portal after signing the card authorization; readiness and live/test status are shown on the Payments page. Booking-time card collection is off: clients can still book without entering a card.",
+      detail: `Clients can save a card in the client portal after signing the card authorization. The Payments page shows whether this is ready. ${bookingCardMessage}`,
       cta: { label: "Open Payments", href: "/settings/payments" },
     },
     {
@@ -242,7 +243,7 @@ export default async function LaunchChecklistPage() {
         <p className="text-sm text-neutral-600 dark:text-neutral-400">
           Walk this once before sending your first real client through
           Hone. Each item is a single plain-English requirement with a
-          direct link. Booking still works regardless of these statuses.
+          direct link.
         </p>
         <p className="text-xs text-neutral-500">
           <span className="font-medium text-emerald-700 dark:text-emerald-300">
@@ -257,8 +258,8 @@ export default async function LaunchChecklistPage() {
 
       <div className="rounded-md border border-amber-300 bg-amber-50 p-4 text-sm dark:border-amber-700 dark:bg-amber-950/30">
         <p className="font-medium text-amber-900 dark:text-amber-100">
-          Payment status is shown on the Payments page. Booking-time card
-          collection is off; nothing on this checklist charges anyone.
+          Payment status is shown on the Payments page. {bookingCardMessage}{" "}
+          Nothing on this checklist charges anyone.
         </p>
         <p className="mt-1 text-amber-900/80 dark:text-amber-100/80">
           Some items below are manual reminders. Use this as an onboarding
