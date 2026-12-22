@@ -40,6 +40,7 @@ const CONVERTED = [
   { file: PROFILE, href: "?view=history`", label: "Opening the statement…", count: 1 },
   { file: PROFILE, href: "&note=consultation#clinical-notes-consultation`", label: "Opening a consultation note…", count: 1 },
   { file: PROFILE, href: "/clinical-notes/print`", label: "Opening the printable notes…", count: 1 },
+  { file: PROFILE, href: "/clients/${firstVisitMatch.clientId}`", label: "Opening the matching client…", count: 1 },
   { file: INTAKE, href: "/clients/${id}`", label: "Opening client…", count: 2 },
   { file: HISTORY, href: "?intake=${row.id}`", label: "Opening intake version…", count: 1 },
 ] as const;

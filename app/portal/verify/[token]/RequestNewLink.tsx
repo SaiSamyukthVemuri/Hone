@@ -1,9 +1,13 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useSyncExternalStore } from "react";
 import { requestReplacementPortalLink } from "./actions";
 
+// Constraint: A native submit before hydration sends a null origin under the token page no-referrer policy.
+const subscribeToNothing = () => () => {};
+
 export function RequestNewLink({ token }: { token: string }) {
+  const hydrated = useSyncExternalStore(subscribeToNothing, () => true, () => false);
   const [state, action, pending] = useActionState(requestReplacementPortalLink, "ready");
   if (state === "requested") {
     return (
@@ -16,7 +20,7 @@ export function RequestNewLink({ token }: { token: string }) {
   return (
     <form action={action} className="flex flex-col gap-3">
       <input type="hidden" name="token" value={token} />
-      <button type="submit" disabled={pending} className="min-h-11 self-start bg-[#0A0A0A] px-6 py-3 text-[#FAFAF7] disabled:opacity-60">
+      <button type="submit" disabled={!hydrated || pending} className="min-h-11 self-start bg-[#0A0A0A] px-6 py-3 text-[#FAFAF7] disabled:opacity-60">
         {pending ? "Requesting…" : "Email me a new link"}
       </button>
       {state === "limited" && <p role="status">Too many requests. Please try again in a few minutes.</p>}

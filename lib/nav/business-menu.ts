@@ -3,6 +3,7 @@ export const BUSINESS_MENU_LABEL = "Business";
 export const BUSINESS_MENU_ITEMS = [
   { href: "/financials/statement", label: "Statements", testId: "nav-business-statement" },
   { href: "/financials/analytics", label: "Analytics", testId: "nav-business-analytics" },
+  { href: "/financials/books", label: "Books", testId: "nav-business-books" },
 ] as const;
 
 export function isBusinessPath(pathname: string | null): boolean {

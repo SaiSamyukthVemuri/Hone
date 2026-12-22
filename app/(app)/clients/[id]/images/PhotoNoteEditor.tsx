@@ -20,14 +20,19 @@ export function PhotoNoteEditor({
   const [value, setValue] = useState(note ?? "");
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
+  const [base, setBase] = useState<string | null>(note);
+  const [latest, setLatest] = useState<{ text: string; loaded: boolean } | null>(null);
 
   function startEdit() {
     setValue(note ?? "");
+    setBase(note);
+    setLatest(null);
     setError(null);
     setEditing(true);
   }
   function cancel() {
     setValue(note ?? "");
+    setLatest(null);
     setError(null);
     setEditing(false);
   }
@@ -38,11 +43,14 @@ export function PhotoNoteEditor({
         imageId,
         clientId,
         note: value,
+        expectedNote: base,
       });
       if (!res.ok) {
         setError(res.error);
+        if ("code" in res && res.code === "stale") setLatest({ text: res.latest, loaded: false });
         return;
       }
+      setLatest(null);
       setEditing(false);
       router.refresh();
     });
@@ -101,6 +109,25 @@ export function PhotoNoteEditor({
         <p className="mt-1 text-xs text-red-700" role="alert">
           {error}
         </p>
+      )}
+      {latest && !latest.loaded && (
+        <Button
+          variant="secondary"
+          size="sm"
+          className="mt-1"
+          onClick={() => {
+            setBase(latest.text || null);
+            setLatest({ ...latest, loaded: true });
+          }}
+        >
+          Load latest
+        </Button>
+      )}
+      {latest?.loaded && (
+        <div className="mt-1 rounded-md border border-neutral-200 bg-neutral-50 px-2 py-1 text-xs dark:border-neutral-800 dark:bg-neutral-900" role="status">
+          <p className="text-neutral-600 dark:text-neutral-400">Latest saved note. Saving now replaces it with your text above.</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-neutral-900 dark:text-neutral-100">{latest.text || "(empty)"}</p>
+        </div>
       )}
     </div>
   );

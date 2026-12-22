@@ -3,29 +3,29 @@ import {
   CHARTING_VIEW_KEY,
   chartingViewFromMetadata,
   readChartingView,
-  resolveChartingView,
   strictChartingView,
   withChartingView,
 } from "@/lib/charting/view-preference";
 const A = "11111111-1111-4111-8111-111111111111";
 const B = "22222222-2222-4222-8222-222222222222";
-describe("the default is Current for anything unexpected", () => {
+describe("the default is New for anything unexpected", () => {
   it.each([undefined, null, "", "New", "NEW", " new", "new ", "current ", "old", 1, true, {}, ["new"], "new\n"])(
-    "reads %j as current",
+    "reads %j as new",
     (v) => {
       expect(strictChartingView(v)).toBeNull();
-      expect(readChartingView(v)).toBe("current");
+      expect(readChartingView(v)).toBe("new");
     },
   );
   it("reads exactly the two stored values", () => {
     expect(readChartingView("new")).toBe("new");
     expect(readChartingView("current")).toBe("current");
   });
-  it("reads missing, empty and malformed metadata as current", () => {
+  it("reads missing, empty and malformed metadata as new", () => {
     for (const m of [undefined, null, "x", 5, [], {}, { other: "new" }, { [CHARTING_VIEW_KEY]: "bogus" }]) {
-      expect(chartingViewFromMetadata(m)).toBe("current");
+      expect(chartingViewFromMetadata(m)).toBe("new");
     }
     expect(chartingViewFromMetadata({ [CHARTING_VIEW_KEY]: "new" })).toBe("new");
+    expect(chartingViewFromMetadata({ [CHARTING_VIEW_KEY]: "current" })).toBe("current");
   });
 });
 describe("the write merges: every other profile key survives", () => {
@@ -54,13 +54,7 @@ describe("the write merges: every other profile key survives", () => {
     expect(out.keep).toBe(1);
   });
 });
-describe("who sees the toggle: the server's rollout answer, passed in", () => {
-  it("resolves the view: a hidden toggle always means Current, even when the profile says new", () => {
-    const meta = { [CHARTING_VIEW_KEY]: "new" };
-    expect(resolveChartingView(meta, false)).toEqual({ toggleVisible: false, view: "current" });
-    expect(resolveChartingView(meta, true)).toEqual({ toggleVisible: true, view: "new" });
-    expect(resolveChartingView(undefined, true)).toEqual({ toggleVisible: true, view: "current" });
-  });
+describe("the presentation preference is client-safe", () => {
   it("the module reads no environment variable and no database (it is client-safe)", async () => {
     const { readFileSync } = await import("node:fs");
     for (const f of ["lib/charting/view-preference.ts"]) {
