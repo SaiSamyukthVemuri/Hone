@@ -118,7 +118,7 @@ describe("an owner's dashboard shows no amount when the studio has money", () =>
       bookingReadiness: Promise.resolve(null),
       practiceMetrics: Promise.resolve(practiceMetrics),
       gettingStartedSignals: Promise.resolve({
-        studioName: "Studio", practitionerName: "Owner", hasSlug: true, activeServices: 1, appointments: 2, clients: 1, sessions: 0, treatmentAreas: 0,
+        studioName: "Studio", practitionerName: "Owner", hasSlug: true, bookingPage: { state: "ready" }, activeServices: 1, appointments: 2, clients: 1, sessions: 0, treatmentAreas: 0,
         hasFrequency: false, hasProbe: false, hasProbeLot: false, hasReactionOrTolerance: false, hasNextVisitNote: false, liveTreatmentConsent: null,
         sterileItems: 0, disinfectants: 0, paymentAttempts: 1, runtimeLivemode: true, nextStepSignalsAvailable: true,
       }),

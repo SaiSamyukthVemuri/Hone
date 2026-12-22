@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
 import { cx, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS } from "@/components/ui/control-base";
 import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/nav/business-menu";
+import { isCurrentSection } from "./PrimaryNavLink";
 
 export function BusinessMenu() {
   const pathname = usePathname();
@@ -84,7 +85,7 @@ export function BusinessMenu() {
           className="absolute left-0 z-40 mt-2 flex w-56 flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
         >
           {BUSINESS_MENU_ITEMS.map((item) => {
-            const here = pathname === item.href || (pathname?.startsWith(`${item.href}/`) ?? false);
+            const here = isCurrentSection(pathname, item.href, item.match);
             return (
               <PendingLink
                 key={item.href}
