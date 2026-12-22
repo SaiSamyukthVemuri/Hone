@@ -1541,6 +1541,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Client acknowledgement of the studio's booking policy. Consent-adjacent evidence.",
   },
+  booking_policy_acceptances: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "Introduced by migration 0508. Append-only record of the booking policy a client accepted when they booked: the exact wording, the fee terms in effect, the typed name, and the hashed IP and user agent. Consent-adjacent evidence; the hashes are anti-repudiation material and need the same field review as client_consent_signatures before any export carries them.",
+  },
   booking_tracking_consents: {
     kind: "pending",
     ticket: "TRUTH-01B",
