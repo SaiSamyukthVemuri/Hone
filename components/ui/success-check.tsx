@@ -1,10 +1,11 @@
 import { cx } from "./control-base";
 
-export type SuccessCheckSize = "sm" | "md";
+export type SuccessCheckSize = "sm" | "md" | "lg";
 
 const SIZE: Record<SuccessCheckSize, string> = {
   sm: "size-4",
   md: "size-5",
+  lg: "size-6",
 };
 
 export function SuccessCheck({
@@ -25,7 +26,7 @@ export function SuccessCheck({
       strokeWidth={2}
       strokeLinecap="round"
       strokeLinejoin="round"
-      className={cx("inline-block shrink-0 text-success-mark", SIZE[size], className)}
+      className={cx("inline-block shrink-0 text-data-positive", SIZE[size], className)}
     >
       <path d="M3.5 8.5 6.5 11.5 12.5 5" pathLength={1} className={still ? undefined : "hone-check-draw"} />
     </svg>

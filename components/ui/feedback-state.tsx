@@ -4,6 +4,7 @@ import { PendingLink } from "@/components/pending-link";
 
 import { Button, buttonClasses } from "./button";
 import { cx } from "./control-base";
+import { SuccessCheck } from "./success-check";
 
 type Retry = { onRetry: () => void; pending?: boolean; href?: undefined } | { href: string; onRetry?: undefined };
 
@@ -36,7 +37,7 @@ export function ErrorState({ title, description, retry, retryLabel = "Try again"
 
 export function SuccessState({ title, description, action, mark, size = "inline", className }: { title: ReactNode; description?: ReactNode; action?: ReactNode; mark?: ReactNode; size?: "inline" | "page"; className?: string }) {
   const page = size === "page";
-  const tick = mark ?? <Glyph path="M3.5 8.5 6.5 11.5 12.5 5" className={page ? "size-6" : "size-4"} />;
+  const tick = mark ?? <SuccessCheck size={page ? "lg" : "sm"} />;
   return (
     <div role="status" className={cx("text-sm", page ? "flex flex-col items-center gap-3 px-5 py-10 text-center" : "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-success-surface px-4 py-3 text-success-fg", className)}>
       {page ? <span className="flex size-12 items-center justify-center rounded-full bg-success-surface text-success-fg">{tick}</span> : null}

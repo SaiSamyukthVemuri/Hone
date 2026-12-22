@@ -3,9 +3,9 @@
 import { useState } from "react";
 
 import { PendingContainerLink } from "@/components/pending-link";
-import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { CHART_MARK, FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
-import { DATA_COLOR, DATA_EASE, type DataTone } from "@/components/ui/data-tone";
+import { DATA_COLOR, type DataTone } from "@/components/ui/data-tone";
 import { niceAxis } from "@/lib/business-analytics/chart-geometry";
 
 import { chartFormatter, type ChartFormat } from "./chart-format";
@@ -23,7 +23,7 @@ function Bar({ value, series, zero, span }: { value: number | null; series: Tren
   return (
     <span
       data-bar={series.name}
-      className={cx("absolute inset-y-0 w-[38%] min-w-[4px]", DATA_EASE)}
+      className={cx("absolute inset-y-0 w-[38%] min-w-[4px]", CHART_MARK)}
       style={{ background: DATA_COLOR[value < 0 ? (series.negativeTone ?? series.tone) : series.tone], clipPath: `inset(${above}% 0 ${below}% 0 round 4px)` }}
     />
   );

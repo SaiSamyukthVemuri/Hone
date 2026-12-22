@@ -10,7 +10,6 @@
   --default-transition-timing-function: ease-out;
 
   --shadow-lift: 0 1px 2px rgb(23 33 31 / 0.05), 0 4px 12px -2px rgb(23 33 31 / 0.1);
-  --color-success-mark: #138466; /* the green Books already draws with, 4.6:1 on white */
 }
 
 .marketing-surface {

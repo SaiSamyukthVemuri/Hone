@@ -1,6 +1,6 @@
-import { cx } from "./control-base";
+import { INTERACTIVE_ROW, cx } from "./control-base";
 import type { DataTone } from "./data-tone";
-import { OPENS_ROW, Opens } from "./opens";
+import { Opens } from "./opens";
 import { Progress } from "./progress";
 
 export type RankRow = { key: string; label: string; value: number | null; sub?: string; tone?: DataTone; href?: string };
@@ -14,7 +14,7 @@ export function RankBars({ rows, format, onPick, unit = "" }: { rows: ReadonlyAr
           <Opens
             {...(r.href !== undefined ? { href: r.href } : onPick ? { onClick: () => onPick(r.key) } : {})}
             className="flex flex-col gap-1"
-            openClassName={cx("-mx-2 -my-1 w-[calc(100%+1rem)] rounded-md px-2 py-1 pointer-coarse:min-h-11", OPENS_ROW)}
+            openClassName={cx("-mx-2 -my-1 w-[calc(100%+1rem)] rounded-md px-2 py-1 pointer-coarse:min-h-11", INTERACTIVE_ROW)}
           >
             <span className="flex items-baseline justify-between gap-2 text-sm">
               <b className="font-medium">{r.label}</b>

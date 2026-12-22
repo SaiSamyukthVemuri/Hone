@@ -5,7 +5,7 @@ import { FOCUS_RING, UI_TRANSITION, cx } from "./control-base";
 const SWITCH = cx(
   "relative inline-block h-6 w-10 shrink-0 cursor-pointer appearance-none rounded-full border border-neutral-400 bg-surface-sunken align-middle",
   "before:absolute before:left-[3px] before:top-1/2 before:size-4 before:-translate-y-1/2 before:rounded-full before:bg-neutral-400 before:content-['']",
-  "before:transition-[translate,background-color] before:duration-(--hone-duration-ui) before:ease-out motion-reduce:before:duration-[1ms]",
+  "before:transition-[translate,background-color]",
   "after:absolute after:-inset-x-1 after:-inset-y-[11px] after:content-['']",
   "checked:border-accent checked:bg-accent checked:before:translate-x-4 checked:before:bg-on-accent",
   "disabled:cursor-not-allowed disabled:opacity-50 aria-busy:cursor-progress aria-busy:before:animate-pulse motion-reduce:aria-busy:before:animate-none",

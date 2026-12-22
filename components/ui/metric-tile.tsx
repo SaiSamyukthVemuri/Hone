@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 
-import { cx } from "./control-base";
+import { INTERACTIVE_CARD, cx } from "./control-base";
 import { DataDot } from "./data-dot";
 import type { DataTone } from "./data-tone";
-import { OPENS_CARD, Opens, type OpensTo } from "./opens";
+import { Opens, type OpensTo } from "./opens";
 import { Skeleton } from "./skeleton";
 import { Sparkline } from "./sparkline";
 import { Trend } from "./trend";
@@ -34,7 +34,7 @@ export type MetricTileProps = OpensTo & {
 export function MetricTile({ label, value, unavailable, tone, change, history, note, size = "regular", className, ...opens }: MetricTileProps) {
   const s = SIZE[size];
   return (
-    <Opens {...opens} className={cx(BOX, s.box, className)} openClassName={OPENS_CARD}>
+    <Opens {...opens} className={cx(BOX, s.box, className)} openClassName={INTERACTIVE_CARD}>
       <span className={LABEL}>{tone ? <DataDot tone={tone} /> : null}{label}</span>
       {value === null ? (
         <strong className={cx("font-medium text-fg-muted", s.unavailable)}>Not available</strong>

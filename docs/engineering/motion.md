@@ -119,7 +119,8 @@ import { SuccessCheck } from "@/components/ui/success-check";
 ```
 
 `still` draws no stroke. Use it for something that was already true when the page loaded.
-`size="md"` suits a full-panel success. Both `SaveStatus` components already include the tick.
+Both `SaveStatus` components and `SuccessState` already include the tick. For a `SuccessState` that is already true
+when the page loads, pass `mark={<SuccessCheck still />}`.
 
 ## Sections
 

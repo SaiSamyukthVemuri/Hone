@@ -2,11 +2,9 @@
 
 import { useState, type PointerEvent } from "react";
 
-import { cx } from "@/components/ui/control-base";
+import { CHART_MARK, INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
-import { DATA_COLOR, DATA_EASE, type DataTone } from "@/components/ui/data-tone";
-import { FOCUS_RING } from "@/components/ui/control-base";
-import { OPENS_ROW } from "@/components/ui/opens";
+import { DATA_COLOR, type DataTone } from "@/components/ui/data-tone";
 import { PendingContainerLink } from "@/components/pending-link";
 import { ringPartAt, segmentShares } from "@/lib/business-analytics/chart-geometry";
 
@@ -76,7 +74,7 @@ export function Donut({
                 strokeDasharray={`${Math.max(0, pct - 0.5)} 100`}
                 strokeDashoffset={-at}
                 transform="rotate(-90 60 60)"
-                className={DATA_EASE}
+                className={CHART_MARK}
               />
             );
           })}
@@ -93,7 +91,7 @@ export function Donut({
             onMouseLeave: () => setActive(null),
             onFocus: () => setActive(p.key),
             onBlur: () => setActive(null),
-            className: cx("flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11", OPENS_ROW, FOCUS_RING, active === p.key && "bg-surface-sunken"),
+            className: cx("flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-sm pointer-coarse:min-h-11", INTERACTIVE_ROW, active === p.key && "bg-surface-sunken"),
           };
           const label = (
             <>

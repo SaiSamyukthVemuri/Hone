@@ -33,6 +33,3 @@ const SERIES: readonly DataTone[] = ["result", "positive", "attention", "compari
 export function seriesTone(index: number): DataTone {
   return SERIES[index % SERIES.length]!;
 }
-
-export const DATA_EASE =
-  "transition-[clip-path,background-color,stroke-dasharray,stroke-dashoffset,stroke-width,opacity] duration-(--hone-duration-ui) ease-out motion-reduce:duration-[1ms]";
