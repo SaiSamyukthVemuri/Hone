@@ -90,6 +90,7 @@ test("member sees no selector and books only themselves", async ({ page }) => {
   await expect(slot.first()).toBeVisible({ timeout: 20_000 });
   await slot.last().click();
   await page.getByRole("button", { name: /^Confirm$/ }).click();
+  await keepBothSameDay(page);
   await page.waitForURL(/\/calendar\//, { timeout: 20_000 });
   const appts = await getClientAppointmentsWithPractitioner(seed.studioId, clientId);
   expect(appts.some((a) => a.practitioner_id === A.practitionerId)).toBe(true);
