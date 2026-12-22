@@ -59,7 +59,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 
 After the same deploy, also count the STOPs that the older application took and the ledger does not have: §6, *STOPs the older application took*.
 
-**Accepted by the owner, knowingly: consent follows the phone a client has today.** `0409` copies a client's recorded consent to the phone number on the client row when it is applied. Hone keeps no history of phone changes. If a client agreed with an earlier number and the number was changed since, the copied consent sits on the new number, and nothing in the data can show it. A client who texts STOP to it is stopped as usual.
+**For the owner to decide before the apply: consent follows the phone a client has today.** `0409` copies a client's recorded consent to the phone number on the client row when it is applied. Hone keeps no history of phone changes. If a client agreed with an earlier number and the number was changed since, the copied consent sits on the new number, and nothing in the data can show it. A client who texts STOP to it is stopped as usual.
 
 **Whether a migration is still pending is DERIVED, never restated:** run `npm run migration:state` on the head. A unit's migration-first gate holds while it reads **MIGRATION-FIRST PENDING** for that unit's migration.
 
@@ -328,7 +328,7 @@ Since Roadmap v1.25 (operator decision D4(2), 2026-10-08), `prospectMayReceiveSm
 
 **What still protects the prospect:**
 - **Consent bound to one number.** Consent is recorded only beside a phone, and a stored phone can never be replaced or cleared (0202/0203). The claim reads both from one locked row, so the text goes to the number the consent was given with.
-- **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`. The invitation text reads it again before its one retry. The join text's one retry (750 ms later) does not.
+- **STOP.** It is phone-wide and terminal, and reaches prospect rows through the inbound route. Since 0208 the sender also re-reads it phone-wide just before texting, so a row created after the STOP is covered; a failed read is `skipped` / `suppression_check_failed`. The invitation text and the join text read it again before their one retry.
 - **Phone validation.** A number that does not normalise is recorded `skipped` / `invalid_phone` and never tried.
 - **The production fence.** Previews and other non-production deployments record `skipped` / `non_production_deployment`.
 - **Quiet hours (owner decision, 13 Dec 2026).** Texts leave only between 8 AM and 9 PM in the studio's own timezone.

@@ -282,6 +282,19 @@ describe("provider failures", () => {
     void done;
   });
 });
+describe("permission is read again before the one retry", () => {
+  const sendWithWait = (onWait: () => void) =>
+    sendWaitlistJoinAckSms({ admin: admin(), studio: { id: "studio-1", name: "Maple" }, entryId: "entry-1", sleep: async () => onWait() });
+  it.each([
+    ["a STOP that arrives during the wait", () => { h.keywords = [{ sender: TEST_STUDIO_SENDER.phone_number, last_stop_at: "2026-10-10T15:01:00.000Z", last_start_at: null }]; }, "opted_out"],
+    ["a STOP check that cannot be read after the wait", () => { h.lookupFails = true; }, "suppression_check_failed"],
+  ] as const)("%s: no second provider call, recorded skipped", async (_label, onWait, reason) => {
+    fetchMock.mockImplementationOnce(() => answer(429, { code: 20429 }));
+    expect(await sendWithWait(onWait)).toEqual({ state: "skipped", reason });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(settled()).toEqual([expect.objectContaining({ p_message_id: ROW, p_outcome: "skipped", p_skip_reason: reason })]);
+  });
+});
 describe("no number reaches a log", () => {
   it("the phone appears in no log line or alert, on any path", async () => {
     await send();
