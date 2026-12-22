@@ -1,6 +1,5 @@
 import { resolvePeriodRange, type ReportingPeriod } from "@/lib/booking/reporting-period";
 import { todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
-import { fetchAllRows } from "@/lib/export/paginate";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 
@@ -42,7 +41,6 @@ export function countCharges(
 }
 
 type ServicePrice = { price_cents: number | null };
-type VisitPriceRow = { id: string; status: string; service: ServicePrice | ServicePrice[] | null };
 
 export async function loadPracticeMoneyFigures(
   studioId: string,
@@ -60,49 +58,35 @@ export async function loadPracticeMoneyFigures(
   const livemode = inferStripeLivemode();
 
   const supabase = await createClient();
-  // Constraint: one answer holds 1,000 rows at most, so each read goes on page by page until it has them all.
-  const rowKey = (r: { id: string }) => r.id;
   const [appointments, charges, refunds] = await Promise.all([
-    fetchAllRows<VisitPriceRow>(async (from, to) => {
-      const page = await supabase
-        .from("appointments")
-        .select("id, status, service:services(price_cents)")
-        .eq("studio_id", studioId)
-        .gte("starts_at", startIso)
-        .lt("starts_at", endIso)
-        .order("starts_at")
-        .order("id")
-        .range(from, to);
-      return { data: page.data as unknown as VisitPriceRow[] | null, error: page.error };
-    }, { rowKey }),
-    fetchAllRows<ChargeRow>((from, to) =>
-      supabase
-        .from("payment_charge_attempts")
-        .select("id, status, refund_status")
-        .eq("studio_id", studioId)
-        .eq("stripe_livemode", livemode)
-        .gte("created_at", startIso)
-        .lt("created_at", endIso)
-        .order("created_at")
-        .order("id")
-        .range(from, to), { rowKey }),
-    fetchAllRows<{ id: string; attempt_id: string | null }>((from, to) =>
-      supabase
-        .from("payment_refunds")
-        .select("id, attempt_id")
-        .eq("studio_id", studioId)
-        .eq("legacy", false)
-        .eq("status", "succeeded")
-        .gte("requested_at", startIso)
-        .order("requested_at")
-        .order("id")
-        .range(from, to), { rowKey }),
+    supabase
+      .from("appointments")
+      .select("status, service:services(price_cents)")
+      .eq("studio_id", studioId)
+      .gte("starts_at", startIso)
+      .lt("starts_at", endIso),
+    supabase
+      .from("payment_charge_attempts")
+      .select("id, status, refund_status")
+      .eq("studio_id", studioId)
+      .eq("stripe_livemode", livemode)
+      .gte("created_at", startIso)
+      .lt("created_at", endIso),
+    supabase
+      .from("payment_refunds")
+      .select("attempt_id")
+      .eq("studio_id", studioId)
+      .eq("legacy", false)
+      .eq("status", "succeeded")
+      .gte("requested_at", startIso),
   ]);
   if (appointments.error || charges.error || refunds.error) {
     throw new Error("Failed to load practice money figures");
   }
 
-  const priced = (appointments.data ?? []).map((r) => ({
+  const priced = (
+    (appointments.data ?? []) as unknown as Array<{ status: string; service: ServicePrice | ServicePrice[] | null }>
+  ).map((r) => ({
     status: r.status,
     price_cents: (Array.isArray(r.service) ? r.service[0] : r.service)?.price_cents ?? null,
   }));
@@ -112,6 +96,6 @@ export async function loadPracticeMoneyFigures(
     periodLabel: range.label,
     livemode,
     ...summarizeServiceValue(priced),
-    ...countCharges(charges.data ?? [], refunds.data ?? []),
+    ...countCharges((charges.data ?? []) as ChargeRow[], (refunds.data ?? []) as Array<{ attempt_id: string | null }>),
   };
 }
