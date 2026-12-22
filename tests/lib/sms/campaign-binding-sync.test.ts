@@ -8,6 +8,14 @@ vi.mock("@/lib/ops/alerts", () => ({
     return Promise.resolve();
   },
 }));
+const notices: Array<Record<string, unknown>> = [];
+vi.mock("@/lib/notifications/practitioner-notifications", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  recordPractitionerNotificationAndWait: (n: Record<string, unknown>) => {
+    notices.push(n);
+    return Promise.resolve();
+  },
+}));
 const { mapCampaignStatus, syncStudioCampaignBinding, syncCampaignBindings } = await import("@/lib/sms/campaign-binding-sync");
 const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
 const STUDIO = "11111111-1111-4111-8111-111111111111";
@@ -82,6 +90,7 @@ function noOptOuts() {
 let provider: FakeSmsProvisioningProvider;
 beforeEach(() => {
   alerts.length = 0;
+  notices.length = 0;
   provider = new FakeSmsProvisioningProvider({ campaigns: { [MG]: { campaignSid: QE, status: "VERIFIED" } } });
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -150,6 +159,23 @@ describe("recording a check", () => {
     expect(d.writes[0]!.p_expected_checked_at).toBe(T1);
     expect(out).toEqual({ result: "refused", reason: "binding_changed" });
     expect(d.binding()!.campaign_status).toBe("suspended");
+  });
+});
+describe("telling the owner texting is ready", () => {
+  const sync = (d: ReturnType<typeof db>) => syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO });
+  it("writes one notice when the carrier's approval is first recorded, and none on later checks", async () => {
+    const d = db();
+    provider.script.campaigns = { [MG]: { campaignSid: QE, status: "PENDING" } };
+    await sync(d);
+    expect(notices).toEqual([]);
+    provider.script.campaigns = { [MG]: { campaignSid: QE, status: "VERIFIED" } };
+    await sync(d);
+    await sync(d);
+    expect(notices).toEqual([expect.objectContaining({ studioId: STUDIO, eventType: "texting_ready", dedupeKey: `texting_ready:${SENDER_ID}` })]);
+  });
+  it("a failed or refused record writes no notice", async () => {
+    await sync(db({ writeFails: true }));
+    expect(notices).toEqual([]);
   });
 });
 describe("a read error writes nothing, so it can never write verified", () => {

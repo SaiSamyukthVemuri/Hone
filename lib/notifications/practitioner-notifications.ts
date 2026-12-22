@@ -14,6 +14,7 @@ const ALLOWED_EVENT_TYPES: ReadonlySet<PractitionerNotificationEventType> =
     "card_replaced",
     "waitlist_offer_declined",
     "waitlist_withdrawal_requested",
+    "texting_ready",
   ]);
 
 export type RecordPractitionerNotificationInput = {

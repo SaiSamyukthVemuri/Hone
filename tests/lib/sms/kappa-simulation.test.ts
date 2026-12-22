@@ -106,6 +106,7 @@ describe("a simulated carrier answer", () => {
     expect(await answer(a, "Approved")).toBe(true);
     expect(a.calls.map(([fn]) => fn)).toEqual([
       "get_live_studio_sms_sender_registration_state", "record_studio_sms_sender_registration", "activate_verified_studio_sms_sender",
+      "resolve_approved_studio_sms_sender",
     ]);
     expect(a.calls[1][1]).toMatchObject({ p_studio_id: STUDIO, p_status: "approved", p_expected_phone: SENDER });
   });

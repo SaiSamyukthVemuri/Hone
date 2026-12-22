@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { notifyTextingReady } from "./texting-ready-notice";
 import { PROVIDER_REQUEST_TIMEOUT_MS, type CampaignReading, type CampaignStatusReader, type TollfreeVerificationReading } from "./provider/types";
 
 
@@ -72,7 +73,7 @@ export type CampaignSyncOutcome =
   | { result: "failed"; reason: "state_read_failed" | "provider_read_failed" | "write_failed" | "activation_failed" };
 
 type LiveSender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
-type LiveBinding = { sender_id: string; checked_at: string | null };
+type LiveBinding = { sender_id: string; phone_number?: string; checked_at: string | null; campaign_status?: string };
 type LiveRegistration = { sender_id: string; phone_number: string; kind: string; status: string; updated_at: string | null };
 
 const LEGACY_STOPS_UNATTRIBUTED = "legacy_stops_unattributed";
@@ -122,12 +123,12 @@ export async function syncStudioCampaignBinding(args: {
   const live = { id: sender.id, phone_number: sender.phone_number, messaging_service_sid: sender.messaging_service_sid };
   if (TOLL_FREE.test(sender.phone_number)) {
     const refresh = binding !== undefined && (args.bindingRefreshFits?.() ?? true);
-    const campaign = refresh ? await syncCampaign({ admin, provider, studioId, sender: live, expectedCheckedAt: binding.checked_at ?? null }) : null;
+    const campaign = refresh ? await syncCampaign({ admin, provider, studioId, sender: live, binding }) : null;
     const verification = await syncTollfreeVerification({ admin, provider, studioId, sender: { id: sender.id, phone_number: sender.phone_number, status: sender.status }, registrations: state.registrations });
     const outcome = campaign && campaign.result !== "recorded" ? campaign : verification;
     return binding && !refresh ? { ...outcome, bindingRefreshDeferred: true } : outcome;
   }
-  return syncCampaign({ admin, provider, studioId, sender: live, expectedCheckedAt: binding?.checked_at ?? null });
+  return syncCampaign({ admin, provider, studioId, sender: live, binding });
 }
 
 async function syncCampaign(args: {
@@ -135,9 +136,9 @@ async function syncCampaign(args: {
   provider: CampaignStatusReader;
   studioId: string;
   sender: { id: string; phone_number: string; messaging_service_sid: string };
-  expectedCheckedAt: string | null;
+  binding: LiveBinding | undefined;
 }): Promise<CampaignSyncOutcome> {
-  const { admin, provider, studioId, sender, expectedCheckedAt } = args;
+  const { admin, provider, studioId, sender, binding } = args;
   const read = await provider.readCampaignStatus({ messagingServiceSid: sender.messaging_service_sid });
   const mapped = read.ok ? mapCampaignStatus(read.campaign) : ({ ok: false } as const);
   if (!mapped.ok) {
@@ -153,7 +154,7 @@ async function syncCampaign(args: {
     p_campaign_sid: mapped.campaignSid,
     p_campaign_status: mapped.status,
     p_context: "evidence",
-    p_expected_checked_at: expectedCheckedAt,
+    p_expected_checked_at: binding?.checked_at ?? null,
   });
   const row = Array.isArray(write.data) ? (write.data[0] as { result?: unknown } | undefined) : undefined;
   if (refusedForOrder(write.error)) {
@@ -165,6 +166,8 @@ async function syncCampaign(args: {
     return { result: "failed", reason: "write_failed" };
   }
   if (row.result !== "recorded") return { result: "refused", reason: row.result };
+  const alreadyVerified = binding?.campaign_status === "verified" && binding.phone_number === sender.phone_number;
+  if (mapped.status === "verified" && !alreadyVerified) await notifyTextingReady({ admin, studioId, approvalId: sender.id });
   return { result: "recorded", status: mapped.status };
 }
 
@@ -219,7 +222,10 @@ async function syncTollfreeVerification(args: {
     return { result: "failed", reason: "write_failed" };
   }
   if (row.result !== "recorded") return { result: "refused", reason: row.result };
-  if (mapped.status !== "approved" || sender.status !== "awaiting_verification") return { result: "recorded", status: mapped.status };
+  if (mapped.status !== "approved" || sender.status !== "awaiting_verification") {
+    if (mapped.status === "approved" && existing?.status !== "approved") await notifyTextingReady({ admin, studioId, approvalId: sender.id });
+    return { result: "recorded", status: mapped.status };
+  }
   // Constraint: owner decision (12 Dec), texting starts on its own once the toll-free number is approved.
   const activation = await admin.rpc("activate_verified_studio_sms_sender", {
     p_studio_id: studioId,
@@ -230,6 +236,7 @@ async function syncTollfreeVerification(args: {
     await alert(studioId, "tollfree_activate", activation.error?.code ?? (typeof activation.data === "string" ? activation.data : null));
     return { result: "failed", reason: "activation_failed" };
   }
+  await notifyTextingReady({ admin, studioId, approvalId: sender.id });
   return { result: "recorded", status: mapped.status, activated: true };
 }
 

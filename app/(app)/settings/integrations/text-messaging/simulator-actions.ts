@@ -33,6 +33,7 @@ import {
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { decideSharedNumberRequest, readSharedNumberRequest } from "@/lib/sms/shared-number-setup";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
+import { notifyTextingReady } from "@/lib/sms/texting-ready-notice";
 import { readStudioSettings } from "@/lib/studio/settings";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -303,6 +304,7 @@ export async function answerSharedNumberReviewAction(answer: "approved" | "decli
     decidedBy: "synthetic-kappa-simulator",
     ...(answer === "approved" ? { decision: "approved" } : { decision: "declined", reason: SIMULATED_DECLINE }),
   });
+  if (result === "approved") await notifyTextingReady({ admin: owner.admin, studioId: owner.studio.id, approvalId: request.requestId });
   revalidatePath(PAGE);
   if (result !== answer) return { ok: false, message: "The simulated answer was not recorded. Reload and try again." };
   return { ok: true, message: answer === "approved" ? "Recorded: approved. This test studio can use the shared number." : "Recorded: declined. You can correct the details and ask again." };

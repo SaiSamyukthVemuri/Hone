@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const m = vi.hoisted(() => ({
   current: vi.fn(), admin: vi.fn(), review: vi.fn(), confirmation: vi.fn(), day: vi.fn(), hours: vi.fn(),
-  facts: vi.fn(), stamp: vi.fn(), inbound: vi.fn(), status: vi.fn(), sender: vi.fn(), ownSender: vi.fn(), invite: vi.fn(), choices: vi.fn(), blocked: vi.fn(), settings: vi.fn(), inHours: vi.fn(), request: vi.fn(), decide: vi.fn(),
+  facts: vi.fn(), stamp: vi.fn(), inbound: vi.fn(), status: vi.fn(), sender: vi.fn(), ownSender: vi.fn(), invite: vi.fn(), choices: vi.fn(), blocked: vi.fn(), settings: vi.fn(), inHours: vi.fn(), request: vi.fn(), decide: vi.fn(), ready: vi.fn(),
   lists: {} as Record<string, unknown[]>, rows: {} as Record<string, unknown>, sharers: [] as Array<{ id: string }>, filters: [] as unknown[][],
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -14,6 +14,7 @@ vi.mock("@/lib/sms/destination-block", () => ({ isSmsDestinationBlocked: m.block
 vi.mock("@/lib/studio/settings", () => ({ readStudioSettings: m.settings }));
 vi.mock("@/lib/sms/reminder-quiet-hours", () => ({ withinSmsSendingHours: m.inHours }));
 vi.mock("@/lib/sms/shared-number-setup", () => ({ readSharedNumberRequest: m.request, decideSharedNumberRequest: m.decide }));
+vi.mock("@/lib/sms/texting-ready-notice", () => ({ notifyTextingReady: m.ready }));
 vi.mock("@/lib/sms/kappa-carrier-review", () => ({ recordSimulatedReview: m.review }));
 vi.mock("@/lib/sms/consent-ledger-store", () => ({ readSmsPermissionFacts: m.facts }));
 vi.mock("@/lib/booking/public-consent-stamp", () => ({ stampPublicBookingConsent: m.stamp }));
@@ -269,6 +270,15 @@ describe("Hone's review of a shared-number request", () => {
     m.decide.mockResolvedValue("declined");
     expect((await simulator.answerSharedNumberReviewAction("declined")).ok).toBe(true);
     expect(m.decide).toHaveBeenLastCalledWith(expect.anything(), expect.objectContaining({ decision: "declined", reason: expect.stringContaining("Simulated decline") }));
+  });
+  it("tells the owner texting is ready once the approval is recorded, and never for another answer", async () => {
+    await simulator.answerSharedNumberReviewAction("approved");
+    expect(m.ready).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ studioId: "studio-1", approvalId: "request-1" }));
+    m.decide.mockResolvedValue("declined");
+    await simulator.answerSharedNumberReviewAction("declined");
+    m.decide.mockResolvedValue("already_decided");
+    await simulator.answerSharedNumberReviewAction("approved");
+    expect(m.ready).toHaveBeenCalledOnce();
   });
   it("answers only a waiting request, with one of the two answers, and reports a failed write", async () => {
     expect((await simulator.answerSharedNumberReviewAction("paused" as never)).ok).toBe(false);

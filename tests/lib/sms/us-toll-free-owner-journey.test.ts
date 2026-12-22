@@ -1,26 +1,29 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ReactNode } from "react";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import type { TollfreeVerificationReading } from "@/lib/sms/provider/types";
-import { presentSenderStatus, verificationForSender, senderApproval, type StudioSmsSenderState } from "@/lib/sms/sender-status";
+import { verificationForSender, senderApproval } from "@/lib/sms/sender-status";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
-import { PICKER_CONSENT_VERSION_TOLL_FREE, PICKER_CONSENT_WORDING_TOLL_FREE } from "@/lib/sms/sender-picker-copy";
+import { pickerConsentFor } from "@/lib/sms/sender-picker-copy";
+import type { TextingFacts } from "@/lib/sms/texting-overview";
 import { startTollFreeVerification } from "@/lib/sms/toll-free-verification";
 import { InMemoryProvisioningStore, type Row } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+const notices: Array<{ eventType: string; dedupeKey: string }> = [];
+vi.mock("@/lib/notifications/practitioner-notifications", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  recordPractitionerNotificationAndWait: async (n: { eventType: string; dedupeKey: string }) => void notices.push(n),
+}));
 const { pickerConnect, pickerSearch, pickerSelect, pickerWebhookUrls } = await import("@/lib/sms/sender-picker");
 const { syncStudioCampaignBinding } = await import("@/lib/sms/campaign-binding-sync");
 const { sendBookingConfirmationSmsToClient } = await import("@/lib/sms/send-appointment");
-const { renderToStaticMarkup } = await import("react-dom/server");
-const { createElement } = await import("react");
-const { TextingOverviewCard } = await import("@/components/sms/TextingOverviewCard");
 const { resolveStudioSmsSender } = await import("@/lib/sms/studio-sender");
 const { textingOverview } = await import("@/lib/sms/texting-overview");
+const { textingSetupView } = await import("@/lib/sms/texting-setup-view");
 
 // A US studio, owned by OWNER. CANADIAN is the only studio on the shared-sender allowlist, as production is set before the stack deploys.
 const STUDIO = "11111111-1111-4111-8111-111111111111";
@@ -149,33 +152,17 @@ async function verifiedTestPhone(): Promise<string> {
   return started.verificationId;
 }
 
-async function card(row: Row | undefined) {
+async function screen(row: Row | undefined) {
   const phone = row?.phoneNumber ?? null;
   const verification = verificationForSender(liveState(), phone);
   const resolution = await resolveStudioSmsSender(admin, STUDIO);
   const approval = senderApproval(resolution, phone, verification?.status ?? null);
-  const view = presentSenderStatus(
-    {
-      ok: true,
-      sender: row
-        ? ({
-            id: row.id, studio_id: STUDIO, provider: "twilio", status: row.status, country: "US", requested_area_code: null,
-            phone_number: row.phoneNumber, provisioned_at: row.provisionedAt, last_test_ok_at: row.lastTestOkAt,
-            last_error_code: row.lastErrorCode, last_error_at: null, released_at: null,
-            created_at: "2026-12-12T00:00:00Z", updated_at: "2026-12-12T00:00:00Z",
-          } as StudioSmsSenderState)
-        : null,
-    },
-    approval,
-    "none",
-    verification?.reason ?? null,
-  );
-  const overview = textingOverview({
-    country: "US", sender: row ? { status: row.status, phoneNumber: phone } : null, approval, carrierReason: null, registrationForm: true,
+  const facts: TextingFacts = {
+    country: "US", sender: row ? { status: row.status, phoneNumber: phone } : null, approval, carrierReason: verification?.reason ?? null,
     shared: { kind: "not_requested" }, route: resolution.ok ? { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 } : { kind: "none" },
     pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
-  });
-  return { view, overview, html: renderToStaticMarkup(createElement(TextingOverviewCard, { overview }) as ReactNode) };
+  };
+  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 }
 
 const sendToClient = (textingOn = true) =>
@@ -199,6 +186,7 @@ beforeEach(() => {
   provider = new FakeSmsProvisioningProvider({});
   consents = new InMemoryOwnerConsentRecorder();
   registration = null;
+  notices.length = 0;
   clock = 0;
   activations = 0;
   blockReads.length = 0;
@@ -251,22 +239,18 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(row.lastTestOkAt).toBeNull();
     expect(provider.calls.purchase).toBe(1);
     expect(provider.calls.testSend).toBe(0);
-    const c = await card(row);
-    expect(c.view.headline).toBe("Verification required");
-    expect(c.view.detail).toContain("email reminders still go out");
-    expect(c.html).toContain("Send your business details for review.");
-    expect(c.overview).toMatchObject({ state: "details_needed", delivers: false });
+    expect(await screen(row)).toEqual({ delivers: false, view: { kind: "setup", step: 3 } });
   });
 
   it("select a number: no test number and no test code are asked for, and the owner's consent records the toll-free wording", async () => {
     await provisionTollFree();
     expect(consents.records).toHaveLength(1);
     expect(consents.records[0]).toMatchObject({
-      version: PICKER_CONSENT_VERSION_TOLL_FREE,
-      text: { testText: PICKER_CONSENT_WORDING_TOLL_FREE.testText, clientsOptIn: PICKER_CONSENT_WORDING_TOLL_FREE.clientsOptIn },
+      version: pickerConsentFor(true).version,
+      text: pickerConsentFor(true).wording,
       action: "select",
     });
-    expect(PICKER_CONSENT_WORDING_TOLL_FREE.testText).toMatch(/no test text/);
+    expect(pickerConsentFor(true).wording.testText).toMatch(/no test text/);
     expect(provider.calls.testSend).toBe(0);
   });
 
@@ -279,7 +263,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(out).toMatchObject({ ok: true, result: "awaiting_verification", phoneNumber: number });
     expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
     expect(provider.calls.testSend).toBe(0);
-    expect(consents.records[0]).toMatchObject({ version: PICKER_CONSENT_VERSION_TOLL_FREE, action: "connect" });
+    expect(consents.records[0]).toMatchObject({ version: pickerConsentFor(true).version, action: "connect" });
   });
 
   it.each([
@@ -339,7 +323,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(store.live(STUDIO)?.status).toBe("awaiting_verification");
     expect(provider.calls.purchase).toBe(0);
     expect(provider.calls.testSend).toBe(0);
-    expect(consents.records[0]).toMatchObject({ version: PICKER_CONSENT_VERSION_TOLL_FREE, action: "connect" });
+    expect(consents.records[0]).toMatchObject({ version: pickerConsentFor(true).version, action: "connect" });
   });
 
   it("connects only the saved US local sender, with fresh verification and no purchase", async () => {
@@ -400,11 +384,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     const chosen = await provisionTollFree();
     provider.script.tollfreeVerifications = { [chosen]: reading("PENDING_REVIEW") };
     expect(await sweep()).toEqual({ result: "recorded", status: "pending" });
-    const c = await card(store.live(STUDIO));
-    expect(c.view.headline).toBe("Waiting for approval");
-    expect(c.view.detail).toContain("email reminders still go out");
-    expect(c.html).toContain("Waiting for approval");
-    expect(c.overview.delivers).toBe(false);
+    expect(await screen(store.live(STUDIO))).toEqual({ delivers: false, view: { kind: "waiting", path: "toll_free" } });
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).not.toHaveBeenCalled();
   });
@@ -433,13 +413,10 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     const chosen = await provisionTollFree();
     provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
     expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
-    const c = await card(store.live(STUDIO));
-    expect(c.view.headline).toBe("Action required");
-    expect(c.view.errorCode).toContain("30499");
-    expect(c.view.recovery).toBe("support");
-    expect(c.view.detail).toContain("submit the verification again");
-    expect(c.html).toContain("Correct the details and send them again.");
-    expect(c.overview).toMatchObject({ state: "changes_needed", delivers: false });
+    expect(await screen(store.live(STUDIO))).toEqual({
+      delivers: false,
+      view: { kind: "changes_needed", path: "toll_free", reason: "The phone carrier needs corrected details. Code 30499.", fix: "approval" },
+    });
     expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
     expect(activations).toBe(0);
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
@@ -452,10 +429,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
     expect(store.live(STUDIO)!.status).toBe("active");
     expect(provider.calls.testSend).toBe(0);
-    const on = await card(store.live(STUDIO));
-    expect(on.view.headline).toBe("Verified \u2014 texting active");
-    expect(on.html).toContain("Texting is on");
-    expect(on.overview).toMatchObject({ delivers: true, sendingFrom: { kind: "own", phone: chosen } });
+    expect(await screen(store.live(STUDIO))).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null } });
     expect((await sendToClient()).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentFrom(0)).toBe(chosen);
@@ -488,7 +462,7 @@ describe("recovering a rejected toll-free verification", () => {
     const chosen = await provisionTollFree();
     provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_REJECTED", [30499]) };
     expect(await sweep()).toMatchObject({ result: "recorded", status: "rejected" });
-    expect((await card(store.live(STUDIO))).overview).toMatchObject({ state: "changes_needed", delivers: false });
+    expect(await screen(store.live(STUDIO))).toMatchObject({ delivers: false, view: { kind: "changes_needed", fix: "approval" } });
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
 
     const row = store.live(STUDIO)!;
@@ -504,19 +478,19 @@ describe("recovering a rejected toll-free verification", () => {
     provider.script.tollfreeVerifications = { [chosen]: reading("PENDING_REVIEW") };
     expect(await sweep()).toEqual({ result: "recorded", status: "pending" });
     expect(store.live(STUDIO)!.status).toBe("awaiting_verification");
-    expect((await card(store.live(STUDIO))).html).toContain("Waiting for approval");
+    expect(await screen(store.live(STUDIO))).toEqual({ delivers: false, view: { kind: "waiting", path: "toll_free" } });
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(activations).toBe(0);
+    expect(notices).toEqual([]);
     expect(fetchMock).not.toHaveBeenCalled();
 
     provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_APPROVED") };
     expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
     expect(activations).toBe(1);
+    await sweep();
+    expect(notices).toEqual([expect.objectContaining({ eventType: "texting_ready", dedupeKey: `texting_ready:${store.live(STUDIO)!.id}` })]);
     expect(store.live(STUDIO)!.status).toBe("active");
-    const on = await card(store.live(STUDIO));
-    expect(on.view.headline).toBe("Verified \u2014 texting active");
-    expect(on.html).toContain("Texting is on");
-    expect(on.overview).toMatchObject({ delivers: true, sendingFrom: { kind: "own", phone: chosen } });
+    expect(await screen(store.live(STUDIO))).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null } });
     expect((await sendToClient()).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentFrom(0)).toBe(chosen);
