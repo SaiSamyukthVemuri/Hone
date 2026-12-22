@@ -26,6 +26,7 @@ vi.mock("@/lib/supabase/server", () => ({
 import { isMemberSensitiveAlert } from "@/lib/ops/operator-only";
 import { sendRecordedPaymentReceipt } from "@/lib/billing/recorded-receipt-email";
 import { buildRecordedPaymentReceiptDocument } from "@/lib/billing/recorded-payment-receipt";
+import { extractPdfText } from "./helpers/pdf-text";
 
 const id = (n: number) => `30000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const args = { viewer: { role: "owner" }, studioId: id(1), clientId: id(2), reference: { source: "settlement" as const, id: id(3) } };
@@ -57,6 +58,19 @@ describe("emailing a studio-recorded receipt", () => {
     expect(mail.subject).toBe("Fee waiver confirmation from Willow Studio");
     expect(mail.attachments[0].filename).toMatch(/^fee-waiver-confirmation-.*\.pdf$/);
     expect(rpcCalls()).toEqual([["claim_payment_receipt_send", null], ["settle_payment_receipt_send", "sent"]]);
+  });
+
+  it("names no treatment and no visit date in the email or its PDF, though the owner's own copy does", async () => {
+    const detailRows = [...document.detailRows, { label: "Service", value: "Laser, upper lip", monospace: false },
+      { label: "Appointment date", value: "November 30, 2026", monospace: false }];
+    m.view.mockResolvedValue({ ok: true, document: { ...document, detailRows } });
+    await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("sent");
+    const mail = m.send.mock.calls[0][0];
+    const treatment = /upper lip|Service|Appointment date|November 30/;
+    expect(`${mail.subject} ${mail.html} ${mail.text}`).not.toMatch(treatment);
+    const pdfText = await extractPdfText(mail.attachments[0].content);
+    expect(pdfText).toContain("000042");
+    expect(pdfText).not.toMatch(treatment);
   });
 
   it("is refused while the operator switch is off, before any read, claim or send", async () => {
@@ -120,7 +134,7 @@ describe("emailing a studio-recorded receipt", () => {
 
   it("says a receipt whose PDF failed is stuck when its claim cannot be released", async () => {
     refuseSettle({ data: null, error: { code: "57014" } });
-    m.view.mockResolvedValue({ ok: true, document: { ...document, get studioDisplayName(): string { throw new Error("synthetic render failure"); } } });
+    m.view.mockResolvedValue({ ok: true, document: { ...document, detailRows: [{ label: "Studio", monospace: false, get value(): string { throw new Error("synthetic render failure"); } }] } });
     await expect(sendRecordedPaymentReceipt(args)).resolves.toBe("not_sent_held");
     expect(m.send).not.toHaveBeenCalled();
     expect(m.alert).toHaveBeenCalledWith(expect.objectContaining({ safeDetails: expect.objectContaining({ outcome: "released" }) }));
