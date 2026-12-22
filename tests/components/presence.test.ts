@@ -203,7 +203,7 @@ describe("ConfirmDialog on Presence", () => {
     show(dialog(false, ""));
     expect(host.querySelector("h2")?.textContent).toBe("Charge the card?");
     expect(document.querySelector('[aria-modal="true"]')).toBeNull();
-    expect(host.querySelector('[data-testid="confirm-dialog"]')!.closest("[inert]")).not.toBeNull();
+    expect(host.querySelector('[role="alertdialog"]')!.closest("[inert]")).not.toBeNull();
     expect(document.activeElement).toBe(opener);
     pass(PRESENCE_EXIT_MS);
     expect(host.innerHTML).toBe("");
@@ -216,5 +216,40 @@ describe("ConfirmDialog on Presence", () => {
     show(el(false));
     act(() => { document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" })); });
     expect(onCancel).not.toHaveBeenCalled();
+  });
+
+  it("a leaving dialog cannot be mistaken for, or answer for, the one that replaced it", () => {
+    const finish = { confirm: vi.fn(), cancel: vi.fn() };
+    const charge = { confirm: vi.fn(), cancel: vi.fn() };
+    const both = (first: boolean, second: boolean) =>
+      h("div", null,
+        h(ConfirmDialog, { open: first, title: "Finish this visit?", description: "d", confirmLabel: "Finish visit", onConfirm: finish.confirm, onCancel: finish.cancel }),
+        h(ConfirmDialog, { open: second, title: "Charge the card?", description: "d", confirmLabel: "Charge", onConfirm: charge.confirm, onCancel: charge.cancel }));
+    show(both(true, false));
+    show(both(false, true));
+
+    const all = (id: string) => [...host.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)];
+    expect(host.querySelectorAll('[role="alertdialog"]')).toHaveLength(2);
+    expect(all("confirm-dialog").map((d) => d.querySelector("h2")?.textContent)).toEqual(["Charge the card?"]);
+    expect(all("confirm-dialog-confirm").map((b) => b.textContent)).toEqual(["Charge"]);
+    expect(all("confirm-dialog-cancel")).toHaveLength(1);
+
+    const leaving = host.querySelector<HTMLElement>('[inert] [role="alertdialog"]')!;
+    act(() => { for (const b of leaving.querySelectorAll("button")) b.click(); });
+    act(() => { leaving.parentElement!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true })); });
+    expect(finish.confirm).not.toHaveBeenCalled();
+    expect(finish.cancel).not.toHaveBeenCalled();
+
+    act(() => all("confirm-dialog-confirm")[0]!.click());
+    expect(charge.confirm).toHaveBeenCalledTimes(1);
+  });
+
+  it("the confirm button keeps room for both of its labels while it works", () => {
+    const el = (pending: boolean) => h(ConfirmDialog, { open: true, title: "t", description: "d", confirmLabel: "Finish visit", busyLabel: "Completing…", pending, onConfirm: vi.fn(), onCancel: vi.fn() });
+    const label = () => host.querySelector<HTMLElement>('[data-testid="confirm-dialog-confirm"] [data-reserve]');
+    show(el(false));
+    expect([label()?.textContent, label()?.dataset.reserve]).toEqual(["Finish visit", "Completing…"]);
+    show(el(true));
+    expect([label()?.textContent, label()?.dataset.reserve]).toEqual(["Completing…", "Finish visit"]);
   });
 });

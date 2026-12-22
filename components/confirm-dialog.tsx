@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
 import { Presence, usePresenceClosing } from "@/components/motion/presence";
+import { buttonClasses } from "@/components/ui/button";
 
 export type ConfirmDialogProps = {
   open: boolean;
@@ -20,6 +21,20 @@ export type ConfirmDialogProps = {
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"])';
+
+function WhileOpen({ children }: { children: (answering: boolean) => ReactNode }) {
+  return children(!usePresenceClosing());
+}
+
+const LEAVING = { "data-testid": undefined, onClick: undefined };
+
+function BusyLabel({ pending, label, busyLabel }: { pending: boolean; label: string; busyLabel: string }) {
+  return (
+    <span data-reserve={pending ? label : busyLabel} className="inline-grid justify-items-center after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]">
+      {pending ? busyLabel : label}
+    </span>
+  );
+}
 
 export function ConfirmDialog({
   open,
@@ -89,17 +104,13 @@ export function ConfirmDialog({
     return () => document.removeEventListener("keydown", onKey);
   }, [live, pending, onCancel]);
 
-  const confirmClass =
-    tone === "danger"
-      ? "bg-red-600 text-white hover:bg-red-700"
-      : "bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900";
-
   return (
     <Presence open={open} returnFocus={false}>
+      <WhileOpen>{(answering) => (
       <div
         className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4"
         onMouseDown={(e) => {
-          if (e.target === e.currentTarget && !pending) onCancel();
+          if (answering && e.target === e.currentTarget && !pending) onCancel();
         }}
       >
         <div
@@ -116,6 +127,7 @@ export function ConfirmDialog({
           aria-busy={pending || undefined}
           tabIndex={-1}
           data-testid="confirm-dialog"
+          {...(answering ? null : LEAVING)}
           data-motion="sheet"
           className="relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none dark:bg-neutral-950 sm:rounded-2xl"
         >
@@ -146,7 +158,8 @@ export function ConfirmDialog({
               onClick={onCancel}
               disabled={pending}
               data-testid="confirm-dialog-cancel"
-              className="inline-flex min-h-[44px] shrink-0 items-center justify-center whitespace-nowrap rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              {...(answering ? null : LEAVING)}
+              className={buttonClasses({ className: "shrink-0 whitespace-nowrap" })}
             >
               {cancelLabel}
             </button>
@@ -156,13 +169,15 @@ export function ConfirmDialog({
               onClick={onConfirm}
               disabled={pending}
               data-testid="confirm-dialog-confirm"
-              className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${confirmClass}`}
+              {...(answering ? null : LEAVING)}
+              className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary" })}
             >
-              {pending ? busyLabel ?? "Working…" : confirmLabel}
+              <BusyLabel pending={pending} label={confirmLabel} busyLabel={busyLabel ?? "Working…"} />
             </button>
           </div>
         </div>
       </div>
+      )}</WhileOpen>
     </Presence>
   );
 }

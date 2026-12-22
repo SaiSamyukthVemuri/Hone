@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { IntakeReviewForm } from "@/app/(app)/clients/[id]/intake/IntakeReviewForm";
+import { buttonClasses } from "@/components/ui/button";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/clients/[id]/intake/actions", () => ({
@@ -216,7 +217,10 @@ describe("F-CLIN-004 UI — confirmation is required and safe", () => {
   it("every interactive control is at least 44px high", () => {
     const DIALOG = read("components/confirm-dialog.tsx");
     // Both dialog buttons.
-    expect((DIALOG.match(/min-h-\[44px\]/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    const dialogButtons = DIALOG.match(/<button[\s\S]*?<\/button>/g) ?? [];
+    expect(dialogButtons).toHaveLength(2);
+    for (const button of dialogButtons) expect(button).toMatch(/className=\{buttonClasses\(/);
+    for (const variant of ["primary", "secondary", "danger"] as const) expect(buttonClasses({ variant }).split(" ")).toContain("min-h-[44px]");
     // Both form buttons.
     expect((FORM.match(/min-h-\[44px\]/g) ?? []).length).toBeGreaterThanOrEqual(2);
   });
