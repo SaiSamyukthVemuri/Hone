@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 338,
+    "count": 342,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "d8ee9a5c12d72cd9c87e0d2a4212d75d5821712788da3860c3f17dda7c5553f7"
+    "sha256": "8593746da76a89d69ede08aa4b63b58402f45c517fd3fbe9d150272ca7c4a479"
   },
   "public": {
     "tables": [
@@ -362,6 +362,7 @@
       "create_public_appointment_v2",
       "create_public_booking_hold",
       "create_recurring_break_rule_and_materialize",
+      "create_recurring_break_rule_as",
       "create_session_block_with_areas",
       "create_studio_tax",
       "create_taxed_session_charge_attempt",
@@ -380,6 +381,7 @@
       "delete_availability_day_locked",
       "delete_availability_override_locked",
       "delete_recurring_break_rule",
+      "delete_recurring_break_rule_as",
       "delivery_concerns_identity_guard",
       "delivery_concerns_server_defaults",
       "discard_client_note_draft",
@@ -483,6 +485,7 @@
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
       "lock_studio_and_assert_owner",
+      "lock_studio_and_assert_schedule_editor",
       "log_refused_platform_rollout_attempt",
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
@@ -702,6 +705,8 @@
       "save_client_card_on_file_ordered",
       "save_client_note_draft",
       "save_weekly_availability",
+      "save_weekly_availability_as",
+      "schedule_editor_allowed",
       "seed_studio_machine_settings",
       "service_is_bookable_by_new_client",
       "session_actor_practitioner",
@@ -721,9 +726,11 @@
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
       "set_practitioner_active_locked",
+      "set_practitioner_hours_enabled",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
+      "set_service_practitioners_locked",
       "set_session_aftercare_explained",
       "set_session_performer",
       "set_session_price",
@@ -774,6 +781,7 @@
       "studio_machines_enable_model_trigger",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",
+      "studio_practitioner_hours_on",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_membership_guard",
       "studio_sale_tax",
@@ -816,6 +824,7 @@
       "update_client_profile_if_unchanged",
       "update_own_practitioner_profile",
       "update_recurring_break_rule_and_rematerialize",
+      "update_recurring_break_rule_as",
       "update_session_block_with_areas",
       "upsert_availability_day_locked",
       "upsert_availability_override_locked",

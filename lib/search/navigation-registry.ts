@@ -215,6 +215,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 200,
   },
   {
+    id: "settings-my-availability",
+    title: "My availability",
+    category: "Settings",
+    href: "/settings/my-availability",
+    description: "Your own weekly hours, days off and one-off changes",
+    keywords: ["my availability", "my hours", "my schedule", "day off", "days off", "time off", "working hours", "when i work"],
+    visibility: "practitioner",
+    priority: 205,
+  },
+  {
     id: "settings-calendar-feed",
     title: "Calendar feed",
     category: "Settings",
@@ -347,6 +357,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["your booking link", "booking link", "book link", "share link", "public link", "public url", "website link", "my link", "launch link"],
     visibility: "owner",
     priority: 330,
+  },
+  {
+    id: "settings-practitioner-choice",
+    title: "Let clients choose a practitioner",
+    category: "Settings",
+    href: "/settings/booking/link",
+    description: "Let new clients pick a practitioner or Any available when they book a first visit",
+    keywords: ["choose a practitioner", "pick a practitioner", "practitioner choice", "any available", "choose staff", "select practitioner"],
+    visibility: "owner",
+    priority: 333,
   },
   {
     id: "settings-buffer",

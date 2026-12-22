@@ -27,6 +27,7 @@ type Props = {
   viewScope?: ViewScope;
   selectable?: ReadonlyArray<ScopeSelectable>;
   directory?: ScopeDirectory;
+  selfOnly?: boolean;
 };
 
 const LABEL_PRESETS: ReadonlyArray<string> = [
@@ -83,6 +84,7 @@ export function RecurringBreaksSection({
   viewScope = { kind: "studio" },
   selectable = [],
   directory = {},
+  selfOnly = false,
 }: Props) {
   const defaultScope =
     viewScope.kind === "practitioner" ? viewScope.practitionerId : "";
@@ -236,7 +238,7 @@ export function RecurringBreaksSection({
             Editing rule
           </div>
         )}
-        {capacityOn && (
+        {capacityOn && !selfOnly && (
           <ScopeField
             value={scope}
             onChange={setScope}
@@ -381,6 +383,7 @@ export function RecurringBreaksSection({
         <ul className="flex flex-col divide-y divide-neutral-200 overflow-hidden rounded-md border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
           {rules.map((r) => {
             const isEditing = editingId === r.id;
+            const editable = !selfOnly || r.practitioner_id === defaultScope;
             return (
               <li
                 key={r.id}
@@ -417,6 +420,9 @@ export function RecurringBreaksSection({
                     <span className="text-neutral-400 italic">disabled</span>
                   )}
                 </span>
+                {!editable ? (
+                  <span className="text-xs text-neutral-500">Set by your studio</span>
+                ) : (
                 <span className="flex items-center gap-3">
                   <button
                     type="button"
@@ -443,6 +449,7 @@ export function RecurringBreaksSection({
                     Delete
                   </button>
                 </span>
+                )}
               </li>
             );
           })}
