@@ -193,12 +193,14 @@ export async function notifyClientOfCardDecline(
   } catch {
     sent = false;
   }
-  await admin.rpc("record_client_email_result", {
+  const recorded = await admin.rpc("record_client_email_result", {
     p_studio_id: studioId,
     p_template_key: CARD_DECLINED_TEMPLATE_KEY,
     p_dedupe_key: dedupeKey,
     p_sent: sent,
   });
+  // Constraint: an unrecorded result is not final; the redelivery reuses the provider key and records it.
+  if (recorded.error || recorded.data !== true) return "send_retry";
   if (sent) return "sent";
   return retryable ? "send_retry" : "send_failed";
 }
