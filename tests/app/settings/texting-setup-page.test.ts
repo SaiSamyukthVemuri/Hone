@@ -154,7 +154,7 @@ describe("the texting setup page", () => {
     const html = await render();
     expect(card(html)).toBe("on");
     expect(html).toContain("(416) 555-0100");
-    expect(/data-testid="own-number-status"[^>]*>(.*?)<\/p>/.exec(html)![1].replace(/<[^>]+>/g, "")).toBe(line);
+    expect(/data-testid="own-number-status"[^>]*>(.*?)<\/p>/.exec(html)![1].split(/<[^>]+>/).join("")).toBe(line);
   });
   it.each([
     ["paused", "paused", () => m.pause.mockResolvedValue("paused")],

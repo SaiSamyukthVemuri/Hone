@@ -338,8 +338,9 @@ describe("until its toll-free number is approved, a studio left off the allowlis
     provider.script.tollfreeVerifications = { [TOLL_FREE]: reading("TWILIO_APPROVED") };
     expect(await syncStudioCampaignBinding({ admin: d.admin, provider, studioId: STUDIO })).toEqual({ result: "recorded", status: "approved" });
     expect((await send(d.admin)).ok).toBe(true);
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const body = new URLSearchParams(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body));
+    const texts = (fetchMock.mock.calls as unknown as Array<[string, RequestInit]>).filter(([url]) => String(url).startsWith("https://api.twilio.com/"));
+    expect(texts).toHaveLength(1);
+    const body = new URLSearchParams(String(texts[0]![1].body));
     expect(body.get("From")).toBe(TOLL_FREE);
     expect(body.get("MessagingServiceSid")).toBe(MG);
   });

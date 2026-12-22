@@ -41,7 +41,7 @@ describe("asking the carrier to approve a toll-free number", () => {
   it("refused business details can be corrected, or skipped for the approval form the server accepts without them", () => {
     const h = html({ status: "rejected" });
     expect(h).toContain("Your business details need changes. Correct them, or go on without them.");
-    expect(h.match(/<button[^>]*>.*?<\/button>/g)!.map((b) => b.replace(/<[^>]+>/g, ""))).toEqual(["Open the business form", "Open the approval form"]);
+    expect(h.match(/<button[^>]*>.*?<\/button>/g)!.map((b) => b.split(/<[^>]+>/).join(""))).toEqual(["Open the business form", "Open the approval form"]);
   });
   it("approved business details lead straight to the approval form", () => {
     expect(html({ status: "approved" })).toContain("Open the approval form");

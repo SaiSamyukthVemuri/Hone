@@ -658,6 +658,7 @@ describe("what is excluded, and on what grounds", () => {
       "first_visit_card_attempts",
       "google_oauth_states",
       "payment_recovery_tokens",
+      "studio_sms_sender_test_verifications",
     ]);
     expect(EXPORT_RESOURCE_REGISTRY.client_portal_signup_links).toMatchObject({ kind: "excluded", category: "security" });
   });

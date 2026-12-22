@@ -167,9 +167,10 @@ describe("0576: the listed studio's texting does not change (continuity)", () =>
       const db = inTx(q);
       expect(await resolveStudioSmsSender(db, C.studioId, { ...listed(), HONE_SMS_STUDIO_ALLOWLIST: C.studioId })).toEqual(SHARED);
       expect(await resolveStudioSmsSender(db, C.studioId, LISTED_ELSEWHERE)).toEqual(NO_SENDER);
-      expect(await readSharedNumberSetup(db, C.studioId)).toEqual({ kind: "not_requested" });
+      expect(await readSharedNumberSetup(db, C.studioId)).toEqual({ kind: "not_available" });
       expect(await ask(C, {}, db)).toBe("not_available");
       await q(inner(UP));
+      expect(await readSharedNumberSetup(db, C.studioId)).toEqual({ kind: "not_requested" });
       expect(await ask(C, {}, db)).toBe("requested");
     });
   });
