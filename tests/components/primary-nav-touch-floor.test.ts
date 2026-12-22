@@ -28,3 +28,26 @@ describe("primary nav links meet the touch floor", () => {
     expect(source).toMatch(/className=\{cx\(NAV_LINK_BASE, /);
   });
 });
+
+describe("the owner Business menu beside them meets it too", () => {
+  const menu = readFileSync(join(process.cwd(), "app/(app)/BusinessMenu.tsx"), "utf8");
+  const classesAfter = (marker: string) => {
+    const at = menu.indexOf(marker);
+    expect(at, marker).toBeGreaterThan(-1);
+    const literal = menu.slice(at).match(/className=\{cx\(\s*"([^"]+)"/);
+    expect(literal, `${marker} has a literal base class`).not.toBeNull();
+    return literal![1].split(/\s+/);
+  };
+
+  it("the menu button is 44px on a coarse pointer and compact under a fine one", () => {
+    const classes = classesAfter('data-testid="nav-business"');
+    expect(classes).toContain("min-h-11");
+    expect(classes).toContain("pointer-fine:min-h-0");
+  });
+
+  it("each menu link is 44px on a coarse pointer and keeps its 40px row under a fine one", () => {
+    const classes = classesAfter("data-testid={item.testId}");
+    expect(classes).toContain("min-h-11");
+    expect(classes).toContain("pointer-fine:min-h-10");
+  });
+});
