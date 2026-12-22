@@ -2,7 +2,7 @@ import "server-only";
 import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
-import { normalizePhoneForSms, sendSmsSafely, type SendSmsResult } from "@/lib/sms/twilio";
+import { normalizePhoneForSms, sendSmsSafely } from "@/lib/sms/twilio";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
 import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope } from "@/lib/sms/studio-sender";
 import {
@@ -19,6 +19,7 @@ import {
 } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { waitlistTextChoiceReader, type WaitlistTextChoice } from "@/lib/sms/waitlist-reconsent-store";
+import { sendWithOneRetry } from "./retry";
 import { rememberTextChoice, textChoiceSkip } from "./text-choice";
 
 
@@ -27,8 +28,6 @@ export type WaitlistJoinAckSmsOutcome =
   | { state: "refused" | "unknown" }
   | { state: "skipped"; reason: SmsSkipReason }
   | { state: "not_claimed"; reason: string };
-
-export const WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS = 750;
 
 function eligibilitySkip(target: {
   smsOptedOutAt: string | null;
@@ -117,21 +116,21 @@ export async function sendWaitlistJoinAckSms(args: {
   const body = buildWaitlistJoinAckSms({ studioName: await resolveStudioSmsName(args.admin, args.studio) });
   const statusCallbackUrl = smsStatusCallbackUrl(claim.messageId);
 
-  let result: SendSmsResult = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) });
-  if (!result.ok && result.attempt === "refused" && result.retryable) {
-    await (args.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms))))(
-      WAITLIST_JOIN_ACK_SMS_RETRY_DELAY_MS,
-    );
-    // Security: a STOP or an email-only choice can land during the wait, so both are read again.
-    const retrySkip =
-      (await textChoiceSkip(choice.read)) ?? choice.senderSkip(sender.senderE164) ?? (await readSuppressionSkip());
-    if (retrySkip) {
-      await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: retrySkip });
-      log({ outcome: "skipped", reason: retrySkip });
-      return { state: "skipped", reason: retrySkip };
-    }
-    result = await sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) });
+  const attempt = await sendWithOneRetry({
+    admin: args.admin,
+    studioId: args.studio.id,
+    sender,
+    sleep: args.sleep,
+    send: () => sendSmsSafely({ to, body, statusCallbackUrl, messagingServiceSid: sender.messagingServiceSid, from: sender.senderE164, destinations: smsDestinationScope(sender) }),
+    recipientSkip: async () =>
+      (await textChoiceSkip(choice.read)) ?? choice.senderSkip(sender.senderE164) ?? (await readSuppressionSkip()),
+  });
+  if (attempt.skip !== null) {
+    await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: attempt.skip });
+    log({ outcome: "skipped", reason: attempt.skip });
+    return { state: "skipped", reason: attempt.skip };
   }
+  const result = attempt.result;
   await noteProviderOptOut(args.admin, to, result, sender.senderE164);
 
   const settle = settleOutcomeForSend(result);

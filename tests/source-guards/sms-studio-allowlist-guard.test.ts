@@ -38,8 +38,14 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
       const src = read(f);
       const resolve = src.indexOf("await resolveStudioSmsSender(args.admin, args.studio.id)");
+      const retry = src.indexOf("await sendWithOneRetry({");
       expect(resolve, f).toBeGreaterThan(-1);
-      expect(resolve, f).toBeLessThan(src.indexOf("await sendSmsSafely("));
+      expect(resolve, f).toBeLessThan(retry);
+      // One provider call per file, and only inside the helper that reads the studio's permission again before a second try.
+      const calls = [...src.matchAll(/\bsendSmsSafely\(/g)].map((m) => m.index ?? 0);
+      expect(calls, f).toHaveLength(1);
+      expect(calls[0], f).toBeGreaterThan(retry);
+      expect(calls[0], f).toBeLessThan(src.indexOf("\n  });", retry));
     }
   });
   it("the allowlist and the shared From number are read only by the resolver's fallback, never by a send path", () => {
