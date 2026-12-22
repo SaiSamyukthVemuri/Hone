@@ -4,24 +4,11 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const team = readFileSync("app/(app)/settings/team/page.tsx", "utf8");
 const review = readFileSync("app/(app)/calendar/check-practitioner/page.tsx", "utf8");
 describe("the Settings entry to the assignment review", () => {
-  it("is unconditional: the reminder is the only conditional link, and the quiet entry is a separate element after it", () => {
-    expect(team).toMatch(/\{showReviewLink && \(/);
-    expect(team).not.toMatch(/showReviewLink \? \(/);
-    const reminderAt = team.indexOf('data-testid="team-review-assignments"');
-    const quietAt = team.indexOf('data-testid="team-review-assignments-quiet"');
-    expect(reminderAt).toBeGreaterThan(-1);
-    expect(quietAt).toBeGreaterThan(reminderAt);
-    const between = team.slice(team.indexOf("</p>", reminderAt), quietAt);
-    expect(between).not.toContain("showReviewLink");
-  });
   it("is reachable only through the owner-only Team page: non-owners are stopped before anything renders", () => {
     const guard = team.indexOf('if (practitioner.role !== "owner")');
     expect(guard).toBeGreaterThan(-1);
     expect(guard).toBeLessThan(team.indexOf("team-review-assignments-quiet"));
     expect(team).toMatch(/Only studio owners can manage the team\./);
-  });
-  it("is the only new link: the entry points at the same URL as the reminder and nowhere else", () => {
-    expect(team.match(/href="\/calendar\/check-practitioner"/g)!.length).toBe(2);
   });
 });
 describe("authorization is unchanged (a source pin)", () => {
@@ -33,7 +20,7 @@ describe("authorization is unchanged (a source pin)", () => {
 });
 describe("behaviour of the real Team page, by role (queries mocked, page and components real)", () => {
   afterEach(() => { vi.resetModules(); vi.doUnmock("@/lib/supabase/queries"); });
-  const load = async (role: string, reminder: boolean) => {
+  const load = async (role: string, reminder: boolean, frontDesk: "available" | "off" | "unknown" = "available", seats: object | null = null) => {
     vi.resetModules();
     const getPractitionersForStudio = vi.fn(async () => [{ id: "p-1", display_name: "Solo", email: "solo@example.test", role: "owner", active: true }]);
     const shouldShowReviewLink = vi.fn(async () => reminder);
@@ -53,17 +40,42 @@ describe("behaviour of the real Team page, by role (queries mocked, page and com
       }),
     }));
     vi.doMock("@/lib/appointments/review-link", () => ({ shouldShowReviewLink }));
+    vi.doMock("@/lib/team-seats/front-desk-rollout", () => ({ readReceptionistInvites: async () => frontDesk }));
+    vi.doMock("@/lib/subscriptions/owner-team-seats", () => ({ getOwnerTeamSeats: async () => seats }));
     vi.doMock("../../../app/(app)/settings/team/actions", () => ({ removePractitionerAction: vi.fn(), revokeInvitationAction: vi.fn() }));
     const { default: Page } = await import("../../../app/(app)/settings/team/page");
     return { html: renderToStaticMarkup(await Page()), getPractitionersForStudio, shouldShowReviewLink };
   };
   const QUIET = 'data-testid="team-review-assignments-quiet"';
   const REMINDER = 'data-testid="team-review-assignments"';
-  it("owner with something to review: the quiet entry is STILL shown, and the reminder appears in addition", async () => {
+  const links = (html: string) => html.match(/href="\/calendar\/check-practitioner"/g)?.length ?? 0;
+  it("owner with something to review: one link, the reminder that says why", async () => {
     const { html } = await load("owner", true);
-    expect(html).toContain(QUIET);
     expect(html).toContain(REMINDER);
+    expect(links(html)).toBe(1);
   });
+  it("owner with nothing to review: one link, the quiet entry", async () => {
+    const { html } = await load("owner", false);
+    expect(html).toContain(QUIET);
+    expect(links(html)).toBe(1);
+  });
+  const INVITE_STEP = "Invite a receptionist above";
+  it("front desk off for the studio: the page says so once and gives no step that cannot be done", async () => {
+    const { html } = await load("owner", false, "off");
+    expect(html).toContain("switched on for this studio yet");
+    expect(html).not.toContain(INVITE_STEP);
+  });
+  it("no receptionist seat in the plan: the page gives no invite step either", async () => {
+    const seats = { plan: "solo", practitioner_used: 1, practitioner_limit: 1, receptionist_used: 0, receptionist_limit: 0 };
+    const { html } = await load("owner", false, "available", seats);
+    expect(html).toContain("Receptionists are not included in Solo.");
+    expect(html).not.toContain(INVITE_STEP);
+  });
+  for (const state of ["available", "unknown"] as const) {
+    it(`front desk ${state}: the page says how to invite a receptionist`, async () => {
+      expect((await load("owner", false, state)).html).toContain(INVITE_STEP);
+    });
+  }
   for (const role of ["receptionist", "practitioner"]) {
     for (const reminder of [false, true]) {
       it(`${role} (reminder condition ${reminder}): sees neither link, is told owners only, and nothing about the team is read`, async () => {

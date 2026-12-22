@@ -29,7 +29,7 @@ async function expectLinks(page: Page, shown: boolean) {
       await expect(page.getByRole("heading").first()).toBeVisible({ timeout: 30_000 });
       await expect(page.getByTestId(id)).toHaveCount(0);
     }
-    if (id === "team-review-assignments") await expect(page.getByTestId("team-review-assignments-quiet")).toBeVisible({ timeout: 30_000 });
+    if (id === "team-review-assignments") await expect(page.getByTestId("team-review-assignments-quiet")).toHaveCount(shown ? 0 : 1, { timeout: 30_000 });
   }
 }
 const unresolvedAppt = async (studioId: string, clientId: string) => {
