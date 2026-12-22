@@ -267,16 +267,6 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 310,
   },
   {
-    id: "settings-sms",
-    title: "Text message settings",
-    category: "Settings",
-    href: "/settings/studio/text-messages",
-    description: "Turn text confirmations and 24-hour or 2-hour text reminders on or off",
-    keywords: ["text message settings", "text confirmation", "text reminders", "sms reminders", "sms confirmation", "text a confirmation when an appointment is booked", "send 24 hour text reminders", "send 2 hour text reminders"],
-    visibility: "owner",
-    priority: 305,
-  },
-  {
     id: "settings-client-self-service",
     title: "Client self-service",
     category: "Settings",
@@ -450,11 +440,11 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
   },
   {
     id: "settings-sms-sender",
-    title: "Text-message setup",
+    title: "Text messages",
     category: "Settings",
     href: "/settings/integrations/text-messaging",
-    description: "Where this studio's text-message sender stands (report only)",
-    keywords: ["text message setup", "sms setup", "sms sender", "sender status", "text messaging status", "toll free verification"],
+    description: "Your sending number, booking confirmations, reminders and waitlist texts",
+    keywords: ["text message setup", "sms setup", "sms sender", "sender status", "text messaging status", "toll free verification", "text message number", "shared number", "is texting on", "text message settings", "text confirmation", "text reminders", "sms reminders", "sms confirmation", "send 24 hour text reminders", "send 2 hour text reminders", "waitlist texts"],
     visibility: "owner",
     priority: 421,
   },
@@ -828,6 +818,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
   },
   {
+    route: "/settings/studio/text-messages",
+    reason: "An old address: the route only redirects to Text messages, which is registered on its own.",
+  },
+  {
     route: "/clients/groups",
     reason: "A removed feature: the route only redirects to the Clients directory, so it is never offered as a destination.",
   },
@@ -982,6 +976,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/admin/studios/new",
     reason: "Platform studio provisioning, cross-studio.",
+  },
+  {
+    route: "/admin/texting-requests",
+    reason: "Platform review of shared-number requests, cross-studio.",
   },
 ];
 
