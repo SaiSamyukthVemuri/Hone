@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useStudioZone } from "@/components/studio-clock";
+import { formatInZone, type ZonedFormat } from "@/lib/booking/tz";
 
 type Format = "datetime" | "date" | "time" | "weekday-date";
 
@@ -8,9 +10,10 @@ type Props = {
   iso: string;
   format?: Format;
   className?: string;
+  clock?: "studio" | "device";
 };
 
-function optionsFor(format: Format): Intl.DateTimeFormatOptions {
+function optionsFor(format: Format): ZonedFormat {
   switch (format) {
     case "date":
       return { month: "short", day: "numeric", year: "numeric" };
@@ -29,7 +32,14 @@ function optionsFor(format: Format): Intl.DateTimeFormatOptions {
   }
 }
 
-export function FormattedDateTime({ iso, format = "datetime", className }: Props) {
+function textOf(at: Date, format: Format, zone: string | null): string {
+  if (zone === null || Number.isNaN(at.getTime())) return at.toLocaleString([], optionsFor(format));
+  return formatInZone(at, zone, undefined, optionsFor(format));
+}
+
+export function FormattedDateTime({ iso, format = "datetime", className, clock = "studio" }: Props) {
+  const studioZone = useStudioZone();
+  const zone = clock === "studio" ? studioZone : null;
   const [text, setText] = useState("");
 
   useEffect(() => {
@@ -37,8 +47,8 @@ export function FormattedDateTime({ iso, format = "datetime", className }: Props
       setText("");
       return;
     }
-    setText(new Date(iso).toLocaleString([], optionsFor(format)));
-  }, [iso, format]);
+    setText(textOf(new Date(iso), format, zone));
+  }, [iso, format, zone]);
 
   return (
     <span className={className} suppressHydrationWarning>
@@ -54,11 +64,12 @@ export function FormattedToday({
   format?: Format;
   className?: string;
 }) {
+  const zone = useStudioZone();
   const [text, setText] = useState("");
 
   useEffect(() => {
-    setText(new Date().toLocaleString([], optionsFor(format)));
-  }, [format]);
+    setText(textOf(new Date(), format, zone));
+  }, [format, zone]);
 
   return (
     <span className={className} suppressHydrationWarning>

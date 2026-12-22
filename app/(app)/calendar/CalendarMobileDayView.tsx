@@ -13,7 +13,7 @@ import type {
   AppointmentWithPractitionerColor,
   RecurringBreakOccurrenceWithRule,
 } from "@/lib/booking/queries";
-import { addDays, minutesToHHMM, type TimeFormat } from "@/lib/booking/tz";
+import { addDays, minutesNowInTz, minutesToHHMM, type TimeFormat } from "@/lib/booking/tz";
 import { HOUR_END, HOUR_START } from "./calendar-constants";
 import { QuickBookDrawer, type QuickBookClient } from "./QuickBookDrawer";
 import { QuickBlockDrawer, type QuickBlockDraft } from "./QuickBlockDrawer";
@@ -55,18 +55,6 @@ type Props = {
   selectionParam?: string;
   timeGrid?: boolean;
 };
-
-function minuteOfDayInTz(tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date());
-  const h = parseInt(parts.find((p) => p.type === "hour")?.value ?? "0", 10);
-  const m = parseInt(parts.find((p) => p.type === "minute")?.value ?? "0", 10);
-  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
-}
 
 export function CalendarMobileDayView({
   days,
@@ -148,7 +136,7 @@ export function CalendarMobileDayView({
   function openPlusChooser() {
     let minutes = HOUR_START * 60;
     if (day.date === today) {
-      const now = minuteOfDayInTz(tz);
+      const now = minutesNowInTz(tz);
       const rounded = Math.ceil(now / 30) * 30;
       if (rounded >= HOUR_START * 60 && rounded < HOUR_END * 60) {
         minutes = rounded;

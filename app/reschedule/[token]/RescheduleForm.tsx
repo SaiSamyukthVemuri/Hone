@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { todayInTz } from "@/lib/booking/tz";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -46,22 +47,13 @@ type Props = {
   presentedPolicyHash: string | null;
 };
 
-function todayInStudio(tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
-
 function horizonInStudio(
   tz: string,
   months: number,
 ): { min: string; max: string } {
   const safeMonths =
     Number.isInteger(months) && months >= 1 && months <= 12 ? months : 3;
-  const min = todayInStudio(tz);
+  const min = todayInTz(tz);
   const [y, m, d] = min.split("-").map(Number);
   const noon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   noon.setUTCDate(noon.getUTCDate() + safeMonths * 31);

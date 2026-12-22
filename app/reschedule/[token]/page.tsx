@@ -3,6 +3,8 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { hasAnyPolicy } from "@/lib/booking/policy-acknowledgement";
 import { CLIENT_RESCHEDULE_DISABLED_CODE } from "@/lib/booking/client-self-service-policy";
@@ -49,7 +51,7 @@ export default async function ReschedulePage({
       <section className="px-6 py-20 md:px-12 lg:px-16">
         <div className="mx-auto max-w-[760px] flex flex-col gap-10">
           {isReschedulable && result.ok ? (
-            <>
+            <StudioClockProvider clock={studioClockTable(result.summary.studioTimezone)}>
               <div className="flex flex-col gap-6">
                 <a
                   href={`/manage/${encodeURIComponent(token)}`}
@@ -103,7 +105,7 @@ export default async function ReschedulePage({
                 })}
                 presentedPolicyHash={result.summary.presentedPolicyHash}
               />
-            </>
+            </StudioClockProvider>
           ) : rescheduleDisabled && !result.ok ? (
             <div>
               <EyebrowCaption>Reschedule appointment</EyebrowCaption>
