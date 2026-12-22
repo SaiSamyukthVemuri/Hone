@@ -266,6 +266,7 @@ export function RecurringBreaksSection({
                 <button
                   key={preset}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => setLabel(preset)}
                   className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
                     selected

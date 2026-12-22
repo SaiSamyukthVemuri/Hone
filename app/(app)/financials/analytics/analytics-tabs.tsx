@@ -23,7 +23,7 @@ export function Tabs({ current = "Overview", query = "" }: { current?: "Overview
               ) : link ? (
                 <PendingLink href={link} className={segmentClass(false)}>{t}</PendingLink>
               ) : (
-                <span aria-disabled="true" className="inline-flex min-h-[44px] items-center px-3 text-sm text-fg-muted pointer-fine:min-h-9">{t}<span className="sr-only"> (not available yet)</span></span>
+                <span aria-disabled="true" className="inline-flex min-h-[44px] items-center px-3 text-sm text-fg-muted">{t}<span className="sr-only"> (not available yet)</span></span>
               )}
             </li>
           );

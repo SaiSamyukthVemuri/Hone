@@ -12,6 +12,10 @@ The code is `app/motion.css`, `components/motion/` and `components/ui/`.
 - Every `<details>` opens and closes smoothly, and every native `<dialog>` fades.
 - Reduced motion, print and disabled controls are handled.
 
+A choice is the exception to the easing: a toggle, a tab in a `nav` and a radio label change colour at once, because dark on
+light turning into light on dark goes through grey on grey. Say which one is chosen with `aria-pressed`, `aria-selected`
+or `aria-current`. The style depends on it, and so does a screen reader.
+
 Do not write a duration in a class or a style. Delete `duration-150`, `duration-200` and similar.
 A control that must stay still can say `transition-none active:scale-100`.
 
@@ -57,7 +61,8 @@ Keep the indicator mounted on every tab. It fades and widens in place, so nothin
 
 ## Content that replaces other content
 
-`ContentSwap` fades its content in when `swapKey` changes. It never remounts and never fades on first render.
+`ContentSwap` puts a light tint behind its content when `swapKey` changes and fades the tint away. The words are never
+faded, so they can be read from the first frame. It never remounts and does nothing on first render.
 
 ```tsx
 import { ContentSwap } from "@/components/motion/content-swap";
@@ -67,7 +72,7 @@ import { ContentSwap } from "@/components/motion/content-swap";
 ```
 
 For content that replaces a Suspense fallback, add `reveal` inside the boundary: `<ContentSwap reveal>…</ContentSwap>`.
-It fades when the content arrives later and does nothing for content already in the server's page.
+The tint shows when the content arrives later. Content already in the server's page gets nothing.
 
 ## Something that opens and closes
 
@@ -97,6 +102,9 @@ import { Presence } from "@/components/motion/presence";
 
 - When it closes, the last content stays for the exit, but it is inert, hidden from assistive tech and no longer
   `aria-modal` at once, and focus is back on the opener. Never wait for the exit before running an action.
+- A panel, sheet, menu or native `<dialog>` fades in at its final size and place. It scales or slides only on the way
+  out, when it is inert. So a 44px control is 44px from the first frame it can be pressed, and a press cannot land on
+  something that was still moving. A drawer slides in from its edge.
 - It takes no space of its own, but it is a `<div>`: do not put it directly inside a `<ul>`, `<tr>` or `<p>`.
 - With a portal, put it inside: `createPortal(<Presence>…</Presence>, document.body)`.
 - If the parent mounts the component only while it is open, the parent must hold the `Presence`, or there is no exit.

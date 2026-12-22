@@ -155,7 +155,7 @@ export function ClientsScreen({ view, params, clients, notices, practitionerOpti
                   const n = chip === "all" ? table.value.chipCounts.all : chip === "no_next_booking" ? table.value.chipCounts.noNextBooking : table.value.chipCounts.beyondUsual;
                   if (n === null) {
                     return (
-                      <span key={chip} aria-disabled="true" data-chip-unavailable="" className="inline-flex min-h-[44px] items-center px-3 text-sm text-fg-muted pointer-fine:min-h-9">
+                      <span key={chip} aria-disabled="true" data-chip-unavailable="" className="inline-flex min-h-[44px] items-center px-3 text-sm text-fg-muted">
                         {label} (not available)
                       </span>
                     );

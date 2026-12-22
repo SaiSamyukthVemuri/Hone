@@ -4,7 +4,8 @@ import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { SegmentedControl } from "@/components/ui/segmented-control";
+import { Tabs as AnalyticsTabs } from "@/app/(app)/financials/analytics/analytics-tabs";
+import { SEGMENT_COMPACT, SegmentedControl, segmentClass } from "@/components/ui/segmented-control";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -17,6 +18,32 @@ function mount(el: Parameters<Root["render"]>[0]) {
   act(() => root!.render(el));
 }
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = null; });
+
+describe("the touch floor (DESIGN.md law 5)", () => {
+  const classes = (el: Parameters<typeof renderToStaticMarkup>[0]) =>
+    [...new DOMParser().parseFromString(renderToStaticMarkup(el), "text/html").querySelectorAll('[class*="min-h-"]')].map((e) => e.className.split(/\s+/));
+  const shorter = (c: string[]) => c.filter((x) => /^(pointer-fine|sm|md|lg):(min-)?h-/.test(x));
+  const control = (compact?: boolean) =>
+    createElement(SegmentedControl<"a" | "b">, { kind: "buttons", label: "Show", value: "a", onChange: () => {}, compact, items: [{ key: "a", label: "A" }, { key: "b", label: "B" }] });
+
+  it("is 44px for every pointer unless the caller asks for the compact size", () => {
+    expect(segmentClass(true).split(" ")).toContain("min-h-[44px]");
+    expect(shorter(segmentClass(true).split(" "))).toEqual([]);
+    expect(classes(control()).map(shorter)).toEqual([[], []]);
+  });
+  it("compact is for a fine pointer only: touch keeps 44px", () => {
+    for (const c of classes(control(true))) {
+      expect(c).toContain("min-h-[44px]");
+      expect(shorter(c)).toEqual([SEGMENT_COMPACT]);
+      expect(SEGMENT_COMPACT).toMatch(/^pointer-fine:/);
+    }
+  });
+  it("the Analytics sections, which are page navigation, keep the floor", () => {
+    const tabs = classes(createElement(AnalyticsTabs, { current: "Overview" }));
+    expect(tabs.length).toBeGreaterThan(3);
+    expect(tabs.flatMap(shorter)).toEqual([]);
+  });
+});
 
 describe("SegmentedControl", () => {
   it("renders links in a named landmark and marks only the current one", () => {

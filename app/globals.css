@@ -272,6 +272,20 @@
 .hone-transition-ui {
   transition-duration: var(--hone-duration-ui);
 }
+/* A toggle can turn from dark words on light to light words on dark. Easing both
+ * colours goes through grey on grey (1.2:1), so a toggle changes colour at once and
+ * only its edge, shadow and size ease. app/motion.css does the same for a choice
+ * that has no transition class. */
+:is(.hone-transition-press, .hone-transition-ui, .transition, .transition-colors)[aria-pressed] {
+  transition-property: border-color, box-shadow, opacity, scale, transform,
+    rotate, translate;
+}
+/* The ring is a shadow, so it would fade in with the rest. A keyboard user sees
+ * it on the first frame (DESIGN.md law 6). */
+.hone-transition-press:focus-visible,
+.hone-transition-ui:focus-visible {
+  transition-duration: 0s;
+}
 
 /* Reduced motion: the primitives become instant rather than losing their
  * state change. 1ms (not 0) so transitionend still fires for anything that

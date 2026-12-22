@@ -68,7 +68,7 @@ export function Option(props: OptionProps) {
   const { name, value, checked, defaultChecked, onChange, required } = props;
   return (
     <label className={box}>
-      <input type="radio" {...{ name, value, checked, defaultChecked, onChange, required }} disabled={closed} aria-labelledby={`${id}-label`} aria-describedby={about} data-testid={props["data-testid"]} className="sr-only" />
+      <input type="radio" {...{ name, value, checked, defaultChecked, onChange, required }} disabled={closed} aria-labelledby={`${id}-label`} aria-describedby={about} data-testid={props["data-testid"]} className="absolute inset-y-0 left-0 z-10 m-0 h-full w-10 cursor-[inherit] appearance-none opacity-0" />
       {body}
     </label>
   );
