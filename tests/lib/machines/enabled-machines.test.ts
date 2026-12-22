@@ -108,14 +108,14 @@ describe("Sam's two picker and history rules (7 Dec)", async () => {
 describe("the picker's no-machine hint (Sam, 8 Dec)", async () => {
   const { machinePickerHint } = await import("../../../lib/machines/enabled-machines");
   it("is hidden whenever the picker shows a single machine as plain text", () => {
-    expect(machinePickerHint({ selectableCount: 0, chosen: false, singleText: "Dectro xCell", inventoryReason: null })).toBeUndefined();
-    expect(machinePickerHint({ selectableCount: 0, chosen: false, singleText: "Dectro xCell", inventoryReason: "Some reason." })).toBeUndefined();
+    expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: "Dectro xCell", inventoryReason: null })).toBeUndefined();
+    expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: "Dectro xCell", inventoryReason: "Some reason." })).toBeUndefined();
   });
   it("still shows, with its reason when there is one, when there is a dropdown and nothing selectable or chosen", () => {
-    expect(machinePickerHint({ selectableCount: 0, chosen: false, singleText: null, inventoryReason: null })).toBe("No verified machine is available for this studio yet.");
-    expect(machinePickerHint({ selectableCount: 0, chosen: false, singleText: null, inventoryReason: "Some reason." })).toBe("Some reason.");
-    expect(machinePickerHint({ selectableCount: 1, chosen: false, singleText: null, inventoryReason: null })).toBeUndefined();
-    expect(machinePickerHint({ selectableCount: 0, chosen: true, singleText: null, inventoryReason: null })).toBeUndefined();
+    expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: null, inventoryReason: null })).toBe("No verified machine is available for this studio yet.");
+    expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: null, inventoryReason: "Some reason." })).toBe("Some reason.");
+    expect(machinePickerHint({ legacyOffered: false, selectableCount: 1, chosen: false, singleText: null, inventoryReason: null })).toBeUndefined();
+    expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: true, singleText: null, inventoryReason: null })).toBeUndefined();
   });
   it("the panel takes its hint from this helper", async () => {
     const { readFileSync } = await import("node:fs");
