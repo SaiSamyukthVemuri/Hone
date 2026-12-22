@@ -308,6 +308,8 @@ export type Appointment = {
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;
   postcare_email_claimed_at: string | null;
+  postcare_override_text?: string | null;
+  postcare_skipped_at?: string | null;
   postcare_email_failed_at: string | null;
   postcare_email_last_error: string | null;
   postcare_email_last_attempt_at: string | null;
