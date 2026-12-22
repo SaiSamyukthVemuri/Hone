@@ -1,5 +1,5 @@
 import { firstOfNextMonthString } from "@/lib/booking/month-grid";
-import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, localDayStartUtc } from "@/lib/booking/tz";
 
 export type CalendarView = "day" | "week" | "month";
 
@@ -24,7 +24,7 @@ export function calendarLoadRange(
   const endLocal =
     view === "day" ? addDays(anchor, 1) : view === "week" ? addDays(anchor, 7) : firstOfNextMonthString(anchor);
   return {
-    startUtc: utcInstantFromLocal(anchor, "00:00", timezone),
-    endUtc: utcInstantFromLocal(endLocal, "00:00", timezone),
+    startUtc: localDayStartUtc(anchor, timezone),
+    endUtc: localDayStartUtc(endLocal, timezone),
   };
 }

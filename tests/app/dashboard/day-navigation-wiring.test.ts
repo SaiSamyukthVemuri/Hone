@@ -66,10 +66,10 @@ describe("the roster window is the SELECTED day, and it is DST-correct", () => {
     // A Toronto day is 23 or 25 hours twice a year. `start + 86_400_000` drops
     // a real appointment on the fall-back day.
     expect(CODE).toMatch(
-      /utcInstantFromLocal\(selectedDayLocal, "00:00", studio\.timezone\)/,
+      /localDayStartUtc\(selectedDayLocal, studio\.timezone\)/,
     );
     expect(CODE).toMatch(
-      /utcInstantFromLocal\(selectedDayEndLocal, "00:00", studio\.timezone\)/,
+      /localDayStartUtc\(selectedDayEndLocal, studio\.timezone\)/,
     );
     expect(CODE).toMatch(/const selectedDayEndLocal = addDays\(selectedDayLocal, 1\)/);
     expect(CODE).not.toMatch(/86_?400_?000|24 \* 60 \* 60 \* 1000/);

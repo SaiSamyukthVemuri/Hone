@@ -1,4 +1,4 @@
-import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, localDayStartUtc } from "@/lib/booking/tz";
 
 export type LocalDate = string;
 
@@ -185,8 +185,8 @@ export function resolvePeriod(input: ResolveInput): PeriodResult {
 
 export function windowInstants(w: Pick<PeriodWindow, "startLocal" | "endLocalExclusive">, timezone: string): { startUtc: string; endUtc: string } {
   return {
-    startUtc: utcInstantFromLocal(w.startLocal, "00:00", timezone).toISOString(),
-    endUtc: utcInstantFromLocal(w.endLocalExclusive, "00:00", timezone).toISOString(),
+    startUtc: localDayStartUtc(w.startLocal, timezone).toISOString(),
+    endUtc: localDayStartUtc(w.endLocalExclusive, timezone).toISOString(),
   };
 }
 

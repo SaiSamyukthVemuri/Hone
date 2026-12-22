@@ -14,7 +14,7 @@ import {
   type ProbeLotInventoryRow,
   type ProbeLotOption,
 } from "@/lib/record-keeping/probe-lot-inventory";
-import { addDays, utcInstantFromLocal } from "@/lib/booking/tz";
+import { addDays, localDayStartUtc } from "@/lib/booking/tz";
 import {
   SUPPLY_EXPIRING_WITHIN_DAYS,
   supplyExpiryHorizon,
@@ -396,10 +396,10 @@ export function utcInstantsForLocalDayRange(
 ): { fromUtc: string | null; toUtcExclusive: string | null } {
   return {
     fromUtc: from
-      ? utcInstantFromLocal(from, "00:00", timezone).toISOString()
+      ? localDayStartUtc(from, timezone).toISOString()
       : null,
     toUtcExclusive: to
-      ? utcInstantFromLocal(addDays(to, 1), "00:00", timezone).toISOString()
+      ? localDayStartUtc(addDays(to, 1), timezone).toISOString()
       : null,
   };
 }

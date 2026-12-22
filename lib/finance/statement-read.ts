@@ -2,7 +2,7 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
-import { utcInstantFromLocal } from "@/lib/booking/tz";
+import { localDayStartUtc } from "@/lib/booking/tz";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { createClient } from "@/lib/supabase/server";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
@@ -63,8 +63,8 @@ export async function loadStatementView(
 
   const supabase = supabaseClient ?? (await createClient());
   const range = monthRange(month);
-  const startUtc = utcInstantFromLocal(range.startLocal, "00:00", studio.timezone).toISOString();
-  const endUtc = utcInstantFromLocal(range.endLocalExclusive, "00:00", studio.timezone).toISOString();
+  const startUtc = localDayStartUtc(range.startLocal, studio.timezone).toISOString();
+  const endUtc = localDayStartUtc(range.endLocalExclusive, studio.timezone).toISOString();
 
   const { data: apptData, error: apptError } = await supabase
     .from("appointments")
