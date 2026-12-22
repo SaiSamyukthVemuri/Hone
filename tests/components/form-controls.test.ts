@@ -65,10 +65,10 @@ describe("Option", () => {
     expect(sent()).toEqual([["tip", "20"]]);
   });
 
-  it("a radio covers its whole option, so a press, a tap or a screen reader reaches the radio and not only its label", () => {
+  it("a radio lies over its own tick mark, and the words beside it stay free to press", () => {
     form(createElement(Option, { key: "a", kind: "radio", name: "tip", value: "10", label: "10%" }), createElement(Option, { key: "b", kind: "radio", name: "tip", value: "20", label: "20%", disabled: true }));
     for (const input of host.querySelectorAll("input")) {
-      expect([...input.classList]).toEqual(expect.arrayContaining(["absolute", "-inset-px", "size-[calc(100%+2px)]", "opacity-0"]));
+      expect([...input.classList]).toEqual(expect.arrayContaining(["absolute", "inset-y-0", "left-0", "h-full", "w-10", "z-10", "opacity-0"]));
       expect(input.classList).not.toContain("sr-only");
       expect(input.closest("label")!.classList).toContain("relative");
     }

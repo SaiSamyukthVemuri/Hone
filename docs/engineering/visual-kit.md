@@ -185,7 +185,7 @@ Off sends nothing, as a checkbox does. If your action needs the word "false", ke
 ```
 
 Use `kind="radio"` when a form sends the choice and `kind="button"` when the screen holds it. `disabledReason` disables the option and shows why.
-The radio is transparent and covers its whole option, so a press, a tap and a screen reader all reach the radio itself. Do not put another control inside an option.
+The radio is transparent and lies over the tick mark, as a plain radio would. The words beside it are its label. A press on either one chooses the option. Do not put another control inside an option.
 
 ## Empty, error and success
 
