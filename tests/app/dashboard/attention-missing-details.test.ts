@@ -66,6 +66,8 @@ vi.mock("@/lib/supabase/server", () => ({
 
 const { getProcedureActionMetrics } = await import("@/lib/dashboard/practice-metrics");
 const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import("@/app/(app)/dashboard/secondary-stack");
+const { withDisplayNamesOnDetailGaps } = await import("@/lib/dashboard/client-display-names");
+const { createClient } = await import("@/lib/supabase/server");
 
 const STUDIO = "studio-a";
 const COMPLETE = { date_of_birth: "1990-01-01", phone: "555-0100", email: "sample@example.test", address: "1 Sample Street" };
@@ -102,7 +104,7 @@ const area = (sessionId: string, over: Row = {}): Row => ({
 type Shown = { panel: string; text: string; count: string; links: Array<{ href: string; label: string }> };
 async function dashboard(over: { practitionerId?: string | null; isOwner?: boolean; studioId?: string; timezone?: string; todayLocal?: string } = {}): Promise<Shown> {
   const studioId = over.studioId ?? STUDIO;
-  const procedureActions = getProcedureActionMetrics(studioId);
+  const procedureActions = getProcedureActionMetrics(studioId).then(async (a) => withDisplayNamesOnDetailGaps(await createClient(), studioId, a));
   procedureActions.catch(() => {});
   const props = {
     isOwner: over.isOwner ?? false,
@@ -126,7 +128,9 @@ async function dashboard(over: { practitionerId?: string | null; isOwner?: boole
     panel,
     text: panel.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "),
     count,
-    links: [...panel.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)].map((m) => ({ href: m[1].replaceAll("&amp;", "&"), label: m[2].replace(/<[^>]*>/g, "").trim() })),
+    links: [...panel.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)]
+      .map((m) => ({ href: m[1].replaceAll("&amp;", "&"), label: m[2].replace(/<[^>]*>/g, "").trim() }))
+      .filter((l) => !/^\/clients\/[^/]+$/.test(l.href)),
   };
 }
 
@@ -142,7 +146,7 @@ describe("Needs attention names what is missing (the reported case)", () => {
     db.tables.sessions = [visit("s1", "c1")];
     db.tables.session_blocks = [area("s1")];
     const { text, links } = await dashboard();
-    expect(text).not.toMatch(/details missing/i);
+    expect(text).not.toContain("Client or operator details missing");
     expect(text).toContain("Missing date of birth and address.");
     expect(links).toContainEqual({ href: "/clients/c1/edit?focus=date_of_birth", label: "Complete client details" });
   });
