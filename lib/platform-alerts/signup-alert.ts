@@ -187,7 +187,7 @@ export async function sweepSignupAlerts(
     }
     let released = false;
     let stoppedAtDeadline = false;
-    // Constraint: claim_due_signup_alerts(1) can claim more than one row, and a claimed row that is neither sent nor released is lost.
+    // Constraint: a claim can return more rows than asked; one neither sent nor released is lost.
     for (const claim of batch) {
       const late = outOfTime();
       if (claimed < limit && !seen.has(claim.studioId) && !late) {

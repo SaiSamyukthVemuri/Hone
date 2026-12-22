@@ -196,7 +196,7 @@ export async function acceptBillingInvoice(
     p_event_at: new Date(event.created * 1000).toISOString(),
   });
   if (result === "retry_after_initial") return 503;
-  // Constraint: "duplicate" can be the retry of a delivery that failed after the renewal was stored, so this step runs again.
+  // Constraint: a "duplicate" can be a retry that failed after the renewal was stored, so run this again.
   if (reconcileVoids && kind !== "initial_paid" && (result === "recorded" || result === "duplicate")) {
     await reconcileVoids({
       attempt, subscription: subscription.id, customer: invoice.customer, eventId: event.id, live: invoice.live,

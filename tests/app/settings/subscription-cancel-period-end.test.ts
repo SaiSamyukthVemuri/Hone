@@ -100,14 +100,14 @@ describe("cancel at the end of the period", () => {
     expect(html).toContain("Undo cancellation");
     expect(html).toContain("Studio plan");
     expect(html).not.toContain("Former");
-    expect(html).not.toMatch(/Studio access is paused|Change tier|Cancel at end of billing period/);
+    expect(html).not.toMatch(/entries are paused|Change tier|Cancel at end of billing period/);
   });
 
   it("a cancellation still on its way to Stripe says so, without claiming access is paused", async () => {
     status = { ...active, status: "canceling", pending: "cancel" };
     const html = await page();
     expect(html).toContain("We’re scheduling your cancellation with Stripe. Refresh this page to check its status.");
-    expect(html).not.toContain("Studio access is paused");
+    expect(html).not.toContain("entries are paused");
   });
 
   it("a failed renewal during a scheduled cancellation still shows the payment deadline and the end date", async () => {

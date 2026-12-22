@@ -66,7 +66,7 @@ it("lists Subscription for subscribed owners, including paused owners, and shows
   }
   h.rpc.mockResolvedValue({ data: { ...billing, status: "paused" } });
   expect((await nav("owner")).items).toHaveLength(1);
-  expect(await page()).toContain("Access paused");
+  expect(await page()).toContain(">Paused<");
   h.rpc.mockResolvedValue({ data: { ...billing, plan: "solo", status: "active", deadline: null, invoice: null } });
   const active = await page();
   for (const label of ["Solo plan", "$49 USD/month", "Active", "no receptionist", "Update card"]) expect(active).toContain(label);
@@ -314,7 +314,7 @@ it("settles a pending tier change on a canceled subscription from what Stripe ac
 it("retains billing and invoice history after voluntary cancellation", async () => {
   h.rpc.mockResolvedValue({data:{...billing,status:"canceled",invoice:null}});
   const html = await page();
-  expect(html).toContain("Studio access is paused");
+  expect(html).toContain("Your subscription is canceled. New bookings and chart entries are paused. You can still view, edit and export your records, and chart visits booked before the pause.");
   expect(html).toContain("View invoices and receipts");
   for (const text of ["Renews December", "Change tier", "Cancel at end of billing period"]) expect(html).not.toContain(text);
 });

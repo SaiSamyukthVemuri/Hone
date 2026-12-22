@@ -20,7 +20,7 @@ const states = {
   canceled: { label: "Canceled", tone: "neutral" },
   active: { label: "Active", tone: "success" },
   past_due: { label: "Payment overdue", tone: "warning" },
-  paused: { label: "Access paused", tone: "danger" },
+  paused: { label: "Paused", tone: "danger" },
 } as const;
 const split = "flex flex-wrap items-center justify-between gap-x-5 gap-y-3";
 const section = "space-y-4 border-t border-line py-6";
@@ -114,7 +114,7 @@ export default async function SubscriptionPage({ searchParams }: {
         : "Your tier change is processing. Refresh this page to check its status."}</p>}
       {!terminal && <p className="mt-5 text-sm text-fg-muted">{teamAllowance(billing.plan)}. The owner uses one practitioner seat.</p>}
       {(terminal || endsOn) && <div className="mt-4 space-y-3 rounded-lg border border-line bg-surface-sunken p-4 text-sm">
-        {terminal && <p role="status">Your subscription is canceled. Studio access is paused, so new bookings and new charts are off. {RECORDS_KEPT}</p>}
+        {terminal && <p role="status">Your subscription is canceled. New bookings and chart entries are paused. {RECORDS_KEPT}</p>}
         {endsOn && <p role="status">Your subscription ends on {endsOn}.{!owed && " Your whole team keeps access until then."}</p>}
         {canUndo && <form action={undo}><input type="hidden" name="target" value="resume"/><Button type="submit">Undo cancellation</Button></form>}
         {billing.status === "canceled" && (query.notice === "restarting"
