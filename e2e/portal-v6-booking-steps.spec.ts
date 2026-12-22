@@ -154,6 +154,28 @@ test.describe("Portal V6 booking steps", () => {
     expect(await sql(`select 1 from public.appointments where client_id = $1`, [clientId])).toEqual([]);
   });
 
+  test("the finish page asked for six times at once still leaves the client one intake", async ({ page }) => {
+    const seed = await seedE2eStudio();
+    await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [seed.studioId]);
+    const clientId = randomUUID();
+    await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,'E2E One Intake',$3)`, [clientId, seed.studioId, `steps-one-${clientId.slice(0, 8)}@harness.local`]);
+    await signIn(page, seed.studioId, clientId);
+    await page.goto(`/book/${seed.slug}/visit`);
+    const firstTime = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).first();
+    await expect(firstTime).toBeVisible({ timeout: 20_000 });
+    await firstTime.click();
+    await page.getByRole("button", { name: "Reserve this time" }).click();
+    await expect(page.getByRole("heading", { name: "Your intake" })).toBeVisible({ timeout: 20_000 });
+    // Start again without a form, so every one of the six finds none.
+    await sql(`update public.client_intake_forms set deleted_at = now() where client_id = $1`, [clientId]);
+    const answers = await Promise.all(Array.from({ length: 6 }, () => page.request.get(page.url())));
+    expect(answers.map((a) => a.status())).toEqual(Array(6).fill(200));
+    expect(await sql(`select status from public.client_intake_forms where client_id = $1 and deleted_at is null`, [clientId]))
+      .toEqual([{ status: "in_progress" }]);
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "Your intake" })).toBeVisible();
+  });
+
   test("with the flag off, the visit page sends the client back to the booking page", async ({ page }) => {
     const seed = await seedE2eStudio();
     const clientId = await seedReturningClient(seed.studioId);
@@ -294,8 +316,10 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
       const signatures = await sql<{ template_id: string; template_version: number; signature_name: string; response: string; signed_at: string }>(
         `select template_id, template_version, signature_name, response, signed_at from public.client_consent_signatures where client_id = $1`, [clientId]);
       expect(signatures.map((row) => ({ ...row, signed_at: undefined }))).toEqual([{ template_id: consent.id, template_version: consent.version, signature_name: name, response: "accepted", signed_at: undefined }]);
-      const [intake] = await sql<{ status: string; responses: Record<string, unknown>; submitted_at: string }>(
+      const intakes = await sql<{ status: string; responses: Record<string, unknown>; submitted_at: string }>(
         `select status, responses, submitted_at from public.client_intake_forms where client_id = $1 and deleted_at is null`, [clientId]);
+      expect(intakes.map((row) => row.status), "the finished intake is the client's only one").toEqual(["submitted"]);
+      const [intake] = intakes;
       expect(intake!.status).toBe("submitted");
       expect(intake!.responses.ack_accurate).toBe(true);
       expect(new Date(signatures[0]!.signed_at).getTime()).toBeGreaterThanOrEqual(new Date(intake!.submitted_at).getTime());
