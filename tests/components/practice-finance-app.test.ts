@@ -98,6 +98,7 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("Mar 15 to 31, 2026");
     expect(text()).toContain("May 1 to 10, 2026");
     expect(text()).toContain("Refundable deposits paid");
+    expect(text()).toContain("Card disputes are not taken off. Check Stripe.");
     setValue(from!, "2024-11-01");
     expect(text()).toContain("isn't available here");
   });

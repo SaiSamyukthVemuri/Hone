@@ -52,6 +52,10 @@ describe("the Overview CSV", () => {
     expect(text).toContain("Only owners see Analytics and payment records");
     expect(text).not.toMatch(/revenue|by payment date/i);
   });
+  it("uses the same words as the screen for the step above the price and the average", () => {
+    expect(text).toContain("Add: collected above the price (can include sales tax, tips and refunded amounts)");
+    expect(text).toContain("Completed visits only, after refunds, with any sales tax included.");
+  });
   it("writes money as decimals with a currency column", () => {
     expect(text).toMatch(/Collected \(by visit date\),265\.00,CAD,/);
     expect(text).toMatch(/Equals: collected,265\.00,CAD,/);
