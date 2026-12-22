@@ -195,7 +195,7 @@ test.describe("TWILIO-EGRESS-FAKE: the lane's server never reaches Twilio", () =
 test.describe.serial("HON-93 shared notification number: listed Canadian studios, Canadian phones only", () => {
   const SHARED_LAST4 = E2E_WEB_SERVER_ENV.TWILIO_FROM_NUMBER.slice(-4);
   const PHONE = `+1604555${TWILIO_FAKE_ACCEPT_LAST4}`;
-  const TOGGLES = ["Text a confirmation when an appointment is booked", "Send 24-hour text reminders", "Send 2-hour text reminders"];
+  const TOGGLES = ["Booking confirmations", "24-hour reminders", "2-hour reminders"];
   const toPhone = (since: ReturnType<typeof markTwilioEgress>) => messagesTo(readTwilioEgress(since), TWILIO_FAKE_ACCEPT_LAST4);
   test("Test Studio North: the owner turns texting on in Settings, and the booking confirmation reaches a Canadian client From the shared number", async ({
     page,
@@ -203,13 +203,13 @@ test.describe.serial("HON-93 shared notification number: listed Canadian studios
   }) => {
     const seed = await seedSharedNumberStudio(E2E_SMS_STUDIO_IDS[2], "CA", false);
     await loginAsOwner(page, seed);
-    await page.goto("/settings/studio/text-messages");
+    await page.goto("/settings/integrations/text-messaging");
     for (const label of TOGGLES) {
       const toggle = page.getByRole("button", { name: label });
       await expect(toggle).toHaveAttribute("aria-pressed", "false");
       await toggle.click();
       await expect(toggle).toHaveAttribute("aria-pressed", "true");
-      await expect(page.getByText("Text message settings saved.")).toBeVisible();
+      await expect(toggle).toBeEnabled();
     }
     const visitor = await browser.newContext();
     const client = await visitor.newPage();

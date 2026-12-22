@@ -64,7 +64,6 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     children: [
       { id: "studio-details", label: "Studio details", href: "/settings/studio/details" },
       { id: "studio-email", label: "Email notifications", href: "/settings/studio/email" },
-      { id: "studio-text-messages", label: "Text messages", href: "/settings/studio/text-messages", partOf: { id: "integrations-sms", label: "Text messages: what gets sent" } },
       { id: "studio-client-portal", label: "Client portal", href: "/settings/studio/client-portal" },
       { id: "studio-client-self-service", label: "Client self-service", href: "/settings/studio/client-self-service" },
     ],

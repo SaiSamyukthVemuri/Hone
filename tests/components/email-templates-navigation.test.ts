@@ -90,8 +90,8 @@ describe("Email templates navigation", () => {
     expect(tab?.textContent).toBe("Email templates");
   });
 
-  it.each(["/settings/integrations/text-messaging", "/settings/studio/text-messages"])("%s keeps the one Text messages tab selected", async (pathname) => {
-    nav.pathname = pathname;
+  it("the texting page keeps the one Text messages tab selected", async () => {
+    nav.pathname = "/settings/integrations/text-messaging";
     const props = { sections: await sectionsFor("owner"), studioName: "Sample Studio", roleLabel: "Owner" } as Parameters<typeof SettingsShell>[0];
     const view = await mount(createElement(SettingsShell, props, createElement("p", null, "texts")));
     const tabs = [...view.querySelectorAll('nav[aria-label="Settings sections"] a')];

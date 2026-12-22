@@ -8,12 +8,11 @@ export type SettingsNavChild = {
   id: string;
   label: string;
   href: string;
-  partOf?: { id: string; label: string };
   roles?: ReadonlyArray<SettingsRole>;
   visibleWhen?: (ctx: SettingsNavContext) => boolean | Promise<boolean>;
 };
 
-export type SettingsNavChildItem = Pick<SettingsNavChild, "id" | "label" | "href" | "partOf">;
+export type SettingsNavChildItem = Pick<SettingsNavChild, "id" | "label" | "href">;
 
 export type SettingsNavContext = {
   role: SettingsRole;
@@ -110,7 +109,7 @@ export async function resolveSettingsNavWithReachable(
         }
         if (!ok) continue;
       }
-      children.push({ id: child.id, label: child.label, href: child.href, ...(child.partOf ? { partOf: child.partOf } : {}) });
+      children.push({ id: child.id, label: child.label, href: child.href });
     }
     if (children.length === 0) continue;
     items.push({ id: entry.id, group: entry.group, label: entry.label, href: children[0].href, base: entry.href, children });

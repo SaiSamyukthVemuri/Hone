@@ -2,6 +2,7 @@ import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import type { Studio } from "@/lib/types/database";
 import { channelMode, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
 import { build24hReminderSms, build2hReminderSms, buildBookingConfirmationSms } from "@/lib/sms/templates";
+import { TEXTING_HREF } from "@/lib/sms/texting-overview";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
 export const EMAIL_SWITCH_KEYS = [
@@ -72,7 +73,6 @@ export type MessagesOverview = {
   optional: MessageRow[];
 };
 
-const TEXT_PREFERENCES_HREF = "/settings/studio/text-messages";
 const POSTCARE_HREF = "/settings/forms/postcare";
 
 const onOff = (value: boolean | null | undefined): ChannelStatus => (value === true ? "on" : "off");
@@ -153,7 +153,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       id: "24h",
       label: "About 24 hours before",
       email: { status: onOff(email24), switchKey: "send_24h_reminders" },
-      text: { status: onOff(text24), manageHref: TEXT_PREFERENCES_HREF },
+      text: { status: onOff(text24), manageHref: TEXTING_HREF },
       outcome: reminderOutcome(mode24, intakeOn),
       mode: { notification: "reminder_24h", value: mode24, sampleText: samples.reminder_24h },
     },
@@ -161,7 +161,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       id: "2h",
       label: "About 2 hours before",
       email: { status: onOff(email2), switchKey: "send_2h_reminders" },
-      text: { status: onOff(text2), manageHref: TEXT_PREFERENCES_HREF },
+      text: { status: onOff(text2), manageHref: TEXTING_HREF },
       outcome: reminderOutcome(mode2, intakeOn),
       mode: { notification: "reminder_2h", value: mode2, sampleText: samples.reminder_2h },
     },
@@ -176,7 +176,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const templated: MessageRow[] = [
     templateRow("booking_confirmation", {
       email: { status: onOff(confirmationOn), switchKey: "send_confirmation_emails" },
-      text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXT_PREFERENCES_HREF },
+      text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXTING_HREF },
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
       mode: { notification: "confirmation", value: channelMode(studio, "confirmation"), sampleText: samples.confirmation },
     }),

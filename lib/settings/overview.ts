@@ -53,8 +53,6 @@ export function buildSettingsOverview(
   const vocabularyAt = (href: string) => entries.filter((entry) => entry.href === href).map(searchVocabulary).join(" ");
   const byHref = new Set(leaves.map((leaf) => leaf.href));
   const byId = new Map(leaves.map((leaf) => [leaf.id, leaf]));
-  const parts = leaves.filter((leaf) => leaf.partOf && byId.has(leaf.partOf.id));
-  for (const part of parts) byId.delete(part.id);
   const categoriesWithFallback = [...categories, { name: "Other settings", ids: leaves.map((leaf) => leaf.id) }];
   const result: OverviewSection[] = [];
   for (const { name, ids } of categoriesWithFallback) {
@@ -63,13 +61,10 @@ export function buildSettingsOverview(
       const leaf = byId.get(id);
       if (!leaf) continue;
       const keywords = vocabularyAt(leaf.href);
-      const ownParts = parts
-        .filter((part) => part.partOf?.id === leaf.id)
-        .map((part) => ({ label: part.partOf?.label ?? part.label, href: part.href, keywords: vocabularyAt(part.href) }));
       const controls = entries
         .filter((entry) => entry.href.startsWith(leaf.href + "#") && !byHref.has(entry.href))
         .map((entry) => ({ label: entry.title, href: entry.href, keywords: searchVocabulary(entry) }));
-      links.push({ label: leaf.label, href: leaf.href, keywords, controls: [...ownParts, ...controls] });
+      links.push({ label: leaf.label, href: leaf.href, keywords, controls });
       byId.delete(id);
     }
     if (links.length) result.push({ name, links });

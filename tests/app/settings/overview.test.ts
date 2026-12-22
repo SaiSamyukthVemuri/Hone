@@ -34,15 +34,15 @@ describe("Settings overview", () => {
     expect(new Set(destinations).size).toBe(destinations.length);
     expect(sections.map(({ name }) => name)).not.toContain("Other settings");
   });
-  it("has one Text messages entry, with what gets sent as a searchable part of it", async () => {
+  it("has one Text messages entry, found by what it sends", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "owner", studio });
     const messages = buildSettingsOverview(items, { isOwner: true, googleCalendarEnabled: false }).find((s) => s.name === "Messages")!;
     expect(messages.links.map((l) => l.label)).toEqual(["Client messages", "Email notifications", "Text messages", "Email templates"]);
     const texts = messages.links.find((l) => l.label === "Text messages")!;
     expect(texts.href).toBe("/settings/integrations/text-messaging");
-    expect(texts.controls).toEqual([
-      expect.objectContaining({ label: "Text messages: what gets sent", href: "/settings/studio/text-messages", keywords: expect.stringContaining("text reminders") }),
-    ]);
+    expect(texts.controls).toEqual([]);
+    expect(texts.keywords).toContain("text reminders");
+    expect(JSON.stringify(messages)).not.toContain("/settings/studio/text-messages");
   });
   it("only ships role-visible pages and search vocabulary, including flag-gated personal integrations", async () => {
     const items = await resolveSettingsNav(SETTINGS_NAV, { role: "practitioner", studio });

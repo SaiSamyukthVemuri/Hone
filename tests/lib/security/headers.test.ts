@@ -115,7 +115,7 @@ describe("buildContentSecurityPolicy", () => {
   it("the policy is global, because in-app navigation keeps the first page's headers; a route-only block would never reach the texting page", async () => {
     const { readFileSync } = await import("node:fs");
     expect(readFileSync("next.config.ts", "utf8")).not.toContain("withpersona");
-    expect(readFileSync("app/(app)/settings/studio/text-messages/page.tsx", "utf8")).toContain('href="/settings/integrations/text-messaging"');
+    expect(readFileSync("lib/settings/nav-registry.ts", "utf8")).toContain('href: "/settings/integrations/text-messaging"');
   });
   it("includes Vercel Analytics + Speed Insights for safe-route mounts", () => {
     const csp = buildContentSecurityPolicy(PROD_ARGS);
