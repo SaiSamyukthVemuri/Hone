@@ -241,6 +241,25 @@ describe("refund status on a charged fee (shared R1 logic)", () => {
     expect(html).not.toContain("Refund charge");
   });
 });
+describe("the amount is read first and green means money the processor confirmed", () => {
+  const ready = render([attempt({ ...LC, created_at: new Date().toISOString() })]);
+  const charged = render([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-02T10:00:00.000Z" })]);
+  const refunded = render([attempt({ ...LC, status: "succeeded", charged_at: "2026-11-02T10:00:00.000Z", refund_status: "succeeded", refund_amount_cents: 5000, stripe_refund_status: "succeeded" })]);
+  const failed = render([attempt({ ...LC, status: "failed", failure_code: "card_declined", stripe_payment_intent_id: "pi_x", stripe_status: "canceled" })]);
+  it("ready and charged show the amount as the figure", () => {
+    for (const html of [ready, charged]) expect(html).toMatch(/data-testid="fee-amount"[^>]*>.*?text-2xl[^>]*>\$50\.00 CAD</);
+  });
+  it("only a charged fee that was not given back carries the tick", () => {
+    expect(charged).toContain("text-data-positive");
+    for (const html of [ready, refunded, failed]) expect(html).not.toMatch(/text-data-positive|success-surface|emerald/);
+  });
+  it("the fee type is a set of tabs that each control the panel below", () => {
+    const panel = ready.match(/id="([^"]+)" role="tabpanel"/)?.[1];
+    expect(panel).toBeTruthy();
+    expect((ready.match(/role="tab" aria-selected="(true|false)" aria-controls="([^"]+)"/g) ?? []).length).toBe(2);
+    expect(ready).toContain(`aria-controls="${panel}"`);
+  });
+});
 describe("the card never calls an action while rendering", () => {
   it("rendering fires no charge, refund or prepare", () => {
     expect(calls).toEqual([]);

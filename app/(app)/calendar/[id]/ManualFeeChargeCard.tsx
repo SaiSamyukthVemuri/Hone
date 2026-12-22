@@ -2,9 +2,15 @@
 
 import { describeFeeAmount } from "@/lib/billing/manual-fee-percent";
 import { ONE_FEE_PER_APPOINTMENT_MESSAGE } from "@/lib/billing/manual-fee-one-per-appointment";
-import { useMemo, useState, useTransition } from "react";
+import { useId, useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { CheckoutAmount } from "@/components/checkout-amount";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { buttonClasses } from "@/components/ui/button";
+import { ErrorState } from "@/components/ui/feedback-state";
+import { fieldControlClass } from "@/components/ui/field";
+import { SegmentedControl } from "@/components/ui/segmented-control";
+import { SuccessCheck } from "@/components/ui/success-check";
 import {
   MANUAL_FEE_INTERNAL_NOTE_MAX_LENGTH,
   type ManualFeeChargeType,
@@ -35,6 +41,14 @@ function chargeTypeLabel(t: ManualFeeChargeType): string {
   return t === "late_cancel" ? "Late cancellation fee" : "No-show fee";
 }
 
+const PANEL = "flex flex-col gap-3 rounded-lg p-4 text-sm";
+const PANEL_TONE = {
+  neutral: `${PANEL} bg-surface-sunken text-fg`,
+  info: `${PANEL} bg-info-surface text-info-fg`,
+  warning: `${PANEL} bg-warning-surface text-warning-fg`,
+  danger: `${PANEL} bg-danger-surface text-danger-fg`,
+};
+
 function describeCard(card: { brand: string; last4: string }): string {
   const brand = card.brand.charAt(0).toUpperCase() + card.brand.slice(1);
   return `${brand} ending in ${card.last4}`;
@@ -48,6 +62,7 @@ export function ManualFeeChargeCard({
   const [chargeType, setChargeType] =
     useState<ManualFeeChargeType>("late_cancel");
   const selected = chargeType === "late_cancel" ? lateCancel : noShow;
+  const panelId = useId();
 
   const allAttempts = useMemo(() => {
     const seen = new Set<string>();
@@ -74,50 +89,36 @@ export function ManualFeeChargeCard({
   }, [allAttempts, chargeType]);
 
   return (
-    <section className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 text-sm dark:border-neutral-800 dark:bg-neutral-950">
+    <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-4 text-sm">
       <div className="flex flex-col gap-1">
-        <h3 className="text-base font-medium">Cancellation/no-show fee</h3>
-        <p className="text-xs text-neutral-500">
+        <h3 className="text-sm font-semibold">Cancellation/no-show fee</h3>
+        <p className="text-xs text-fg-muted">
           Only charge a fee if the client agreed to the card authorization
           and the appointment policy shown here.
         </p>
-        <p className="text-xs font-medium text-amber-800 dark:text-amber-200">
+        <p className="text-xs font-medium text-warning-fg">
           The client&apos;s saved card on file will be charged this fee.
         </p>
       </div>
 
-      <div
-        role="tablist"
-        aria-label="Charge type"
-        className="flex gap-1 rounded-md border border-neutral-200 p-1 text-xs dark:border-neutral-800"
-      >
-        {(["late_cancel", "no_show"] as const).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={chargeType === t}
-            onClick={() => setChargeType(t)}
-            className={`flex-1 rounded px-3 py-1.5 text-center ${
-              chargeType === t
-                ? "bg-neutral-900 text-white dark:bg-neutral-100 dark:text-neutral-900"
-                : "text-neutral-700 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900"
-            }`}
-          >
-            {chargeTypeLabel(t)}
-          </button>
-        ))}
-      </div>
+      <SegmentedControl
+        kind="tabs"
+        label="Charge type"
+        className="self-start"
+        value={chargeType}
+        onChange={setChargeType}
+        items={(["late_cancel", "no_show"] as const).map((t) => ({ key: t, label: chargeTypeLabel(t), id: `${panelId}-${t}`, controls: panelId }))}
+      />
 
       {allAttempts.length > 0 && (
         <div
           data-testid="fee-charge-history"
-          className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs dark:border-neutral-800 dark:bg-neutral-900"
+          className="flex flex-col gap-1.5 text-xs"
         >
-          <span className="font-medium text-neutral-700 dark:text-neutral-300">
+          <span className="font-medium text-fg-muted">
             Charge history
           </span>
-          <ul className="flex flex-col gap-1">
+          <ul className="flex flex-col divide-y divide-line">
             {allAttempts.map((row) => {
               const state = row.state;
               const refund = row.refund.line;
@@ -125,13 +126,13 @@ export function ManualFeeChargeCard({
                 <li
                   key={row.id}
                   data-testid="fee-history-row"
-                  className="flex flex-wrap items-center gap-x-2 gap-y-1 text-neutral-600 dark:text-neutral-400"
+                  className="flex flex-wrap items-center gap-x-2 gap-y-1 py-1.5 text-fg-muted"
                 >
-                  <span className="font-medium text-neutral-800 dark:text-neutral-200">
+                  <span className="font-medium text-fg">
                     {chargeTypeLabel(row.charge_type)}
                   </span>
                   <span>·</span>
-                  <span>{formatCents(row.amount_cents, row.currency)}</span>
+                  <span className="tabular-nums">{formatCents(row.amount_cents, row.currency)}</span>
                   <span>·</span>
                   <span data-testid="fee-history-status">{state.label}</span>
                   <span>·</span>
@@ -152,6 +153,7 @@ export function ManualFeeChargeCard({
         </div>
       )}
 
+      <div id={panelId} role="tabpanel" aria-labelledby={`${panelId}-${chargeType}`} className="flex flex-col gap-4">
       {holding ? (
         <AttemptStatusPanel
           attempt={holding}
@@ -180,13 +182,14 @@ export function ManualFeeChargeCard({
           )}
         </>
       )}
+      </div>
     </section>
   );
 }
 
 function BlockedPanel({ reasons }: { reasons: string[] }) {
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+    <div className={PANEL_TONE.warning}>
       <span className="font-medium">Cannot prepare fee charge:</span>
       <ul className="ml-5 list-disc">
         {reasons.map((reason) => (
@@ -236,11 +239,13 @@ function PreparePanel({
 
   return (
     <form id="fee-prepare" onSubmit={submit} className="flex flex-col gap-4">
-      <dl className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-4 text-neutral-800 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200">
-        <PreviewRow label="Charge type">
-          {chargeTypeLabel(chargeType)}
-        </PreviewRow>
-        <PreviewRow label="Amount">
+      <CheckoutAmount
+        data-testid="fee-amount"
+        label={chargeTypeLabel(chargeType)}
+        value={eligibility.amountCents == null || !eligibility.currency ? null : formatCents(eligibility.amountCents, eligibility.currency)}
+      />
+      <dl className="flex flex-col gap-2 border-t border-line pt-3">
+        <PreviewRow label="How it is worked out">
           <span data-testid="fee-amount-basis">
             {describeFeeAmount({
               calcMode: eligibility.feeBasis?.calcMode,
@@ -293,14 +298,14 @@ function PreparePanel({
           {formatCents(eligibility.amountCents ?? 0, eligibility.currency ?? "")} will be charged to the client&apos;s saved card. This is the amount set in your payment settings; it cannot be changed here.
         </p>
       )}
-      <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+      <p className="rounded-lg bg-warning-surface p-3 text-xs text-warning-fg">
         {eligibility.timingClassification === "system_derived"
           ? "The rate is selected from the recorded cancellation time and the studio’s local date. Confirm this appointment qualifies under the acknowledged policy before preparing the charge."
           : "Timing classification is manual for this version. Confirm this appointment qualifies under the policy before preparing the charge."}
       </p>
 
       <label className="flex flex-col gap-1.5 text-xs">
-        <span className="font-medium uppercase tracking-wider text-neutral-500">
+        <span className="font-medium text-fg-muted">
           Internal note (required)
         </span>
         <textarea
@@ -310,9 +315,9 @@ function PreparePanel({
           maxLength={MANUAL_FEE_INTERNAL_NOTE_MAX_LENGTH}
           required
           placeholder="What policy clause supports this charge?"
-          className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950"
+          className={fieldControlClass({ className: "resize-none" })}
         />
-        <span className="text-neutral-500">
+        <span className="text-fg-muted">
           {note.length}/{MANUAL_FEE_INTERNAL_NOTE_MAX_LENGTH}
         </span>
       </label>
@@ -321,17 +326,17 @@ function PreparePanel({
         <button
           type="submit"
           disabled={pending || note.trim().length === 0}
-          className="self-start rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className={buttonClasses({ variant: "primary", className: "self-start py-2" })}
         >
           {pending ? "Preparing…" : "Prepare manual fee charge"}
         </button>
-        <p className="text-xs italic text-neutral-500">
+        <p className="text-xs text-fg-muted">
           This records intent only. No money is charged in this step.
         </p>
       </div>
 
       {error && (
-        <div className="flex flex-col gap-2 rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+        <div role="alert" className="flex flex-col gap-2 rounded-lg bg-danger-surface p-3 text-sm text-danger-fg">
           <span>{error}</span>
           {blockingReasons && blockingReasons.length > 0 && (
             <ul className="ml-5 list-disc">
@@ -428,21 +433,20 @@ function ReadyPanel({
   }
 
   return (
-    <div className="flex flex-col gap-4 rounded-md border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-      <div className="flex flex-col gap-1">
-        <h4 className="font-medium">Ready to charge</h4>
-        <p className="text-xs">
-          Amount:{" "}
-          <span data-testid="fee-amount-basis">
-            {describeFeeAmount({ calcMode: attempt.calc?.mode, basisCents: attempt.calc?.basisCents, percentBp: attempt.calc?.percentBp, amountCents: attempt.amount_cents, currency: attempt.currency })}
-          </span>
-          {card && (
-            <>
-              {" · "}Card: {describeCard(card)}
-            </>
-          )}
-        </p>
-      </div>
+    <div data-testid="fee-ready-panel" className={PANEL_TONE.neutral}>
+      <h4 className="font-medium">Ready to charge</h4>
+      <CheckoutAmount
+        data-testid="fee-amount"
+        label={chargeTypeLabel(attempt.charge_type)}
+        value={formatCents(attempt.amount_cents, attempt.currency)}
+        note={card ? describeCard(card) : undefined}
+      />
+      <p className="text-xs">
+        How it is worked out:{" "}
+        <span data-testid="fee-amount-basis">
+          {describeFeeAmount({ calcMode: attempt.calc?.mode, basisCents: attempt.calc?.basisCents, percentBp: attempt.calc?.percentBp, amountCents: attempt.amount_cents, currency: attempt.currency })}
+        </span>
+      </p>
       <ul className="ml-5 list-disc text-xs">
         <li>card authorization signed</li>
         <li>policy acknowledged</li>
@@ -459,7 +463,7 @@ function ReadyPanel({
           {formatCents(attempt.amount_cents, attempt.currency)} will be charged to the client&apos;s saved card. This is the amount set in your payment settings; it cannot be changed here.
         </p>
       )}
-      <p className="rounded-md border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+      <p className="rounded-lg bg-warning-surface p-3 text-xs text-warning-fg">
         The client&apos;s saved card on file will be charged this fee.
       </p>
 
@@ -468,7 +472,7 @@ function ReadyPanel({
           type="button"
           onClick={runCharge}
           disabled={chargePending || cancelPending}
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+          className={buttonClasses({ variant: "primary", className: "py-2" })}
         >
           {chargePending
             ? "Running…"
@@ -478,7 +482,7 @@ function ReadyPanel({
           type="button"
           onClick={() => setCancelOpen((v) => !v)}
           disabled={chargePending || cancelPending}
-          className="rounded-md border border-neutral-400 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-600 dark:text-neutral-300 dark:hover:bg-neutral-900"
+          className={buttonClasses({ className: "py-2" })}
         >
           Cancel prepared fee
         </button>
@@ -487,10 +491,10 @@ function ReadyPanel({
       {cancelOpen && (
         <form
           onSubmit={cancelPrepared}
-          className="flex flex-col gap-2 rounded-md border border-neutral-200 bg-white p-3 dark:border-neutral-800 dark:bg-neutral-950"
+          className="flex flex-col gap-3 border-t border-line pt-3"
         >
-          <label className="flex flex-col gap-1.5 text-xs text-neutral-700 dark:text-neutral-300">
-            <span className="font-medium uppercase tracking-wider text-neutral-500">
+          <label className="flex flex-col gap-1.5 text-xs">
+            <span className="font-medium text-fg-muted">
               Reason (required)
             </span>
             <textarea
@@ -500,15 +504,15 @@ function ReadyPanel({
               maxLength={500}
               required
               placeholder="Why are you cancelling this prepared fee?"
-              className="w-full resize-none rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm outline-none focus:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950"
+              className={fieldControlClass({ className: "resize-none" })}
             />
-            <span className="text-neutral-500">{cancelReason.length}/500</span>
+            <span className="text-fg-muted">{cancelReason.length}/500</span>
           </label>
           <div className="flex items-center gap-3">
             <button
               type="submit"
               disabled={cancelPending || cancelReason.trim().length === 0}
-              className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+              className={buttonClasses({ variant: "primary", size: "sm" })}
             >
               {cancelPending ? "Cancelling…" : "Cancel prepared fee"}
             </button>
@@ -516,7 +520,7 @@ function ReadyPanel({
               type="button"
               onClick={() => setCancelOpen(false)}
               disabled={cancelPending}
-              className="text-xs text-neutral-600 hover:text-neutral-800 disabled:opacity-50 dark:text-neutral-400 dark:hover:text-neutral-200"
+              className={buttonClasses({ variant: "quiet", size: "sm" })}
             >
               Keep prepared
             </button>
@@ -527,9 +531,7 @@ function ReadyPanel({
       <span className="sr-only">{appointmentId}</span>
 
       {error && (
-        <div className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-          {error}
-        </div>
+        <ErrorState title={error} />
       )}
     </div>
   );
@@ -553,7 +555,7 @@ function UnclearPanel({ attempt }: { attempt: FeeCardAttempt }) {
     <div
       role="status"
       data-testid="fee-unclear-panel"
-      className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+      className={PANEL_TONE.warning}
     >
       <h4 className="font-medium">{FEE_UNCLEAR_MESSAGE}</h4>
       <p className="text-xs">
@@ -570,16 +572,14 @@ function UnclearPanel({ attempt }: { attempt: FeeCardAttempt }) {
             data-testid="fee-close-declined"
             onClick={closeDeclined}
             disabled={pending}
-            className="self-start rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 disabled:opacity-50 dark:bg-amber-950"
+            className={buttonClasses({ size: "sm", className: "self-start" })}
           >
             {pending ? "Closing…" : "Close declined attempt"}
           </button>
         </>
       )}
       {error && (
-        <div className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-          {error}
-        </div>
+        <ErrorState title={error} />
       )}
     </div>
   );
@@ -590,7 +590,7 @@ function NeedsActionPanel() {
     <div
       role="status"
       data-testid="fee-needs-action-panel"
-      className="flex flex-col gap-2 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100"
+      className={PANEL_TONE.warning}
     >
       <h4 className="font-medium">Cancelled: nothing was taken.</h4>
       <p className="text-xs">
@@ -625,7 +625,7 @@ function PendingPanel({
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-200">
+    <div className={PANEL_TONE.warning}>
       <h4 className="font-medium">Charge pending.</h4>
       <p className="text-xs">
         The previous payment attempt is still being checked. Use Refresh status
@@ -635,15 +635,13 @@ function PendingPanel({
         type="button"
         onClick={refreshCharge}
         disabled={pending}
-        className="self-start rounded-md border border-amber-400 bg-white px-3 py-1.5 text-xs font-medium text-amber-900 disabled:opacity-50 dark:bg-amber-950"
+        className={buttonClasses({ size: "sm", className: "self-start" })}
       >
         {pending ? "Refreshing…" : "Refresh status"}
       </button>
       <span className="sr-only">{appointmentId}</span>
       {error && (
-        <div className="rounded-md border border-red-300 bg-red-50 p-3 text-xs text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
-          {error}
-        </div>
+        <ErrorState title={error} />
       )}
     </div>
   );
@@ -655,17 +653,17 @@ function SucceededPanel({
   attempt: FeeCardAttempt;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-emerald-300 bg-emerald-50 p-4 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950 dark:text-emerald-200">
-      <h4 className="font-medium">Charge succeeded.</h4>
-      <p className="text-xs">
-        Amount: {formatCents(attempt.amount_cents, attempt.currency)}
-        {attempt.charged_at && (
-          <>
-            {" · "}
-            <FormattedDateTime iso={attempt.charged_at} />
-          </>
-        )}
-      </p>
+    <div data-testid="fee-succeeded-panel" className={PANEL_TONE.neutral}>
+      <h4 className="flex items-center gap-2 font-medium">
+        {attempt.refund.kind === "refunded" ? null : <SuccessCheck still className="text-success-fg" />}
+        Charge succeeded.
+      </h4>
+      <CheckoutAmount
+        data-testid="fee-amount"
+        label={chargeTypeLabel(attempt.charge_type)}
+        value={formatCents(attempt.amount_cents, attempt.currency)}
+        note={attempt.charged_at ? <FormattedDateTime iso={attempt.charged_at} /> : undefined}
+      />
       <FeeReceiptRefundControls attempt={attempt} />
     </div>
   );
@@ -702,7 +700,7 @@ function FeeReceiptRefundControls({
           type="button"
           disabled={pending}
           onClick={() => run(sendFeeReceiptAction)}
-          className="rounded-md border border-emerald-400 px-3 py-1.5 text-xs font-medium hover:bg-emerald-100 disabled:opacity-50 dark:hover:bg-emerald-900"
+          className={buttonClasses({ size: "sm" })}
         >
           Send receipt
         </button>
@@ -718,7 +716,7 @@ function FeeReceiptRefundControls({
             type="button"
             disabled={pending}
             onClick={() => run(refundFeeAttemptAction)}
-            className="rounded-md border border-emerald-400 px-3 py-1.5 text-xs font-medium hover:bg-emerald-100 disabled:opacity-50 dark:border-emerald-700 dark:hover:bg-emerald-900"
+            className={buttonClasses({ size: "sm" })}
           >
             Refund charge
           </button>
@@ -739,7 +737,7 @@ function FailedPanel({
   attempt: FeeCardAttempt;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-950 dark:text-red-200">
+    <div data-testid="fee-failed-panel" className={PANEL_TONE.danger}>
       <h4 className="font-medium">Charge failed.</h4>
       {attempt.failure_message && (
         <p className="text-xs">Reason: {attempt.failure_message}</p>
@@ -758,12 +756,12 @@ function FailedPanel({
 
 function ExpiredPanel({ attempt }: { attempt: FeeCardAttempt }) {
   return (
-    <div data-testid="fee-expired-panel" className="flex flex-col gap-2 rounded-md border border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+    <div data-testid="fee-expired-panel" className={PANEL_TONE.neutral}>
       <h4 className="font-medium">Expired</h4>
       <p className="text-xs">
         This fee was prepared <FormattedDateTime iso={attempt.created_at} /> and never charged, so it expired after 24 hours. Nothing was taken.
       </p>
-      <a href="#fee-prepare" className="self-start text-xs font-medium underline underline-offset-2">
+      <a href="#fee-prepare" className={buttonClasses({ size: "sm", className: "self-start" })}>
         Prepare a new charge
       </a>
     </div>
@@ -776,7 +774,7 @@ function CancelledPanel({
   attempt: FeeCardAttempt;
 }) {
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-neutral-300 bg-neutral-50 p-4 text-sm text-neutral-700 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-300">
+    <div className={PANEL_TONE.neutral}>
       <h4 className="font-medium">
         Prepared fee was cancelled before charging.
       </h4>
@@ -801,7 +799,7 @@ function PreviewRow({
 }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
-      <dt className="text-xs font-medium uppercase tracking-wider text-neutral-500">
+      <dt className="text-xs font-medium text-fg-muted">
         {label}
       </dt>
       <dd className="text-sm">{children}</dd>

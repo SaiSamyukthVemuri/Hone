@@ -39,10 +39,6 @@
     "outlineNone": 10,
     "bareFocus": 20
   },
-  "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": {
-    "outlineNone": 2,
-    "bareFocus": 2
-  },
   "app/(app)/clients/OverviewFrame.tsx": {
     "outlineNone": 1,
     "bareFocus": 0

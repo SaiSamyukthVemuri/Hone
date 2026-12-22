@@ -1,7 +1,7 @@
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
 
-// Constraint: "success" is only for money the card processor confirmed. What the studio recorded itself stays neutral.
+// Constraint: green is only for money the card processor confirmed, never for what the studio recorded.
 export function PaymentBadge({ testId, label, tone = "neutral" }: { testId: string; label: string; tone?: StatusTone }) {
   return (
     <span data-testid={testId} className="inline-flex max-w-full">
