@@ -44,6 +44,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/booking/queries", () => ({ getActiveServices: async () => [{}] }));
+// The real one reads through a service-role client, so an unstubbed call waits on the network.
+vi.mock("@/lib/booking/new-client-admission", () => ({ getNewClientAdmissionMode: async () => ({ ok: true, mode: "open", source: "persisted" }) }));
 vi.mock("@/lib/consent/launch-readiness", () => ({
   CONSENT_SETTINGS_HREF: "/settings/consent",
   getTreatmentConsentReadiness: async () => ({ ok: true, ready: true }),
