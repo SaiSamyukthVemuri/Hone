@@ -6,6 +6,7 @@ import {
   getPinnedNoteById,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 const T = 15_000;
 const NOTE_OLDEST = "PINNEDONE prefers the 2pm slot";
 const NOTE_MIDDLE = "PINNEDTWO park at the rear entrance";
@@ -45,6 +46,8 @@ test("every pinned note renders on the dashboard roster", async ({ page }) => {
     expect(iOld).toBeGreaterThan(iMid);
   });
   await test.step("the one-visit plan is readable alongside the pinned notes", async () => {
+    await openEveryVisit(visitRows(page));
+    await expect(page.getByTestId("dashboard-prep-remember")).toBeVisible();
     await expect(page.getByTestId("dashboard-prep-remember")).toHaveText("From last visit, for today Lower the energy one step", { timeout: T });
     await expect(page.getByRole("button", { name: /^Last visit details for / })).toBeVisible();
   });
@@ -83,6 +86,8 @@ for (const width of [1280, 390]) {
       await loginAsOwner(page, seed);
       await page.goto("/dashboard");
       const edit = page.getByRole("button", { name: /^Edit pinned note for .*PINNEDDEL/ });
+      await expect(page.getByText(text, { exact: true })).toBeVisible({ timeout: T });
+      await openEveryVisit(visitRows(page));
       await expect(edit).toBeVisible({ timeout: T });
       await expect(page.getByRole("button", { name: /^Delete/ })).toHaveCount(0);
       const pinned = page.locator("section[aria-label='Pinned notes']").first();

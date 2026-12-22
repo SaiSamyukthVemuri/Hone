@@ -14,6 +14,7 @@ import {
 } from "@/lib/constants";
 import { appendComment } from "@/lib/comments";
 import { buildClientFormData } from "@/lib/clients/client-form-payload";
+import { clientDetailInputId } from "@/lib/record-keeping/detail-gaps";
 import {
   SAVE_CONFIRM_TIMEOUT_MS,
   SAVE_UNCONFIRMED_MESSAGE,
@@ -373,6 +374,7 @@ export function ClientForm({
           onKeyDown={blockEnterSubmit}
         />
         <Field
+          id={clientDetailInputId("date_of_birth")}
           label="Date of birth"
           type="date"
           value={values.date_of_birth}
@@ -385,6 +387,7 @@ export function ClientForm({
       <div className={PANEL}>
       <div className="grid gap-5 md:grid-cols-2">
         <Field
+          id={clientDetailInputId("phone")}
           label="Phone"
           type="tel"
           inputMode="tel"
@@ -393,6 +396,7 @@ export function ClientForm({
           onKeyDown={blockEnterSubmit}
         />
         <Field
+          id={clientDetailInputId("email")}
           label="Email"
           type="email"
           value={values.email}
@@ -405,6 +409,7 @@ export function ClientForm({
       <label className="flex flex-col gap-1.5">
         <span className="text-sm font-medium">Address</span>
         <textarea
+          id={clientDetailInputId("address")}
           rows={2}
           value={values.address}
           onChange={(e) => update("address", e.target.value)}
@@ -599,6 +604,7 @@ function ChipRow({
 }
 
 function Field({
+  id,
   label,
   type = "text",
   required = false,
@@ -611,6 +617,7 @@ function Field({
   onKeyDown,
   helperText,
 }: {
+  id?: string;
   label: string;
   type?: string;
   required?: boolean;
@@ -630,6 +637,7 @@ function Field({
         {required && <span className="ml-1 text-danger-fg">*</span>}
       </span>
       <input
+        id={id}
         type={type}
         required={required}
         placeholder={placeholder}

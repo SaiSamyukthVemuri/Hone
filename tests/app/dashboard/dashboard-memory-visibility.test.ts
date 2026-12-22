@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DASHBOARD_WITH_ROWS, ROW_SRC } from "./helpers/dashboard-source";
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
-const RAW_PAGE = read("app/(app)/dashboard/page.tsx");
+const RAW_PAGE = DASHBOARD_WITH_ROWS;
 const PAGE = RAW_PAGE.split("\n")
   .filter((l) => !/^\s*\/\//.test(l))
   .join("\n")
@@ -34,7 +35,7 @@ describe("nothing else on the dashboard changed", () => {
     expect(WORKFLOW).toMatch(/const caution = trimmedOrNull\(input\.cautionNote\)/);
   });
   it("the ONE appointment card wraps instead of clipping", () => {
-    const PAGE = read("app/(app)/dashboard/page.tsx");
+    const PAGE = DASHBOARD_WITH_ROWS;
     const row = PAGE.slice(
       PAGE.indexOf("function AppointmentRow("),
       PAGE.indexOf("function AppointmentStatusPill("),
@@ -48,13 +49,17 @@ describe("nothing else on the dashboard changed", () => {
     expect(PREVIEWS).not.toMatch(/\.slice\(|substring\(|…/);
   });
   it("the row still grows instead of clipping (layout contract)", () => {
-    expect(PAGE).toMatch(/flex flex-wrap items-start gap-x-3 gap-y-1 py-3 pr-4/);
-    expect(PAGE).toMatch(/pl-4 hover:bg-neutral-50/);
-    const actions = ACTIONS.match(/data-testid="today-row-actions" className="([^"]+)"/)?.[1] ?? "";
-    for (const token of ["min-w-0", "basis-full", "flex-wrap", "items-start"]) {
+    const SHELL = read("app/(app)/dashboard/today-row.tsx");
+    expect(PAGE).toMatch(/data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1"/);
+    expect(SHELL).toMatch(/py-3 pr-4/);
+    expect(SHELL).toMatch(/pl-4 hover:bg-neutral-50/);
+    expect(SHELL + ROW_SRC).not.toMatch(/overflow-hidden|max-h-/);
+    const actions = ACTIONS.match(/data-testid="today-row-actions" className=\{cx\("([^"]+)"/)?.[1] ?? "";
+    for (const token of ["min-w-0", "flex-wrap", "items-start"]) {
       expect(actions.split(" ")).toContain(token);
     }
-    expect(PAGE.indexOf("<VisitActionRow")).toBeLessThan(PAGE.indexOf('data-testid="today-row-details"'));
-    expect(PAGE).toMatch(/className="min-w-0 flex-1"/);
+    expect(PAGE.indexOf("<VisitActionRow")).toBeLessThan(PAGE.indexOf('testId="today-row-details"'));
+    expect(PAGE).toMatch(/<div className=\{VISIT_TEXT_WIDTH\}>/);
+    expect(ACTIONS).toMatch(/VISIT_TEXT_WIDTH = "min-w-0 grow /);
   });
 });

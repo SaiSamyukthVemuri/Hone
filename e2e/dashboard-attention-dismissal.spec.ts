@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eMember, seedE2eIntake, seedE2eDashboardClient, getOwnerPractitionerId, sql, type E2eSeed } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
+import { showAllAttention, showOverview } from "./helpers/overview";
 const T = 20_000;
 const DAY = 86_400_000;
 async function seedStudioWithMoney() {
@@ -58,11 +59,13 @@ async function seedStudioWithMoney() {
   await seedE2eIntake(seed.studioId, intakeClient.clientId, "submitted");
   return { seed, unpaid, partial, intakeClient, visit, prac };
 }
+// The heading of Needs attention carries no number. The one count is on its tile in the overview.
 async function counts(page: Page) {
-  const t = (await page.getByTestId("needs-attention-heading-count").innerText()).trim();
-  const m = /^(\d+) clients?, (\d+) items?$/.exec(t);
-  if (!m) throw new Error(`unexpected heading count: ${t}`);
-  return { clients: Number(m[1]), items: Number(m[2]) };
+  const t = (await page.getByTestId("tile-attention").innerText()).trim();
+  const clients = (await page.getByTestId("tile-attention").locator("strong").innerText()).trim();
+  const items = /\b(\d+) items?\b/.exec(t);
+  if (!/^\d+$/.test(clients) || !items) throw new Error(`unexpected Needs attention tile: ${t}`);
+  return { clients: Number(clients), items: Number(items[1]) };
 }
 const stillOwed = (page: Page, name: string) => page.getByTestId("practice-still-owed").getByRole("listitem").filter({ hasText: name });
 const unpaidItemOf = (page: Page, name: string) => page.locator("li[data-attention-client]").filter({ hasText: name }).locator('[data-attention-issue="unpaid"]');
@@ -74,10 +77,15 @@ async function expectNoAmount(page: Page) {
 }
 const panel = (page: Page) => page.locator("#needs-attention-list");
 const dismissIn = (page: Page, clientName: string) => page.locator(`li[data-attention-client]`).filter({ hasText: clientName }).getByTestId("attention-dismiss").first();
-async function openDashboard(page: Page) {
-  await page.goto("/dashboard");
-  await expect(page.getByTestId("needs-attention-heading-count")).toBeVisible({ timeout: T });
-  await expect(page.getByTestId("needs-attention-heading-count")).not.toHaveText(/Unavailable/, { timeout: T });
+async function openDashboard(page: Page, path = "/dashboard") {
+  await page.goto(path);
+  await showOverview(page);
+  await expect(page.getByTestId("tile-attention").locator("strong")).toHaveText(/^\d+$/, { timeout: T });
+  await showAllAttention(page);
+}
+async function reloadDashboard(page: Page) {
+  await page.reload();
+  await showAllAttention(page);
 }
 async function moneyHashes(seed: E2eSeed) {
   const out: Record<string, string> = {};
@@ -101,20 +109,19 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(unpaidItemOf(page, unpaid.name)).toContainText("Visit not fully paid", { timeout: T });
     await expect(unpaidItemOf(page, partial.name)).toContainText("Visit not fully paid");
     await expectNoAmount(page);
-    const heading = page.getByTestId("needs-attention-heading-count");
     const start = await counts(page);
     expect(start.clients).toBe(3);
     expect(start.items).toBeGreaterThanOrEqual(3);
-    await expect(page.getByTestId("tile-attention").locator("strong")).toHaveText(String(start.clients));
-    await expect(page.getByTestId("tile-attention")).toContainText(`${start.items} items`);
+    await expect(page.locator("li[data-attention-client]")).toHaveCount(start.clients);
+    await expect(page.locator("#needs-attention-heading")).toHaveText("Needs attention");
     await expect(page.getByTestId("dashboard-tiles")).not.toContainText(/clients to review/i);
     const before = await moneyHashes(seed);
     await page.locator("li[data-attention-client]").filter({ hasText: unpaid.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
-    await expect(heading).toHaveText(`${start.clients} clients, ${start.items - 1} ${start.items - 1 === 1 ? "item" : "items"}`, { timeout: T });
+    await expect.poll(() => counts(page), { timeout: T }).toEqual({ clients: start.clients, items: start.items - 1 });
     await dismissIn(page, intakeClient.name).click();
     const afterTwo = { clients: start.clients - 1, items: start.items - 2 };
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
-    await page.reload();
+    await reloadDashboard(page);
     await expect.poll(() => counts(page), { timeout: T }).toEqual(afterTwo);
     await expect(unpaidItemOf(page, unpaid.name)).toHaveCount(0);
     await expect(unpaidItemOf(page, partial.name)).toHaveCount(1);
@@ -130,10 +137,10 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expect(page2.getByTestId("attention-dismissed-toggle")).toContainText("Dismissed (2)");
     expect(await moneyHashes(seed)).toEqual(before);
     await seedE2eIntake(seed.studioId, intakeClient.clientId, "submitted");
-    await page.reload();
+    await reloadDashboard(page);
     await expect(page.locator("li[data-attention-client]").filter({ hasText: intakeClient.name })).toBeVisible({ timeout: T });
     await sql(`update public.services set price_cents = 15000 where id = $1`, [unpaid.serviceId]);
-    await page.reload();
+    await reloadDashboard(page);
     await expect(unpaidItemOf(page, unpaid.name)).toHaveCount(1, { timeout: T });
     await page.locator("li[data-attention-client]").filter({ hasText: partial.name }).locator('[data-attention-issue="unpaid"]').getByTestId("attention-dismiss").click();
     await expect(unpaidItemOf(page, partial.name)).toHaveCount(0, { timeout: T });
@@ -205,10 +212,8 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await loginAsOwner(page, seed);
     for (const path of ["/dashboard", "/dashboard?unpaid=all"]) {
-      await page.goto(path);
-      await expect(page.getByTestId("needs-attention-heading-count")).toBeVisible({ timeout: T });
-      await expect(page.getByTestId("needs-attention-heading-count")).not.toHaveText(/Unavailable/, { timeout: T });
-      await expect(page.getByTestId("needs-attention-heading-count")).toHaveText(/\d+ clients?, \d+ items?/);
+      await openDashboard(page, path);
+      expect((await counts(page)).clients).toBeGreaterThan(0);
       await expect(panel(page)).toBeVisible({ timeout: T });
       await expect(page.locator("li[data-attention-client]").filter({ hasText: intakeClient.name })).toBeVisible({ timeout: T });
       await expect(page.locator('[data-attention-issue="unpaid"]')).toHaveCount(0);
@@ -236,6 +241,8 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await loginByMagicLink(page, member.email);
     await page.goto("/dashboard");
     await expect(page.locator("main")).toBeVisible({ timeout: T });
+    await showOverview(page);
+    await showAllAttention(page);
     await page.waitForLoadState("networkidle");
     await expect(page.getByTestId("attention-dismiss")).toHaveCount(0);
     await expect(page.getByTestId("attention-dismissed")).toHaveCount(0);
@@ -246,9 +253,11 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await expectNoAmount(page);
   });
   for (const width of [320, 390, 1280]) {
-    test(`layout at ${width}px: nothing runs sideways, controls are reachable`, async ({ page }) => {
+    const touch = width < 1024;
+    test.describe(`layout at ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 }, isMobile: touch, hasTouch: touch });
+    test("nothing runs sideways, controls are reachable", async ({ page }) => {
       const { seed } = await seedStudioWithMoney();
-      await page.setViewportSize({ width, height: 900 });
       await loginAsOwner(page, seed);
       await openDashboard(page);
       await expect(panel(page)).toBeVisible({ timeout: T });
@@ -280,8 +289,9 @@ test.describe("Dashboard Needs attention: dismissal", () => {
       expect(report.scrollWidth, `scrollWidth ${report.scrollWidth}`).toBeLessThanOrEqual(width);
       expect(report.offenders, report.offenders.join("\n")).toEqual([]);
       if (GATE_ON) expect(report.dismiss.length).toBeGreaterThan(0);
-      for (const d of report.dismiss) expect(d.h, `Dismiss height ${d.h}`).toBeGreaterThanOrEqual(36);
+      for (const d of report.dismiss) expect(d.h, `Dismiss height ${d.h}`).toBeGreaterThanOrEqual(touch ? 44 : 32);
       await page.screenshot({ path: test.info().outputPath(`needs-attention-${width}.png`), fullPage: false });
+    });
     });
   }
   unpaidGated("a collected settlement reduces or clears the balance, and a still_owes note never creates an amount", async ({ page }) => {
@@ -304,7 +314,7 @@ test.describe("Dashboard Needs attention: dismissal", () => {
     await settle(cashed.apptId, "paid_cash", 5000, 21000);
     await settle(unpaid.apptId, "paid_e_transfer", 12000, 12000);
     await settle(noted.apptId, "still_owes", 77700, 30000);
-    await page.reload();
+    await reloadDashboard(page);
     await expect(unpaidItemOf(page, cashed.name)).toHaveCount(1, { timeout: T });
     await expect(unpaidItemOf(page, unpaid.name)).toHaveCount(0);
     await expectNoAmount(page);

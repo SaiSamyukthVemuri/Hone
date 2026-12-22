@@ -16,7 +16,7 @@ vi.mock("next/link", () => ({
 // because the Needs attention loaders were awaited bare. One failing loader must degrade to its own
 // "unavailable" state. These render the real components with each loader rejecting in turn.
 
-const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import(
+const { NeedsAttentionSection, loadAttentionCount } = await import(
   "@/app/(app)/dashboard/secondary-stack"
 );
 
@@ -42,10 +42,6 @@ function props(failing?: Key) {
 }
 
 const section = async (failing?: Key) => renderToStaticMarkup((await NeedsAttentionSection(props(failing))) as never);
-const inner = async (el: { props: unknown }) => {
-  const child = (el.props as { children: { type: (p: unknown) => Promise<unknown>; props: unknown } }).children;
-  return renderToStaticMarkup((await child.type(child.props)) as never);
-};
 
 const CASES: Array<{ loader: Key; named: string; clientAffecting: boolean }> = [
   { loader: "followUpAssistant", named: "missing records", clientAffecting: true },
@@ -68,7 +64,7 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     expect(html).toContain("Nothing needs attention right now");
     expect(html).not.toContain("Recorded caution");
     expect(html).not.toContain("needs-attention-capped");
-    expect(await inner(NeedsAttentionHeadingCount(input as never) as never)).toContain("0 clients, 0 items");
+    expect(await loadAttentionCount(input as never)).toEqual({ clients: 0, items: 0 });
   });
 
   it.each(CASES)("$loader rejecting: the panel renders, names $named, and is not the all-clear", async ({ loader, named }) => {
@@ -80,14 +76,9 @@ describe("one failing Needs attention loader degrades to its own unavailable sta
     for (const other of CASES.filter((c) => c.loader !== loader)) expect(out).not.toContain(other.named);
   });
 
-  it.each(CASES)("$loader rejecting: the heading count does not claim a number when the check feeds client cards", async ({ loader, clientAffecting }) => {
-    const count = await inner(NeedsAttentionHeadingCount(props(loader)) as never);
-    if (clientAffecting) {
-      expect(count).toContain("Unavailable");
-    } else {
-      // expiring supplies only adds a studio item: the count is still a real number
-      expect(count).toContain("0 clients");
-    }
+  it.each(CASES)("$loader rejecting: the overview's count does not claim a number when the check feeds client cards", async ({ loader, clientAffecting }) => {
+    // expiring supplies only adds a studio item: the count is still a real number
+    expect(await loadAttentionCount(props(loader))).toEqual(clientAffecting ? null : { clients: 0, items: 0 });
   });
 
 });

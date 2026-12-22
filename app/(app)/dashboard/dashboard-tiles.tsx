@@ -23,27 +23,24 @@ const SMALL = "text-xs font-normal tracking-normal text-fg-muted";
 type Failable<T> = Promise<T | null>;
 
 export type TileClock = { now: Date; timezone: string; timeFormat: TimeFormat };
-type AheadProps = { ahead: Failable<DaysAhead>; clock: TileClock; todayHref: string; calendarHref: string };
+type AheadProps = { ahead: Failable<DaysAhead> | null; clock: TileClock; todayHref: string; calendarHref: string };
 export type OwnerTilesProps = AheadProps & {
   mine: boolean;
   ownCalendars: boolean;
-  openTime: Failable<OpenTime>;
+  openTime: Failable<OpenTime> | null;
   findTimeHref: string;
-  unfinished: Failable<number>;
-  attention: Failable<{ clients: number; items: number }>;
-  noNextBooking: Failable<number>;
+  unfinished: Failable<number> | null;
+  attention: Failable<{ clients: number; items: number }> | null;
+  noNextBooking: Failable<number> | null;
 };
 export type PractitionerTilesProps = AheadProps & {
-  charting: Promise<ChartedWithin24hMetrics | typeof CHECK_UNAVAILABLE | null>;
-  unfinished: Failable<number>;
+  charting: Promise<ChartedWithin24hMetrics | typeof CHECK_UNAVAILABLE | null> | null;
+  unfinished: Failable<number> | null;
 };
 
 function Slot({ label, tone, foot, wide = false, children }: { label: string; tone: DataTone; foot: MetricTileFoot; wide?: boolean; children: ReactNode }) {
-  return (
-    <Suspense fallback={<MetricTileSkeleton size="compact" label={label} tone={tone} foot={foot} className={wide ? `h-full ${WIDE}` : "h-full"} />}>
-      {children}
-    </Suspense>
-  );
+  const frame = <MetricTileSkeleton size="compact" label={label} tone={tone} foot={foot} className={wide ? `h-full ${WIDE}` : "h-full"} />;
+  return children ? <Suspense fallback={frame}>{children}</Suspense> : frame;
 }
 
 const Arrived = ({ wide = false, children }: { wide?: boolean; children: ReactNode }) => <ContentSwap reveal className={wide ? `grid min-w-0 ${WIDE}` : "grid min-w-0"}>{children}</ContentSwap>;
@@ -66,7 +63,7 @@ function todayAside(t: TodayTile): string {
   ].filter(Boolean).join(" · ");
 }
 
-async function TodayCard({ ahead, label, href }: { ahead: AheadProps["ahead"]; label: string; href: string }) {
+async function TodayCard({ ahead, label, href }: { ahead: Failable<DaysAhead>; label: string; href: string }) {
   const t = (await ahead)?.today ?? null;
   const none = t !== null && t.total === 0;
   return (
@@ -94,7 +91,7 @@ async function TodayCard({ ahead, label, href }: { ahead: AheadProps["ahead"]; l
   );
 }
 
-async function NextCard({ ahead, label, clock, calendarHref }: { ahead: AheadProps["ahead"]; label: string; clock: TileClock; calendarHref: string }) {
+async function NextCard({ ahead, label, clock, calendarHref }: { ahead: Failable<DaysAhead>; label: string; clock: TileClock; calendarHref: string }) {
   const a = await ahead;
   const next = a?.next ?? null;
   const starts = next ? new Date(next.startsAt) : null;
@@ -121,7 +118,7 @@ async function NextCard({ ahead, label, clock, calendarHref }: { ahead: AheadPro
   );
 }
 
-async function HoursCard({ ahead, label, href }: { ahead: AheadProps["ahead"]; label: string; href: string }) {
+async function HoursCard({ ahead, label, href }: { ahead: Failable<DaysAhead>; label: string; href: string }) {
   const h = (await ahead)?.hours ?? null;
   return (
     <Arrived>
@@ -148,7 +145,7 @@ const NO_OPEN_TIME: Record<NoOpenTime, { why: string; href?: string }> = {
   no_hours: { why: "Set your working hours first.", href: "/settings/availability" },
 };
 
-async function OpenTimeCard({ openTime, label, clock, href }: { openTime: OwnerTilesProps["openTime"]; label: string; clock: TileClock; href: string }) {
+async function OpenTimeCard({ openTime, label, clock, href }: { openTime: Failable<OpenTime>; label: string; clock: TileClock; href: string }) {
   const o = await openTime;
   const blocked = o && !o.known ? NO_OPEN_TIME[o.reason] : null;
   const open = o?.known ? o : null;
@@ -190,7 +187,7 @@ async function CountCard({ count, testId, label, note, noneNote, href }: { count
   );
 }
 
-async function AttentionCard({ attention, label }: { attention: OwnerTilesProps["attention"]; label: string }) {
+async function AttentionCard({ attention, label }: { attention: NonNullable<OwnerTilesProps["attention"]>; label: string }) {
   const a = await attention;
   return (
     <Arrived>
@@ -209,7 +206,7 @@ async function AttentionCard({ attention, label }: { attention: OwnerTilesProps[
   );
 }
 
-async function ChartedCard({ charting, label }: { charting: PractitionerTilesProps["charting"]; label: string }) {
+async function ChartedCard({ charting, label }: { charting: NonNullable<PractitionerTilesProps["charting"]>; label: string }) {
   const read = await charting;
   const m = read !== null && typeof read === "object" ? read : null;
   const none = m !== null && m.completedCount === 0;
@@ -245,13 +242,13 @@ export function OwnerTiles({ mine, ownCalendars, clock, ahead, todayHref, calend
   };
   return (
     <section aria-label="Today and the next 7 days" data-testid="dashboard-tiles" className={`${GRID} lg:grid-cols-4`}>
-      <Slot label={labels.today} tone="positive" foot="progress" wide><TodayCard ahead={ahead} label={labels.today} href={todayHref} /></Slot>
-      <Slot label={labels.next} tone="result" foot="history"><NextCard ahead={ahead} label={labels.next} clock={clock} calendarHref={calendarHref} /></Slot>
-      <Slot label={labels.hours} tone="result" foot="history"><HoursCard ahead={ahead} label={labels.hours} href={calendarHref} /></Slot>
-      <Slot label={labels.open} tone="comparison" foot="history"><OpenTimeCard openTime={openTime} label={labels.open} clock={clock} href={findTimeHref} /></Slot>
-      <Slot label={labels.unfinished} tone="attention" foot="note"><CountCard {...UNFINISHED} count={unfinished} label={labels.unfinished} href={UNFINISHED_VIEW_ALL_HREF + who} /></Slot>
-      <Slot label={labels.attention} tone="attention" foot="note"><AttentionCard attention={attention} label={labels.attention} /></Slot>
-      <Slot label={labels.noNext} tone="attention" foot="note"><CountCard testId="tile-no-next-booking" count={noNextBooking} label={labels.noNext} note="Nothing booked" noneNote="No one to rebook" href={NO_NEXT_BOOKING_HREF + who} /></Slot>
+      <Slot label={labels.today} tone="positive" foot="progress" wide>{ahead && <TodayCard ahead={ahead} label={labels.today} href={todayHref} />}</Slot>
+      <Slot label={labels.next} tone="result" foot="history">{ahead && <NextCard ahead={ahead} label={labels.next} clock={clock} calendarHref={calendarHref} />}</Slot>
+      <Slot label={labels.hours} tone="result" foot="history">{ahead && <HoursCard ahead={ahead} label={labels.hours} href={calendarHref} />}</Slot>
+      <Slot label={labels.open} tone="comparison" foot="history">{openTime && <OpenTimeCard openTime={openTime} label={labels.open} clock={clock} href={findTimeHref} />}</Slot>
+      <Slot label={labels.unfinished} tone="attention" foot="note">{unfinished && <CountCard {...UNFINISHED} count={unfinished} label={labels.unfinished} href={UNFINISHED_VIEW_ALL_HREF + who} />}</Slot>
+      <Slot label={labels.attention} tone="attention" foot="note">{attention && <AttentionCard attention={attention} label={labels.attention} />}</Slot>
+      <Slot label={labels.noNext} tone="attention" foot="note">{noNextBooking && <CountCard testId="tile-no-next-booking" count={noNextBooking} label={labels.noNext} note="Nothing booked" noneNote="No one to rebook" href={NO_NEXT_BOOKING_HREF + who} />}</Slot>
     </section>
   );
 }
@@ -259,11 +256,11 @@ export function OwnerTiles({ mine, ownCalendars, clock, ahead, todayHref, calend
 export function PractitionerTiles({ clock, ahead, todayHref, calendarHref, charting, unfinished }: PractitionerTilesProps) {
   return (
     <section aria-label="My day and the next 7 days" data-testid="dashboard-tiles" className={`${GRID} sm:grid-cols-3`}>
-      <Slot label="My appointments today" tone="positive" foot="progress" wide><TodayCard ahead={ahead} label="My appointments today" href={todayHref} /></Slot>
-      <Slot label="My next appointment" tone="result" foot="history"><NextCard ahead={ahead} label="My next appointment" clock={clock} calendarHref={calendarHref} /></Slot>
-      <Slot label="My treatment hours, next 7 days" tone="result" foot="history"><HoursCard ahead={ahead} label="My treatment hours, next 7 days" href={calendarHref} /></Slot>
-      <Slot label="Charted within 24 hours" tone="positive" foot="note"><ChartedCard charting={charting} label="Charted within 24 hours" /></Slot>
-      <Slot label="My unfinished charting" tone="attention" foot="note"><CountCard {...UNFINISHED} count={unfinished} label="My unfinished charting" href={UNFINISHED_VIEW_ALL_HREF} /></Slot>
+      <Slot label="My appointments today" tone="positive" foot="progress" wide>{ahead && <TodayCard ahead={ahead} label="My appointments today" href={todayHref} />}</Slot>
+      <Slot label="My next appointment" tone="result" foot="history">{ahead && <NextCard ahead={ahead} label="My next appointment" clock={clock} calendarHref={calendarHref} />}</Slot>
+      <Slot label="My treatment hours, next 7 days" tone="result" foot="history">{ahead && <HoursCard ahead={ahead} label="My treatment hours, next 7 days" href={calendarHref} />}</Slot>
+      <Slot label="Charted within 24 hours" tone="positive" foot="note">{charting && <ChartedCard charting={charting} label="Charted within 24 hours" />}</Slot>
+      <Slot label="My unfinished charting" tone="attention" foot="note">{unfinished && <CountCard {...UNFINISHED} count={unfinished} label="My unfinished charting" href={UNFINISHED_VIEW_ALL_HREF} />}</Slot>
     </section>
   );
 }

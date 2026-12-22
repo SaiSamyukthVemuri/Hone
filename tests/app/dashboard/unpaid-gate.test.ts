@@ -1,8 +1,9 @@
+// @vitest-environment jsdom
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { openedAttention } from "./helpers/opened-attention";
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
 vi.mock("@/app/(app)/dashboard/attention-actions", () => ({ dismissAttentionAction: vi.fn(), restoreAttentionAction: vi.fn() }));
@@ -18,7 +19,7 @@ const ITEMS = [
 const loader = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/dashboard/unpaid-attention", () => ({ loadUnpaidAttention: loader, UNPAID_DEFAULT_WINDOW_DAYS: 90 }));
 const { dashboardUnpaidEnabled } = await import("@/lib/dashboard/unpaid-gate");
-const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import("@/app/(app)/dashboard/secondary-stack");
+const { NeedsAttentionSection, loadAttentionCount } = await import("@/app/(app)/dashboard/secondary-stack");
 const ok = {
   attentionSources: () => Promise.resolve([[], 1, null, []]) as never,
   staffManaged: () => Promise.resolve(false),
@@ -42,12 +43,8 @@ function props(over: Record<string, unknown> = {}) {
   for (const k of Object.keys(ok) as Array<keyof typeof ok>) p[k] = ok[k]();
   return p as never;
 }
-const section = async (over?: Record<string, unknown>) => renderToStaticMarkup((await NeedsAttentionSection(props(over))) as never);
-const count = async (over?: Record<string, unknown>) => {
-  const el = NeedsAttentionHeadingCount(props(over)) as unknown as { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } };
-  const child = el.props.children;
-  return renderToStaticMarkup((await child.type(child.props)) as never);
-};
+const section = async (over?: Record<string, unknown>) => openedAttention((await NeedsAttentionSection(props(over))) as never);
+const count = async (over?: Record<string, unknown>) => loadAttentionCount(props(over));
 const UNPAID_MARKERS = ["needs-attention-unpaid-window", "needs-attention-unpaid-toggle", "Show all outstanding", "Show last 90 days only", "not fully paid", "Payment could not be checked", "Bo Client", "Cy Client", "unpaid balances", 'data-attention-issue="unpaid"'];
 beforeEach(() => {
   vi.unstubAllEnvs();
@@ -82,7 +79,7 @@ describe("gate OFF: nothing unpaid, and the loader is never called", () => {
     expect(loader).not.toHaveBeenCalled();
   });
   it("the heading count excludes unpaid", async () => {
-    expect(await count()).toContain("0 clients, 0 items");
+    expect(await count()).toEqual({ clients: 0, items: 0 });
     expect(loader).not.toHaveBeenCalled();
   });
 });

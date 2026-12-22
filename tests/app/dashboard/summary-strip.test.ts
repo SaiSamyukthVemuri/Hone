@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
+import { DASHBOARD_WITH_ROWS, ROW_SRC } from "./helpers/dashboard-source";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/link", () => ({
@@ -47,12 +48,12 @@ describe("narrow phones (Codex P2 on #1308: 320px horizontal scroll)", () => {
 });
 
 describe("long client names never widen the row (T-1: 22px horizontal scroll at 390)", () => {
-  const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
-  it("the row, the row-body link and the name can shrink and are capped at their parent", () => {
-    expect(page).toMatch(/min-w-0 max-w-full flex flex-wrap items-start gap-x-3/);
-    // The li is a block in the list and the link already carries min-w-0 as a flex item of the row.
-    expect(page).toMatch(/flex min-w-0 basis-full gap-3"/);
-    expect(page).toMatch(/min-w-11 max-w-full truncate/);
+  const shell = readFileSync("app/(app)/dashboard/today-row.tsx", "utf8");
+  it("the row, its closed part and the name can shrink and are capped at their parent, and the name wraps", () => {
+    expect(shell).toMatch(/group\/visit [^"]*min-w-0 max-w-full/);
+    expect(ROW_SRC).toMatch(/data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start gap-x-3/);
+    expect(ROW_SRC).toMatch(/data-testid="today-row-body" className=\{cx\("relative isolate flex min-h-11 min-w-0 flex-wrap/);
+    expect(ROW_SRC).toMatch(/min-w-11 max-w-full[^"]*"\s*data-testid="today-row-client-name"\s*>\s*<span className="block \[overflow-wrap:anywhere\]">/);
   });
 });
 
@@ -61,17 +62,17 @@ describe("an unbroken long name wraps inside Needs attention and the visit detai
   it("the client-name link can shrink and breaks an unbroken name anywhere", () => {
     // break-words alone does not lower a flex item's min-content width (it did not at 320/390).
     expect(panel).toMatch(
-      /className="min-w-0 max-w-full break-words font-medium[^"]*\[overflow-wrap:anywhere\]/,
+      /className=\{cx\("min-w-0 max-w-full break-words font-medium[^"]*\[overflow-wrap:anywhere\]/,
     );
-    expect(panel).toMatch(/data-attention-client=\{card\.clientId\}\s*data-attention-tier=\{card\.tier\}\s*className="flex min-w-0 flex-col/);
+    expect(panel).toMatch(/data-attention-client=\{card\.clientId\}\s*data-attention-tier=\{card\.tier\}\s*className="min-w-0 /);
   });
 });
 
-describe("Needs attention shows ONE count, in its heading, from the model the owner sees", () => {
+describe("the overview's count of Needs attention comes from the model the panel shows", () => {
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
-  it("the heading count and the panel share ONE computation of the visible model", () => {
+  it("the count and the panel share ONE computation of the visible model, and the heading carries no count", () => {
     expect(stack).toMatch(/const visibleMemo = new WeakMap/);
-    expect(stack.match(/resolveVisibleNeeds\(/g)?.length).toBeGreaterThanOrEqual(3);
+    expect(stack.match(/resolveVisibleNeeds\(/g)?.length).toBe(3);
     expect(stack).toMatch(/headingCount\(v\.shown\)/);
   });
   const resolved = (intakes: unknown) => ({
@@ -90,20 +91,15 @@ describe("Needs attention shows ONE count, in its heading, from the model the ow
     unpaidHrefs: { all: "?unpaid=all", recent: "?" },
     practitionerId: null,
   });
-  const render = async (el: { props: unknown }) => {
-    const child = (el.props as { children: { type: (p: unknown) => Promise<unknown>; props: unknown } }).children;
-    return renderToStaticMarkup((await child.type(child.props)) as never);
-  };
-  it("an unavailable intake-review check is Unavailable, never 0 (Codex P2)", async () => {
-    const { NeedsAttentionHeadingCount } = await import("@/app/(app)/dashboard/secondary-stack");
-    const out = await render(NeedsAttentionHeadingCount(resolved("unavailable")) as never);
-    expect(out).toContain("Unavailable");
-    expect(out).not.toContain("0 clients");
+  it("an unavailable intake-review check is not known, never 0 (Codex P2)", async () => {
+    const { loadAttentionCount } = await import("@/app/(app)/dashboard/secondary-stack");
+    expect(await loadAttentionCount(resolved("unavailable"))).toBeNull();
+    expect(await loadAttentionCount(resolved([]))).toEqual({ clients: 0, items: 0 });
   });
 });
 
 describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
-  const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
+  const page = DASHBOARD_WITH_ROWS;
   const day = { startUtc: new Date("2026-11-02T00:00:00Z"), endUtc: new Date("2026-11-03T00:00:00Z") };
   const appt = (id: string, status: string, starts_at: string, ends_at: string) => ({ id, status, starts_at, ends_at, practitioner_id: null });
   it("a 23:30-00:30 visit from the day before adds its 30 minutes inside the day; it is clipped, not counted whole", () => {
@@ -123,10 +119,10 @@ describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
     expect(page).toMatch(/new Set\(visibleAppointments\.map\(\(a\) => a\.client_id\)\)/);
     expect((page.match(/boundaryCrossers/g) ?? []).length).toBe(3);
   });
-  it("shows only when another day is selected, because the tiles already say today's figures, and today never reads for it", () => {
-    expect(page).toMatch(/\{!viewingToday && <SummaryStrip\b/);
+  it("belongs to the overview and to another day, so today and a closed overview never read for it", () => {
+    expect(page).toMatch(/daySummary=\{!viewingToday && \(\s*<OverviewPart part="day">\s*<SummaryStrip\b/);
     expect(page.match(/<SummaryStrip\b/g)).toHaveLength(1);
-    expect(page).toMatch(/const boundaryRowsPromise = viewingToday\s*\? null\s*: timed\("dashboard\.boundary"/);
+    expect(page).toMatch(/const boundaryRowsPromise = viewingToday \|\| !overviewOpen\s*\? null\s*: timed\("dashboard\.boundary"/);
   });
   it("a failed boundary read says Unavailable, never an undercount", () => {
     expect(page).toMatch(/boundaryCrossers === null\s*\?\s*"Unavailable"/);
@@ -135,10 +131,24 @@ describe("booked time counts a midnight-crossing visit (Codex P2)", () => {
 });
 
 describe("panel headers share one top edge (fidelity B)", () => {
-  const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
-  it("both column header rows have the same minimum height; the Needs attention header carries the one count", () => {
-    expect((page.match(/<div className="flex min-h-\[44px\]/g) ?? []).length).toBe(2);
-    expect(page).toMatch(/<h2 id="needs-attention-heading"[\s\S]{0,200}<\/h2>\s*<NeedsAttentionHeadingCount/);
+  const page = DASHBOARD_WITH_ROWS;
+  const heading = readFileSync("app/(app)/dashboard/today-controls.tsx", "utf8");
+  const today = readFileSync("app/(app)/dashboard/today-section.tsx", "utf8");
+  it("both column header rows have the same minimum height; the Needs attention header is its title alone", () => {
+    expect(page).toMatch(/<div className="flex min-h-\[44px\] flex-none[^"]*lg:border-b lg:border-line lg:py-3">\s*<h2 id="needs-attention-heading"/);
+    expect(heading).toMatch(/data-testid="today-heading" className="[^"]*lg:min-h-\[44px\] lg:flex-none[^"]*lg:border-b lg:border-line[^"]*lg:py-3"/);
+    expect(page).toMatch(/<h2 id="needs-attention-heading"[\s\S]{0,200}<\/h2>\s*<\/div>\s*<PanelScroller/);
+  });
+  it("the day buttons stand after a title that takes all the room left, so they stay under the pointer from day to day", () => {
+    expect(heading).toMatch(/className="grid min-w-0 flex-1 basis-20 items-center">\s*\{title\}\s*[\s\S]*?<\/div>\s*\{dayNavigation\}/);
+  });
+  it("both panels take their height from one rule and scroll their own list under the header", () => {
+    expect(page).toMatch(/<section id="needs-attention"[^>]*PANEL_HEIGHT/);
+    expect(today).toMatch(/<section id="appointments"[^>]*PANEL_HEIGHT/);
+    expect(page).toMatch(/<\/div>\s*<PanelScroller testId="needs-attention-scroll"/);
+    expect(heading).toMatch(/<PanelScroller testId=\{TODAY_LIST_ID\}/);
+    const rule = readFileSync("app/(app)/dashboard/panel-height.ts", "utf8");
+    expect(rule).toContain('"lg:max-h-[clamp(550px,calc(100dvh-6rem),700px)]"');
   });
 });
 
@@ -152,23 +162,27 @@ describe("Practice snapshot is one integrated card (fidelity E)", () => {
     expect(stack).toMatch(/<PracticeSnapshot[\s\S]{0,400}\{capacityLink\}[\s\S]{0,40}<\/PracticeSnapshot>/);
   });
   it("stays owner-only and keeps the existing metric definitions (no new read or card)", () => {
-    expect(stack).toMatch(/\{isOwner && practiceMetrics && \(\s*<PracticeSnapshot/);
-    expect(stack).toMatch(/\{isOwner && !practiceMetrics && capacityLink\}/);
+    expect(DASHBOARD_WITH_ROWS).toMatch(/<OverviewPart part="more"[^>]*>\s*\{!isOwner \? birthdaysCard : /);
+    expect(stack).toMatch(/\{practiceMetrics && \(\s*<PracticeSnapshot/);
+    expect(stack).toMatch(/\{!practiceMetrics && capacityLink\}/);
   });
 });
 
-describe("Birthdays: full-width desktop strip (fidelity G)", () => {
-  const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
+describe("Under the panels: Practice snapshot first, then birthdays (owner, 22 Dec 2026)", () => {
+  const page = DASHBOARD_WITH_ROWS;
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
-  it("the desktop strip follows the header and spans both columns; phones keep operational work first", () => {
+  it("the header spans both columns, the work of the day comes first, and birthdays follow the snapshot", () => {
     expect(page).toMatch(/lg:order-first lg:col-span-2/);
-    expect(stack).toMatch(/lg:-order-1 lg:col-span-2/);
+    const below = stack.slice(stack.indexOf("export async function SecondaryStack("));
+    expect(below.indexOf("<PracticeSnapshot")).toBeGreaterThan(-1);
+    expect(below.indexOf("<PracticeSnapshot")).toBeLessThan(below.indexOf("{birthdays}"));
+    expect(below.indexOf("{birthdays}")).toBeLessThan(below.indexOf('data-testid="dashboard-lower-row"'));
     const grid = page.indexOf("lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]");
     expect(grid).toBeGreaterThan(-1);
     const greeting = page.indexOf("<DashboardGreeting");
-    const appts = page.indexOf('aria-label="Appointments"');
+    const appts = page.indexOf("<TodaySection");
     const needs = page.indexOf('id="needs-attention-heading"');
-    const birthdays = page.indexOf("<DashboardBirthdays");
+    const birthdays = page.indexOf("birthdays={birthdaysCard}");
     expect(grid).toBeLessThan(greeting);
     expect(greeting).toBeLessThan(appts);
     expect(appts).toBeLessThan(needs);
@@ -180,23 +194,26 @@ describe("Birthdays: full-width desktop strip (fidelity G)", () => {
 });
 
 describe("compact appointment rows (fidelity C)", () => {
-  const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
+  const page = DASHBOARD_WITH_ROWS;
   const row = page.slice(page.indexOf("function AppointmentRow("), page.indexOf("function AppointmentStatusPill("));
   const body = row.slice(row.indexOf('data-testid="today-row-body"'), row.indexOf("</PendingContainerLink>"));
-  const details = row.slice(row.indexOf('<div data-testid="today-row-details"'));
+  const details = row.slice(row.indexOf('<RowDisclosure controlled testId="today-row-details"'));
 
   // Read-only safety lines are inside the compact row. Editable pins use the same list outside it.
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
   it("the collapsed row keeps time+end, name, service, practitioner, status, pinned note and allergy flag", () => {
-    for (const marker of ["today-row-end-time", "clientLabel", "serviceName", "performerName", "AppointmentStatusPill", "Allergies", "<RowSafetyLines"]) {
+    for (const marker of ["today-row-end-time", "clientLabel", "serviceName", "performerName", "AppointmentStatusPill", "allergies={appt.client?.allergies ?? null}", "<RowSafetyLines"]) {
       expect(body).toContain(marker);
     }
     expect(safety).toContain("Pinned");
     expect(details.length).toBeGreaterThan(100);
   });
   it("Insurance D-1: the closed row also shows the caution line (full, wrapped) and the intake pill; the next-visit note is readable", () => {
-    expect(body).toContain("<IntakePill");
-    expect(details).not.toContain("<IntakePill");
+    // Whatever is missing stays on the closed row. "Intake reviewed" needs nothing, so it is said in the opened row.
+    expect(body).toContain('{intakeStatus !== "reviewed" && <IntakePill');
+    expect(details).toContain('{intakeStatus === "reviewed" && <IntakePill');
+    expect(row.match(/<IntakePill/g)).toHaveLength(2);
+    expect(body).toContain("{prepSummary.remember && <NoteForTodayMark />}");
     expect(safety).toMatch(/data-testid="today-row-caution"[\s\S]{0,200}whitespace-pre-wrap break-words/);
     expect(safety).toContain("Caution: {caution}");
     expect(details).not.toContain("Caution:");
@@ -204,36 +221,46 @@ describe("compact appointment rows (fidelity C)", () => {
     for (const m of ["{prepSummary.remember && <NextSessionReminder", "missing-record-chip", "<DashboardTreatmentMemory"]) expect(details).toContain(m);
   });
   it("Insurance E-1: a failed Before-Today read says so ON the compact row, never as a silently absent caution", () => {
-    expect(body).toMatch(/unavailable=\{workflow \? workflow\.unavailable : prepSummary\.unavailable\}/);
+    // Either failed read is enough: a second read that worked must not hide the first one's failure.
+    expect(page).toMatch(/const recordsUnavailable = \(\{ workflow, prepSummary \}: AppointmentRowProps\) => \(workflow\?\.unavailable \?\? false\) \|\| prepSummary\.unavailable;/);
     expect(safety).toMatch(/\{unavailable && \(\s*<span data-testid="today-row-unavailable"[\s\S]{0,160}\{CLINICAL_UNAVAILABLE_HEADLINE\}/);
     // the marker sits before the caution line and is not gated on history or caution
     expect(safety.indexOf("today-row-unavailable")).toBeLessThan(safety.indexOf("today-row-caution"));
-    expect(body).toContain("unavailable={workflow ? workflow.unavailable : prepSummary.unavailable}");
+    expect(body).toContain("unavailable={recordsUnavailable(row)}");
     expect(details).not.toContain("today-row-unavailable");
     // the caution line itself still refuses to render off a failed read
-    expect(body).toMatch(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/);
+    expect(page).toMatch(/const readableHistory = \(\{ workflow \}: AppointmentRowProps\) => \(workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow : null\);/);
+    expect(row).toContain("const history = readableHistory(row);");
+    expect(body).toContain("caution={history?.caution ?? null}");
+    expect(body).toContain("moreCautions={history?.cautions.slice(1)}");
   });
   it("memory and each secondary action are accessible outside the profile link", () => {
     for (const marker of ["<DashboardTreatmentMemory", "<TodayPortalLinkButton", "<NextSessionReminder"]) {
       expect(details, marker).toContain(marker);
       expect(body, marker).not.toContain(marker);
     }
-    // practitioner feedback (26 Nov): every action lives in the ONE action row, which is also outside the profile link.
-    const actions = row.slice(row.indexOf("<VisitActionRow"), row.indexOf('data-testid="today-row-details"'));
-    for (const marker of ["<AppointmentCheckoutCell", "rebookHref=", "chartHref=", "nextAction=", "consultation=", "intake="]) {
-      expect(actions, marker).toContain(marker);
+    // Owner, 22 Dec 2026: the closed row offers Chart and the step that is due, the opened row every other link. All of them are
+    // outside the profile link.
+    const due = row.slice(row.indexOf("<VisitActionRow"), row.indexOf('testId="today-row-details"'));
+    for (const marker of ["checkout={checkout && <OnceStarted>", "chartHref={chartsInRow ? chartHref : null}", "finishVisit=", "<RowToggle"]) {
+      expect(due, marker).toContain(marker);
       expect(body, marker).not.toContain(marker);
       expect(details, marker).not.toContain(marker);
     }
-    const parts = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
+    for (const marker of ["<VisitLinks", "chartHref={chartsInRow ? null : chartHref}", "rebookHref=", "clientHref=", "nextAction=", "consultation=", "intake="]) {
+      expect(details, marker).toContain(marker);
+      expect(due, marker).not.toContain(marker);
+      expect(body, marker).not.toContain(marker);
+    }
+    expect(row.match(/<AppointmentCheckoutCell/g)).toHaveLength(1);
+    const parts = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8") + readFileSync("app/(app)/dashboard/today-row.tsx", "utf8");
     for (const id of ["today-rebook", "today-chart", "today-next-action", "today-consultation-notes", "today-review-intake"]) expect(parts, id).toContain(id);
   });
-  it("the details are a sibling of the row-body link (nothing interactive inside the anchor) and no native details element", () => {
-    expect(row.indexOf("</PendingContainerLink>")).toBeLessThan(row.indexOf('data-testid="today-row-details"'));
-    expect(row).not.toMatch(/<details\b/);
-    // the `open` ATTRIBUTE, not the open: class variant that places an expanded disclosure below the row
-    expect(row).not.toMatch(/<details(?:\s[^>]*)?\sopen(?:[\s=>])/);
-    expect(body).not.toMatch(/<details|<summary/);
+  it("the details are a sibling of the row-body link: nothing interactive or folded away inside the anchor", () => {
+    expect(row.indexOf("</PendingContainerLink>")).toBeLessThan(row.indexOf('testId="today-row-details"'));
+    expect(body).not.toMatch(/<details|<summary|<RowDisclosure|<RowToggle/);
+    const link = body.slice(body.indexOf("<PendingContainerLink"));
+    expect(link).not.toMatch(/<button|onClick|<PendingLink/);
   });
 });
 
@@ -241,32 +268,32 @@ describe("lower row: Charting and the booking card, moved not duplicated (fideli
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
   const snap = readFileSync("app/(app)/dashboard/practice-snapshot.tsx", "utf8");
   const row = stack.slice(stack.indexOf('data-testid="dashboard-lower-row"'));
-  it("one lower row holds the owner's Charted within 24h card and the booking cards", () => {
+  it("the lower row of the overview holds the owner's Charted within 24h card; the booking cards stay outside it", () => {
     expect(row).toMatch(/<ChartedWithin24hCard metrics=\{practiceMetrics\}/);
-    expect(row).toMatch(/<SetupStateNotice state=\{setupCard\}/);
-    expect(row).toMatch(/<BookingSetupCard readiness=\{readiness\}/);
+    expect(row).not.toMatch(/<SetupStateNotice|<BookingSetupCard/);
   });
   it("each appears exactly once on the page (no duplicate)", () => {
-    for (const marker of ["<ChartedWithin24hCard", "<SetupStateNotice", "<BookingSetupCard"]) {
-      expect((stack.match(new RegExp(marker, "g")) ?? []).length, marker).toBe(1);
-    }
+    expect(stack.match(/<ChartedWithin24hCard/g)).toHaveLength(1);
+    for (const marker of ["<SetupStateNotice", "<BookingSetupCard"]) expect(stack.split(marker), marker).toHaveLength(2);
     expect(snap).not.toMatch(/<Card title="Charted within 24h">[\s\S]*<Card title="Charted within 24h">/);
     // the snapshot grid no longer renders it; only the exported card does
     expect((snap.match(/title="Charted within 24h"/g) ?? []).length).toBe(1);
     expect(snap.indexOf('title="Charted within 24h"')).toBeGreaterThan(snap.indexOf("export function ChartedWithin24hCard"));
   });
   it("the studio-wide charting card is for owners only", () => {
-    expect(row).toMatch(/\{isOwner && practiceMetrics && <ChartedWithin24hCard/);
+    expect(row).toMatch(/\{practiceMetrics && <ChartedWithin24hCard/);
+    expect(DASHBOARD_WITH_ROWS.match(/<SecondaryStack\s/g)).toHaveLength(1);
+    expect(DASHBOARD_WITH_ROWS).toMatch(/\{!isOwner \? birthdaysCard : [\s\S]{0,260}<SecondaryStack\s/);
   });
   it("a practitioner's own charting figure is shown once, in the tiles, and is read only for them", () => {
-    const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
-    expect(page).toMatch(/isOwner\s*\?\s*Promise\.resolve\(null\)\s*:\s*(timed\("dashboard\.personal-charting", \(\) => )?getPersonalChartedWithin24h\(/);
+    const page = DASHBOARD_WITH_ROWS;
+    expect(page).toMatch(/isOwner \|\| !overviewOpen\s*\?\s*null\s*:\s*(timed\("dashboard\.personal-charting", \(\) => )?getPersonalChartedWithin24h\(/);
     expect(page.match(/personalChartingPromise/g)).toHaveLength(2);
     expect(page).toMatch(/<PractitionerTiles [^\n]*charting=\{personalChartingPromise\}/);
     expect(stack).not.toMatch(/personalCharting|Your charting/);
   });
   it("everything below the tiles, Today, Needs attention and birthdays is the owner's, so a practitioner waits for no empty placeholder", () => {
-    const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
-    expect(page).toMatch(/\{isOwner && \(\s*<Suspense[^>]*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\b/);
+    const page = DASHBOARD_WITH_ROWS;
+    expect(page).toMatch(/\{!isOwner \? birthdaysCard : !overviewOpen \? <SecondaryStackSkeleton \/> : \(\s*<Suspense[^>]*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\s[\s\S]*?<\/Suspense>\s*\)\}/);
   });
 });

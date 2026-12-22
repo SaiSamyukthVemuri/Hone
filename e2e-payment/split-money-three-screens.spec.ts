@@ -5,6 +5,7 @@ import { loginAsOwner } from "../e2e/helpers/flows";
 import { seedClassicPaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout } from "./helpers/checkout-flow";
+import { showFinishedVisits } from "../e2e/helpers/today-row";
 
 // ===========================================================================
 // One visit, three screens, the same three numbers (HON-123 / HON-122, Sam's acceptance).
@@ -120,6 +121,7 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
 
   // The roster says Paid for a visit that is paid after the refund, and still offers ONE way back into the payment panel (Manage payments), never a charge button.
   await page.goto("/dashboard");
+  await showFinishedVisits(page);
   await expect(page.getByTestId("appointment-payment-paid")).toHaveCount(1);
   await expect(page.getByRole("button", { name: "Checkout", exact: true })).toHaveCount(0);
   const manage = page.getByRole("button", { name: "Manage payments", exact: true });

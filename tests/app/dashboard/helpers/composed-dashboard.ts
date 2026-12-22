@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DASHBOARD_WITH_ROWS } from "./dashboard-source";
 
 // PERF-01C — the Dashboard's source, as it RENDERS.
 //
@@ -50,7 +51,7 @@ function read(rel: string): string {
   return readFileSync(join(process.cwd(), rel), "utf8");
 }
 
-export const DASHBOARD_PAGE_SRC = read(PAGE_PATH);
+export const DASHBOARD_PAGE_SRC = DASHBOARD_WITH_ROWS;
 export const SECONDARY_STACK_SRC = read(STACK_PATH);
 
 /**

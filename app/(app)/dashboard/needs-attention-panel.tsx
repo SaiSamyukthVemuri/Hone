@@ -4,20 +4,17 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
 import { useRouter } from "next/navigation";
-import type {
-  AttentionClient,
-  AttentionItemKind,
-  NeedsAttention,
-} from "@/lib/dashboard/needs-attention-model";
+import type { AttentionClient, NeedsAttention } from "@/lib/dashboard/needs-attention-model";
 import { cardHasReaction } from "@/lib/dashboard/attention-card";
 import type { DashboardTodoItem } from "@/lib/dashboard/todo-model";
 import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard/needs-attention-visibility";
-import { FOCUS_RING, INTERACTIVE_ROW, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
-import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
+import { buttonClasses } from "@/components/ui/button";
+import { FOCUS_RING, PRESS_TRANSITION, cx } from "@/components/ui/control-base";
+import { StatusPill } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
 import { dismissAttentionAction, restoreAttentionAction } from "./attention-actions";
 
-export const NEEDS_ATTENTION_COMPACT_COUNT = 6;
+export const NEEDS_ATTENTION_COMPACT_COUNT = 4;
 
 function joinChecks(checks: ReadonlyArray<string>): string {
   if (checks.length <= 1) return checks.join("");
@@ -31,37 +28,12 @@ const ACTION_CLASS = cx(
   PRESS_TRANSITION,
 );
 
-const BADGE: Record<AttentionItemKind, string> = {
-  intake_review: "Intake",
-  intake_incomplete: "Intake form",
-  unfinished: "Not finished",
-  charting: "Charting",
-  chart_open: "Chart open",
-  aftercare: "Aftercare",
-  probe_lot: "Probe lot",
-  record_details: "Record details",
-  treatment_memory: "Reaction / watch",
-  unpaid: "Unpaid",
-};
+const QUIET_CLASS = buttonClasses({ variant: "quiet", size: "sm" });
+const NAME_LINK = cx("rounded-sm hover:underline pointer-coarse:-my-2.5 pointer-coarse:inline-block pointer-coarse:py-2.5", FOCUS_RING);
 
-const BADGE_TONE: Record<AttentionItemKind, StatusTone> = {
-  intake_review: "warning",
-  intake_incomplete: "warning",
-  unfinished: "warning",
-  charting: "warning",
-  chart_open: "warning",
-  aftercare: "warning",
-  probe_lot: "warning",
-  record_details: "neutral",
-  treatment_memory: "neutral",
-  unpaid: "warning",
-};
-
-export function hiddenCardsLabel(hiddenClients: number, hiddenReaction: number): string {
-  const clients = `${hiddenClients} more ${hiddenClients === 1 ? "client" : "clients"}`;
-  return hiddenReaction > 0
-    ? `Show ${clients}, including ${hiddenReaction} reaction/watch`
-    : `Show ${clients}`;
+export function moreCardsLabel(hidden: number, beforeVisit: number): string {
+  const clients = `${hidden} more ${hidden === 1 ? "client" : "clients"}`;
+  return beforeVisit > 0 ? `Show ${clients}, ${beforeVisit} before a visit` : `Show ${clients}`;
 }
 
 type DismissApi = { enabled: boolean; busy: boolean; error: string | null; dismiss: (key: string, token: string) => void };
@@ -75,7 +47,7 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
       aria-label={`Dismiss reminder: ${what}`}
       disabled={api.busy}
       onClick={() => api.dismiss(identity.itemKey, identity.instanceToken)}
-      className={`${ACTION_CLASS} disabled:cursor-not-allowed disabled:opacity-50`}
+      className={QUIET_CLASS}
     >
       Dismiss
     </button>
@@ -84,49 +56,34 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
 
 function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
   return (
-    <li
-      data-attention-client={card.clientId}
-      data-attention-tier={card.tier}
-      className="flex min-w-0 flex-col gap-2 px-4 py-3"
-    >
-      <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
-        <Link
-          href={`/clients/${card.clientId}`}
-          className="min-w-0 max-w-full break-words font-medium text-fg [overflow-wrap:anywhere] hover:underline"
-        >
-          {card.clientName}
-        </Link>
-        <span className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">
-          {card.sharesNameWithAnotherClient && (
-            <span data-testid="needs-attention-same-name">Same name as another client</span>
-          )}
-          <span>{card.tier === "preparation" ? "Before visit" : "Follow-up"}</span>
-          {card.items.length > 1 && <span>{card.items.length} items</span>}
-        </span>
-      </div>
-      <ul className="flex flex-col gap-0.5">
-        {card.items.map((item) => (
-          <li
-            key={item.id}
-            data-attention-issue={item.kind}
-            className={cx("-mx-2 flex flex-wrap items-start justify-between gap-2 rounded-lg px-2 py-1.5", INTERACTIVE_ROW)}
-          >
+    <li data-attention-client={card.clientId} data-attention-tier={card.tier} className="min-w-0 px-4 py-3">
+      <ul className="flex flex-col gap-3">
+        {card.items.map((item, place) => (
+          <li key={item.id} data-attention-issue={item.kind} className="flex min-w-0 flex-wrap items-end justify-between gap-2">
             <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-              <span className="flex flex-wrap items-center gap-2">
-                <StatusPill tone={BADGE_TONE[item.kind]}>{BADGE[item.kind]}</StatusPill>
-                <span className="min-w-0 break-words text-sm text-fg">
-                  {item.label}
+              {place === 0 && (
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
+                  <Link href={`/clients/${card.clientId}`} className={cx("min-w-0 max-w-full break-words font-medium text-fg [overflow-wrap:anywhere]", NAME_LINK)}>
+                    {card.clientName}
+                  </Link>
+                  {card.tier === "preparation" && <StatusPill tone="warning">Before visit</StatusPill>}
+                  {card.sharesNameWithAnotherClient && (
+                    <span data-testid="needs-attention-same-name" className="text-xs text-fg-muted">Same name as another client</span>
+                  )}
                 </span>
+              )}
+              <span className="min-w-0 break-words text-sm text-fg">
+                {item.label}
               </span>
               {item.detail && (
-                <span className="break-words text-xs text-fg-muted">{item.detail}</span>
+                <span className="break-words text-sm text-fg-muted">{item.detail}</span>
               )}
             </div>
-            <span className="flex flex-wrap items-center gap-2">
+            <span className="flex flex-wrap items-center gap-1">
+              <DismissButton api={api} identity={itemIdentity(item)} what={`${card.clientName}, ${item.label}`} />
               <PendingLink href={item.href} className={ACTION_CLASS}>
                 {item.actionLabel}
               </PendingLink>
-              <DismissButton api={api} identity={itemIdentity(item)} what={`${card.clientName}, ${item.label}`} />
             </span>
           </li>
         ))}
@@ -137,38 +94,27 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
 
 function StudioCard({ items, api }: { items: ReadonlyArray<DashboardTodoItem>; api: DismissApi }) {
   return (
-    <li data-attention-studio className="flex flex-col gap-2 px-4 py-3">
-      <span className="font-medium text-fg">Studio</span>
-      <ul className="flex flex-col gap-0.5">
+    <li data-attention-studio className="px-4 py-3">
+      <ul className="flex flex-col gap-3">
         {items.map((item) => (
-          <li
-            key={item.id}
-            data-todo-id={item.id}
-            data-todo-kind={item.kind}
-            className={cx("-mx-2 flex flex-wrap items-start justify-between gap-2 rounded-lg px-2 py-1.5", INTERACTIVE_ROW)}
-          >
-            <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5">
-              <span className="break-words text-sm text-fg">
+          <li key={item.id} data-todo-id={item.id} data-todo-kind={item.kind} className="flex min-w-0 flex-wrap items-end justify-between gap-2">
+            <div className="flex min-w-0 flex-1 basis-48 flex-col gap-0.5 break-words text-sm text-fg">
+              <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <span className="text-base font-medium">{item.subject.label}</span>
                 {item.kind === "disinfectant_due" && (
-                  <StatusPill tone={item.tone === "urgent" ? "danger" : "warning"} className="mr-2 align-middle">
+                  <StatusPill tone={item.tone === "urgent" ? "danger" : "warning"}>
                     {item.tone === "urgent" ? "Overdue" : "Due today"}
                   </StatusPill>
                 )}
-                <span className="font-medium text-fg">
-                  {item.subject.label}
-                </span>
-                {" · "}
-                {item.reason}
               </span>
-              {item.detail && (
-                <span className="break-words text-xs text-fg-muted">{item.detail}</span>
-              )}
+              <span>{item.reason}</span>
+              {item.detail && <span className="text-fg-muted">{item.detail}</span>}
             </div>
-            <span className="flex flex-wrap items-center gap-2">
+            <span className="flex flex-wrap items-center gap-1">
+              <DismissButton api={api} identity={studioIdentity(item)} what={`${item.subject.label}, ${item.reason}`} />
               <PendingLink href={item.action.href} className={ACTION_CLASS}>
                 {item.action.label}
               </PendingLink>
-              <DismissButton api={api} identity={studioIdentity(item)} what={`${item.subject.label}, ${item.reason}`} />
             </span>
           </li>
         ))}
@@ -188,7 +134,7 @@ function DismissedView({ rows, isOwner, restore, busy }: { rows: ReadonlyArray<D
         aria-expanded={open}
         aria-controls="attention-dismissed-list"
         onClick={() => setOpen((v) => !v)}
-        className={`self-start ${ACTION_CLASS}`}
+        className={buttonClasses({ variant: "quiet", size: "sm", className: "-ml-3 self-start" })}
       >
         {open ? "Hide dismissed" : `Dismissed (${rows.length})`}
       </button>
@@ -240,7 +186,7 @@ export function NeedsAttentionPanel({
   unpaidAll?: boolean;
   unpaidHrefs?: { all: string; recent: string };
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(unpaidAll);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -272,7 +218,7 @@ export function NeedsAttentionPanel({
           </span>
         )}
         {unpaid.notReturned > 0 && <span data-testid="needs-attention-unpaid-capped">Some older or additional ones are not shown, so this may not be everything. </span>}
-        <Link href={unpaidAll ? unpaidHrefs.recent : unpaidHrefs.all} data-testid="needs-attention-unpaid-toggle" className="underline">
+        <Link href={unpaidAll ? unpaidHrefs.recent : unpaidHrefs.all} data-testid="needs-attention-unpaid-toggle" className="inline-flex items-center underline pointer-coarse:min-h-11">
           {unpaidAll ? "Show last 90 days only" : "Show all outstanding"}
         </Link>
       </p>
@@ -292,7 +238,7 @@ export function NeedsAttentionPanel({
     needs.detailsWindow !== null ? (
       <p data-testid="needs-attention-window" className="text-xs text-fg-muted">
         Checks the studio&apos;s most recent {needs.detailsWindow} charted
-        sessions for missing client or operator details.
+        sessions for missing client details, practitioner or treatment area.
       </p>
     ) : null;
 
@@ -308,100 +254,65 @@ export function NeedsAttentionPanel({
       </p>
     ) : null;
 
-  if (needs.clients.length === 0 && needs.studioItems.length === 0) {
-    const tail = (
-      <>
-        {errorNote}
-        {unpaidNote}
-        {dismissedView}
-        {dismissalsNote}
-      </>
-    );
-    if (needs.notReturnedCount > 0) {
-      return (
-        <div className="flex flex-col gap-2">
-          {unavailableNote}
-          <p data-testid="needs-attention-capped" className="text-sm text-fg-muted">
-            Older items beyond this list are not included, so this may not be
-            everything.
-          </p>
-          {windowNote}
-          {tail}
-        </div>
-      );
-    }
-    if (unavailableNote) {
-      return (
-        <div className="flex flex-col gap-2">
-          {unavailableNote}
-          {windowNote}
-          {tail}
-        </div>
-      );
-    }
-    return (
-      <div className="flex flex-col gap-2">
-        <p className="flex items-center gap-3 rounded-lg bg-success-surface px-4 py-4 text-sm text-success-fg">
-          <SuccessCheck />
-          <span>
-            Nothing needs attention right now. Finished work drops off this list
-            automatically.
-          </span>
-        </p>
-        {windowNote}
-        {tail}
-      </div>
-    );
-  }
-
-  const studioPresent = needs.studioItems.length > 0;
-  const shownClients = expanded
-    ? needs.clients
-    : needs.clients.slice(0, NEEDS_ATTENTION_COMPACT_COUNT);
-  const collapsedHidden = needs.clients.slice(NEEDS_ATTENTION_COMPACT_COUNT);
-  const hiddenClients = collapsedHidden.length;
-  const hiddenReaction = collapsedHidden.filter(cardHasReaction).length;
-  const hasOverflow = hiddenClients > 0;
+  const nothingListed = needs.clients.length === 0 && needs.studioItems.length === 0;
+  const waiting = needs.clients.filter((card, place) => place >= NEEDS_ATTENTION_COMPACT_COUNT && !cardHasReaction(card));
+  const listed = expanded ? needs.clients : needs.clients.filter((card) => !waiting.includes(card));
+  const olderNote = needs.notReturnedCount > 0 && !nothingListed;
+  const hasNotes = olderNote || windowNote !== null || unpaidNote !== null || (dismissedView !== null && dismissed.length > 0);
 
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3 lg:first:[&>ul:first-child]:-mt-4 lg:first:[&>ul:first-child]:border-t-0">
       {unavailableNote}
-      <ul
-        id="needs-attention-list"
-        tabIndex={hasOverflow ? 0 : undefined}
-        aria-label="Clients needing attention"
-        className={`-mx-3 flex flex-col divide-y divide-line border-y border-line sm:-mx-4 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
-      >
-        {shownClients.map((card) => (
-          <ClientCard key={card.clientId} card={card} api={api} />
-        ))}
-        {studioPresent && <StudioCard items={needs.studioItems} api={api} />}
-      </ul>
-      {hasOverflow && (
+      {errorNote}
+      {dismissalsNote}
+      {!nothingListed ? (
+        <ul
+          id="needs-attention-list"
+          aria-label="Clients needing attention"
+          className="-mx-4 flex flex-col divide-y divide-line border-y border-line"
+        >
+          {listed.map((card) => (
+            <ClientCard key={card.clientId} card={card} api={api} />
+          ))}
+          {needs.studioItems.length > 0 && <StudioCard items={needs.studioItems} api={api} />}
+        </ul>
+      ) : needs.notReturnedCount > 0 ? (
+        <p data-testid="needs-attention-capped" className="text-sm text-fg-muted">
+          Older items beyond this list are not included, so this may not be everything.
+        </p>
+      ) : !unavailableNote && (
+        <p className="flex items-center gap-3 rounded-lg bg-success-surface px-4 py-4 text-sm text-success-fg">
+          <SuccessCheck />
+          <span>Nothing needs attention right now.</span>
+        </p>
+      )}
+      {(waiting.length > 0 || hasNotes) && (
         <button
           type="button"
           data-testid="needs-attention-toggle"
           aria-expanded={expanded}
-          aria-controls="needs-attention-list"
-          onClick={() => {
-            if (expanded) document.getElementById("needs-attention-list")?.scroll(0, 0);
+          onClick={(event) => {
+            const toggle = event.currentTarget;
             setExpanded(!expanded);
+            if (expanded) requestAnimationFrame(() => toggle.scrollIntoView({ block: "center" }));
           }}
-          className={`self-start ${ACTION_CLASS}`}
+          className={buttonClasses({ variant: "quiet", size: "sm", className: "-ml-3 self-start" })}
         >
-          {expanded ? "Show less" : hiddenCardsLabel(hiddenClients, hiddenReaction)}
+          {expanded ? "Show less" : waiting.length > 0 ? moreCardsLabel(waiting.length, waiting.filter((card) => card.tier === "preparation").length) : "About this list"}
         </button>
       )}
-      {needs.notReturnedCount > 0 && (
-        <p className="text-xs text-fg-muted">
-          Older items beyond this list are not included.
-        </p>
+      {expanded && hasNotes && (
+        <div data-testid="needs-attention-notes" className="flex flex-col gap-2">
+          {olderNote && (
+            <p className="text-xs text-fg-muted">
+              Older items beyond this list are not included.
+            </p>
+          )}
+          {windowNote}
+          {unpaidNote}
+          {dismissedView}
+        </div>
       )}
-      {windowNote}
-      {errorNote}
-      {unpaidNote}
-      {dismissedView}
-      {dismissalsNote}
     </div>
   );
 }

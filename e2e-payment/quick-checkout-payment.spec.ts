@@ -21,6 +21,7 @@ import {
   countEffectsForAccount,
   cleanupFakeStripeLedger,
 } from "./helpers/fake-stripe-ledger-e2e";
+import { showFinishedVisits } from "../e2e/helpers/today-row";
 
 // CLN-006 "focus outside re-enters": put focus on a real, visible control
 // OUTSIDE the dialog (the state a stray click or script leaves behind), and
@@ -265,6 +266,7 @@ test("iPad success journey: dashboard → prepare → confirm → execute → pe
   // (executeAction revalidates the session/clients paths, not /dashboard, so the
   // durable proof is the post-reload server render driven by the DB.)
   await page.goto("/dashboard");
+  await showFinishedVisits(page);
   await expect(page.getByTestId("appointment-payment-paid")).toBeVisible();
   await expect(page.getByTestId("checkout-button")).toHaveCount(0);
 

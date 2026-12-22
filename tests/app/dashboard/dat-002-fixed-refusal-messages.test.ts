@@ -7,7 +7,7 @@ const state = vi.hoisted(() => ({
   appt: null as Record<string, unknown> | null,
 }));
 vi.mock("next/headers", () => ({
-  cookies: async () => ({ get: () => undefined, getAll: () => [], has: () => false, set: () => {}, delete: () => {} }),
+  cookies: async () => ({ get: (name: string) => (name === "hone_overview_prac-1" ? { name, value: "open" } : undefined), getAll: () => [], has: () => false, set: () => {}, delete: () => {} }),
   headers: async () => new Headers(),
   draftMode: async () => ({ isEnabled: false }),
 }));
@@ -75,6 +75,7 @@ async function refusal(): Promise<Error | null> {
     const sources = findProp(page, "attentionSources") as Promise<unknown> | undefined;
     expect(sources, "attentionSources prop not found").toBeDefined();
     await sources;
+    await (findProp(page, "birthdays") as { props: { birthdays: Promise<unknown> } }).props.birthdays;
     return null;
   } catch (e) {
     return e as Error;

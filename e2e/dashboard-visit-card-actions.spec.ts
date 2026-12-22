@@ -11,8 +11,9 @@ import {
   seedPinnedNote,
   sql,
 } from "./helpers/seed";
+import { openVisit } from "./helpers/today-row";
 const T = 20_000;
-test("visit card: one action row, yellow pins, blue reminder, last visit details open on request", async ({ page }) => {
+test("visit card: one action row and one row of links, yellow pins, blue reminder, last visit details open on request", async ({ page }) => {
   const studio = await seedE2eStudio();
   const { clientId, appointmentId } = await seedE2eDashboardMemoryClient(studio, {
     cautionNote: "Avoid the jawline",
@@ -24,34 +25,39 @@ test("visit card: one action row, yellow pins, blue reminder, last visit details
   await page.goto("/dashboard");
   const row = page.locator(`#appointment-${appointmentId}`);
   await expect(row).toBeVisible({ timeout: T });
-  await test.step("4. the details stay collapsed until opened", async () => {
+  await test.step("4. the last visit's details stay collapsed until opened", async () => {
+    await openVisit(row);
     const toggle = row.getByTestId("dashboard-memory-toggle");
     await expect(toggle).toHaveAttribute("aria-expanded", "false", { timeout: T });
     await toggle.click();
     await expect(row.getByTestId("dashboard-memory-full")).toContainText("27.12 MHz", { timeout: T });
   });
-  await test.step("1. one action row, one size, grouped", async () => {
-    const group = row.getByTestId("today-row-actions");
-    await expect(group).toHaveCount(1);
-    const names = ["Checkout", "Rebook", "Chart", "Notes"];
-    const g = (await group.boundingBox())!;
+  await test.step("1. the due steps are one row, every other link one group in the opened visit, all of one size", async () => {
+    const links = row.getByTestId("today-row-details").getByRole("group", { name: "Visit links" });
     const heights: number[] = [];
-    for (const name of names) {
-      const el = group.getByRole(name === "Checkout" ? "button" : "link", { name, exact: true });
-      await expect(el, name).toBeVisible();
-      const b = (await el.boundingBox())!;
-      heights.push(Math.round(b.height));
-      expect(b.x).toBeGreaterThanOrEqual(g.x - 1);
-      expect(b.x + b.width).toBeLessThanOrEqual(g.x + g.width + 1);
-      expect(b.y).toBeGreaterThanOrEqual(g.y - 1);
-      expect(b.y + b.height).toBeLessThanOrEqual(g.y + g.height + 1);
+    const fonts: string[] = [];
+    for (const [group, names] of [
+      [row.getByTestId("today-row-actions"), ["Checkout", "Chart"]],
+      [links, ["Rebook", "Notes"]],
+    ] as const) {
+      await expect(group).toHaveCount(1);
+      const g = (await group.boundingBox())!;
+      for (const name of names) {
+        const el = group.getByRole(name === "Checkout" ? "button" : "link", { name, exact: true });
+        await expect(el, name).toBeVisible();
+        const b = (await el.boundingBox())!;
+        heights.push(Math.round(b.height));
+        expect(b.x).toBeGreaterThanOrEqual(g.x - 1);
+        expect(b.x + b.width).toBeLessThanOrEqual(g.x + g.width + 1);
+        expect(b.y).toBeGreaterThanOrEqual(g.y - 1);
+        expect(b.y + b.height).toBeLessThanOrEqual(g.y + g.height + 1);
+      }
+      fonts.push(...(await group.locator("a, button").evaluateAll(els => els.map(e => getComputedStyle(e).fontSize))));
     }
     expect(new Set(heights).size, `all action heights equal: ${heights}`).toBe(1);
-    const fonts = await group.locator("a, button").evaluateAll(els => els.map(e => getComputedStyle(e).fontSize));
     expect(new Set(fonts).size, `all action font sizes equal: ${fonts}`).toBe(1);
     await expect(row.getByTestId("today-consultation-notes")).toHaveCount(1);
-    await expect(group.getByTestId("today-consultation-notes")).toHaveCount(1);
-    const links = group.getByRole("group", { name: "Visit links" });
+    await expect(links.getByTestId("today-consultation-notes")).toHaveCount(1);
     const originalViewport = page.viewportSize();
     for (const [width, height] of [[375, 667], [390, 844], [768, 1024], [1024, 768], [1440, 900]]) {
       await page.setViewportSize({ width, height });
@@ -109,9 +115,11 @@ test("Checkout is owner-only: the owner sees it on the visit card, a signed-in p
     await loginAsOwner(page, studio);
     await page.goto("/dashboard");
     const row = page.locator(`#appointment-${appointmentId}`);
-    await expect(row).toBeVisible({ timeout: T });
+    await openVisit(row, T);
     await expect(row.getByTestId("today-rebook")).toBeVisible();
     await expect(row.getByRole("button", { name: "Checkout", exact: true })).toHaveCount(1);
+    await expect(row.getByTestId("today-row-actions").getByTestId("today-chart"), "a colleague's chart is not offered on the closed visit").toHaveCount(0);
+    await expect(row.getByRole("group", { name: "Visit links" }).getByTestId("today-chart")).toBeVisible();
   });
   await test.step("a signed-in practitioner sees the same visit card with NO Check out", async () => {
     const context = await browser.newContext({ baseURL: baseURL ?? undefined, viewport: page.viewportSize() ?? undefined });
@@ -120,7 +128,7 @@ test("Checkout is owner-only: the owner sees it on the visit card, a signed-in p
       await loginByMagicLink(memberPage, member.email);
       await memberPage.goto("/dashboard");
       const row = memberPage.locator(`#appointment-${appointmentId}`);
-      await expect(row).toBeVisible({ timeout: T });
+      await openVisit(row, T);
       await expect(row.getByTestId("today-rebook")).toBeVisible();
       await expect(row.getByTestId("today-chart")).toBeVisible();
       await expect(row.getByRole("button", { name: /^Check ?out$/i })).toHaveCount(0);
@@ -148,6 +156,7 @@ test("a pinned note saves while the last visit details are still loading, and su
   await page.goto("/dashboard");
   const row = page.locator(`#appointment-${appointmentId}`);
   await expect(row).toBeVisible({ timeout: T });
+  await openVisit(row);
   expect(heldRequests).toBe(0);
   await row.getByTestId("dashboard-memory-toggle").click();
   await expect.poll(() => heldRequests, { timeout: T }).toBeGreaterThan(0);
@@ -166,6 +175,7 @@ test("a pinned note saves while the last visit details are still loading, and su
   expect(saved.map((n) => n.text)).toEqual([message]);
   await page.reload();
   await expect(row.getByText(message, { exact: true })).toBeVisible({ timeout: T });
+  await openVisit(row);
   const heldBeforeReopen = heldRequests;
   await row.getByTestId("dashboard-memory-toggle").click();
   await expect.poll(() => heldRequests, { timeout: T }).toBeGreaterThan(heldBeforeReopen);

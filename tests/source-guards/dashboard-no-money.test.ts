@@ -138,12 +138,15 @@ describe("an owner's dashboard shows no amount when the studio has money", () =>
 
   it("Needs attention, with one unpaid visit listed and one dismissed", async () => {
     h.stored = [{ itemKey: "unpaid:a2", instanceToken: `c${OWED_CENTS}` }];
-    const el = await stack.NeedsAttentionSection(needsProps());
-    const html = renderToStaticMarkup(el);
-    expect(html).toContain("Visit not fully paid");
-    expect(html).toContain("Dismissed (1)");
-    expectNoMoney(html, "Needs attention");
-    expectNoMoney(sentProps(el), "the data sent with Needs attention");
+    const closed = await stack.NeedsAttentionSection(needsProps());
+    expect(renderToStaticMarkup(closed)).toContain("Visit not fully paid");
+    expectNoMoney(renderToStaticMarkup(closed), "Needs attention");
+    expectNoMoney(sentProps(closed), "the data sent with Needs attention");
+    // The dismissed list stands behind one press. All unpaid visits opens the panel, so both are checked.
+    const opened = await stack.NeedsAttentionSection(needsProps({ unpaidAll: true, attentionSources: Promise.resolve([[], 1, null, []]) }));
+    expect(renderToStaticMarkup(opened)).toContain("Dismissed (1)");
+    expectNoMoney(renderToStaticMarkup(opened), "Needs attention, everything shown");
+    expectNoMoney(sentProps(opened), "the data sent with everything shown");
   });
 
   it("the loading states", () => {

@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { RowSafetyLines } from "@/app/(app)/dashboard/row-safety-lines";
 import { CLINICAL_UNAVAILABLE_HEADLINE } from "@/components/clinical-unavailable-notice";
+import { DASHBOARD_WITH_ROWS } from "./helpers/dashboard-source";
 const html = (p: { pinnedNotes?: { id: string; text: string }[] | null; unavailable?: boolean; caution?: string | null }) =>
   renderToStaticMarkup(createElement(RowSafetyLines, { pinnedNotes: p.pinnedNotes ?? null, unavailable: p.unavailable ?? false, caution: p.caution ?? null }));
 describe("RowSafetyLines", () => {
@@ -25,6 +26,12 @@ describe("RowSafetyLines", () => {
     expect(out).toContain("whitespace-pre-wrap break-words");
     expect(out).not.toContain("today-row-unavailable");
   });
+  it("allergies are written out, not only flagged, and only when there are some", () => {
+    const out = renderToStaticMarkup(createElement(RowSafetyLines, { pinnedNotes: null, unavailable: true, allergies: "Latex and nickel", caution: null }));
+    expect(out).toContain("Allergies: Latex and nickel");
+    expect(out).not.toMatch(/truncate|line-clamp/);
+    expect(html({})).not.toContain("Allergies");
+  });
   it("every pinned note is rendered in full, newest first, wrapped (never truncated)", () => {
     const long = "park at the rear entrance and bring the shorter cable for the second appointment of the day";
     const out = html({ pinnedNotes: [{ id: "a", text: long }, { id: "b", text: "second" }] });
@@ -38,31 +45,30 @@ describe("RowSafetyLines", () => {
   });
 });
 describe("compact row layout pins (OPS 1308: full-width visit information)", () => {
-  const page = readFileSync("app/(app)/dashboard/page.tsx", "utf8");
+  const page = DASHBOARD_WITH_ROWS;
   const row = page.slice(page.indexOf("function AppointmentRow("), page.indexOf("function AppointmentStatusPill("));
-  it("the visit body fills a line above its actions", () => {
-    expect(row).toMatch(/flex flex-wrap items-start gap-x-3 gap-y-1 py-3 pr-4/);
-    expect(row).not.toMatch(/py-4 pr-4/);
-    expect(row).toMatch(/basis-full gap-3/);
+  const actionsFile = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
+  it("the visit body takes the space its actions leave, and a line of its own when there is little", () => {
+    expect(row).toMatch(/data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start/);
+    expect(row).toMatch(/data-testid="today-row-body" className=\{cx\("[^"]*min-w-0[^"]*", VISIT_BODY_WIDTH\)\}/);
+    expect(actionsFile).toMatch(/VISIT_BODY_WIDTH = "grow basis-\[clamp\([^"]*100%\)\]"/);
   });
-  it("last visit details take a full row below the compact primary actions", () => {
-    expect(row).toMatch(/data-testid="today-row-details" className="[^"]*basis-full/);
-    expect(row).not.toMatch(/<details\b/);
-    const actions = row.indexOf("<VisitActionRow");
-    expect(actions).toBeGreaterThan(row.indexOf("<DashboardQuickPin"));
-    expect(actions).toBeLessThan(row.indexOf(">Upcoming session<"));
-    expect(actions).toBeLessThan(row.indexOf('data-testid="today-row-details"'));
-    expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/data-testid="today-row-actions" className="order-1 [^"]*basis-full/);
+  it("the details follow the closed part, and the order read aloud is visit, pinned notes, actions, details", () => {
+    const places = ['data-testid="today-row-body"', "<DashboardQuickPin", "<VisitActionRow", 'testId="today-row-details"', ">Upcoming session<"].map((part) => row.indexOf(part));
+    expect(places).not.toContain(-1);
+    expect(places).toEqual([...places].sort((a, b) => a - b));
   });
-  it("on a phone Open starts at the text column (mobile-ux pins every action's left edge to the body's)", () => {
-    expect(row).toMatch(/ml-\[5\.75rem\]/);
+  it("on a phone the actions start at the text column (mobile-ux pins every action's left edge to the body's)", () => {
+    expect(actionsFile).toMatch(/VISIT_ACTIONS_PLACE = "[^"]*pl-\[clamp\([^"]*,5\.75rem\)\]/);
     expect(row).not.toMatch(/order-2 ml-auto/);
   });
   it("the intake pill sits on the name line, ahead of the service line", () => {
     expect(row.indexOf("<IntakePill")).toBeGreaterThan(row.indexOf("{nextAction.chip && ("));
     expect(row.indexOf("<IntakePill")).toBeLessThan(row.indexOf("{serviceName && <span>{serviceName}</span>}"));
   });
-  it("the disclosure content is indented to the text column (80px time cell + 12px gap + 16px padding)", () => {
-    expect(row).toMatch(/data-testid="today-row-details" className="[^"]*pl-\[5\.75rem\]/);
+  it("pinned notes and details are indented to the text column (80px time cell + 12px gap)", () => {
+    expect(actionsFile).toMatch(/UNDER_VISIT_TEXT = "pl-\[clamp\([^"]*,5\.75rem\)\]"/);
+    expect(row).toMatch(/w-20 flex-none/);
+    expect(row).toMatch(/pt-2 sm:pl-\[5\.75rem\]/);
   });
 });

@@ -233,6 +233,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     deferFollowUpAction: "owner(self)",
     restoreFollowUpAction: "owner(self)",
   },
+  "app/(app)/dashboard/choice-actions.ts": {
+    chooseTodayViewAction: "staff",
+    chooseOverviewAction: "staff",
+  },
   "app/(app)/dashboard/onboarding-actions.ts": {
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",

@@ -20,6 +20,7 @@ import {
   cleanupFakeStripeLedger,
 } from "./helpers/fake-stripe-ledger-e2e";
 import { modalOf, prepareInModal } from "./helpers/checkout-flow";
+import { showFinishedVisits } from "../e2e/helpers/today-row";
 
 // HON-11. The practitioner charges the client's saved card from Dashboard checkout BEFORE writing the chart, then charts
 // after the client leaves. The card on file was saved months ago. Checkout opens the visit's chart (empty, still open) so
@@ -154,5 +155,6 @@ test("an old saved card is charged from Dashboard checkout before charting: one 
   expect(await blocks(chartId)).toBe(1);
   expect((await attempts()).map((a) => [a.session_id, a.status])).toEqual([[chartId, "succeeded"]]);
   await page.goto("/dashboard");
+  await showFinishedVisits(page);
   await expect(page.locator(`#appointment-${seed.appointmentId}`)).not.toContainText("Charting needed");
 });

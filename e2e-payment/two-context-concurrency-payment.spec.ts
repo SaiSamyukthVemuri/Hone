@@ -21,6 +21,7 @@ import {
   cleanupFakeStripeLedger,
 } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout, prepareInModal, closeModal, armReady } from "./helpers/checkout-flow";
+import { showFinishedVisits } from "../e2e/helpers/today-row";
 
 // ===========================================================================
 // Two-context concurrent-charge browser case (PR #419).
@@ -198,6 +199,7 @@ test("two contexts charge the same attempt concurrently: one effect, one succeed
   // --- Browser convergence: reload BOTH contexts → both show persisted Paid, no
   //     Prepare/Charge affordance, and no raw processor error.
   await pageA.goto("/dashboard");
+  await showFinishedVisits(pageA);
   await expect(pageA.getByTestId("appointment-payment-paid")).toBeVisible();
   await expect(pageA.getByTestId("checkout-button")).toHaveCount(0);
 

@@ -15,6 +15,7 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen, closeLastVisitDetails } from "./helpers/last-visit-details";
+import { openEveryVisit, openVisit, visitRows } from "./helpers/today-row";
 
 // Chloe, on production, after day navigation shipped:
 //
@@ -108,6 +109,7 @@ test.describe("preparing a future day", () => {
     });
 
     await test.step("3. the previous treatment is back", async () => {
+      await openVisit(returning);
       await expect(returning.getByTestId("dashboard-memory-compact")).toBeVisible();
       await expect(returning.getByTestId("dashboard-memory-toggle")).toBeVisible();
     });
@@ -129,6 +131,7 @@ test.describe("preparing a future day", () => {
     });
 
     await test.step("6. #598 survives — card status and the actions", async () => {
+      await openVisit(row(page, newClient.name));
       await expect(
         returning.locator('[data-card-status="card_on_file"]'),
       ).toBeVisible();
@@ -172,9 +175,14 @@ test.describe("preparing a future day", () => {
         page.getByRole("heading", { level: 2, name: "Today", exact: true }),
       ).toBeVisible({ timeout: T });
       const today = row(page, "Memory Client");
-      await expect(today.getByTestId("dashboard-prep-remember")).toHaveText("From last visit, for today Lower the energy one step");
+      await expect(today.getByTestId("today-row-toggle")).toHaveAttribute("aria-expanded", "false");
+      await expect(today.getByTestId("today-row-caution")).toBeVisible();
       await expect(today.getByTestId("today-row-caution")).toContainText("Avoid the jawline");
       await expect(today.getByText("Prefers the 2pm slot")).toBeVisible();
+      await expect(today.getByTestId("today-row-note-mark")).toHaveText("Note for today");
+      await openVisit(today);
+      await expect(today.getByTestId("dashboard-prep-remember")).toBeVisible();
+      await expect(today.getByTestId("dashboard-prep-remember")).toHaveText("From last visit, for today Lower the energy one step");
       await expect(today.getByTestId("dashboard-memory-compact")).toBeVisible();
       await expect(page.getByText("Review Before Today").first()).toBeVisible();
     });
@@ -247,7 +255,9 @@ test.describe("preparing a future day — 390px phone", () => {
       // loop once already, and shipped at the height of its own 11px text
       // while every control around it was 44px.
       const client = row(page, "Memory Client");
+      await openVisit(client);
       for (const action of [
+        client.getByTestId("today-row-toggle"),
         client.getByRole("button", { name: "Checkout", exact: true }),
         client.getByRole("link", { name: "Rebook", exact: true }),
         client.getByRole("link", { name: "Chart", exact: true }),
@@ -352,6 +362,7 @@ test.describe("the full treatment is not in the page payload (each row loads its
 
     await test.step("19. with the details hidden, the compact row still shows what it is meant to", async () => {
       await page.goto(url);
+      await openEveryVisit(visitRows(page));
       await closeLastVisitDetails(page.getByTestId("dashboard-memory-toggle"));
       await expect(page.getByTestId("dashboard-memory-compact")).toContainText(
         "Last treatment:",
@@ -424,6 +435,7 @@ test.describe("the full treatment is not in the page payload (each row loads its
     await page.goto(`/dashboard?day=${localDay(tz, OFFSET)}`);
 
     await test.step("22. each row loads its OWN details, never another row's", async () => {
+      await openEveryVisit(visitRows(page));
       await ensureLastVisitDetailsOpen(page.getByTestId("dashboard-memory-toggle").first());
       await expect(page.getByTestId("dashboard-memory-full").first()).toContainText(
         SENTINELS.probeLot,
@@ -509,6 +521,7 @@ test.describe("a rejected disclosure fails to its own line", () => {
       return route.fallback();
     });
     await page.goto(`/dashboard?day=${localDay(tz, OFFSET)}`);
+    await openEveryVisit(visitRows(page));
     await expect(page.getByTestId("dashboard-memory-toggle").first()).toBeVisible({
       timeout: T,
     });
@@ -598,6 +611,7 @@ test.describe("the plan is limited to the immediate next appointment", () => {
       expect(await response.text()).not.toContain(PLAN);
       await page.goto(url);
       const client = row(page, "Memory Client");
+      await openVisit(client);
       await expect(client.getByTestId("dashboard-memory-toggle")).toBeVisible();
       await expect(client).not.toContainText(PLAN);
     });
@@ -605,6 +619,7 @@ test.describe("the plan is limited to the immediate next appointment", () => {
     await test.step("29. the immediate appointment shows the plan once, including after expansion", async () => {
       await page.goto("/dashboard");
       const client = row(page, "Memory Client");
+      await openVisit(client);
       await expect(client.getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for today ${PLAN}`);
       await ensureLastVisitDetailsOpen(client.getByRole("button", { name: /^Last visit details for / }));
       await expect(client.getByTestId("dashboard-memory-full")).toContainText("Synchro");

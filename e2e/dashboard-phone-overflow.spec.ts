@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Locator, type Page } from "@playwright/test";
 import {
   seedE2eDashboardMemoryClient,
   seedE2eIntake,
@@ -10,6 +10,8 @@ import {
   sql,
 } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
+import { showAllAttention, showOverview } from "./helpers/overview";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 const T = 15_000;
 const LONG_NAME = "Abcdefghij".repeat(9) + "Klmno";
 async function seedStudioWithName(name = LONG_NAME) {
@@ -95,6 +97,10 @@ for (const width of [320, 390]) {
       await page.goto("/dashboard");
       await expect(page.getByTestId("today-row-client-name").first()).toBeVisible({ timeout: T });
       await expect(page.locator("[data-attention-client]").first()).toBeVisible({ timeout: T });
+      await showOverview(page);
+      await showAllAttention(page);
+      await assertNoSidewaysOverflow(page, width);
+      await openEveryVisit(visitRows(page));
       await assertNoSidewaysOverflow(page, width);
       await page.getByTestId("dashboard-next-day").click();
       await expect(page.getByTestId("dashboard-summary-strip")).toBeVisible({ timeout: T });
@@ -107,10 +113,15 @@ for (const width of [320, 390]) {
       await loginByMagicLink(page, member.email);
       await page.goto("/dashboard");
       await expect(page.getByTestId("today-row-client-name").first()).toBeVisible({ timeout: T });
+      await showOverview(page);
+      await assertNoSidewaysOverflow(page, width);
+      await openEveryVisit(visitRows(page));
       await assertNoSidewaysOverflow(page, width);
     });
   });
 }
+// The Today heading stays at the top of a small screen, so a raw tap needs the name away from the edge.
+const toMiddle = (name: Locator) => name.evaluate((el) => el.scrollIntoView({ block: "center", behavior: "instant" }));
 test.describe("tapping the appointment name on a 390px touch phone", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
   test("opens the client profile on every one of 5 taps across the rows", async ({ page }) => {
@@ -126,7 +137,7 @@ test.describe("tapping the appointment name on a 390px touch phone", () => {
       const name = page.getByTestId("today-row-client-name").nth(index);
       const href = `/clients/${clientId}`;
       await expect(name).toHaveAttribute("href", href);
-      await name.scrollIntoViewIfNeeded();
+      await toMiddle(name);
       const box = await name.boundingBox();
       if (!box) throw new Error(`tap ${tap}: the name has no box`);
       expect(box.height).toBeGreaterThanOrEqual(44);
@@ -152,7 +163,7 @@ test.describe("dashboard navigation on a touch tablet", () => {
     const row = page.locator(`[id="appointment-${visit}"]`);
     const name = row.getByTestId("today-row-client-name");
     await expect(name).toHaveAccessibleName("Li");
-    await name.scrollIntoViewIfNeeded();
+    await toMiddle(name);
     const box = await name.boundingBox();
     if (!box) throw new Error("Client profile link has no touch target");
     expect(box.width).toBeGreaterThanOrEqual(44);
