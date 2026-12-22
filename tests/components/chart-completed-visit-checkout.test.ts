@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, createElement as h } from "react";
-import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -67,7 +66,7 @@ afterEach(() => {
 });
 
 const buttons = () => [...host.querySelectorAll<HTMLButtonElement>("button")];
-const button = (label: string) => buttons().find(b => accessibleName(b) === label);
+const button = (label: string) => buttons().find(b => b.textContent === label);
 const click = (el: HTMLElement | undefined) => act(async () => { el!.click(); });
 const settle = () => act(async () => { for (let i = 0; i < 5; i++) await Promise.resolve(); });
 const dialog = () => host.querySelector('[role="alertdialog"]');
@@ -85,7 +84,7 @@ describe("Checkout from the chart on a completed visit opens the one Checkout di
     await openFromChart(context(4000, UNSETTLED));
     expect(dialog()).not.toBeNull();
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).toBeNull();
-    expect(buttons().map(accessibleName)).toEqual(expect.arrayContaining(["Card", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]));
+    expect(buttons().map(b => b.textContent)).toEqual(expect.arrayContaining(["Card", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]));
     for (const gone of ["Session payment", "SESSION PAYMENT", "Card total", "Record payment received"]) expect(host.textContent).not.toContain(gone);
     await click(button("Cash"));
     const primary = button("Record $45.20 CAD")!;

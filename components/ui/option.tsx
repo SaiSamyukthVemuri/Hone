@@ -9,6 +9,7 @@ export type OptionProps = {
   disabledReason?: ReactNode;
   size?: "card" | "chip";
   className?: string;
+  "aria-describedby"?: string;
   "data-testid"?: string;
 } & (
   | { kind: "radio"; name: string; value: string; checked?: boolean; defaultChecked?: boolean; onChange?: ChangeEventHandler<HTMLInputElement>; required?: boolean }
@@ -41,7 +42,7 @@ export function Option(props: OptionProps) {
   const { label, description, disabledReason, size = "card", className } = props;
   const id = useId();
   const closed = Boolean(props.disabled || disabledReason);
-  const about = [description ? `${id}-description` : "", disabledReason ? `${id}-reason` : ""].filter(Boolean).join(" ") || undefined;
+  const about = [description ? `${id}-description` : "", disabledReason ? `${id}-reason` : "", props["aria-describedby"]].filter(Boolean).join(" ") || undefined;
   const box = cx(SHAPE, SIZE[size], closed ? CLOSED : OPEN, CHOSEN[props.kind], FOCUS[props.kind], className);
   const body = (
     <>

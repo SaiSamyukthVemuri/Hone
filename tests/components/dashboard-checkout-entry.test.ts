@@ -1,6 +1,5 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
-import { accessibleName } from "@/tests/helpers/accessible-name";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
@@ -44,7 +43,7 @@ async function render(
   ));
 }
 function button(label: string) {
-  const match = [...host.querySelectorAll("button")].find(button => accessibleName(button) === label);
+  const match = [...host.querySelectorAll("button")].find(button => button.textContent === label);
   if (!match) throw new Error(`Missing ${label}`);
   return match;
 }
@@ -268,8 +267,7 @@ describe("checkout for a confirmed dashboard visit", () => {
     complete.mockResolvedValue({ok: true});
     await render("confirmed", past, state, card);
     await click("Checkout");
-    const chosen = host.querySelector('[aria-pressed="true"]');
-    expect(chosen ? accessibleName(chosen) : null).toBe(label);
+    expect(host.querySelector('[aria-pressed="true"]')?.textContent ?? null).toBe(label);
     expect(complete).not.toHaveBeenCalled();
     expect(checkout()).toBeNull();
     await click("Complete appointment");
@@ -335,8 +333,7 @@ describe("checkout for a confirmed dashboard visit", () => {
       await act(async () => resolve({ paymentState: state, cardOnFile: card }));
       expect(button("Card").disabled).toBe(true);
       expect(button("Card").getAttribute("aria-pressed")).toBe("false");
-      const chosen = host.querySelector('[aria-pressed="true"]');
-    expect(chosen ? accessibleName(chosen) : null).toBe(label);
+      expect(host.querySelector('[aria-pressed="true"]')?.textContent ?? null).toBe(label);
       expect(host.textContent).toContain(reason);
     });
     it("ignores a read that answers after the dialog was closed and reopened", async () => {
