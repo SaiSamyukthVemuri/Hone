@@ -5,7 +5,7 @@ import { isSyntheticSender, onSyntheticKappa } from "./kappa-simulation";
 import { readOwnSenderReading } from "./sender-approval-read";
 import { pickerProviderKind } from "./sender-picker";
 import { isTollFreeNumber, readOwnStudioSmsSender, type SenderApproval } from "./sender-status";
-import { readSharedNumberSetup } from "./shared-number-setup";
+import { readSharedNumberSetup, type SharedNumberState } from "./shared-number-setup";
 import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsCountry } from "./studio-country";
 import { readStudioSmsPauseState } from "./studio-pause";
@@ -32,10 +32,18 @@ async function simulatedLocalApproval(admin: SupabaseClient, studioId: string, p
   return registration === "Draft" || registration === "Needs changes" ? SIMULATED_APPROVAL[registration] : recorded;
 }
 
+// Constraint: the text sender's rule: Canada only; Hone's list approves on its own except on Kappa.
+async function sharedNumberState(admin: SupabaseClient, studioId: string, country: TextingFacts["country"]): Promise<SharedNumberState> {
+  if (country === "read_failed") return { kind: "unreadable" };
+  if (country !== "CA") return { kind: "not_requested" };
+  return studioMaySendSms(studioId) && !onSyntheticKappa() ? { kind: "approved" } : readSharedNumberSetup(admin, studioId);
+}
+
 const UNREADABLE: Omit<TextingFacts, "switches"> = {
   country: "read_failed",
   sender: "unreadable",
   approval: "unknown",
+  carrierReason: null,
   registrationForm: false,
   shared: { kind: "unreadable" },
   route: { kind: "unreadable" },
@@ -50,13 +58,12 @@ export async function readTextingFacts(input: {
 }): Promise<TextingFacts> {
   const { session, admin, studio } = input;
   try {
-    const [shared, read, resolution, pause, country] = await Promise.all([
-      // Constraint: Hone's list approves on its own; a request on a listed studio never lowers it.
-      studioMaySendSms(studio.id) ? { kind: "approved" as const } : readSharedNumberSetup(admin, studio.id),
+    const country = await readStudioSmsCountry(admin, studio.id);
+    const [shared, read, resolution, pause] = await Promise.all([
+      sharedNumberState(admin, studio.id, country),
       readOwnStudioSmsSender(session, studio.id),
       resolveStudioSmsSender(admin, studio.id),
       readStudioSmsPauseState(admin, studio.id),
-      readStudioSmsCountry(admin, studio.id),
     ]);
     const row = read.ok ? read.sender : null;
     const held = row && (row.status === "active" || row.status === "awaiting_verification") ? row.phone_number : null;
@@ -67,6 +74,7 @@ export async function readTextingFacts(input: {
       country,
       sender: read.ok ? (row ? { status: row.status, phoneNumber: row.phone_number } : null) : "unreadable",
       approval: simulatedLocal ? await simulatedLocalApproval(admin, studio.id, held, reading.approval) : reading.approval,
+      carrierReason: reading.reason,
       registrationForm: simulatedLocal || (isTollFreeNumber(held) && pickerProviderKind(process.env) !== null),
       shared,
       route,

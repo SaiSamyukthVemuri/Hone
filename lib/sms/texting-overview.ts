@@ -20,6 +20,7 @@ export type TextingFacts = {
   country: "CA" | "US" | "missing" | "read_failed";
   sender: { status: SenderStatus; phoneNumber: string | null } | null | "unreadable";
   approval: SenderApproval;
+  carrierReason: string | null;
   registrationForm: boolean;
   shared: SharedNumberState;
   route: TextingRoute;
@@ -157,6 +158,7 @@ function ownVerdict(facts: TextingFacts, sender: OwnSender): Verdict {
       return unready("setting_up", NO_TEXTS, [you("Check your number to see whether setup has finished.", OPEN_NUMBER)]);
   }
   const fix = (text: string) => (facts.registrationForm ? you(text, OPEN_NUMBER) : you("Contact Hone support to finish the registration."));
+  const reason = facts.carrierReason ? ` Reason given: ${facts.carrierReason}` : "";
   switch (facts.approval) {
     case "approved":
       return approvedNotSending();
@@ -167,11 +169,11 @@ function ownVerdict(facts: TextingFacts, sender: OwnSender): Verdict {
         carrier("The phone carrier has to approve your number."),
       ]);
     case "needs_changes":
-      return unready("changes_needed", "The phone carrier asked for changes. No texts go to clients until it approves your number.", [
+      return unready("changes_needed", `The phone carrier asked for changes. No texts go to clients until it approves your number.${reason}`, [
         fix("Correct the details and send them again."),
       ]);
     case "rejected":
-      return unready("changes_needed", "The phone carrier did not approve your number, so no texts go to clients.", [
+      return unready("changes_needed", `The phone carrier did not approve your number, so no texts go to clients.${reason}`, [
         fix("Correct the details and send them again."),
       ]);
     case "suspended":

@@ -65,6 +65,26 @@ describe("readTextingFacts", () => {
     m.listed.mockReturnValue(true);
     expect((await read()).shared.kind).toBe("approved");
   });
+  it("a US studio never carries a shared-number state, listed or not, and its request is never read", async () => {
+    m.country.mockResolvedValue("US");
+    m.request.mockClear();
+    m.request.mockResolvedValue({ kind: "awaiting_approval", requestedAt: "2026-12-21T20:00:00Z" });
+    m.listed.mockReturnValue(true);
+    expect((await read()).shared.kind).toBe("not_requested");
+    expect(m.request).not.toHaveBeenCalled();
+    m.country.mockResolvedValue("read_failed");
+    expect((await read()).shared.kind).toBe("unreadable");
+  });
+  it("on synthetic Kappa being on the list is not an approval: the studio asks, as an unlisted one does", async () => {
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
+    m.listed.mockReturnValue(true);
+    expect((await read()).shared.kind).toBe("not_requested");
+  });
+  it("the carrier's reason for a refusal reaches the owner", async () => {
+    m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender" });
+    m.reading.mockResolvedValue({ approval: "rejected", texting: "none", reason: "Carrier code 30499" });
+    expect(textingOverview(await read()).summary).toContain("Reason given: Carrier code 30499");
+  });
   it("a read that throws is reported as not checked", async () => {
     m.pause.mockRejectedValue(new Error("down"));
     expect(textingOverview(await read()).state).toBe("unavailable");

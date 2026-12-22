@@ -171,7 +171,7 @@ async function card(row: Row | undefined) {
     verification?.reason ?? null,
   );
   const overview = textingOverview({
-    country: "US", sender: row ? { status: row.status, phoneNumber: phone } : null, approval, registrationForm: true,
+    country: "US", sender: row ? { status: row.status, phoneNumber: phone } : null, approval, carrierReason: null, registrationForm: true,
     shared: { kind: "not_requested" }, route: resolution.ok ? { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 } : { kind: "none" },
     pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
   });

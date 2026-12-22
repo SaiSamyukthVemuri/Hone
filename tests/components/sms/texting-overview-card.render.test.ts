@@ -7,7 +7,7 @@ import { textingOverview, type TextingFacts } from "@/lib/sms/texting-overview";
 
 const OWN = "+16045550100";
 const active: TextingFacts = {
-  country: "CA", sender: { status: "active", phoneNumber: OWN }, approval: "approved", registrationForm: false,
+  country: "CA", sender: { status: "active", phoneNumber: OWN }, approval: "approved", carrierReason: null, registrationForm: false,
   shared: { kind: "not_requested" }, route: { kind: "own", phone: OWN }, pause: "not_paused", delivery: "live",
   switches: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_confirmation_emails: true },
 };

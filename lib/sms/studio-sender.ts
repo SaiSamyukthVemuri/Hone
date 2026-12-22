@@ -7,7 +7,7 @@ import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission } from "./studio-allow
 import { SMS_SHARED_SENDER_COUNTRIES_ENV, sharedSenderCountries } from "./shared-sender-countries";
 import { readStudioSmsCountry } from "./studio-country";
 import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
-import { syntheticSharedSender } from "./kappa-simulation";
+import { onSyntheticKappa, syntheticSharedSender } from "./kappa-simulation";
 import { readSharedNumberSetup } from "./shared-number-setup";
 
 export type StudioSenderRefusal =
@@ -70,8 +70,8 @@ async function sharedSenderFor(
   if (permission === "malformed") await alertMalformedAllowlist(env);
   if (permission === "unset") await alertUnsetAllowlist(env);
   if (permission === "malformed") return { ok: false, reason: "no_active_sender" };
-  // Security: a listed studio never consults its request, so no request state can stop its texts.
-  if (permission !== "allowed") {
+  // Security: no request state can stop a listed studio's texts; synthetic Kappa always asks.
+  if (permission !== "allowed" || onSyntheticKappa()) {
     const request = await readSharedNumberSetup(admin, studioId);
     // Constraint: an unreadable request refuses as an unlisted studio always has, so the allowlist alarm still fires.
     if (request.kind === "unreadable") {

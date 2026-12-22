@@ -20,6 +20,6 @@ describe("the business profile step", () => {
   it("in review or approved, it offers only the status check", () => {
     const h = renderToStaticMarkup(createElement(BusinessProfile, { statusLine: "Submitted.", canSubmit: false }) as ReactNode);
     expect(h).not.toContain("Open the business profile form");
-    expect(h).toContain("Check Twilio&#x27;s answer now");
+    expect(h).toContain("Check for an answer now");
   });
 });

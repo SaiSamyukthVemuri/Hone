@@ -78,7 +78,7 @@ const card = (row: Row | undefined, resolution: StudioSenderResolution = NO_SEND
   const approval = senderApproval(resolution, row?.phoneNumber ?? null, campaign);
   const view = presentSenderStatus({ ok: true, sender: row ? asState(row) : null }, approval);
   const overview = textingOverview({
-    country: "CA", sender: row ? { status: row.status, phoneNumber: row.phoneNumber } : null, approval, registrationForm: false,
+    country: "CA", sender: row ? { status: row.status, phoneNumber: row.phoneNumber } : null, approval, carrierReason: null, registrationForm: false,
     shared: { kind: "not_requested" }, route: routeOf(resolution), pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
   });
   return { view, overview, html: renderToStaticMarkup(createElement(TextingOverviewCard, { overview }) as ReactNode), picker: pickerVisibility(view.tone, "fake") };
