@@ -610,7 +610,7 @@ E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continu
 ```
 
 The database must have the migrations production has and none of this release's. The run seeds one Canadian studio on the shared number,
-drives both applications against a fake Twilio, and stops at the first difference from `tests/rehearsal/texting-continuity/expected.ts`.
+drives both applications against a fake Twilio, and stops at the first difference from `tests/db/rehearsal/texting-continuity/expected.ts`.
 It runs the recovery SQL of §6 as printed there, so a change to that SQL is tested by running this again.
 
 ## Known limitations (deliberate, follow-ups)

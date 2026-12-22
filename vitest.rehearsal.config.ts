@@ -10,7 +10,7 @@ if (!app || !path.isAbsolute(app)) throw new Error("REHEARSAL_APP must be the ab
 export default defineConfig({
   test: {
     environment: "node",
-    include: ["tests/rehearsal/**/*.rehearsal.ts"],
+    include: ["tests/db/rehearsal/**/*.rehearsal.ts"],
     pool: "forks",
     fileParallelism: false,
     testTimeout: 300_000,

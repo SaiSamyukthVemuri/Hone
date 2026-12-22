@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-const RUNBOOK = readFileSync(path.resolve(__dirname, "../../../docs/runbooks/sms-p0-activation.md"), "utf8");
+const RUNBOOK = readFileSync(path.resolve(__dirname, "../../../../docs/runbooks/sms-p0-activation.md"), "utf8");
 
 // The SQL an operator copies from the runbook, read from the runbook itself: the first block after the marker, with each <placeholder> filled.
 export function runbookSql(marker: string, values: Record<string, string> = {}): string {

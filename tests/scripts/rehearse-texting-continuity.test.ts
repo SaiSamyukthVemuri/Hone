@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
 import { parseRehearsalArgs, releaseMigrations } from "../../scripts/rehearse-texting-continuity.mjs";
-import { EXPECTED, EXPECTED_WAITLIST } from "../rehearsal/texting-continuity/expected";
-import { RECOVERY, runbookSql } from "../rehearsal/texting-continuity/runbook-sql";
+import { EXPECTED, EXPECTED_WAITLIST } from "../db/rehearsal/texting-continuity/expected";
+import { RECOVERY, runbookSql } from "../db/rehearsal/texting-continuity/runbook-sql";
 
 const LOCAL = { E2E_SUPABASE_URL: "http://127.0.0.1:57701", HONE_LOCAL_DB_URL: "postgresql://postgres:postgres@127.0.0.1:57702/postgres" };
 

@@ -1,7 +1,7 @@
 import { createHmac, randomUUID } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adminQuery, adminTx, seedStudio, type SeededStudio } from "../../db/helpers/harness";
+import { adminQuery, adminTx, seedStudio, type SeededStudio } from "../../helpers/harness";
 import type { Person, WaitlistPerson } from "./expected";
 
 export const SHARED_NUMBER = "+16045550100";

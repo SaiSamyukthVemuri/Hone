@@ -4,10 +4,10 @@ import path from "node:path";
 import { createClient } from "@supabase/supabase-js";
 import type { ReactNode } from "react";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../../e2e/helpers/local-env";
+import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "../../../../e2e/helpers/local-env";
 // @ts-expect-error -- a plain .mjs operator script with no type declarations
-import { compareContinuity } from "../../../scripts/sms-continuity-check.mjs";
-import { adminQuery, closePool, resolveLocalDbUrl } from "../../db/helpers/harness";
+import { compareContinuity } from "../../../../scripts/sms-continuity-check.mjs";
+import { adminQuery, closePool, resolveLocalDbUrl } from "../../helpers/harness";
 import { EXPECTED, EXPECTED_ALERTS, EXPECTED_WAITLIST, RELEASE, type Person, type Stage, type WaitlistPerson } from "./expected";
 import { RECOVERY, runbookSql } from "./runbook-sql";
 import {
@@ -18,7 +18,7 @@ import {
 const STAGE = process.env.REHEARSAL_STAGE as Stage;
 const RELEASE_NOW = RELEASE[STAGE];
 if (!RELEASE_NOW) throw new Error("REHEARSAL_STAGE names no stage");
-const ROOT = path.resolve(__dirname, "../../..");
+const ROOT = path.resolve(__dirname, "../../../..");
 
 const session = vi.hoisted(() => ({ userId: "", studioId: "" }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers({ "x-real-ip": "192.0.2.1" }), cookies: async () => ({ getAll: () => [], get: () => undefined, set: () => undefined }) }));
