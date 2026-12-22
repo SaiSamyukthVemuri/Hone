@@ -173,7 +173,24 @@ describe("telling the owner texting is ready", () => {
     await sync(d);
     expect(notices).toEqual([expect.objectContaining({ studioId: STUDIO, eventType: "texting_ready", dedupeKey: `texting_ready:${SENDER_ID}` })]);
   });
+  it("a refused number says texting needs changes once per refusal, and again only for the next one", async () => {
+    const d = db();
+    const answer = async (status: string) => {
+      provider.script.campaigns = { [MG]: { campaignSid: QE, status } };
+      await sync(d);
+    };
+    await answer("PENDING");
+    await answer("FAILED");
+    await answer("FAILED");
+    expect(notices).toEqual([expect.objectContaining({ studioId: STUDIO, eventType: "texting_needs_changes", title: "Texting needs changes", href: "/settings/integrations/text-messaging" })]);
+    await answer("PENDING");
+    await answer("FAILED");
+    expect(notices.map((n) => n.eventType)).toEqual(["texting_needs_changes", "texting_needs_changes"]);
+    expect(new Set(notices.map((n) => n.dedupeKey)).size).toBe(2);
+  });
   it("a failed or refused record writes no notice", async () => {
+    await sync(db({ writeFails: true }));
+    provider.script.campaigns = { [MG]: { campaignSid: QE, status: "FAILED" } };
     await sync(db({ writeFails: true }));
     expect(notices).toEqual([]);
   });

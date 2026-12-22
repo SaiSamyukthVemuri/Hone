@@ -429,7 +429,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     expect(await sweep()).toEqual({ result: "recorded", status: "approved", activated: true });
     expect(store.live(STUDIO)!.status).toBe("active");
     expect(provider.calls.testSend).toBe(0);
-    expect(await screen(store.live(STUDIO))).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null } });
+    expect(await screen(store.live(STUDIO))).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null, ownNumber: null } });
     expect((await sendToClient()).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentFrom(0)).toBe(chosen);
@@ -481,7 +481,8 @@ describe("recovering a rejected toll-free verification", () => {
     expect(await screen(store.live(STUDIO))).toEqual({ delivers: false, view: { kind: "waiting", path: "toll_free" } });
     expect(await sendToClient()).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(activations).toBe(0);
-    expect(notices).toEqual([]);
+    expect(notices).toEqual([expect.objectContaining({ eventType: "texting_needs_changes", studioId: STUDIO })]);
+    notices.length = 0;
     expect(fetchMock).not.toHaveBeenCalled();
 
     provider.script.tollfreeVerifications = { [chosen]: reading("TWILIO_APPROVED") };
@@ -490,7 +491,7 @@ describe("recovering a rejected toll-free verification", () => {
     await sweep();
     expect(notices).toEqual([expect.objectContaining({ eventType: "texting_ready", dedupeKey: `texting_ready:${store.live(STUDIO)!.id}` })]);
     expect(store.live(STUDIO)!.status).toBe("active");
-    expect(await screen(store.live(STUDIO))).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null } });
+    expect(await screen(store.live(STUDIO))).toEqual({ delivers: true, view: { kind: "ready", texting: "on", number: { kind: "own", phone: chosen }, unfinished: null, ownNumber: null } });
     expect((await sendToClient()).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     expect(sentFrom(0)).toBe(chosen);

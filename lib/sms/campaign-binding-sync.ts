@@ -1,7 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordOpsAlert } from "@/lib/ops/alerts";
-import { notifyTextingReady } from "./texting-ready-notice";
+import { notifyTextingNeedsChanges, notifyTextingReady } from "./texting-ready-notice";
 import { PROVIDER_REQUEST_TIMEOUT_MS, type CampaignReading, type CampaignStatusReader, type TollfreeVerificationReading } from "./provider/types";
 
 
@@ -74,7 +74,7 @@ export type CampaignSyncOutcome =
 
 type LiveSender = { id: string; status: string; phone_number: string | null; messaging_service_sid: string | null };
 type LiveBinding = { sender_id: string; phone_number?: string; checked_at: string | null; campaign_status?: string };
-type LiveRegistration = { sender_id: string; phone_number: string; kind: string; status: string; updated_at: string | null };
+type LiveRegistration = { sender_id: string; phone_number: string; kind: string; status: string; missing_information?: string | null; updated_at: string | null };
 
 const LEGACY_STOPS_UNATTRIBUTED = "legacy_stops_unattributed";
 function refusedForOrder(error: unknown): boolean {
@@ -131,6 +131,11 @@ export async function syncStudioCampaignBinding(args: {
   return syncCampaign({ admin, provider, studioId, sender: live, binding });
 }
 
+const REFUSED_STATUSES: ReadonlySet<string> = new Set(["requires_information", "rejected"]);
+
+// Constraint: the record each check replaces names the decision, so one refusal is told once and the next one again.
+const refusalId = (senderId: string, replaced: string | null | undefined) => `${senderId}:${replaced ?? "first"}`;
+
 async function syncCampaign(args: {
   admin: SupabaseClient;
   provider: CampaignStatusReader;
@@ -166,8 +171,11 @@ async function syncCampaign(args: {
     return { result: "failed", reason: "write_failed" };
   }
   if (row.result !== "recorded") return { result: "refused", reason: row.result };
-  const alreadyVerified = binding?.campaign_status === "verified" && binding.phone_number === sender.phone_number;
-  if (mapped.status === "verified" && !alreadyVerified) await notifyTextingReady({ admin, studioId, approvalId: sender.id });
+  const before = binding?.phone_number === sender.phone_number ? binding.campaign_status : undefined;
+  if (mapped.status === "verified" && before !== "verified") await notifyTextingReady({ admin, studioId, approvalId: sender.id });
+  if (mapped.status === "failed" && before !== "failed" && !TOLL_FREE.test(sender.phone_number)) {
+    await notifyTextingNeedsChanges({ studioId, decisionId: refusalId(sender.id, binding?.checked_at) });
+  }
   return { result: "recorded", status: mapped.status };
 }
 
@@ -222,6 +230,8 @@ async function syncTollfreeVerification(args: {
     return { result: "failed", reason: "write_failed" };
   }
   if (row.result !== "recorded") return { result: "refused", reason: row.result };
+  const sameAnswer = existing?.status === mapped.status && (existing.missing_information ?? null) === mapped.missing;
+  if (REFUSED_STATUSES.has(mapped.status) && !sameAnswer) await notifyTextingNeedsChanges({ studioId, decisionId: refusalId(sender.id, expectedUpdatedAt) });
   if (mapped.status !== "approved" || sender.status !== "awaiting_verification") {
     if (mapped.status === "approved" && existing?.status !== "approved") await notifyTextingReady({ admin, studioId, approvalId: sender.id });
     return { result: "recorded", status: mapped.status };
