@@ -55,6 +55,16 @@ function column(page: Page, practitionerId: string): Locator {
 function header(page: Page, practitionerId: string): Locator {
   return page.locator(`[data-testid="team-day-column-header"][data-practitioner-id="${practitionerId}"]`);
 }
+// The header carries the practitioner's colour as a strip along its top and behind the initials, not as a fill.
+async function headerColour(h: Locator): Promise<string> {
+  const bg = (el: Element) => getComputedStyle(el).backgroundColor;
+  const strip = h.getByTestId("team-day-column-color");
+  await expect(strip).toBeVisible();
+  const colour = await strip.evaluate(bg);
+  expect(colour, "the strip is painted").not.toBe("rgba(0, 0, 0, 0)");
+  expect(await h.getByTestId("team-day-column-avatar").evaluate(bg), "the initials have the strip's colour").toBe(colour);
+  return colour;
+}
 function card(scope: Locator, name: string): Locator {
   return scope.getByRole("button").filter({ hasText: name });
 }
@@ -605,7 +615,7 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
       await expect(h).toContainText(p.name);
       await expect(h).toHaveAttribute("data-color", new RegExp(p.color, "i"));
       await expect(h).toContainText("9:00 AM – 5:00 PM");
-      const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const headerBg = await headerColour(h);
       colours.add(headerBg);
       const workingBand = column(page, p.id).getByTestId("team-day-working-band");
       await expect(workingBand).toHaveCount(1);
@@ -752,7 +762,7 @@ test.describe("capacity-off Day: each column shows that practitioner's own hours
           const span = await band.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`);
           expect(span).toBe(`${offset(p.open)}px+${offset(p.close) - offset(p.open)}px`);
           bands.add(span);
-          const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+          const headerBg = await headerColour(h);
           expect(await band.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
           expect(await tints(column(page, p.id))).toEqual([
             `0px+${offset("09:00")}px`,
