@@ -48,7 +48,6 @@ describe("ics output: user text cannot add a line or a property", () => {
 describe("postcare review link: only a web link is rendered", () => {
   const base: PostcareEmailInputs = {
     bookingReference: "K3M9QX",
-    clientName: "Synthetic Client",
     studioName: "Studio Synthetica",
     studioEmail: null,
     practitionerName: null,

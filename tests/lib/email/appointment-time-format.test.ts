@@ -77,7 +77,6 @@ describe("cancellation email renders the start time with AM/PM", () => {
   it("html includes '11:00 AM' (single time, not a range)", () => {
     const out = buildCancellationEmail({
       bookingReference: "K3M9QX",
-      recipientName: "Sarah Wong",
       clientName: "Sarah Wong",
       studioName: "Willow Electrolysis",
       serviceName: "60-minute electrolysis",
@@ -99,7 +98,6 @@ describe("24h reminder subject + body render with AM/PM", () => {
   it("body carries '11:00 AM'; the subject carries no time (#828 subject rule)", () => {
     const out = build24hReminderEmail({
       bookingReference: "K3M9QX",
-      clientName: "Sarah Wong",
       studioName: "Willow Electrolysis",
       studioAddress: null,
       practitionerName: "Chloe",
@@ -120,7 +118,6 @@ describe("24h reminder subject + body render with AM/PM", () => {
   it("does NOT regress to bare 24h '11:00 to 12:00' in body", () => {
     const out = build24hReminderEmail({
       bookingReference: "K3M9QX",
-      clientName: "Sarah Wong",
       studioName: "Willow Electrolysis",
       studioAddress: null,
       practitionerName: "Chloe",
@@ -142,7 +139,6 @@ describe("2h reminder subject + body render with AM/PM", () => {
   it("body carries '11:00 AM'; the subject carries no time (#828 subject rule)", () => {
     const out = build2hReminderEmail({
       bookingReference: "K3M9QX",
-      clientName: "Sarah Wong",
       studioName: "Willow Electrolysis",
       studioAddress: null,
       practitionerName: "Chloe",
@@ -165,7 +161,6 @@ describe("postcare email greeting renders the appointment time with AM/PM", () =
   it("html and text bodies include '11:00 AM'", () => {
     const out = buildPostcareEmail({
       bookingReference: "K3M9QX",
-      clientName: "Sarah Wong",
       studioName: "Willow Electrolysis",
       studioEmail: "willow@example.com",
       practitionerName: "Chloe",

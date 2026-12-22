@@ -12,7 +12,6 @@ export function PostcareSection(props: {
   productRecommendationsText: string | null;
   reviewUrl: string | null;
   reviewPromptText: string | null;
-  clientName: string;
   serviceName: string | null;
   serviceModality: string | null;
   startsAt: string;
@@ -26,7 +25,6 @@ export function PostcareSection(props: {
   appointmentStatus: string | null;
 }) {
   const preview = buildPostcareEmail({
-    clientName: props.clientName,
     studioName: props.studioName,
     studioEmail: props.studioEmail,
     practitionerName: props.practitionerName,

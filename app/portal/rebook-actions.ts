@@ -806,7 +806,7 @@ export async function bookAnotherAppointmentAction(
             service: service.service,
             studio,
             practitionerDisplayName,
-            clientName,
+            clientName: notificationName,
             clientEmail,
             cancellationUrl,
             rescheduleUrl,
@@ -873,7 +873,7 @@ export async function bookAnotherAppointmentAction(
           assignedPractitioner.email ||
           "Practitioner",
         practitionerEmail: assignedPractitioner.email as string,
-        clientName,
+        clientName: notificationName,
         clientEmail: clientEmail ?? "",
         clientPhone,
         notes,

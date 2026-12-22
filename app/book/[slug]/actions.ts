@@ -1143,7 +1143,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           service,
           studio,
           practitionerDisplayName,
-          clientName,
+          clientName: notificationName,
           clientEmail: email,
           cancellationUrl,
           rescheduleUrl,
@@ -1200,7 +1200,7 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           assignedPractitioner.email ||
           "Practitioner",
         practitionerEmail: assignedPractitioner.email as string,
-        clientName,
+        clientName: notificationName,
         clientEmail: email,
         clientPhone,
         notes,

@@ -36,6 +36,7 @@ const rpcs: Rpc[] = [];
 const emails: Array<{ kind: string; to: string }> = [];
 const practitionerRow: { display_name: string | null; email: string } = { display_name: "Chloe", email: "chloe@studio.test" };
 const confirmationPayloads: Array<{ practitionerDisplayName: string | null; intakeUrl?: string | null }> = [];
+const mailedNames: Array<string | null> = [];
 let intakesIssued = 0;
 const notifications: Array<{ clientId: string; appointmentId: string }> = [];
 const slotCalls: Array<{ dateStr: string; durationMinutes: number }> = [];
@@ -58,6 +59,7 @@ const scenario = {
     expiresAt: new Date(Date.now() + 86_400_000).toISOString(),
   } as Session | null,
   clientArchived: false,
+  preferredName: null as string | null,
   firstVisit: false,
   pricingRows: [] as { studio_id: string; client_id: string; service_name: string; effective_from: string }[],
   pricingReadError: null as { code: string } | null,
@@ -165,6 +167,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
       data: {
         id: SESSION_CLIENT,
         name: "Returning Client",
+        preferred_name: scenario.preferredName,
         email: scenario.clientEmail,
         phone: scenario.clientPhone,
         sms_consent_at: scenario.smsConsentAt,
@@ -486,17 +489,19 @@ vi.mock("@/lib/treatment-time/queries", () => ({
   getTreatmentTimeContextForEmail: async () => ({ sessionCount: 0, totalMinutes: 0 }),
 }));
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendBookingConfirmationToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null; intakeUrl: string | null }) => {
+  sendBookingConfirmationToClient: async (p: { clientName: string; clientEmail: string; practitionerDisplayName: string | null; intakeUrl: string | null }) => {
     if (throwIn.has("confirmation_email")) throw new TypeError("sender blew up");
     confirmationPayloads.push({ practitionerDisplayName: p.practitionerDisplayName, intakeUrl: p.intakeUrl });
     emails.push({ kind: "client_confirmation", to: p.clientEmail });
+    mailedNames.push(p.clientName);
     return scenario.confirmationEmailOk
       ? { ok: true }
       : { ok: false, error: "provider refused", retryable: true };
   },
-  sendBookingNotificationToPractitioner: async (p: { practitionerEmail: string }) => {
+  sendBookingNotificationToPractitioner: async (p: { clientName: string; practitionerEmail: string }) => {
     if (throwIn.has("practitioner_email")) throw new TypeError("sender blew up");
     emails.push({ kind: "practitioner_notification", to: p.practitionerEmail });
+    mailedNames.push(p.clientName);
     return { ok: true };
   },
   recordEmailAttempt: async () => {
@@ -542,6 +547,8 @@ beforeEach(() => {
   cardGate.verify.mockReset();
   reads.length = 0;
   confirmationPayloads.length = 0;
+  mailedNames.length = 0;
+  scenario.preferredName = null;
   intakesIssued = 0;
   practitionerRow.display_name = "Chloe";
   practitionerRow.email = "chloe@studio.test";
@@ -646,6 +653,13 @@ describe("B. the appointment belongs to the EXACT session client", () => {
     expect(notifications).toEqual([
       { clientId: SESSION_CLIENT, appointmentId: APPOINTMENT_ID },
     ]);
+  });
+});
+describe("booking mail is handed the preferred name (HON-58)", () => {
+  it.each([["Mia Bern", "Mia Bern"], [null, "Returning Client"]])("preferred %s: both emails are handed %s", async (preferred, expected) => {
+    scenario.preferredName = preferred;
+    expect((await bookAnotherAppointmentAction(form())).ok).toBe(true);
+    expect(mailedNames).toEqual([expected, expected]);
   });
 });
 describe("C. a forged browser client identity is ignored", () => {

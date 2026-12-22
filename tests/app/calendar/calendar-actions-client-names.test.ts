@@ -72,14 +72,15 @@ describe("the other calendar actions that read a client's name", () => {
     expect(reads.length, "the booking lookup and the cancellation lookup").toBeGreaterThanOrEqual(2);
     for (const cols of reads) {
       expect(cols).not.toContain("*");
-      expect(cols).not.toMatch(/legal|preferred/i);
+      expect(cols).not.toMatch(/legal/i);
     }
   });
-  it("the booking and cancellation lookups use the stored name only for the client's own email, never for a staff screen", () => {
-    const bookLookup = src.indexOf('.select("id, name, email, phone, sms_consent_at, sms_opted_out_at")');
-    const cancelLookup = src.indexOf('.select("name, email")');
+  it("the booking and cancellation lookups read the preferred name and hand the emails the display name, never the stored one", () => {
+    const bookLookup = src.indexOf('.select("id, name, preferred_name, email, phone, sms_consent_at, sms_opted_out_at")');
+    const cancelLookup = src.indexOf('.select("name, preferred_name, email")');
     expect(bookLookup).toBeGreaterThan(0);
     expect(cancelLookup).toBeGreaterThan(0);
-    expect(src.slice(bookLookup, bookLookup + 6000)).not.toMatch(/return\s*\{[^}]*client\.name/);
+    expect(src).not.toMatch(/\bclient\??\.name\b/);
+    expect(src.match(/clientName: clientDisplayName\(client\)/g) ?? []).toHaveLength(2);
   });
 });
