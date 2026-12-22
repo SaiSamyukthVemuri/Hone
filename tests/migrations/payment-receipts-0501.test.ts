@@ -29,7 +29,7 @@ describe("0501 payment receipts release contract", () => {
       "payment_receipt_current_state(uuid, text, uuid)", "payment_receipt_issue_core(uuid, text, uuid)",
       "payment_receipt_refunds(uuid, text, uuid)"]) {
       expect(up).toContain(`revoke all privileges on function public.${fn} from public, anon, authenticated, service_role;`);
-      expect(up).not.toMatch(new RegExp(`grant execute on function public\\.${fn.replace(/[()]/g, "\\$&")}`));
+      expect(up).not.toContain(`grant execute on function public.${fn}`);
     }
     expect(up).not.toMatch(/grant (insert|update|delete|all)/i);
   });
