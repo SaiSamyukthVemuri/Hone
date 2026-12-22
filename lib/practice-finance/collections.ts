@@ -3,7 +3,7 @@ import { addDays } from "@/lib/booking/tz";
 import { daysBetween } from "@/lib/business-analytics/period";
 
 import { monthSegments, type Period } from "./period";
-import { revenueForPeriod, type RevenueBook } from "./revenue";
+import { revenueForPeriod, type PaymentMethodKey, type RevenueBook, type RevenueEntry } from "./revenue";
 
 export type CollectionUnit = "day" | "week" | "month";
 export const COLLECTION_UNITS: readonly CollectionUnit[] = ["day", "week", "month"];
@@ -41,4 +41,15 @@ function daySpans(period: Period, unit: "day" | "week"): Period[] {
     start = addDays(last, 1);
   }
   return out;
+}
+
+export type CollectedView = "net" | "gross" | "refunds" | PaymentMethodKey;
+export type CollectedRow = { readonly appointmentId: string | null; readonly date: string; readonly practitioner: string; readonly feeOnly: boolean; readonly cents: number };
+
+export function collectedRows(entries: readonly RevenueEntry[], view: CollectedView): CollectedRow[] {
+  const centsOf = (e: RevenueEntry) => (view === "net" ? e.netCollectedCents : view === "gross" ? e.grossCollectedCents : view === "refunds" ? -e.refundsCents : e.methods?.[view] ?? 0);
+  return entries
+    .filter((e) => (view === "net" ? e.grossCollectedCents !== 0 : centsOf(e) !== 0))
+    .map((e) => ({ appointmentId: e.appointmentId ?? null, date: e.date, practitioner: e.practitioner, feeOnly: e.feeOnly === true, cents: centsOf(e) }))
+    .sort((a, b) => b.date.localeCompare(a.date));
 }

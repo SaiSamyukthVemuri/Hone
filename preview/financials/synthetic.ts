@@ -101,13 +101,13 @@ export function activityFrom(list: readonly SyntheticVisit[]): AppointmentFact[]
 export function revenueFrom(list: readonly SyntheticVisit[], taxKnown: boolean, activity: readonly AppointmentFact[] = []): RevenueBook {
   const fees: RevenueEntry[] = activity.filter((a) => a.feeChargedCents > 0).map((a) => ({
     appointmentId: a.id, practitionerId: a.practitionerId, feeOnly: true, date: a.localDate, practitioner: a.practitioner, grossCollectedCents: a.feeChargedCents, refundsCents: 0, netCollectedCents: a.feeChargedCents,
-    waivedCents: 0, unresolvedCount: 0, treatmentMinutes: null, taxCollectedCents: taxKnown ? 0 : null,
+    waivedCents: 0, unresolvedCount: 0, treatmentMinutes: null, taxCollectedCents: taxKnown ? 0 : null, methods: { card: a.feeChargedCents }, feeGrossCents: a.feeChargedCents,
   }));
   const visits: RevenueEntry[] = list.map((v) => {
     const net = v.cents - v.refund;
     return {
       appointmentId: v.id, practitionerId: pid(v.practitioner), date: v.date, practitioner: v.practitioner, grossCollectedCents: v.cents, refundsCents: v.refund, netCollectedCents: net,
-      waivedCents: 0, unresolvedCount: 0, treatmentMinutes: v.minutes,
+      waivedCents: 0, unresolvedCount: 0, treatmentMinutes: v.minutes, methods: { [v.method]: v.cents },
       taxCollectedCents: taxKnown ? inclusiveTaxMinor(v.cents, 13) - inclusiveTaxMinor(v.refund, 13) : null,
     };
   });
@@ -242,4 +242,9 @@ export function syntheticStudio(opts: { multi: boolean; taxKnown: boolean }): { 
       importBatches: [{ id: IMPORT_ID, createdAt: "2026-12-10T20:00:00Z", source: "Notion: Willow Bookkeeping (synthetic sample).csv", expenseCount: 0, incomeCount: 2, reversedAt: null }],
     },
   };
+}
+
+export function emptyStudio(): { data: PracticeFinanceData; visits: SyntheticVisit[] } {
+  const { data } = syntheticStudio({ multi: false, taxKnown: false });
+  return { visits: [], data: { ...data, expenses: [], recurring: [], income: [], inbox: [], importBatches: [], budgets: { monthly: [], revenueTargetMonthlyCents: null, currency: null }, activity: { status: "available", appointments: [] }, revenue: revenueFrom([], false) } };
 }

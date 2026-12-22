@@ -6,7 +6,8 @@ import type { PracticeExpense } from "@/lib/practice-finance/expense";
 
 import { memoryApi } from "./memory-api";
 import { NOTION_SAMPLE_CSV } from "./notion-sample";
-import { syntheticStudio } from "./synthetic";
+import { emptyStudio, syntheticStudio } from "./synthetic";
+import { syntheticReads, type ReadMode } from "./synthetic-overview";
 import "./preview.css";
 
 const WIDTHS = { Desktop: "100%", iPad: "820px", Phone: "390px" } as const;
@@ -23,27 +24,30 @@ function Toggle<T extends string>({ label, value, options, onChange }: { label: 
 }
 
 function Preview() {
-  const [studio, setStudio] = useState<"Solo" | "Two practitioners">("Solo");
+  const [studio, setStudio] = useState<"Solo" | "Two practitioners" | "New studio">("Solo");
+  const [reads, setReads] = useState<ReadMode>("Working");
   const [tax, setTax] = useState<"Not separated yet" | "Separated">("Not separated yet");
   const [width, setWidth] = useState<keyof typeof WIDTHS>("Desktop");
   const [log, setLog] = useState<string[]>([]);
   const expensesRef = useRef<readonly PracticeExpense[]>([]);
-  const { data, visits } = useMemo(() => syntheticStudio({ multi: studio !== "Solo", taxKnown: tax === "Separated" }), [studio, tax]);
+  const { data, visits } = useMemo(() => (studio === "New studio" ? emptyStudio() : syntheticStudio({ multi: studio !== "Solo", taxKnown: tax === "Separated" })), [studio, tax]);
+  const overview = useMemo(() => syntheticReads(data, visits, studio === "Two practitioners", reads), [data, visits, studio, reads]);
   expensesRef.current = data.expenses;
-  const api = useMemo(() => memoryApi(data, visits, { expenses: () => expensesRef.current, categories: () => data.categories, income: () => data.income }, (s) => setLog((l) => [s, ...l].slice(0, 4))), [data, visits]);
+  const api = useMemo(() => memoryApi(data, visits, { expenses: () => expensesRef.current, categories: () => data.categories, income: () => data.income }, (s) => setLog((l) => [s, ...l].slice(0, 4)), overview), [data, visits, overview]);
   return (
     <div className="min-h-screen bg-surface-sunken">
       <header className="sticky top-0 z-10 flex flex-wrap items-center gap-4 border-b border-line bg-surface px-4 py-2">
         <strong className="text-sm">Hone Books preview</strong>
         <span className="rounded-full bg-warning-surface px-2 py-0.5 text-xs text-warning-fg">Synthetic data · nothing is saved or sent</span>
-        <Toggle label="Studio" value={studio} options={["Solo", "Two practitioners"] as const} onChange={setStudio} />
+        <Toggle label="Studio" value={studio} options={["Solo", "Two practitioners", "New studio"] as const} onChange={setStudio} />
         <Toggle label="Screen" value={width} options={["Desktop", "iPad", "Phone"] as const} onChange={setWidth} />
         <Toggle label="HST" value={tax} options={["Not separated yet", "Separated"] as const} onChange={setTax} />
+        <Toggle label="Reads" value={reads} options={["Working", "Failed", "Loading"] as const} onChange={setReads} />
         <a className="text-xs underline underline-offset-4" download="willow-bookkeeping-synthetic.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(NOTION_SAMPLE_CSV)}`}>Sample Notion export (synthetic)</a>
       </header>
       {log.length > 0 ? <div role="status" aria-live="polite" className="px-4 pt-2 text-xs text-fg-muted">{log[0]}</div> : null}
       <main className="mx-auto my-4 rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-6" style={{ maxWidth: WIDTHS[width] }}>
-        <PracticeFinanceApp key={`${studio}-${tax}`} data={data} api={api} />
+        <PracticeFinanceApp key={`${studio}-${tax}-${reads}`} data={data} api={api} reads={overview.reads} />
       </main>
     </div>
   );

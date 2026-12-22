@@ -5,7 +5,7 @@ vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 
 import { addDays, localDateString, utcInstantFromLocal } from "@/lib/booking/tz";
 import { summarizeServiceValue } from "@/lib/finance/practice-money";
-import { AHEAD_DAYS, SERVICE_SCOPES, VISIT_BUCKETS, aheadPeriod, aheadWeeks, centsIn, overviewRange, scopePeriod, serviceTotals, sumOf, visitsIn, visitsInGroup, type ServiceBook } from "@/lib/practice-finance/service-book";
+import { AHEAD_DAYS, SERVICE_SCOPES, VISIT_BUCKETS, aheadPeriod, aheadSpans, centsIn, overviewRange, scopePeriod, serviceTotals, sumOf, visitsIn, visitsInGroup, type ServiceBook } from "@/lib/practice-finance/service-book";
 import { buildServiceBook, type VisitRow } from "@/lib/practice-finance/service-book-build";
 
 const row = (id: string, starts_at: string, status: string, price: number | null | "no-service" = 10000, over: Partial<VisitRow> = {}): VisitRow => ({
@@ -87,12 +87,13 @@ describe("every visit lands in exactly one bucket and every figure is the sum of
       const { book } = randomStudio(seed);
       for (const days of AHEAD_DAYS) {
         const window = visitsIn(book, aheadPeriod(book.today, days))!;
-        const weeks = aheadWeeks(book.visits, book.today, days);
+        const spans = aheadSpans(book.visits, book.today, days);
         const total = sumOf(window, "upcoming");
-        expect(weeks.reduce((n, w) => n + w.cents, 0)).toBe(total.cents);
-        expect(weeks.reduce((n, w) => n + w.visits, 0)).toBe(total.visits);
-        expect(weeks[0]!.start).toBe(book.today);
-        expect(weeks.at(-1)!.end).toBe(addDays(book.today, days - 1));
+        expect(spans.reduce((n, w) => n + w.cents, 0)).toBe(total.cents);
+        expect(spans.reduce((n, w) => n + w.visits, 0)).toBe(total.visits);
+        expect(spans[0]!.start).toBe(book.today);
+        expect(spans.at(-1)!.end).toBe(addDays(book.today, days - 1));
+        expect(spans).toHaveLength(days === 7 ? 7 : Math.ceil(days / 7));
       }
     }
   });

@@ -29,6 +29,15 @@ export function shortDate(iso: string): string {
   return `${MONTHS[m - 1]} ${d}, ${y}`;
 }
 
+export function dayLabel(iso: string): string {
+  const [, m, d] = iso.split("-").map(Number) as [number, number, number];
+  return `${MONTHS[m - 1]} ${d}`;
+}
+export function rangeLabel(p: { start: string; end: string }): string {
+  if (p.start === p.end) return dayLabel(p.start);
+  return p.start.slice(0, 7) === p.end.slice(0, 7) ? `${dayLabel(p.start)} to ${Number(p.end.slice(8))}` : `${dayLabel(p.start)} to ${dayLabel(p.end)}`;
+}
+
 export function columnLabel(c: { key: string; start: string; end: string; wholeMonth: boolean }): string {
   if (c.key === "total") return "Total";
   if (c.wholeMonth) return monthLabel(c.key);

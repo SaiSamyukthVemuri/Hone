@@ -6,7 +6,6 @@ import { Donut } from "@/components/charts/donut";
 import { TrendChart, type TrendSeries } from "@/components/charts/trend-chart";
 import { cx, CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base";
 import { STATUS_DATA_TONE, seriesTone, type DataTone } from "@/components/ui/data-tone";
-import { Explain } from "@/components/ui/explain";
 import { MetricTile } from "@/components/ui/metric-tile";
 import { Panel } from "@/components/ui/panel";
 import { Progress } from "@/components/ui/progress";
@@ -36,13 +35,12 @@ const VIEWS = [
 const INCOME_TONES: readonly DataTone[] = ["positive", "result", "comparison"];
 
 export function OverviewPanel({
-  overview, currency, taxLabel, multi, outstandingHref, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, period,
+  overview, currency, taxLabel, multi, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, period,
 }: {
   overview: Overview;
   currency: string;
   taxLabel: string;
   multi: boolean;
-  outstandingHref: string | null;
   profitability: Profitability | null;
   budgets: BudgetView;
   onDrill: (q: DrillQuery, title: string, total: number) => void;
@@ -172,12 +170,6 @@ export function OverviewPanel({
               {o.byPractitioner.map((x) => <li key={x.key}><button type="button" onClick={() => onDrill({ kind: "income", ...period, practitioner: x.key, source: "hone" }, x.name, x.cents)} className={cx("flex w-full justify-between rounded-md hover:bg-surface-sunken", FOCUS_RING)}><span>{x.name}</span><b className="tabular-nums">{m(x.cents)}</b></button></li>)}
             </ul>
           ) : null}
-        </Panel>
-        <Panel title="Outstanding payments">
-          {outstandingHref ? <a href={outstandingHref} className="text-sm underline underline-offset-4">See balances still owed</a> : (
-            <p className="text-sm text-fg-muted">Balances still owed will show here once Hone&apos;s Outstanding list is available. Until then, unpaid visits are not counted as money in.</p>
-          )}
-          <Explain summary="Why aren't unpaid balances counted?">Books uses money received, the same as Statements. Money owed is listed separately so it is never counted twice.</Explain>
         </Panel>
       </div>
     </div>

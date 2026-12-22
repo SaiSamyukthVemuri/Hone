@@ -82,16 +82,17 @@ export type AheadDays = (typeof AHEAD_DAYS)[number];
 
 export const aheadPeriod = (today: string, days: number): Period => ({ start: today, end: addDays(today, days - 1) });
 
-export type AheadWeek = Period & ValueSum;
+export type AheadSpan = Period & ValueSum;
 
-export function aheadWeeks(visits: readonly ServiceVisit[], today: string, days: number): AheadWeek[] {
+export function aheadSpans(visits: readonly ServiceVisit[], today: string, days: number): AheadSpan[] {
   const last = aheadPeriod(today, days).end;
-  const weeks: AheadWeek[] = [];
-  for (let start = today; start <= last; start = addDays(start, 7)) {
-    const end = addDays(start, 6) < last ? addDays(start, 6) : last;
-    weeks.push({ start, end, ...sumOf(visits.filter((v) => v.date >= start && v.date <= end), "upcoming") });
+  const step = days <= 7 ? 1 : 7;
+  const spans: AheadSpan[] = [];
+  for (let start = today; start <= last; start = addDays(start, step)) {
+    const end = addDays(start, step - 1) < last ? addDays(start, step - 1) : last;
+    spans.push({ start, end, ...sumOf(visits.filter((v) => v.date >= start && v.date <= end), "upcoming") });
   }
-  return weeks;
+  return spans;
 }
 
 export function overviewRange(today: string): Period {

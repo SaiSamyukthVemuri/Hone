@@ -1,17 +1,20 @@
 "use client";
 
 import { useState } from "react";
-import type { PracticeFinanceApi } from "@/components/practice-finance/api";
+import type { OverviewReads, PracticeFinanceApi } from "@/components/practice-finance/api";
 import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
 import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
+import { readOutstandingAction, readServiceBookAction } from "./overview-actions";
 
-export function BooksClient({ data, studioId }: { data: PracticeFinanceData; studioId: string }) {
+export function BooksClient({ data, reads, studioId }: { data: PracticeFinanceData; reads: OverviewReads; studioId: string }) {
   const [incomplete, setIncomplete] = useState<string | null>(null);
   if (incomplete) return <section role="status">{incomplete}</section>;
   const api: PracticeFinanceApi = {
+    loadServiceBook: (start, end) => readServiceBookAction(studioId, start, end),
+    loadOutstanding: () => readOutstandingAction(studioId),
     saveExpense: (input) => saveExpenseAction(input),
     voidExpense: (id) => voidExpenseAction(id),
     reconcileCurrency: (input) => reconcileCurrencyAction(input),
@@ -67,5 +70,5 @@ export function BooksClient({ data, studioId }: { data: PracticeFinanceData; stu
       return { ok: true };
     },
   };
-  return <PracticeFinanceApp data={data} api={api} />;
+  return <PracticeFinanceApp data={data} api={api} reads={reads} />;
 }
