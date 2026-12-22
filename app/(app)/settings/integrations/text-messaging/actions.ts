@@ -32,11 +32,12 @@ import {
   pickerSelect,
   type PickerContext,
 } from "@/lib/sms/sender-picker";
-import { pickerMessage, testCodeMessage, type PickerActionState, type TestCodeState } from "@/lib/sms/sender-picker-copy";
+import { pickerMessage, SIMULATED_PASS_CODE, testCodeMessage, type PickerActionState, type SetupFieldErrors, type TestCodeRefusal, type TestCodeState } from "@/lib/sms/sender-picker-copy";
 import { syncStudioCampaignBinding } from "@/lib/sms/campaign-binding-sync";
 import { readOwnSenderReading } from "@/lib/sms/sender-approval-read";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
+import { ownNumberErrors } from "./setup-fields";
 import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
 import {
   approvedProfileSid,
@@ -99,6 +100,13 @@ const identity = (form: FormData) => ({
   confirmed: text(form, "confirmIdentity") === "yes",
 });
 
+const refusedCode = (reason: TestCodeRefusal): TestCodeState => ({ ok: false, message: testCodeMessage({ ok: false, reason }), reason });
+
+const FIELD_REFUSALS: ReadonlySet<string> = new Set(["identity_invalid", "identity_not_confirmed", "consent_required"]);
+function refusedFields(out: { ok: boolean; reason?: string }, form: FormData): { fieldErrors?: SetupFieldErrors } {
+  return !out.ok && FIELD_REFUSALS.has(out.reason ?? "") ? { fieldErrors: ownNumberErrors(form) } : {};
+}
+
 async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shared" | "none" | "paused"> {
   if (!out.ok) return "none";
   try {
@@ -122,12 +130,16 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
   const page = Number(text(form, "page") || "0");
   const out = await pickerSearch(ctx, { country: text(form, "country"), areaCode: text(form, "areaCode").trim() || null, page });
   if (!out.ok) return { ok: false, message: pickerMessage(out) };
+  const typedAreaCode = text(form, "areaCode").trim();
+  const noneFound = typedAreaCode
+    ? `No numbers are available in area code ${typedAreaCode} right now. Try another area code, or leave it blank.`
+    : "No numbers are available right now. Try again in a few minutes.";
   return {
     ok: true,
-    message: out.candidates.length ? null : "No numbers are available right now. Try again in a few minutes.",
+    message: out.candidates.length ? null : noneFound,
     candidates: out.candidates.map((c) => ({ phoneNumber: c.phoneNumber, formatted: c.formatted, locality: c.locality, region: c.region })),
     country: ctx.confirmedCountry ?? undefined,
-    areaCode: text(form, "areaCode").trim() || null,
+    areaCode: typedAreaCode || null,
     page,
     hasMore: out.hasMore,
   };
@@ -160,7 +172,7 @@ export async function selectSenderNumberAction(_prev: PickerActionState, form: F
   }
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");
-  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)) };
+  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)), ...refusedFields(out, form) };
 }
 
 export async function connectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
@@ -208,14 +220,14 @@ async function connectNumber(
   });
   if (out.ok) await checkCampaignAfterSetup(ctx.actor.studioId);
   revalidatePath("/settings/integrations/text-messaging");
-  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)) };
+  return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)), ...refusedFields(out, form) };
 }
 
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
   const ctx = await context();
-  if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
+  if (!("actor" in ctx)) return refusedCode("not_owner");
   const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
-  if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
+  if (!provider) return refusedCode("sender_not_ready");
   const out = await startOwnerTestVerification({
     store: ctx.testVerifications,
     provider,
@@ -226,16 +238,21 @@ export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeS
     ownerUserId: ctx.actor.userId,
     phone: typeof phone === "string" ? phone : "",
   });
-  if (!out.ok) return { ok: false, message: testCodeMessage(out) };
-  const step = pickerProviderKind(ctx.env) === "fake" ? "simulated" : "sent";
-  return { ok: true, message: testCodeMessage({ ok: true, step }), verificationId: out.verificationId };
+  if (!out.ok) return refusedCode(out.reason);
+  const simulated = pickerProviderKind(ctx.env) === "fake";
+  return {
+    ok: true,
+    message: testCodeMessage({ ok: true, step: simulated ? "simulated" : "sent" }),
+    verificationId: out.verificationId,
+    ...(simulated ? { simulation: { passCode: SIMULATED_PASS_CODE } } : {}),
+  };
 }
 
 export async function checkTestNumberCodeAction(input: { verificationId: string; phone: string; code: string }): Promise<TestCodeState> {
   const ctx = await context();
-  if (!("actor" in ctx)) return { ok: false, message: testCodeMessage({ ok: false, reason: "not_owner" }) };
+  if (!("actor" in ctx)) return refusedCode("not_owner");
   const provider = ctx.provider ? pickerVerificationProvider(pickerProviderKind(ctx.env)) : null;
-  if (!provider) return { ok: false, message: testCodeMessage({ ok: false, reason: "sender_not_ready" }) };
+  if (!provider) return refusedCode("sender_not_ready");
   const verificationId = typeof input?.verificationId === "string" ? input.verificationId : "";
   const out = await checkOwnerTestVerification({
     store: ctx.testVerifications,
@@ -247,7 +264,7 @@ export async function checkTestNumberCodeAction(input: { verificationId: string;
     phone: typeof input?.phone === "string" ? input.phone : "",
     code: typeof input?.code === "string" ? input.code : "",
   });
-  if (!out.ok) return { ok: false, message: testCodeMessage(out) };
+  if (!out.ok) return refusedCode(out.reason);
   return { ok: true, message: testCodeMessage({ ok: true, step: "verified" }), verificationId, verified: true };
 }
 

@@ -9,8 +9,12 @@ import {
   STUDIO_WIDE_SCOPE,
 } from "@/components/settings/view-heading";
 import { SmsSenderStatusCard } from "../SmsSenderStatusCard";
+import { NumberChoice } from "./NumberChoice";
 import { SenderPicker } from "./SenderPicker";
 import { PickerUnavailableNotice } from "./SenderPickerSteps";
+import { SetupProgress } from "./SetupSteps";
+import { SharedNumberSetup } from "./SharedNumberSetup";
+import type { SetupFacts } from "./setup-steps";
 import { TollFreeVerification } from "./TollFreeVerification";
 import { BusinessProfile } from "./BusinessProfile";
 import { SyntheticVerification } from "./SyntheticVerification";
@@ -27,6 +31,8 @@ import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { tollFreeVerificationOpen } from "@/lib/sms/toll-free-verification-open";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { ownerTextingConfigured, ownerTextingEligible, projectOwnerTextingState } from "@/lib/sms/owner-texting-state";
+import { readSharedNumberSetup, type SharedNumberState } from "@/lib/sms/shared-number-setup";
+import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
 import { studioMaySendSms } from "@/lib/sms/studio-allowlist";
 import { outboundSmsDeliveryAuthorized } from "@/lib/sms/twilio";
 import {
@@ -53,6 +59,12 @@ export default async function TextMessagingSetupPage() {
     provider && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
   ]);
   const jurisdiction = await getStudioPaymentJurisdiction(studio.id);
+  const country = jurisdiction.ok ? jurisdiction.jurisdiction.country : null;
+  const [identity, sharedRead] = await Promise.all([
+    readStudioSmsIdentity(admin, studio.id),
+    country === "CA" ? readSharedNumberSetup(admin, studio.id) : null,
+  ]);
+  const shared: SharedNumberState = reading.texting === "shared" ? { kind: "approved" } : (sharedRead ?? { kind: "not_requested" });
   const status = presentSenderStatus(smsRead, reading.approval, reading.texting, reading.reason);
   const view = status.status === "provisioning" && recovery
     ? { ...status, headline: "Setup can be resumed", detail: "The previous setup attempt stopped before finishing." }
@@ -93,6 +105,32 @@ export default async function TextMessagingSetupPage() {
       })
     : undefined;
 
+  const offersChoice = country === "CA" && !recovery && (view.tone === "none" || view.tone === "retired");
+  const textingOn = offersChoice ? shared.kind === "approved" && (reading.texting === "shared" || onSyntheticKappa()) : owner?.state === "active";
+  const facts: SetupFacts = {
+    country,
+    path: offersChoice ? "shared" : "own",
+    sender: smsRead.ok ? (sender ? { status: sender.status, phoneNumber: sender.phone_number } : null) : "unreadable",
+    resumable: recovery !== null,
+    claimedNumber: recovery?.attempt.phoneNumber ?? null,
+    approval: reading.approval,
+    simulatedRegistration: registration,
+    detailsConfirmed: identity !== null,
+    mobileVerified: false,
+    shared: shared.kind,
+    texting: reading.texting === "paused" ? "paused" : textingOn ? "on" : "off",
+    openStep: null,
+  };
+  const studioName = studio.name.trim();
+  const prefill = {
+    displayName: identity?.displayName ?? (studioName && studioName.length <= 30 ? studioName : null),
+    helpContact: identity?.helpContact ?? studio.postcare_contact_email ?? null,
+  };
+  const ownNumber = visibility === "picker"
+    ? <SenderPicker country={country} resume={recovery?.attempt ?? null} detailsConfirmed={identity !== null} identityPrefill={prefill} />
+    : <PickerUnavailableNotice visibility={visibility} />;
+  const setupClosed = recoveryUnavailable || view.status === "awaiting_verification" || view.status === "suspended";
+
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE}>
@@ -111,28 +149,25 @@ export default async function TextMessagingSetupPage() {
         view={step ? { ...view, tone: step.tone, headline: step.headline, detail: step.detail, recovery: "none" } : view}
         owner={owner && step ? { ...owner, label: step.label, instruction: step.instruction } : owner}
       />
-      {verificationOpen && profile !== "error" ? (
-        <BusinessProfile
-          key={studio.id}
-          statusLine={customerProfileStatusLine(profileStatus)}
-          canSubmit={pickerProviderKind(process.env) !== null && (profileStatus === null || profileStatus === "draft" || profileStatus === "rejected")}
-          simulatedPending={simulated && (profileStatus === "pending_review" || profileStatus === "in_review")}
-        />
-      ) : null}
-      {verificationOpen ? <TollFreeVerification key={studio.id} canSubmit={canSubmitVerification} simulatedPending={simulated && reading.approval === "pending"} /> : null}
-      {registration ? <SyntheticVerification title="Carrier registration" form="number" recorded={registration} /> : null}
+      <SetupProgress key={`setup-${studio.id}`} facts={facts}>
+        {verificationOpen && profile !== "error" ? (
+          <BusinessProfile
+            key={studio.id}
+            statusLine={customerProfileStatusLine(profileStatus)}
+            canSubmit={pickerProviderKind(process.env) !== null && (profileStatus === null || profileStatus === "draft" || profileStatus === "rejected")}
+            simulatedPending={simulated && (profileStatus === "pending_review" || profileStatus === "in_review")}
+          />
+        ) : null}
+        {verificationOpen ? <TollFreeVerification key={studio.id} canSubmit={canSubmitVerification} simulatedPending={simulated && reading.approval === "pending"} /> : null}
+        {registration ? <SyntheticVerification title="Carrier registration" form="number" recorded={registration} /> : null}
+        {recoveryUnavailable && view.recovery === "retry" && (
+          <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
+        )}
+        {setupClosed ? null : offersChoice ? (
+          <NumberChoice shared={<SharedNumberSetup state={shared} prefill={prefill} timezone={studio.timezone} />} own={ownNumber} />
+        ) : ownNumber}
+      </SetupProgress>
       {simulatorVisits ? <TextSimulator visits={simulatorVisits} /> : null}
-      {recoveryUnavailable && view.recovery === "retry" && (
-        <p className="text-sm">Hone could not load the saved setup. Reload to try again.</p>
-      )}
-      {!recoveryUnavailable && (visibility === "picker" ? <SenderPicker
-          country={jurisdiction.ok ? jurisdiction.jurisdiction.country : null}
-          resume={recovery?.attempt ?? null}
-          identityPrefill={{
-            displayName: studio.name && studio.name.trim().length <= 30 ? studio.name.trim() : null,
-            helpContact: studio.postcare_contact_email ?? null,
-          }}
-        /> : <PickerUnavailableNotice visibility={visibility} />)}
     </section>
   );
 }

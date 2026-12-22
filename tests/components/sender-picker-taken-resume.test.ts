@@ -36,19 +36,20 @@ describe("Codex P2: a resumed claim whose number was taken leaves the owner a wa
     await act(async () => {
       root.render(createElement(SenderPicker, {
         country: "US",
-        identityPrefill: { displayName: null, helpContact: null },
+        identityPrefill: { displayName: "Maple", helpContact: "help@maple.example" },
+        detailsConfirmed: true,
         resume: { phoneNumber: NUMBER, country: "US", areaCode: null, method: "claimed" },
       }));
     });
-    expect(host.textContent).toContain(`Continue setup for ${NUMBER}`);
-    await act(async () => button("Continue choosing this number")!.click());
+    expect(host.textContent).toContain("Finish setting up (844) 555-0123");
     const confirm = host.querySelector(`input[name="phoneNumber"][value="${NUMBER}"]`)?.closest("form") as HTMLFormElement;
     expect(confirm).toBeTruthy();
+    for (const box of confirm.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')) await act(async () => box.click());
     await act(async () => {
       confirm.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     });
     expect(selectAction).toHaveBeenCalledTimes(1);
-    expect(host.textContent).not.toContain(`Continue setup for ${NUMBER}`);
+    expect(host.textContent).not.toContain("Finish setting up");
     expect(host.textContent).toContain(TAKEN_MESSAGE);
     expect(button("Find numbers")).toBeTruthy();
   });

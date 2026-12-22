@@ -20,7 +20,7 @@ describe("the code step", () => {
   });
   it("says what happened for every outcome, and never repeats the number", () => {
     expect(testCodeMessage({ ok: true, step: "sent" })).toBe("We texted a code to that number. Enter it within 10 minutes.");
-    expect(testCodeMessage({ ok: true, step: "verified" })).toBe("Number verified.");
+    expect(testCodeMessage({ ok: true, step: "verified" })).toBe("Mobile number verified.");
     for (const reason of ["invalid_number", "unavailable", "rate_limited", "not_owner", "send_failed", "wrong_code", "expired", "too_many_attempts", "not_found", "invalid_input", "sender_not_ready", "not_allowlisted"] as const) {
       const m = testCodeMessage({ ok: false, reason });
       expect(m.length).toBeGreaterThan(10);

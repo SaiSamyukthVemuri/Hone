@@ -65,7 +65,7 @@ export function TollFreeVerification({ canSubmit, simulatedPending = false }: { 
     <div data-testid="toll-free-verification" className="flex flex-col gap-4 rounded-lg border border-line p-5">
       <h3 className="text-sm font-semibold">Verify the toll-free number</h3>
       {canSubmit && !direct ? (
-        <a className="underline" href={verificationPath}>Open the secure verification page</a>
+        <a className="inline-flex min-h-[44px] items-center underline" href={verificationPath}>Open the secure verification page</a>
       ) : canSubmit ? (
         <>
           <p className="text-sm">
@@ -79,8 +79,8 @@ export function TollFreeVerification({ canSubmit, simulatedPending = false }: { 
               Either way Hone pays for the number and its verification.
             </p>
             {PATHWAYS.map((p) => (
-              <label key={p.value} className="flex items-center gap-2 text-sm">
-                <input type="radio" name="pathway" value={p.value} checked={pathway === p.value} onChange={() => setPathway(p.value)} />
+              <label key={p.value} className="flex min-h-[44px] items-center gap-3 text-sm">
+                <input type="radio" className="size-4 shrink-0" name="pathway" value={p.value} checked={pathway === p.value} onChange={() => setPathway(p.value)} />
                 {p.label}
               </label>
             ))}

@@ -64,7 +64,7 @@ export function BusinessProfile({ statusLine, canSubmit, simulatedPending = fals
       <p className="text-sm" role="status">{statusLine}</p>
       <div className="flex flex-wrap gap-2">
         {canSubmit && !direct ? (
-          <a className="underline" href={verificationPath}>Open the secure verification page</a>
+          <a className="inline-flex min-h-[44px] items-center underline" href={verificationPath}>Open the secure verification page</a>
         ) : canSubmit ? (
           <Button
             type="button"

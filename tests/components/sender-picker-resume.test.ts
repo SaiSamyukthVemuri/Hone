@@ -51,16 +51,18 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
     expect(pickerVisibility("working", "fake", true)).toBe("picker");
     expect(pickerVisibility("working", "fake", false)).toBe("in_progress");
   });
-  it("retries a saved number without showing purchase or asking for its provider identifier", () => {
+  it.each(["saved", "claimed"] as const)("a %s attempt is a plain Retry on the same number, with no technical field and no new search", (method) => {
     const out = html(createElement(SenderPicker, {
       country: "US",
-      identityPrefill: { displayName: null, helpContact: null },
-      resume: { phoneNumber: "+12125550123", country: "US", areaCode: null, method: "saved" },
+      identityPrefill: { displayName: "Maple", helpContact: "help@maple.example" },
+      detailsConfirmed: true,
+      resume: { phoneNumber: number, country: "US", areaCode: null, method },
     }));
     expect(out).toContain("Retry this number");
-    expect(out).toContain("+12125550123");
-    expect(out).not.toContain("Choose a new number");
-    expect(out).not.toContain('name="messagingServiceSid"');
+    expect(out).toContain("Finish setting up (212) 555-0123");
+    expect(out).toContain(`name="phoneNumber" value="${number}"`);
+    expect(out).not.toMatch(/connect|messagingServiceSid|messaging service|Choose another number/i);
+    expect(out).not.toContain('data-picker-step="search"');
   });
   it("an unfinished setup holding a number is resumable with that number and the server's service identifier", async () => {
     const rpc = vi.fn().mockResolvedValue(registered());
@@ -97,13 +99,6 @@ describe("a reload resumes a setup whose number was bought but did not finish", 
       messagingServiceSid: null,
     });
     expect(rpc).toHaveBeenCalledExactlyOnceWith("get_releasable_studio_sms_claim", { p_studio_id: "st1", p_actor_user_id: "owner" });
-  });
-  it("offers purchase or connection for the same unfinished claim without restarting the number search", () => {
-    const out = html(createElement(SenderPicker, { country: "US", identityPrefill: { displayName: null, helpContact: null }, resume: { phoneNumber: number, country: "US", areaCode: "212", method: "claimed" } }));
-    expect(out).toContain(number);
-    expect(out).toContain("Continue choosing this number");
-    expect(out).toContain("Continue connecting this number");
-    expect(out).not.toContain('data-picker-step="search"');
   });
   it("without one, the picker starts at the search as before", () => {
     const out = html(createElement(SenderPicker, { country: "US", identityPrefill: { displayName: null, helpContact: null }, resume: null }));

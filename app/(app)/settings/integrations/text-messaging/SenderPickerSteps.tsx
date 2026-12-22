@@ -1,6 +1,4 @@
-import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
-import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import {
   pickerConsentFor,
   TEXTING_INCLUDED_COPY,
@@ -8,22 +6,21 @@ import {
   type PickerCandidate,
   type pickerVisibility,
 } from "@/lib/sms/sender-picker-copy";
-import { isTollFreeNumber } from "@/lib/sms/sender-status";
+import { SetupCheckbox, type FieldProps } from "./SetupFormFields";
 
+export const place = (c: PickerCandidate) => [c.locality, c.region].filter(Boolean).join(", ");
 
-const place = (c: PickerCandidate) => [c.locality, c.region].filter(Boolean).join(", ");
-
-export function PickerCandidates({ candidates, chosen }: { candidates: PickerCandidate[]; chosen?: string | null }) {
+export function PickerCandidates({ candidates }: { candidates: PickerCandidate[] }) {
   return (
     <fieldset data-picker-step="choose" className="flex flex-col gap-2">
-      <legend className="text-sm font-medium">Choose one number</legend>
+      <legend className="mb-2 text-sm font-medium">Choose the number your clients will see</legend>
       {candidates.map((c, i) => (
         <label
           key={c.phoneNumber}
           data-picker-candidate
-          className="flex items-center gap-2 rounded-md border border-line p-3 text-sm has-[:checked]:border-2 has-[:checked]:border-current has-[:checked]:font-semibold"
+          className="flex min-h-[44px] cursor-pointer flex-wrap items-center gap-2 rounded-md border border-line p-3 text-sm has-[:checked]:border-current has-[:checked]:font-semibold has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-focus-ring"
         >
-          <input type="radio" name="phoneNumber" value={c.phoneNumber} required defaultChecked={chosen ? chosen === c.phoneNumber : i === 0} />
+          <input type="radio" name="phoneNumber" value={c.phoneNumber} required defaultChecked={i === 0} className="size-4 shrink-0" />
           <span className="tabular-nums">{c.formatted}</span>
           {place(c) ? ` (${place(c)})` : ""}
           <span className="ml-auto text-xs font-normal">Included in your plan</span>
@@ -33,49 +30,13 @@ export function PickerCandidates({ candidates, chosen }: { candidates: PickerCan
   );
 }
 
-export function PickerConsentFields({ tollFree = false }: { tollFree?: boolean }) {
+export function PickerConsentFields({ tollFree, errors, clear }: { tollFree: boolean } & FieldProps) {
   const { wording } = pickerConsentFor(tollFree);
   return (
-    <fieldset className="flex flex-col gap-2">
-      <legend className="text-sm font-medium">Before this number is set up</legend>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="consentTestText" value="yes" required />
-        <span>{wording.testText}</span>
-      </label>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="consentClientsOptIn" value="yes" required />
-        <span>{wording.clientsOptIn}</span>
-      </label>
-    </fieldset>
-  );
-}
-
-export function PickerIdentityFields({
-  displayNamePrefill,
-  helpContactPrefill,
-}: {
-  displayNamePrefill: string | null;
-  helpContactPrefill: string | null;
-}) {
-  return (
-    <fieldset className="flex flex-col gap-2" data-picker-identity>
-      <legend className="text-sm font-medium">How your texts introduce your studio</legend>
-      <FieldLabel label="Short name for texts" required hint="Up to 30 characters. Clients see it at the start of every text.">
-        <input
-          name="smsDisplayName"
-          required
-          maxLength={30}
-          defaultValue={displayNamePrefill ?? undefined}
-          className={fieldControlClass()}
-        />
-      </FieldLabel>
-      <FieldLabel label="Support contact for texts" required hint="An email address or phone number. Anyone who texts HELP to your studio's number is shown it. Don't use a personal mobile number: it would be shown publicly.">
-        <input name="helpContact" required defaultValue={helpContactPrefill ?? undefined} className={fieldControlClass()} />
-      </FieldLabel>
-      <label className="flex items-start gap-2 text-sm">
-        <input type="checkbox" name="confirmIdentity" value="yes" required />
-        <span>Use this name in my studio&apos;s texts, and show this support contact to anyone who texts HELP.</span>
-      </label>
+    <fieldset className="flex flex-col gap-1">
+      <legend className="mb-1 text-sm font-medium">Before this number is set up</legend>
+      <SetupCheckbox name="consentTestText" error={errors.consentTestText} onChange={() => clear("consentTestText")}>{wording.testText}</SetupCheckbox>
+      <SetupCheckbox name="consentClientsOptIn" error={errors.consentClientsOptIn} onChange={() => clear("consentClientsOptIn")}>{wording.clientsOptIn}</SetupCheckbox>
     </fieldset>
   );
 }
@@ -88,58 +49,11 @@ export function PickerIncluded() {
   );
 }
 
-export function PickerSubmit({ pending, label, busyLabel }: { pending: boolean; label: string; busyLabel: string }) {
+export function PickerSubmit({ pending, disabled = false, label, busyLabel }: { pending: boolean; disabled?: boolean; label: string; busyLabel: string }) {
   return (
-    <Button type="submit" variant="primary" pending={pending} busyLabel={busyLabel}>
+    <Button type="submit" variant="primary" pending={pending} disabled={disabled} busyLabel={busyLabel}>
       {label}
     </Button>
-  );
-}
-
-export function PickerTestDestination() {
-  return (
-    <FieldLabel label="Your mobile number, for one test text" required hint="Only you receive this text. It confirms the number works.">
-      <input name="testDestination" type="tel" autoComplete="tel" required className={fieldControlClass()} />
-    </FieldLabel>
-  );
-}
-
-export function PickerConfirm({
-  candidate,
-  country,
-  areaCode,
-  pending,
-  onBack,
-  testNumber,
-  identity,
-}: {
-  identity?: ReactNode;
-  testNumber?: ReactNode;
-  candidate: PickerCandidate;
-  country: string;
-  areaCode: string | null;
-  pending: boolean;
-  onBack?: () => void;
-}) {
-  return (
-    <div data-picker-step="confirm" className="flex flex-col gap-3">
-      <input type="hidden" name="phoneNumber" value={candidate.phoneNumber} />
-      <input type="hidden" name="country" value={country} />
-      <input type="hidden" name="areaCode" value={areaCode ?? ""} />
-      <p className="text-sm">
-        Set up <strong>{candidate.formatted}</strong>
-        {place(candidate) ? ` (${place(candidate)})` : ""} as this studio&apos;s sending number. Texts from this number start only once the
-        carrier approves it.
-      </p>
-      <PickerIncluded />
-      {identity ?? null}
-      <PickerConsentFields tollFree={isTollFreeNumber(candidate.phoneNumber)} />
-      {isTollFreeNumber(candidate.phoneNumber) ? null : (testNumber ?? <PickerTestDestination />)}
-      <div className="flex flex-wrap gap-2">
-        {onBack ? <Button onClick={onBack}>Choose another</Button> : null}
-        <PickerSubmit pending={pending} label="Enable texting" busyLabel="Enabling texting…" />
-      </div>
-    </div>
   );
 }
 

@@ -1,0 +1,45 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
+
+const m = vi.hoisted(() => ({ kind: vi.fn(), start: vi.fn(), select: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
+vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({ getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { country: "CA" } }) }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner", user_id: "owner" }, studio: { id: "studio", name: "Studio" } }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
+vi.mock("@/lib/sms/sender-status", () => ({ readOwnStudioSmsSender: async () => ({ ok: true, sender: null }) }));
+vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerSelect: m.select }));
+vi.mock("@/lib/sms/provider", () => ({ fakeSmsProvisioningProvider: () => ({}), twilioProvisioningProvider: {} }));
+vi.mock("@/lib/sms/test-phone-verification", () => ({ createTestVerificationStore: () => ({}), pickerVerificationProvider: () => ({}), startOwnerTestVerification: m.start }));
+
+const { sendTestNumberCodeAction, selectSenderNumberAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");
+beforeEach(() => {
+  m.start.mockResolvedValue({ ok: true, verificationId: "v1" });
+});
+
+describe("the code action", () => {
+  it("answers with a simulation only when the server runs the synthetic provider", async () => {
+    m.kind.mockReturnValue("live");
+    expect(await sendTestNumberCodeAction("+16045550101")).toEqual({ ok: true, verificationId: "v1", message: "We texted a code to that number. Enter it within 10 minutes." });
+    m.kind.mockReturnValue("fake");
+    expect(await sendTestNumberCodeAction("+16045550101")).toMatchObject({ ok: true, simulation: { passCode: "000000" } });
+  });
+  it("a refusal carries its reason and never a simulation", async () => {
+    m.kind.mockReturnValue("fake");
+    m.start.mockResolvedValue({ ok: false, reason: "unavailable" });
+    expect(await sendTestNumberCodeAction("+16045550101")).toEqual({ ok: false, reason: "unavailable", message: expect.stringContaining("on Hone's side") });
+  });
+});
+
+describe("a refused setup names its fields", () => {
+  it("points at the invalid name and contact", async () => {
+    m.kind.mockReturnValue("live");
+    m.select.mockResolvedValue({ ok: false, result: "refused", reason: "identity_invalid" });
+    const form = new FormData();
+    form.set("smsDisplayName", "x".repeat(31));
+    form.set("helpContact", "nobody");
+    const out = await selectSenderNumberAction(PICKER_IDLE, form);
+    expect(out).toMatchObject({ ok: false, fieldErrors: { smsDisplayName: expect.any(String), helpContact: expect.any(String) } });
+  });
+});

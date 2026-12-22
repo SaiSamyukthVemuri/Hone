@@ -1,10 +1,10 @@
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { ReactNode } from "react";
-import { PICKER_CONSENT_WORDING, pickerVisibility } from "@/lib/sms/sender-picker-copy";
+import { PICKER_CONSENT_WORDING, PICKER_CONSENT_WORDING_TOLL_FREE, pickerVisibility } from "@/lib/sms/sender-picker-copy";
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { createElement } = await import("react");
 const steps = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
+const fields = await import("@/app/(app)/settings/integrations/text-messaging/SetupFormFields");
 const html = (el: unknown) => renderToStaticMarkup(el as ReactNode);
 const CANDIDATE = { phoneNumber: "+12125550123", formatted: "(212) 555-0123", locality: "New York", region: "NY" };
 describe("choose", () => {
@@ -15,36 +15,6 @@ describe("choose", () => {
     expect(out).toContain("(212) 555-0123");
     expect(out).toContain("New York, NY");
     expect(out).not.toContain("Use this number");
-  });
-});
-describe("confirm", () => {
-  const out = html(createElement(steps.PickerConfirm, { candidate: CANDIDATE, country: "US", areaCode: "212", pending: false }));
-  it("names the exact number and carries it, the country and the area code to the server", () => {
-    expect(out).toContain('data-picker-step="confirm"');
-    expect(out).toContain("(212) 555-0123");
-    expect(out).toContain('name="phoneNumber" value="+12125550123"');
-    expect(out).toContain('name="country" value="US"');
-    expect(out).toContain('name="areaCode" value="212"');
-  });
-  it("asks for BOTH consent statements, unticked and required, in the wording the server records", () => {
-    for (const [name, text] of [["consentTestText", PICKER_CONSENT_WORDING.testText], ["consentClientsOptIn", PICKER_CONSENT_WORDING.clientsOptIn]] as const) {
-      const box = out.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
-      expect(box, name).toContain('type="checkbox"');
-      expect(box, name).toContain('value="yes"');
-      expect(box, name).toContain("required");
-      expect(box, name).not.toContain("checked");
-      expect(out).toContain(text.replace(/'/g, "&#x27;"));
-    }
-  });
-  it("says texts to clients start only after carrier approval, and asks for the owner's own test number", () => {
-    expect(out).toMatch(/carrier approves/i);
-    expect(out).toContain('name="testDestination"');
-    expect(out).toContain("Enable texting");
-  });
-  it("the connect form asks for the same two consents", () => {
-    const connect = html(createElement(steps.PickerConsentFields));
-    expect(connect).toContain('name="consentTestText"');
-    expect(connect).toContain('name="consentClientsOptIn"');
   });
 });
 describe("done and error", () => {
@@ -81,73 +51,53 @@ describe("already has a sender: one per studio", () => {
     expect(out).not.toContain("<form");
   });
 });
-describe("texting is included in the plan (Sam, 16 Dec)", () => {
-  const out = html(createElement(steps.PickerConfirm, { candidate: CANDIDATE, country: "US", areaCode: "212", pending: false }));
-  it("says texting is included, shows no price or payer, and the confirm button is enabled", () => {
-    expect(out).toContain("Appointment texting is included in your Hone plan.");
-    expect(out).not.toMatch(/\$\d|Charged to|Pricing not yet confirmed|data-cost-line/);
-    const button = out.match(/<button[^>]*type="submit"[^>]*>[\s\S]*?<\/button>/)?.[0] ?? "";
-    expect(button).not.toMatch(/ disabled=""/);
+describe("the agreements", () => {
+  const escape = (t: string) => t.replace(/'/g, "&#x27;");
+  const agreements = (tollFree: boolean) => html(createElement(steps.PickerConsentFields, { tollFree, errors: {}, clear: () => {} }));
+  it("asks for BOTH consent statements, unticked and required, in the wording the server records", () => {
+    for (const [tollFree, wording] of [[false, PICKER_CONSENT_WORDING], [true, PICKER_CONSENT_WORDING_TOLL_FREE]] as const) {
+      const out = agreements(tollFree);
+      for (const [name, text] of [["consentTestText", wording.testText], ["consentClientsOptIn", wording.clientsOptIn]] as const) {
+        const box = out.match(new RegExp(`<input[^>]*name="${name}"[^>]*>`))?.[0] ?? "";
+        expect(box, name).toContain('type="checkbox"');
+        expect(box, name).toContain('value="yes"');
+        expect(box, name).toContain("required");
+        expect(box, name).not.toContain("checked");
+        expect(out).toContain(escape(text));
+      }
+    }
+  });
+  it("a toll-free number never promises the shared number", () => {
+    expect(agreements(true)).not.toMatch(/shared number/i);
   });
 });
 describe("the texting name and support contact (Sam, 6 Dec, option A)", () => {
-  it("prefills the contact from the studio's aftercare email but leaves the confirmation UNTICKED", async () => {
-    const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { createElement } = await import("react");
-    const html = renderToStaticMarkup(createElement(PickerIdentityFields, { helpContactPrefill: "care@willow.example", displayNamePrefill: "Willow Studio" }));
-    expect(html).toMatch(/name="smsDisplayName"[^>]*maxLength="30"|maxLength="30"[^>]*name="smsDisplayName"/);
-    expect(html).toMatch(/value="Willow Studio"/);
-    expect(html).toMatch(/name="helpContact"[^>]*value="care@willow.example"|value="care@willow.example"[^>]*name="helpContact"/);
-    const box = html.match(/<input[^>]*name="confirmIdentity"[^>]*\/>/)![0];
-    expect(box).toMatch(/type="checkbox"/);
-    expect(box).toMatch(/required=""/);
-    expect(box).toMatch(/value="yes"/);
-    expect(html).not.toMatch(/name="confirmIdentity"[^>]*checked/);
+  const details = (sending: "own" | "shared", prefill: { displayName: string | null; helpContact: string | null }) =>
+    html(createElement(fields.StudioDetailsFields, { sending, prefill, errors: {}, clear: () => {} })).replace(/&#x27;|&apos;/g, "'");
+  it("prefills both values, shows them in an example text, and leaves the confirmation unticked", () => {
+    const out = details("own", { displayName: "Willow Studio", helpContact: "care@willow.example" });
+    expect(out).toMatch(/<input[^>]*maxLength="30"[^>]*name="smsDisplayName"[^>]*value="Willow Studio"/);
+    expect(out).toMatch(/<input[^>]*name="helpContact"[^>]*value="care@willow.example"/);
+    expect(out).toContain("Willow Studio: confirmed for Tuesday, March 10 at 2:00 PM. Do not reply here except STOP to opt out.");
+    const box = out.match(/<input[^>]*name="confirmIdentity"[^>]*>/)![0];
+    expect(box).toContain('type="checkbox"');
+    expect(box).toContain("required");
+    expect(box).not.toContain("checked");
   });
-  it("tells the owner the contact is shown to ANYONE who texts HELP, and warns against a personal mobile, in the hint and the tick line", async () => {
-    const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { createElement } = await import("react");
-    const html = renderToStaticMarkup(createElement(PickerIdentityFields, { helpContactPrefill: null, displayNamePrefill: null }))
-      .replace(/&#x27;|&apos;/g, "'");
-    expect(html).toContain("An email address or phone number. Anyone who texts HELP to your studio's number is shown it.");
-    expect(html).toContain("Don't use a personal mobile number: it would be shown publicly.");
-    expect(html).toContain("Use this name in my studio's texts, and show this support contact to anyone who texts HELP.");
+  it("own number: says ANYONE who texts HELP is shown the contact, and warns against a personal mobile", () => {
+    const out = details("own", { displayName: null, helpContact: null });
+    expect(out).toContain("Anyone who texts HELP to your studio's number is shown it.");
+    expect(out).toContain("Don't use a personal mobile number: it would be shown publicly.");
+    expect(out).toContain("show this support contact to anyone who texts HELP.");
   });
-  it("the page prefills the contact from the post-care email only, never the owner's or the account's address", () => {
-    const page = readFileSync("app/(app)/settings/integrations/text-messaging/page.tsx", "utf8");
-    const prefill = page.slice(page.indexOf("identityPrefill={{"), page.indexOf("}}", page.indexOf("identityPrefill={{")));
-    expect(prefill).toContain("helpContact: studio.postcare_contact_email ?? null,");
-    expect(prefill).not.toMatch(/practitioner|user|owner|auth|account|\.email\b/i);
+  it("shared number: makes no HELP promise, because Hone's own address answers there", () => {
+    const out = details("shared", { displayName: null, helpContact: null });
+    expect(out).not.toMatch(/HELP/);
+    expect(out).toContain("Don't use a personal mobile number.");
   });
-  it("no prefill means empty fields, never another studio value", async () => {
-    const { PickerIdentityFields } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
-    const { renderToStaticMarkup } = await import("react-dom/server");
-    const { createElement } = await import("react");
-    const html = renderToStaticMarkup(createElement(PickerIdentityFields, { helpContactPrefill: null, displayNamePrefill: null }));
-    expect(html).not.toMatch(/name="helpContact"[^>]*value="[^"]+"/);
-    expect(html).not.toMatch(/name="smsDisplayName"[^>]*value="[^"]+"/);
-  });
-});
-
-describe("HON-250: a toll-free number is set up without a test text", () => {
-  it("the confirm step for a toll-free number shows the toll-free consent wording and no test number; a local number keeps both", async () => {
-    const { renderToStaticMarkup: render } = await import("react-dom/server");
-    const { createElement: h } = await import("react");
-    const { PickerConfirm } = await import("@/app/(app)/settings/integrations/text-messaging/SenderPickerSteps");
-    const { PICKER_CONSENT_WORDING, PICKER_CONSENT_WORDING_TOLL_FREE } = await import("@/lib/sms/sender-picker-copy");
-    const html = (phoneNumber: string, country: string) =>
-      render(h(PickerConfirm, { candidate: { phoneNumber, formatted: phoneNumber, locality: null, region: null }, country, areaCode: null, pending: false }) as never);
-    const escape = (t: string) => t.replace(/'/g, "&#x27;");
-    const tollFree = html("+18445550123", "US");
-    expect(tollFree).toContain(escape(PICKER_CONSENT_WORDING_TOLL_FREE.testText));
-    expect(tollFree).toContain("from this number only after the carrier approves");
-    expect(tollFree).toContain("shared number or by email");
-    expect(tollFree).not.toContain(escape(PICKER_CONSENT_WORDING.testText));
-    expect(tollFree).not.toContain('name="testDestination"');
-    const local = html("+14165550123", "CA");
-    expect(local).toContain(escape(PICKER_CONSENT_WORDING.testText));
-    expect(local).toContain('name="testDestination"');
+  it("no prefill means empty fields", () => {
+    const out = details("own", { displayName: null, helpContact: null });
+    expect(out).not.toMatch(/name="helpContact"[^>]*value="[^"]+"/);
+    expect(out).not.toMatch(/name="smsDisplayName"[^>]*value="[^"]+"/);
   });
 });
