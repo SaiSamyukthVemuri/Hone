@@ -11,10 +11,10 @@ type Status =
   | { kind: "idle" }
   | { kind: "sending" }
   | { kind: "error"; message: string }
-  | { kind: "success"; email: string };
+  | { kind: "success"; email: string; emailed: boolean };
 
 function buildShareMessage(email: string, origin: string): string {
-  return `I've invited you to join our studio on Hone. Go to ${origin}/login and sign in with ${email}. You'll join the team automatically.`;
+  return `I've invited you to join our studio on Hone. Go to ${origin}/login and sign in with ${email}. Then accept the invitation to join the team.`;
 }
 
 export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
@@ -53,7 +53,7 @@ export function InviteForm({
         setStatus({ kind: "error", message: result.error });
         return;
       }
-      setStatus({ kind: "success", email: result.email });
+      setStatus({ kind: "success", email: result.email, emailed: result.emailed });
       setEmail("");
       setDisplayName("");
       setRole("practitioner");
@@ -64,7 +64,14 @@ export function InviteForm({
     const message = buildShareMessage(status.email, signInOrigin);
     return (
       <div className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
-        <p className="text-sm font-medium">Invite created for {status.email}.</p>
+        <div role="status" className="flex flex-col gap-1">
+          <p className="text-sm font-medium">Invite created for {status.email}.</p>
+          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+            {status.emailed
+              ? "We emailed them a sign-in link. You can also send them the message below."
+              : "We could not confirm that the invitation email was sent. Send them the message below yourself."}
+          </p>
+        </div>
         <pre id="invite-share-message" className="whitespace-pre-wrap break-words rounded-md border border-neutral-200 bg-white p-3 text-sm leading-[1.55] text-neutral-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200">
 {message}
         </pre>

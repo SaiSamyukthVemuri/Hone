@@ -35,7 +35,7 @@ async function mountAndSubmit(email: string) {
 
 describe("the invite form says what it does (UX-TEAM-01, UX-TEAM-02)", () => {
   it("the share message speaks to the teammate and links this environment's sign-in page", async () => {
-    action.invitePractitionerAction.mockResolvedValue({ ok: true, email: "new.person@example.com" });
+    action.invitePractitionerAction.mockResolvedValue({ ok: true, email: "new.person@example.com", emailed: true });
     await mountAndSubmit("new.person@example.com");
     const message = host!.querySelector("#invite-share-message")?.textContent ?? "";
     expect(message).not.toMatch(/^Tell /);
@@ -43,6 +43,35 @@ describe("the invite form says what it does (UX-TEAM-01, UX-TEAM-02)", () => {
     expect(message).toContain("https://studio.example.test/login");
     expect(message).toContain("new.person@example.com");
     expect(message).toMatch(/\byou\b/i);
+    expect(message).not.toMatch(/automatically/);
+    expect(message).toMatch(/accept the invitation/);
+  });
+
+  it("says the email went only when the email provider took it", async () => {
+    action.invitePractitionerAction.mockResolvedValue({ ok: true, email: "new.person@example.com", emailed: true });
+    await mountAndSubmit("new.person@example.com");
+    const status = host!.querySelector('[role="status"]')?.textContent ?? "";
+    expect(status).toContain("Invite created for new.person@example.com.");
+    expect(status).toMatch(/We emailed them/);
+    expect(status).not.toMatch(/could not confirm/i);
+  });
+
+  it("an email that did not go is said plainly, and the owner is told to share the message", async () => {
+    action.invitePractitionerAction.mockResolvedValue({ ok: true, email: "new.person@example.com", emailed: false });
+    await mountAndSubmit("new.person@example.com");
+    const status = host!.querySelector('[role="status"]')?.textContent ?? "";
+    expect(status).toContain("Invite created for new.person@example.com.");
+    expect(status).not.toMatch(/We emailed them/);
+    expect(status).toMatch(/could not confirm that the invitation email was sent/);
+    expect(status).toMatch(/Send them the message below yourself/);
+    expect(host!.querySelector("#invite-share-message")?.textContent).toContain("/login");
+  });
+
+  it("the team page does not deny the email it sends, or promise joining without accepting", () => {
+    const page = readFileSync(join(process.cwd(), "app/(app)/settings/team/page.tsx"), "utf8").replace(/\s+/g, " ");
+    expect(page).not.toMatch(/send the email automatically/);
+    expect(page).toMatch(/We email your teammate a sign-in link/);
+    expect(page).toMatch(/accept the invitation/);
   });
 
   it("the button never claims to be sending while it only creates the invite", async () => {

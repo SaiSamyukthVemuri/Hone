@@ -99,9 +99,9 @@ export default async function TeamSettingsPage() {
             Invite a practitioner
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
-            We don&rsquo;t send the email automatically. Share the message we
-            give you with your teammate. They sign in with the same email and
-            join your studio.
+            We email your teammate a sign-in link, and give you a message you
+            can share too. They sign in with the same email and accept the
+            invitation to join your studio.
           </p>
         </div>
         <InviteForm receptionistInvites={receptionistInvites} signInOrigin={getRequiredAppOrigin()} />

@@ -24,6 +24,21 @@ describe("sign-in links in team emails", () => {
     expect(`${e.html}${e.text}`).not.toContain("hone.care/login");
   });
 
+  it("the invitation email says the teammate accepts the invitation, not that they are added automatically", () => {
+    const e = buildInvitationEmail({
+      inviteeEmail: "staff@synthetic.invalid",
+      inviteeDisplayName: null,
+      studioName: "Synthetic Studio",
+      inviterName: "Synthetic Owner",
+      signInUrl: SIGN_IN,
+    });
+    for (const body of [e.html, e.text]) {
+      expect(body).not.toMatch(/automatically/);
+      expect(body).not.toMatch(/sign in at hone\.care/);
+      expect(body).toMatch(/accept the invitation/);
+    }
+  });
+
   it("the welcome email links to the given sign-in page", () => {
     const e = buildWelcomeEmail({
       ownerDisplayName: null,
