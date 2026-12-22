@@ -1,0 +1,10 @@
+{
+  "pr": 2436,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0585_portal_part_paid_visits.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The portal's part-paid section calls the 0585 function, which must exist before the application ships.",
+  "release_receipt": "01-ops/2436-release-receipt.json"
+}
