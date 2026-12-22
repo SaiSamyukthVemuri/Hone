@@ -148,8 +148,8 @@ function SummaryRow({
   return (
     <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
       <dt
-        className="flex-none text-[11px] font-medium uppercase sm:w-20"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+        className="flex-none text-[13px] font-medium sm:w-20"
+        style={{ color: "#6B6B6B" }}
       >
         {label}
       </dt>

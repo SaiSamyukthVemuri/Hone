@@ -135,22 +135,20 @@ export default async function ReschedulePage({
               <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a
                   href={`/cancel/${encodeURIComponent(token)}`}
-                  className="px-8 py-4 text-center text-[14px] font-medium uppercase"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
                   style={{
                     backgroundColor: "#0A0A0A",
                     color: "#FAFAF7",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   Cancel appointment
                 </a>
                 <a
                   href={`/manage/${encodeURIComponent(token)}`}
-                  className="px-8 py-4 text-center text-[14px] font-medium uppercase"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
                   style={{
-                    border: "1px solid #0A0A0A",
+                    border: "1px solid #cfd0c8",
                     color: "#0A0A0A",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   Keep my appointment
@@ -181,8 +179,8 @@ function SummaryRow({
   return (
     <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
       <dt
-        className="flex-none text-[11px] font-medium uppercase sm:w-24"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+        className="flex-none text-[13px] font-medium sm:w-24"
+        style={{ color: "#6B6B6B" }}
       >
         {label}
       </dt>
