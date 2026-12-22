@@ -245,7 +245,7 @@ function PreparePanel({
         value={eligibility.amountCents == null || !eligibility.currency ? null : formatCents(eligibility.amountCents, eligibility.currency)}
       />
       <dl className="flex flex-col gap-2 border-t border-line pt-3">
-        <PreviewRow label="How it is worked out">
+        {eligibility.feeBasis?.calcMode === "percent" && <PreviewRow label="How it is worked out">
           <span data-testid="fee-amount-basis">
             {describeFeeAmount({
               calcMode: eligibility.feeBasis?.calcMode,
@@ -255,7 +255,7 @@ function PreparePanel({
               currency: eligibility.currency ?? "",
             })}
           </span>
-        </PreviewRow>
+        </PreviewRow>}
         <PreviewRow label="Client">{eligibility.clientName}</PreviewRow>
         <PreviewRow label="Appointment">
           {eligibility.serviceName ?? "Appointment"}
@@ -441,12 +441,12 @@ function ReadyPanel({
         value={formatCents(attempt.amount_cents, attempt.currency)}
         note={card ? describeCard(card) : undefined}
       />
-      <p className="text-xs">
+      {attempt.calc?.mode === "percent" && <p className="text-xs">
         How it is worked out:{" "}
         <span data-testid="fee-amount-basis">
           {describeFeeAmount({ calcMode: attempt.calc?.mode, basisCents: attempt.calc?.basisCents, percentBp: attempt.calc?.percentBp, amountCents: attempt.amount_cents, currency: attempt.currency })}
         </span>
-      </p>
+      </p>}
       <ul className="ml-5 list-disc text-xs">
         <li>card authorization signed</li>
         <li>policy acknowledged</li>

@@ -37,7 +37,7 @@ const CONTEXTS: Record<string, unknown> = {
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 (globalThis as Record<string, unknown>).__previewAction = async (name: string) => {
-  const scene = location.hash.split("/")[2] ?? "";
+  const scene = location.hash.split(/[/?]/)[2] ?? "";
   if (name === "getQuickCheckoutContextAction") return CONTEXTS[scene] ?? READY;
   if (name === "getSplitStateAction") return { enabled: true, state: null };
   if (name === "getDashboardCheckoutStateAction" || name === "getDashboardCheckoutQuoteAction") return null;

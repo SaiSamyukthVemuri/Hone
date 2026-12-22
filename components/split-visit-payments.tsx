@@ -319,7 +319,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
 
       {!unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0) && (
         <fieldset id="split-add-payment" className="flex flex-col gap-3" disabled={busy}>
-          <legend className="text-sm font-semibold">Add a payment</legend>
+          <legend className="mb-3 text-sm font-semibold">Add a payment</legend>
           <div role="radiogroup" aria-label="How was it paid?" className="grid grid-cols-2 gap-2">
             {([["card", "Card"], ["paid_cash", "Cash"], [country === "US" ? "paid_other_external" : "paid_e_transfer", country === "US" ? "Transfer or other" : "E-transfer"]] as [Tender, string][]).map(([v, label]) => (
               <Option key={v} kind="radio" name="tender" value={v} label={label} checked={tender === v} onChange={() => setTender(v)} className={v === "card" ? "col-span-2" : undefined} />
