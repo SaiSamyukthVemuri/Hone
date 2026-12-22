@@ -212,9 +212,14 @@ describe("the two day controls do not fight each other", () => {
     expect(CODE).not.toMatch(/href="\/dashboard\?day=/);
   });
 
-  it("period links come from the page that shows the snapshot, never hardcoded back to /dashboard", () => {
+  it("period links carry the DAY — they are not hardcoded back to /dashboard", () => {
     expect(SNAPSHOT_CODE).not.toMatch(/`\/dashboard\?period=\$\{/);
-    expect(SNAPSHOT_CODE).toMatch(/href=\{periodHref\(p\.key\)\}/);
+    expect(SNAPSHOT_CODE).toMatch(
+      /href=\{dashboardDayHref\(\{ day: selectedDay, todayLocal, period: p\.key, who \}\)\}/,
+    );
+    expect(CODE).toMatch(
+      /<PracticeSnapshot[\s\S]{0,300}?selectedDay=\{selectedDayLocal\}[\s\S]{0,120}?todayLocal=\{todayLocal\}/,
+    );
   });
 
   it("the period pills decline Next's default scroll-to-top", () => {
@@ -225,8 +230,10 @@ describe("the two day controls do not fight each other", () => {
     // practitioner to the top of the page, away from the numbers they had just
     // asked to re-cut.
     //
-    // The snapshot now has its own Business page; the opt-out still keeps the
-    // reader where they were when the numbers re-cut.
+    // That the VIEWPORT actually stays put is proved in the browser
+    // (e2e/dashboard-day-navigation.spec.ts, "the period filter updates IN
+    // PLACE"). This pin is what stops the opt-out being dropped in an edit that
+    // never runs a browser lane.
     // UI-01H-A: the period control is now a <PendingLink> so the tap is
     // acknowledged, but it is STILL one control and still a Link underneath —
     // PendingLink spreads `...rest` onto next/link, so `scroll={false}` reaches
@@ -238,7 +245,7 @@ describe("the two day controls do not fight each other", () => {
     expect(periodLink).toMatch(/scroll=\{false\}/);
     // Still server-driven query navigation, and the href/aria contract is
     // unchanged: the same Link carries both.
-    expect(periodLink).toMatch(/href=\{periodHref\(/);
+    expect(periodLink).toMatch(/href=\{dashboardDayHref\(/);
     expect(periodLink).toMatch(/aria-current=\{metrics\.period === p\.key/);
   });
 

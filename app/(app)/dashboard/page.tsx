@@ -805,6 +805,9 @@ export default async function DashboardPage({
           studio={studio}
           isOwner={isOwner}
           onboardingV2On={onboardingV2On}
+          todayLocal={todayLocal}
+          selectedDayLocal={selectedDayLocal}
+          who={whoParam}
         />
       </Suspense>
     </div>

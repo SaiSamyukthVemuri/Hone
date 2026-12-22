@@ -284,7 +284,7 @@ async function assertShellAt(
   await expect(sheet, `${at}: the Menu opens`).toBeVisible();
   await expect(mobileWorkingSurfaces(page), `${at}: working surfaces`).toHaveText(
     opts.owner
-      ? ["Dashboard", "Clients", "Calendar", "Records", "Statements", "Analytics", "Practice snapshot", "Books"]
+      ? ["Dashboard", "Clients", "Calendar", "Records", "Financials", "Statements", "Analytics", "Books"]
       : ["Dashboard", "Clients", "Calendar", "Records"],
   );
   await expect(
@@ -825,13 +825,11 @@ test("an owner's desktop navigation carries the Business menu, once, and it reac
   await business.click();
   await expect(business).toHaveAttribute("aria-expanded", "true");
   const panel = nav.getByRole("group", { name: "Business" });
-  await expect(panel.getByRole("link")).toHaveText(["Statements", "Analytics", "Practice snapshot", "Books"]);
+  await expect(panel.getByRole("link")).toHaveText(["Financials", "Statements", "Analytics", "Books"]);
   await expect(nav.locator('a[href="/dashboard/capacity"]')).toHaveCount(0);
   await expect(nav.locator('a[href="/financials/statement"]')).toHaveCount(1);
   await expect(nav.locator('a[href="/financials/analytics"]')).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Analytics", exact: true })).toHaveAttribute("href", "/financials/analytics");
-  await expect(nav.locator('a[href="/financials/snapshot"]')).toHaveCount(1);
-  await expect(panel.getByRole("link", { name: "Practice snapshot", exact: true })).toHaveAttribute("href", "/financials/snapshot");
   await expect(nav.locator('a[href="/financials/books"]')).toHaveCount(1);
   await expect(panel.getByRole("link", { name: "Books", exact: true })).toHaveAttribute("href", "/financials/books");
 
@@ -1047,6 +1045,10 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
   // ANNOUNCED: the group has its accessible name in the accessibility tree.
   expect(await nav.ariaSnapshot()).toContain('group "Business"');
   await expect(nav.getByRole("link", { name: "Capacity", exact: true })).toHaveCount(0);
+  const financials = nav.getByRole("link", { name: "Financials", exact: true });
+  await expect(financials).toHaveCount(1);
+  await expect(financials).toHaveAttribute("href", "/financials");
+  expect((await financials.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const statement = nav.getByRole("link", { name: "Statements", exact: true });
   await expect(statement).toHaveCount(1);
   await expect(statement).toHaveAttribute("href", "/financials/statement");
@@ -1055,9 +1057,6 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
   await expect(analytics).toHaveCount(1);
   await expect(analytics).toHaveAttribute("href", "/financials/analytics");
   expect((await analytics.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-  const snapshot = nav.getByRole("link", { name: "Practice snapshot", exact: true });
-  await expect(snapshot).toHaveAttribute("href", "/financials/snapshot");
-  expect((await snapshot.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   const books = nav.getByRole("link", { name: "Books", exact: true });
   await expect(books).toHaveCount(1);
   await expect(books).toHaveAttribute("href", "/financials/books");
@@ -1075,9 +1074,9 @@ test("an owner's mobile menu carries the Business group, and tapping an item clo
     "Clients",
     "Calendar",
     "Records",
+    "Financials",
     "Statements",
     "Analytics",
-    "Practice snapshot",
     "Books",
   ]);
   await expect(nav.getByRole("link", { name: "Settings" })).toBeVisible();

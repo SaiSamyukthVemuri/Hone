@@ -13,7 +13,7 @@ describe("Needs attention: each item opens its own action", () => {
       assistant: buildMissingRecordsAssistant({ unchartedAppointments: [], incompleteIntakes: [], sessions: [] }),
       intakesAwaitingReview: [],
       todo: NO_TODO,
-      unpaid: [{ appointmentId: "a1", clientId: "c1", clientName: "Client One", endsAt: "2026-12-10T15:00:00.000Z", balance: { kind: "owed", outstandingCents: 5000, currency: "CAD" } }],
+      unpaid: [{ appointmentId: "a1", clientId: "c1", clientName: "Client One", endsAt: "2026-12-10T15:00:00.000Z", balance: { kind: "owed" } }],
     });
     const item = out.clients[0].items.find((i) => i.kind === "unpaid")!;
     expect(item.actionLabel).toBe("Collect");

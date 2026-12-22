@@ -19,7 +19,7 @@ const needsWith = (ids: string[]) =>
     assistant: buildMissingRecordsAssistant({ unchartedAppointments: [], incompleteIntakes: [], sessions: [] }),
     intakesAwaitingReview: [],
     todo: { items: [], hasItems: false, moreCount: 0 },
-    unpaid: ids.map((id) => ({ appointmentId: id, clientId: `client-${id}`, clientName: `Client ${id}`, endsAt: "2026-12-10T15:00:00.000Z", balance: { kind: "owed" as const, outstandingCents: 5000, currency: "CAD" as const } })),
+    unpaid: ids.map((id) => ({ appointmentId: id, clientId: `client-${id}`, clientName: `Client ${id}`, endsAt: "2026-12-10T15:00:00.000Z", balance: { kind: "owed" as const } })),
   });
 
 let root: Root | null = null;
@@ -63,7 +63,7 @@ describe("Needs attention: Collect", () => {
   });
 
   it("a dismissed unpaid visit links to the appointment and says so, not Collect", () => {
-    const { dismissed } = applyDismissals(needsWith(["a1"]), [{ itemKey: "unpaid:a1", instanceToken: "c5000" }]);
+    const { dismissed } = applyDismissals(needsWith(["a1"]), [{ itemKey: "unpaid:a1", instanceToken: "c5000" }], new Set(["unpaid:a1"]));
     expect(dismissed).toHaveLength(1);
     expect(dismissed[0]).toMatchObject({ href: "/calendar/a1", actionLabel: "Open appointment" });
   });

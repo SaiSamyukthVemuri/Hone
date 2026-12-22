@@ -201,7 +201,7 @@ imply self-service live activation.
 
 | Capability | Class | Decision | Public phrasing / note |
 |---|---|---|---|
-| Practice dashboard (worklist home) | LIVE_FOR_ALL_ONBOARDED | MARKET | A daily dashboard that opens on today's schedule and the items that need attention. The practice snapshot is under Business. |
+| Practice dashboard (worklist home) | LIVE_FOR_ALL_ONBOARDED | MARKET | A daily dashboard that opens on today's schedule with a practice snapshot. |
 | Today worklist (per-appointment "before today" recap) | LIVE_FOR_ALL_ONBOARDED | MARKET | Today's appointments with a quick recap of each client's last visit and what to remember. |
 | Daily prep brief (rules-based, no AI) | LIVE_FOR_ALL_ONBOARDED | QUALIFIER | A prioritized daily prep brief built from your own recorded notes. |
 | Record-keeping (sterile/probe/disinfectant, expiry/replace-by) | LIVE_FOR_ALL_ONBOARDED | QUALIFIER | Log sterile items, probe lots, and disinfectants with lot numbers, expiry, and replace-by. (Log with expiry tracking — NO stock-quantity/reorder concept; don't imply inventory counts.) |

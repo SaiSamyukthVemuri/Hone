@@ -154,14 +154,15 @@ describe("4. procedure records filter copy", () => {
 });
 
 describe("5. dashboard: worklist first", () => {
-  it("Today renders before every secondary card", () => {
+  it("Today renders before the snapshot and every secondary card", () => {
     const today = DASH.indexOf("{dayHeading(selectedDayLocal, todayLocal)}");
+    const snapshot = DASH.indexOf("<PracticeSnapshot");
     // Part 2B: the four To-do sub-sections became one list.
     const attention = DASH.indexOf("<NeedsAttentionSection");
     const booking = DASH.indexOf("<BookingSetupCard");
     const birthdays = DASH.indexOf("<BirthdaysThisMonth");
     expect(today).toBeGreaterThan(-1);
-    for (const later of [attention, booking, birthdays]) {
+    for (const later of [snapshot, attention, booking, birthdays]) {
       expect(later).toBeGreaterThan(today);
     }
   });

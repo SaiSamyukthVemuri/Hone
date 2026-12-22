@@ -22,7 +22,7 @@ import { loginAsOwner } from "./helpers/flows";
 // change neither the migration history nor pg_class, so the global-teardown
 // schema fingerprint is unaffected.
 
-const TABLES = ["payment_charge_attempts", "record_keeping_sterile_items", "clients"] as const;
+const TABLES = ["sessions", "payment_charge_attempts", "record_keeping_sterile_items", "clients"] as const;
 type Table = (typeof TABLES)[number];
 
 async function selectHeld(table: Table): Promise<boolean> {
@@ -81,21 +81,41 @@ test.afterAll(async () => {
 // is held ANY other worker's page fails. The lane runs @exclusive specs in their own single-worker pass after the
 // parallel one (tests/ci pins that); never run this file beside other specs on a shared stack.
 test.describe("DAT-002: a failed read is refused, never shown as 0 or empty", { tag: "@exclusive" }, () => {
-  test("practice snapshot: a failed practice-metrics read shows the refusal, not a zero snapshot", async ({ page }) => {
+  test("dashboard: a failed practice-metrics read shows the refusal, not a zero snapshot", async ({ page }) => {
     await loginAsOwner(page, seed);
 
     // Control: healthy, the snapshot renders.
-    await page.goto("/financials/snapshot");
+    await page.goto("/dashboard");
     await expect(page.getByRole("heading", { name: "Practice snapshot" })).toBeVisible({ timeout: 30_000 });
     await expect(boundary(page)).toHaveCount(0);
 
-    await withSelectRevoked("payment_charge_attempts", async () => {
-      await page.goto("/financials/snapshot");
+    // The practice metrics read treatment records. They no longer read payments (DESIGN.md, LAW 17).
+    await withSelectRevoked("sessions", async () => {
+      await page.goto("/dashboard");
       await expect(boundary(page)).toBeVisible({ timeout: 30_000 });
       await expect(boundary(page).getByRole("heading", { name: "Something went wrong", level: 1 })).toBeVisible();
       await expect(boundary(page)).toContainText("Hone could not finish loading this page.");
       // Not a zero snapshot, and no database text on screen.
       await expect(page.getByRole("heading", { name: "Practice snapshot" })).toHaveCount(0);
+      const text = await page.locator("body").innerText();
+      expect(text).not.toMatch(/permission denied|PGRST|42501/i);
+    });
+  });
+
+  test("financials: a failed payments read shows 'unavailable, not zero', never a zero count", async ({ page }) => {
+    await loginAsOwner(page, seed);
+    const payments = page.getByTestId("practice-payments");
+    const unavailable = payments.getByText("These figures are unavailable, not zero.");
+
+    // Control: healthy, the counts render.
+    await page.goto("/financials");
+    await expect(payments.getByText(/payments charged$/i)).toBeVisible({ timeout: 30_000 });
+    await expect(unavailable).toHaveCount(0);
+
+    await withSelectRevoked("payment_charge_attempts", async () => {
+      await page.goto("/financials");
+      await expect(unavailable).toBeVisible({ timeout: 30_000 });
+      await expect(payments.getByText(/payments charged$/i)).toHaveCount(0);
       const text = await page.locator("body").innerText();
       expect(text).not.toMatch(/permission denied|payment_charge_attempts|PGRST|42501/i);
     });

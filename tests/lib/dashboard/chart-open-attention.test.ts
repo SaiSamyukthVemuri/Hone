@@ -42,7 +42,7 @@ describe("an unfinished chart is its own Needs attention item", () => {
       assistant,
       intakesAwaitingReview: [],
       todo: NO_TODO,
-      unpaid: [{ appointmentId: "a1", clientId: "c1", clientName: "Client One", endsAt: "2026-12-10T16:00:00.000Z", balance: { kind: "owed", outstandingCents: 5000, currency: "cad" } }],
+      unpaid: [{ appointmentId: "a1", clientId: "c1", clientName: "Client One", endsAt: "2026-12-10T16:00:00.000Z", balance: { kind: "owed" } }],
     });
     const items = out.clients.find((c) => c.clientId === "c1")!.items;
     const open = items.find((i) => i.kind === "chart_open");

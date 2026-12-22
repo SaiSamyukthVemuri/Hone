@@ -153,6 +153,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 95,
   },
   {
+    id: "financials",
+    title: "Financials",
+    category: "Navigation",
+    href: "/financials",
+    description: "Service value and payments for the day, week or month",
+    keywords: ["financials", "service value", "booked value", "money", "payments", "refunds", "business"],
+    visibility: "owner",
+    priority: 93,
+  },
+  {
     id: "financials-statement",
     title: "Statements",
     category: "Navigation",
@@ -836,10 +846,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Owner-only Analytics is reached from the Business menu. Global Search discovery is outside this menu change.",
   },
   {
-    route: "/financials/snapshot",
-    reason: "The owner-only Practice snapshot is reached from the Business menu. Global Search discovery is outside this menu change.",
-  },
-  {
     route: "/financials/books",
     reason: "Owner-only Books (expenses, profit and loss, accountant export) is reached from the Business menu. Global Search discovery is a separate decision.",
   },
@@ -956,11 +962,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/settings/payments/return",
     reason:
       "Payment-provider onboarding callback landing page, not a navigable setting.",
-  },
-  {
-    route: "/financials",
-    reason:
-      "FIN-01A Slice 1 establishes the owner financial truth surface and deliberately answers no money question yet: the disposition chain and the two money bridges say, on screen, that they are not supported in this release. Advertising it would resolve to a destination that names four figures it cannot show. It gains a NAV_ENTRIES row in its own registration slice, once those land.",
   },
   {
     route: "/admin",
