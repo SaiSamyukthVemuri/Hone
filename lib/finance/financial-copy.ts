@@ -44,9 +44,3 @@ export const UNKNOWN_ACTION: Partial<Record<FinancialUnknownCause, string>> = {
   unavailable: "Try again",
   not_enumerable: "Choose a shorter period",
 };
-
-export const DISPOSITION_CHAIN_NOT_YET =
-  "Settlement details are not on this screen yet: card payments, money collected outside Hone, amounts still owed and waived amounts.";
-
-export const MONEY_BRIDGES_NOT_YET =
-  "Card payments Hone verified, and what a practitioner recorded collecting outside Hone, are not on this screen yet. They are different measurements from the service value above and will be shown apart from it.";

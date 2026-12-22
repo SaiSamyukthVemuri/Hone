@@ -1,11 +1,11 @@
 import Link from "next/link";
 
+import { PendingContainerLink } from "@/components/pending-link";
+import { INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
 import { SEGMENT_TRACK, segmentClass } from "@/components/ui/segmented-control";
 import type { FinancialBriefing } from "@/lib/finance/financial-briefing";
 import {
-  DISPOSITION_CHAIN_NOT_YET,
-  MONEY_BRIDGES_NOT_YET,
   PAST_STILL_CONFIRMED_IS_A_RECORD_STATE,
   PERMANENT_LINES,
   UNKNOWN_EXPLANATION,
@@ -112,8 +112,27 @@ function Row({ label, fact }: { label: string; fact: Fact<number> }) {
 
 const PANEL = "flex min-w-0 flex-col gap-3 rounded-xl border border-line bg-surface p-4";
 
+function FigureLink({ href, label, detail }: { href: string; label: string; detail: string }) {
+  return (
+    <PendingContainerLink
+      href={href}
+      pendingLabel="Opening Analytics…"
+      className={cx("-mx-2 -mb-2 flex min-h-11 flex-wrap items-center justify-between gap-x-4 gap-y-0.5 rounded-lg px-2 py-2 text-sm", INTERACTIVE_ROW)}
+    >
+      <span className="min-w-0">
+        <span className="block font-medium">{label}</span>
+        <span className="block text-xs text-fg-muted">{detail}</span>
+      </span>
+      <span className="text-fg-muted">Analytics &rarr;</span>
+    </PendingContainerLink>
+  );
+}
+
 export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
-  const { calendar } = briefing;
+  const { calendar, startLocal, todayLocal } = briefing;
+  const throughLocal = briefing.endLocalInclusive < todayLocal ? briefing.endLocalInclusive : todayLocal;
+  const analytics = `/financials/analytics?period=custom&from=${startLocal}&to=${throughLocal}`;
+  const dates = startLocal === throughLocal ? startLocal : `${startLocal} to ${throughLocal}`;
   return (
     <div className="flex w-full max-w-[920px] flex-col gap-4">
       <header className="flex flex-col gap-4">
@@ -177,14 +196,12 @@ export function FinancialSpine({ briefing }: { briefing: FinancialBriefing }) {
 
       <section className={PANEL}>
         <h2 className="text-sm font-semibold">Where the completed work went</h2>
-        <Unknown cause="not_yet_supported" />
-        <p className="text-sm text-fg">{DISPOSITION_CHAIN_NOT_YET}</p>
+        <FigureLink href={`${analytics}#ov-value`} label="From service value to collected" detail={dates} />
       </section>
 
       <section className={PANEL}>
         <h2 className="text-sm font-semibold">Money in this period</h2>
-        <Unknown cause="not_yet_supported" />
-        <p className="text-sm text-fg">{MONEY_BRIDGES_NOT_YET}</p>
+        <FigureLink href={analytics} label="Collected, by visit date" detail={dates} />
       </section>
 
       <footer className="flex flex-col gap-2 border-t border-line pt-5">
