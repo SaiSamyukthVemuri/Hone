@@ -189,11 +189,11 @@ type TodayAppointment = Pick<
 const DAY_NAV_GROUP =
   "inline-flex items-stretch overflow-hidden rounded-md border border-neutral-300 dark:border-neutral-700";
 const DAY_NAV_SEGMENT =
-  "inline-flex min-h-[44px] items-center px-3 text-sm hover:bg-neutral-50 pointer-fine:min-h-9 dark:hover:bg-neutral-900";
+  "inline-flex min-h-[44px] items-center px-3 text-sm hover:bg-neutral-50 dark:hover:bg-neutral-900";
 const DAY_NAV_SEGMENT_DISABLED =
-  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm text-neutral-400 pointer-fine:min-h-9 dark:text-neutral-600";
+  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm text-neutral-400 dark:text-neutral-600";
 const DAY_NAV_SEGMENT_CURRENT =
-  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm bg-neutral-100 text-neutral-900 pointer-fine:min-h-9 dark:bg-neutral-800 dark:text-neutral-100";
+  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100";
 const DAY_NAV_DIVIDE = " border-l border-neutral-300 dark:border-neutral-700";
 
 export default async function DashboardPage({
@@ -1167,7 +1167,7 @@ function EmptyDayState({
   todayLocal: string;
 }) {
   return (
-    <div className="flex flex-col items-start gap-3 rounded-lg border border-neutral-200 bg-white px-5 py-10 dark:border-neutral-700 dark:bg-neutral-900">
+    <div data-testid="dashboard-empty-day" className="flex flex-col items-start gap-3 rounded-lg border border-neutral-200 bg-white px-5 py-10 dark:border-neutral-700 dark:bg-neutral-900">
       <p className="text-lg font-medium">
         {emptyDayMessage(selectedDay, todayLocal)}
       </p>

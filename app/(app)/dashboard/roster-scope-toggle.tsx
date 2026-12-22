@@ -2,7 +2,7 @@ import { PendingLink } from "@/components/pending-link";
 import type { RosterScope } from "@/lib/dashboard/roster-scope";
 
 const SEGMENT =
-  "inline-flex min-h-[44px] items-center justify-center rounded-md px-3 text-sm font-medium pointer-fine:min-h-8 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
+  "inline-flex min-h-[44px] items-center justify-center rounded-md px-3 text-sm font-medium pointer-fine:min-h-10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2";
 const ACTIVE = " bg-surface text-fg shadow-sm dark:bg-neutral-100 dark:text-neutral-900";
 const IDLE = " text-fg-muted hover:text-fg dark:text-neutral-200 dark:hover:bg-neutral-800";
 
