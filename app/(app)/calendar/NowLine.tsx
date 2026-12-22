@@ -63,10 +63,10 @@ export function NowTime({ tz, timeFormat }: { tz: string; timeFormat: TimeFormat
     <span
       aria-hidden
       data-now-time=""
-      className="pointer-events-none absolute right-0.5 z-[1] -translate-y-1/2 whitespace-nowrap rounded-full bg-fg px-1 py-0.5 text-[10px] font-semibold leading-tight tracking-tight tabular-nums text-on-accent"
+      className="pointer-events-none absolute right-2 z-[1] -translate-y-1/2 whitespace-nowrap rounded-full bg-fg px-1.5 py-0.5 text-[11px] font-semibold leading-tight tabular-nums text-on-accent"
       style={{ top: topFor(minute) }}
     >
-      {formatClockLabel(clock, timeFormat)}
+      {formatClockLabel(clock, timeFormat).replace(/ [AP]M$/, "")}
     </span>
   );
 }

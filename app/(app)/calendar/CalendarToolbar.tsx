@@ -23,7 +23,7 @@ type Props = {
   children?: ReactNode;
 };
 
-const TOOL = buttonClasses({ size: "sm", className: "text-sm" });
+const TOOL = buttonClasses({ size: "sm" });
 const STEP_LINK =
   "flex h-11 w-11 items-center justify-center text-lg leading-none hover:bg-surface-sunken active:bg-line pointer-fine:h-9 pointer-fine:w-9";
 
@@ -48,7 +48,7 @@ export function CalendarToolbar({
   const prevHref = withDashboardRebook(prevUrl, rebook);
   const nextHref = withDashboardRebook(nextUrl, rebook);
   return (
-    <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+    <header className="flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between">
       <CalendarAutoRefresh probe={changeProbe} />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">{rangeLabel}</h1>

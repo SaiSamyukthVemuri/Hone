@@ -347,7 +347,7 @@ export function CalendarSidebar({
             aria-expanded={expanded}
             aria-controls="calendar-sidebar"
             onClick={toggleSidebar}
-            className={buttonClasses({ size: "sm", className: "gap-2 text-sm" })}
+            className={buttonClasses({ size: "sm", className: "gap-2" })}
           >
             <span aria-hidden="true">☰</span>
             {expanded ? "Hide calendars" : "Calendars"}

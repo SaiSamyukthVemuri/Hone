@@ -60,8 +60,8 @@ export function OverlapAppointmentSummary({ appointment: a, tz, timeFormat, show
   const noShow = status === "no_show";
   return <>
     {noShow ? <span className="flex items-center gap-1 text-xs font-semibold"><AppointmentStatusMark status={status} />No-show</span> : null}
-    <span className="block whitespace-normal font-semibold">{showPractitioner && <><WeekPractitionerDot appointment={a} />{" "}</>}{overlapClientName(a)}</span>
-    <span className="flex items-center gap-1 text-xs tabular-nums">{noShow ? null : <AppointmentStatusMark status={status} />}<span>{range}{tag && !noShow ? ` · ${tag}` : ""}</span></span>
+    <span className="block whitespace-normal font-semibold">{noShow ? null : <AppointmentStatusMark status={status} className="mr-1 align-[-1px]" />}{showPractitioner && <><WeekPractitionerDot appointment={a} />{" "}</>}{overlapClientName(a)}</span>
+    <span className="block text-xs tabular-nums">{range}{tag && !noShow ? ` · ${tag}` : ""}</span>
     {a.practitioner?.display_name?.trim() ? <span className="block text-xs">{a.practitioner.display_name.trim()}</span> : null}
     {a.service?.name?.trim() ? <span className="block text-xs opacity-90">{a.service.name.trim()}</span> : null}
   </>;
@@ -87,7 +87,7 @@ export function AppointmentOverlapChooser(props: ChooserProps) {
 function ChooserDialog({ appointments, timedBlocks = [], tz, timeFormat, returnTo, onClose, onSelect, onSelectBlock, blockScopeNames }: ChooserProps) {
   const chooserLabel = timedBlocks.length ? "Choose a calendar item" : "Choose an appointment";
   const { panelRef, initialFocusRef } = useDialogKeyboard<HTMLDivElement, HTMLButtonElement>({ open: true, onClose });
-  const rowClasses = "block min-h-[44px] min-w-[44px] w-full rounded-lg border border-line px-3 py-3 text-left text-sm hover:border-line-strong hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-offset-2";
+  const rowClasses = "block shrink-0 min-h-[44px] min-w-[44px] w-full rounded-lg border border-line px-3 py-3 text-left text-sm hover:border-line-strong hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-offset-2";
   return (
     <div role="dialog" aria-modal="true" aria-label={chooserLabel} className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button type="button" aria-label={timedBlocks.length ? "Dismiss calendar item chooser" : "Dismiss appointment chooser"} onClick={onClose}
