@@ -25,6 +25,7 @@ type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
 let claims: Map<string, string>;
 let claimError: unknown;
+let recordResult: { data: unknown; error: unknown } | null;
 let rpcLog: string[];
 let sent: Array<{ to: string; subject: string; text: string; html: string; idempotencyKey: string }>;
 let sendOk: boolean;
@@ -83,6 +84,7 @@ function fakeAdmin() {
         return Promise.resolve({ data: "claimed", error: null });
       }
       if (name === "record_client_email_result") {
+        if (recordResult) return Promise.resolve(recordResult);
         claims.set(key, args.p_sent ? "sent" : "failed");
         return Promise.resolve({ data: true, error: null });
       }
@@ -119,6 +121,7 @@ beforeEach(() => {
   };
   claims = new Map();
   claimError = null;
+  recordResult = null;
   rpcLog = [];
   sent = [];
   sendOk = true;
@@ -263,6 +266,15 @@ describe("refund confirmation: only a settled refund, only once", () => {
   it("a card refund requested weeks ago that settled an hour ago is confirmed: the age runs from settlement", async () => {
     tables.payment_refunds = [refundRow({ requested_at: "2026-11-20T00:00:00.000Z", settled_at: "2026-12-17T11:00:00.000Z" })];
     expect(await notify()).toBe("sent");
+  });
+
+  it.each([
+    ["the database errors", { data: null, error: { code: "57014" } }],
+    ["the claim is no longer this worker's", { data: false, error: null }],
+  ])("a send whose result is not recorded asks Stripe to come back instead of reporting sent: %s", async (_name, result) => {
+    recordResult = result;
+    expect(await notify()).toBe("send_retry");
+    expect(sent).toHaveLength(1);
   });
 
   it("a temporary failure is reported as retryable, and its retry carries the same provider key", async () => {
