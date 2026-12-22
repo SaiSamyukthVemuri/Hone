@@ -3,7 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
-// Sam (16 Dec): Hone subscriptions are USD for Canadian and US studios alike, and every subscription price or invoice amount an
+// Hone subscriptions are USD for Canadian and US studios alike, and every subscription price or invoice amount an
 // owner sees says "USD". Prices come from planPriceLabel() and amounts from subscriptionMoney() in lib/subscriptions/plans.ts, so
 // no owner-facing file builds a price inline, prefixes "US$" or formats currency with Intl on its own.
 const ROOT = path.resolve(__dirname, "../..");

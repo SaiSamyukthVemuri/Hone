@@ -1,11 +1,8 @@
--- 0536 (QA-P10-01 self-serve, Sam 17 Dec 2026): a paid signup or another-studio claim starts only for an account that
--- proves it owns its email: confirmed AND an auth identity for that email marked email_verified, or a sign-in session
--- that proved the inbox (GoTrue's admin createUser never marks the identity verified). A password is not
--- refused, so a verified owner still starts another studio. Only the account read in claim_hone_signup and
--- claim_hone_another_studio changes; each body is otherwise exactly its current one (0481 and 0444). Ported from the
--- reviewed private candidate (0483), with its password refusal replaced by the verified-identity check.
+-- 0536: a paid signup or another-studio claim starts only for an account that proves it owns its email, by the same rule
+-- as 0535. Only the account read in claim_hone_signup and claim_hone_another_studio changes; each body is otherwise
+-- exactly its current one (0481 and 0444).
 -- ORDER: apply this BEFORE the application change ships
--- Proved in tests/db/signup-guards-0535-0536.db.test.ts. HELD for Sam, never applied hosted.
+-- Proved in tests/db/signup-guards-0535-0536.db.test.ts.
 begin;
 set local lock_timeout = '5s';
 

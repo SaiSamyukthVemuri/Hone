@@ -1,4 +1,4 @@
-// PD-P10-02 (Sam, 17 Dec 2026): written-off renewal invoices keep the studio paused until an operator acts. The recovery
+// Written-off renewal invoices keep the studio paused until an operator acts. The recovery
 // command is explicit, dry run by default, and refuses unless Stripe shows the invoice void (with a later paid renewal)
 // or paid. Every applied recovery stores an audit alert first. Synthetic ids, faked Stripe and database.
 

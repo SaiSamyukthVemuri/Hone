@@ -1,4 +1,4 @@
-// PD-P10-02 / QA-P10-03 (Sam, 17 Dec 2026), migration 0526, proved at the database with synthetic studios.
+// Migration 0526, proved at the database with synthetic studios.
 // A renewal invoice Stripe voided stops locking the studio once a LATER renewal is paid. A voided current renewal, an
 // uncollectible invoice and a newer unpaid failure still lock. Delayed, duplicate and out-of-order deliveries included.
 

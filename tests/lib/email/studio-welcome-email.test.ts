@@ -8,7 +8,7 @@ import {
   deliverStudioWelcome, drainStudioWelcomes, welcomeRecipientAllowed, WELCOME_PRODUCTION_ORIGIN, type StudioWelcomeClaim,
 } from "@/lib/email/send-studio-welcome";
 
-// Sam (6 Dec, #1878): ONE branded "Welcome to Hone" email per studio, for paid studios and for operator-made studios
+// ONE branded "Welcome to Hone" email per studio, for paid studios and for operator-made studios
 // created with guided onboarding on (one created with it off gets none). Studio name, plan, a
 // setup or login link from the deployment's own origin, and the support contact. For an operator-made studio the link IS the owner
 // invitation's acceptance page: they must still accept.

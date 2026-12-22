@@ -1,4 +1,4 @@
-// PD-P10-02 / QA-P10-03 (Sam, 17 Dec 2026), synthetic ids, faked Stripe. The webhook does not receive invoice.voided,
+// Synthetic ids, faked Stripe. The webhook does not receive invoice.voided,
 // so a paid renewal (and a late failure) re-reads the attempt's owed invoices at Stripe and records the voided ones.
 // The database decides whether a void may count (0526: only once a later renewal is paid); these tests pin what the
 // application asks it, for in-order, duplicate, delayed and out-of-order deliveries.
@@ -33,7 +33,7 @@ function deps(rows: Row[], atStripe: Record<string, StripeInvoice>, recorded = "
   } satisfies RenewalVoidDeps;
 }
 
-describe("PD-P10-02: reconciling owed renewal invoices with Stripe", () => {
+describe("reconciling owed renewal invoices with Stripe", () => {
   it("records a void only against a paid renewal Stripe created after the voided invoice, and names it", async () => {
     const d = deps([owed("in_a"), paid("in_b")], { in_a: stripeInvoice("in_a", "void", JAN), in_b: stripeInvoice("in_b", "paid", FEB) });
     await reconcileVoidedRenewals({ ...scope, alertWrittenOff: true }, d);
@@ -147,7 +147,7 @@ function webhook(kind: "invoice.paid" | "invoice.payment_failed", result: string
   return { apply, reconcile, run };
 }
 
-describe("PD-P10-02: which deliveries reconcile voided renewals", () => {
+describe("which deliveries reconcile voided renewals", () => {
   it("a recorded paid renewal reconciles, and may raise the written-off alert", async () => {
     const w = webhook("invoice.paid", "recorded");
     expect(await w.run()).toBe(200);

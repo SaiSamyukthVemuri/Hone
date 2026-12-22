@@ -3,7 +3,7 @@ import { GET } from "@/app/api/cron/subscription-emails/route";
 import { subscriptionNoticesToOwners, subscriptionTestInboxAllowed } from "@/lib/subscriptions/plans";
 import { ENV_ON, SOLO_PRICE } from "./helpers/fake-billing-client";
 
-// Sam (18 Dec): once live billing is explicitly enabled, billing emails reach each studio's verified billing contact (the
+// Once live billing is explicitly enabled, billing emails reach each studio's verified billing contact (the
 // studio's active owner with a confirmed email, as hone_due_subscription_notices already selects). Every test and staging
 // environment keeps the single test inbox. Synthetic addresses only; nothing reaches a provider.
 
@@ -127,7 +127,7 @@ describe("who a subscription notice may reach", () => {
     });
   }
 
-  it("the same address is used once Sam lists it on the allowlist", async () => {
+  it("the same address is used once the operator lists it on the allowlist", async () => {
     setup("sk_test_fixture", "https://staging.example.test", "owner@example.test");
     vi.stubEnv("HONE_BILLING_TEST_RECIPIENT_ALLOWLIST", "owner@example.test");
     rpc.mockResolvedValue({ data: null });

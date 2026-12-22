@@ -1053,7 +1053,7 @@ export const RPC_NAMES: readonly string[] = [
   "owe_studio_welcome_email",
   "record_hone_cancel_schedule",
   "claim_hone_another_studio",
-  // 0526 (PD-P10-02): the webhook's renewal read, voided-renewal and written-off records, all service-role only.
+  // 0526: the webhook's renewal read, voided-renewal and written-off records, all service-role only.
   "read_hone_renewal_invoices_to_reconcile",
   "record_hone_renewal_invoice_voided",
   "record_hone_renewal_invoice_written_off",

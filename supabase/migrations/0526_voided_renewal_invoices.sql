@@ -1,6 +1,6 @@
 -- ORDER: apply this BEFORE the application change ships
--- 0526 (PD-P10-02, QA-P10-03): a renewal invoice Stripe VOIDED stops counting as owed once a later renewal is paid.
--- Sam, 17 Dec 2026: a voided renewal invoice must no longer by itself keep a studio locked once the current renewal is
+-- 0526: a renewal invoice Stripe VOIDED stops counting as owed once a later renewal is paid.
+-- A voided renewal invoice must no longer by itself keep a studio locked once the current renewal is
 -- paid and every other access condition holds. Uncollectible (written-off) invoices are NOT covered: they stay owed.
 -- The webhook does not receive invoice.voided, so the application re-reads the attempt's owed invoices at Stripe when a
 -- renewal is paid (or when a failure arrives late) and records each one Stripe shows as void here, naming the paid
@@ -8,14 +8,14 @@
 -- redelivered older payment never unlocks a voided current renewal; this command checks that the named invoice is a
 -- paid renewal of the same attempt and current subscription.
 -- A written-off (uncollectible) invoice stays owed. written_off_at is a fact for the owner's wording only; recovery is
--- scripts/billing/recover-written-off-renewal.mjs, run by an operator (Sam, 17 Dec 2026: nothing automatic).
+-- scripts/billing/recover-written-off-renewal.mjs, run by an operator (nothing is automatic).
 -- Every reader of "owed" (the new-work lock, the owner's billing status, the provider-id read, the plan-change refusal
 -- and the due notices view) gains "and voided_at is null". In the view, an older invoice's sent paused notice stops
 -- suppressing a newer invoice's notices from the moment the older one is voided, as it does when it is paid. Nothing
 -- else changes. Bodies are 0389's and 0430's.
 -- 0505 must precede 0526. Compare PostgreSQL's parsed definitions on the same server
 -- before modifying the view. Keep the 0505 deadline and recipient checks intact.
--- Proved in tests/db/pd-p10-02-voided-renewal-0526.db.test.ts.
+-- Proved in tests/db/voided-renewal-0526.db.test.ts.
 begin;
 set local lock_timeout = '5s';
 

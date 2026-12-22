@@ -20,7 +20,7 @@ vi.mock("@/app/(app)/dashboard/onboarding-actions", () => ({
 const { renderToStaticMarkup } = await import("react-dom/server");
 const { OnboardingSurface } = await import("@/app/(app)/dashboard/onboarding/OnboardingSurface");
 
-// OPS (16 Dec): dismissing onboarding does not confirm the timezone. While it is unconfirmed the owner's dashboard shows a
+// Dismissing onboarding does not confirm the timezone. While it is unconfirmed the owner's dashboard shows a
 // required card that opens the confirm step, dismissed or not. Staff never see it: the surface is owner-only.
 const SIGNALS: OnboardingSignals = {
   studioName: "Studio X",

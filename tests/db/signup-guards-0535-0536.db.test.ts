@@ -1,4 +1,4 @@
-// QA-P10-01 (Sam, 17 Dec 2026): an existing account must prove it owns its email before it is linked to another
+// An existing account must prove it owns its email before it is linked to another
 // studio or an invitation, and legitimate multi-studio access stays open. 0535 guards the invitation link authority;
 // 0536 guards the paid signup and another-studio claims. Proof of ownership is a confirmed email AND an auth identity
 // for that email marked email_verified, or a sign-in session that proved the inbox (email code, link or Google) for

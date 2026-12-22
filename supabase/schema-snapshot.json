@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 356,
+    "count": 355,
     "last": "0573_laser_chart_completion.sql",
-    "sha256": "5a8bf5d1fd329d14af20d21ca81cebd4e720dfeaf97d85c2b65010602a30e3c0"
+    "sha256": "12b7ef1931f1b432006a6a06a022cbebd622d4cd3a7f75ca722902fab78ee8a4"
   },
   "public": {
     "tables": [
@@ -396,7 +396,6 @@
       "current_first_visit_card_signature",
       "current_privacy_version",
       "current_terms_version",
-      "custom_access_token_hook",
       "dashboard_attention_events_immutable",
       "decline_new_client_waitlist_invitation",
       "decline_waitlist_invitation_times_unsuitable",

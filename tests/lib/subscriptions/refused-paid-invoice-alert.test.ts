@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { alertAfterBillingApply } from "@/lib/subscriptions/paid-studio-alert";
 import type { PaidInvoiceCommand } from "@/lib/subscriptions/paid-signup";
 
-// QA-P13-01 (synthetic ids only). A collected invoice that apply_hone_billing_invoice or apply_hone_restart_invoice
+// A collected invoice that apply_hone_billing_invoice or apply_hone_restart_invoice
 // refuses (a second completed Checkout for a paid purchase, a late first invoice for an expired attempt, a renewal of
 // a released held purchase) leaves no database row, and the webhook answers 200 so Stripe stops retrying. The alert
 // step is the only place an operator can learn that someone paid for nothing, so the alert must be durable.
@@ -28,7 +28,7 @@ function capture(persisted = true) {
   return { drain, record };
 }
 
-describe("QA-P13-01: a collected invoice the database refuses reaches an operator", () => {
+describe("a collected invoice the database refuses reaches an operator", () => {
   it("a refused first payment records one durable operator alert naming the attempt, subscription and invoice", async () => {
     const c = capture();
     await alertAfterBillingApply(base, "refused", c.drain, c.record, notHeld);

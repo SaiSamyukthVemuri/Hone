@@ -1,4 +1,4 @@
-// QA-P13-03 (synthetic ids only). A collected Hone invoice whose price, currency or total does not match a current
+// A collected Hone invoice whose price, currency or total does not match a current
 // plan (for example a renewal paid at a price that has since been rotated) returned 200 with no record and no alert,
 // so the buyer paid for nothing and the studio could stay locked. It must reach an operator, durably.
 
@@ -30,7 +30,7 @@ function setup(over: Record<string, unknown> = {}, stored = true) {
   return { apply, report, run };
 }
 
-describe("QA-P13-03: a collected invoice Hone does not recognise reaches an operator", () => {
+describe("a collected invoice Hone does not recognise reaches an operator", () => {
   it.each([
     ["an unknown price", {}, "unrecognized_price"],
     ["another currency", { price: SOLO_PRICE, currency: "cad" }, "unrecognized_currency"],

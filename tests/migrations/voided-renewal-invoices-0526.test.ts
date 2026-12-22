@@ -4,7 +4,7 @@ import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
 import { fileForVersion, migrationState } from "./helpers/migration-state";
 
-// 0526 (PD-P10-02): source contract. Behaviour is proved in tests/db/pd-p10-02-voided-renewal-0526.db.test.ts.
+// 0526: source contract. Behaviour is proved in tests/db/voided-renewal-0526.db.test.ts.
 const UP = normalizeSql(stripComments(readFileSync(`supabase/migrations/${fileForVersion("0526")}`, "utf8")));
 const DOWN = normalizeSql(stripComments(readFileSync("supabase/rollbacks/0526_voided_renewal_invoices.down.sql", "utf8")));
 const n = (sql: string) => normalizeSql(sql);
@@ -13,7 +13,7 @@ const WRITTEN_OFF = "public.record_hone_renewal_invoice_written_off(uuid,text)";
 const READ = "public.read_hone_renewal_invoices_to_reconcile(uuid)";
 
 describe("0526 voided renewal invoices", () => {
-  it("retains 0526 below the 0556 ownership hook", () => {
+  it("retains 0526 below a later migration", () => {
     const state = migrationState();
     expect(state.versions).toContain("0526");
     expect(state.repo_migration_max_number).toBeGreaterThan(526);

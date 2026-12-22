@@ -4,7 +4,7 @@ import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
 import { fileForVersion, migrationState } from "./helpers/migration-state";
 
-// 0535/0536 (QA-P10-01): source contract. Behaviour is proved in tests/db/signup-guards-0535-0536.db.test.ts.
+// 0535/0536: source contract. Behaviour is proved in tests/db/signup-guards-0535-0536.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
 const UP35 = read(`supabase/migrations/${fileForVersion("0535")}`);
 const UP36 = read(`supabase/migrations/${fileForVersion("0536")}`);
@@ -17,7 +17,7 @@ const INBOX_PROVEN = n(
 const VERIFIED = n("lower(i.identity_data->>'email') = lower(u.email) and i.identity_data->>'email_verified' = 'true'");
 
 describe("0535/0536 verified account ownership", () => {
-  it("retains 0536 below the 0556 ownership hook", () => {
+  it("retains 0536 below a later migration", () => {
     const state = migrationState();
     expect(state.versions).toContain("0536");
     expect(state.repo_migration_max_number).toBeGreaterThan(536);

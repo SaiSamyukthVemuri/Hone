@@ -127,7 +127,7 @@ describe("cancel at the end of the period", () => {
   });
 });
 
-describe("PD-P10-02: a written-off renewal invoice", () => {
+describe("a written-off renewal invoice", () => {
   const paused = { ...active, status: "paused", overdue: true, deadline: "2026-12-01T00:00:00.000Z" };
 
   it("tells the owner plainly why the studio is paused and how to recover, in two lines and without an em dash", async () => {

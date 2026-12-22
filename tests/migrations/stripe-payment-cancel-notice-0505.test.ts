@@ -12,7 +12,7 @@ const DOWN = normalizeSql(stripComments(readFileSync("supabase/rollbacks/0505_st
 const SIG = "public.record_hone_subscription_ended(text,text,uuid,uuid,text)";
 
 describe("0505 Stripe payment cancellation notice", () => {
-  it("retains 0505 below the 0556 ownership hook", () => {
+  it("retains 0505 below a later migration", () => {
     const state = migrationState();
     expect(state.versions).toContain("0505");
     expect(state.repo_migration_max_number).toBeGreaterThan(505);

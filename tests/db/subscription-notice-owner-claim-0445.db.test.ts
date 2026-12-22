@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, verifyAuthUser, asRole, closePool } from "./helpers/harness";
 
-// 0445 (HON-70, Sam 18 Dec): with live billing enabled, each subscription notice goes to its own studio's verified owner.
+// 0445 (HON-70): with live billing enabled, each subscription notice goes to its own studio's verified owner.
 // The claim reads every due notice, so each case runs in one transaction that parks every other notice and is rolled
 // back, leaving the shared stack as it was. Synthetic owners only.
 

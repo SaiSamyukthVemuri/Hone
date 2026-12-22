@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 // @ts-expect-error - .mjs utility ships without type declarations
 import { parseArgs, readReleasePayments, resolveHeldSignup } from "../../scripts/billing/resolve-held-signup.mjs";
 
-// QA-P13-02. Release ends a held, paid purchase in Hone. 0424 and HON-87-SANDBOX say it runs only after the
+// Release ends a held, paid purchase in Hone. 0424 and HON-87-SANDBOX say it runs only after the
 // subscription is cancelled and refunded at Stripe, so the script must prove both before it calls the release.
 
 const ATTEMPT = "11111111-1111-4111-8111-111111111111";
@@ -31,7 +31,7 @@ function deps(current: ReturnType<typeof sub> | null) {
   };
 }
 
-describe("QA-P13-02: release only after the held subscription is cancelled and refunded at Stripe", () => {
+describe("release only after the held subscription is cancelled and refunded at Stripe", () => {
   it.each([
     ["active", sub({ status: "active" })],
     ["past_due", sub({ status: "past_due" })],
@@ -130,7 +130,7 @@ function provider() {
   return { stripe, first, firstPayment, secondPayment, page, refund };
 }
 
-describe("QA-P13-02: Stripe refund evidence for a release (read only)", () => {
+describe("Stripe refund evidence for a release (read only)", () => {
   it("verifies every invoice and follows refund and invoice cursors", async () => {
     const { stripe } = provider();
     expect(await readReleasePayments(stripe, binding)).toMatchObject([

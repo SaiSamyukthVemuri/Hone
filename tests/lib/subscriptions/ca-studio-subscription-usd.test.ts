@@ -2,7 +2,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Studio } from "@/lib/types/database";
 
-// Sam (16 Dec): the Hone subscription is USD for every studio, independent of the studio's treatment currency. One Canadian
+// The Hone subscription is USD for every studio, independent of the studio's treatment currency. One Canadian
 // studio (payment jurisdiction CA/CAD): its client charge is formatted and sent to Stripe in CAD, while its own subscription page
 // shows the plan price and invoice totals in USD. Synthetic ids and fakes only.
 const STUDIO = "11111111-1111-4111-8111-111111111111";

@@ -1,12 +1,9 @@
--- 0535 (QA-P10-01, Sam 17 Dec 2026): an invitation links a membership only to an account that proves it owns the
--- invited email. The shared link authority (explicit acceptance and automatic reconciliation) now requires the
--- account's email confirmed AND either an auth identity for that email marked email_verified, or a sign-in session that
--- proved the inbox (GoTrue's admin createUser never marks the identity verified). A password on the account is
--- not refused, so an existing owner who signs in with a password still joins another studio. Existing memberships are
--- untouched; a refused link leaves the invitation pending. Ported from the reviewed private candidate (placeholder 0482),
--- with its password refusal replaced by the verified-identity check.
+-- 0535: an invitation links a membership only to an account that proves it owns the invited email: the account's email
+-- is confirmed AND either an auth identity for that email is marked email_verified, or a sign-in session proved the
+-- inbox (GoTrue's admin createUser never marks the identity verified). A refused link leaves the invitation pending.
+-- Existing memberships are untouched.
 -- ORDER: deploy-first-compatible (the old and the new application both work whether or not this migration is applied)
--- Proved in tests/db/signup-guards-0535-0536.db.test.ts. HELD for Sam, never applied hosted.
+-- Proved in tests/db/signup-guards-0535-0536.db.test.ts.
 begin;
 set local lock_timeout = '5s';
 
