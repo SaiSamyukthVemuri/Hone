@@ -1,4 +1,5 @@
-import { test, expect, type Request } from "@playwright/test";
+import { expect, type Request } from "@playwright/test";
+import { test } from "./helpers/stall-report";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import {
   seedEligiblePaymentWithLogin,

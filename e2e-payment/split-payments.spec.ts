@@ -1,4 +1,5 @@
-import { test, expect, type Page, type Route, type Locator } from "@playwright/test";
+import { expect, type Page, type Route, type Locator } from "@playwright/test";
+import { test } from "./helpers/stall-report";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import { seedEligiblePaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, callsForAccount, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
