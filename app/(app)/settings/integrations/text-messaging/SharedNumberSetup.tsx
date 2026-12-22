@@ -34,7 +34,7 @@ function SharedNumberPanel({ state, prefill, timezone }: SetupProps) {
       ) : state.kind === "approved" ? (
         <div role="status" className="flex flex-col gap-1 text-sm">
           <p className="font-medium">Approved</p>
-          <p>Your studio can text clients from Hone&apos;s shared number. Choose which texts go out in your text-message preferences.</p>
+          <p>Your studio can text clients from Hone&apos;s shared number. Choose which texts go out under What gets sent.</p>
         </div>
       ) : state.kind === "awaiting_approval" || accepted ? (
         <div role="status" className="flex flex-col gap-1 text-sm">
