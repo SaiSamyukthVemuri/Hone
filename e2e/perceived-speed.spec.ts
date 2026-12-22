@@ -998,8 +998,17 @@ async function provesTheTouchFloor(page: Page, control: Locator, label: string) 
     );
   const { x, y, width, height } = box!;
   expect(await owns(x + width / 2, y + height / 2), `${label}: centre`).toBe(true);
-  expect(await owns(x + 2, y + 2), `${label}: top-left`).toBe(true);
-  expect(await owns(x + width - 2, y + height - 2), `${label}: bottom-right`).toBe(true);
+  // A rounded corner is not part of the control, so the corner probes sit just
+  // inside the curve. The edge probes keep the full 2px reach on every side.
+  const radius = await control.evaluate((el) => parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0);
+  expect(radius, `${label}: corner radius`).toBeLessThanOrEqual(12);
+  const inset = Math.max(2, Math.ceil(radius * (1 - Math.SQRT1_2)) + 1);
+  expect(await owns(x + inset, y + inset), `${label}: top-left`).toBe(true);
+  expect(await owns(x + width - inset, y + height - inset), `${label}: bottom-right`).toBe(true);
+  expect(await owns(x + width / 2, y + 2), `${label}: top edge`).toBe(true);
+  expect(await owns(x + width / 2, y + height - 2), `${label}: bottom edge`).toBe(true);
+  expect(await owns(x + 2, y + height / 2), `${label}: left edge`).toBe(true);
+  expect(await owns(x + width - 2, y + height / 2), `${label}: right edge`).toBe(true);
 
   // 7 + 8. The repair is geometry only: the control is still focusable, still
   // activates from the keyboard, and still exposes its accessible name.
