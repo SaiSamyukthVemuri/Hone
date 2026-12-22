@@ -5,6 +5,7 @@ import { Card } from "@/components/ui/card";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { StatusPill } from "@/components/ui/status-pill";
 import { displayTextNumber, type TextNumber } from "@/lib/sms/texting-overview";
+import type { OwnNumberProgress } from "@/lib/sms/texting-setup-view";
 import { setStudioSmsSettingsAction } from "../../studio/sms-settings-actions";
 import { setWaitlistTextsAction } from "../../waitlist/texts-actions";
 import { LearnMore } from "./LearnMore";
@@ -28,6 +29,11 @@ const NOT_SENDING: Record<Exclude<CardStatus, "on" | "test_site">, string> = {
   suspended: "Your number is suspended. Contact Hone support.",
   unreadable: "Texting couldn't be checked. Reload to try again.",
 };
+const OWN_NUMBER: Record<OwnNumberProgress["state"], string> = {
+  setting_up: "is still being set up.",
+  waiting: "is waiting for approval.",
+  needs_changes: "needs changes. Contact Hone support.",
+};
 const SAVE_FAILED = "That didn't save. Try again.";
 
 const learnMore = (shared: boolean) => [
@@ -47,10 +53,11 @@ function save(key: Key, next: TextSwitches): Promise<{ ok: true } | { ok: false;
   return setStudioSmsSettingsAction(form);
 }
 
-export function TextingSettingsCard({ status, number, initial }: { status: CardStatus; number: TextNumber | null; initial: TextSwitches }) {
+export function TextingSettingsCard({ status, number, initial, ownNumber = null }: { status: CardStatus; number: TextNumber | null; initial: TextSwitches; ownNumber?: OwnNumberProgress | null }) {
   const titleId = useId();
   const [switches, setSwitches] = useState(initial);
   const [error, setError] = useState<string | null>(null);
+  const [saved, setSaved] = useState("");
   const [saving, start] = useTransition();
   const sends = status === "on" || status === "test_site";
   const enabled = sends && TOGGLES.some(({ key }) => switches[key]);
@@ -60,9 +67,13 @@ export function TextingSettingsCard({ status, number, initial }: { status: CardS
     const next = { ...switches, [key]: !switches[key] };
     setSwitches(next);
     setError(null);
+    setSaved("");
     start(async () => {
       const out = await save(key, next).catch(() => ({ ok: false as const, error: SAVE_FAILED }));
-      if (out.ok) return;
+      if (out.ok) {
+        setSaved(`${TOGGLES.find((t) => t.key === key)?.label} ${next[key] ? "on" : "off"}. Saved.`);
+        return;
+      }
       setSwitches(previous);
       setError(out.error);
     });
@@ -75,6 +86,11 @@ export function TextingSettingsCard({ status, number, initial }: { status: CardS
         <h3 id={titleId} className="text-base font-semibold">{enabled ? "Texting enabled" : sends ? "All texts are off" : NOT_SENDING[status]}</h3>
         {status === "test_site" ? <StatusPill tone="info">Test site</StatusPill> : null}
       </div>
+      {ownNumber ? (
+        <p data-testid="own-number-status" className="text-sm">
+          Your own number{ownNumber.phone ? <strong className="tabular-nums"> {displayTextNumber(ownNumber.phone)}</strong> : null} {OWN_NUMBER[ownNumber.state]}
+        </p>
+      ) : null}
       <ul className="flex flex-col divide-y divide-line text-sm">
         {number ? (
           <li className="flex min-h-11 flex-wrap items-center justify-between gap-x-4 py-1">
@@ -100,6 +116,7 @@ export function TextingSettingsCard({ status, number, initial }: { status: CardS
           </li>
         ))}
       </ul>
+      <p role="status" className="sr-only">{saved}</p>
       {error ? <p role="alert" className="text-sm text-danger-fg">{error}</p> : null}
       <LearnMore items={learnMore(number?.kind === "shared")} />
     </Card>

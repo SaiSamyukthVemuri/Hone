@@ -59,6 +59,16 @@ describe("the texting settings card", () => {
     expect(Object.fromEntries(calls.waitlist.mock.calls[0]![0] as FormData)).toEqual({ send_waitlist_invitation_sms: "true" });
     expect(calls.studio).toHaveBeenCalledTimes(1);
   });
+  it("tells a screen reader that a switch saved, and nothing before it did", async () => {
+    await show("on", SOME);
+    const said = () => host.querySelector('[role="status"].sr-only')!.textContent;
+    expect(said()).toBe("");
+    await press("24-hour reminders");
+    expect(said()).toBe("24-hour reminders on. Saved.");
+    calls.studio.mockResolvedValue({ ok: false, error: "No." });
+    await press("24-hour reminders");
+    expect(said()).toBe("");
+  });
   it.each([
     ["refused", () => calls.studio.mockResolvedValue({ ok: false, error: "Could not save settings. Please try again." }), "Could not save settings. Please try again."],
     ["lost", () => calls.studio.mockRejectedValue(new Error("offline")), "That didn't save. Try again."],

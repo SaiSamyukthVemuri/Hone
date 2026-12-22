@@ -1,13 +1,15 @@
 import type { PickerResume } from "./sender-picker-copy";
 import { isTollFreeNumber, type SenderStatus } from "./sender-status";
 import type { SetupPath } from "./setup-consent";
-import { startedSender, textingOverview, type TextingFacts, type TextNumber } from "./texting-overview";
+import { ownNumberState, startedSender, textingOverview, type TextingFacts, type TextNumber } from "./texting-overview";
 
 export type SetupAbility = {
   ownNumberOpen: boolean;
   carrierFormOpen: boolean;
   resume: PickerResume | null;
 };
+
+export type OwnNumberProgress = { state: "setting_up" | "waiting" | "needs_changes"; phone: string | null };
 
 type SetupOptions = readonly [SetupPath, ...SetupPath[]];
 
@@ -19,7 +21,7 @@ export type TextingSetupView =
   | { kind: "waiting"; path: SetupPath }
   | { kind: "changes_needed"; path: "shared"; reason: string | null; options: SetupOptions }
   | { kind: "changes_needed"; path: "dedicated" | "toll_free"; reason: string; fix: "approval" | "support" }
-  | { kind: "ready"; texting: "on" | "test_site" | "not_live"; number: TextNumber | null; unfinished: PickerResume | null }
+  | { kind: "ready"; texting: "on" | "test_site" | "not_live"; number: TextNumber | null; unfinished: PickerResume | null; ownNumber: OwnNumberProgress | null }
   | { kind: "stopped"; reason: "paused" | "suspended" | "unreadable" | "setting_up" | "setup_failed"; phone: string | null };
 
 const BETWEEN_NUMBERS: ReadonlySet<SenderStatus> = new Set(["selecting", "releasing"]);
@@ -40,6 +42,23 @@ function setupOptions(facts: TextingFacts, ability: SetupAbility): SetupPath[] {
   return options;
 }
 
+// Constraint: a studio texting from the shared number still has to see what its own number is waiting for.
+function ownNumberProgress(facts: TextingFacts, phone: string | null): OwnNumberProgress | null {
+  switch (ownNumberState(facts)) {
+    case "setting_up":
+      return { state: "setting_up", phone };
+    case "details_needed":
+    case "waiting_for_approval":
+      return { state: "waiting", phone };
+    case "setup_stopped":
+    case "changes_needed":
+    case "suspended":
+      return { state: "needs_changes", phone };
+    default:
+      return null;
+  }
+}
+
 export function textingSetupView(facts: TextingFacts, ability: SetupAbility): TextingSetupView {
   const overview = textingOverview(facts);
   const { resume } = ability;
@@ -48,11 +67,11 @@ export function textingSetupView(facts: TextingFacts, ability: SetupAbility): Te
   const path = pathForNumber(phone);
   if (overview.sendingFrom) {
     const texting = facts.delivery === "live" ? "on" : facts.delivery === "practice" ? "test_site" : "not_live";
-    return { kind: "ready", texting, number: overview.sendingFrom, unfinished: resume };
+    return { kind: "ready", texting, number: overview.sendingFrom, unfinished: resume, ownNumber: overview.sendingFrom.kind === "shared" && !resume ? ownNumberProgress(facts, phone) : null };
   }
   switch (overview.state) {
     case "not_live_yet":
-      return { kind: "ready", texting: "not_live", number: phone ? { kind: "own", phone } : null, unfinished: null };
+      return { kind: "ready", texting: "not_live", number: phone ? { kind: "own", phone } : null, unfinished: null, ownNumber: null };
     case "paused":
     case "suspended":
       return { kind: "stopped", reason: overview.state, phone };

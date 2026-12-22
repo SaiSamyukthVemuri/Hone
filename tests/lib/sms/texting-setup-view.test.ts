@@ -86,10 +86,28 @@ describe("what each studio sees", () => {
     ["a released number starts again", unset({ sender: { status: "released", phoneNumber: OWN } }), OPEN, { kind: "setup", step: 1, options: ["shared", "dedicated"] }],
     ["paused", held(OWN, "paused", { pause: "paused" }), OPEN, { kind: "stopped", reason: "paused", phone: OWN }],
     ["suspended", held(OWN, "suspended"), OPEN, { kind: "stopped", reason: "suspended", phone: OWN }],
-    ["approved but not sending", held(OWN, "approved"), OPEN, { kind: "ready", texting: "not_live", number: { kind: "own", phone: OWN }, unfinished: null }],
+    ["approved but not sending", held(OWN, "approved"), OPEN, { kind: "ready", texting: "not_live", number: { kind: "own", phone: OWN }, unfinished: null, ownNumber: null }],
     ["shared number on, own setup unfinished", unset({ shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED }, sender: { status: "error", phoneNumber: OWN } }), { ...OPEN, resume: RESUME },
-      { kind: "ready", texting: "on", number: { kind: "shared", phone: SHARED }, unfinished: RESUME }],
+      { kind: "ready", texting: "on", number: { kind: "shared", phone: SHARED }, unfinished: RESUME, ownNumber: null }],
   ])("%s", (_name, facts, ability, view) => {
     expect(textingSetupView(facts, ability)).toEqual(view);
+  });
+});
+
+describe("an own number while the shared number sends", () => {
+  const sharing = (sender: TextingFacts["sender"], approval: SenderApproval = "pending") => unset({ shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED }, sender, approval });
+  it.each<[string, TextingFacts, unknown]>([
+    ["none", sharing(null), null],
+    ["released", sharing({ status: "released", phoneNumber: OWN }), null],
+    ["being set up", sharing({ status: "provisioning", phoneNumber: null }), { state: "setting_up", phone: null }],
+    ["waiting for the carrier", sharing({ status: "active", phoneNumber: OWN }), { state: "waiting", phone: OWN }],
+    ["waiting for Hone to file it", sharing({ status: "active", phoneNumber: OWN }, "not_filed"), { state: "waiting", phone: OWN }],
+    ["refused", sharing({ status: "active", phoneNumber: OWN }, "rejected"), { state: "needs_changes", phone: OWN }],
+    ["failed for good", sharing({ status: "error", phoneNumber: OWN }), { state: "needs_changes", phone: OWN }],
+  ])("%s", (_name, facts, ownNumber) => {
+    expect(textingSetupView(facts, OPEN)).toEqual({ kind: "ready", texting: "on", number: { kind: "shared", phone: SHARED }, unfinished: null, ownNumber });
+  });
+  it("a studio texting from its own number sees no such line", () => {
+    expect(textingSetupView(held(OWN, "approved", { route: { kind: "own", phone: OWN } }), OPEN)).toMatchObject({ kind: "ready", texting: "on", ownNumber: null });
   });
 });

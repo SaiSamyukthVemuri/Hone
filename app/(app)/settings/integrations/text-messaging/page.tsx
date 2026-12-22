@@ -27,7 +27,7 @@ import { TollFreeVerification, type BusinessDetails } from "./TollFreeVerificati
 
 const SETUP_NOTICE = {
   setting_up: "Your number is still being set up. Check back in a few minutes.",
-  setup_failed: "Setup stopped. Reload to try again, or contact Hone support.",
+  setup_failed: "Setup stopped. Contact Hone support.",
 } as const;
 
 const showsApprovalForm = (view: TextingSetupView) => (view.kind === "setup" && view.step === 3) || (view.kind === "changes_needed" && view.path === "toll_free" && view.fix === "approval");
@@ -79,7 +79,7 @@ export default async function TextMessagingSetupPage() {
           <Card data-testid="setup-closed" className="text-sm">
             {view.reason === "country_missing" ? (
               <p>
-                <Link href="/settings/payments/country" className={cx("rounded-md underline underline-offset-4", FOCUS_RING)}>Set your studio&apos;s country</Link> first.
+                <Link href="/settings/payments/country" className={cx("inline-flex min-h-11 items-center rounded-md underline underline-offset-4", FOCUS_RING)}>Set your studio&apos;s country</Link> first.
               </p>
             ) : (
               <p>Text setup isn&apos;t open for your studio yet. Email reminders still go out.</p>
@@ -115,7 +115,7 @@ export default async function TextMessagingSetupPage() {
       case "ready":
         return (
           <>
-            <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} />
+            <TextingSettingsCard key={studio.id} status={view.texting} number={view.number} initial={switches} ownNumber={view.ownNumber} />
             {view.unfinished ? (
               <SetupFlow options={[pathForNumber(view.unfinished.phoneNumber)]} step={2} country={country} prefill={prefill} resume={view.unfinished} />
             ) : null}

@@ -91,6 +91,13 @@ describe("the texting setup page", () => {
     m.listed.mockReturnValue(true);
     expect(await render()).toMatch(/data-testid="number-choice"[\s\S]*Hone shared number[\s\S]*Dedicated number/);
   });
+  it("a studio with no country gets a full-size link to set it", async () => {
+    m.country.mockResolvedValue({ ok: true, jurisdiction: null });
+    m.smsCountry.mockResolvedValue("missing");
+    const html = await render();
+    expect(view(html)).toBe("closed");
+    expect(html).toMatch(/<a class="[^"]*min-h-11[^"]*" href="\/settings\/payments\/country">Set your studio's country<\/a>/);
+  });
   it("offers no shared number until it can be requested, and with nothing left says so with no button", async () => {
     m.shared.mockResolvedValue({ kind: "not_available" });
     const html = await render();
@@ -130,7 +137,19 @@ describe("the texting setup page", () => {
     expect(card(html)).toBe("on");
     expect(html).toContain("Texting enabled");
     expect(html).toContain("(416) 555-0100");
-    expect(html).not.toMatch(/setup-progress|request-submitted|test-site-tools/);
+    expect(html).not.toMatch(/setup-progress|request-submitted|test-site-tools|own-number-status/);
+  });
+  it.each([
+    ["pending", "Your own number (604) 555-0102 is waiting for approval."],
+    ["rejected", "Your own number (604) 555-0102 needs changes. Contact Hone support."],
+  ])("a %s own number is said on the card while the shared number sends", async (approval, line) => {
+    sharedApproved();
+    m.sender.mockResolvedValue(row({ phone_number: "+16045550102" }));
+    m.reading.mockResolvedValue({ approval, texting: "shared", reason: null });
+    const html = await render();
+    expect(card(html)).toBe("on");
+    expect(html).toContain("(416) 555-0100");
+    expect(/data-testid="own-number-status"[^>]*>(.*?)<\/p>/.exec(html)![1].replace(/<[^>]+>/g, "")).toBe(line);
   });
   it.each([
     ["paused", "paused", () => m.pause.mockResolvedValue("paused")],
@@ -160,6 +179,8 @@ describe("the texting setup page", () => {
     m.recovery.mockResolvedValue({ attempt: { phoneNumber: "+16045550102", country: "CA", areaCode: null, method: "saved" }, messagingServiceSid: "MG" + "a".repeat(32) });
     const html = await render();
     expect(html).toContain('data-testid="setup-stopped"');
+    expect(html).toContain("Setup stopped. Contact Hone support.");
+    expect(html).not.toMatch(/reload/i);
     expect(html).not.toMatch(/<button|<input/);
   });
   it("a US number waiting to be filed shows the approval step alone", async () => {

@@ -108,6 +108,11 @@ function ownStanding(facts: TextingFacts, sender: OwnSender): Standing {
   }
 }
 
+export function ownNumberState(facts: TextingFacts): TextingState | null {
+  const own = startedSender(facts);
+  return own ? ownStanding(facts, own).state : null;
+}
+
 function sharedStanding({ shared }: TextingFacts): Standing {
   switch (shared.kind) {
     case "not_available":
