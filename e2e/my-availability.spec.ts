@@ -147,13 +147,13 @@ for (const size of SIZES) {
       await expect(header(cole.practitionerId)).toContainText("12:00 PM – 4:00 PM");
       await shot(page, "calendar-day");
       await page.goto(`/clients/${clientId}`);
-      await page.getByRole("button", { name: /\+ Book appointment/i }).click();
-      await page.getByLabel("Date").fill(day);
+      await page.getByRole("button", { name: /^Book appointment$/i }).click();
+      await page.locator('input[type="date"]').fill(day);
       for (const [p, first, last] of [
         [pat, "10:00 AM", "1:30 PM"],
         [cole, "12:00 PM", "3:30 PM"],
       ] as const) {
-        await page.getByLabel("Practitioner").selectOption({ label: p.displayName });
+        await page.getByLabel("Practitioner", { exact: true }).selectOption({ label: p.displayName });
         const slots = page.getByRole("button", { name: SLOT });
         await expect(slots.first()).toHaveText(first, { timeout: 20_000 });
         await expect(slots.last()).toHaveText(last);

@@ -94,9 +94,9 @@ for (const size of SIZES) {
       await expect(header).toContainText("10:00 AM – 2:00 PM");
       await shot(page, "calendar-day");
       await page.goto(`/clients/${clientId}`);
-      await page.getByRole("button", { name: /\+ Book appointment/i }).click();
-      await page.getByLabel("Date").fill(day);
-      await page.getByLabel("Practitioner").selectOption({ label: pat.displayName });
+      await page.getByRole("button", { name: /^Book appointment$/i }).click();
+      await page.locator('input[type="date"]').fill(day);
+      await page.getByLabel("Practitioner", { exact: true }).selectOption({ label: pat.displayName });
       const slots = page.getByRole("button", { name: SLOT });
       await expect(slots.first()).toHaveText("10:00 AM", { timeout: 20_000 });
       await expect(slots.last()).toHaveText("1:30 PM");
@@ -110,9 +110,9 @@ for (const size of SIZES) {
       );
       expect(res.result).toBe("created");
       await page.goto(`/clients/${clientId}`);
-      await page.getByRole("button", { name: /\+ Book appointment/i }).click();
-      await page.getByLabel("Date").fill(day);
-      await page.getByLabel("Practitioner").selectOption({ label: pat.displayName });
+      await page.getByRole("button", { name: /^Book appointment$/i }).click();
+      await page.locator('input[type="date"]').fill(day);
+      await page.getByLabel("Practitioner", { exact: true }).selectOption({ label: pat.displayName });
       await expect(slots.first()).toHaveText("10:00 AM", { timeout: 20_000 });
       await expect(page.getByRole("button", { name: "11:00 AM", exact: true })).toHaveCount(0);
     });
