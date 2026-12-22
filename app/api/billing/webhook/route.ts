@@ -16,11 +16,11 @@ export const dynamic = "force-dynamic";
 
 const OPERATOR_ALERT_MESSAGES: Record<BillingOperatorAlert["event"], string> = {
   paid_invoice_refused_for_operator:
-    "A paid Hone subscription invoice was refused. Check the studio's billing in Hone first: if it shows this payment, Stripe sent an old event again and nothing is wrong. If no studio has it, review the subscription in Stripe; cancel and refund it if it is not wanted.",
+    "A paid Hone subscription invoice was refused. Look at the customer in Stripe first: if this invoice belongs to an ended subscription and a newer one is active, Stripe sent an old event again and nothing is wrong, so do not refund it. Otherwise review the subscription; cancel and refund it if it is not wanted.",
   paid_invoice_unrecognized_for_operator:
     "A paid Hone subscription invoice has a price, currency or total Hone does not recognise and was not applied. Review it in Stripe.",
   paid_invoice_not_applied_for_operator:
-    "A paid Hone subscription invoice was not applied. Check the studio's billing in Hone first: if it shows this payment, Stripe sent an old event again and nothing is wrong. Otherwise review the invoice in Stripe. The reason is in the details.",
+    "A paid Hone subscription invoice was not applied. If it is the studio's first invoice and the studio is open, Stripe sent an old event again and nothing is wrong. Otherwise Hone may not have recorded it and the studio can be paused: review the invoice in Stripe. The reason is in the details.",
   failed_renewal_refused_for_operator:
     "A failed renewal of a Hone subscription was refused, so no unpaid warning or lock follows. If that invoice was paid since, or the subscription ended, nothing is wrong. Otherwise review the subscription in Stripe.",
   paid_signup_held_for_operator:
