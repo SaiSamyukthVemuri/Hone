@@ -13,7 +13,7 @@ export function ChartWarnings({ allergies, lastVisitCautions }: {
     : lastVisitCautions.join("\n");
   if (!allergyText && !cautionText) return null;
   return (
-    <div data-testid="chart-warnings" className={`${styles.warnings} flex min-w-0 basis-full flex-col gap-2 lg:order-1`}>
+    <div data-testid="chart-warnings" className={`${styles.warnings} flex min-w-0 basis-full flex-col gap-2`}>
       {allergyText && <ClinicalCautionBox text={allergyText} testId="chart-allergies" />}
       {cautionText && (
         <ClinicalCautionBox title="Clinical caution · Watch today" text={cautionText} testId="previous-treatment-cautions" />
