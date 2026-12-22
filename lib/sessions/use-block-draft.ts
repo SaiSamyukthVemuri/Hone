@@ -1,10 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import type { OpenReadings } from "@/components/machines/kept-readings";
+import { enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
 import type { BlockSetupDraft } from "@/lib/sessions/block-setup-draft";
 import {
   clearBlockDraft,
-  enterBlockDraftScope,
   readUnsavedBlockDraft,
   writeBlockDraft,
   type BlockDraftKey,
@@ -25,14 +26,16 @@ export function useOpenForKeptDraft(key: BlockDraftKey | null, saved: readonly S
   }, [keyJson]);
 }
 
-export function useBlockDraft({ key, saved, base, fields, machineKind, dirty }: {
+export function useBlockDraft({ key, saved, base, fields, machineKind, typed, readings }: {
   key: BlockDraftKey | null;
   saved: readonly SavedArea[];
   base: readonly string[];
   fields: BlockSetupDraft;
   machineKind: BlockMachineKind;
-  dirty: boolean;
+  typed: boolean;
+  readings: OpenReadings | null;
 }) {
+  const dirty = typed || Boolean(readings?.edited);
   const [offer, setOffer] = useState<StoredBlockDraft | null | undefined>(undefined);
   const finished = useRef(false);
   const savedRef = useRef(saved);
@@ -49,7 +52,7 @@ export function useBlockDraft({ key, saved, base, fields, machineKind, dirty }: 
     setOffer(readUnsavedBlockDraft(k, savedRef.current));
   }, [keyJson]);
 
-  const current = JSON.stringify({ base, machineKind, fields });
+  const current = JSON.stringify({ base, machineKind, fields, ...(readings ? { readings: readings.readings, readingsOnly: !typed } : {}) });
   useEffect(() => {
     // Constraint: an offered draft stays as it was until the practitioner restores or discards it.
     if (keyJson === null || offer !== null || finished.current) return;

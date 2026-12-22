@@ -1450,18 +1450,17 @@ async function unsettledThenClose(
   // and came back.
   await page.reload();
 
-  // AND THE RELOAD LEAVES THE FORM CLOSED. The create form only exists after
-  // an Add click, so there is nothing on screen yet - the key lives in the
-  // URL, not in a mounted component. Asserting the choice here was my second
-  // wrong shape; it cannot appear until the form is opened.
   expect(
     areaOpOf(page.url()),
     "the reload lost the key, so there is no operation left to resume",
   ).toBe(key);
 
-  // OPEN IT: now the claim lookup runs, answers `absent`, and the choice
-  // appears.
-  await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+  // THE UNSAVED READINGS OPEN THE FORM (HON-263), so the claim lookup runs,
+  // answers `absent`, and the choice appears. The kept readings are discarded
+  // here: these journeys enter the values again by hand.
+  await expect(page.getByTestId("kept-block-draft-readings")).toContainText("300.5", { timeout: T });
+  await page.getByTestId("kept-block-draft-discard").click();
+  await page.getByTestId("confirm-dialog-confirm").click();
   await expect(page.getByTestId("initial-save-resume-choice")).toBeVisible({
     timeout: T,
   });

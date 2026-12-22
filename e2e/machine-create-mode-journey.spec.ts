@@ -405,6 +405,25 @@ test("create mode: choose the machine, save the block, record one save, retrieve
     await page.getByTestId("reading-energy_shown").fill("1.25");
   });
 
+  await test.step("2b: after a reload the typed readings come back only on that machine, only on Restore, and nothing is saved (HON-263)", async () => {
+    await page.reload();
+    const kept = page.getByTestId("kept-block-draft-readings");
+    await expect(kept).toContainText("300.5", { timeout: T });
+    await expect(kept).toHaveAttribute("data-fit", "choose");
+    expect(await openMachinePanel(page)).toBe(true);
+    await page.getByTestId("machine-select").selectOption(machineId);
+    await expect(kept).toHaveAttribute("data-fit", "fits", { timeout: T });
+    await expect(page.getByTestId("reading-current")).toHaveValue("");
+    await noOverflow(page);
+    await page.getByTestId("kept-block-draft-restore").click();
+    await expect(page.getByTestId("reading-current")).toHaveValue("120");
+    await expect(page.getByTestId("reading-duration")).toHaveValue("300.5");
+    await expect(page.getByTestId("reading-energy_shown")).toHaveValue("1.25");
+    await expect(page.getByTestId("kept-block-draft")).toHaveCount(0);
+    expect(await blockIdOf(sessionId)).toBe("");
+    expect(await readingsInStudio(seed.studioId)).toHaveLength(0);
+  });
+
   await test.step("3: saving the settings block creates it, and the panel becomes recordable", async () => {
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect

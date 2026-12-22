@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { signOut } from "./dashboard/actions";
 import { endIdentity } from "@/lib/note-drafts/draft-registry";
-import { endBlockDrafts } from "@/lib/sessions/block-draft-store";
+import { endBlockDrafts } from "@/lib/sessions/block-draft-scope";
 import { SignOutMenuItem } from "./SignOutMenuItem";
 import { useSetSignOutInFlight, useSignOutInFlight } from "./signout-flight";
 import { SignOutFlightReporter } from "./SignOutFlightReporter";

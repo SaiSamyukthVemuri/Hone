@@ -2,7 +2,7 @@
 
 import { machineModelLabel } from "@/lib/machines/display-name";
 import { recordedSummary } from "@/lib/machines/recorded-count";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Preselect } from "@/lib/machines/preselect";
 import { pickerUnits } from "@/lib/machines/picker-entries";
@@ -32,6 +32,8 @@ import type {
 } from "@/lib/machines/machine-queries";
 import { LocalDraftRegistry, useDraftView, useHasDraftRegistry } from "./draft-registry";
 import { MachineReadingEntry } from "./machine-reading-entry";
+import { useKeptReadings } from "./kept-readings";
+import { keptReadingsFit, recordedCaptures, type KeptReadings, type ReadingsTarget } from "@/lib/machines/kept-readings";
 import { MachinePriorSetup } from "./machine-prior-setup";
 import { MachineRecordedSetups } from "./machine-recorded-setups";
 import {
@@ -39,7 +41,7 @@ import {
   type ParkedSettingDraft,
   MachineSettingDraftReset,
 } from "./machine-setting-draft";
-import { copyCurrentSettingGroups, type GroupSubmission } from "@/lib/machines/setting-groups";
+import { copyCurrentSettingGroups, groupsFromRecorded, type GroupSubmission } from "@/lib/machines/setting-groups";
 import type { PendingSetupIdentity, ReusedMachineSetup } from "@/lib/machines/pending-setup";
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import { profileById } from "@/lib/machines/catalogue";
@@ -426,8 +428,11 @@ function MachineFirstSetupPanelImpl({
       ]
     : [];
   const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
-  const placeReadings = (editor: ReactNode) =>
-    readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
+  const [putBackCount, setPutBackCount] = useState(0);
+  const placeReadings = (content: ReactNode) => {
+    const editor = <Fragment key={putBackCount}>{content}</Fragment>;
+    return readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
+  };
   const placeModes = (picker: ReactNode) => (modeHost && chosen ? createPortal(picker, modeHost) : picker);
 
   const settingIdentity = chosen && mode ? {
@@ -437,6 +442,41 @@ function MachineFirstSetupPanelImpl({
     modeKey: mode.key,
   } : null;
   const settingKey = settingIdentity && `${settingIdentity.deviceId}::${settingIdentity.profileId}::${settingIdentity.profileVersion}::${settingIdentity.modeKey}`;
+  const readingsTarget: ReadingsTarget | null = chosen && mode && settingIdentity ? {
+    identity: settingIdentity,
+    unit: routeAsLegacy ? (legacyMachine?.label ?? chosen.device.displayName) : chosen.device.displayName,
+    mode: mode.nativeLabel,
+    captures: blockId ? recordedCaptures(recordedSetup) : [],
+    recordedGroupKeys: blockId ? groupsFromRecorded(recordedSetup, settingIdentity).filter((g) => g.recorded).map((g) => g.id) : [],
+    profile: chosen.profile,
+    fieldGroups: groups,
+  } : null;
+  const keptReadings = useKeptReadings();
+  const putBackEntry = useRef<KeptReadings | null>(null);
+  const readingsOpen = blockId ? Boolean(onRecord) && !recordedSetupUnavailable && !submissionBlocked : Boolean(onSettingDraft);
+  const fitFor = (kept: KeptReadings) => keptReadingsFit(kept, readingsOpen && !selectionPending && !identityFrozen ? readingsTarget : null);
+  const fit = keptReadings?.offer ? fitFor(keptReadings.offer) : "choose";
+  const onFit = keptReadings?.onFit;
+  useEffect(() => {
+    onFit?.(fit);
+    return () => onFit?.("choose");
+  }, [onFit, fit]);
+  useEffect(() => {
+    if (!keptReadings) return;
+    const { putBack } = keptReadings;
+    putBack.current = (kept) => {
+      if (!settingKey || fitFor(kept) !== "fits") return false;
+      if (blockId) putBackEntry.current = kept;
+      // Constraint: out-of-range confirmations are not kept, so each value is confirmed again before a save.
+      else parkedNative.current.set(settingKey, { groups: kept.groups, groupOrdinal: kept.groupOrdinal, confirmed: [], edited: true });
+      setPutBackCount((n) => n + 1);
+      return true;
+    };
+    return () => { putBack.current = null; };
+  });
+  useEffect(() => {
+    putBackEntry.current = null;
+  }, [putBackCount]);
   const restoredDraft = settingKey ? parkedNative.current.get(settingKey) : undefined;
   const onSourceMode = settingIdentity && source?.deviceId === settingIdentity.deviceId && source.modeKey === settingIdentity.modeKey;
   const copiedGroups = !restoredDraft && !blockId && reuse && settingIdentity && onSourceMode
@@ -665,6 +705,7 @@ function MachineFirstSetupPanelImpl({
             <MachineSettingDraft
               frozen={settingDraftFrozen}
               key={settingKey}
+              target={readingsTarget}
               profile={chosen.profile}
               mode={mode}
               restore={restoredDraft ?? (copiedGroups.length > 0 ? { groups: copiedGroups, groupOrdinal: copiedGroups.length, confirmed: [] } : null)}
@@ -674,6 +715,8 @@ function MachineFirstSetupPanelImpl({
           ) : blockId && recordAndCount && mode && !recordedSetupUnavailable ? (
             <MachineReadingEntry
               key={`${chosen.device.deviceId}::${chosen.profile.profileId}::${chosen.profile.version}::${mode.key}`}
+              target={readingsTarget}
+              restore={putBackEntry.current}
               profile={chosen.profile}
               mode={mode}
               blockId={blockId}

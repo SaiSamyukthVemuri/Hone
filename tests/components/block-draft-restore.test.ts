@@ -21,7 +21,8 @@ import { ChartingVisitSaveProvider, useVisitSave, type SectionResult } from "@/c
 import { EndIdentityForm } from "@/components/end-identity-form";
 import { BlockDraftScope } from "@/components/block-draft-scope";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
-import { endBlockDrafts, enterBlockDraftScope, writeBlockDraft, type StoredBlockDraft } from "@/lib/sessions/block-draft-store";
+import { endBlockDrafts, enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
+import { writeBlockDraft, type StoredBlockDraft } from "@/lib/sessions/block-draft-store";
 import { EMPTY_BLOCK_SETUP_DRAFT } from "@/lib/sessions/block-setup-draft";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

@@ -127,7 +127,7 @@ export function SessionBlocksView({
     setSeenView(view);
     if (view === "new" && blocks.length === 0) setAdding(true);
   }
-  useOpenForKeptDraft(draftScope ? { scope: draftScope, clientId, sessionId, blockId: null } : null, blocks.map(savedAreaOf), () => setAdding(true));
+  useOpenForKeptDraft(draftScope ? { scope: draftScope, clientId, sessionId, blockId: null } : null, blocks.map((b) => savedAreaOf(b, nativeReadings)), () => setAdding(true));
   const railRequest = useChartRailRequest();
   const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
   const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
@@ -235,6 +235,7 @@ export function SessionBlocksView({
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
           draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setAdding(false)}
         />
       ) : (
@@ -299,7 +300,7 @@ function BlockSection({
   }, [autoEdit]);
   useOpenForKeptDraft(
     draftScope ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
-    [{ ...savedAreaOf(block), version: block.updated_at ?? "" }],
+    [{ ...savedAreaOf(block, nativeReadings), version: block.updated_at ?? "" }],
     () => setEditing(true),
   );
   const [addingPass, setAddingPass] = useState(false);
@@ -392,6 +393,7 @@ function BlockSection({
           multiplexConvertOffer={multiplexConvertOffer}
           newAreaOpen={newAreaOpen}
           draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setEditing(false)}
         />
       ) : (

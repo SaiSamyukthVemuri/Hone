@@ -4,14 +4,13 @@ import {
   MAX_STORED_BLOCK_DRAFT_CHARS,
   clearBlockDraft,
   draftStillCurrent,
-  endBlockDrafts,
-  enterBlockDraftScope,
   readBlockDraft,
   readUnsavedBlockDraft,
   writeBlockDraft,
   type BlockDraftKey,
   type StoredBlockDraft,
 } from "@/lib/sessions/block-draft-store";
+import { endBlockDrafts, enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
 import { EMPTY_BLOCK_SETUP_DRAFT } from "@/lib/sessions/block-setup-draft";
 
 const A: BlockDraftKey = { scope: "prac-a:studio-1", clientId: "c1", sessionId: "s1", blockId: "b1" };

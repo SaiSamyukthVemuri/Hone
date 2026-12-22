@@ -5,6 +5,8 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { nativeFieldGroups } from "@/lib/machines/charting";
 import { useReportDraft } from "./draft-registry";
+import { useReportOpenReadings } from "./kept-readings";
+import type { KeptReadings, ReadingsTarget } from "@/lib/machines/kept-readings";
 import { useReportVisitDraft } from "@/components/charting-visit-draft";
 import { RangeConfirmationList } from "./range-confirmation-list";
 import { SettingDraftFields } from "./setting-draft-fields";
@@ -66,6 +68,8 @@ export type MachineReadingEntryProps = {
   }>;
   mintKey?: () => string;
   submissionHeld?: boolean;
+  target?: ReadingsTarget | null;
+  restore?: KeptReadings | null;
 };
 
 function recordedKeysOf(
@@ -87,10 +91,12 @@ export function MachineReadingEntry({
   onRecord,
   mintKey,
   submissionHeld = false,
+  target = null,
+  restore = null,
 }: MachineReadingEntryProps) {
   const fieldGroups = nativeFieldGroups(profile, mode);
   const [groups, setGroups] = useState<SettingGroupDraft[]>(() =>
-    groupsFromRecorded(recordedGroups, {
+    restore?.groups ?? groupsFromRecorded(recordedGroups, {
       deviceId,
       profileId: profile.profileId,
       profileVersion: profile.version,
@@ -145,6 +151,7 @@ export function MachineReadingEntry({
     !save.recorded &&
     groups.some((g) => Object.values(g.values).some((v) => String(v ?? "").trim() !== ""));
   useReportDraft({ draft: hasDraft, unresolved: transportHold });
+  useReportOpenReadings({ target: save.recorded ? null : target, groups, groupOrdinal, edited: true });
   useReportVisitDraft(`readings:${useId()}`, {
     machine: null,
     draftAreas: [],

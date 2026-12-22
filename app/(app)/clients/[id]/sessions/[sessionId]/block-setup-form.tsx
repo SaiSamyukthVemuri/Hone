@@ -93,6 +93,8 @@ import { EMPTY_BLOCK_SETUP_DRAFT as EMPTY, type BlockSetupDraft as Draft } from 
 import { useBlockDraft } from "@/lib/sessions/use-block-draft";
 import { draftStillCurrent, type SavedArea } from "@/lib/sessions/block-draft-store";
 import { KeptBlockDraft } from "@/components/kept-block-draft";
+import { KeptReadingsContext, type KeptReadingsApi, type OpenReadings } from "@/components/machines/kept-readings";
+import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
 import { AreaPicker } from "@/components/area-picker";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { BodyMapAreaPicker } from "@/components/body-map-area-picker";
@@ -212,6 +214,7 @@ type Props = {
   newAreaOpen?: boolean;
   copyLandingId?: string | null;
   draftScope?: string | null;
+  nativeReadings?: NativeReadingsByBlock;
 };
 
 function initialDraft(
@@ -293,9 +296,14 @@ function initialDraft(
   };
 }
 
-export function savedAreaOf(b: SessionBlockWithEntries): SavedArea {
+export type NativeReadingsByBlock = Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
+
+const recordedOf = (blockId: string, native: NativeReadingsByBlock = {}) =>
+  native[blockId]?.unavailable ? undefined : (native[blockId]?.readings ?? []);
+
+export function savedAreaOf(b: SessionBlockWithEntries, native?: NativeReadingsByBlock): SavedArea {
   const areas = resolveBlockAreas(b.structured_areas ?? [], { primary_area: b.primary_area, side: b.side });
-  return { version: b.id, fields: initialDraft(b, firstLiveEntry(b.electrolysis_entries), null, null, areas) };
+  return { version: b.id, fields: initialDraft(b, firstLiveEntry(b.electrolysis_entries), null, null, areas), recorded: recordedOf(b.id, native) };
 }
 
 type LotStatus = ProbeLotAutofillResult["kind"] | "manual" | "copied" | null;
@@ -325,6 +333,7 @@ export function BlockSetupForm({
   newAreaOpen = false,
   copyLandingId = null,
   draftScope = null,
+  nativeReadings,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
@@ -675,30 +684,46 @@ export function BlockSetupForm({
   const savedAreaIds = useRef<string[]>([]);
   if (!saveUnresolved && !pending) savedAreaIds.current = (savedBlocks ?? []).map((b) => b.id);
   const savedAreas: SavedArea[] = block
-    ? [{ version: blockVersion ?? "", fields: initialDraft(block, firstEntry, null, null, initialAreas) }]
-    : (savedBlocks ?? []).map(savedAreaOf);
+    ? [{ version: blockVersion ?? "", fields: initialDraft(block, firstEntry, null, null, initialAreas), recorded: recordedOf(block.id, nativeReadings) }]
+    : (savedBlocks ?? []).map((b) => savedAreaOf(b, nativeReadings));
   const typed = JSON.stringify(draft) !== initialDraftJson.current;
   const dirty = Boolean(reuse?.reselected) || typed || draftRegistry.view.anyDraft;
+  const [openReadings, setOpenReadings] = useState<OpenReadings | null>(null);
+  const [readingsFit, setReadingsFit] = useState<KeptReadingsFit>("choose");
+  const putBackReadings = useRef<KeptReadingsApi["putBack"]["current"]>(null);
   const kept = useBlockDraft({
     key: draftScope ? { scope: draftScope, clientId, sessionId, blockId: block?.id ?? null } : null,
     saved: savedAreas,
     base: block ? [blockVersion ?? ""] : savedAreaIds.current,
     fields: draft,
     machineKind,
-    dirty: typed,
+    typed,
+    readings: openReadings,
   });
-  const [restoredNotice, setRestoredNotice] = useState(false);
-  function restoreKept() {
+  const offeredReadings = kept.offer?.readings ?? null;
+  const keptReadingsApi = useMemo<KeptReadingsApi>(
+    () => ({ offer: offeredReadings, onFit: setReadingsFit, onOpenReadings: setOpenReadings, putBack: putBackReadings }),
+    [offeredReadings],
+  );
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  function restoreKept(withReadings: boolean) {
     if (!kept.offer) return;
-    const { fields, machineKind: keptKind } = kept.offer;
+    const { fields, machineKind: keptKind, readings } = kept.offer;
+    if (readings && withReadings && !putBackReadings.current?.(readings)) {
+      setError("The machine or mode changed, so nothing was restored. Choose the machine and mode named above, then press Restore again.");
+      return;
+    }
     parkedLegacyRef.current = null;
-    setDraft(fields);
+    setDraft((d) => ({ ...d, ...fields }));
     if (machineKind === "native" && keptKind !== "native") onKindChange("native");
     setLotOwnerProbeKey(fields.probeKey);
     setLotStatus(null);
     setError(null);
     kept.settleOffer();
-    setRestoredNotice(true);
+    const back = !readings || !withReadings ? "text is" : kept.offer.readingsOnly ? "machine readings are" : "text and machine readings are";
+    setRestoredNotice(readings && !withReadings
+      ? "Your text is back and not saved yet. The machine readings were not put back."
+      : `Your ${back} back and not saved yet. Check the machine and its readings before you save.`);
   }
   function discardKept() {
     setError(null);
@@ -1352,6 +1377,7 @@ export function BlockSetupForm({
     <Fragment key="machine">
 
       <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
+      <KeptReadingsContext.Provider value={keptReadingsApi}>
       <MachineFirstSetupConnected
         blockId={block?.id ?? null}
         clientId={clientId}
@@ -1392,6 +1418,7 @@ export function BlockSetupForm({
           if (block) setHeldVersion(token);
         }}
       />
+      </KeptReadingsContext.Provider>
       </DraftRegistryProvider>
 
       {copyMessage && (
@@ -1551,7 +1578,8 @@ export function BlockSetupForm({
           offer={kept.offer}
           current={draftStillCurrent(kept.offer, savedAreas)}
           isEdit={isEdit}
-          replacesTyping={typed}
+          replacesTyping={typed || Boolean(offeredReadings && openReadings?.edited)}
+          readingsFit={readingsFit}
           busy={draftFrozen}
           onRestore={restoreKept}
           onDiscard={discardKept}
@@ -1559,7 +1587,7 @@ export function BlockSetupForm({
       )}
       {restoredNotice && (
         <p role="status" data-testid="kept-block-draft-restored" className="text-sm text-neutral-700 dark:text-neutral-300">
-          Your text is back and not saved yet. Check the machine and its readings before you save.
+          {restoredNotice}
         </p>
       )}
       <div className="flex items-center justify-between gap-3">
