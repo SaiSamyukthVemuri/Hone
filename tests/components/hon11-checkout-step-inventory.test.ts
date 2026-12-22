@@ -11,11 +11,11 @@ const DRAWER = "app/(app)/calendar/QuickBookDrawer.tsx";
 type Step = { path: "card" | "external"; kind: "tap" | "value"; mandatory: boolean; what: string; file: string; marker: string };
 const STEPS: Step[] = [
   { path: "card", kind: "tap", mandatory: true, what: "Checkout (opens the modal)", file: ENTRY, marker: 'data-testid="checkout-button"' },
-  { path: "card", kind: "tap", mandatory: true, what: "Checkout with Stripe (creates the attempt; no charge)", file: CARD, marker: "Checkout with Stripe" },
+  { path: "card", kind: "tap", mandatory: true, what: "Review card charge (creates the attempt; no charge)", file: CARD, marker: "Review card charge" },
   { path: "card", kind: "value", mandatory: false, what: "Final charge (prefilled with the booked price)", file: CARD, marker: 'data-testid="final-charge-input"' },
   { path: "card", kind: "value", mandatory: false, what: "Internal note", file: CARD, marker: 'name="internal_note"' },
   { path: "card", kind: "tap", mandatory: true, what: "Run charge (arms the confirmation)", file: CARD, marker: '"Run charge"' },
-  { path: "card", kind: "tap", mandatory: true, what: "Confirm Stripe charge", file: CARD, marker: "Confirm Stripe charge" },
+  { path: "card", kind: "tap", mandatory: true, what: "Confirm card charge", file: CARD, marker: "Confirm card charge" },
   { path: "card", kind: "tap", mandatory: false, what: "Change amount (cancels the prepared attempt, back to Final charge)", file: CARD, marker: 'data-testid="ready-change-amount"' },
   { path: "card", kind: "tap", mandatory: false, what: "Send receipt", file: CARD, marker: '"Send receipt"' },
   { path: "card", kind: "tap", mandatory: true, what: "Close the modal", file: MODAL, marker: 'data-testid="quick-checkout-close"' },
@@ -61,11 +61,11 @@ describe("HON-11 checkout step inventory", () => {
   });
   it("HON-206: Confirm is its own control, never the Run charge button relabelled", () => {
     const src = read(CARD);
-    expect(src).not.toMatch(/confirmExecute\s*\?\s*`Confirm Stripe charge/);
+    expect(src).not.toMatch(/confirmExecute\s*\?\s*`Confirm card charge/);
     expect(src).toContain('data-testid="ready-confirm-charge"');
     expect(src).toContain('data-testid="ready-amount-line"');
   });
-  it("HON-206: the dashboard Finish-visit label names the final fee", () => {
-    expect(read("components/dashboard-checkout-entry.tsx")).toMatch(/`Finish visit and review card charge · \$\{formatMoney\(dueCents, currency\)\}`/);
+  it("HON-206: the dashboard card label names the final fee", () => {
+    expect(read("components/dashboard-checkout-entry.tsx")).toMatch(/`Continue to card\$\{amount\(dueCents\)\}`/);
   });
 });

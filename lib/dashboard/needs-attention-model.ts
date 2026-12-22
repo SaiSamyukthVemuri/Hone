@@ -11,6 +11,7 @@ export type AttentionIssueKind =
   | "intake_incomplete"
   | "unfinished"
   | "charting"
+  | "chart_open"
   | "aftercare"
   | "probe_lot"
   | "record_details";
@@ -214,7 +215,7 @@ export function buildNeedsAttention(input: {
       continue;
     }
     if (
-      (item.type === "aftercare" || item.type === "probe_lot") &&
+      (item.type === "aftercare" || item.type === "probe_lot" || item.type === "chart_open") &&
       item.sessionId
     ) {
       add(

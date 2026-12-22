@@ -36,8 +36,9 @@ describe("NewViewHint", () => {
 });
 describe("the New view subtitle", () => {
   const page = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/page.tsx", "utf8");
-  it("is present on the session page as a New-view-only hint under the title", () => {
-    expect(page).toContain('<NewViewHint testId="new-view-subtitle">Chart each area, then review the visit.</NewViewHint>');
-    expect(page.indexOf("new-view-subtitle")).toBeGreaterThan(page.indexOf("<h1"));
+  it("is gone: the approved V11 header carries the visit line and status badges instead", () => {
+    expect(page).not.toContain("new-view-subtitle");
+    expect(page).toContain("styles.eyebrow");
+    expect(page).toContain('<VisitStateStrip states={states} placement="header" />');
   });
 });

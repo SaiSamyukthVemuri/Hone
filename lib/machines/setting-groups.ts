@@ -5,7 +5,8 @@ import {
   type GroupIssue,
 } from "./charting";
 import type { MachineProfile, ReadingValue } from "./profile-contract";
-import type { ReadingSubmission } from "./machine-queries";
+import type { ReadingSubmission, RecordedReading } from "./machine-queries";
+import { chronology, type ChronologyEntry } from "./capture-chronology";
 
 // global setup and lost which probes used which values (Codex, 15cc6c99).
 //     global control".
@@ -87,6 +88,34 @@ export type SettingGroupScope = {
 };
 
 export type RecordedGroupIdentity = SettingGroupScope & { groupKey: string };
+
+export function copyCurrentSettingGroups(
+  recorded: readonly RecordedReading[],
+  scope: SettingGroupScope,
+  fields: readonly FieldGroup[],
+): SettingGroupDraft[] {
+  const matching = recorded.filter((reading) =>
+    reading.deviceId === scope.deviceId && reading.profileId === scope.profileId &&
+    reading.profileVersion === scope.profileVersion && reading.modeKey === scope.modeKey,
+  );
+  const latest = new Map<string, ChronologyEntry>();
+  for (const capture of chronology(matching)) latest.set(capture.groupKey, capture);
+
+  return [...latest.values()]
+    .sort((a, b) => (ordinalOf(a.groupKey) ?? 0) - (ordinalOf(b.groupKey) ?? 0) || a.groupKey.localeCompare(b.groupKey))
+    .map((capture, index) => {
+      const observed = new Map(capture.readings.map((reading) => [`${reading.stageKey ?? ""}::${reading.fieldKey}`, reading.value]));
+      const values: Record<string, string> = {};
+      for (const group of fields) {
+        for (const field of group.fields) {
+          const value = observed.get(`${field.stageKey ?? ""}::${field.key}`);
+          if (value && value.kind !== "absent") values[draftKey(group.key, field)] = String(value.value);
+        }
+      }
+      return { id: `g${index + 1}`, recorded: false, channels: [...capture.channels], values };
+    })
+    .filter((group) => Object.keys(group.values).length > 0);
+}
 
 export function groupsFromRecorded(
   recorded: readonly RecordedGroupIdentity[],

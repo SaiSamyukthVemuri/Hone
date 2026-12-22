@@ -31,6 +31,7 @@ const BADGE: Record<AttentionItemKind, string> = {
   intake_incomplete: "Intake form",
   unfinished: "Not finished",
   charting: "Charting",
+  chart_open: "Chart open",
   aftercare: "Aftercare",
   probe_lot: "Probe lot",
   record_details: "Record details",

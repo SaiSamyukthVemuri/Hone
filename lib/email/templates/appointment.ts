@@ -32,6 +32,8 @@ type ConfirmationToClient = {
   rescheduleUrl: string | null;
   intakeUrl: string | null;
   portalLoginUrl?: string | null;
+  // Constraint: set only when this address already belongs to a client; signing in links the visit.
+  returningClientMatch?: boolean;
   preCareInstructions: string | null;
   treatmentTimeLine: string | null;
   bookingReference: string;
@@ -129,7 +131,11 @@ export function buildClientConfirmationEmail(p: ConfirmationToClient): {
         ${
           p.portalLoginUrl
             ? `<tr><td style="padding:20px 0; border-top:1px solid #E5E2DA; font-family:-apple-system, system-ui, sans-serif; font-size:14px; line-height:1.6; color:#0A0A0A;">
-          View your forms, appointments, and care instructions in your <a href="${p.portalLoginUrl}" style="color:#0A0A0A; text-decoration:underline;">secure client portal</a>.
+          ${
+            p.returningClientMatch
+              ? `Already a client of ${safeStudio}? <a href="${p.portalLoginUrl}" style="color:#0A0A0A; text-decoration:underline;">Sign in to your client portal</a> with this email and this visit moves to your account.`
+              : `View your forms, appointments, and care instructions in your <a href="${p.portalLoginUrl}" style="color:#0A0A0A; text-decoration:underline;">secure client portal</a>.`
+          }
         </td></tr>`
             : ""
         }
@@ -158,7 +164,7 @@ ${p.treatmentTimeLine ? `${p.treatmentTimeLine}\n` : ""}
 ${p.preCareInstructions ? `\nBefore your appointment:\n${p.preCareInstructions}\n` : ""}
 ${p.intakeUrl ? `\nBefore your appointment, please complete your health intake form (about 7 to 10 minutes):\n${p.intakeUrl}\n` : ""}
 ${p.rescheduleUrl ? `Reschedule: ${p.rescheduleUrl}\n` : ""}
-${p.cancellationUrl ? `Need to cancel? ${p.cancellationUrl}\n` : ""}${hasManageLinks ? "" : `${contactLine}\n`}${p.portalLoginUrl ? `\nView your forms, appointments, and care instructions in your secure client portal:\n${p.portalLoginUrl}\n` : ""}
+${p.cancellationUrl ? `Need to cancel? ${p.cancellationUrl}\n` : ""}${hasManageLinks ? "" : `${contactLine}\n`}${p.portalLoginUrl ? (p.returningClientMatch ? `\nAlready a client of ${p.studioName}? Sign in to your client portal with this email and this visit moves to your account:\n${p.portalLoginUrl}\n` : `\nView your forms, appointments, and care instructions in your secure client portal:\n${p.portalLoginUrl}\n`) : ""}
 Booking reference: ${ref}
 
 Hone. Charting software for electrolysis and laser practitioners.

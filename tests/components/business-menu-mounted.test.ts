@@ -55,6 +55,7 @@ describe("the Business menu, mounted", () => {
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],
       ["Practice snapshot", "/financials/snapshot"],
+      ["Books", "/financials/books"],
     ]);
   });
   it("Escape closes it and returns focus to the button", () => {

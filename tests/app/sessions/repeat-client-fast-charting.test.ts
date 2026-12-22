@@ -56,7 +56,11 @@ describe("the idle card is HYDRATION-SAFE — it renders no runtime-locale date"
   it("visit dates go through the shared instant renderer", () => {
     expect(PANEL).toMatch(/import \{ FormattedDateTime \} from "@\/components\/formatted-date-time"/);
     expect(PANEL).toMatch(/<FormattedDateTime iso=\{iso \?\? ""\} format="date" \/>/);
-    expect((PANEL.match(/<VisitDate iso=/g) ?? []).length).toBe(2);
+    expect(PANEL.match(/<VisitDate iso=\{\w+\} \/>/g)).toEqual([
+      "<VisitDate iso={knownSourceStartedAt} />",
+      "<VisitDate iso={knownSourceStartedAt} />",
+      "<VisitDate iso={sourceStartedAt} />",
+    ]);
   });
   it("the prose interpolates no date, so the server pass has no gap in a sentence", () => {
     const idle = PANEL.slice(
