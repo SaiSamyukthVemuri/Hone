@@ -6,8 +6,10 @@ import {
   buildBookingConfirmationCopy,
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
+import { formatInZone } from "@/lib/booking/tz";
 import { PORTAL_REBOOK_GENERIC_REFUSAL } from "@/lib/portal/rebook-copy";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
+import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 import {
   bookAnotherAppointmentAction,
   loadPortalRebookNextAvailableAction,
@@ -63,6 +65,7 @@ export function PortalRebookCard({
   const [loadingSlots, startLoadingSlots] = useTransition();
   const [findingNext, startFindingNext] = useTransition();
   const [booking, startBooking] = useTransition();
+  const { requestPageRefresh, pageUpdateStale } = usePageRefreshAfterAction(services, booking);
 
   const submittedRef = useRef(false);
 
@@ -205,6 +208,7 @@ export function PortalRebookCard({
         emailStatus: res.confirmationEmailStatus,
         selfService: res.selfService,
       });
+      if (res.refreshPage) requestPageRefresh();
     });
   }
 
@@ -224,11 +228,7 @@ export function PortalRebookCard({
         <p className="text-[14px]" style={{ color: "#3F3F3F" }}>
           {done.serviceName} ·{" "}
           <span data-testid="portal-rebook-confirmed-when">
-            {new Date(done.startsAt).toLocaleString(undefined, {
-              timeZone: timezone,
-              dateStyle: "full",
-              timeStyle: "short",
-            })}
+            {formatInZone(new Date(done.startsAt), timezone, undefined, { dateStyle: "full", timeStyle: "short" })}
           </span>
         </p>
         <ul className="flex flex-col gap-1">
@@ -251,7 +251,9 @@ export function PortalRebookCard({
           {copy.manageLabel}
         </a>
         <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
-          It is now listed with your upcoming appointments.
+          {pageUpdateStale
+            ? "Reload the page to see it with your upcoming appointments."
+            : "It is now listed with your upcoming appointments."}
         </p>
       </div>
     );

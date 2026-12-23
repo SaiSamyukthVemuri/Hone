@@ -12,12 +12,12 @@ import {
 //   ALREADY FREE  an explicit $0 price shows "No payment due"; the visit finishes with no reason, receipt or Stripe attempt.
 //                 A MISSING price asks the practitioner to check the fee and is never read as free.
 //   FEE WAIVED    a positive fee reduced to $0 (or the Waive fee choice) shows the original fee, asks a short reason, says
-//                 "Finish & waive fee", and records who waived it, why, and that no money was collected.
+//                 "Confirm waiver", and records who waived it, why, and that no money was collected.
 //   STILL OWES    a $90 fee with $0 paid today keeps the whole $90 outstanding.
 // Every visit is RELOADED afterwards and its status and balance read back from the database and from the page.
 // Fake Stripe lane only (e2e-payment): nothing here can charge a card or send a message.
 
-async function visit(price: number | null) {
+async function visit(price: number | null, visitStatus: "confirmed" | "completed" = "confirmed") {
   const studio = await seedE2eStudio();
   const { clientId } = await seedE2eDashboardClient(studio, { label: "Zero fee client" });
   const serviceId = await getE2eServiceId(studio.studioId);
@@ -28,7 +28,7 @@ async function visit(price: number | null) {
     [studio.studioId],
   );
   const { appointmentId } = await seedE2eTodayAppointment(studio, {
-    clientId, startsMinutesFromNow: -45, endsMinutesFromNow: -15, withService: true,
+    clientId, startsMinutesFromNow: -45, endsMinutesFromNow: -15, withService: true, status: visitStatus,
   });
   return { studio, appointmentId };
 }
@@ -92,7 +92,7 @@ test.describe("what $0 means at the dashboard till", () => {
     await expect(draft.getByText("Booked fee $90.00", { exact: false })).toBeVisible();
     await expect(draft.getByLabel("Reason for price adjustment", { exact: true })).toBeVisible();
     await expect(draft.getByText("No payment will be taken.")).toBeVisible();
-    const next = draft.getByRole("button", { name: "Finish & waive fee", exact: true });
+    const next = draft.getByRole("button", { name: "Confirm waiver", exact: true });
     await expect(next).toBeEnabled();
     await next.click();
     await expect(draft.getByRole("alert")).toContainText(/reason for the fee waiver/i);
@@ -125,7 +125,7 @@ test.describe("what $0 means at the dashboard till", () => {
     await expect(draft.getByText("$0.00 CAD", { exact: true })).toBeVisible();
     await expect(draft.getByText("No payment will be taken.")).toBeVisible();
     await expect(draft.getByLabel("Final fee", { exact: true })).toHaveCount(0);
-    const finish = draft.getByRole("button", { name: "Finish & waive fee", exact: true });
+    const finish = draft.getByRole("button", { name: "Confirm waiver", exact: true });
     await finish.click();
     await expect(draft.getByRole("alert")).toContainText(/reason for the fee waiver/i);
     expect(await status(appointmentId)).toBe("confirmed");
@@ -149,15 +149,12 @@ test.describe("what $0 means at the dashboard till", () => {
 
   for (const entry of ["Dashboard", "Calendar"] as const) {
     test(`completed appointment can waive directly from ${entry} checkout`, async ({ page }) => {
-      const { studio, appointmentId } = await visit(9000);
+      const { studio, appointmentId } = await visit(9000, "completed");
       await loginAsOwner(page, studio);
-      const original = await openCheckout(page, appointmentId);
-      await original.getByRole("button", { name: "Finish visit", exact: true }).click();
-      await expect.poll(() => status(appointmentId)).toBe("completed");
       await page.goto(entry === "Dashboard" ? "/dashboard" : `/calendar/${appointmentId}`);
       const root = entry === "Dashboard" ? page.locator(`#appointment-${appointmentId}`) : page;
       await root.getByRole("button", { name: "Checkout", exact: true }).click();
-      const checkout = page.getByRole("dialog");
+      const checkout = page.getByRole("alertdialog");
       await checkout.getByRole("button", { name: "Waive fee", exact: true }).click();
       await expect(checkout.getByText("Amount due")).toBeVisible();
       await checkout.getByLabel("Reason for waiver", { exact: true }).fill("Courtesy");
@@ -177,9 +174,7 @@ test.describe("what $0 means at the dashboard till", () => {
     await loginAsOwner(page, studio);
     const draft = await openCheckout(page, appointmentId);
     await draft.getByRole("button", { name: "Still owes", exact: true }).click();
-    await draft.getByRole("button", { name: "Finish visit", exact: true }).click();
-    const checkout = page.getByRole("dialog");
-    await checkout.getByRole("button", { name: "Record amount owed", exact: true }).click();
+    await draft.getByRole("button", { name: "Record amount owed", exact: true }).click();
     await expect.poll(async () => (await settlements(appointmentId)).length).toBe(1);
     const [row] = await settlements(appointmentId);
     expect(row).toMatchObject({ method: "still_owes", amount_cents: 9000, quoted_amount_cents: 9000 });
@@ -195,14 +190,12 @@ test.describe("what $0 means at the dashboard till", () => {
     await loginAsOwner(page, studio);
     const draft = await openCheckout(page, appointmentId);
     await draft.getByRole("button", { name: "Still owes", exact: true }).click();
-    await draft.getByRole("button", { name: "Finish visit", exact: true }).click();
-    const checkout = page.getByRole("dialog");
-    await expect(checkout.getByRole("button", { name: "Record amount owed", exact: true })).toBeVisible();
+    await expect(draft.getByRole("button", { name: "Record amount owed", exact: true })).toBeVisible();
     // The service price changes elsewhere while this checkout is open. The owner still sees $90 and leaves it unchanged.
     const serviceId = await getE2eServiceId(studio.studioId);
     await sql("update public.services set price_cents = 10000 where id = $1 and studio_id = $2", [serviceId, studio.studioId]);
-    await checkout.getByRole("button", { name: "Record amount owed", exact: true }).click();
-    await expect(checkout.getByRole("alert")).toContainText("The booked price has changed");
+    await draft.getByRole("button", { name: "Record amount owed", exact: true }).click();
+    await expect(page.getByRole("alert").filter({ hasText: "The booked price has changed" }).first()).toBeVisible();
     expect(await settlements(appointmentId)).toEqual([]);
     expect(await attempts(studio.studioId)).toEqual([]);
   });

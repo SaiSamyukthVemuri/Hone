@@ -99,9 +99,24 @@ function replaceRecordIds(text: string): string {
     .join("");
 }
 const PHONE_RE = /(?<!\d)\+?\d[\d\s().-]{7,}\d(?!\d)/g;
+const URL_QUERY_RE = /((?:\bhttps?:\/\/|(?<![\w.~-])\/)[^\s?#"'<>]*)[?#][^\s"'<>]*/gi;
+const DB_KEY_DETAIL_RE = /\bKey \(([^()]*)\)=\((?:[^()]|\([^()]*\))*\)/g;
+
+const UI_ATTRIBUTE_VALUE = /\[([A-Za-z][\w:-]*)="[\s\S]*?"\](?=\[|\s>\s|$)/g;
+
+// Security: element names carry aria-label/title/name/alt text, which can hold client names.
+function withoutAttributeValues(target: string): string {
+  const stripped = target.replace(UI_ATTRIBUTE_VALUE, "[$1]");
+  return stripped.includes('"') ? "[element]" : stripped;
+}
+
+const SERIALIZED_ELEMENT_RE = /\[HTMLElement: ([\s\S]*)\]/g;
 
 export function redactString(input: string): string {
-  return replaceRecordIds(canonicalizeTokenPaths(input))
+  const text = input.replace(SERIALIZED_ELEMENT_RE, (_m, target: string) => `[HTMLElement: ${withoutAttributeValues(target)}]`);
+  return replaceRecordIds(canonicalizeTokenPaths(text))
+    .replace(DB_KEY_DETAIL_RE, (_m, columns: string) => `Key (${columns})=(${REDACTED})`)
+    .replace(URL_QUERY_RE, "$1")
     .replace(EMAIL_RE, REDACTED)
     .replace(JWT_RE, REDACTED)
     .replace(BEARER_RE, REDACTED)
@@ -275,13 +290,34 @@ function stripLabelQuery(label: string): string {
 }
 
 const SPAN_URL_KEYS = ["http.url", "url.full", "url", "url.original", "http.target", "url.path"];
-const SPAN_QUERY_KEYS = ["url.query", "http.query", "url.fragment", "http.fragment"];
+const SPAN_QUERY_KEYS = [
+  "url.query",
+  "http.query",
+  "url.fragment",
+  "http.fragment",
+  "http.request.header.next_router_state_tree",
+];
+const REQUEST_HEADER_URL_KEYS = ["http.request.header.referer", "http.request.header.next_url"];
 
 function stripSpanUrlData(data: Record<string, unknown>): void {
-  for (const key of SPAN_URL_KEYS) {
+  for (const key of [...SPAN_URL_KEYS, ...REQUEST_HEADER_URL_KEYS]) {
     if (typeof data[key] === "string") data[key] = sanitizeUrlString(data[key] as string);
   }
   for (const key of SPAN_QUERY_KEYS) delete data[key];
+}
+
+const ELEMENT_DATA_KEY = /^(?:browser\.web_vital\.)?(?:lcp\.element|cls\.source\.\d+)$/;
+
+function stripElementData(data: Record<string, unknown>): void {
+  for (const [key, value] of Object.entries(data)) {
+    if (ELEMENT_DATA_KEY.test(key) && typeof value === "string") data[key] = withoutAttributeValues(value);
+  }
+}
+
+function spanOp(span: Record<string, unknown>): string {
+  if (typeof span.op === "string") return span.op;
+  const op = isRecord(span.data) ? span.data["sentry.op"] : undefined;
+  return typeof op === "string" ? op : "";
 }
 
 function stripTraceContext(ctx: Record<string, unknown>): Record<string, unknown> {
@@ -290,6 +326,7 @@ function stripTraceContext(ctx: Record<string, unknown>): Record<string, unknown
   if (isRecord(out.data)) {
     const data = { ...out.data };
     stripSpanUrlData(data);
+    stripElementData(data);
     out.data = data;
   }
   return out;
@@ -299,7 +336,8 @@ export function scrubBreadcrumb(breadcrumb: Breadcrumb): Breadcrumb | null {
   if (breadcrumb.category === "console") return null;
 
   if (typeof breadcrumb.message === "string") {
-    breadcrumb.message = redactString(breadcrumb.message);
+    const message = breadcrumb.category?.startsWith("ui.") ? withoutAttributeValues(breadcrumb.message) : breadcrumb.message;
+    breadcrumb.message = redactString(message);
   }
 
   const data = breadcrumb.data;
@@ -409,19 +447,27 @@ export function scrubTransactionEvent<T extends Event>(event: T): T {
   scrubEventCommon(event);
 
   if (Array.isArray(event.spans)) {
-    for (const span of event.spans) {
-      const s = span as unknown as Record<string, unknown>;
-      if (typeof s.description === "string") {
-        s.description = redactString(stripLabelQuery(s.description));
-      }
-      if (isRecord(s.data)) {
-        stripSpanUrlData(s.data);
-        s.data = deepScrub(s.data, { redactKeys: true }, new WeakSet(), 0);
-      }
-    }
+    for (const span of event.spans) scrubSpanFields(span as unknown as Record<string, unknown>);
   }
 
   return sweepRecordIds(event);
+}
+
+function scrubSpanFields(s: Record<string, unknown>): void {
+  if (typeof s.description === "string") {
+    const description = spanOp(s).startsWith("ui.") ? withoutAttributeValues(s.description) : s.description;
+    s.description = redactString(stripLabelQuery(description));
+  }
+  if (isRecord(s.data)) {
+    stripSpanUrlData(s.data);
+    stripElementData(s.data);
+    s.data = deepScrub(s.data, { redactKeys: true }, new WeakSet(), 0);
+  }
+}
+
+export function scrubSpan<T extends { description?: string; data?: object }>(span: T): T {
+  scrubSpanFields(span as unknown as Record<string, unknown>);
+  return sweepRecordIds(span);
 }
 
 export function tracesSampleRate(): number {

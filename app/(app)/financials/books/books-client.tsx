@@ -1,0 +1,71 @@
+"use client";
+
+import { useState } from "react";
+import type { PracticeFinanceApi } from "@/components/practice-finance/api";
+import { PracticeFinanceApp } from "@/components/practice-finance/practice-finance-app";
+import type { PracticeFinanceData } from "@/lib/practice-finance/data";
+import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
+
+import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
+
+export function BooksClient({ data, studioId }: { data: PracticeFinanceData; studioId: string }) {
+  const [incomplete, setIncomplete] = useState<string | null>(null);
+  if (incomplete) return <section role="status">{incomplete}</section>;
+  const api: PracticeFinanceApi = {
+    saveExpense: (input) => saveExpenseAction(input),
+    voidExpense: (id) => voidExpenseAction(id),
+    reconcileCurrency: (input) => reconcileCurrencyAction(input),
+    saveRecurring: async (input) => {
+      const result = await saveRecurringAction(input);
+      if (!result.ok && "saved" in result) setIncomplete(result.message);
+      return result;
+    },
+    discardReceipt: (id) => discardReceiptAction(id),
+    bulkCategorize: (ids, key) => bulkCategorizeAction(ids, key),
+    saveCategories: (set) => saveCategoriesAction(set),
+    saveBudgets: (plan) => saveBudgetsAction(plan),
+    saveIncome: (input) => saveIncomeAction(input),
+    voidIncome: (id) => voidIncomeAction(id),
+    importHistory: (start, end) => importHistoryAction(studioId, start, end),
+    importBatch: async (input) => {
+      try {
+        const result = await importBatchAction(input);
+        if (!result.ok && result.incomplete) setIncomplete(result.message);
+        return result;
+      } catch {
+        const message = "Import status is unknown. Reload Books and review Past imports before retrying.";
+        setIncomplete(message);
+        return { ok: false, message };
+      }
+    },
+    reverseBatch: (id) => reverseBatchAction(id),
+    uploadReceipt: async (file) => {
+      const fd = new FormData();
+      fd.set("file", file);
+      const r = await uploadReceiptAction(fd);
+      return r.ok ? { ...r, previewUrl: file.type.startsWith("image/") ? URL.createObjectURL(file) : null } : r;
+    },
+    exportForAccountant: async ({ from, to }) => {
+      const q = new URLSearchParams({ from, to, [PAGE_STUDIO_PARAM]: studioId });
+      let res: Response;
+      try {
+        res = await fetch(`/financials/books/export.zip?${q.toString()}`, { cache: "no-store" });
+      } catch {
+        return { ok: false, message: "The export couldn't be made. Check your connection and try again." };
+      }
+      if (!res.ok) {
+        const body = (await res.json().catch(() => null)) as { problems?: unknown } | null;
+        const problems = Array.isArray(body?.problems) ? body.problems.filter((p): p is string => typeof p === "string") : [];
+        return { ok: false, message: problems.length > 0 ? `Nothing was exported. ${problems.join(" ")}` : "Nothing was exported. Try again." };
+      }
+      const url = URL.createObjectURL(await res.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `accountant-export-${from}-to-${to}.zip`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      return { ok: true };
+    },
+  };
+  return <PracticeFinanceApp data={data} api={api} />;
+}

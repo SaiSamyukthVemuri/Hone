@@ -1,7 +1,9 @@
 "use client";
 
 import { useRef, useState, useTransition } from "react";
+import { useChartingView } from "@/components/charting-view-context";
 import { useRouter } from "next/navigation";
+import styles from "./workspace.module.css";
 import {
   buildCopyDrafts,
   draftToCopyInput,
@@ -63,6 +65,7 @@ export function CopyPreviousAreasPanel({
   sourceStartedAt?: string | null;
 }) {
   const router = useRouter();
+  const isNewView = useChartingView() === "new";
   const [phase, setPhase] = useState<Phase>("idle");
   const [drafts, setDrafts] = useState<CopyAreaDraft[]>([]);
   const [idempotencyKey, setIdempotencyKey] = useState<string>("");
@@ -224,6 +227,48 @@ export function CopyPreviousAreasPanel({
       cancel();
       landIn(created);
     });
+  }
+
+  if (phase === "idle" && isNewView) {
+    const busy = fastStarting || loading;
+    return (
+      <>
+        <button
+          type="button"
+          onClick={startFromLastSession}
+          disabled={busy}
+          data-testid="copy-previous-fast-start"
+          className={styles.copyButton}
+        >
+          {fastStarting ? "Checking…" : ambiguous ? "Try again to check" : "Copy last session"}
+        </button>
+        <p className={styles.copyMeta}>
+          {hasVisitDate(knownSourceStartedAt) && (
+            <span data-testid="copy-previous-idle-source-date">
+              From the visit on <VisitDate iso={knownSourceStartedAt} />
+            </span>
+          )}
+          <button
+            type="button"
+            onClick={buildPreview}
+            disabled={busy || ambiguous}
+            data-testid="copy-previous-preview"
+          >
+            {loading ? "Loading…" : "Preview the copy first"}
+          </button>
+          {ambiguous && (
+            <span role="status" data-testid="copy-previous-ambiguous" className="text-amber-700 dark:text-amber-400">
+              {AMBIGUOUS_MESSAGE}
+            </span>
+          )}
+          {error && (
+            <span role="alert" className="text-red-600 dark:text-red-400">
+              {error}
+            </span>
+          )}
+        </p>
+      </>
+    );
   }
 
   if (phase === "idle") {

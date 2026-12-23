@@ -157,6 +157,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // next upcoming). Read-only; the Sessions tab keeps its own full list read.
     appointments: 2,
     client_pinned_notes: 1,
+    client_profile_changes: 1,
     consent_form_templates: 1,
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
@@ -176,7 +177,11 @@ const EXPECTED: Record<string, Record<string, number>> = {
     // before that request when the client has no appointments, which is why
     // this used to read 3.
     sessions: 4,
-    appointments: 3, // the stats' two bounded reads + the Sessions list
+    appointments: 4, // the stats' two bounded reads + the Sessions list + HON-306 booking attribution
+    // HON-306 booking attribution: the audit rows, the studio's practitioners and (owner only) its receptionists.
+    appointment_audit: 1,
+    practitioners: 3,
+    studio_receptionists: 1,
     treatment_goals: 1,
     treatment_images: 1,
     payment_charge_attempts: 1,
@@ -271,6 +276,7 @@ const TABLE_TABS: Record<string, readonly string[]> = {
   studio_payment_jurisdictions: ["billing"],
   studio_payment_settings: ["billing"],
   imported_treatment_memories: ["overview"],
+  client_profile_changes: ["overview"],
   treatment_images: ["photos", "sessions"],
   appointment_settlements: ["billing", "sessions"],
   manual_fee_charge_attempts: ["billing"],

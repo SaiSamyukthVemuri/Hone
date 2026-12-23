@@ -4,6 +4,7 @@ import { offerPublishedModesOnly, gatedProfilesFor, PUBLICATION_GATED_PROFILES }
 import { supportedModes, type StudioDevice } from "@/lib/machines/selection";
 import { planContractPublication } from "@/lib/machines/contract-publication";
 import { currentProfile, type MachineProfile } from "@/lib/machines/profile-contract";
+import { XCELL_PRO_PROFILE_ID } from "@/lib/machines/studio-machine-settings";
 const JUN = "dectro-apilus:junior-3g";
 const SEN = "dectro-apilus:senior-3g";
 const PUR = "dectro-apilus:xcell-pur";
@@ -19,8 +20,8 @@ const publishedFor = (id: string, without: readonly string[] = []) =>
 const BEFORE = new Map([[JUN, publishedFor(JUN, ["thermolysis", "omniblend"])], [SEN, publishedFor(SEN)]]);
 const AFTER = new Map([[JUN, publishedFor(JUN)], [SEN, publishedFor(SEN)]]);
 describe("the publication gate offers a 3G first-slice mode only once its contract is published", () => {
-  it("gates exactly the 3G first-slice profiles", () => {
-    expect([...PUBLICATION_GATED_PROFILES].sort()).toEqual([JUN, SEN]);
+  it("gates the 3G first-slice profiles and the sandbox Pro fixture", () => {
+    expect([...PUBLICATION_GATED_PROFILES].sort()).toEqual([JUN, SEN, XCELL_PRO_PROFILE_ID]);
     expect(gatedProfilesFor(MACHINE_CATALOGUE, [JUN, SEN, PUR]).map((p) => `${p.profileId}@${p.version}`).sort()).toEqual([`${JUN}@3`, `${SEN}@3`]);
   });
   it("BEFORE the two Junior rows publish: Junior offers Flash Thermo, Blend and Electrolysis only; Senior is unchanged", () => {

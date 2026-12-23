@@ -12,7 +12,6 @@ import type {
 import { cardHasReaction } from "@/lib/dashboard/attention-card";
 import type { DashboardTodoItem } from "@/lib/dashboard/todo-model";
 import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard/needs-attention-visibility";
-import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { dismissAttentionAction, restoreAttentionAction } from "./attention-actions";
 
 export const NEEDS_ATTENTION_COMPACT_COUNT = 6;
@@ -30,6 +29,7 @@ const BADGE: Record<AttentionItemKind, string> = {
   intake_incomplete: "Intake form",
   unfinished: "Not finished",
   charting: "Charting",
+  chart_open: "Chart open",
   aftercare: "Aftercare",
   probe_lot: "Probe lot",
   record_details: "Record details",
@@ -63,12 +63,6 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
       Dismiss
     </button>
   );
-}
-
-function unpaidLine(item: AttentionClient["items"][number]): string {
-  if (item.balance?.kind !== "owed") return "Amount unavailable";
-  const currency = parsePaymentCurrency(item.balance.currency.toLowerCase());
-  return `Hone can see ${formatMoney(item.balance.outstandingCents, currency)} still owed`;
 }
 
 function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
@@ -107,11 +101,6 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
                   {item.label}
                 </span>
               </span>
-              {item.kind === "unpaid" && (
-                <span data-testid="attention-unpaid-amount" className="break-words text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                  {unpaidLine(item)}
-                </span>
-              )}
               {item.detail && (
                 <span className="break-words text-xs text-neutral-500">{item.detail}</span>
               )}
@@ -255,7 +244,6 @@ export function NeedsAttentionPanel({
         {unpaid.windowDays === null
           ? "Unpaid appointments: all finished appointments with a balance."
           : `Unpaid appointments: finished in the last ${unpaid.windowDays} days.`}{" "}
-        Amounts are what Hone can see from recorded payments.{" "}
         {unpaid.unlisted > 0 && (
           <span data-testid="needs-attention-unpaid-unlisted">
             {unpaid.unlisted === 1 ? "1 finished visit has" : `${unpaid.unlisted} finished visits have`} no price or payment detail Hone can verify, so {unpaid.unlisted === 1 ? "it is" : "they are"} not listed.{" "}
@@ -282,7 +270,7 @@ export function NeedsAttentionPanel({
     needs.detailsWindow !== null ? (
       <p data-testid="needs-attention-window" className="text-xs text-neutral-500">
         Checks the studio&apos;s most recent {needs.detailsWindow} charted
-        sessions for missing client or operator details.
+        sessions for missing client details, practitioner or treatment area.
       </p>
     ) : null;
 

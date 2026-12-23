@@ -35,8 +35,8 @@ describe("owner: edit + delete controls", () => {
     expect(DRAWER).toMatch(/await deleteTimedBlockAction\(fd\)/);
   });
   it("time/date inputs stay 24h machine values (type=time/date), display range uses the preference", () => {
-    expect(DRAWER).toMatch(/hour12: false/);
-    expect(DRAWER).toMatch(/formatClockLabel\(timeForInput\(/);
+    expect(DRAWER).toMatch(/setStartLocal\(from\)/);
+    expect(DRAWER).toMatch(/formatClockLabel\(localTimeString\(/);
   });
 });
 describe("non-owner: read-only, no edit/delete controls exposed", () => {

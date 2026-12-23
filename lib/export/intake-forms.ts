@@ -1,3 +1,4 @@
+import { questionnaireForRow } from "@/lib/intake/questionnaire";
 import { PRACTITIONER_ASSISTED_ENTRY } from "@/lib/intake/entry-provenance";
 import { INTAKE_STEPS } from "@/lib/intake/questions";
 
@@ -88,7 +89,9 @@ export function buildIntakeQuestionnaireCatalogue(rows: ReadonlyArray<IntakeExpo
       pinned: true,
       schema_version: snapshot?.schema_version ?? null,
       content_digest: snapshot?.content_digest ?? null,
-      steps: snapshot?.catalogue?.steps ?? null,
+      steps: snapshot?.schema_version === 2 && version.startsWith("studio_")
+        ? questionnaireForRow(row.questionnaire_snapshot).steps
+        : snapshot?.catalogue?.steps ?? null,
       ...(version === INTAKE_UNVERSIONED
         ? { note: "A stored questionnaire carried no version. Its steps are reproduced as stored." }
         : {}),
