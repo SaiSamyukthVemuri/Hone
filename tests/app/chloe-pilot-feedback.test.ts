@@ -176,14 +176,14 @@ describe("5. dashboard: worklist first", () => {
     // unchanged; only what a completed studio SEES changed.
     // Owner, 22 Dec 2026: the reminder stays only while setup is unfinished, and stands outside the overview.
     expect(DASH).toMatch(/const stepsLeft = !onboardingV2On && signals\.nextStepSignalsAvailable && !isGettingStartedComplete\(steps\);/);
-    expect(DASH).toMatch(/if \(!bookingNeedsWords && !stepsLeft\) return null;/);
+    expect(DASH).toMatch(/if \(!setupGuide && !bookingNeedsWords && !stepsLeft\) return null;/);
     expect(readFileSync(join(process.cwd(), "lib/onboarding/getting-started.ts"), "utf8")).toMatch(
       /return checklist\.autoTotal > 0 && checklist\.autoDone === checklist\.autoTotal;/,
     );
     // Onboarding v2 (migration 0140) supersedes this when its per-studio flag
     // is on, so the legacy card stays gated behind !onboardingV2On. On the
     // default OFF path an INCOMPLETE studio still gets its card, unchanged.
-    expect(DASH).toMatch(/\{stepsLeft && \(/);
+    expect(DASH).toMatch(/\{!setupGuide && stepsLeft && \(/);
     expect(DASH).toMatch(/\{isOwner && \(\s*<Suspense fallback=\{null\}>\s*<SetupReminders/);
     // ...and a COMPLETE one gets no footer, no card, no congratulation.
     // Comment-stripped: the page explains WHY the footer went away, and that
