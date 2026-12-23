@@ -69,6 +69,24 @@ describe("an xCell nobody registered is the studio's Apilus xCell Pur, also unde
     expect(shown()).toEqual(["Apilus xCell Pur"]);
     expect(host!.textContent).not.toMatch(/not specified|Choose machine first/i);
   });
+  it("is plain text beside the MultiPlex area where it is the studio's only machine", async () => {
+    const props = { ...unregistered, onlyChoice: { kind: "legacy" }, singleMachineAsText: true };
+    mount(props);
+    await act(async () => root!.render(createElement(MachineFirstSetupPanel, {
+      scope: SCOPE, catalogue: MACHINE_CATALOGUE, legacyMachine: LEGACY, ...props, multiplexRequest: { seq: 1, want: true },
+    } as never)));
+    expect(machineSelect()).toBeNull();
+    expect(host!.querySelector('[data-testid="machine-single"]')?.textContent).toBe("Apilus xCell Pur");
+    expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toMatch(/^Apilus xCell Pur · MultiPlex/);
+  });
+  it("is named beside the MultiPlex area even where the list has no xCell to show", async () => {
+    const props = { ...unregistered, legacyMachine: null };
+    mount(props);
+    await act(async () => root!.render(createElement(MachineFirstSetupPanel, { scope: SCOPE, catalogue: MACHINE_CATALOGUE, ...props, multiplexRequest: { seq: 1, want: true } } as never)));
+    expect(machineSelect().value).toBe("");
+    expect(host!.querySelector('[data-testid="machine-chosen"]')?.textContent).toMatch(/^Apilus xCell Pur · MultiPlex/);
+    expect(host!.textContent).not.toMatch(/not specified/i);
+  });
   it("is listed once, and chosen, when an earlier MultiPlex area is reused", () => {
     mount({ ...unregistered, reuse: { identity: { deviceId: PLACEHOLDER.deviceId, modeKey: "multiplex", profileId: PLACEHOLDER.profileId }, unitName: "Machine not specified", readings: [] } });
     expect([...machineSelect().options].map((o) => o.textContent).filter((l) => /xcell/i.test(l ?? ""))).toEqual(["Apilus xCell Pur"]);

@@ -124,7 +124,7 @@ for (const device of DEVICES) {
       await expect(draft(page)).toHaveCount(7);
       await expect(page.getByTestId("machine-first-panel").getByTestId("machine-setting-draft")).toHaveCount(0);
       await expect(page.getByTestId("machine-chosen")).toContainText("Apilus xCell Pur");
-      await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell");
+      await expect(page.getByTestId("machine-select"), "machine settings are off and nothing was charted yet, so the list has no xCell to show").toHaveValue("");
       await expect(page.getByTestId("machine-select").locator("option")).not.toContainText(["Machine not specified"]);
       const inputs = draft(page);
       await inputs.nth(0).fill(V.el);
