@@ -3,7 +3,7 @@ import { renderSystemEmail, SYSTEM_EMAIL_KEYS } from "@/lib/email/render/system"
 import { TEMPLATE_KEYS } from "@/lib/email/render/registry";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 
-const invite = { inviteeEmail: "avery@example.com", inviteeDisplayName: "Avery", studioName: "Northside Electrolysis", inviterName: "Jordan" };
+const invite = { inviteeEmail: "avery@example.com", inviteeDisplayName: "Avery", studioName: "Northside Electrolysis", inviterName: "Jordan", signInUrl: "https://app.example.test/login" };
 
 describe("Hone-owned system emails: Hone's wording, Hone's central design", () => {
   it("leave the studio welcome email to its own builder", () => {
@@ -26,7 +26,8 @@ describe("Hone-owned system emails: Hone's wording, Hone's central design", () =
   it("the new design carries the same wording and the sign-in link", () => {
     const r = renderSystemEmail("team_invitation", invite);
     expect(r.html).toContain("Jordan invited you to join Northside Electrolysis on Hone, the charting tool for electrolysis and laser practitioners.");
-    expect(r.html).toContain('href="https://hone.care/login"');
+    expect(r.html).toContain("sign in with avery@example.com and accept the invitation to join Northside Electrolysis.");
+    expect(r.html).toContain('href="https://app.example.test/login"');
   });
 
   it("escapes names, and marks a test render TEST", () => {

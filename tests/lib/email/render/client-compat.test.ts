@@ -25,7 +25,7 @@ function all(): { label: string; html: string; text: string; subject: string }[]
       out.push({ label: `${key}/${designKey}`, ...renderLockedEmail(key, input as never, { theme, studio: facts }) });
     }
   }
-  out.push({ label: "team_invitation", ...renderSystemEmail("team_invitation", { inviteeEmail: "avery@example.com", inviteeDisplayName: "Avery", studioName: "Sample Studio", inviterName: "Jordan" }) });
+  out.push({ label: "team_invitation", ...renderSystemEmail("team_invitation", { inviteeEmail: "avery@example.com", inviteeDisplayName: "Avery", studioName: "Sample Studio", inviterName: "Jordan", signInUrl: "https://hone.example/login" }) });
   return out;
 }
 
