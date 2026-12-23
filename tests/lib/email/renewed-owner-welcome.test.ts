@@ -7,14 +7,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Note = { welcome_email_status: string; welcome_email_last_attempted_at: string | null } | null;
 const s = vi.hoisted(() => ({
-  queue: "none", note: null as unknown, noteError: null as unknown, noteThrows: false, reads: [] as unknown[],
+  queue: "none", queueTakes: 0, note: null as unknown, noteError: null as unknown, noteThrows: false, reads: [] as unknown[],
   claims: 0, recorded: [] as string[], direct: vi.fn(async () => ({ error: null as unknown })),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/email/client", () => ({ getResendTransport: () => ({ emails: { send: s.direct } }), FROM_ADDRESS: "Hone <hello@example.test>" }));
 vi.mock("@/lib/email/send-studio-welcome", async (actual) => ({
   ...(await actual<typeof import("@/lib/email/send-studio-welcome")>()),
-  deliverStudioWelcome: async () => s.queue,
+  deliverStudioWelcome: async () => {
+    if (s.queueTakes) vi.setSystemTime(Date.now() + s.queueTakes);
+    return s.queue;
+  },
   studioWelcomeDeps: () => ({}),
   welcomeRecipientAllowed: () => true,
 }));
@@ -38,7 +41,8 @@ const send = () => deliverOwnerWelcome(admin as never, {
 const tried = (status: string, minutes: number): Note =>
   ({ welcome_email_status: status, welcome_email_last_attempted_at: new Date(Date.now() - minutes * 60_000).toISOString() });
 beforeEach(() => {
-  Object.assign(s, { queue: "none", note: null, noteError: null, noteThrows: false, reads: [], claims: 0, recorded: [] });
+  vi.useRealTimers();
+  Object.assign(s, { queue: "none", queueTakes: 0, note: null, noteError: null, noteThrows: false, reads: [], claims: 0, recorded: [] });
   s.direct.mockReset().mockResolvedValue({ error: null });
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
@@ -65,6 +69,15 @@ describe("one welcome email for an operator's press", () => {
     expect(s.direct).not.toHaveBeenCalled();
     expect(s.claims).toBe(0);
     expect(s.reads).toEqual([["studio_onboarding", "studio_id", "studio-1"]]);
+  });
+
+  it("the lease ends while the queue is asked: the time of the question counts, nothing goes out directly", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    s.note = tried("not_sent", 9.999);
+    s.queueTakes = 1000;
+    expect(await send()).toBe("recently_tried");
+    expect(s.direct).not.toHaveBeenCalled();
+    vi.useRealTimers();
   });
 
   it.each([

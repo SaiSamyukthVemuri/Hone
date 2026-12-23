@@ -100,14 +100,14 @@ export async function deliverWelcomeEmail(
 const welcomeResult = (result: StudioWelcomeResult): WelcomeEmailResult =>
   result === "sent" ? "sent" : result === "not_configured" ? "not_configured" : "failed";
 
-async function welcomeOnItsWay(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<"recently_tried" | "not_checked" | null> {
+async function welcomeOnItsWay(admin: ReturnType<typeof createAdminClient>, studioId: string, askedAt: number): Promise<"recently_tried" | "not_checked" | null> {
   try {
     const { data, error } = await admin
       .from("studio_onboarding")
       .select("welcome_email_status, welcome_email_last_attempted_at")
       .eq("studio_id", studioId)
       .maybeSingle();
-    if (!error) return welcomeMayStillBeHeld(data, Date.now()) ? "recently_tried" : null;
+    if (!error) return welcomeMayStillBeHeld(data, askedAt) ? "recently_tried" : null;
   } catch {
   }
   markError("note", "read_failed");
@@ -118,11 +118,12 @@ export async function deliverOwnerWelcome(
   admin: ReturnType<typeof createAdminClient>,
   params: OwnerWelcomeParams,
 ): Promise<WelcomeEmailResult> {
+  const askedAt = Date.now();
   // Constraint: an email still owed must leave from its queue, or the five-minute job sends it a second time.
   const owed = await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin));
   if (owed !== "none") return welcomeResult(owed);
   // Constraint: "none" also means that another try holds the row right now, and that one still sends it.
-  return (await welcomeOnItsWay(admin, params.studioId)) ?? deliverWelcomeEmail(admin, params);
+  return (await welcomeOnItsWay(admin, params.studioId, askedAt)) ?? deliverWelcomeEmail(admin, params);
 }
 
 export async function welcomeNewAdminStudio(
