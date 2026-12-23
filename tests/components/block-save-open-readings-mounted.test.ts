@@ -129,6 +129,9 @@ describe("Save block once the readings are dealt with", () => {
     expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
     await set(typed(), "");
     expect(alerts()).toEqual([]);
+    await set(typed(), "5");
+    expect(alerts(), "typing again shows no message before Save is pressed").toEqual([]);
+    await set(typed(), "");
     await press("save-treatment-area");
     expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
   });
