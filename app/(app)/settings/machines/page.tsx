@@ -17,6 +17,8 @@ import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
 import { readStudioMachineSwitches, studioMachineChartable, STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { saveStudioMachinesAction } from "./switch-actions";
+import { XCELL_PUR_LABEL } from "@/lib/machines/legacy-machine";
+import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { isPublicationGated } from "@/lib/machines/published-offer";
 import { machineAvailability } from "@/lib/machines/studio-machines-draft";
 import type { StudioMachineRow } from "@/components/machines/studio-machines-form";
@@ -93,6 +95,8 @@ async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> 
   const db = (await createClient()) as unknown as MachineDb;
   const catalogue = catalogueForRuntime(process.env, studioId);
   const sandboxPro = sandboxXcellProEnabled(studioId);
+  const listed = await listStudioMachines(db, studioId);
+  const units = listed.ok ? listed.value : [];
   return Promise.all(STUDIO_MACHINE_MODELS.map(async (m) => {
     const chartable = studioMachineChartable(m, sandboxPro);
     const profile = chartable ? currentProfile(catalogue, m.modelId) : undefined;
@@ -105,7 +109,7 @@ async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> 
     const modes = gated ? activeModes(profile).map((mode) => ({ key: mode.key, label: mode.nativeLabel })) : [];
     const availability = machineAvailability({ chartable, gated, published, modes });
     const name = profile?.profileId === XCELL_PRO_PROFILE_ID ? machineModelLabel(profile) : m.name;
-    return { modelId: m.modelId, group: m.fields === "xcell" ? "XCell" : "3G", name, ...availability };
+    return { modelId: m.modelId, group: m.fields === "xcell" ? "xCell" : "3G", name, ...availability, several: units.filter((u) => u.profileId === m.modelId).length > 1 };
   }));
 }
 
@@ -150,7 +154,7 @@ async function legacyRegistration(studioId: string) {
           Register a machine
         </h3>
         <div className="mt-3">
-          <MachineRegisterForm models={models} register={register} contractCheckFailed={checkFailed && models.length === 0} />
+          <MachineRegisterForm models={models} fixedNames={{ [XCELL_PUR_PROFILE_ID]: XCELL_PUR_LABEL }} register={register} contractCheckFailed={checkFailed && models.length === 0} />
         </div>
       </section>
 

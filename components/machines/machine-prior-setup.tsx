@@ -1,4 +1,4 @@
-import { machineModelLabel } from "@/lib/machines/display-name";
+import { machineModelLabel, shownUnitName } from "@/lib/machines/display-name";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { SectionLabel } from "@/components/ui/section-label";
 import {
@@ -96,11 +96,11 @@ export function MachinePriorSetup({
     byGroup.set(r.groupKey, list);
   }
 
+  const storedUnitName = unitNames[first.deviceId] ?? null;
+  const unitName = storedUnitName === null ? null : shownUnitName(storedUnitName, first.profileId);
   const machine = profile
     ? machineModelLabel(profile)
     : first.profileId;
-
-  const unitName = unitNames[first.deviceId] ?? null;
 
   const recordedIso = (() => {
     const iso = first.recordedAt;
@@ -116,7 +116,7 @@ export function MachinePriorSetup({
 
       <SectionLabel size="caption">Previous treatment</SectionLabel>
       <p className="text-sm text-neutral-700 dark:text-neutral-300">
-        {unitName ? (
+        {unitName && unitName !== machine ? (
           <>
             <span data-testid="prior-setup-unit">{unitName}</span>
             <span className="ml-1.5 text-neutral-500">{machine}</span>

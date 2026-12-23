@@ -40,6 +40,13 @@ describe("readClientLastMachine", () => {
     await readClientLastMachine("c1", { sessionId: "s1" });
     expect(calls.filter((c) => c === "eq:session_id,s1")).toHaveLength(2);
   });
+  it("says when the area was saved in the visit that is open, and only for an area that names its machine", async () => {
+    const saved = { machine_profile_id: "p", studio_machine_id: null, machine_mode_key: null, mode: "thermo" };
+    const read = (row: object, sessionId?: string) => { results = [{ data: [row], error: null }]; return readClientLastMachine("c1", { sessionId }); };
+    expect(await read(saved, "s1")).toEqual({ profileId: "p", deviceId: null, modeKey: null, thisVisit: true });
+    expect(await read(saved)).toEqual({ profileId: "p", deviceId: null, modeKey: null });
+    expect(await read({ ...saved, machine_profile_id: null }, "s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
+  });
   it("no block at all is null (NEGATIVE CONTROL: nothing is invented)", async () => {
     results = [{ data: [], error: null }];
     expect(await readClientLastMachine("c1")).toBeNull();

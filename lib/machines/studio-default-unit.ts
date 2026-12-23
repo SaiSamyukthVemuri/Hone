@@ -1,6 +1,7 @@
 import type { Preselect } from "@/lib/machines/preselect";
 import { isMissingCommand } from "@/lib/machines/save-attempt";
 import type { StudioDevice } from "@/lib/machines/selection";
+import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 
 type Rpc = (fn: string, args?: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { code?: string | null; message?: string } | null }>;
 
@@ -25,12 +26,15 @@ export function resolveStudioDefault(input: {
   creating: boolean;
   unitId: string | null;
   devices: ReadonlyArray<StudioDevice>;
+  legacyOffered: boolean;
   isSelectable: (d: StudioDevice) => boolean;
   modelDefault: Preselect;
 }): Preselect {
   if (!input.creating) return null;
   const unit = input.unitId ? input.devices.find((d) => d.deviceId === input.unitId) : undefined;
   if (unit && unit.retiredAt === null && unit.isUnspecified !== true && input.isSelectable(unit)) {
+    // Constraint: the picker lists a registered xCell Pur as the one xCell entry while that entry is offered.
+    if (input.legacyOffered && unit.profileId === XCELL_PUR_PROFILE_ID) return { kind: "legacy" };
     return { kind: "native", deviceId: unit.deviceId };
   }
   return input.modelDefault;

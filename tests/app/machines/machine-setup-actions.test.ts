@@ -88,19 +88,27 @@ vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
 // The client's last machine is its own query (a chain this fake does not model, which answered null before); here it is a controlled value.
 const CLIENT_LAST = vi.hoisted(() => ({ value: null as { profileId: string | null; deviceId: string | null; modeKey: string | null } | null }));
 vi.mock("@/lib/sessions/client-last-machine", () => ({ readClientLastMachine: async () => CLIENT_LAST.value }));
-// The owner's machine switches (a database read as the signed-in user); here a controlled value for the XCell Pur switch, with Senior on and the
+// The evidence for an xCell with no registered unit is its own query; here it is a controlled value.
+const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[], mostly: false, mostlyReads: 0 }));
+vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; }, readMostlyOnXcell: async () => { XCELL.mostlyReads += 1; return XCELL.mostly; } }));
+// The owner's machine switches (a database read as the signed-in user); here a controlled value for the xCell Pur switch, with Senior on and the
 // default an enabled model. The default is "unavailable" (no settings), which is the old behaviour.
-const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean } }));
+const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean; seniorDefault?: true; seniorOff?: true } | { failed: true } }));
 vi.mock("@/lib/machines/studio-machine-settings", async (orig) => ({
   ...(await orig<typeof import("@/lib/machines/studio-machine-settings")>()),
-  readStudioMachineSettings: async () =>
-    SWITCH.value.available
-      ? SWITCH.value.enabled
-        ? { enabled: ["dectro-apilus:xcell-pur", "dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:xcell-pur" }
-        : { enabled: ["dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:senior-3g" }
-      : null,
+  readStudioMachineSwitches: async () => {
+    const v = SWITCH.value;
+    if ("failed" in v) return { kind: "failed" };
+    if (!v.available) return { kind: "off" };
+    return {
+      kind: "on",
+      settings: v.enabled
+        ? { enabled: v.seniorOff ? ["dectro-apilus:xcell-pur"] : ["dectro-apilus:xcell-pur", "dectro-apilus:senior-3g"], defaultModel: v.seniorDefault ? "dectro-apilus:senior-3g" : "dectro-apilus:xcell-pur" }
+        : { enabled: ["dectro-apilus:senior-3g"], defaultModel: "dectro-apilus:senior-3g" },
+    };
+  },
 }));
-vi.mock("@/lib/machines/studio-machine-rpc", () => ({ studioMachineRpc: async () => ({ data: null, error: null }) }));
+vi.mock("@/lib/machines/studio-machine-rpc", () => ({ studioMachineRpc: async (fn: string) => ({ data: fn === "get_studio_default_machine" ? [] : null, error: null }) }));
 const revalidatePathMock = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -189,6 +197,7 @@ const actions = await import(
   "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions"
 );
 const synthetic = await import("@/lib/machines/synthetic-profile");
+const { MACHINE_CATALOGUE } = await import("@/lib/machines/catalogue");
 const { ROLLOUT_UNAVAILABLE_MESSAGE } = await import("@/lib/rollouts/charting-rollout");
 
 const ACTIONS_SRC = readFileSync(
@@ -212,6 +221,11 @@ function signIn(studioId: string, practitionerId: string, role = "owner") {
 beforeEach(() => {
   HISTORY.value = false;
   SWITCH.value = { available: false };
+  XCELL.value = "none";
+  XCELL.reads = 0;
+  XCELL.beside = [];
+  XCELL.mostly = false;
+  XCELL.mostlyReads = 0;
   ROLLOUT.value = "on";
   ROLLOUT.reads = 0;
   SESSION.current = null;
@@ -468,7 +482,7 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     DB.rowsFor.studio_machines = [purRow()];
     const r = await actions.registerMachineAction({ profileId: PUR, displayName: "xCell second room" });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/already has its xCell registered/);
+    if (!r.ok) expect(r.error).toMatch(/already has its Apilus xCell Pur registered/);
     expect(wrote()).toBe(false);
   });
 
@@ -513,7 +527,7 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     DB.rowsFor.studio_machines = []; // both tabs saw none
     DB.rpcError = { message: 'duplicate key value violates unique constraint "studio_machines_studio_display_name_uniq"', code: "23505" };
     const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "rejected", error: "This studio already has its xCell registered." });
+    expect(r).toMatchObject({ ok: false, code: "rejected", error: "This studio already has its Apilus xCell Pur registered." });
   });
   it("RACE: an UNRELATED unique violation (23505 on another constraint) or a matching message without the code is NOT disguised", async () => {
     for (const err of [
@@ -527,7 +541,7 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
       DB.rpcError = err;
       const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.error).not.toBe("This studio already has its xCell registered.");
+      if (!r.ok) expect(r.error).not.toBe("This studio already has its Apilus xCell Pur registered.");
     }
   });
   it("RACE: another database error on the xCell is NOT disguised as 'already registered'", async () => {
@@ -2740,7 +2754,132 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual({ kind: "legacy" });
     expect((await actions.loadMachineSetupContext(EXISTING)).defaultMachine).toBeNull();
     SWITCH.value = { available: false };
-    expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "no switches: no default").toBeNull();
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "no switches: the only machine the studio has").toEqual({ kind: "legacy" });
+  });
+
+  describe("a new area starts only on a machine the studio is known to have", () => {
+    const SENIOR_ID = "33333333-3333-4333-8333-333333333333";
+    const seniorRow = (over: Record<string, unknown> = {}) => purRow({
+      id: SENIOR_ID, machine_profile_id: "dectro-apilus:senior-3g", display_name: "Apilus Senior 3G",
+      machine_profile_version: MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:senior-3g" && p.availability === "active")!.version,
+      ...over,
+    });
+    const arrange = (rows: unknown[]) => {
+      signIn("studio-fett", "pract-owner-a");
+      HISTORY.value = true;
+      SWITCH.value = { available: true, enabled: true };
+      DB.rowsFor.machine_profile_mode_contract = MACHINE_CATALOGUE.flatMap((p) => p.modes.map((m) => ({ mode_key: m.key, machine_profile_version: p.version })));
+      DB.rowsFor.studio_machines = rows;
+      DB.rowsFor.practitioners = [{ default_machine_id: null, default_machine_mode: null }];
+    };
+    const SENIOR = { kind: "native", deviceId: SENIOR_ID };
+
+    it("a Senior-only studio with the seeded xCell default starts on its Senior, even for a client whose older area stored no machine", async () => {
+      arrange([seniorRow()]);
+      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.legacyMachine, "xCell stays in the list").not.toBeNull();
+      expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, SENIOR, false]);
+    });
+    it("an xCell that was never registered, beside a registered Senior, starts new areas as it does today", async () => {
+      arrange([seniorRow()]);
+      XCELL.value = "used";
+      CLIENT_LAST.value = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine).toEqual({ deviceId: null, modeKey: null, legacy: true });
+      CLIENT_LAST.value = null;
+      const fresh = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([fresh.defaultMachine, fresh.manualMachineOnly]).toEqual([{ kind: "legacy" }, false]);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "the owner's Senior default stays").toEqual(SENIOR);
+    });
+    it("with its Senior switched off the xCell that is on starts; with a Senior on an older contract version the practitioner chooses", async () => {
+      arrange([seniorRow()]);
+      SWITCH.value = { available: true, enabled: true, seniorOff: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual({ kind: "legacy" });
+      for (const switches of [{ available: true, enabled: true }, { available: false }] as const) {
+        arrange([seniorRow({ machine_profile_version: 1 })]);
+        SWITCH.value = switches;
+        const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+        expect(ctx.legacyMachine, "xCell stays in the list").not.toBeNull();
+        expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, null, false]);
+      }
+    });
+    it("the xCell rollout could not be read in a studio that owns an xCell: a valid Senior default still applies", async () => {
+      arrange([purRow(), seniorRow()]);
+      ROLLOUT.value = "error";
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.legacyMachine, "xCell cannot be offered just now").toBeNull();
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([SENIOR, false]);
+      SWITCH.value = { available: true, enabled: true };
+      const xcellDefault = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([xcellDefault.defaultMachine, xcellDefault.manualMachineOnly], "with the xCell default, nothing is chosen in its place").toEqual([null, true]);
+    });
+    it("no registered unit: new areas start on xCell Pur, for a new studio, one with xCell areas and one whose older areas stored only a mode", async () => {
+      for (const [standing, last] of [["none", null], ["used", null], ["none", { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }]] as const) {
+        arrange([]);
+        XCELL.value = standing;
+        CLIENT_LAST.value = last;
+        const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+        expect(ctx.defaultMachine, standing).toEqual({ kind: "legacy" });
+        expect(ctx.clientLastMachine).toEqual(last ? { deviceId: null, modeKey: null, legacy: true } : null);
+      }
+      CLIENT_LAST.value = null;
+      for (const standing of ["removed", "unknown"] as const) {
+        XCELL.value = standing;
+        expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, `its own machines were retired, or that could not be read: ${standing}`).toBeNull();
+      }
+    });
+    it("asks for the studio's own xCell history only beside another registered machine", async () => {
+      arrange([seniorRow()]);
+      await actions.loadMachineSetupContext(NEW_SETUP);
+      arrange([]);
+      await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(XCELL.beside).toEqual([true, false]);
+    });
+    it("a registered Pur needs no further read, and an existing area makes none", async () => {
+      arrange([purRow()]);
+      await actions.loadMachineSetupContext(NEW_SETUP);
+      arrange([]);
+      await actions.loadMachineSetupContext(EXISTING);
+      expect([XCELL.reads, XCELL.mostlyReads]).toEqual([0, 0]);
+    });
+    it("a registered Pur beside a Senior: the studio's latest areas decide, and only a new area with the xCell default asks for them", async () => {
+      arrange([purRow(), seniorRow()]);
+      for (const [mostly, machine] of [[false, null], [true, { kind: "legacy" }]] as const) {
+        XCELL.mostly = mostly;
+        const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+        expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([machine, false]);
+      }
+      expect(XCELL.mostlyReads).toBe(2);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual(SENIOR);
+      SWITCH.value = { available: true, enabled: true, seniorOff: true };
+      XCELL.mostly = false;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "the Senior is switched off").toEqual({ kind: "legacy" });
+      await actions.loadMachineSetupContext(EXISTING);
+      expect(XCELL.mostlyReads).toBe(2);
+    });
+    it("settings that could not be read: the Senior stays listed but nothing is chosen; an existing area is unaffected", async () => {
+      arrange([seniorRow()]);
+      DB.rowsFor.practitioners = [{ default_machine_id: SENIOR_ID, default_machine_mode: null }];
+      const read = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([read.remembered, read.defaultMachine], "control: the stored last pick is never used").toEqual([null, SENIOR]);
+      SWITCH.value = { failed: true };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect(ctx.devices.map((d) => d.deviceId)).toContain(SENIOR_ID);
+      expect([ctx.remembered, ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, null, null, true]);
+      const existing = await actions.loadMachineSetupContext(EXISTING);
+      expect([existing.remembered, existing.defaultMachine, existing.manualMachineOnly]).toEqual([null, null, false]);
+      expect(existing.devices.map((d) => d.deviceId)).toContain(SENIOR_ID);
+    });
+    it("the studio's units could not be read: nothing is chosen, not even an xCell it has charted on", async () => {
+      arrange([]);
+      XCELL.value = "used";
+      DB.errorFor.studio_machines = { message: "timeout" };
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, true]);
+    });
   });
 
   it("a FAILED rollout read for a studio with legacy history gives no route, withholds the legacy offer and returns the retryable message", async () => {

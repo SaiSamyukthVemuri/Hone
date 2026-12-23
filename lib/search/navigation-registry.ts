@@ -403,7 +403,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     title: "Machines",
     category: "Settings",
     href: "/settings/machines",
-    description: "Register the machines in your studio so they appear when you chart",
+    description: "Choose the machines your studio charts with",
     keywords: ["machines", "machine", "register a machine", "register machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
     visibility: "owner",
     priority: 365,
