@@ -30,6 +30,8 @@
   border-radius: .5rem;
   padding-inline: .5rem;
 }
+.belowHeader { display: contents; }
+[data-charting-view="new"] .page:has(.warnings) > .belowHeader { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
 .context { display: contents; }
 .focusContext, .actionRow { display: none; }
 [data-charting-view="new"] .context { display: grid; gap: .75rem; order: 1; }
@@ -176,3 +178,9 @@
   [data-charting-view="new"] .editor [data-region] > span { padding-top: .45rem; }
 }
 [data-charting-view="new"] .page [data-frequency] { display: none; }
+@media (pointer: coarse) {
+  [data-charting-view="new"] .page :is(button, summary, select, input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])) { min-height: 2.75rem; }
+  [data-charting-view="new"] .page button { min-width: 2.75rem; }
+  [data-charting-view="new"] .header > a, [data-charting-view="new"] .photos a { display: inline-flex; min-height: 2.75rem; align-items: center; }
+}
+[data-charting-view="new"] .page :is(button, summary, select, input, textarea):focus-visible { outline: 2px solid var(--color-focus-ring); outline-offset: 2px; }

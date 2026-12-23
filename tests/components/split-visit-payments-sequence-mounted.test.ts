@@ -65,8 +65,10 @@ const type = (el: HTMLInputElement, v: string) => act(() => {
 });
 const amountInput = () => host!.querySelector<HTMLInputElement>('input[inputmode="decimal"]')!;
 const button = (re: RegExp) => [...host!.querySelectorAll("button")].find((b) => re.test(b.textContent ?? ""))!;
+const rest = () => act(async () => { await vi.advanceTimersByTimeAsync(750); });
 async function chargeFifty() {
   type(amountInput(), "50.00");
+  await rest();
   await act(async () => { button(/Charge card/).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
   await flush();
 }
@@ -125,7 +127,7 @@ describe("the $50 + $50 sequence after an unknown outcome", () => {
   });
 });
 describe("a lost answer after the commit keeps the id: exactly one row", () => {
-  const click = async (el: Element) => { await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
+  const click = async (el: Element) => { await rest(); await act(async () => { el.dispatchEvent(new MouseEvent("click", { bubbles: true })); }); await flush(); };
   const pick = async (label: RegExp) => { const l = [...host!.querySelectorAll("label")].find((x) => label.test(x.textContent ?? ""))!; await click(l.querySelector("input")!); };
   it.each([["cash", /^Cash$/, /Record cash received/], ["transfer", /^E-transfer$/, /Record transfer/]] as const)("%s", async (_n, tenderLabel, submit) => {
     mount(stateOf(ledgerOf([])));
@@ -175,9 +177,11 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
     mount(stateOf(ledgerOf([])));
     type(amountInput(), "50.00");
     S.lose = true;
+    await rest();
     await act(async () => { button(/Charge card/).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await flush();
     expect(S.attempts).toBe(1);
+    await rest();
     await act(async () => { button(/Charge card/).dispatchEvent(new MouseEvent("click", { bubbles: true })); });
     await flush();
     expect(S.prepareIds).toHaveLength(2);

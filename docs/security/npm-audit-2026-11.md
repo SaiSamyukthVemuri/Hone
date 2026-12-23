@@ -207,3 +207,44 @@ Total: 1 + 4 + 1 + 13 + 1 + 1 = 21. Under `--omit=dev`, 8 remain: R1, R2 (4), R3
 Still listed after this change, all build-only: `glob` and its `minimatch` copy (the Sentry chain; R1–R3 above), and `next` with its nested `postcss` (R18, R19).
 - `glob` 13.0.7 fixes one advisory, but npm then re-lists the four Sentry packages.
 - The nested `postcss` needs Next 16 or an `overrides` entry, which needs its own `next build` proof.
+
+## Update, 17 December 2026
+
+`npm audit --package-lock-only` against main listed 11 advisories (1 critical, 2 high, 8 moderate) across 6 entries. This lockfile-only refresh clears 3 of them: the critical `vite` one, `semver` and one `glob` advisory. 8 advisories remain, all build-only and all recorded above. After `next build`, none of `glob`, `minimatch`, `postcss` or `vite` appears in any `.next/server/**/*.nft.json` runtime trace. `package.json` is unchanged.
+
+| Package | Before → after | Class | Note |
+|---|---|---|---|
+| `vite` | 8.3.5 → 8.3.8 | dev-only (vitest) | [GHSA-p4f5-76q4-ffq7](https://github.com/advisories/GHSA-p4f5-76q4-ffq7) (critical) needs a network-exposed Vite dev server. Hone serves the app with Next, and vitest runs without a dev server. Brings `rolldown` 1.2.16 → 1.2.19 and its platform bindings. |
+| `semver` | 7.8.5 → 7.8.6, nested 6.3.1 → 6.3.2 (3 copies) | runtime (7.x, via `sharp`) / build-only / dev-only | [GHSA-rfgr-cjwv-66j6](https://github.com/advisories/GHSA-rfgr-cjwv-66j6): ReDoS in range parsing. The 7.x copy is in the server trace because `sharp` checks its libvips version against a fixed range. No range Hone parses comes from a user. |
+| `glob` | 13.0.6 → 13.0.7 | build-only (Sentry upload plugin) | Clears [GHSA-3g3m-2fjr-6pw4](https://github.com/advisories/GHSA-3g3m-2fjr-6pw4) (R1). npm now lists the four Sentry packages again because of the two glob advisories that need glob 14 (see below). |
+
+The update was made with `npm update vite glob semver --package-lock-only --ignore-scripts --before=2026-11-20`.
+- Without `--before`, npm picks `vite` 8.4.4 (2 days old) and `rolldown` 1.5.1 (1 day old).
+- The cutoff keeps every changed package at least four weeks old and keeps `vite` on its 8.3 line.
+- Every changed tarball's integrity matches the registry.
+- `npm audit signatures` reports 644 packages with verified registry signatures and 161 with verified attestations.
+- New lockfile entries are optional WebAssembly bindings: `@rolldown/binding-wasm32-wasi` with its `@emnapi/*` and `@napi-rs/wasm-runtime` dependencies. They install only on a `wasm32` CPU, so never on Linux, macOS or Windows.
+- No changed package has an install script.
+
+Still listed after this change, all build-only:
+
+- `glob` 13.0.7: [GHSA-qxr8-q827-836c](https://github.com/advisories/GHSA-qxr8-q827-836c) and [GHSA-c6wh-w8c3-cv3g](https://github.com/advisories/GHSA-c6wh-w8c3-cv3g). Both concern `ignore` patterns, which Sentry's upload step sets itself, over Hone's own build output. The fix needs glob >=14.0.6, which the Sentry bundler plugin does not accept (R1).
+- `minimatch` 10.2.6 under that `glob`: [GHSA-g3hv-75wg-m249](https://github.com/advisories/GHSA-g3hv-75wg-m249) and [GHSA-c859-jr93-m5j4](https://github.com/advisories/GHSA-c859-jr93-m5j4) (R3).
+- The four Sentry entries, inherited from `glob` (R2).
+- `postcss` 8.4.31 nested under `next`: four advisories, two high (R18, R19).
+  - `next` 15.5.31, the latest 15.5 release, still pins 8.4.31.
+  - `next` 16.3.0 and later pin 8.5.23, which clears all four. That is the Next 16 major upgrade.
+
+### 2026-12-19 · Combined candidate for #2369
+
+The earlier audit results describe the lockfile before integrating #2142.
+The combined lock keeps Vite 8.3.8 and Semver 7.8.6 / 6.3.2.
+Next 15.5.29 pins PostCSS 8.4.31, so the Next-only override resolves to the
+existing PostCSS 8.5.32. The two Sentry bundler packages request Glob 13.
+Their overrides select Glob 14.0.8, whose own Minimatch range starts at
+11.0.8. Both paths resolve to 11.0.11 without a Minimatch override.
+ESLint retains Minimatch 3.1.5 and typescript-estree retains 11.0.10.
+
+Recheck these three overrides when upgrading Next or the Sentry plugins.
+Remove each once the upstream range admits the fixed versions. Verify with
+a clean install, npm audit, the CSS tests, and a Next production build.
