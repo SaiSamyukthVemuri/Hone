@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
+import { buildContentSecurityPolicy } from "@/lib/security/headers";
 
 // An early press on Save does nothing until the page works. The typed answers stay, the next press saves them.
 // app/layout.tsx does that for each form that leaves its sending to the page
@@ -76,6 +77,12 @@ describe("every form waits for the page's own code", () => {
     const documents = sourceFiles("app").filter((file) => /<html\b/.test(readFileSync(path.join(ROOT, file), "utf8")));
     expect(documents).toEqual(["app/global-error.tsx", "app/layout.tsx"]);
     expect(readFileSync(path.join(ROOT, "app/global-error.tsx"), "utf8")).not.toMatch(/<form\b|<input\b|<textarea\b/);
+  });
+
+  it("the security rules of production let that line run; with a nonce or a hash it needs one too, or it stops in silence", () => {
+    const scripts = buildContentSecurityPolicy({ env: "production", supabaseUrl: null }).split("; ").find((rule) => rule.startsWith("script-src "));
+    expect(scripts).toContain("'unsafe-inline'");
+    expect(scripts).not.toMatch(/nonce-|sha\d+-|strict-dynamic/);
   });
 
   it.each([
