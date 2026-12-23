@@ -125,6 +125,7 @@ async function persistAndNotify(
     const { error } = await (signal ? insert.abortSignal(signal) : insert);
     persisted = !error;
     duplicate = error?.code === "23505";
+    if (input.dedupeKey && duplicate) return opts.once ? "duplicate" : "persisted";
     if (error) {
       structuredConsoleLog({
         event: "ops_alert_insert_failed",
