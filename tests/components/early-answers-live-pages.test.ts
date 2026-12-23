@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, type ReactElement } from "react";
+import { act, createElement, useState, type ComponentProps, type FormEvent, type ReactElement } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CancelForm } from "@/app/cancel/[token]/CancelForm";
 import { IntakeWizard } from "@/app/intake/[token]/IntakeWizard";
@@ -11,6 +11,8 @@ import { PortalRebookCard } from "@/app/portal/PortalRebookCard";
 import { PortalReplyForm } from "@/app/portal/PortalReplyForm";
 import { RescheduleForm } from "@/app/reschedule/[token]/RescheduleForm";
 import { IntakeQuestionField } from "@/components/intake/intake-question-field";
+import { HOLD_EARLY_SENDS } from "@/lib/forms/early-send";
+import type { QuestionType } from "@/lib/intake/questions";
 import { field, leavePage, page, press, send, startAfter, strictBoxes, takesNoTap } from "@/tests/helpers/slow-page";
 
 const DAY = "2030-01-07";
@@ -77,6 +79,20 @@ const moving = (requiresAcknowledgement: boolean) => createElement(RescheduleFor
   token: "t", durationMinutes: 30, studioTimezone: "America/Toronto", studioPublicBookingHorizonMonths: 3,
   requiresAcknowledgement, presentedPolicyHash: "policy",
 });
+const answering = (type: QuestionType, value: unknown, onChange: (v: unknown) => void, notesValue?: unknown) => createElement(IntakeQuestionField, {
+  q: { key: "answer", type, label: "Answer", followUpNotesPrompt: "Tell us more" }, value, notesValue, onChange, onNotesChange: onChange,
+});
+const profileWith = (address: string | null) => createElement(PortalProfileForm, {
+  revision: "1",
+  profile: {
+    name: "Test Person", phone: null, email: null, date_of_birth: null, preferred_name: null, pronouns: null,
+    address, emergency_contact_name: null, emergency_contact_phone: null,
+  },
+});
+function type(box: HTMLTextAreaElement, text: string) {
+  Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(box, text);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+}
 const reminders = { email_24h: true, email_2h: false, sms_24h: true, sms_2h: false, email_rebooking: true };
 const offered = { email_24h: true, email_2h: true, sms_24h: true, sms_2h: true, email_rebooking: true };
 const reminderPage = () => createElement(PortalNotificationsForm, { clientId: "c", choices: reminders, offered, smsNotice: "" });
@@ -162,10 +178,10 @@ describe("what a person types or chooses before the page works is what Hone rece
   });
 
   it("an invitation: the phone number and the note", async () => {
-    const initial = {
-      kind: "offer" as const, phoneRequired: true, windowDescription: "Mondays",
+    const initial: ComponentProps<typeof InvitationContainer>["initial"] = {
+      kind: "offer", phoneRequired: true, windowDescription: "Mondays",
       presentation: { studioName: "Studio", serviceName: "Consultation", serviceDurationMinutes: 30, studioTimezone: "America/Toronto" },
-      days: [{ date: DAY, dateLabel: "Monday", slots }],
+      days: [{ date: DAY, dateLabel: "Monday", slots: [slots[0]] }],
     };
     await startAfter(createElement(InvitationContainer, { token: "t", initial, timesFeedback: true }), () => {
       field("#invitation-phone").value = "4165550100";
@@ -175,6 +191,49 @@ describe("what a person types or chooses before the page works is what Hone rece
     expect([...page().querySelectorAll("button")].find((b) => b.textContent === "Book this time")?.disabled).toBe(false);
     await press("These times don’t work");
     expect(sent.inviteNote).toEqual([["t", "Evenings"]]);
+  });
+
+  const longerTexts: [string, (onChange: (v: unknown) => void) => ReactElement][] = [
+    ["a longer intake answer", (onChange) => answering("long_text", "Saved text", onChange)],
+    ["the notes under an intake answer", (onChange) => answering("yes_no", "yes", onChange, "Saved text")],
+    ["the address in the portal", () => profileWith("Saved text")],
+  ];
+  it.each(longerTexts)("%s that is already saved: a change is never dropped without a word", async (_name, drawPage) => {
+    const change = vi.fn();
+    let shown = "Saved text";
+    await startAfter(drawPage(change), () => {
+      if (takesNoTap(field("textarea"))) return;
+      shown = "Saved text and more";
+      field<HTMLTextAreaElement>("textarea").value = shown;
+    });
+    expect(field<HTMLTextAreaElement>("textarea").value).toBe(shown);
+    expect(takesNoTap(field("textarea"))).toBe(false);
+    await act(async () => { type(field("textarea"), "A new text"); });
+    if (!page().querySelector("form")) return expect(change.mock.calls).toEqual([["A new text"]]);
+    await send();
+    expect(sent.profile).toEqual([["1", expect.objectContaining({ address: "A new text" })]]);
+  });
+
+  it("an empty address and an empty longer answer take a text before the page works", async () => {
+    await startAfter(profileWith(null), () => { field<HTMLTextAreaElement>("textarea").value = "1 Test Street"; });
+    await send();
+    expect(sent.profile).toEqual([["1", expect.objectContaining({ address: "1 Test Street" })]]);
+    await leavePage();
+    const change = vi.fn();
+    await startAfter(answering("long_text", undefined, change), () => { field<HTMLTextAreaElement>("textarea").value = "Asthma"; });
+    expect(change.mock.calls).toEqual([["Asthma"]]);
+  });
+
+  it("a longer answer stays in the same box from the first letter on", async () => {
+    function Answer() {
+      const [value, setValue] = useState<unknown>(undefined);
+      return answering("long_text", value, setValue);
+    }
+    await startAfter(createElement(Answer));
+    const box = field<HTMLTextAreaElement>("textarea");
+    await act(async () => { type(box, "a"); });
+    expect(field("textarea")).toBe(box);
+    expect(box.value).toBe("a");
   });
 
   it("a saved intake answer the box cannot draw as it was stays as it was", async () => {
@@ -220,4 +279,20 @@ describe("a consent, a health tick or a reminder choice counts only when the run
     await send();
     expect(sent.cancel).toEqual([{ token: "t", acknowledged_policy: "true", presented_policy_hash: "policy" }]);
   });
+});
+
+it("the line in the root layout that holds early sends changes nothing once the page works", async () => {
+  new Function(HOLD_EARLY_SENDS).call(window);
+  const saved = vi.fn();
+  const ran = vi.fn();
+  await startAfter(createElement("div", null,
+    createElement("form", { onSubmit: (event: FormEvent) => { event.preventDefault(); saved(); } }, createElement("button", null, "Save")),
+    createElement("form", { action: () => { ran("form"); } }, createElement("button", null, "Do")),
+    createElement("form", null, createElement("button", { formAction: () => { ran("button"); } }, "Other")),
+  ));
+  await press("Save");
+  await press("Do");
+  await press("Other");
+  expect(saved).toHaveBeenCalledTimes(1);
+  expect(ran.mock.calls).toEqual([["form"], ["button"]]);
 });

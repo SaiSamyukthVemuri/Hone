@@ -1,15 +1,19 @@
-// @vitest-environment node
+// @vitest-environment jsdom
 import { createElement as h, type FormHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
-import { JSDOM } from "jsdom";
-import { expect, it, vi } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import RootLayout from "@/app/layout";
 
 vi.mock("@/app/_fonts/app-fonts", () => ({ fraunces: { variable: "" }, inter: { variable: "" } }));
 
+afterEach(() => document.body.replaceChildren());
+
 // The page as a browser gets it, before any of the page's own code has arrived.
 function drawnPage(content: ReactNode) {
-  const { window } = new JSDOM(renderToString(h(RootLayout, null, content)), { runScripts: "dangerously", url: "https://studio.test/page" });
+  const window = document.body.appendChild(document.createElement("iframe")).contentWindow!;
+  window.document.open();
+  window.document.write(renderToString(h(RootLayout, null, content)));
+  window.document.close();
   const seen: { sentByTheBrowser: boolean }[] = [];
   window.addEventListener("submit", (event) => {
     seen.push({ sentByTheBrowser: !event.defaultPrevented });
