@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -101,6 +102,9 @@ const area = (sessionId: string, over: Row = {}): Row => ({
   ...over,
 });
 
+const parsed = (html: string) => new DOMParser().parseFromString(html, "text/html").body;
+const words = (node: Node): string => (node.nodeType === Node.TEXT_NODE ? node.textContent ?? "" : [...node.childNodes].map(words).join(" "));
+
 type Shown = { panel: string; text: string; count: string; links: Array<{ href: string; label: string }> };
 async function dashboard(over: { practitionerId?: string | null; isOwner?: boolean; studioId?: string; timezone?: string; todayLocal?: string } = {}): Promise<Shown> {
   const studioId = over.studioId ?? STUDIO;
@@ -123,13 +127,14 @@ async function dashboard(over: { practitionerId?: string | null; isOwner?: boole
   } as never;
   const panel = renderToStaticMarkup((await NeedsAttentionSection(props)) as never);
   const counted = (NeedsAttentionHeadingCount(props) as unknown as { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } }).props.children;
-  const count = renderToStaticMarkup((await counted.type(counted.props)) as never).replace(/<[^>]*>/g, "");
+  const count = parsed(renderToStaticMarkup((await counted.type(counted.props)) as never)).textContent ?? "";
+  const shown = parsed(panel);
   return {
     panel,
-    text: panel.replace(/<[^>]*>/g, " ").replace(/\s+/g, " "),
+    text: words(shown).replace(/\s+/g, " "),
     count,
-    links: [...panel.matchAll(/<a href="([^"]*)"[^>]*>(.*?)<\/a>/g)]
-      .map((m) => ({ href: m[1].replaceAll("&amp;", "&"), label: m[2].replace(/<[^>]*>/g, "").trim() }))
+    links: [...shown.querySelectorAll("a[href]")]
+      .map((a) => ({ href: a.getAttribute("href") ?? "", label: (a.textContent ?? "").trim() }))
       .filter((l) => !/^\/clients\/[^/]+$/.test(l.href)),
   };
 }
