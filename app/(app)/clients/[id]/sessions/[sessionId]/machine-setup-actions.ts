@@ -34,7 +34,7 @@ import {
   type LegacyMachineOffer,
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
-import { readMostlyOnXcell, readXcellStanding } from "@/lib/machines/xcell-standing";
+import { hasStoredXcellArea, readMostlyOnXcell, readXcellStanding } from "@/lib/machines/xcell-standing";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
@@ -302,13 +302,15 @@ export async function loadMachineSetupContext(input: {
   const xcell = await xcellStanding;
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
+    const last = await readClientLastMachine(input.clientId, { sessionId: input.sessionId });
     clientLastMachine = validateClientLastMachine({
-      last: await readClientLastMachine(input.clientId, { sessionId: input.sessionId }),
+      last,
       scope,
       devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,
       legacyProfileId: legacyMachine?.profileId ?? null,
       xcell,
+      storedXcellArea: last?.unnamed === true && (await hasStoredXcellArea(scope.studioId)),
     });
   } catch {
     clientLastMachine = null;
