@@ -3,6 +3,7 @@
 import { Fragment, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
+import { useChartingView } from "@/components/charting-view-context";
 import type { RecordActionResult } from "./actions";
 import { PROBE_OPTIONS } from "@/lib/probes";
 import {
@@ -648,8 +649,9 @@ export function AftercareExplainedToggle({
   const [pending, startTransition] = useTransition();
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const explained = !!explainedAt;
+  const isNewView = useChartingView() === "new";
   return (
-    <span className="inline-flex flex-col items-start gap-1">
+    <span data-aftercare-toggle="" className="inline-flex flex-col items-start gap-1">
     <button
       type="button"
       disabled={pending}
@@ -681,7 +683,9 @@ export function AftercareExplainedToggle({
           : "rounded-md border border-neutral-300 px-3 py-2 text-xs text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
       }
     >
-      {explained
+      {isNewView
+        ? "I explained the procedure risks and provided aftercare information."
+        : explained
         ? "✓ Risks explained and aftercare provided"
         : "Mark: procedure risks explained and aftercare information provided"}
     </button>

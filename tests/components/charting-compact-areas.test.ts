@@ -47,6 +47,19 @@ describe("the side of a chosen area", () => {
     expect(follows(chip("Ears"), row("Neck")!), "Ears shares the last line with Neck").toBe(true);
   });
 
+  it("a side nobody chose is stored as before and is marked as no side, so it can be shown calmly", async () => {
+    await mount([]);
+    await click(chip("Chin"));
+    expect(saved).toEqual([{ area: "Chin", laterality: "not_applicable" }]);
+    expect(side("Chin", "not_applicable").getAttribute("aria-pressed")).toBe("true");
+    const marked = [...row("Chin")!.querySelectorAll("[data-side-none]")];
+    expect(marked).toEqual([side("Chin", "not_applicable")]);
+    await click(side("Chin", "left"));
+    expect(saved).toEqual([{ area: "Chin", laterality: "left" }]);
+    await click(side("Chin", "not_applicable"));
+    expect(saved).toEqual([{ area: "Chin", laterality: "not_applicable" }]);
+  });
+
   it("reads left, midline, right, bilateral, and each area keeps its own side", async () => {
     await mount([]);
     await click(chip("Chin"));

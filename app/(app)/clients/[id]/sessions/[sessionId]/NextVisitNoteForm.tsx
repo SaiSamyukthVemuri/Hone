@@ -3,7 +3,7 @@
 import { useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, useVisitSave, type SaveOutcome } from "@/components/charting-visit-save";
 import type { NextSessionNoteResult } from "./actions";
-import { useReportVisitDraft } from "@/components/charting-visit-draft";
+import { NEXT_VISIT_NOTE_DRAFT, useReportVisitDraft } from "@/components/charting-visit-draft";
 
 type Status =
   | { kind: "idle" }
@@ -31,7 +31,7 @@ export function NextVisitNoteForm({
   const [edits, setEdits] = useState(0);
   const revision = useRef(0);
   const visit = useVisitSave();
-  useReportVisitDraft("next-visit-note", {
+  useReportVisitDraft(NEXT_VISIT_NOTE_DRAFT, {
     machine: null,
     draftAreas: [],
     unsaved: status.kind === "dirty" || status.kind === "saving" || status.kind === "error" || status.kind === "stale",

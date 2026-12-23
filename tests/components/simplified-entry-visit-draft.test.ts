@@ -55,6 +55,13 @@ describe('"Add another pass" reports to This visit', () => {
     await type(textarea(), "a note");
     expect(out().dataset.u).toBe("true");
   });
+  it("Classic asks for the area as before, also for a treatment with one area", async () => {
+    await mount({ ...BLOCK, primary_area: "Chin", structured_areas: [{ area: "Chin", laterality: "left" }] }, "current");
+    expect(form().querySelector("[data-pass-area]")).toBeNull();
+    await submit();
+    expect(add.fn).not.toHaveBeenCalled();
+    expect(form().querySelector('[role="alert"]')!.textContent).toBe("Pick at least one area.");
+  });
   it("a failed submission shows as needing attention and stays unsaved", async () => {
     await mount();
     await type(textarea(), "a note");

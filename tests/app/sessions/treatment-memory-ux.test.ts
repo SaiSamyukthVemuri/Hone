@@ -56,7 +56,8 @@ describe("2. copy settings: area-aware", () => {
   it("shows a clear message, including the no-match case", () => {
     expect(copyFn).toMatch(/No previous treatment area to copy from\./);
     expect(copyFn).toMatch(/No earlier \$\{draft\.primaryArea\.trim\(\)\} settings/);
-    expect(FORM).toMatch(/\{copyMessage && \(/);
+    expect(FORM).toMatch(/\{copyMessage && !isNewView && \(/);
+    expect(FORM).toMatch(/\{isNewView && copyMessage && \(/);
   });
   it("the wording never implies cross-session copying (review patch)", () => {
     expect(FORM).toMatch(/Copy settings from another area in this session/);

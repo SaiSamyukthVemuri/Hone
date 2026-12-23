@@ -133,6 +133,6 @@ describe("the picker's no-machine hint (Sam, 8 Dec)", async () => {
   it("the panel takes its hint from this helper", async () => {
     const { readFileSync } = await import("node:fs");
     const panel = readFileSync("components/machines/machine-first-setup-panel.tsx", "utf8");
-    expect(panel).toContain("hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason, legacyOffered: legacyMachine !== null })}");
+    expect(panel).toContain("machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason, legacyOffered: legacyMachine !== null })");
   });
 });

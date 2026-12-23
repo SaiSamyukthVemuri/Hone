@@ -42,9 +42,9 @@ describe("charting field order (Chloe's exact flow)", () => {
       FORM.indexOf("const thermoSection ="),
       FORM.indexOf("const galvSection ="),
     );
-    expect(thermoBlock).toMatch(/>Thermolysis pulse count<\/span>/);
+    expect(thermoBlock).toMatch(/>Thermolysis pulse count<\/ReadingName>/);
     expect(thermoBlock.indexOf("Thermolysis intensity %")).toBeLessThan(
-      thermoBlock.indexOf(">Thermolysis pulse count</span>"),
+      thermoBlock.indexOf(">Thermolysis pulse count</ReadingName>"),
     );
   });
   it("sticky machine frequency from PR #203 still seeds the draft", () => {

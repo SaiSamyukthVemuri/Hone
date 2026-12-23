@@ -140,6 +140,8 @@ async function expectOneFormAtATime(page: Page, width: number, height: number) {
   await form.getByRole("button", { name: "Chin", exact: true }).click();
   await minutes.fill("9999");
   await page.getByRole("button", { name: "Finish chart", exact: true }).click();
+  await expect(page.getByTestId("confirm-dialog")).toContainText("Save your open block?");
+  await page.getByTestId("confirm-dialog-confirm").click();
   const bar = page.getByTestId("chart-action-bar");
   await expect(bar.getByRole("alert")).toBeVisible({ timeout: T });
   for (const button of [bar.getByRole("button", { name: "Finish chart", exact: true }), page.getByTestId("save-treatment-area"), page.getByTestId("cancel-treatment-area")]) await button.click({ trial: true });
@@ -246,7 +248,10 @@ test("an owner outside the machine rollout can switch, keep drafts and remember 
   await test.step("New view shows one column, no This visit rail, and offers payment details on demand", async () => {
     for (const n of [1, 2, 3, 4]) await expect(page.getByTestId(`new-view-step-${n}`)).toBeVisible();
     await expect(page.getByTestId("charting-view-summary")).toHaveCount(0);
-    await expect(page.getByTestId("focus-action-row")).toBeVisible();
+    for (const id of ["copy-last-visit", "reuse-settings"]) {
+      await expect(page.getByTestId(id), "always in the editor's header").toBeVisible();
+      await expect(page.getByTestId(id), "nothing to copy on a first visit").toBeDisabled();
+    }
     const upload = page.getByTestId("session-photo-upload");
     await expect(upload).toBeVisible();
     await expect(upload.locator("label")).toBeVisible();
@@ -311,11 +316,11 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
   await expect(page.getByTestId("charting-view-toggle")).toBeVisible({ timeout: T });
   await test.step("save two blocks with different areas and notes from New", async () => {
     await setView(page, "new");
-    await expect(page.getByRole("heading", { name: "New treatment area" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "New treatment block" })).toBeVisible();
     await expect(page.getByText("Add an area", { exact: true })).toBeHidden();
     await saveBlock(page, "Chin", "chin note A");
     await expect.poll(() => getSessionBlockCount(sessionId), { timeout: T }).toBe(1);
-    await expect(page.getByRole("heading", { name: "New treatment area" })).toHaveCount(0, { timeout: T });
+    await expect(page.getByRole("heading", { name: "New treatment block" })).toHaveCount(0, { timeout: T });
     await expect(page.getByRole("button", { name: /settings block/ })).toHaveCount(1);
     await page.getByTestId("add-settings-block-cta").click();
     await saveBlock(page, "Upper lip", "lip note B");
@@ -414,9 +419,9 @@ test("Focus reuses native settings for another area and the exact machine and re
   const sourceSettings = await readSettings(original.id);
   expect(sourceSettings).toHaveLength(4);
   expect(original).toMatchObject({ primary_area: "Chin", studio_machine_id: deviceId, machine_profile_id: profile, machine_mode_key: mode });
-  await expect(page.getByRole("heading", { name: "New treatment area" })).toHaveCount(0, { timeout: T });
+  await expect(page.getByRole("heading", { name: "New treatment block" })).toHaveCount(0, { timeout: T });
 
-  await page.getByRole("button", { name: "Reuse for another area", exact: true }).click();
+  await page.getByTestId(`reuse-area-${original.id}`).click();
   await expect(select).toHaveValue(deviceId, { timeout: T });
   await expect(select).toBeEnabled();
   await expect(page.getByTestId(`machine-mode-${mode}`)).toHaveAttribute("aria-pressed", "true");
@@ -477,10 +482,16 @@ test("history: sessions saved before the machine-first model, and an older machi
     await expect(page.getByTestId(/^edit-area-/)).toHaveCount(2);
     await expect(legacyArea.getByRole("heading", { name: "Chin", exact: true })).toBeVisible();
     await expect(thermoArea.getByRole("heading", { name: "Upper lip", exact: true })).toBeVisible();
-    await expect(thermoArea).toContainText(/Thermolysis.*EL 3.*7 min/);
-    await expect(thermoArea).toContainText(/Thermolysis:\s*2 seconds\s*·\s*40%\s*·\s*1 pulse/);
-    if (view === "current") await expect(thermoArea).toContainText("13.56 MHz");
-    else await expect(thermoArea).not.toContainText("13.56 MHz");
+    if (view === "current") {
+      await expect(thermoArea).toContainText(/Thermolysis.*EL 3.*7 min/);
+      await expect(thermoArea).toContainText(/Thermolysis:\s*2 seconds\s*·\s*40%\s*·\s*1 pulse/);
+      await expect(thermoArea).toContainText("13.56 MHz");
+    } else {
+      await expect(thermoArea).toContainText("7 min");
+      await expect(thermoArea).toContainText(/Thermolysis\s*·\s*EL 3/);
+      await expect(thermoArea).toContainText(/2 s\s*·\s*40%\s*·\s*1 pulse/);
+      await expect(thermoArea).not.toContainText("13.56 MHz");
+    }
     await expect(page.locator("main")).not.toContainText("Application error");
     expect(await readStoredHistory()).toEqual(storedHistory);
   }
@@ -515,12 +526,16 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
   const previousNoteText = page.getByText(previousNote, { exact: true });
   const previousVisitLink = page.getByTestId("from-last-visit-link");
+  const openLastVisit = page.getByTestId("last-visit-open");
+  const lastVisit = page.getByTestId("confirm-dialog");
   const cautions = page.getByTestId("previous-treatment-cautions");
   for (const view of ["current", "new"] as const) {
     await setView(page, view);
     await expect(previousNoteText).toBeVisible();
     await expect(previousNoteText).toHaveCount(1);
+    if (view === "new") await openLastVisit.click();
     await expect(previousVisitLink).toHaveAttribute("href", `/clients/${clientId}/sessions/${previousVisit.id}`);
+    if (view === "new") await lastVisit.getByRole("button", { name: "Close", exact: true }).click();
     await expect(cautions).toHaveCount(1);
     await expect(cautions).toBeVisible();
     await expect(cautions).toContainText(caution);
@@ -530,15 +545,15 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
     await expect(page.getByTestId("chart-allergies")).toContainText(allergy);
     await expect(page.getByTestId("chart-allergies")).toBeInViewport();
   }
-  const settings = page.getByText("View previous settings", { exact: true });
   const settingsCard = page.getByTestId("last-treatment-memory");
   await expect(settingsCard).toBeHidden();
   await expect(page.getByText(pinnedNote, { exact: true })).toBeVisible();
-  await settings.click();
+  await openLastVisit.click();
   await expect(settingsCard).toBeVisible();
   await expect(settingsCard.getByTestId("previous-treatment-cautions")).toHaveCount(0);
+  await expect(cautions).toHaveCount(1);
+  await lastVisit.getByRole("button", { name: "Close", exact: true }).click();
   await expect(cautions).toBeVisible();
-  await settings.click();
   await expect(settingsCard).toBeHidden();
   const note = async () => (await sql<{ n: string | null }>(`select next_session_note as n from public.sessions where id = $1`, [sessionId]))[0]?.n;
   await setView(page, "new");

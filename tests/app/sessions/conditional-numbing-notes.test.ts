@@ -7,6 +7,7 @@ function read(rel: string): string {
 }
 const BASE = "app/(app)/clients/[id]/sessions/[sessionId]";
 const FORM = read(`${BASE}/block-setup-form.tsx`);
+const DRAFT = read("lib/sessions/block-draft.ts");
 const SIMPLE = read(`${BASE}/simplified-entry-form.tsx`);
 const ACTIONS = read(`${BASE}/block-actions.ts`);
 const VIEW = read(`${BASE}/session-blocks-view.tsx`);
@@ -35,7 +36,7 @@ describe("charting UX: the notes field is conditional on 'used'", () => {
   });
   it("the draft holds numbingNotes across status toggles (only status changes on toggle)", () => {
     expect(FORM).toMatch(/onClick=\{\(\) => update\("numbingStatus", opt\.value\)\}/);
-    expect(FORM).toMatch(/numbingNotes: string;/);
+    expect(DRAFT).toMatch(/numbingNotes: string;/);
     expect(FORM).toMatch(/numbingNotes: block\.numbing_notes \?\? ""/);
     expect(FORM).toMatch(/numbingNotes: draft\.numbingNotes/);
   });

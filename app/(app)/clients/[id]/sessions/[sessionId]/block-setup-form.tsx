@@ -2,6 +2,9 @@
 
 import { hairsTreatedApplies } from "@/lib/machines/hairs-field";
 import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { EMPTY_BLOCK_DRAFT as EMPTY, type BlockDraft as Draft } from "@/lib/sessions/block-draft";
+import { applyReusedSettings, blockSettingsEntered, reuseSourceName, sourcesForSavedBlock, type ReuseSource } from "@/lib/sessions/reuse-settings";
+import { LAST_OTHER_MACHINE, NO_OTHER_BLOCK, NO_VISIT_BLOCKS, OTHER_MACHINE, ReuseActions, SAVED_MACHINE_SETTINGS, type ReuseOffer } from "./reuse-actions";
 import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
 import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
 import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
@@ -58,7 +61,6 @@ import type {
   ElectrolysisMode,
   MachineFrequency,
   SessionBlock,
-  SessionBlockSide,
   SessionMode,
 } from "@/lib/types/database";
 import {
@@ -67,9 +69,11 @@ import {
   resolveDisplayChips,
   mergeReactionIntoChips,
   MERGED_OBSERVATION_CHIPS,
+  findingRows,
   observationChipGroups,
 } from "@/lib/observation-chips";
 import { SelectedObservations } from "@/components/selected-observations";
+import { ReadingName } from "./reading-name";
 import {
   NUMBING_OPTIONS,
   TOLERANCE_OPTIONS,
@@ -120,6 +124,7 @@ import {
   prepareHandoff,
   copyPatchForMachine,
   copySourceMatchesMachine,
+  machineDraftHasEntries,
   autoSelectHeld,
   type PendingSetupIdentity,
   type ReusedMachineSetup,
@@ -150,9 +155,11 @@ export function leaveGuardArmed(dirty: boolean, saveConfirmed: boolean): boolean
   return dirty && !saveConfirmed;
 }
 
+const READINGS_NOT_SAVED = "This area has typed machine settings that are not saved. Press Save these settings, or clear the fields, then save the block.";
 const EMPTY_BLOCK = "Choose an area first. Nothing is recorded in this block yet.";
 const EMPTY_NEXT_BLOCK = "The last block is saved. Choose an area for this one first.";
 
+const NUMBING_SHORT = { "": "Not recorded", none: "None", used: "Used" } as const;
 const MULTIPLEX_MODALITY = "Multiplex";
 
 const EDIT_SAVE_UNCONFIRMED =
@@ -209,77 +216,28 @@ type Props = {
   openedAfterSave?: boolean;
   retainKey?: string;
   reselect?: boolean;
+  reuseFrom?: ReuseSource | null;
+  reuseOffer?: ReuseOffer | null;
   newAreaOpen?: boolean;
   openForms?: OpenForms;
   copyLandingId?: string | null;
 };
-export type OpenForms = RefObject<Set<() => boolean>>;
+export type OpenForm = { close: () => boolean; take: (source: ReuseSource) => boolean };
+export type OpenForms = RefObject<Set<OpenForm>>;
 
-type Draft = {
-  mode: string;
-  apilusModality: string;
-  energyLevel: string;
-  probeKey: string;
-  probeLotNumber: string;
-  machineFrequency: string;
-  minutes: string;
-  primaryArea: string;
-  side: string;
-  customAreaDetail: string;
-  areas: BlockArea[];
-  thermolysisIntensityPercent: string;
-  thermolysisDurationSeconds: string;
-  galvanicMa: string;
-  galvanicDurationSeconds: string;
-  unitsOfLye: string;
-  pulseCount: string;
-  pulseDelay: string;
-  hairsTreated: string;
-  comments: string;
-  observationChips: string[];
-  toleranceRating: string;
-  reactionType: string;
-  reactionNotes: string;
-  cautionForNextSession: boolean;
-  cautionNote: string;
-  numbingStatus: string;
-  numbingNotes: string;
-  probeLotConfirmed: boolean;
-  probeInventoryItemId: string | null;
+type AppliedReuse = {
+  seq: number;
+  name: string | null;
+  kind: "none" | "legacy" | "native";
+  machine: ReusedMachineSetup;
+  reselected: ProbeReselect | null;
+  settingsUnavailable: boolean;
 };
-
-const EMPTY: Draft = {
-  mode: "",
-  apilusModality: "",
-  energyLevel: "",
-  probeKey: "",
-  probeLotNumber: "",
-  machineFrequency: "",
-  minutes: "",
-  primaryArea: "",
-  side: "",
-  customAreaDetail: "",
-  areas: [],
-  thermolysisIntensityPercent: "",
-  thermolysisDurationSeconds: "",
-  galvanicMa: "",
-  galvanicDurationSeconds: "",
-  unitsOfLye: "",
-  pulseCount: String(PULSE_COUNT_DEFAULT),
-  pulseDelay: String(PULSE_DELAY_DEFAULT),
-  hairsTreated: "",
-  comments: "",
-  observationChips: [],
-  toleranceRating: "",
-  reactionType: "",
-  reactionNotes: "",
-  cautionForNextSession: false,
-  cautionNote: "",
-  numbingStatus: "",
-  numbingNotes: "",
-  probeLotConfirmed: false,
-  probeInventoryItemId: null,
-};
+const appliedReuse = (source: ReuseSource, seq: number): AppliedReuse => ({
+  seq, name: reuseSourceName(source), kind: source.kind, machine: source.machine, reselected: null, settingsUnavailable: source.unavailable,
+});
+const reuseNote = (source: ReuseSource) =>
+  `Settings copied from ${reuseSourceName(source)}. Check the readings${source.settings.probeKey ? " and choose the probe lot in use" : ""}. Not saved yet.`;
 
 function initialDraft(
   block: SessionBlock | null | undefined,
@@ -386,34 +344,31 @@ export function BlockSetupForm({
   copyFrom = null,
   copyFromSetup,
   reselect = false,
+  reuseFrom = null,
+  reuseOffer = null,
   newAreaOpen = false,
   openForms,
   copyLandingId = null,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
-  const [reuse] = useState(() => {
-    if (block || !copyFrom) return null;
+  const [reselection] = useState(() => {
+    if (block || !copyFrom || !reselect) return null;
     const linkable = new Set(activeProbeLotOptionsForProbe(probeLotInventory ?? [], copyFrom.probe_key ?? "").map((o) => o.id));
     const copied = buildTreatmentSetupDraftPatch(copyFrom, firstLiveEntry(copyFrom.electrolysis_entries), linkable);
-    const reselected = reselect
-      ? resolveProbeReselect({
-          probeKey: copyFrom.probe_key ?? "",
-          inventoryItemId: copyFrom.probe_inventory_item_id ?? null,
-          lotNumber: copyFrom.probe_lot_number ?? "",
-          inventory: probeLotInventory ?? [],
-          suggestion: null,
-        })
-      : null;
-    const patch = reselected ? { ...copied, ...probeReselectDraftPatch(reselected) } : copied;
-    const sameArea = reselect
-      ? {
-          primaryArea: copyFrom.primary_area ?? "",
-          side: copyFrom.side ?? "",
-          customAreaDetail: copyFrom.custom_area_detail ?? "",
-          areas: resolveBlockAreas(copyFrom.structured_areas ?? [], { primary_area: copyFrom.primary_area, side: copyFrom.side }),
-        }
-      : null;
+    const reselected = resolveProbeReselect({
+      probeKey: copyFrom.probe_key ?? "",
+      inventoryItemId: copyFrom.probe_inventory_item_id ?? null,
+      lotNumber: copyFrom.probe_lot_number ?? "",
+      inventory: probeLotInventory ?? [],
+      suggestion: null,
+    });
+    const sameArea = {
+      primaryArea: copyFrom.primary_area ?? "",
+      side: copyFrom.side ?? "",
+      customAreaDetail: copyFrom.custom_area_detail ?? "",
+      areas: resolveBlockAreas(copyFrom.structured_areas ?? [], { primary_area: copyFrom.primary_area, side: copyFrom.side }),
+    };
     const name = copyFrom.primary_area?.trim() || copyFrom.block_name?.trim() || null;
     const deviceId = copyFrom.studio_machine_id ?? null;
     const profileId = copyFrom.machine_profile_id ?? null;
@@ -423,11 +378,17 @@ export function BlockSetupForm({
       readings: copyFromSetup?.readings ?? [],
       unitName: copyFromSetup?.unitName ?? null,
     };
-    return { patch, sameArea, reselected, name: name ? displayArea(name) : null, kind, machine, settingsUnavailable: copyFromSetup?.unavailable ?? false };
+    const patch = { ...copied, ...probeReselectDraftPatch(reselected) };
+    return {
+      draft: { ...sameArea, ...copyPatchForMachine(kind, patch) },
+      applied: { seq: 1, name: name ? displayArea(name) : null, kind, machine, reselected, settingsUnavailable: copyFromSetup?.unavailable ?? false } satisfies AppliedReuse,
+    };
   });
+  const [reuse, setReuse] = useState<AppliedReuse | null>(() => reselection?.applied ?? (!block && reuseFrom ? appliedReuse(reuseFrom, 1) : null));
   const [draft, setDraftRaw] = useRetainedState<Draft>(retainKey ? `${retainKey}:draft` : null, () => {
     const base = initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas);
-    return reuse ? { ...base, ...reuse.sameArea, ...copyPatchForMachine(reuse.kind, reuse.patch) } : base;
+    if (reselection) return { ...base, ...reselection.draft };
+    return !block && reuseFrom ? applyReusedSettings(base, reuseFrom.settings) : base;
   });
   const [machineKind, setMachineKind] = useRetainedState<"none" | "legacy" | "native">(
     retainKey ? `${retainKey}:machineKind` : null,
@@ -733,15 +694,19 @@ export function BlockSetupForm({
   const createAttemptOpen = !block && (pending || saveUnresolved);
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
   const dirty =
-    Boolean(reuse?.reselected) ||
+    reuse !== null ||
     JSON.stringify(draft) !== initialDraftJson.current ||
     draftRegistry.view.anyDraft;
+  const readingsTyped = Boolean(block) && draftRegistry.view.anyDraft;
+  const [pressedReadings, setPressedReadings] = useState(false);
+  if (pressedReadings && (!readingsTyped || draftRegistry.view.anyUnresolved)) setPressedReadings(false);
+  const readingsNotice = pressedReadings && readingsTyped ? READINGS_NOT_SAVED : null;
   const [chosenModel, setChosenModel] = useState<string | null>(null);
   useReportVisitDraft(`block:${block?.id ?? "new"}`, {
     machine: visitMachineLine(chosenModel, draft.machineFrequency),
     draftAreas: block ? [] : draft.areas.map(formatAreaLabel),
     unsaved: dirty,
-    attention: error !== null,
+    attention: error !== null || readingsNotice !== null,
     activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
   });
   const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number; discard?: boolean } | null>(null);
@@ -756,6 +721,7 @@ export function BlockSetupForm({
   const [stayedWith, setStayedWith] = useState<string | null>(null);
   const formRef = useRef<HTMLDivElement>(null);
   const closeIfUnchanged = useRef<() => boolean>(() => true);
+  const takeFromCard = useRef<(source: ReuseSource) => boolean>(() => false);
   useEffect(() => {
     closeIfUnchanged.current = () => {
       if (!dirty && !pending && !saveUnresolved && !revisionUnresolved && resume.state !== "checking") {
@@ -769,9 +735,9 @@ export function BlockSetupForm({
   });
   useEffect(() => {
     const forms = openForms?.current;
-    const close = () => closeIfUnchanged.current();
-    forms?.add(close);
-    return () => void forms?.delete(close);
+    const form: OpenForm = { close: () => closeIfUnchanged.current(), take: (source) => takeFromCard.current(source) };
+    forms?.add(form);
+    return () => void forms?.delete(form);
   }, [openForms]);
 
   const hasSettingsToSend =
@@ -813,7 +779,7 @@ export function BlockSetupForm({
   const [copyMessage, setCopyMessage] = useState<string | null>(() =>
     reuse?.reselected
       ? `New probe entry for ${reuse.name ?? "this area"}. The earlier entry is kept. Save to record it.`
-      : reuse ? `Reusing settings from ${reuse.name ?? "the previous block"}. Choose the new area, then save.` : null,
+      : !block && reuseFrom ? reuseNote(reuseFrom) : null,
   );
   const [reselectResult, setReselectResult] = useState<ProbeReselect | null>(() => reuse?.reselected ?? null);
   const [reselectHint, setReselectHint] = useState<string | null>(null);
@@ -822,7 +788,7 @@ export function BlockSetupForm({
 
   const [lotStatus, setLotStatus] = useState<LotStatus>(() =>
     reuse?.reselected ? (reuse.reselected.kind === "manual" ? "manual" : null) :
-    reuse ? (reuse.patch.probeLotNumber.trim() !== "" ? "copied" : null) :
+    reuse ? null :
     (block?.probe_lot_number ?? "").trim() !== "" &&
     (block?.probe_inventory_item_id ?? null) == null
       ? "manual"
@@ -834,7 +800,7 @@ export function BlockSetupForm({
     [probeLotInventory, draft.probeKey],
   );
 
-  const manualLotSelection = isNewView && !isEdit && !reuse;
+  const manualLotSelection = isNewView && !isEdit && !reuse?.reselected;
   useEffect(() => {
     if (draftFrozen || draft.probeKey === lotOwnerProbeKey) return;
     const result = manualLotSelection
@@ -952,6 +918,37 @@ export function BlockSetupForm({
     }
   }
 
+  const [askedReuse, setAskedReuse] = useState<ReuseSource | null>(null);
+  const settingsEntered = blockSettingsEntered(draft, isEdit ? null : defaultMachineFrequency) || machineDraftHasEntries(machineDraft) || identityDirty;
+  const reuseHeld = draftFrozen || multiplexLoad === "loading" || revisionUnresolved || identityWritePending || resume.state === "checking" || resume.state === "saved" || resumeChoicePending;
+  function reuseSettings(source: ReuseSource) {
+    if (reuseHeld) return;
+    parkedLegacyRef.current = null;
+    setDraft((d) => applyReusedSettings(d, source.settings));
+    setLotOwnerProbeKey(source.settings.probeKey);
+    setLotStatus(null);
+    setReselectResult(null);
+    setReselectHint(null);
+    setCopyMessage(reuseNote(source));
+    if (block) return;
+    setMachineKind(source.kind);
+    setMachineDraft(null);
+    onIdentityDraft(null, true);
+    dispatchMultiplex({ t: "legacy" });
+    setReuse((before) => appliedReuse(source, (before?.seq ?? 0) + 1));
+  }
+  const savedNative = Boolean(block) && (machineKind === "native" || multiplexSaved);
+  const usable = (sources: ReuseSource[]) => (block ? sourcesForSavedBlock(sources, { id: block.id, native: savedNative }) : sources);
+  useEffect(() => {
+    takeFromCard.current = (source) => {
+      if (reuseHeld || usable([source]).length === 0) return false;
+      if (settingsEntered) setAskedReuse(source);
+      else reuseSettings(source);
+      formRef.current?.scrollIntoView({ block: "start" });
+      return true;
+    };
+  });
+
   const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
   const blockVersion = block ? heldVersion : null;
   const saveBlocked =
@@ -967,7 +964,7 @@ export function BlockSetupForm({
     Boolean(reuse?.settingsUnavailable || (reuse?.machine.identity && !draftMachineSelected));
 
   const lastLanding = useRef(copyLandingId);
-  const pristineCreate = !block && !copyFrom && !saveBlocked && !resumeOwnsKey &&
+  const pristineCreate = !block && !reuse && !saveBlocked && !resumeOwnsKey &&
     !resumedSaveKey && !pendingSaveKey && !hasSettingsToSend && !machineDraft?.blocking &&
     blockNothingToSave({ dirty, identityDirty, error, saveUnresolved });
   useEffect(() => {
@@ -976,7 +973,7 @@ export function BlockSetupForm({
     if (copyLandingId && pristineCreate) closeForm();
   });
 
-  const emptyBlock = isNewView && !block && !copyFrom && !resumeOwnsKey && !resumedSaveKey && !pendingSaveKey &&
+  const emptyBlock = isNewView && !block && !reuse && !resumeOwnsKey && !resumedSaveKey && !pendingSaveKey &&
     !dirty && !identityDirty && !saveUnresolved && draft.areas.length === 0 && draft.primaryArea.trim() === "";
   const emptyMessage = openedAfterSave ? EMPTY_NEXT_BLOCK : EMPTY_BLOCK;
   const [pressedEmpty, setPressedEmpty] = useState(false);
@@ -985,6 +982,11 @@ export function BlockSetupForm({
 
   function runSave(): Promise<SaveOutcome> {
     if (saveBlocked) return Promise.resolve({ status: "held", message: heldMessage });
+    if (readingsTyped) {
+      setPressedReadings(true);
+      formRef.current?.querySelector('[data-testid="machine-reading-save"]')?.scrollIntoView({ block: "center" });
+      return Promise.resolve({ status: "held", message: READINGS_NOT_SAVED });
+    }
     if (emptyBlock) {
       setPressedEmpty(true);
       return Promise.resolve({ status: "held", message: emptyMessage });
@@ -1234,11 +1236,6 @@ export function BlockSetupForm({
       setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
     }
-    if (block && draftRegistry.view.anyDraft) {
-      const message = "This area has unsaved machine settings. Save or discard them first, then try again.";
-      setError(message);
-      return Promise.resolve<SaveOutcome>({ status: "held", message });
-    }
     if (blockNothingToSave({ dirty, identityDirty, error, saveUnresolved })) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     let p!: Promise<SaveOutcome>;
     startTransition(async () => {
@@ -1265,6 +1262,21 @@ export function BlockSetupForm({
   const modalityOptions = selectableApilusModalities(mode, modelForModes, block?.apilus_modality, draft.apilusModality);
 
   const isOmniblend = draft.apilusModality === "Omniblend";
+  const shortNames = isNewView && mode !== "blend";
+  const energyLevel = showLegacyFields && (
+    <label className="flex flex-col gap-1.5">
+      <span className="text-sm font-medium">Energy level (EL)</span>
+      <input
+        type="number"
+        inputMode="decimal"
+        step="1"
+        min={0}
+        value={draft.energyLevel}
+        onChange={(e) => update("energyLevel", e.target.value)}
+        className="max-w-[16rem] rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
+      />
+    </label>
+  );
 
   const thermoSection =
     showLegacyFields && modeSections.showThermo ? (
@@ -1278,7 +1290,7 @@ export function BlockSetupForm({
           {!isOmniblend && (
             <label className="flex flex-col gap-1.5">
               <span className="text-sm font-medium">
-                Thermolysis duration (s)
+                <ReadingName short={shortNames}>Thermolysis duration (s)</ReadingName>
               </span>
               <input
                 type="number"
@@ -1294,7 +1306,7 @@ export function BlockSetupForm({
             </label>
           )}
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">Thermolysis intensity %</span>
+            <span className="text-sm font-medium"><ReadingName short={shortNames}>Thermolysis intensity %</ReadingName></span>
             <input
               type="number"
               inputMode="numeric"
@@ -1310,7 +1322,7 @@ export function BlockSetupForm({
           </label>
         </div>
         <div data-pulse="" className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Thermolysis pulse count</span>
+          <span className="text-sm font-medium"><ReadingName short={isNewView}>Thermolysis pulse count</ReadingName></span>
           <div className="flex items-stretch gap-2">
             <button
               type="button"
@@ -1390,7 +1402,7 @@ export function BlockSetupForm({
             />
           </label>
           <label className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">Galvanic duration (s)</span>
+            <span className="text-sm font-medium"><ReadingName short={shortNames}>Galvanic duration (s)</ReadingName></span>
             <input
               type="number"
               inputMode="numeric"
@@ -1433,6 +1445,7 @@ export function BlockSetupForm({
         holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
         openOnMount={!block && (openMachineForNewArea || Boolean(reuse?.machine.identity))}
         reuse={reuse?.machine ?? null}
+        reuseSeq={reuse?.seq ?? 0}
         savedIdentity={
           block
             ? {
@@ -1465,7 +1478,7 @@ export function BlockSetupForm({
       />
       </DraftRegistryProvider>
 
-      {copyMessage && (
+      {copyMessage && !isNewView && (
         <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
           {copyMessage}
         </p>
@@ -1485,7 +1498,7 @@ export function BlockSetupForm({
   const toleranceSection = (
     <div key="tolerance" data-finding-row="" className="flex flex-col gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
       <div>
-        <span className="text-sm font-medium">Client tolerance</span>
+        <span className="text-sm font-medium">{isNewView ? "Tolerance" : "Client tolerance"}</span>
         <p data-field-help="" className="text-xs text-neutral-500">
           Optional. How did the client tolerate this area?
         </p>
@@ -1527,7 +1540,7 @@ export function BlockSetupForm({
         </p>
       </div>
       <div data-finding-groups="" className="flex flex-col gap-3">
-        {observationChipGroups(MERGED_OBSERVATION_CHIPS).map((g) => (
+        {observationChipGroups(MERGED_OBSERVATION_CHIPS).map((group) => findingRows(group, isNewView).map((g) => (
           <div key={g.key} role="group" aria-label={g.label} data-testid={`obs-group-${g.key}`} data-finding-row={g.key} className="flex flex-col gap-1.5">
             <span className="text-xs font-medium text-neutral-500">{g.label}</span>
             <div className="flex flex-wrap gap-2">
@@ -1548,13 +1561,13 @@ export function BlockSetupForm({
                         : "rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
                     }
                   >
-                    {selected ? c : `+ ${c}`}
+                    {selected || isNewView ? c : `+ ${c}`}
                   </button>
                 );
               })}
             </div>
           </div>
-        ))}
+        )))}
       </div>
       <div className={isNewView ? "sr-only" : "contents"}>
         <SelectedObservations chips={draft.observationChips} />
@@ -1607,7 +1620,7 @@ export function BlockSetupForm({
       onRetry={saveBlocked ? undefined : () => submit()}
     />
   );
-  const problemText = error ?? multiplexNotice ?? (stayedWith === draftNow ? "Save or cancel this area before you open another." : null);
+  const problemText = readingsNotice ?? error ?? multiplexNotice ?? (stayedWith === draftNow ? "Save or cancel this area before you open another." : null);
   const problem = problemText && (
     <p className="text-sm text-red-600 dark:text-red-400" role="alert">
       {problemText}
@@ -1744,9 +1757,29 @@ export function BlockSetupForm({
       {!isNewView && saveStatus}
       <div data-editor-title="" className="flex items-center justify-between gap-3">
         <h3 className="text-base font-medium">
-          {isEdit ? "Edit settings block" : isNewView ? "New treatment area" : "Add settings block"}
+          {isNewView ? (isEdit ? "Edit treatment block" : "New treatment block") : isEdit ? "Edit settings block" : "Add settings block"}
         </h3>
-        {!isEdit && previousBlock && (
+        {isNewView && reuseOffer && (
+          <ReuseActions
+            visit={usable(reuseOffer.visit)}
+            visitNone={
+              savedNative ? SAVED_MACHINE_SETTINGS
+              : usable(reuseOffer.visit).length > 0 ? null
+              : !block ? NO_VISIT_BLOCKS
+              : reuseOffer.visit.some((s) => s.blockId !== block.id) ? OTHER_MACHINE : NO_OTHER_BLOCK
+            }
+            last={block ? {
+              ...reuseOffer.last, sources: usable(reuseOffer.last.sources), load: null, bringAll: null,
+              none: savedNative ? SAVED_MACHINE_SETTINGS : reuseOffer.last.none ?? (usable(reuseOffer.last.sources).length > 0 ? null : LAST_OTHER_MACHINE),
+            } : reuseOffer.last}
+            held={reuseHeld}
+            entered={settingsEntered}
+            onCopy={reuseSettings}
+            asked={askedReuse}
+            onAsk={setAskedReuse}
+          />
+        )}
+        {!isNewView && !isEdit && previousBlock && (
           <button
             type="button"
             onClick={copySettings}
@@ -1757,19 +1790,22 @@ export function BlockSetupForm({
           </button>
         )}
       </div>
+      {isNewView && copyMessage && (
+        <p data-copy-note="" role="status" className="text-sm text-fg-muted">{copyMessage}</p>
+      )}
 
       {isNewView
         ? [
             <Fragment key="resume">{resumePanels}</Fragment>,
             <div key="step-areas" data-step-row="">
-              <NewViewStep n={1} title="Area of treatment" />
+              <NewViewStep n={1} title="Treatment areas" />
               <NewViewHint testId="new-view-hint-areas">
-                One settings block can cover several areas.
+                {draft.areas.length > 0 ? `${draft.areas.length} selected` : "Select all that apply"}
               </NewViewHint>
             </div>,
             areasSection,
             <div key="step-settings" data-step-row="">
-              <NewViewStep n={2} title="Treatment settings" />
+              <NewViewStep n={2} title="Machine settings" />
               {(reuse ? draftMachineSelected : machineKind !== "none") && (
                 <NewViewHint testId="new-view-hint-machine">
                   Your machine is already selected.
@@ -1852,6 +1888,14 @@ export function BlockSetupForm({
       </div>
       )}
 
+      {isNewView && showModeControl && !mode && !multiplexSelected && (
+        <label data-cell="modality" className="flex flex-col gap-1.5">
+          <span className="text-sm font-medium">Modality</span>
+          <select disabled data-testid="modality-waits" className="max-w-sm rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm dark:border-neutral-700 dark:bg-neutral-950">
+            <option>Choose a mode first</option>
+          </select>
+        </label>
+      )}
       {((showLegacyFields && showModality) || multiplexSelected) && (
         <label data-cell="modality" className="flex flex-col gap-1.5">
           <span className="text-sm font-medium">Modality</span>
@@ -2054,23 +2098,11 @@ export function BlockSetupForm({
         )}
         <div ref={setReadingsHost} data-native-readings="" className="flex flex-col gap-3 empty:hidden" />
 
-        {showLegacyFields && (
-        <label className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">Energy level (EL)</span>
-          <input
-            type="number"
-            inputMode="decimal"
-            step="1"
-            min={0}
-            value={draft.energyLevel}
-            onChange={(e) => update("energyLevel", e.target.value)}
-            className="max-w-[16rem] rounded-md border border-neutral-300 bg-white px-3 py-2.5 text-sm tabular-nums outline-none focus:border-neutral-900 dark:border-neutral-700 dark:bg-neutral-950"
-          />
-        </label>
-        )}
+        {!isNewView && energyLevel}
 
         {galvSection}
         {thermoSection}
+        {isNewView && energyLevel}
 
         {(hairsTreatedApplies(chosenModel ?? block?.machine_profile_id ?? null) || draft.hairsTreated.trim() !== "") && (
         <label className="flex flex-col gap-1.5 md:max-w-[16rem]">
@@ -2130,7 +2162,7 @@ export function BlockSetupForm({
                     : "rounded-full border border-neutral-300 bg-white px-4 py-2 text-sm text-neutral-700 hover:border-neutral-500 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300"
                 }
               >
-                {opt.label}
+                {isNewView ? NUMBING_SHORT[opt.value] : opt.label}
               </button>
             );
           })}
@@ -2166,7 +2198,7 @@ export function BlockSetupForm({
 
       <div ref={saveRootRef} data-save-bar="" className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         {isNewView && (
-          <div data-save-message="" className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <div data-save-message={saveState?.status === "unsaved" ? "short" : ""} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <span data-testid="new-view-hint-save-row" className="min-w-0 text-sm font-medium">{barName}</span>
             {saveStatus ?? (emptyBlock && pressedEmpty ? (
               <p role="alert" data-testid="empty-block-message" className="text-sm text-fg">{emptyMessage}</p>
@@ -2185,7 +2217,7 @@ export function BlockSetupForm({
             data-testid="save-and-add-another"
             className="rounded-md border border-neutral-300 px-5 py-3 text-sm hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
-            Save and add another
+            Save &amp; add another
           </button>
         )}
         <button

@@ -14,7 +14,7 @@ export const SESSION_BLOCK_SIDE_OPTIONS: ReadonlyArray<{
 ];
 
 export function sessionBlockSideLabel(
-  side: SessionBlockSide | null | undefined,
+  side: SessionBlockSide | string | null | undefined,
 ): string | null {
   if (!side) return null;
   const option = SESSION_BLOCK_SIDE_OPTIONS.find((o) => o.value === side);

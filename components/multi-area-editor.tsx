@@ -79,6 +79,7 @@ export function MultiAreaEditor({
               type="button"
               data-testid={`laterality-${a.area}-${lat}`}
               aria-pressed={a.laterality === lat}
+              data-side-none={lat === "not_applicable" ? "" : undefined}
               onClick={() => setLaterality(i, lat)}
               className={cx("text-xs font-medium", FOCUS_RING)}
             >

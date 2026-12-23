@@ -44,7 +44,9 @@ import type { PendingSetupIdentity, ReusedMachineSetup } from "@/lib/machines/pe
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import { profileById } from "@/lib/machines/catalogue";
 import { nativeFieldGroups } from "@/lib/machines/charting";
-import { OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
+import { NO_MACHINE_REGISTERED, OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
+import { useChartingView } from "@/components/charting-view-context";
+import { MachineHelp } from "./machine-help";
 import {
   selectableDevices,
   supportedModes,
@@ -192,6 +194,7 @@ function MachineFirstSetupPanelImpl({
   const { anyUnresolved: revisionUnresolved } = useDraftView();
   const identityFrozen = settingDraftFrozen || revisionUnresolved;
   const selectable = scope ? selectableDevices(scope, devices, catalogue) : [];
+  const isNewView = useChartingView() === "new";
   const routeUnit = (() => {
     if (!scope || !multiplexRoute?.unspecified) return null;
     const d = devices.find((x) => x.deviceId === multiplexRoute.deviceId && x.isUnspecified === true && x.studioId === scope.studioId);
@@ -421,6 +424,8 @@ function MachineFirstSetupPanelImpl({
     ? { value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }
     : null;
   const pickerOptions = scope ? [...unitOptions, ...(legacyOption ? [legacyOption] : [])] : [];
+  const readFailed = inventoryReason !== null && inventoryReason !== NO_MACHINE_REGISTERED;
+  const helpInstead = isNewView && scope !== null && selectable.length === 0 && !chosen;
   const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
   const placeReadings = (editor: ReactNode) =>
     readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
@@ -460,7 +465,7 @@ function MachineFirstSetupPanelImpl({
       {scope && (
         <FieldLabel
           label="Machine"
-          hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason, legacyOffered: legacyMachine !== null })}
+          hint={helpInstead && !readFailed ? undefined : machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason, legacyOffered: legacyMachine !== null })}
         >
           {singleText !== null ? (
             <p className="py-2 text-sm font-medium" data-testid="machine-single">{singleText}</p>
@@ -562,13 +567,16 @@ function MachineFirstSetupPanelImpl({
       )}
       {legacyChosen && (
         <p
+          data-field-help=""
           className="text-sm text-neutral-600 dark:text-neutral-400"
           data-testid="machine-legacy-chosen"
         >
           {legacyMachine?.label}: use the treatment fields below.
         </p>
       )}
-      {selectable.length === 0 && !chosen && !legacyMachine ? (
+      {helpInstead ? (
+        legacyChosen || readFailed ? null : <MachineHelp canManageMachines={canManageMachines} />
+      ) : selectable.length === 0 && !chosen && !legacyMachine ? (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" hidden={legacyChosen}>
           No verified machine is available to select yet.{" "}
           {!scope
@@ -577,7 +585,7 @@ function MachineFirstSetupPanelImpl({
               "This studio has no registered machine on a reviewed profile.")}
         </p>
       ) : !chosen ? (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400" hidden={legacyChosen}>
+        isNewView ? null : <p className="text-sm text-neutral-600 dark:text-neutral-400" hidden={legacyChosen}>
           Choose the machine you are working on, and its own settings appear
           here.
         </p>
@@ -713,7 +721,7 @@ function MachineFirstSetupPanelImpl({
         </div>
       )}
 
-      {canManageMachines && selectable.length === 0 && !legacyMachine && scope && (
+      {!isNewView && canManageMachines && selectable.length === 0 && !legacyMachine && scope && (
         <p
           className="text-xs text-neutral-600 dark:text-neutral-400"
           data-testid="machine-owner-hint"

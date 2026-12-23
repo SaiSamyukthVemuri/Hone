@@ -1,0 +1,325 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const actions = vi.hoisted(() => ({ loadMachines: vi.fn(), readings: vi.fn() }));
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn(), push: vi.fn(), refresh: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/clients/c1/sessions/s1",
+}));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({
+  loadMachineSetupContext: actions.loadMachines, readingsForBlockAction: actions.readings,
+  rememberMachineSelectionAction: vi.fn(async () => ({ ok: true })), clearMachineSelectionAction: vi.fn(async () => ({ ok: true })),
+}));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", async (orig) => Object.fromEntries(Object.keys(await orig<Record<string, unknown>>()).map((k) => [k, vi.fn(async () => ({ ok: true }))])));
+import { act, createElement as h } from "react";
+import { createRoot } from "react-dom/client";
+import { ChartingViewContext } from "@/components/charting-view-context";
+import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
+import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
+import * as blockActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions";
+import * as entryActions from "@/app/(app)/clients/[id]/sessions/[sessionId]/actions";
+import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
+import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
+import { currentProfile } from "@/lib/machines/profile-contract";
+import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
+import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
+import { recordedForReuse } from "@/lib/sessions/reuse-settings";
+import { saved } from "./charting-v11-batch-e.fixture";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+Element.prototype.scrollIntoView = vi.fn();
+
+const pass = (id: string, minute: number, over: object = {}) => ({
+  id, block_id: "lip", created_at: `2026-12-13T10:${minute}:00Z`, deleted_at: null, area: "Upper lip", areas: null, mode: "thermo", apilus_modality: null, energy_level: null,
+  intensity: null, duration_seconds: null, thermolysis_intensity_percent: 57, thermolysis_duration_seconds: 0.08, galvanic_ma: null, galvanic_duration_seconds: null,
+  units_of_lye: null, pulse_count: 1, pulse_delay_seconds: null, hairs_treated: 165, observation_chips: [], comments: null, ...over,
+});
+const lip = {
+  ...saved, id: "lip", sort_order: 1, primary_area: "Upper lip", side: null, structured_areas: [{ area: "Upper lip", laterality: "midline" }], mode: "thermo", apilus_modality: "PicoFlash",
+  energy_level: 42, minutes_performed: 20, machine_profile_id: LEGACY_MACHINE_PROFILE_ID, probe_lot_number: "LOT-OLD",
+  electrolysis_entries: [pass("p1", 10), pass("p2", 20, { thermolysis_duration_seconds: 0.1, thermolysis_intensity_percent: 61 })],
+};
+const chin = { ...saved, id: "chin", sort_order: 2, structured_areas: [{ area: "Chin", laterality: "midline" }], mode: "blend", energy_level: 8, electrolysis_entries: [pass("p3", 30, { block_id: "chin", area: "Chin", mode: "blend", galvanic_ma: 0.6, units_of_lye: 4 })] };
+const native = { ...saved, id: "neck", sort_order: 3, primary_area: "Neck", structured_areas: [{ area: "Neck", laterality: "left" }], mode: null, energy_level: null, studio_machine_id: "unit-1", machine_profile_id: XCELL_PUR_PROFILE_ID, machine_mode_key: "multiplex", electrolysis_entries: [] };
+const reading = (stageKey: string | null, fieldKey: string, value: number, nativeUnit: string, decimals: number) => ({
+  blockId: "neck", captureId: "cap", revision: 1, deviceId: "unit-1", profileId: XCELL_PUR_PROFILE_ID, profileVersion: currentProfile(MACHINE_CATALOGUE, XCELL_PUR_PROFILE_ID)!.version,
+  modeKey: "multiplex", groupKey: "g1", channels: [], stageKey, fieldKey, nativeUnit, decimals, value: { kind: "value", value }, observationSource: "practitioner-entered", recordedAt: "2026-12-13T10:00:00Z",
+});
+const multiplex = [
+  reading("slow_thermolysis", "slow_thermolysis_duration", 1.85, "s", 2), reading("slow_thermolysis", "slow_thermolysis_intensity", 35, "%", 0),
+  reading("snap", "snap_duration", 0.033, "s", 3), reading("snap", "snap_intensity", 62, "%", 0), reading("snap", "snap_count", 3, "count", 0), reading(null, "displayed_el", 12, "device-display", 0),
+];
+const unit = { deviceId: "unit-1", studioId: "studio", profileId: XCELL_PUR_PROFILE_ID, profileVersion: 1, displayName: "xCell Pur room 1", installedOptions: [], retiredAt: null };
+const context = {
+  scope: { studioId: "studio", practitionerId: "owner" }, devices: [unit], inventoryReason: null, rolloutNotice: null, remembered: null, rememberedUnavailable: null,
+  persistence: NO_PERSISTENCE, catalogue: [...MACHINE_CATALOGUE], canManageMachines: true, priorSetup: [], recordedSetup: [], priorSetupUnavailable: false, recordedSetupUnavailable: false,
+  unitNames: {}, suggestedMachine: null, clientLastMachine: null, restoredSelection: null, legacyMachine: { profileId: LEGACY_MACHINE_PROFILE_ID, label: "Apilus xCell Pur" }, multiplexRoute: null, defaultMachine: null,
+} as unknown as MachineSetupContext;
+
+let host: HTMLElement;
+let root: ReturnType<typeof createRoot>;
+const show = (blocks: unknown[], more: object = {}) => act(async () => root.render(h(ChartingViewContext.Provider, { value: { view: "new", setView: vi.fn(), notice: null } },
+  h(SessionBlocksView as never, { sessionId: "s1", clientId: "c1", blocks, orphanEntries: [], nativeUnitNames: { "unit-1": "xCell Pur room 1" }, nativeReadings: { neck: { readings: multiplex, unavailable: false } }, ...more } as never))));
+const byId = <E extends HTMLElement = HTMLElement>(id: string) => document.querySelector<E>(`[data-testid="${id}"]`);
+const button = (id: string) => byId<HTMLButtonElement>(id)!;
+const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
+const choices = () => [...document.querySelectorAll<HTMLButtonElement>('[data-testid="reuse-choice"]')];
+const field = (label: string) => [...host.querySelectorAll("label")].find((l) => l.textContent?.includes(label))!.querySelector("input")!;
+const type = (el: Element, value: string) => act(async () => {
+  Object.getOwnPropertyDescriptor(el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype, "value")!.set!.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+});
+const pressed = () => [...host.querySelector("[data-focus-editor]")!.querySelectorAll('button[aria-pressed="true"]')].map((b) => b.textContent!.trim());
+const note = () => host.querySelector("[data-copy-note]")?.textContent ?? null;
+const answer = (text: string) => press([...byId("confirm-dialog")!.querySelectorAll("button")].find((b) => b.textContent!.includes(text)));
+const nothingSaved = () => {
+  for (const fn of [...Object.values(blockActions), ...Object.values(entryActions)]) if (typeof fn === "function" && "mock" in fn) expect(fn).not.toHaveBeenCalled();
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  actions.loadMachines.mockResolvedValue(context);
+  actions.readings.mockResolvedValue({ ok: true, readings: multiplex, unitNames: { "unit-1": "xCell Pur room 1" } });
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(async () => {
+  await act(async () => root.unmount());
+  host.remove();
+});
+
+describe("Copy last visit and Reuse settings in the editor's header", () => {
+  it("are both there on a first visit, disabled, each with its reason", async () => {
+    await show([]);
+    expect([button("copy-last-visit").disabled, button("reuse-settings").disabled]).toEqual([true, true]);
+    expect(byId("reuse-unavailable")!.textContent).toBe("There is no earlier visit to copy. Nothing is recorded in this visit yet.");
+    for (const id of ["copy-last-visit", "reuse-settings"]) expect(document.getElementById(button(id).getAttribute("aria-describedby")!)).toBe(byId("reuse-unavailable"));
+  });
+
+  it("say so when the last visit could not be loaded, instead of claiming there was none", async () => {
+    await show([lip], { lastVisit: "unavailable" });
+    expect(button("copy-last-visit").disabled).toBe(true);
+    expect(byId("reuse-unavailable")!.textContent).toBe("The last visit could not be loaded. Reload to try again.");
+  });
+
+  it("offer every recorded block and pass of this visit, with area, modality and energy level", async () => {
+    await show([lip, chin, native]);
+    await press(button("reuse-settings"));
+    expect(choices().map((c) => c.firstElementChild!.textContent)).toEqual([
+      "Midline Upper lip, pass 1 · PicoFlash · EL 42", "Midline Upper lip, pass 2 · PicoFlash · EL 42", "Midline Chin · Blend · EL 8", "Left Neck · MultiPlex · EL 12",
+    ]);
+    expect(choices()[0].textContent).toContain("0.08 s · 57% · 1 pulse");
+    expect(choices()[3].textContent).toContain("Slow 1.85 s · 35% · Flash 0.033 s · 62% · 3 pulses");
+    nothingSaved();
+  });
+
+  it("copy an older pass, keep what was entered for this treatment, clear the lot and save nothing", async () => {
+    await show([lip, chin]);
+    await press([...host.querySelectorAll("button")].find((b) => b.textContent!.trim() === "Jawline"));
+    await type(byId("additional-notes")!, "Typed first.");
+    await type(field("Minutes"), "7");
+    await press(button("reuse-settings"));
+    await press(choices()[0]);
+    expect(byId("confirm-dialog")).toBeNull();
+    expect([field("Thermolysis duration").value, field("Thermolysis intensity").value]).toEqual(["0.08", "57"]);
+    expect(pressed()).toEqual(expect.arrayContaining(["Jawline"]));
+    expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Typed first.");
+    expect(field("Minutes").value).toBe("7");
+    expect(host.querySelector("[data-focus-editor]")!.innerHTML).not.toContain("LOT-OLD");
+    expect(note()).toBe("Settings copied from Midline Upper lip, pass 1. Check the readings. Not saved yet.");
+    nothingSaved();
+  });
+
+  it("ask before they replace settings that were entered, and change nothing when the answer is no", async () => {
+    await show([lip, chin]);
+    await press(button("reuse-settings"));
+    await press(choices()[0]);
+    await press(button("reuse-settings"));
+    await press(choices()[1]);
+    expect(byId("confirm-dialog")!.textContent).toContain("Replace these settings?");
+    expect(byId("confirm-dialog")!.textContent).toContain("Your areas, observations, notes, minutes and hairs stay.");
+    await answer("Cancel");
+    expect(field("Thermolysis duration").value).toBe("0.08");
+    await press(button("reuse-settings"));
+    await press(choices()[1]);
+    await answer("Copy settings");
+    expect([field("Thermolysis duration").value, field("Thermolysis intensity").value]).toEqual(["0.1", "61"]);
+    nothingSaved();
+  });
+
+  it("copy a MultiPlex block with its machine, mode and readings", async () => {
+    await show([native]);
+    await press(button("reuse-settings"));
+    await press(choices()[0]);
+    expect(byId<HTMLSelectElement>("machine-select")!.value).toBe("unit-1");
+    expect(byId<HTMLInputElement>("reading-slow_thermolysis_duration")!.value).toBe("1.85");
+    expect(byId<HTMLInputElement>("reading-snap_count")!.value).toBe("3");
+    nothingSaved();
+  });
+});
+
+describe("Copy last visit", () => {
+  const lastVisit = (blocks: unknown[]) => ({ sessionId: "s0", startedAt: "2026-12-01T10:00:00Z", recorded: recordedForReuse(blocks as never) });
+
+  it("copies the only treatment of the last visit at once, into an unsaved draft", async () => {
+    await show([], { lastVisit: lastVisit([chin]) });
+    await press(button("copy-last-visit"));
+    expect(byId("confirm-dialog")).toBeNull();
+    expect(pressed()).toContain("Blend");
+    expect(note()).toContain("Settings copied from Midline Chin.");
+    expect(actions.readings).not.toHaveBeenCalled();
+    nothingSaved();
+  });
+
+  it("lets the practitioner choose when the last visit had several, and reads machine settings only then", async () => {
+    await show([], { lastVisit: lastVisit([lip, native]) });
+    expect(actions.readings).not.toHaveBeenCalled();
+    await press(button("copy-last-visit"));
+    expect(actions.readings).toHaveBeenCalledWith({ blockId: "neck", clientId: "c1", sessionId: "s0" });
+    expect(choices().map((c) => c.firstElementChild!.textContent)).toEqual(["Midline Upper lip, pass 1 · PicoFlash · EL 42", "Midline Upper lip, pass 2 · PicoFlash · EL 42", "Left Neck · MultiPlex · EL 12"]);
+    await press(choices()[2]);
+    expect(byId<HTMLInputElement>("reading-snap_duration")!.value).toBe("0.033");
+    nothingSaved();
+  });
+
+  it("does not offer settings that could not be read, and offers them once they can", async () => {
+    actions.readings.mockResolvedValueOnce({ ok: false });
+    await show([], { lastVisit: lastVisit([native]) });
+    await press(button("copy-last-visit"));
+    expect([choices().length, choices()[0].disabled]).toEqual([1, true]);
+    expect(choices()[0].textContent).toContain("could not be loaded");
+    await answer("Cancel");
+    await press(button("copy-last-visit"));
+    expect(byId<HTMLInputElement>("reading-snap_duration")!.value).toBe("0.033");
+  });
+});
+
+describe("Reuse beside a recorded treatment", () => {
+  it("copies that one, not the newest one", async () => {
+    await show([chin, lip]);
+    await press(byId("reuse-area-chin"));
+    expect(pressed()).toContain("Blend");
+    expect(field("Galvanic mA").value).toBe("0.6");
+    expect(note()).toContain("Midline Chin");
+    nothingSaved();
+  });
+
+  it("stands beside each pass when there are several", async () => {
+    await show([lip]);
+    expect(byId("reuse-area-lip")).toBeNull();
+    await press(byId("reuse-pass-p2"));
+    expect(field("Thermolysis intensity").value).toBe("61");
+  });
+
+  it("opens a new block with the settings on a finished chart", async () => {
+    await show([lip, chin], { chartFinished: true });
+    expect(host.querySelector("[data-focus-editor]")).toBeNull();
+    await press(byId("reuse-area-chin"));
+    expect(field("Galvanic mA").value).toBe("0.6");
+    expect(note()).toContain("Midline Chin");
+    nothingSaved();
+  });
+
+  it("asks first when the open block already has settings, and keeps what was typed", async () => {
+    await show([lip, chin]);
+    await press(byId("reuse-area-chin"));
+    await type(byId("additional-notes")!, "Typed on.");
+    await press(byId("reuse-pass-p1"));
+    expect(byId("confirm-dialog")!.textContent).toContain("Midline Upper lip, pass 1");
+    await answer("Copy settings");
+    expect(field("Thermolysis duration").value).toBe("0.08");
+    expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Typed on.");
+    nothingSaved();
+  });
+});
+
+describe("while a saved block is corrected", () => {
+  it("offers the other blocks only, and copies into the draft without saving", async () => {
+    await show([lip, chin]);
+    await press(byId("edit-area-chin"));
+    await press(button("reuse-settings"));
+    expect(choices().map((c) => c.firstElementChild!.textContent)).toEqual(["Midline Upper lip, pass 1 · PicoFlash · EL 42", "Midline Upper lip, pass 2 · PicoFlash · EL 42"]);
+    await press(choices()[1]);
+    await answer("Copy settings");
+    expect(field("Thermolysis intensity").value).toBe("61");
+    nothingSaved();
+  });
+
+  it("copies nothing into a saved MultiPlex block, whose settings are stored as they are chosen, and says why", async () => {
+    await show([lip, native]);
+    await press(byId("edit-area-neck"));
+    expect([button("copy-last-visit").disabled, button("reuse-settings").disabled]).toEqual([true, true]);
+    expect(byId("reuse-unavailable")!.textContent).toContain("Add a new block to reuse others.");
+  });
+});
+
+describe("while a pass is added", () => {
+  it("copies the readings of an earlier pass and keeps areas, hairs and notes", async () => {
+    await show([lip, chin]);
+    await press(byId("add-pass-lip"));
+    const form = byId("add-pass-form")!;
+    expect(form.textContent).toContain("Add pass · Midline Upper lip");
+    await type(byId("additional-notes")!, "Second pass.");
+    await press(button("reuse-settings"));
+    expect(choices().map((c) => c.firstElementChild!.textContent)).toEqual(["Midline Upper lip, pass 1 · PicoFlash · EL 42", "Midline Upper lip, pass 2 · PicoFlash · EL 42"]);
+    await press(choices()[1]);
+    expect(field("Thermolysis duration").value).toBe("0.1");
+    expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Second pass.");
+    nothingSaved();
+  });
+
+  it("takes the area of a treatment with one area, says which, and lets another be chosen", async () => {
+    const add = vi.mocked(entryActions.addElectrolysisEntryAction);
+    add.mockClear();
+    await show([lip, chin]);
+    await press(byId("add-pass-lip"));
+    const form = byId<HTMLFormElement>("add-pass-form")!;
+    expect(form.querySelector("[data-pass-area]")!.textContent).toBe("AreaUpper lipChange");
+    await act(async () => form.requestSubmit());
+    expect(JSON.parse(String((add.mock.calls[0][0] as FormData).get("areas")))).toEqual(["Upper lip"]);
+    await press(byId("add-pass-lip"));
+    await press(byId("add-pass-change-area"));
+    const chips = [...byId("add-pass-form")!.querySelectorAll("button[aria-pressed]")];
+    expect(chips.filter((c) => c.getAttribute("aria-pressed") === "true").map((c) => c.textContent)).toEqual(["Upper lip"]);
+  });
+
+  it("asks which area was treated when the treatment has several, and saves nothing without an answer", async () => {
+    const add = vi.mocked(entryActions.addElectrolysisEntryAction);
+    add.mockClear();
+    await show([{ ...lip, structured_areas: [{ area: "Upper lip", laterality: "midline" }, { area: "Chin", laterality: "midline" }] }]);
+    await press(byId("add-pass-lip"));
+    const form = byId<HTMLFormElement>("add-pass-form")!;
+    expect(form.querySelector("[data-pass-area]")).toBeNull();
+    await act(async () => form.requestSubmit());
+    expect(add).not.toHaveBeenCalled();
+    expect(form.querySelector('[role="alert"]')!.textContent).toBe("Pick at least one area.");
+  });
+
+  it("closes an untouched pass at once, and asks before it throws away an entered one", async () => {
+    await show([lip, chin]);
+    await press(byId("add-pass-lip"));
+    await press(byId("add-pass-close"));
+    expect(byId("add-pass-form")).toBeNull();
+    await press(byId("add-pass-lip"));
+    await type(byId("additional-notes")!, "Second pass.");
+    await press(byId("add-pass-close"));
+    expect(byId("confirm-dialog")!.textContent).toContain("Discard this pass?");
+    await press(byId("confirm-dialog-cancel"));
+    expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Second pass.");
+    await press(byId("add-pass-close"));
+    await press(byId("confirm-dialog-confirm"));
+    expect(byId("add-pass-form")).toBeNull();
+    nothingSaved();
+  });
+
+  it("keeps an unsaved pass open when another block is opened", async () => {
+    await show([lip, chin]);
+    await press(byId("add-pass-lip"));
+    await type(byId("additional-notes")!, "Second pass.");
+    await press(byId("edit-area-chin"));
+    expect(byId<HTMLTextAreaElement>("additional-notes")!.value).toBe("Second pass.");
+    expect(byId("add-pass-form")!.textContent).toContain("This pass is not saved.");
+  });
+});

@@ -5,6 +5,7 @@ import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { nativeFieldGroups } from "@/lib/machines/charting";
 import { useReportDraft } from "./draft-registry";
+import { useChartingView } from "@/components/charting-view-context";
 import { useReportVisitDraft } from "@/components/charting-visit-draft";
 import { RangeConfirmationList } from "./range-confirmation-list";
 import { SettingDraftFields } from "./setting-draft-fields";
@@ -88,6 +89,7 @@ export function MachineReadingEntry({
   mintKey,
   submissionHeld = false,
 }: MachineReadingEntryProps) {
+  const newView = useChartingView() === "new";
   const fieldGroups = nativeFieldGroups(profile, mode);
   const [groups, setGroups] = useState<SettingGroupDraft[]>(() =>
     groupsFromRecorded(recordedGroups, {
@@ -277,9 +279,25 @@ export function MachineReadingEntry({
         >
           {save.unresolved ? "Try saving again" : "Save these settings"}
         </Button>
+        {hasDraft && !frozen && (
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => {
+              reseedFromRecord();
+              setSave(afterDraftChanged);
+            }}
+            data-testid="machine-reading-discard"
+          >
+            Discard these settings
+          </Button>
+        )}
         {!ready && partial.length === 0 && awaitingConfirmation.length === 0 && (
           <span className="text-xs text-neutral-500">
-            Enter every required field before saving.
+            {newView && !hasDraft && groups.some((g) => g.recorded)
+              ? "Saved values are above. Fill in the fields only to record a change."
+              : "Enter every required field before saving."}
           </span>
         )}
         {issues.length > 0 && (

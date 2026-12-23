@@ -57,6 +57,7 @@ export type MachineFirstSetupConnectedProps = {
     modeKey: string | null;
   } | null;
   reuse?: ReusedMachineSetup | null;
+  reuseSeq?: number;
   onSavedDeviceChange?: (deviceId: string | null) => void;
   onKindChange?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onKindChange"]
@@ -129,6 +130,7 @@ export function MachineFirstSetupConnected({
   openOnMount = false,
   savedIdentity: savedIdentityProp = null,
   reuse = null,
+  reuseSeq = 0,
   onKindChange,
   onSavedDeviceChange,
   onIdentityDraft,
@@ -215,7 +217,7 @@ export function MachineFirstSetupConnected({
   useEffect(() => {
     if (openOnMount && !blockId && state === "idle" && ctx === null) void open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [reuseSeq]);
   if (!ctx) {
     return (
       <section
@@ -434,6 +436,7 @@ export function MachineFirstSetupConnected({
   return (
     <>
     <MachineFirstSetupPanel
+      key={reuseSeq}
       scope={ctx.scope}
       devices={ctx.devices}
       initialDeviceId={newAreaLast ? newAreaLast.deviceId : (autoRemembered?.deviceId ?? null)}

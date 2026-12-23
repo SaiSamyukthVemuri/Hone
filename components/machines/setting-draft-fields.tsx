@@ -6,7 +6,8 @@ import { Button } from "@/components/ui/button";
 import { SectionLabel } from "@/components/ui/section-label";
 import { nativeFieldGroups, type FieldGroup } from "@/lib/machines/charting";
 import { hidesFieldNotes } from "@/lib/machines/entry-policy";
-import { NewViewHint } from "@/components/charting-view-context";
+import { isMultiplexEntry, multiplexEntryField } from "@/lib/machines/multiplex-entry";
+import { NewViewHint, useChartingView } from "@/components/charting-view-context";
 import {
   addGroup,
   channelChoices,
@@ -54,6 +55,11 @@ export function SettingDraftFields({
   const channels = channelChoices(profile);
   const canAdd = supportsDistinctGroups(profile);
   const readiness = groups.map((g) => groupReadiness(fieldGroups, g));
+  const isNew = useChartingView() === "new";
+  const oneGroup = isNew && groups.length === 1;
+  const oneGrid = oneGroup && isMultiplexEntry(profile.profileId, mode.key);
+  const oneRow = oneGroup && !oneGrid && channels.length === 0 && parts.length === 1 && parts[0]!.length === 1;
+  const flat = oneGrid || oneRow;
 
   return (
     <>
@@ -65,8 +71,10 @@ export function SettingDraftFields({
       {groups.map((setting, settingIndex) => (
         <div
           key={setting.id}
+          data-entry-grid={oneGrid ? "" : undefined}
+          data-entry-line={oneRow ? "" : undefined}
           className={
-            groups.length > 1
+            flat ? "contents" : groups.length > 1
               ? "@container flex flex-col gap-3 rounded-md border border-neutral-200 p-3 dark:border-neutral-800"
               : "@container flex flex-col gap-3"
           }
@@ -132,7 +140,7 @@ export function SettingDraftFields({
           )}
 
           {parts.map((part) => (
-            <div key={part[0]!.key} className={part.length > 1 ? "grid gap-3 @lg:grid-cols-2 @3xl:flex" : "contents"}>
+            <div key={part[0]!.key} className={part.length > 1 && !oneGrid ? "grid gap-3 @lg:grid-cols-2 @3xl:flex" : "contents"}>
               {part.map((fieldGroup) => {
                 const headingId = `${uid}-${setting.id}-${fieldGroup.key}`;
                 const staged = part.length > 1;
@@ -148,17 +156,25 @@ export function SettingDraftFields({
                     key={fieldGroup.key}
                     role="group"
                     aria-labelledby={headingId}
-                    className={staged ? "flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface p-3 @3xl:basis-0" : "flex flex-col gap-2"}
-                    style={staged ? { flexGrow: fieldGroup.fields.length } : undefined}
+                    className={flat ? "contents" : staged ? "flex min-w-0 flex-col gap-2 rounded-md border border-line bg-surface p-3 @3xl:basis-0" : "flex flex-col gap-2"}
+                    style={staged && !oneGrid ? { flexGrow: fieldGroup.fields.length } : undefined}
                   >
-                    <SectionLabel size="caption" className={readout ? "sr-only" : undefined}><span id={headingId}>{fieldGroup.label}</span></SectionLabel>
+                    <SectionLabel size="caption" className={readout || oneGrid || (isNew && !staged && fieldGroup.label === mode.nativeLabel) ? "sr-only" : undefined}><span id={headingId}>{fieldGroup.label}</span></SectionLabel>
                     {readout ? null : hint}
-                    <div className={staged ? "grid grid-cols-2 gap-x-3 gap-y-2 @3xl:auto-cols-fr @3xl:grid-flow-col @3xl:grid-cols-none" : "grid grid-cols-2 gap-x-3 gap-y-2 @lg:grid-cols-4"}>
+                    <div className={flat ? "contents" : staged ? "grid grid-cols-2 gap-x-3 gap-y-2 @3xl:auto-cols-fr @3xl:grid-flow-col @3xl:grid-cols-none" : "grid grid-cols-2 gap-x-3 gap-y-2 @lg:grid-cols-4"}>
                       {fieldGroup.fields.map((f) => {
                         const k = draftKey(fieldGroup.key, f);
+                        const entry = oneGrid ? multiplexEntryField(f) : null;
                         const describedBy = notes.filter((n) => n.field === f).map((n) => n.id).join(" ") || undefined;
                         return (
-                          <label key={k} className="flex min-w-0 flex-col justify-end gap-1">
+                          <label key={k} data-entry-row={entry?.row} data-entry-field={entry ? f.key : undefined} className="flex min-w-0 flex-col justify-end gap-1">
+                            {entry ? (
+                              <span className="whitespace-nowrap text-sm font-medium">
+                                <span data-short-label="">{entry.label}</span>
+                                {f.optional && <span className="sr-only"> optional</span>}
+                                {!f.editable && <span className="sr-only">, shown by the machine</span>}
+                              </span>
+                            ) : (
                             <span className="text-sm font-medium">
                               <span data-testid={`field-label-${f.key}`}>{f.label}</span>
                               {f.unit && !(f.unit === "count" && f.label.toLowerCase().includes("count")) && (
@@ -183,6 +199,7 @@ export function SettingDraftFields({
                                 </span></>
                               )}
                             </span>
+                            )}
                             {f.valueKind === "choice" ? (
                               <select
                                 value={setting.values[k] ?? ""}
@@ -202,6 +219,7 @@ export function SettingDraftFields({
                               value={setting.values[k] ?? ""}
                               onChange={(e) => setValue(setting.id, k, e.target.value)}
                               disabled={frozen}
+                              placeholder={entry && f.optional ? "Optional" : undefined}
                               aria-describedby={describedBy}
                               data-testid={
                                 groups.length > 1
@@ -213,7 +231,7 @@ export function SettingDraftFields({
                           </label>
                         );
                       })}
-                      {readout && hint ? <div className="self-end pb-3 @lg:col-span-3">{hint}</div> : null}
+                      {readout && hint ? <div className={oneGrid ? "sr-only" : "self-end pb-3 @lg:col-span-3"}>{hint}</div> : null}
                     </div>
                     {notes.map((n) => (
                       <p key={n.id} className="text-xs text-neutral-500">

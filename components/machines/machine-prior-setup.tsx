@@ -167,6 +167,7 @@ export function MachinePriorSetup({
                 <li
                   key={`${groupKey}:${r.stageKey ?? ""}:${r.fieldKey}`}
                   className="text-sm text-neutral-700 dark:text-neutral-300"
+                  data-absent={r.value.kind === "absent" ? "" : undefined}
                   data-testid={
                     r.stageKey
                       ? `prior-setup-${groupKey}-${r.stageKey}-${r.fieldKey}`
@@ -200,7 +201,7 @@ export function MachinePriorSetup({
         </div>
       ))}
 
-      <p className="text-xs text-neutral-500">
+      <p data-field-help={historical ? undefined : ""} className="text-xs text-neutral-500">
         {recordedIso ? (
           <>
             Recorded <FormattedDateTime iso={recordedIso} format="date" />

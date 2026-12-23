@@ -11,6 +11,7 @@ function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
 const FORM = read("app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx");
+const DRAFT = read("lib/sessions/block-draft.ts");
 const ACTIONS = read("app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts");
 const ROW = read("components/entry-row.tsx");
 
@@ -22,7 +23,7 @@ describe("block-setup-form — chips are STRUCTURAL state, not derived from text
     expect(FORM).not.toMatch(/isCommentSelected|toggleComment/);
   });
   it("draft carries observationChips separately from the free-text comments box", () => {
-    expect(FORM).toMatch(/observationChips: string\[\]/);
+    expect(DRAFT).toMatch(/observationChips: string\[\]/);
     expect(FORM).toMatch(/value=\{draft\.comments\}/); // textarea = free-text only
     expect(FORM).toMatch(/observationChips: draft\.observationChips/); // in save payload
   });

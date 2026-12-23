@@ -43,6 +43,12 @@ async function chart(view: "new" | "current", blocks: unknown[] = [SAVED], more:
 const NEXT = { ...SAVED, id: "b2", sort_order: 2, primary_area: "Upper lip" };
 const byId = (id: string) => host.querySelector<HTMLElement>(`[data-testid="${id}"]`);
 const press = (el: Element | null | undefined) => act(async () => { (el as HTMLElement).click(); });
+// An unfinished chart in New has its block open already. Classic, and a chart whose form was closed, open it from the button.
+const openNew = async () => {
+  const button = byId("add-settings-block-cta");
+  if (button) await press(button);
+  expect(host.querySelector("[data-focus-editor]")).not.toBeNull();
+};
 const chip = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim().replace(/^\+ /, "") === text);
 async function type(el: Element | null | undefined, value: string) {
   const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
@@ -79,8 +85,37 @@ afterEach(async () => {
 });
 
 describe("compact charting: the open block", () => {
-  it("opens above the saved blocks and comes into view with the focus on it", async () => {
+  it("is open at once on an unfinished chart, above the saved blocks, and does not move the page", async () => {
     await chart("new");
+    const editor = host.querySelector("[data-focus-editor]")!;
+    expect(editor.compareDocumentPosition(byId("area-section-b1")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    const add = byId("add-settings-block-cta")!;
+    expect(byId("area-section-b1")!.compareDocumentPosition(add) & Node.DOCUMENT_POSITION_FOLLOWING, "at the end of Recorded treatments").toBeTruthy();
+    expect(scrolledTo).not.toHaveBeenCalled();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it("offers no second block while the first one of the visit is open", async () => {
+    await chart("new", []);
+    expect(host.querySelector("[data-focus-editor]")).not.toBeNull();
+    expect(byId("add-settings-block-cta")).toBeNull();
+  });
+
+  it("Add settings block brings an untouched open block into view, and never drops one that holds something", async () => {
+    await chart("new");
+    await press(byId("add-settings-block-cta"));
+    expect(host.querySelectorAll("[data-focus-editor]")).toHaveLength(1);
+    expect(scrolledTo).toHaveBeenLastCalledWith("new-settings-block");
+    expect(document.activeElement?.id).toBe("new-settings-block");
+    await type(notes(), "Half a block.");
+    await press(byId("add-settings-block-cta"));
+    expect(notes().value).toBe("Half a block.");
+    expect(host.textContent).toContain("Save or cancel this area before you open another.");
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("opens above the saved blocks and comes into view with the focus on it", async () => {
+    await chart("new", [SAVED], { chartFinished: true });
     expect(byId("save-treatment-area")).toBeNull();
     await press(byId("add-settings-block-cta"));
     const editor = host.querySelector("[data-focus-editor]")!;
@@ -92,13 +127,30 @@ describe("compact charting: the open block", () => {
   it("brings a saved block into view when it is opened for editing", async () => {
     await chart("new");
     await press(byId("edit-area-b1"));
-    expect(scrolledTo).toHaveBeenLastCalledWith("area-b1");
+    expect(scrolledTo).toHaveBeenLastCalledWith("new-settings-block");
+    expect(document.activeElement?.id).toBe("new-settings-block");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Edit Chin · Left");
+    const editor = host.querySelector("[data-focus-editor]")!;
+    expect(editor.compareDocumentPosition(byId("area-section-b1")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(byId("area-section-b1")!.textContent).toContain("Chin · Left");
+  });
+
+  it("keeps an open correction, with what was typed, when the view changes", async () => {
+    await chart("new");
+    await press(byId("edit-area-b1"));
+    await type(notes(), "Half a correction.");
+    await show("current", [SAVED]);
+    expect(notes().value).toBe("Half a correction.");
+    expect(byId("area-section-b1")!.contains(notes())).toBe(true);
+    await show("new", [SAVED]);
+    expect(notes().value).toBe("Half a correction.");
+    expect(byId("area-section-b1")!.contains(notes())).toBe(false);
   });
 
   it("shows the block that was just saved, whether its record arrives after the editor closes or before", async () => {
     for (const early of [false, true]) {
       await chart("new");
-      await press(byId("add-settings-block-cta"));
+      await openNew();
       await chartOneArea();
       if (early) await show("new", [SAVED, NEXT]);
       scrolledTo.mockReset();
@@ -113,11 +165,11 @@ describe("compact charting: the open block", () => {
 
   it("does not move the page after Cancel, in Classic, or while the next block is open", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     scrolledTo.mockReset();
     await press(byId("cancel-treatment-area"));
     expect(scrolledTo).not.toHaveBeenCalled();
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     scrolledTo.mockReset();
     await press(byId("save-and-add-another"));
@@ -126,7 +178,7 @@ describe("compact charting: the open block", () => {
     await act(async () => root!.unmount());
     host.remove();
     await chart("current");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     scrolledTo.mockReset();
     await press(byId("save-treatment-area"));
@@ -136,15 +188,38 @@ describe("compact charting: the open block", () => {
 
   it("draws a short name for the minutes and keeps the full one for a screen reader", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     const name = field("Minutes performed (optional)")!.closest("label")!.querySelector("span")!;
     expect(name.textContent).toBe("Minutes performed (optional)");
     expect(name.querySelector(".sr-only")!.textContent).toBe("performed (optional)");
   });
 
+  it("names the thermolysis readings shortly on screen, in full for a screen reader, with EL after the pulses", async () => {
+    const order = (names: string[]) => names.map((n) => host.querySelector("[data-focus-editor]")!.textContent!.indexOf(n));
+    await chart("new");
+    await openNew();
+    await press(chip("Thermolysis"));
+    const names = ["Thermolysis duration (s)", "Thermolysis intensity %", "Thermolysis pulse count", "Energy level (EL)"];
+    expect(order(names).every((at) => at >= 0)).toBe(true);
+    expect([...order(names)].sort((a, b) => a - b)).toEqual(order(names));
+    const shown = field("Thermolysis duration (s)")!.closest("label")!.querySelector("span")!;
+    expect(shown.querySelector(".sr-only")!.textContent).toBe("Thermolysis ");
+    await press(chip("Blend"));
+    expect(field("Thermolysis duration (s)")!.closest("label")!.querySelector("span")!.querySelector(".sr-only")).toBeNull();
+    await act(async () => root!.unmount());
+    host.remove();
+    await chart("current");
+    await openNew();
+    await press(chip("Thermolysis"));
+    const [level, seconds] = order(["Energy level (EL)", "Thermolysis duration (s)"]);
+    expect(level).toBeGreaterThan(-1);
+    expect(level).toBeLessThan(seconds);
+    expect(field("Thermolysis duration (s)")!.closest("label")!.querySelector("span")!.querySelector(".sr-only")).toBeNull();
+  });
+
   it("leaves the Classic order as it was: saved blocks first", async () => {
     await chart("current");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     const editor = host.querySelector("[data-focus-editor]")!;
     expect(editor.compareDocumentPosition(byId("area-section-b1")!) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
     expect(byId("save-and-add-another")).toBeNull();
@@ -152,10 +227,10 @@ describe("compact charting: the open block", () => {
 });
 
 describe("compact charting: the save row", () => {
-  it("reads Cancel, Save and add another, Save block", async () => {
+  it("reads Cancel, Save & add another, Save block", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
-    expect([...host.querySelectorAll("[data-save-bar] > button")].map((b) => b.textContent)).toEqual(["Cancel", "Save and add another", "Save block"]);
+    await openNew();
+    expect([...host.querySelectorAll("[data-save-bar] > button")].map((b) => b.textContent)).toEqual(["Cancel", "Save & add another", "Save block"]);
   });
 
   it("offers no second block while an already saved one is corrected", async () => {
@@ -166,7 +241,7 @@ describe("compact charting: the save row", () => {
 
   it("saves once, then opens an empty block for the next area", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     await press(byId("save-and-add-another"));
     expect(create).toHaveBeenCalledTimes(1);
@@ -179,7 +254,7 @@ describe("compact charting: the save row", () => {
 
   it("stores one treatment when Save and add another is pressed twice", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     await press(byId("save-and-add-another"));
     await press(byId("save-and-add-another"));
@@ -194,7 +269,7 @@ describe("compact charting: the save row", () => {
 
   it("does not store a new block with nothing in it, and still stores one with a note only", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await press(byId("save-treatment-area"));
     expect(create).not.toHaveBeenCalled();
     expect(byId("empty-block-message")!.textContent).toBe("Choose an area first. Nothing is recorded in this block yet.");
@@ -213,8 +288,23 @@ describe("compact charting: the save row", () => {
     await press(byId("save-and-add-another"));
     expect(create).toHaveBeenCalledTimes(1);
     await press(byId("cancel-treatment-area"));
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     expect(chip("Chin")!.getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("shows Modality before a mode is chosen, off and with the reason, and never twice", async () => {
+    await chart("new", []);
+    const waiting = byId("modality-waits") as HTMLSelectElement;
+    expect([waiting.disabled, waiting.textContent]).toEqual([true, "Choose a mode first"]);
+    await press(chip("Thermolysis"));
+    expect(byId("modality-waits")).toBeNull();
+    expect((byId("modality-select") as HTMLSelectElement).disabled).toBe(false);
+  });
+
+  it("Classic keeps Modality away until a mode is chosen", async () => {
+    await chart("current", []);
+    await openNew();
+    expect(byId("modality-waits")).toBeNull();
   });
 
   it("names the area it saves", async () => {
@@ -222,7 +312,7 @@ describe("compact charting: the save row", () => {
     await press(byId("edit-area-b1"));
     expect(byId("new-view-hint-save-row")!.textContent).toBe("Left Chin");
     await press(byId("cancel-treatment-area"));
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     expect(byId("new-view-hint-save-row")!.textContent).toBe("New block");
     await chartOneArea();
     expect(byId("new-view-hint-save-row")!.textContent).toBe("Left Upper lip");
@@ -232,7 +322,7 @@ describe("compact charting: the save row", () => {
 
   it("gives the next block its own save key", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     await press(byId("save-and-add-another"));
     await chartOneArea();
@@ -245,7 +335,7 @@ describe("compact charting: the save row", () => {
   it("keeps everything typed and says why when the save is refused", async () => {
     create.mockResolvedValue({ ok: false, error: "Choose a side." } as never);
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     await press(byId("save-and-add-another"));
     expect(notes().value).toBe("Second line kept as typed.");
@@ -257,7 +347,7 @@ describe("compact charting: the save row", () => {
     const sent: unknown[] = [];
     for (const view of ["current", "new"] as const) {
       await chart(view);
-      await press(byId("add-settings-block-cta"));
+      await openNew();
       await chartOneArea();
       await press(byId("save-treatment-area"));
       const { createKey, ...values } = create.mock.calls.at(-1)![0];
@@ -278,7 +368,7 @@ describe("compact charting: closing a form", () => {
 
   it("asks before Cancel throws away what was typed, and keeps it when the answer is no", async () => {
     await chart("new");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     await press(byId("cancel-treatment-area"));
     expect(dialog()!.textContent).toContain("Discard this block?");
@@ -302,7 +392,7 @@ describe("compact charting: closing a form", () => {
     await act(async () => root!.unmount());
     host.remove();
     await chart("current");
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     await press(byId("cancel-treatment-area"));
     expect(dialog()).toBeNull();
@@ -314,18 +404,18 @@ describe("compact charting: closing a form", () => {
 
   it("keeps one form open: an unchanged one makes room for the next", async () => {
     await chart("new", [SAVED, NEXT]);
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await press(byId("edit-area-b1"));
     expect([forms().length, byId("area-section-b1")!.dataset.editing]).toEqual([1, "true"]);
     await press(byId("edit-area-b2"));
     expect([forms().length, byId("area-section-b2")!.dataset.editing]).toEqual([1, "true"]);
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     expect([forms().length, byId("new-view-hint-save-row")!.textContent]).toEqual([1, "New block"]);
   });
 
   it("keeps a changed form, with every value, and says what to do first", async () => {
     await chart("new", [SAVED, NEXT]);
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     await chartOneArea();
     scrolledTo.mockReset();
     await press(byId("edit-area-b1"));
@@ -339,7 +429,7 @@ describe("compact charting: closing a form", () => {
     await press(byId("edit-area-b1"));
     await type(notes(), "Correction.");
     await press(byId("edit-area-b2"));
-    await press(byId("add-settings-block-cta"));
+    await openNew();
     expect([forms().length, notes().value]).toEqual([1, "Correction."]);
   });
 

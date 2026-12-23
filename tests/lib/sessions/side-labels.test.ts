@@ -96,14 +96,17 @@ describe("charting surfaces consume the shared side-labels helper", () => {
       /\{\s*value:\s*"bilateral",\s*label:\s*"Bilateral"\s*\}/,
     );
   });
-  it("session-blocks-view uses sessionBlockSideLabel for block.side rendering", () => {
-    const text = readFileSync(
+  it("the recorded area's title uses sessionBlockSideLabel for block.side, and the chart uses that title", () => {
+    const view = readFileSync(
       path.join(
         REPO_ROOT,
         "app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view.tsx",
       ),
       "utf8",
     );
+    expect(view).toMatch(/blockAreaTitle\(block\)/);
+    expect(view).not.toMatch(/block\.side\}/);
+    const text = readFileSync(path.join(REPO_ROOT, "lib/sessions/area-title.ts"), "utf8");
     expect(text).toMatch(
       /import \{ sessionBlockSideLabel \} from "@\/lib\/sessions\/side-labels"/,
     );

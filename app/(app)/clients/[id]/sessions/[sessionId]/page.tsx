@@ -1,14 +1,13 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
 import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, FinishChartButton, VisitStateStrip, type ChartFinish } from "./ChartWorkspace";
 import { paymentDueSummary, visitStates } from "./visit-states";
-import { FocusActionRow } from "./FocusActionRow";
+import { LastVisitBox } from "./LastVisitBox";
 import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
 import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
 import { finishPostcareSettings, loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { clientDisplayName } from "@/lib/clients/identity";
-import { FromLastVisitBand } from "@/components/from-last-visit-band";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
 import { loadTodaysLinkableVisits } from "@/lib/sessions/link-chart-candidates";
@@ -68,6 +67,7 @@ import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { ChartRailProvider } from "./chart-rail";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
+import { recordedForReuse } from "@/lib/sessions/reuse-settings";
 import { SessionBlocksView } from "./session-blocks-view";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
@@ -82,7 +82,7 @@ import {
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
 import { chartingViewForPage } from "@/lib/charting/page-view";
-import { NewViewHint, NewViewOnlyStep } from "@/components/charting-view-context";
+import { ClassicViewOnly, NewViewOnlyStep } from "@/components/charting-view-context";
 import { ChartingViewShell, ChartingViewToggle } from "@/components/charting-view-shell";
 import { loadPreviousVisitNote } from "@/lib/sessions/previous-visit-note";
 import {
@@ -561,6 +561,7 @@ export default async function SessionDetailPage({
     sessionId: session.id,
     doneHref: `/clients/${id}?tab=sessions`,
     aftercareExplained: session.aftercare_and_risks_explained_at != null,
+    finished: session.chart_completion_tracked === true && session.chart_completed_at != null,
   };
   const paymentNeedsAttention = sessionPaymentEligibility?.existingAttempts.some((attempt) =>
     attempt.receiptStatus === "sending" || attempt.receiptStatus === "failed" ||
@@ -588,6 +589,13 @@ export default async function SessionDetailPage({
       Could not load the note from the last visit. Reload to try again.
     </section>
   );
+  const lastVisitDetails = pointOfCareMemory ? (
+    <LastTreatmentMemoryCard
+      clientId={id}
+      memory={pointOfCareMemory}
+      notesHref={`/clients/${id}?tab=notes`}
+    />
+  ) : null;
   const page = (
     <div className={`${styles.page} flex flex-col gap-8`}>
       <div className={`${styles.header} flex flex-col gap-3`}>
@@ -602,12 +610,18 @@ export default async function SessionDetailPage({
             {linkedAppointmentId ? null : <p className={styles.eyebrow}>Walk-in visit</p>}
             <h1 className="text-3xl font-semibold tracking-tight capitalize">
               <span className={styles.clientName}>{clientShownName}</span>
-              <span className={styles.service}>{[modalityLabel, visitWhen, finishAppt?.duration ? `${finishAppt.duration} min booked` : linkedAppointmentId ? "Booked appointment" : null].filter(Boolean).join(" · ")}</span>
               <span className={styles.oldTitle}>{session.modality} session</span>
             </h1>
+            <p className={styles.service}>{[modalityLabel, visitWhen, finishAppt?.duration ? `${finishAppt.duration} min booked` : linkedAppointmentId ? "Booked appointment" : null].filter(Boolean).join(" · ")}</p>
             <ChartingViewToggle />
           </div>
-          <ChartWarnings allergies={clientData.client.allergies} lastVisitCautions={lastVisitCautions} />
+          <ChartWarnings allergies={clientData.client.allergies} lastVisitCautions={lastVisitCautions}>
+            {pinnedNotes && (
+              <div className={styles.focusContext}>
+                {pinnedNotes}
+              </div>
+            )}
+          </ChartWarnings>
           {previousVisit.unavailable && <div className={styles.unreadNote}>{unavailableNote}</div>}
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
             <VisitStateStrip states={states} placement="header" />
@@ -697,26 +711,13 @@ export default async function SessionDetailPage({
             detachAction={detachChartEntryFromPlanAction}
           />
         )}
-        {fromLastVisit && (
-          <FromLastVisitBand note={fromLastVisit} session={previousVisit.session} clientId={id} />
-        )}
-        {pinnedNotes && (
-          <div className={styles.focusContext}>
-            {pinnedNotes}
-          </div>
-        )}
+        <LastVisitBox note={fromLastVisit} session={previousVisit.session} clientId={id} details={lastVisitDetails} />
       </div>
       <aside className={styles.previous}>
-        <FocusActionRow
-          previous={pointOfCareMemory ? (
-            <LastTreatmentMemoryCard
-              clientId={id}
-              memory={pointOfCareMemory}
-              notesHref={`/clients/${id}?tab=notes`}
-            />
-          ) : null}
-          notice={previousVisit.unavailable ? unavailableNote : null}
-          copy={!isFinalized &&
+        <ClassicViewOnly>
+          {lastVisitDetails}
+          {previousVisit.unavailable ? unavailableNote : null}
+          {!isFinalized &&
             session.modality === "electrolysis" &&
             blockData &&
             blockData.blocks.length === 0 &&
@@ -727,9 +728,7 @@ export default async function SessionDetailPage({
                 sourceStartedAt={copySourceStartedAt}
               />
             ) : null}
-          reuseBlockId={savedBlocks.at(-1)?.id ?? null}
-          canAdd={!isFinalized && session.modality === "electrolysis" && Boolean(blockData)}
-        />
+        </ClassicViewOnly>
       </aside>
       <div className={styles.editor}>
       <div className={styles.chartBody}>
@@ -762,6 +761,12 @@ export default async function SessionDetailPage({
           priorProbe={lastTreatment?.session.modality === "electrolysis"
             ? previousVisitProbe(lastTreatment.blocks, probeLotInventory)
             : null}
+          lastVisit={lastTreatmentResult.unavailable ? "unavailable"
+            : lastTreatment?.session.modality === "electrolysis"
+              ? { sessionId: lastTreatment.session.id, startedAt: lastTreatment.session.started_at, recorded: recordedForReuse(lastTreatment.blocks) }
+              : null}
+          canCopyLastVisit={!isFinalized && canCopyFromPrevious}
+          chartFinished={isFinalized || session.chart_completed_at != null}
           nativeReadings={nativeReadings}
           nativeUnitNames={nativeUnitNames}
           orphanEntries={blockData.orphan_entries}
@@ -838,15 +843,12 @@ export default async function SessionDetailPage({
         )}
       </section>
 
-      <NewViewOnlyStep n={4} title={finishState.completion.kind === "completed" ? "Visit documentation" : "Visit documentation & completion"} />
-      {finishState.completion.kind === "completed" ? null : (
-        <NewViewHint testId="finish-section-hint">Finish on this page. No separate review step.</NewViewHint>
-      )}
       <section
         id="finish-appointment"
         data-testid="finish-appointment"
         className="flex flex-col gap-4 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800"
       >
+        <NewViewOnlyStep n={4} title="Aftercare" />
         <div data-intro="">
           <h2 className="text-lg font-medium">Finish appointment</h2>
           <p className="text-sm text-neutral-500">
@@ -855,7 +857,7 @@ export default async function SessionDetailPage({
           </p>
         </div>
 
-        <div className="flex flex-col gap-1 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <div data-chart-status="" className="flex flex-col gap-1 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Treatment chart
           </SectionLabel>
@@ -871,7 +873,7 @@ export default async function SessionDetailPage({
           </span>
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <div data-aftercare={isFinalized ? "read" : "mark"} className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Risks &amp; aftercare explained
           </SectionLabel>
@@ -890,7 +892,7 @@ export default async function SessionDetailPage({
           )}
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <div data-completion={finishState.completion.kind} className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           <SectionLabel>
             Appointment completed
           </SectionLabel>
@@ -937,7 +939,7 @@ export default async function SessionDetailPage({
             )}
         </div>
 
-        <div className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
+        <div data-postcare="" className="flex flex-col gap-2 border-t border-neutral-200 pt-3 dark:border-neutral-800">
           {finishState.postcare.kind === "unlinked" ? (
             <>
               <SectionLabel>

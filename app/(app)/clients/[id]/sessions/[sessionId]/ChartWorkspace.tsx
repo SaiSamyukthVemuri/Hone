@@ -7,6 +7,7 @@ import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { useChartingView } from "@/components/charting-view-context";
 import { useKeyboardInset } from "@/components/use-keyboard-inset";
+import { useVisitDraftSummary } from "@/components/charting-visit-draft";
 import { useVisitSave } from "@/components/charting-visit-save";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
 import { DoneChartingButton } from "./DoneChartingButton";
@@ -173,6 +174,7 @@ export type ChartFinish = {
   sessionId: string;
   doneHref: string;
   aftercareExplained: boolean;
+  finished?: boolean;
 };
 
 const UNSAVED = new Set(["held", "failed", "unknown"]);
@@ -180,6 +182,7 @@ const UNSAVED = new Set(["held", "failed", "unknown"]);
 // Constraint: Finish chart saves open sections first; it never completes the appointment or takes payment.
 export function FinishChartButton({ finish, view }: { finish: ChartFinish; view: "new" | "classic" }) {
   const save = useVisitSave();
+  const { unsavedTreatment } = useVisitDraftSummary();
   if ((useChartingView() === "new") !== (view === "new")) return null;
   async function saveFirst() {
     const results = save?.hasSections ? await save.saveVisit() : [];
@@ -194,6 +197,7 @@ export function FinishChartButton({ finish, view }: { finish: ChartFinish; view:
       aftercareExplained={finish.aftercareExplained}
       markAction={markAftercareExplainedAction}
       beforeDone={saveFirst}
+      openBlock={view === "new" && unsavedTreatment}
       completeAction={finish.completion?.action}
       clientId={finish.completion?.clientId}
       label="Finish chart"
@@ -222,7 +226,8 @@ export function VisitStateStrip({ states, placement = "bar" }: { states: VisitSt
 
 export function ChartActionBar({ states, finish }: { states: VisitStates; finish: ChartFinish }) {
   useKeyboardInset();
-  const isNew = useChartingView() === "new";
+  const canCheckOut = useContext(OpenCheckout) !== null;
+  const isNew = useChartingView() === "new" && (canCheckOut || !finish.finished);
   const bar = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!isNew || !bar.current || typeof ResizeObserver === "undefined") return;
@@ -239,7 +244,7 @@ export function ChartActionBar({ states, finish }: { states: VisitStates; finish
     <div ref={bar} className={styles.actions} data-testid="chart-action-bar">
       <VisitStateStrip states={states} />
       <ChartCheckoutButton />
-      <FinishChartButton finish={finish} view="new" />
+      {!finish.finished && <span data-finish-chart="" className="contents"><FinishChartButton finish={finish} view="new" /></span>}
     </div>
   );
 }

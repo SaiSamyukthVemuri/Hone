@@ -158,7 +158,7 @@ export function MachineRecordedSetups({
     >
       <SectionLabel size="caption">Recorded this treatment</SectionLabel>
 
-      <p className="text-xs text-neutral-500" data-testid="recorded-setups-note">
+      <p data-field-help="" className="text-xs text-neutral-500" data-testid="recorded-setups-note">
         {entries.length === 1
           ? "One capture is recorded against this treatment."
           : `${entries.length} captures are recorded against this treatment.`}{" "}
@@ -208,6 +208,7 @@ export function MachineRecordedSetups({
                 {stageRows.map((r) => (
                   <li
                     key={`${r.stageKey ?? ""}:${r.fieldKey}`}
+                    data-absent={r.value.kind === "absent" ? "" : undefined}
                     className="text-sm text-neutral-700 dark:text-neutral-300"
                   >
                     <span className="text-neutral-500">

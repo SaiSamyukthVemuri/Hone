@@ -1,4 +1,5 @@
 import { listStudioMachines, type MachineDb } from "./machine-queries";
+import { NO_MACHINE_REGISTERED } from "./owner-input-copy";
 import type { StudioDevice } from "./selection";
 
 export type InventorySource =
@@ -49,7 +50,7 @@ export async function listStudioDevices(
     return {
       devices: [],
       source: "empty-for-studio",
-      reason: "This studio has no machine registered yet.",
+      reason: NO_MACHINE_REGISTERED,
     };
   }
 

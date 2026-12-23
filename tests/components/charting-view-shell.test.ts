@@ -872,10 +872,10 @@ describe("block editing in New view", () => {
     expect(step(3)).toBeNull();
     expect(before(machineOpenEl(), areasEl()), "machine panel precedes the areas").toBe(true);
   });
-  it("New view: numbered steps; Areas treated first, then Treatment settings (the machine panel), then Client response", async () => {
+  it("New view: numbered steps; Treatment areas first, then Machine settings (the machine panel), then Client response", async () => {
     await mount("new");
-    expect(step(1)!.textContent).toContain("Area of treatment");
-    expect(step(2)!.textContent).toContain("Treatment settings");
+    expect(step(1)!.textContent).toContain("Treatment areas");
+    expect(step(2)!.textContent).toContain("Machine settings");
     expect(step(3)!.textContent).toContain("Response & observations");
     expect(step(3)!.textContent).toContain("Optional");
     expect(before(step(1)!, areasEl())).toBe(true);
@@ -884,12 +884,12 @@ describe("block editing in New view", () => {
     expect(before(machineOpenEl(), step(3)!)).toBe(true);
     expect(before(step(3)!, notes())).toBe(true);
   });
-  it("New view only: the one-block-covers-several-areas line sits under step 1; Current view has no such line", async () => {
+  it("New view only: how many areas are chosen stands beside step 1; Current view has no such line", async () => {
     await mount();
     expect(host!.querySelector('[data-testid="new-view-hint-areas"]')).toBeNull();
     await mount("new");
     const hint = host!.querySelector('[data-testid="new-view-hint-areas"]') as HTMLElement;
-    expect(hint.textContent).toBe("One settings block can cover several areas.");
+    expect(hint.textContent).toBe("1 selected");
     expect(before(step(1)!, hint)).toBe(true);
     expect(before(hint, areasEl())).toBe(true);
   });
@@ -920,6 +920,7 @@ describe("block editing in New view", () => {
     expect(saveCalls()).toBe(callsBefore);
   });
   it("the editor's controls are the same in both views (same save and cancel controls)", async () => {
+    const onlyInNew = ["modality-waits", "obs-group-growth", "obs-group-hair"];
     await mount();
     const idsCurrent = Array.from(host!.querySelectorAll("[data-testid]"))
       .map((e) => e.getAttribute("data-testid"))
@@ -930,7 +931,8 @@ describe("block editing in New view", () => {
       .map((e) => e.getAttribute("data-testid"))
       .filter((t) => !t!.startsWith("new-view-step") && !t!.startsWith("new-view-hint") && !t!.startsWith("visit-") && !t!.startsWith("charting-view-summary"))
       .sort();
-    expect(idsNew).toEqual(idsCurrent);
+    expect(idsNew.filter((t) => onlyInNew.includes(t!))).toEqual(onlyInNew);
+    expect(idsNew.filter((t) => !onlyInNew.includes(t!))).toEqual(idsCurrent);
     expect(idsNew).toContain("save-treatment-area");
     expect(idsNew).toContain("cancel-treatment-area");
   });

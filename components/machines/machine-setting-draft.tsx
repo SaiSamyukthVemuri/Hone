@@ -119,7 +119,7 @@ export function MachineSettingDraft({
 
   return (
     <div className="flex flex-col gap-3" data-testid="machine-setting-draft">
-      <p className="text-xs text-neutral-500" data-testid="setting-draft-note">
+      <p data-field-help="" className="text-xs text-neutral-500" data-testid="setting-draft-note">
         These settings are saved together with the treatment area.
       </p>
 

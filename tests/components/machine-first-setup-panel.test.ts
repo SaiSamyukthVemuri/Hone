@@ -272,8 +272,9 @@ describe("the connected wrapper makes NO request until asked", () => {
     // without one (a saved area and "Choose machine" never mint it); the PRESENCE effect only tells the host the panel is mounted or gone. Both pinned below.
     // A fourth (0435) opens the panel ONCE on mount, and only when the HOST asks with `openOnMount` on a NEW area (no block id):
     // a studio whose machine switches apply shows its default machine without a click. Off by default, so every other path is unchanged.
+    // It asks again only when the practitioner reuses recorded settings (`reuseSeq`), and only while nothing is loaded.
     expect((code.match(/useEffect\(/g) ?? []).length).toBe(4);
-    const mountOpen = code.slice(code.lastIndexOf("useEffect(", code.indexOf("if (openOnMount")), code.indexOf("}, []);", code.indexOf("if (openOnMount")));
+    const mountOpen = code.slice(code.lastIndexOf("useEffect(", code.indexOf("if (openOnMount")), code.indexOf("}, [reuseSeq]);", code.indexOf("if (openOnMount")));
     expect(mountOpen, "the open-on-mount effect was not found").toContain('if (openOnMount && !blockId && state === "idle" && ctx === null) void open();');
     expect(mountOpen, "the open-on-mount effect returns a cleanup").not.toMatch(/return\s*(\(\)|\w+)?\s*(=>|;|\()/);
     expect(code).toContain("openOnMount = false,");
@@ -1256,6 +1257,50 @@ describe("the owner hint says what to send for an unlisted model", () => {
     expect(text).toBe(`You own this studio, so you can register its machines. ${OWNER_INPUT_REQUEST}`);
   });
 
+});
+
+describe("the New view keeps machine administration out of the chart", async () => {
+  const { ChartingViewContext } = await import("@/components/charting-view-context");
+  const { NO_MACHINE_REGISTERED } = await import("@/lib/machines/owner-input-copy");
+  const inNew = (props: Record<string, unknown>) =>
+    renderToStaticMarkup(
+      createElement(
+        ChartingViewContext.Provider,
+        { value: { view: "new", setView: () => undefined, notice: null } },
+        createElement(MachineFirstSetupPanel, { scope: SCOPE, devices: [], catalogue: CAT, ...props } as never),
+      ),
+    );
+  const beforeHelp = (html: string) => html.replace(/<details[\s\S]*?<\/details>/, "");
+
+  it("an owner without a registered machine sees one closed help line, and the whole guidance and the link are inside it", () => {
+    const html = inNew({ canManageMachines: true, inventoryReason: NO_MACHINE_REGISTERED });
+    const help = html.match(/<details[^>]*data-testid="machine-help"[^>]*>([\s\S]*?)<\/details>/);
+    expect(help, "the help line").toBeTruthy();
+    expect(help![0]).not.toMatch(/<details[^>]*\sopen/);
+    expect(help![1]).toContain("Machine not listed?");
+    expect(help![1]).toContain(OWNER_INPUT_REQUEST);
+    expect(help![1]).toContain('href="/settings/machines"');
+    for (const gone of ["No verified machine", "You own this studio", OWNER_INPUT_REQUEST, NO_MACHINE_REGISTERED]) expect(beforeHelp(html)).not.toContain(gone);
+  });
+
+  it("somebody who cannot manage machines is told who can, without a link that would refuse them", () => {
+    const html = inNew({ canManageMachines: false, inventoryReason: NO_MACHINE_REGISTERED });
+    expect(html).toContain("The studio owner can add it in Settings.");
+    expect(html).not.toContain('href="/settings/machines"');
+  });
+
+  it("machines that could not be read are still said out loud, once, outside the help", () => {
+    const FAILED = "Your machines could not be read just now, so none can be offered.";
+    const html = inNew({ canManageMachines: true, inventoryReason: FAILED });
+    expect(html.split(FAILED).length - 1).toBe(1);
+    expect(html, "an unread list is not an empty list").not.toContain("machine-help");
+  });
+
+  it("with a machine to choose there is neither help nor an explanation", () => {
+    const html = inNew({ devices: [DEVICE], canManageMachines: true });
+    expect(html).not.toContain("machine-help");
+    expect(html).not.toContain("its own settings appear");
+  });
 });
 
 describe("a recorded mode the unit does not offer is never shown as another mode", () => {

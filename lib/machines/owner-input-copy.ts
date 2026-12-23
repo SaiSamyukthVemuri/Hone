@@ -1,3 +1,5 @@
+export const NO_MACHINE_REGISTERED = "This studio has no machine registered yet.";
+
 export const OWNER_INPUT_REQUEST =
   "Today only models that have passed their evidence review can be registered. " +
   "If yours is not listed, send Hone the manufacturer, the exact model and variant, " +
