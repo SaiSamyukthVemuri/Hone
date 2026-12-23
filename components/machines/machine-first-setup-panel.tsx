@@ -1,6 +1,6 @@
 "use client";
 
-import { machineModelLabel } from "@/lib/machines/display-name";
+import { machineModelLabel, machineUnitLabel, shownUnitName } from "@/lib/machines/display-name";
 import { recordedSummary } from "@/lib/machines/recorded-count";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
@@ -236,7 +236,6 @@ function MachineFirstSetupPanelImpl({
     reuse ? reusedLegacy : (initialLegacyChosen || (onlyChoice?.kind === "legacy" && !restored && !unavailableSelection && initialDeviceId == null)) && legacyMachine !== null,
   );
   const xcellRouted = multiplexRoute !== null && (legacyMachine !== null || multiplexRoute.unspecified === true);
-  const routedUnspecified = multiplexRoute?.unspecified === true;
   const chooseDevice = async (next: string | null, legacy = false) => {
     const writeFirst = Boolean(blockId && onSelectMachine);
     const before = { deviceId, legacy: legacyChosen, modeKey };
@@ -342,6 +341,7 @@ function MachineFirstSetupPanelImpl({
       : Boolean(blockId) && savedDeviceId !== null
         ? `${unitNames[savedDeviceId] ?? "Saved machine"} (no longer available)`
         : null;
+  const chosenUnitName = chosen ? shownUnitName(chosen.device.displayName, chosen.profile.profileId) : null;
   useEffect(() => {
     onChosenModel?.(chosenModel);
   }, [onChosenModel, chosenModel]);
@@ -418,21 +418,17 @@ function MachineFirstSetupPanelImpl({
       }
     : undefined;
 
-  const routeAsLegacy = !reuse && xcellRouted && !routedUnspecified && deviceId === multiplexRoute?.deviceId;
+  const routeAsLegacy = !reuse && xcellRouted && legacyMachine !== null && deviceId === multiplexRoute?.deviceId;
   const selectValue = legacyChosen || routeAsLegacy
                 ? LEGACY_MACHINE_OPTION_VALUE
                 : (deviceId ?? (savedUnavailable ? savedDeviceId : "") ?? "");
   const selectableInPicker = reuse && routeUnit?.device.deviceId === deviceId ? choosable : selectable;
   const pickerDevices = pickerUnits(selectableInPicker, { legacyOffered: legacyMachine !== null, xcellRouted: xcellRouted && !reuse, currentDeviceId: deviceId });
-  const pickerOptions = scope
-    ? [
-        ...pickerDevices.map(({ device, profile }) => {
-          const model = machineModelLabel(profile);
-          return { value: device.deviceId, label: device.displayName === model ? model : `${device.displayName} · ${model}` };
-        }),
-        ...(legacyMachine ? [{ value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }] : []),
-      ]
-    : [];
+  const unitOptions = pickerDevices.map(({ device, profile }) => ({ value: device.deviceId, label: machineUnitLabel(device, profile) }));
+  const legacyOption = legacyMachine && !(reuse && unitOptions.some((o) => o.label === legacyMachine.label))
+    ? { value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }
+    : null;
+  const pickerOptions = scope ? [...unitOptions, ...(legacyOption ? [legacyOption] : [])] : [];
   const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
   const placeReadings = (editor: ReactNode) =>
     readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
@@ -472,7 +468,7 @@ function MachineFirstSetupPanelImpl({
       {scope && (
         <FieldLabel
           label="Machine"
-          hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason })}
+          hint={machinePickerHint({ selectableCount: selectable.length, chosen: chosen !== null, singleText, inventoryReason, legacyOffered: legacyMachine !== null })}
         >
           {singleText !== null ? (
             <p className="py-2 text-sm font-medium" data-testid="machine-single">{singleText}</p>
@@ -494,26 +490,13 @@ function MachineFirstSetupPanelImpl({
             data-testid="machine-select"
           >
             <option value="">Choose machine…</option>
-            {pickerDevices
-              .map(({ device, profile }) => {
-                const model = machineModelLabel(profile);
-                const label = device.displayName === model ? model : `${device.displayName} · ${model}`;
-                return (
-                  <option key={device.deviceId} value={device.deviceId} disabled={nativeLocked}>
-                    {label}
-                  </option>
-                );
-              })}
+            {unitOptions.map((o) => <option key={o.value} value={o.value} disabled={nativeLocked}>{o.label}</option>)}
             {savedUnavailable && savedDeviceId !== null && (
               <option value={savedDeviceId} disabled>
                 {(unitNames[savedDeviceId] ?? "Saved machine") + " (saved on this area, no longer available)"}
               </option>
             )}
-            {legacyMachine && (
-              <option value={LEGACY_MACHINE_OPTION_VALUE}>
-                {legacyMachine.label}
-              </option>
-            )}
+            {legacyOption && <option value={legacyOption.value}>{legacyOption.label}</option>}
           </select>
           )}
         </FieldLabel>
@@ -547,7 +530,7 @@ function MachineFirstSetupPanelImpl({
       )}
       {scope && nativeLocked && !hideNativeLockedNote && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
-          {convertOffered ? "This area already has readings. To chart MultiPlex here, choose Thermolysis, then MultiPlex under Modality. Add a new area to chart another machine." : xcellRouted ? "This area already has readings saved in the other xCell modes. Add a new area to chart MultiPlex." : "This area already has xCell Pur readings. Add a new area to chart another machine."}
+          {convertOffered ? "This area already has readings. To chart MultiPlex here, choose Thermolysis, then MultiPlex under Modality. Add a new area to chart another machine." : xcellRouted ? "This area already has readings saved in the other modes of this machine. Add a new area to chart MultiPlex." : "This area already has Apilus xCell Pur readings. Add a new area to chart another machine."}
         </p>
       )}
 
@@ -560,7 +543,7 @@ function MachineFirstSetupPanelImpl({
             className="flex flex-wrap items-center gap-2 text-sm"
             data-testid="machine-suggestion"
           >
-            <span>Last used for this client: {suggestedMachine.displayName}</span>
+            <span>Last used for this client: {suggestedUnitLabel(suggestedMachine, selectable)}</span>
             <button
               type="button"
               className="min-h-11 rounded-md border px-3 text-sm"
@@ -593,7 +576,7 @@ function MachineFirstSetupPanelImpl({
           {legacyMachine?.label}: use the treatment fields below.
         </p>
       )}
-      {selectable.length === 0 && !chosen ? (
+      {selectable.length === 0 && !chosen && !legacyMachine ? (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" hidden={legacyChosen}>
           No verified machine is available to select yet.{" "}
           {!scope
@@ -609,9 +592,9 @@ function MachineFirstSetupPanelImpl({
       ) : (
         <div className="flex flex-col gap-3" data-testid="machine-chosen">
           <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100">
-            {routeAsLegacy ? legacyMachine?.label : chosen.device.displayName}
+            {routeAsLegacy ? legacyMachine?.label : chosenUnitName}
             <span className="ml-2 font-normal text-neutral-600 dark:text-neutral-400">
-              {chosenModel !== chosen.device.displayName &&
+              {chosenModel !== chosenUnitName &&
                 !routeAsLegacy
                 ? chosenModel
                 : ""}
@@ -738,7 +721,7 @@ function MachineFirstSetupPanelImpl({
         </div>
       )}
 
-      {canManageMachines && selectable.length === 0 && scope && (
+      {canManageMachines && selectable.length === 0 && !legacyMachine && scope && (
         <p
           className="text-xs text-neutral-600 dark:text-neutral-400"
           data-testid="machine-owner-hint"
@@ -867,4 +850,12 @@ function PersistenceStatus({
       </div>
     </dl>
   );
+}
+
+function suggestedUnitLabel(
+  suggested: { deviceId: string; displayName: string },
+  selectable: ReadonlyArray<{ device: { deviceId: string; displayName: string }; profile: Parameters<typeof machineUnitLabel>[1] }>,
+): string {
+  const live = selectable.find((s) => s.device.deviceId === suggested.deviceId);
+  return live ? machineUnitLabel(live.device, live.profile) : suggested.displayName;
 }
