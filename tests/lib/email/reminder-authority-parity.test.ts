@@ -179,7 +179,7 @@ describe("the reminder email's portal link follows the portal switch", () => {
     const body = src.slice(src.indexOf("export async function sendAppointmentReminderOperation"));
     expect(body).toContain('const selfServiceRead = await admin.from("studios").select("*").eq("id", studioId).maybeSingle()');
     expect(body).toContain('resolveOperationPortalEnabled(selfServiceRead)');
-    expect(body).toMatch(/buildAppointmentEmailOperationPayload\(original, purpose, appointmentId, addressVisibility, nameFields, portalEnabled, studioManaged\)/);
+    expect(body).toMatch(/buildAppointmentEmailOperationPayload\(original, purpose, appointmentId, addressVisibility, nameFields, portalEnabled, studioManaged, published\)/);
     expect(body.indexOf("client_portal_enabled")).toBeLessThan(body.indexOf("adapter.freeze("));
     expect(src).toMatch(/portalLoginUrlForStudio\(\{ slug: p\.studio\.slug\.trim\(\), client_portal_enabled: portalEnabled \}\)/);
   });

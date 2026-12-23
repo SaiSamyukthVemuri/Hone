@@ -2,6 +2,7 @@
 
 import { loadAftercareOverrides, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { sendMissedAppointmentEmailOnMark } from "./missed-appointment-send";
+import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
@@ -35,6 +36,7 @@ import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { deliverConfirmation } from "@/lib/messages/channel-mode";
 import { confirmationSmsWillPass } from "@/lib/sms/consent-gate";
 import { localDateString } from "@/lib/booking/tz";
+import { typedStudioInstant } from "@/lib/booking/typed-time";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
@@ -96,6 +98,9 @@ export async function bookAppointmentForClientAction(
   const clientId = formDataStr(formData, "client_id");
   const serviceId = formDataStr(formData, "service_id");
   const startsAt = formDataStr(formData, "starts_at");
+  const typedDate = formDataStr(formData, "local_date");
+  const typedTime = formDataStr(formData, "local_time");
+  const isTyped = typedDate !== "" && typedTime !== "";
   const notes = formDataStrOrNull(formData, "notes");
   const allowOutsideAvailability =
     formDataStr(formData, "allow_outside_availability") === "true";
@@ -129,7 +134,7 @@ export async function bookAppointmentForClientAction(
     };
   }
 
-  if (!clientId || !serviceId || !startsAt) {
+  if (!clientId || !serviceId || (!isTyped && !startsAt)) {
     return { ok: false, error: "Missing fields." };
   }
 
@@ -179,8 +184,8 @@ export async function bookAppointmentForClientAction(
   }
   if (!client) return { ok: false, error: "Client not found." };
 
-  const start = new Date(startsAt);
-  if (Number.isNaN(start.getTime())) {
+  const start = isTyped ? typedStudioInstant(typedDate, typedTime, studio.timezone) : new Date(startsAt);
+  if (start === null || Number.isNaN(start.getTime())) {
     return { ok: false, error: "Invalid start time." };
   }
   if (start.getTime() <= Date.now()) {
@@ -226,6 +231,9 @@ export async function bookAppointmentForClientAction(
     }
   }
 
+  if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
+    return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
+  }
   const appointmentToken = generateAppointmentToken();
   const admin = createAdminClient();
   const { data: rpcRows, error: rpcErr } = await admin.rpc(
@@ -244,6 +252,7 @@ export async function bookAppointmentForClientAction(
     },
   );
   if (rpcErr) {
+    if (rpcErr.code === "HB071") return { ok: false, error: "Ask the client to save and authorize a valid card in their portal before booking. No appointment was created." };
     if (rpcErr.code === "23P01") {
       console.error(
         JSON.stringify({
@@ -403,7 +412,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
   const supabase = await createClient();
   const { data: appt } = await supabase
     .from("appointments")
-    .select("client_id, starts_at, duration_minutes, service_id")
+    .select("client_id, starts_at, duration_minutes, service_id, practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, email)")
     .eq("id", appointmentId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -435,6 +444,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
           startsAt: new Date(appt.starts_at),
           actorName: clientFacingPractitionerName(practitioner),
           actorRole: practitioner.role === "owner" ? "owner" : "practitioner",
+          practitionerName: clientFacingPractitionerName(Array.isArray(appt.practitioner) ? appt.practitioner[0] : appt.practitioner),
           reason,
           isClient: true,
           rebookUrl: `${getRequiredAppOrigin()}/book/${studio.slug}`,
@@ -958,7 +968,7 @@ export async function sendPostcareEmailAction(
   }
   const claimToken = claim.claimed_at;
 
-  const current = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  const current = overrides.available ? await loadAftercareOverrides(admin, appointmentId, studio.id) : overrides;
   const currentText = current.ok
     ? resolveVisitAftercare(
         { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },

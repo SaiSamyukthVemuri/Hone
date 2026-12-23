@@ -15,6 +15,7 @@ import {
   type ClaimableEmailType,
   type EmailSendResult,
 } from "@/lib/email/send-appointment";
+import { sendStudioContact } from "@/lib/email/render/send-data";
 import {
   generateIntakeLinkUrl,
   stampIntakeLinkIssued,
@@ -52,7 +53,7 @@ type Joined = Appointment & {
   studio: Studio | null;
   client: Pick<
     Client,
-    "name" | "email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"
+    "name" | "email" | "pending_email" | "phone" | "sms_consent_at" | "sms_opted_out_at" | "archived_at"
   > | null;
   practitioner: { display_name: string | null; email: string | null } | null;
 };
@@ -139,9 +140,14 @@ async function loadAppointmentsForWindow(opts: {
     ...(row as Appointment),
     service: pickRel(row.service),
     studio: pickRel(row.studio),
-    client: pickRel(row.client),
+    client: withDeliveryEmail(pickRel(row.client)),
     practitioner: pickRel(row.practitioner),
   }));
+}
+
+// Constraint: a first-visit client kept under pending_email (0471) is reminded at that address.
+function withDeliveryEmail(client: Joined["client"]): Joined["client"] {
+  return client && { ...client, email: client.email ?? client.pending_email ?? null };
 }
 
 type RunStats = {
@@ -208,6 +214,12 @@ async function sendReminderViaOperation(
   stats: EmailRunStats,
 ): Promise<"claim_unavailable" | void> {
   const emailType: ClaimableEmailType = opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
+  const preferences = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!preferences) return "claim_unavailable";
+  if (!preferences[`email_${opts.kind}`]) {
+    stats.skipped += 1;
+    return;
+  }
   if (await fallbackEmailBlocked(admin, appt, opts.kind)) { stats.skipped += 1; return; }
   const result = await sendAppointmentReminderOperation(admin, appt.studio_id, appt.id, emailType);
   if (result.kind === "unavailable") return "claim_unavailable";
@@ -273,6 +285,12 @@ async function sendReminderPass(opts: {
     }
   }
 
+  const preferences = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!preferences) return "claim_unavailable";
+  if (!preferences[`email_${opts.kind}`]) {
+    stats.skipped += 1;
+    return;
+  }
   const claimOutcome = await claimEmailSendOutcome(admin, appt.id, emailType);
   if (claimOutcome === "unavailable") return "claim_unavailable";
   const claimed = claimOutcome === "claimed";
@@ -404,6 +422,7 @@ async function sendReminderPass(opts: {
     const sendFn =
       opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
     result = await sendFn({
+      nameReader: admin,
       appointment: appt,
       service: appt.service,
       studio: appt.studio,
@@ -418,12 +437,19 @@ async function sendReminderPass(opts: {
   } else {
     result = await sendIntakeReminderToClient({
       kind: opts.kind,
+      studioId: appt.studio_id,
       appointmentId: appt.id,
       clientEmail: appt.client.email,
       studioName: appt.studio.name,
+      studioContact: sendStudioContact(appt.studio),
       startsAt: new Date(appt.starts_at),
+      endsAt: new Date(appt.ends_at),
+      durationMinutes: appt.duration_minutes,
+      serviceName: appt.service?.name ?? null,
+      practitionerName: clientFacingPractitionerName(appt.practitioner),
       timezone: appt.studio.timezone,
       intakeUrl: intakeUrl as string,
+      recipient: { clientId: appt.client_id, storedName: appt.client.name, nameReader: admin },
     });
   }
 
@@ -477,7 +503,7 @@ const FALLBACK_MAX_PAGES = 4;
 
 function fallbackRow(raw: Record<string, unknown>): Joined {
   return { ...(raw as unknown as Appointment), service: pickRel(raw.service as Joined["service"]), studio: pickRel(raw.studio as Studio | null),
-    client: pickRel(raw.client as Joined["client"]), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
+    client: withDeliveryEmail(pickRel(raw.client as Joined["client"])), practitioner: pickRel(raw.practitioner as Joined["practitioner"]) } as Joined;
 }
 
 // Constraint: a held email whose window closed goes by email once the client can't get the text.
@@ -495,7 +521,7 @@ async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>
       .eq("status", "confirmed")
       .eq(`studio.reminder_${kind}_email_fallback`, true)
       .is("client.archived_at", null)
-      .not("client.email", "is", null)
+      .or("email.not.is.null,pending_email.not.is.null", { referencedTable: "client" })
       .is(`reminder_${kind}_sent_at`, null)
       .lt(`reminder_${kind}_send_attempts`, MAX_ATTEMPTS)
       .is(`sms_reminder_${kind}_sent_at`, null)
@@ -541,7 +567,7 @@ async function sendFallbackEmails(
         .eq("status", "confirmed")
         .eq(`studio.reminder_${kind}_email_fallback`, true)
         .is("client.archived_at", null)
-        .not("client.email", "is", null)
+        .or("email.not.is.null,pending_email.not.is.null", { referencedTable: "client" })
         .not(FALLBACK_DUE_COLUMN[kind], "is", null)
         .is(`reminder_${kind}_sent_at`, null)
         .lt(`reminder_${kind}_send_attempts`, MAX_ATTEMPTS)
@@ -675,6 +701,12 @@ async function sendSmsReminderPass(opts: {
     return;
   }
 
+  const preferences = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
+  if (!preferences) return "claim_unavailable";
+  if (!preferences[`sms_${opts.kind}`]) {
+    stats.skipped += 1;
+    return;
+  }
   const sendFn =
     opts.kind === "24h"
       ? send24hReminderSmsToClient
@@ -698,11 +730,8 @@ async function sendSmsReminderPass(opts: {
     linkMayHaveGone = result.intakeLinkIncluded;
   } else if (result.skipped) {
     if (result.reason === "reminder_claim_unavailable") return "claim_unavailable";
-    if (REMINDER_TEXT_REFUSALS.has(result.reason)) await handOverToEmail(admin, appt, opts.kind);
-    // Constraint: a deferred claim never reached the provider; hand over once no send time is left.
-    else if (result.reason === "quiet_hours_deferred" && decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now()).action === "skip") {
-      await handOverToEmail(admin, appt, opts.kind);
-    }
+    // Constraint: a deferred claim never reached the provider but counts as one; hand over now, a later pass would not.
+    if (REMINDER_TEXT_REFUSALS.has(result.reason) || result.reason === "quiet_hours_deferred") await handOverToEmail(admin, appt, opts.kind);
     stats.skipped += 1;
   } else {
     stats.attempted += 1;

@@ -3,9 +3,9 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { fieldControlClass } from "@/components/ui/field";
-import { TEMPLATE_KEYS, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { TEMPLATE_GROUPS, TEMPLATE_KEYS, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 
-const GROUPS = ["Booking", "Waitlist", "Forms", "Portal"] as const;
+const GROUPS = TEMPLATE_GROUPS.map((group) => ({ group, keys: TEMPLATE_KEYS.filter((k) => TEMPLATES[k].group === group) })).filter((g) => g.keys.length > 0);
 
 export function TemplatePicker({ value, path, locked }: { value: TemplateKey; path: string; locked: boolean }) {
   const router = useRouter();
@@ -21,10 +21,10 @@ export function TemplatePicker({ value, path, locked }: { value: TemplateKey; pa
         aria-describedby="email-template-picker-note"
         onChange={(e) => start(() => router.push(`${path}?template=${e.target.value}`))}
       >
-        {GROUPS.map((g) => (
-          <optgroup key={g} label={g}>
-            {TEMPLATE_KEYS.filter((k) => TEMPLATES[k].group === g).map((k) => (
-              <option key={k} value={k}>{TEMPLATES[k].label}</option>
+        {GROUPS.map(({ group, keys }) => (
+          <optgroup key={group} label={group}>
+            {keys.map((k) => (
+              <option key={k} value={k}>{TEMPLATES[k].notSentYet ? `${TEMPLATES[k].label} (not sent yet)` : TEMPLATES[k].label}</option>
             ))}
           </optgroup>
         ))}

@@ -17,6 +17,12 @@ async function saveSubject(page: Page, subject: string) {
 
 const status = (page: Page) => page.locator('main p[role="status"]');
 
+async function discardButton(page: Page) {
+  const history = page.locator("details", { has: page.getByRole("heading", { name: "Version history" }) });
+  if (!(await history.evaluate((d) => (d as HTMLDetailsElement).open))) await history.locator("summary").click();
+  return history.getByRole("button", { name: "Discard unpublished changes" });
+}
+
 test("a stale tab cannot save, publish or discard over another tab's draft, including after discard and recreate", async ({ page, context }) => {
   const s = await seedE2eStudio();
   await loginAsOwner(page, s);
@@ -30,16 +36,16 @@ test("a stale tab cannot save, publish or discard over another tab's draft, incl
   await expect(status(tabB)).toHaveText(STALE);
 
   await open(tabB);
-  await expect(tabB.getByRole("button", { name: "Discard unpublished changes" })).toBeVisible();
+  await expect(await discardButton(tabB)).toBeVisible();
 
-  await page.getByRole("button", { name: "Discard unpublished changes" }).click();
+  await (await discardButton(page)).click();
   await expect(status(page)).toHaveText("Draft discarded.");
   await saveSubject(page, "Tab A recreated");
   await expect(status(page)).toHaveText("Draft saved.");
 
   await tabB.getByRole("button", { name: "Publish", exact: true }).click();
   await expect(status(tabB)).toHaveText(STALE);
-  await tabB.getByRole("button", { name: "Discard unpublished changes" }).click();
+  await (await discardButton(tabB)).click();
   await expect(status(tabB)).toHaveText(STALE);
   await saveSubject(tabB, "Tab B, stale after recreate");
   await expect(status(tabB)).toHaveText(STALE);

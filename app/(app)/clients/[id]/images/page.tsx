@@ -49,7 +49,7 @@ export default async function ClientImagesPage({
   if (clientErr) throw new Error(`db_error:${dbErrorCode(clientErr)}`);
   if (!client) notFound();
 
-  const { data: images, error: imgErr } = await supabase
+  const photosQuery = supabase
     .from("treatment_images")
     .select(
       "id, original_filename, created_at, storage_bucket, storage_path, session_id, session_block_id, practitioner_note, capture_stage, sessions ( started_at, record_status ), session_blocks ( primary_area, side, custom_area_detail )",
@@ -58,6 +58,11 @@ export default async function ClientImagesPage({
     .eq("client_id", id)
     .is("deleted_at", null)
     .order("created_at", { ascending: false });
+  const [{ data: images, error: imgErr }, sessionOptions, photoConsentState] = await Promise.all([
+    photosQuery,
+    loadPhotoSessions(supabase, studio.id, id),
+    getPhotoConsentStateForClient(studio.id, id),
+  ]);
   if (imgErr) throw new Error(`db_error:${dbErrorCode(imgErr)}`);
 
   const meta = (images ?? []) as Array<{
@@ -156,9 +161,6 @@ export default async function ClientImagesPage({
     }),
   );
 
-  const sessionOptions = await loadPhotoSessions(supabase, studio.id, id);
-
-  const photoConsentState = await getPhotoConsentStateForClient(studio.id, id);
   const photoConsent = photoConsentState ? photoConsentSummary(photoConsentState) : null;
 
   return (

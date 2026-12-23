@@ -494,7 +494,7 @@ export function DayColumn({
         type="button"
         aria-label={teamColumn ? `Book ${teamColumn.name} on ${date}` : `Book on ${date}`}
         onClick={() => openDraftAtY(0)}
-        className="absolute left-1 top-1 z-[7] hidden h-7 min-w-7 items-center justify-center rounded-md border border-neutral-300 bg-white/95 px-1.5 text-xs font-semibold text-neutral-700 shadow-sm [@media(pointer:coarse)]:flex dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-200"
+        className="absolute left-1 top-1 z-[7] hidden h-11 min-w-11 items-center justify-center rounded-md border border-neutral-300 bg-white/95 px-1.5 text-xs font-semibold text-neutral-700 shadow-sm [@media(pointer:coarse)]:flex dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-200"
       >
         +
       </button>

@@ -224,6 +224,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/booking/window",
+    label: "New-client intake form",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-booking-intake-policy",
+  },
+  {
+    page: "/settings/booking/window",
     label: "Public address (booking page and appointment emails)",
     helper: "For home-based studios, leave this blank",
     role: "owner",

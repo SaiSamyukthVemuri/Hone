@@ -42,11 +42,12 @@ describe("buildMessagesOverview", () => {
     }
   });
 
-  it("lists every template except the reminder, which has its own section", () => {
+  it("lists every template Hone sends, except the reminder, which has its own section", () => {
     const o = buildMessagesOverview(defaults);
     const shown = new Set([...o.required, ...o.optional, o.intakeReminder].map((r) => r.templateKey).filter(Boolean));
     shown.add(o.reminderTemplate);
-    expect([...shown].sort()).toEqual(Object.keys(TEMPLATES).sort());
+    const inUse = Object.values(TEMPLATES).filter((t) => !t.notSentYet).map((t) => t.key);
+    expect([...shown].sort()).toEqual(inUse.sort());
   });
 
   it("lists the confirmation email as optional because the studio can switch it off, and says so when off", () => {
@@ -58,8 +59,16 @@ describe("buildMessagesOverview", () => {
     expect(row.note).toMatch(/Turned off for your studio/);
   });
 
-  it("says the new email designs are not active, because no send path uses them yet", () => {
-    expect(buildMessagesOverview(defaults).templatesActive).toBe(false);
+  it("says the new email designs are active only when the studio's own switch is set", () => {
+    expect(buildMessagesOverview(defaults).templatesActive, "0506 not applied, so the column is absent").toBe(false);
+    expect(buildMessagesOverview({ ...defaults, email_templates_activated_at: null }).templatesActive).toBe(false);
+    expect(buildMessagesOverview({ ...defaults, email_templates_activated_at: "2026-12-20T00:00:00Z" }).templatesActive).toBe(true);
+  });
+
+  it("once active, says the waitlist confirmation still uses Hone's own wording", () => {
+    const note = (s: OverviewStudio) => buildMessagesOverview(s).required.find((r) => r.id === "waitlist_confirmation")!.note;
+    expect(note(defaults)).toBeNull();
+    expect(note({ ...defaults, email_templates_activated_at: "2026-12-20T00:00:00Z" })).toMatch(/still get Hone's own wording/);
   });
 
   it("shows the missed-appointment email as not available, never as on", () => {

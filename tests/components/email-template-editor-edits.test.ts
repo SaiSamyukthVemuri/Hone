@@ -31,17 +31,17 @@ afterEach(() => {
   calls.hold = null;
 });
 
-function mount() {
+function mount(templateKey: keyof typeof TEMPLATES = "appointment_reminder", draftVersion = 0) {
   const host = document.createElement("div");
   document.body.appendChild(host);
   mounts.push(host);
   act(() =>
     createRoot(host).render(
       createElement(TemplateEditor, {
-        templateKey: "appointment_reminder",
+        templateKey,
         path: "/settings/messages/email-templates",
-        initialContent: TEMPLATES.appointment_reminder.defaultContent(),
-        draftVersion: 0,
+        initialContent: TEMPLATES[templateKey].defaultContent(),
+        draftVersion,
         publishedVersion: 0,
         publishedIsDefault: true,
         unreadable: false,
@@ -123,6 +123,16 @@ describe("email template editor", () => {
     expect(calls.template).toHaveLength(2);
   });
 
+  it("says what to shorten while a message is too long to save", () => {
+    const host = mount();
+    const message = byLabel(host, "Message");
+    act(() => type(message, Array.from({ length: 51 }, (_, i) => `Line ${i}`).join("\n\n")));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("This message has 51 paragraphs. Shorten it to 50 or fewer to save.");
+    expect(message.getAttribute("aria-invalid")).toBe("true");
+    act(() => type(message, "Short again"));
+    expect(message.getAttribute("aria-invalid")).toBeNull();
+  });
+
   it("sends the published version the tab saw with every wording save", async () => {
     const host = mount();
     act(() => type(byLabel(host, "Subject"), "My own subject"));
@@ -153,5 +163,33 @@ describe("the branding save", () => {
     const body = src.slice(src.indexOf("export async function saveBrandingAction"), src.indexOf("\nexport async function", src.indexOf("export async function saveBrandingAction") + 10));
     expect(body).toMatch(/write\("save_studio_email_branding", [\s\S]*\}, false\);/);
     expect(body).not.toMatch(/revalidatePath/);
+  });
+
+  it("shows the waitlist invitation's button and link as set by Hone, with no field to change them", () => {
+    const host = mount("waitlist_invitation");
+    const buttonRow = [...host.querySelectorAll("li")].find((li) => li.textContent?.includes("Main button"))!;
+    expect(buttonRow.querySelector("input, textarea, [contenteditable]")).toBeNull();
+    expect(buttonRow.textContent).toContain("Set by Hone. Each client gets their own link.");
+    const frame = host.querySelector("iframe") as HTMLIFrameElement | null;
+    expect(frame?.getAttribute("srcdoc") ?? host.innerHTML).toContain("This invitation expires");
+  });
+
+  it("captions the preview with the sample that fits the email", () => {
+    expect(mount("waitlist_invitation").textContent).toContain("Preview uses a sample waitlist client. Nothing is sent.");
+    expect(mount("appointment_reminder").textContent).toContain("Preview uses a sample booking. Nothing is sent.");
+  });
+});
+
+describe("discarding an unpublished draft", () => {
+  it("offers Discard unpublished changes inside the Version history panel, which opens on demand", () => {
+    const host = mount("appointment_reminder", 3);
+    const panel = [...host.querySelectorAll("details")].find((d) => d.querySelector("summary h2")?.textContent === "Version history")!;
+    expect(panel.open).toBe(false);
+    expect([...panel.querySelectorAll("button")].map((b) => b.textContent)).toContain("Discard unpublished changes");
+  });
+
+  it("offers no discard when there is nothing unpublished", () => {
+    const host = mount();
+    expect([...host.querySelectorAll("button")].map((b) => b.textContent)).not.toContain("Discard unpublished changes");
   });
 });

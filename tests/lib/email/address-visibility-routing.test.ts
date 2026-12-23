@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 type Captured = {
   to: string;
   subject: string;
@@ -29,6 +29,10 @@ import {
   sendBookingConfirmationToClient,
 } from "@/lib/email/send-appointment";
 import type { Studio } from "@/lib/types/database";
+vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/email/render/published-snapshot")>();
+  return { ...real, readPublishedSnapshot: async () => real.INACTIVE_SNAPSHOT };
+});
 const ADDRESS = "100 Synthetic Avenue, Suite 2, Toronto ON";
 const START = new Date("2031-03-04T20:45:00Z");
 const END = new Date("2031-03-04T21:45:00Z");
@@ -79,6 +83,8 @@ beforeEach(() => {
   vi.stubEnv("RESEND_API_KEY", "synthetic");
 });
 describe("today: a production row (no visibility column) sends today's email", () => {
+  beforeEach(() => { vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2031-03-01T12:00:00Z")); });
+  afterEach(() => { vi.useRealTimers(); });
   it("the confirmation carries the stored address in html, text and the .ics LOCATION", async () => {
     await SENDERS.confirmation(studio());
     const m = only();

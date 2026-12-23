@@ -9,11 +9,11 @@ import { CONTROL_DISABLED, FOCUS_RING, LEAF_CONTROL_PRESS, cx } from "@/componen
 const PRESSABLE = cx(LEAF_CONTROL_PRESS, FOCUS_RING, CONTROL_DISABLED);
 import { BRAND_SWATCHES, DESIGNS, resolveTheme } from "@/lib/email/render/designs";
 import { darkPreviewHtml } from "@/lib/email/render/dark-preview";
-import { FIELD_LABELS, fieldToken, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
+import { FIELD_LABELS, MESSAGE_TEXT_MAX, fieldToken, inlinesToText, messageProblem, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
 import { isHexColor } from "@/lib/email/render/contrast";
 import { PREVIEW_SOURCES, previewSourceLabel, renderPreview, type PreviewSource, type PreviewStudio } from "@/lib/email/render/preview";
-import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
-import { DESIGN_KEYS, type BrandingOverrides, type FieldKey, type Inline, type RichText, type Section, type SectionKind, type TemplateContent } from "@/lib/email/render/types";
+import { sampleCaption, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { DESIGN_KEYS, type BrandingOverrides, type FieldKey, type Inline, type RichText, type Section, type CareSource, type SectionKind, type TemplateContent } from "@/lib/email/render/types";
 import { versionLabel, type BrandingHistoryEntry, type HistoryEntry } from "@/lib/email/render/history";
 import {
   discardTemplateDraftAction,
@@ -44,7 +44,15 @@ const SECTION_LABELS: Record<SectionKind, string> = {
   actionButton: "Main button",
   notice: "Important notice",
   expiry: "When it expires",
+  careText: "Care wording",
+  review: "Review link",
   closing: "Sign-off",
+};
+
+const CARE_HELP: Record<CareSource, string> = {
+  aftercare: "Shows the aftercare wording for this visit, from your aftercare settings or the service.",
+  warningSigns: "Shows your warning signs wording from your aftercare settings, when you have some.",
+  products: "Shows your product recommendations from your aftercare settings, when you have some.",
 };
 
 const FAILURE: Record<Exclude<EditorResult, { ok: true }>["reason"], string> = {
@@ -89,13 +97,15 @@ function InlineField(props: { label: string; value: Inline[]; allowed: ReadonlyS
 function RichField(props: { label: string; value: RichText; allowed: ReadonlySet<FieldKey>; onChange: (v: RichText) => void }) {
   const { focus } = useContext(FocusContext);
   const [text, setText] = useState(() => richToText(props.value));
+  const problem = messageProblem(props.value);
   const set = (v: string) => {
     setText(v);
     props.onChange(textToRich(v, props.allowed));
   };
   return (
     <FieldLabel label={props.label} hint="A blank line starts a new paragraph. Start lines with “- ” for a list.">
-      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={4000} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: false })} onChange={(e) => set(e.target.value)} />
+      <textarea className={fieldControlClass({ className: "min-h-24" })} value={text} maxLength={MESSAGE_TEXT_MAX} aria-invalid={problem ? true : undefined} onFocus={(e) => focus({ el: e.currentTarget, set, allowed: props.allowed, subject: false })} onChange={(e) => set(e.target.value)} />
+      {problem && <span role="alert" className="text-xs text-danger-fg">{problem}</span>}
     </FieldLabel>
   );
 }
@@ -408,6 +418,7 @@ export function TemplateEditor(props: {
                 onChange={(e) => editBranding({ displayName: e.target.value.trim() ? e.target.value : null })}
               />
             </FieldLabel>
+            <p className="text-xs text-fg-muted">Shown inside the email. The sender stays {props.studio.name}.</p>
             <div className="flex flex-col gap-2">
               <span className="text-xs font-medium text-fg-muted">Logo</span>
               <div className="flex flex-wrap items-center gap-3">
@@ -543,20 +554,23 @@ export function TemplateEditor(props: {
                   {!s.hidden && (s.kind === "primaryAction" || s.kind === "calendar") && (
                     <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
                   )}
-                  {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "preparation" || s.kind === "formsOutstanding" || s.kind === "previousTime") && (
+                  {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "preparation" || s.kind === "formsOutstanding" || s.kind === "previousTime" || s.kind === "careText") && (
                     <InlineField label="Title" value={s.title} allowed={allowed} onChange={(title) => editSection(s.id, { title })} />
                   )}
                   {!s.hidden && (s.kind === "text" || s.kind === "policy" || s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain") && (
                     <RichField label="Message" value={s.body} allowed={allowed} onChange={(body) => editSection(s.id, { body })} />
                   )}
-                  {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || s.kind === "actionButton") && (
+                  {!s.hidden && (s.kind === "formsOutstanding" || s.kind === "portal" || s.kind === "bookAgain" || (s.kind === "actionButton" && s.action !== "claimOpening") || s.kind === "review") && (
                     <InlineField label="Button text" value={s.label} allowed={allowed} onChange={(label) => editSection(s.id, { label })} />
                   )}
-                  {s.kind === "policy" && <p className="text-xs text-fg-muted">Your change deadline and any fee are added automatically from your cancellation settings.</p>}
+                  {s.kind === "policy" && <p className="text-xs text-fg-muted">This section appears only when the client can change the booking online.</p>}
                   {s.kind === "preparation" && <p className="text-xs text-fg-muted">Shows the preparation notes for the booked service, when it has some.</p>}
                   {(s.kind === "notice" || s.kind === "expiry") && <p className="text-xs text-fg-muted">This wording is set by Hone so it stays accurate.</p>}
+                  {s.kind === "actionButton" && s.action === "claimOpening" && <p className="text-xs text-fg-muted">Set by Hone. Each client gets their own link. It works once and stops working when the invitation expires.</p>}
                   {s.kind === "cancellationNotice" && <p className="text-xs text-fg-muted">Says whether the client or your studio cancelled. This wording is set by Hone.</p>}
                   {s.kind === "previousTime" && <p className="text-xs text-fg-muted">Shows the old date and time, crossed out.</p>}
+                  {s.kind === "careText" && <p className="text-xs text-fg-muted">{CARE_HELP[s.source]}</p>}
+                  {s.kind === "review" && <p className="text-xs text-fg-muted">Shows only when you have a review link in your aftercare settings.</p>}
                   {s.kind === "formsOutstanding" && <p className="text-xs text-fg-muted">Shows only when the client still has forms to complete.</p>}
                 </li>
               ))}
@@ -671,7 +685,7 @@ export function TemplateEditor(props: {
             <>
               <EnvelopeLines from={preview.email.senderName} subject={preview.email.subject} />
               <PreviewFrame title={`${def.label} preview`} html={preview.email.html} mobile={mobile} dark={dark} />
-              <p className="text-center text-xs text-fg-muted">Preview uses a sample booking. Nothing is sent.</p>
+              <p className="text-center text-xs text-fg-muted">{sampleCaption(props.templateKey)}</p>
             </>
           ) : (
             <p role="alert" className="rounded-md border border-line-strong p-4 text-sm">{preview.error}</p>

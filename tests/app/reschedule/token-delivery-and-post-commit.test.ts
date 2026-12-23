@@ -322,6 +322,21 @@ describe("0171 — the reschedule does not commit without a deliverable credenti
     expect(notifications).toHaveLength(0);
   });
 
+  it("delivers the successor only to the scoped isolated first visit address", async () => {
+    scenario.clientRow = { ...scenario.clientRow, email: null, pending_email: "isolated@example.test", first_visit_isolated_at: "2026-12-01T10:00:00Z" };
+    expect((await rescheduleAppointmentViaTokenAction(form())).ok).toBe(true);
+    expect(rpcCalls).toHaveLength(1);
+    expect(sentEmails).toHaveLength(1);
+    expect(sentEmails[0]).toMatchObject({ clientEmail: "isolated@example.test", rescheduleUrl: "https://hone.test/reschedule/RAW-SUCCESSOR-TOKEN" });
+  });
+
+  it("never substitutes a pending address on an ordinary client", async () => {
+    scenario.clientRow = { ...scenario.clientRow, email: null, pending_email: "other@example.test" };
+    expect((await rescheduleAppointmentViaTokenAction(form())).ok).toBe(false);
+    expect(rpcCalls).toHaveLength(0);
+    expect(sentEmails).toHaveLength(0);
+  });
+
   it("proceeds normally when the client metadata IS available", async () => {
     const r = await rescheduleAppointmentViaTokenAction(form());
     expect(r.ok).toBe(true);

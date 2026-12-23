@@ -5,6 +5,7 @@ const ADMITTED = {
   invitation_id: "inv-1",
   raw_token: RAW,
   delivery_email: "prospect@example.test",
+  delivery_name: "Jordan Sample",
   issued_at: "2026-10-07T12:00:00.000Z",
   expires_at: "2026-10-09T12:00:00.000Z",
 };
@@ -101,6 +102,12 @@ describe("both channels, one invitation, one link", () => {
     expect(sms.invitationUrl).toBe(email.invitationUrl);
     expect(sms.studio).toMatchObject({ id: "studio-1", name: "Willow", timezone: "America/Vancouver" });
     expect(email.studio).toMatchObject({ timezone: "America/Vancouver" });
+  });
+});
+describe("the invitation email names the waitlist entry", () => {
+  it("passes the name the admit command returned", async () => {
+    await invite();
+    expect((sendWaitlistInvitationEmail.mock.calls[0]![0] as Record<string, unknown>).recipientName).toBe("Jordan Sample");
   });
 });
 describe("the text never holds the response open", () => {

@@ -48,6 +48,8 @@ export const FIELD_KEYS = [
   "policy.deadline",
   "policy.cancellationFee",
   "policy.noShowFee",
+  "refund.amount",
+  "refund.originalAmount",
 ] as const;
 export type FieldKey = (typeof FIELD_KEYS)[number];
 
@@ -64,10 +66,13 @@ export const ACTION_KEYS = [
   "claimOpening",
 ] as const;
 
-export const NOTICE_KEYS = ["waitlistSecurity", "waitlistOptOut", "waitlistNoBooking", "intakeIgnore", "portalPrivacy"] as const;
+export const NOTICE_KEYS = ["waitlistSecurity", "waitlistOptOut", "waitlistNoBooking", "intakeIgnore", "portalPrivacy", "careDisclaimer"] as const;
 export type NoticeKey = (typeof NOTICE_KEYS)[number];
 export type ButtonAction = "claimOpening" | "completeIntake" | "openPortal";
 export type ActionKey = (typeof ACTION_KEYS)[number];
+
+export const CARE_SOURCES = ["aftercare", "warningSigns", "products"] as const;
+export type CareSource = (typeof CARE_SOURCES)[number];
 
 export type Inline =
   | { type: "text"; text: string; bold?: boolean; italic?: boolean }
@@ -100,6 +105,8 @@ export type Section =
   | { id: string; kind: "actionButton"; hidden?: boolean; action: ButtonAction; label: Inline[] }
   | { id: string; kind: "notice"; hidden?: boolean; notice: NoticeKey }
   | { id: string; kind: "expiry"; hidden?: boolean }
+  | { id: string; kind: "careText"; hidden?: boolean; source: CareSource; title: Inline[] }
+  | { id: string; kind: "review"; hidden?: boolean; label: Inline[] }
   | { id: string; kind: "closing"; hidden?: boolean };
 
 export type SectionKind = Section["kind"];
@@ -133,6 +140,15 @@ export type PolicyFacts = {
   noShowFee: string | null;
 };
 
+// Constraint: already resolved for the visit: visit text, then service, then studio.
+export type PostcareFacts = {
+  aftercare: string | null;
+  warningSigns: string | null;
+  products: string | null;
+  reviewUrl: string | null;
+  reviewPrompt: string | null;
+};
+
 export type EmailData = {
   client: { firstName: string | null; fullName: string | null };
   appointment: AppointmentFacts | null;
@@ -141,8 +157,12 @@ export type EmailData = {
   preparation: string | null;
   intakeOutstanding: boolean;
   bookingReference: string | null;
-  change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null } | null;
+  change: { previousStartsAt: Date | null; cancelledBy: "client" | "studio" | null; reason?: string | null } | null;
   expiresLabel?: string | null;
+  treatmentTimeLine?: string | null;
+  returningClient?: boolean;
+  refund?: { amountLabel: string; originalAmountLabel: string } | null;
+  postcare?: PostcareFacts | null;
   actions: Partial<Record<ActionKey, string>>;
   test: boolean;
 };

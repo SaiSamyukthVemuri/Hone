@@ -1,12 +1,24 @@
+import { invitationExpiryLabel } from "@/lib/waitlist/invitation-deadline";
+import { WAIT_INVITATION_TTL_HOURS } from "@/lib/waitlist/invitation-window";
 import { googleCalendarUrl } from "./calendar-links";
-import type { BrandingOverrides, EmailData, StudioFacts } from "./types";
+import type { ActionKey, BrandingOverrides, EmailData, StudioFacts } from "./types";
 
 export const SAMPLE_SCENARIO_KEYS = ["default", "botanical", "multi", "us", "canada", "missing"] as const;
 export type SampleScenarioKey = (typeof SAMPLE_SCENARIO_KEYS)[number];
 
+export type SampleKind = "booking" | "waitlist" | "forms" | "portal" | "payment";
+
 export type SampleScenario = { label: string; branding: BrandingOverrides; data: EmailData };
 
 const SAMPLE_LINK = "https://example.com/sample";
+
+const SAMPLE_POSTCARE = {
+  aftercare: "Keep the area clean and dry for 24 hours.\n\n- Avoid makeup on the area until tomorrow.\n- Skip hot showers, saunas and the gym for a day.\n- Use **SPF 30** or higher if the area will be in the sun.",
+  warningSigns: "Redness that lasts more than three days, or any swelling, heat or discharge.",
+  products: "A fragrance-free aloe gel can soothe the area.",
+  reviewUrl: SAMPLE_LINK,
+  reviewPrompt: null,
+};
 
 function at(now: Date, days: number, hourLocal: number, tz: string): Date {
   const base = new Date(now.getTime() + days * 86_400_000);
@@ -50,6 +62,8 @@ export function sampleEmailData(input: {
     change: { previousStartsAt: new Date(startsAt.getTime() - 26 * 3_600_000), cancelledBy: "client" },
     actions: {
       manage: SAMPLE_LINK,
+      reschedule: SAMPLE_LINK,
+      cancel: SAMPLE_LINK,
       addToCalendar: googleCalendarUrl(event),
       ...(input.intake ? { completeIntake: SAMPLE_LINK } : {}),
       ...(input.portal ? { openPortal: SAMPLE_LINK } : {}),
@@ -60,6 +74,8 @@ export function sampleEmailData(input: {
       completeIntake: SAMPLE_LINK,
     },
     expiresLabel: "tomorrow at 5:00 PM",
+    refund: { amountLabel: "$30.00 CAD", originalAmountLabel: "$90.00 CAD" },
+    postcare: SAMPLE_POSTCARE,
     test: false,
   };
 }
@@ -138,8 +154,33 @@ export function sampleScenario(key: SampleScenarioKey, now: Date = new Date()): 
           }),
           bookingReference: null,
           change: null,
+          postcare: null,
           actions: {},
         },
       };
   }
+}
+
+export function shapeForTemplate(template: { sample: SampleKind; actions: ReadonlyArray<ActionKey> }, data: EmailData): EmailData {
+  const actions: EmailData["actions"] = {};
+  for (const key of template.actions) if (data.actions[key]) actions[key] = data.actions[key];
+  if (template.sample === "booking") return { ...data, actions };
+  return {
+    ...data,
+    actions,
+    appointment: null,
+    policy: null,
+    preparation: null,
+    intakeOutstanding: false,
+    bookingReference: null,
+    change: null,
+    expiresLabel: template.sample === "waitlist" ? data.expiresLabel ?? null : null,
+  };
+}
+
+export function sampleForTemplate(template: { sample: SampleKind; actions: ReadonlyArray<ActionKey> }, data: EmailData, now: Date): EmailData {
+  const shaped = shapeForTemplate(template, data);
+  if (template.sample !== "waitlist") return shaped;
+  const expiresAt = new Date(now.getTime() + WAIT_INVITATION_TTL_HOURS * 3_600_000);
+  return { ...shaped, expiresLabel: invitationExpiryLabel(expiresAt, data.appointment?.timeZone) };
 }

@@ -5,6 +5,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import {
   bookingCardCollection,
   bookingCardCopy,
+  bookingCardPolicyCopy,
   connectBannerCopy,
   currentRuntimeMode,
   deriveConnectCapability,
@@ -30,6 +31,7 @@ export type PaymentsViewKind = "setup" | "card-on-file" | "fees";
 
 export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
+  const bookingCardMessage = bookingCardPolicyCopy(studio) ?? bookingCardCopy(bookingCardCollection());
   if (practitioner.role !== "owner") {
     return (
       <OwnerOnlyNotice>Only the studio owner can manage payments.</OwnerOnlyNotice>
@@ -184,7 +186,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
       {view === "setup" ? (
         <SettingsViewHeading title="Payment setup" scope={STUDIO_WIDE_SCOPE}>
           Connect this studio to Stripe to accept payments.{" "}
-          {bookingCardCopy(bookingCardCollection())}
+          {bookingCardMessage}
         </SettingsViewHeading>
       ) : (
         <SettingsViewHeading
@@ -193,12 +195,13 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
         />
       )}
       <PaymentsSettings
+        bookingCollection={studio.booking_all_card_mode != null || (studio.booking_steps_v6_enabled === true && (studio.booking_card_policy === "required" || studio.booking_card_policy === "optional"))}
         view={view}
         status={status}
         runtimeMode={runtimeMode}
         banner={banner}
         portalCardMessage={portalCardCopy(portalCard)}
-        bookingCardMessage={bookingCardCopy(bookingCardCollection())}
+        bookingCardMessage={bookingCardMessage}
         paidServiceCount={paidServiceCount}
         hasCancellationPolicy={hasCancellationPolicy}
         hasNoShowPolicy={hasNoShowPolicy}

@@ -33,7 +33,7 @@ describe("L4 — an unexpected command error is never echoed or logged", () => {
 describe("L6 — the owner settings page is owner-gated before it reads prospects", () => {
   it("returns the owner-only notice before the needs-attention read", () => {
     const gate = PAGE.indexOf('practitioner.role !== "owner"');
-    const read = PAGE.indexOf("await loadNeedsAttention(");
+    const read = PAGE.indexOf(" loadNeedsAttention(supabase");
     expect(gate).toBeGreaterThan(0);
     expect(read).toBeGreaterThan(gate);
   });

@@ -28,9 +28,9 @@ const studio = {
   postcare_delivery_mode: "manual",
 };
 
-async function html(role = "owner", origin = "https://preview.example") {
+async function html(role = "owner", origin = "https://preview.example", extra: Record<string, unknown> = {}) {
   vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", origin);
-  queries.requirePractitionerWithStudio.mockResolvedValue({ practitioner: { id: "p-1", role }, studio, user: { id: "u-1" } });
+  queries.requirePractitionerWithStudio.mockResolvedValue({ practitioner: { id: "p-1", role }, studio: { ...studio, ...extra }, user: { id: "u-1" } });
   const node = await Page();
   expect(isValidElement(node)).toBe(true);
   return renderToStaticMarkup(node);
@@ -68,6 +68,14 @@ describe("Client messages overview page", () => {
     expect(out).toContain('data-templates-active="false"');
     expect(out).toContain("Not active yet");
     expect(out).toContain("Clients get Hone&#x27;s current emails.");
+  });
+
+  it("says the new email designs are active once the studio is switched on", async () => {
+    const out = await html("owner", undefined, { email_templates_activated_at: "2026-12-20T00:00:00Z" });
+    expect(out).toContain('data-templates-active="true"');
+    expect(out).toContain("Clients get the emails you publish in the editor.");
+    expect(out).not.toContain("Not active yet");
+    expect(out).toContain("Clients still get Hone&#x27;s own wording for this email.");
   });
 
   it("lists the confirmation email under optional messages", async () => {

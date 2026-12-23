@@ -4,7 +4,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { sendEmailSafely } from "@/lib/email/send-appointment";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
-import { renderPreview, PREVIEW_SOURCES, type PreviewSource } from "@/lib/email/render/preview";
+import { renderPreview, PREVIEW_SOURCES, studioPostcareFacts, type PreviewSource } from "@/lib/email/render/preview";
 import { isTemplateKey } from "@/lib/email/render/registry";
 import { parseBranding, parseTemplateContent } from "@/lib/email/render/parse";
 import { loadStudioBranding, logoPublicUrl } from "@/lib/email/templates-store";
@@ -44,7 +44,14 @@ export async function sendTestEmailAction(input: {
   const to = Number.isInteger(input.recipientIndex) ? mode.recipients[input.recipientIndex] : undefined;
   if (!to) return { ok: false, reason: "recipient_not_allowed" };
 
-  const logoUrl = branding ? logoPublicUrl((await loadStudioBranding(studio.id)).logoPath) : null;
+  let logoUrl: string | null = null;
+  if (branding) {
+    try {
+      logoUrl = logoPublicUrl((await loadStudioBranding(studio.id)).logoPath);
+    } catch {
+      return { ok: false, reason: "send_failed" };
+    }
+  }
   let email;
   try {
     email = renderPreview({
@@ -56,6 +63,7 @@ export async function sendTestEmailAction(input: {
         timezone: studio.timezone,
         address: appointmentEmailAddress(studio),
         contactEmail: studioClientContactEmail(studio),
+        postcare: studioPostcareFacts(studio),
       },
       test: true,
       assetOrigin: assetOrigin(origin),

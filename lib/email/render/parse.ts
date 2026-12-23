@@ -1,7 +1,9 @@
 import { isHexColor } from "./contrast";
-import { FIELD_LABELS } from "./editor-text";
+import { FIELD_LABELS, MESSAGE_BLOCKS_MAX, MESSAGE_TEXT_MAX } from "./editor-text";
 import { TEMPLATES, type TemplateKey } from "./registry";
 import {
+  CARE_SOURCES,
+  type CareSource,
   NOTICE_KEYS,
   type ButtonAction,
   type NoticeKey,
@@ -18,9 +20,9 @@ import {
   type TemplateContent,
 } from "./types";
 
-const MAX_TEXT = 2000;
+const MAX_TEXT = MESSAGE_TEXT_MAX;
 const MAX_INLINES = 200;
-const MAX_BLOCKS = 50;
+const MAX_BLOCKS = MESSAGE_BLOCKS_MAX;
 const MAX_SECTIONS = 20;
 const MAX_TEXT_SECTIONS = 5;
 const SECTION_ID = /^[a-z][a-z0-9-]{0,39}$/;
@@ -159,6 +161,16 @@ function section(v: unknown, fields: ReadonlySet<FieldKey>): Section {
       if (!(NOTICE_KEYS as readonly string[]).includes(notice)) fail("notice");
       return { id: id(o), kind, ...hidden(o), notice };
     }
+    case "careText": {
+      const o = obj(v, [...base, "source", "title"], opt);
+      const source = str(o.source, 40) as CareSource;
+      if (!(CARE_SOURCES as readonly string[]).includes(source)) fail("care source");
+      return { id: id(o), kind, ...hidden(o), source, title: inlines(o.title, fields) };
+    }
+    case "review": {
+      const o = obj(v, [...base, "label"], opt);
+      return { id: id(o), kind, ...hidden(o), label: inlines(o.label, fields) };
+    }
     case "expiry":
     case "cancellationNotice":
     case "closing": {
@@ -190,7 +202,7 @@ export function parseTemplateContent(value: unknown, templateKey: TemplateKey): 
       if (s.hidden && !def.removableSections.includes(s.kind)) fail(`${s.kind} cannot be hidden`);
     }
     const defaults = def.defaultContent().sections;
-    const slot = (s: Section) => (s.kind === "notice" ? `notice:${s.notice}` : s.kind === "actionButton" ? `actionButton:${s.action}` : s.kind);
+    const slot = (s: Section) => (s.kind === "notice" ? `notice:${s.notice}` : s.kind === "actionButton" ? `actionButton:${s.action}` : s.kind === "careText" ? `careText:${s.source}` : s.kind);
     const allowed = new Map<string, SectionKind>([...defaults.map((s) => [slot(s), s.kind] as const), ["text", "text"]]);
     for (const s of content.sections) if (!allowed.has(slot(s))) fail(`${slot(s)} not in this template`);
     for (const [key, kind] of allowed) {

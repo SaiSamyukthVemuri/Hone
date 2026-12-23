@@ -56,6 +56,10 @@ export type Studio = {
     | 11
     | 12;
   public_practitioner_choice_enabled?: boolean;
+  booking_steps_v6_enabled?: boolean;
+  booking_all_card_mode?: "test" | "live" | null;
+  booking_card_policy?: "disabled" | "optional" | "required";
+  booking_intake_policy?: "before_confirmation" | "after_booking" | "not_requested";
   birthday_reminder_color: BirthdayReminderColor;
   postcare_aftercare_text: string | null;
   postcare_warning_signs_text: string | null;
@@ -64,6 +68,7 @@ export type Studio = {
   postcare_review_prompt_text: string | null;
   postcare_contact_email: string | null;
   postcare_delivery_mode?: "manual" | "auto_on_complete";
+  email_templates_activated_at?: string | null;
   notify_practitioner_on_new_booking: boolean;
   cancellation_policy_text: string | null;
   no_show_policy_text: string | null;
@@ -306,6 +311,8 @@ export type Appointment = {
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;
   postcare_email_claimed_at: string | null;
+  postcare_override_text?: string | null;
+  postcare_skipped_at?: string | null;
   postcare_email_failed_at: string | null;
   postcare_email_last_error: string | null;
   postcare_email_last_attempt_at: string | null;
@@ -424,6 +431,7 @@ export type ConsentFormTemplate = {
   version: number;
   status: ConsentTemplateStatus;
   is_live: boolean;
+  booking_requirement?: "before_booking" | "after_booking" | "not_requested" | null;
   created_by_practitioner_id: string | null;
   created_at: string;
   updated_at: string;
@@ -533,11 +541,17 @@ export type Client = {
   created_by: string | null;
   archived_at: string | null;
   archived_by: string | null;
+  awaiting_first_booking: boolean;
   sms_consent_at: string | null;
   sms_consent_source: "public_booking" | "practitioner" | "import" | null;
   sms_opted_out_at: string | null;
   sms_opt_out_source: "twilio_stop" | "practitioner" | null;
   normalized_email: string | null;
+  pending_email?: string | null;
+  first_visit_isolated_at?: string | null;
+  first_visit_match_client_id?: string | null;
+  first_visit_linked_client_id?: string | null;
+  first_visit_linked_at?: string | null;
 
   portrait_image_id: string | null;
 };
@@ -680,6 +694,9 @@ export type Session = {
   next_session_note: string | null;
   aftercare_and_risks_explained_at: string | null;
   aftercare_and_risks_explained_by: string | null;
+  chart_completed_at: string | null;
+  chart_completed_by: string | null;
+  chart_completion_tracked: boolean;
 };
 
 export type TreatmentPlanStatus = "active" | "closed";
@@ -1035,6 +1052,8 @@ export type RecordKeepingSterileItem = {
   updated_at: string;
   probe_key: string | null;
   date_discarded: string | null;
+  used_up_on: string | null;
+  used_up_by_practitioner_id: string | null;
 };
 
 export type RecordKeepingDisinfectant = {
