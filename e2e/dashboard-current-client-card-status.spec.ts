@@ -387,7 +387,9 @@ test.describe("a full day beside Needs attention", () => {
         await expect(visitRow(page, due).getByRole("button", { name: "Checkout", exact: true })).toBeInViewport();
         await expect(visitRow(page, now).getByTestId("today-current-pill")).toBeInViewport();
         await expect(visitRow(page, next).getByTestId("today-next-pill")).toBeInViewport();
-        expect(await page.locator('[id^="appointment-"][data-open="true"]').count()).toBe(0);
+        const openVisits = page.locator('[id^="appointment-"][data-open="true"]');
+        await expect(openVisits, "only the visit of this moment is open").toHaveCount(1);
+        await expect(openVisits).toHaveAttribute("id", `appointment-${now.appointmentId}`);
       });
 
       await test.step("scrolling up reaches the first visit of the day, and Jump to now brings the present client back", async () => {
@@ -447,10 +449,11 @@ test.describe("a full day beside Needs attention", () => {
     });
   });
 
-  for (const [width, height] of [[390, 844], [375, 667]] as const) {
+  // The visit of this moment is open. On the lower phone it is higher than the screen, so there its top and its buttons count.
+  for (const [width, height, fits] of [[390, 844, true], [375, 667, false]] as const) {
     test.describe(`phone of ${width} by ${height}`, () => {
       test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
-      test("the page opens with the present client and the visit before on the first screen, and one tap leads to its top", async ({ page }) => {
+      test(`the page opens with the present client ${fits ? "and the visit before " : ""}on the first screen, and one tap leads to its top`, async ({ page }) => {
         const seed = await seedE2eStudio();
         const { byTime, due, now } = await seedFullDay(seed);
         await loginAsOwner(page, seed);
@@ -459,10 +462,15 @@ test.describe("a full day beside Needs attention", () => {
         const onScreen = (visit: { appointmentId: string }) => visitRow(page, visit).evaluate((row) => {
           const box = row.getBoundingClientRect();
           const from = document.querySelector('[data-testid="today-bar"]')!.getBoundingClientRect().bottom;
-          return { shows: Math.round(box.bottom - from), whole: box.top >= from - 1 && box.bottom <= window.innerHeight + 1 };
+          return { shows: Math.round(box.bottom - from), starts: box.top >= from - 1 && box.top < window.innerHeight, whole: box.top >= from - 1 && box.bottom <= window.innerHeight + 1 };
         });
-        await expect.poll(async () => (await onScreen(now)).whole).toBe(true);
-        expect((await onScreen(due)).shows).toBeGreaterThanOrEqual(20);
+        const presentClientIsHere = async () => {
+          await expect.poll(async () => (await onScreen(now))[fits ? "whole" : "starts"]).toBe(true);
+          for (const step of ["Checkout", "Chart"]) await expect(visitRow(page, now).getByTestId("today-row-actions").getByText(step, { exact: true })).toBeInViewport({ ratio: 1 });
+        };
+        await expect(visitRow(page, now)).toHaveAttribute("data-open", "true");
+        await presentClientIsHere();
+        if (fits) expect((await onScreen(due)).shows).toBeGreaterThanOrEqual(20);
         expect(await orderOnPage(page)).toEqual(byTime);
         expect((await listScroll(page)).scrolls).toBe(false);
 
@@ -474,7 +482,7 @@ test.describe("a full day beside Needs attention", () => {
         const jump = page.getByTestId("today-jump-to-now");
         await expect(jump).toBeVisible();
         await jump.tap();
-        await expect.poll(async () => (await onScreen(now)).whole).toBe(true);
+        await presentClientIsHere();
       });
     });
   }
