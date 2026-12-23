@@ -46,7 +46,7 @@ describe("practitioner-facing surfaces use the preference", () => {
   });
   it("dashboard roster uses the preference", () => {
     expect(DASH).toMatch(/formatTimeForStudio\(new Date\(appt\.starts_at\), tz, timeFormat\)/);
-    expect(DASH).toMatch(/timeFormat=\{resolveTimeFormat\(studio\)\}/);
+    expect(DASH).toMatch(/rows=\{visibleAppointments\.map\(\(appt\) => \(\{[\s\S]*?\n\s+timeFormat: resolveTimeFormat\(studio\),\n/);
   });
   it("availability block DISPLAY uses the preference; the form INPUT stays 24h", () => {
     expect(BLOCKS).toMatch(/const time = formatTimeForStudio\(d, tz, format\)/);
