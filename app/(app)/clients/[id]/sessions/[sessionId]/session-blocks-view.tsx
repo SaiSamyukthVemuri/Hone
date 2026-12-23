@@ -51,7 +51,7 @@ export type LastVisitRecord = { sessionId: string; startedAt: string; recorded: 
 type Props = {
   priorProbe?: PreviousVisitProbe | null;
   lastVisit?: LastVisitRecord | "unavailable" | null;
-  canCopyLastVisit?: boolean;
+  canCopyLastVisit?: boolean | "unavailable";
   chartFinished?: boolean;
   sessionId: string;
   clientId: string;
@@ -204,7 +204,7 @@ export function SessionBlocksView({
       },
     };
   }, [lastVisit, clientId]);
-  const offer: ReuseOffer = { visit: sources, last: { ...last, bringAll: canCopyLastVisit && blocks.length === 0 ? () => setBringing(true) : null } };
+  const offer: ReuseOffer = { visit: sources, last: { ...last, bringAll: !canCopyLastVisit || blocks.length > 0 ? null : canCopyLastVisit === "unavailable" ? "unavailable" : () => setBringing(true) } };
 
   useEffect(() => {
     if (!autoEditBlockId || typeof window === "undefined") return;

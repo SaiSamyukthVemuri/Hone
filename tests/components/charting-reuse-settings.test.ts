@@ -184,6 +184,20 @@ describe("Copy last visit", () => {
     nothingSaved();
   });
 
+  it("offers all areas of the last visit, and says so when that could not be checked", async () => {
+    const both = { lastVisit: lastVisit([lip, chin]) };
+    const words = "All areas of this visit cannot be copied at once right now. Reload to try again.";
+    await show([], { ...both, canCopyLastVisit: true });
+    await press(button("copy-last-visit"));
+    expect([byId("bring-last-visit")?.textContent, byId("bring-last-visit-unavailable")]).toEqual(["Preview all areas from this visit", null]);
+    await show([], { ...both, canCopyLastVisit: "unavailable" });
+    expect(byId("bring-last-visit")).toBeNull();
+    expect(byId("bring-last-visit-unavailable")?.textContent).toBe(words);
+    expect(choices().every((c) => !c.disabled), "one treatment can still be copied").toBe(true);
+    await show([], both);
+    expect([byId("bring-last-visit"), byId("bring-last-visit-unavailable")]).toEqual([null, null]);
+  });
+
   it("does not offer settings that could not be read, and offers them once they can", async () => {
     actions.readings.mockResolvedValueOnce({ ok: false });
     await show([], { lastVisit: lastVisit([native]) });

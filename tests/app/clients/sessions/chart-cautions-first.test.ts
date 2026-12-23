@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   session: {} as Record<string, unknown>,
   sessions: [] as Record<string, unknown>[],
   blocks: { data: [], error: null } as { data: unknown[] | null; error: { code: string } | null },
+  copySource: { data: null, error: null } as { data: unknown; error: { code: string } | null },
   view: "new" as "new" | "current",
   plan: null as Record<string, unknown> | null,
 }));
@@ -45,7 +46,7 @@ vi.mock("@/lib/supabase/server", (orig) => swap(orig, {
     });
     return {
       from: (table: string) => chain(table === "session_blocks" ? state.blocks : { data: [], error: null }),
-      rpc: async () => ({ data: null, error: null }),
+      rpc: async (name: string) => (name === "whole_session_copy_source_descriptor" ? state.copySource : { data: null, error: null }),
       auth: { getUser: async () => ({ data: { user: null } }) },
     };
   },
@@ -98,6 +99,7 @@ beforeEach(() => {
   state.session = session();
   state.sessions = [];
   state.blocks = { data: [], error: null };
+  state.copySource = { data: null, error: null };
   state.view = "new";
   state.plan = { id: "tp1", name: "Synthetic plan", status: "active", suggested_visit_count: 10, attached_count: 2, primary_area: "Chin", treatment_areas: ["Chin"], estimated_timeline_months_min: null, estimated_timeline_months_max: null, budget_notes: null, practitioner_notes: null };
   host = document.body.appendChild(document.createElement("div"));
@@ -194,6 +196,20 @@ describe.each(["new", "current"] as const)("the chart in the %s view", (view) =>
     await open();
     expect(warnings()!.textContent).toContain(ALLERGY);
     expect(warnings()!.textContent).toContain("Could not load cautions from the last visit. Reload to try again.");
+  });
+});
+
+describe("Copy last visit when the read for all its areas fails", () => {
+  it("stays there, still copies one treatment, and says that all areas cannot be copied at once", async () => {
+    lastVisit();
+    state.blocks.data!.push({ ...(state.blocks.data![0] as object), id: "b1", sort_order: 2, primary_area: "Neck" });
+    state.copySource = { data: null, error: { code: "57014" } };
+    await open();
+    const copy = host.querySelector<HTMLButtonElement>('[data-testid="copy-last-visit"]')!;
+    expect(copy.disabled).toBe(false);
+    await act(async () => copy.click());
+    expect(document.querySelectorAll('[data-testid="reuse-choice"]')).toHaveLength(2);
+    expect(document.querySelector('[data-testid="bring-last-visit-unavailable"]')?.textContent).toContain("Reload to try again.");
   });
 });
 

@@ -12,7 +12,7 @@ export type LastVisitOffer = {
   sources: ReuseSource[];
   load: (() => Promise<ReuseSource[]>) | null;
   none: string | null;
-  bringAll: (() => void) | null;
+  bringAll: (() => void) | "unavailable" | null;
 };
 export type ReuseOffer = { visit: ReuseSource[]; last: LastVisitOffer };
 
@@ -70,6 +70,7 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
   };
   const reasons = [...new Set([last.none, visitNone])].filter(Boolean).join(" ");
   const choosingLast = choice?.from === "last";
+  const bringAll = typeof last.bringAll === "function" ? last.bringAll : null;
   return (
     <div data-reuse-actions="" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 gap-y-1">
       <button type="button" onClick={() => void openLast()} disabled={held || loading || last.none !== null} aria-describedby={last.none ? reasonId : undefined} data-testid="copy-last-visit" className={buttonClasses({ size: "sm" })}>
@@ -96,8 +97,11 @@ export function ReuseActions({ readingsOnly = false, visit, visitNone, last, hel
             </li>
           ))}
         </ul>
-        {choosingLast && last.bringAll && (
-          <button type="button" onClick={() => { setChoice(null); last.bringAll?.(); }} data-testid="bring-last-visit" className="mt-3 min-h-11 text-sm underline underline-offset-4">
+        {choosingLast && last.bringAll === "unavailable" && (
+          <p className="mt-3 text-sm text-fg-muted" data-testid="bring-last-visit-unavailable">All areas of this visit cannot be copied at once right now. Reload to try again.</p>
+        )}
+        {choosingLast && bringAll && (
+          <button type="button" onClick={() => { setChoice(null); bringAll(); }} data-testid="bring-last-visit" className="mt-3 min-h-11 text-sm underline underline-offset-4">
             Preview all areas from this visit
           </button>
         )}

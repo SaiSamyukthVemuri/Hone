@@ -769,7 +769,7 @@ export default async function SessionDetailPage({
             : lastTreatment?.session.modality === "electrolysis"
               ? { sessionId: lastTreatment.session.id, startedAt: lastTreatment.session.started_at, recorded: recordedForReuse(lastTreatment.blocks) }
               : null}
-          canCopyLastVisit={!isFinalized && canCopyFromPrevious}
+          canCopyLastVisit={!isFinalized && (copyDescriptorResult.error ? "unavailable" : canCopyFromPrevious)}
           chartFinished={isFinalized || session.chart_completed_at != null}
           nativeReadings={nativeReadings}
           nativeUnitNames={nativeUnitNames}
