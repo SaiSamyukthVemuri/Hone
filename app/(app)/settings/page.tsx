@@ -13,7 +13,6 @@ import type { Studio } from "@/lib/types/database";
 
 const dayNames = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const descriptions: Record<string, string> = {
-  "Getting started": "Finish the steps that get your studio ready to book.",
   "Booking & availability": "Set studio hours and choose what clients can book.",
   "Messages": "Manage the messages your studio sends.",
   "Payments & fees": "Set up payments, saved cards and cancellation fees.",

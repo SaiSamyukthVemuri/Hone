@@ -890,10 +890,9 @@ function AppointmentRow({
   const performerName = appt.practitioner?.display_name?.trim();
   const performerColor = resolvePractitionerColor(appt.practitioner?.color);
   const serviceName = appt.service?.name ?? null;
-  const modality =
-    appt.service?.modality && !serviceName?.toLowerCase().includes(appt.service.modality.toLowerCase())
-      ? appt.service.modality
-      : null;
+  const modality = appt.service?.modality
+    ? appt.service.modality
+    : null;
   const showAllergyFlag = !!appt.client?.allergies;
   const chartHref = linkedSession
     ? `/clients/${appt.client_id}/sessions/${linkedSession.sessionId}`
