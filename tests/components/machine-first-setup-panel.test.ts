@@ -273,7 +273,11 @@ describe("the connected wrapper makes NO request until asked", () => {
     // A fourth (0435) opens the panel ONCE on mount, and only when the HOST asks with `openOnMount` on a NEW area (no block id):
     // a studio whose machine switches apply shows its default machine without a click. Off by default, so every other path is unchanged.
     // It asks again only when the practitioner reuses recorded settings (`reuseSeq`), and only while nothing is loaded.
-    expect((code.match(/useEffect\(/g) ?? []).length).toBe(4);
+    // A fifth makes no request either: it hands the only possible machine, which the page named, to the host's Save.
+    expect((code.match(/useEffect\(/g) ?? []).length).toBe(5);
+    const soleEffect = code.slice(code.indexOf("const namesSole"), code.indexOf("}, [namesSole, reuseSeq]);"));
+    expect(soleEffect).toContain("if (!namesSole) return;");
+    expect(soleEffect, "the only-machine effect makes no request").not.toMatch(/open\(|ensureContext|load\(/);
     const mountOpen = code.slice(code.lastIndexOf("useEffect(", code.indexOf("if (openOnMount")), code.indexOf("}, [reuseSeq]);", code.indexOf("if (openOnMount")));
     expect(mountOpen, "the open-on-mount effect was not found").toContain('if (openOnMount && !blockId && state === "idle" && ctx === null) void open();');
     expect(mountOpen, "the open-on-mount effect returns a cleanup").not.toMatch(/return\s*(\(\)|\w+)?\s*(=>|;|\()/);

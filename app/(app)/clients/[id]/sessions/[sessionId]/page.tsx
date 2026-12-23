@@ -72,7 +72,7 @@ import { SessionBlocksView } from "./session-blocks-view";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
 import { readSoleMachine } from "@/lib/machines/sole-machine";
-import { readStudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { readStudioMachineSwitches } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { readingsForBlock, machinesByIds, type MachineDb, type RecordedReading } from "@/lib/machines/machine-queries";
 import {
@@ -206,9 +206,9 @@ export default async function SessionDetailPage({
     Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
-      readStudioMachineSettings(studio.id, studioMachineRpc).catch(() => null).then(async (switches) => ({
-        switches,
-        soleMachine: switches || session.chart_completed_at ? null : await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id),
+      readStudioMachineSwitches(studio.id, studioMachineRpc).then(async (read) => ({
+        switches: read.kind === "on" ? read.settings : null,
+        soleMachine: read.kind === "off" && !session.chart_completed_at ? await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id) : null,
       })),
       getProbeLotSuggestions(studio.id),
       getProbeLotInventory(studio.id),

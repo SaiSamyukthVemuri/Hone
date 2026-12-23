@@ -8,6 +8,7 @@ import { SectionLabel } from "@/components/ui/section-label";
 import { MachineFirstSetupPanel } from "./machine-first-setup-panel";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
 import { selectableDevices } from "@/lib/machines/selection";
+import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import { newAreaPreselect, preselectOnlyChoice } from "@/lib/machines/preselect";
 import { useChartingView } from "@/components/charting-view-context";
 import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
@@ -223,7 +224,20 @@ export function MachineFirstSetupConnected({
     if (openOnMount && !blockId && state === "idle" && ctx === null) void open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reuseSeq]);
-  const soleText = isNewView && !blockId ? soleMachine : null;
+  const soleText = isNewView && !blockId && !openOnMount ? soleMachine : null;
+  const namesSole = ctx === null && soleText !== null;
+  // Constraint: a name on the screen is a name in the record, so the only machine goes along with Save.
+  useEffect(() => {
+    if (!namesSole) return;
+    onChosenModel?.(soleText);
+    onKindChange?.("legacy");
+    onIdentityDraft?.({ deviceId: null, modeKey: null, profileId: LEGACY_MACHINE_PROFILE_ID }, false);
+    return () => {
+      onChosenModel?.(null);
+      onIdentityDraft?.(null, false);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [namesSole, reuseSeq]);
   const loadFailure = state === "failed" && (
     <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
       Your machines could not be loaded. The treatment fields below are

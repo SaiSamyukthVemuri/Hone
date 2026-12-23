@@ -7,7 +7,7 @@ import { catalogueForRuntime } from "./synthetic-profile";
 import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
 import { readXcellStanding } from "./xcell-standing";
 
-// Constraint: only a name on the screen. It never chooses a machine and is never stored.
+// Constraint: a new area stores this machine, so it is named only when no other one can be used.
 export async function readSoleMachine(db: MachineDb, studioId: string): Promise<string | null> {
   try {
     const [inventory, charted] = await Promise.all([
