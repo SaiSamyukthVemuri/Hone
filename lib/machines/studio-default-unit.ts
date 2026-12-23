@@ -33,7 +33,7 @@ export function resolveStudioDefault(input: {
   if (!input.creating) return null;
   const unit = input.unitId ? input.devices.find((d) => d.deviceId === input.unitId) : undefined;
   if (unit && unit.retiredAt === null && unit.isUnspecified !== true && input.isSelectable(unit)) {
-    // Constraint: beside the xCell choice the picker hides xCell units, so the default opens that choice and its MultiPlex binds the unit.
+    // Constraint: the picker hides xCell units beside the xCell choice, so the default opens that choice.
     if (input.legacyOffered && unit.profileId === XCELL_PUR_PROFILE_ID) return { kind: "legacy" };
     return { kind: "native", deviceId: unit.deviceId };
   }
