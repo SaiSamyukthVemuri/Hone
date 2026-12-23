@@ -20,7 +20,7 @@ const unit = (deviceId: string) => ({ kind: "native", deviceId });
 const seeded = (...units: StudioMachineSettings["enabled"][number][]): StudioMachineSettings => ({ enabled: [PUR, ...units], defaultModel: PUR });
 const apply = (over: Partial<Parameters<typeof applyEnabledMachines>[0]>) =>
   applyEnabledMachines({
-    settings: seeded(), creating: true, devices: [], legacyOffered: true, xcell: "none", unreadable: false,
+    settings: seeded(), creating: true, devices: [], legacyOffered: true, xcell: "none", mostlyOnXcell: false, unreadable: false,
     remembered: null, suggestedMachine: null, clientLastMachine: null, isSelectable: () => true, ...over,
   });
 const chosen = (over: Parameters<typeof apply>[0]) => apply(over).defaultMachine;
@@ -79,7 +79,11 @@ describe("the owner's rule: every xCell entry is an Apilus xCell Pur, and a stud
   });
   it("a valid default wins over the other eligible machines", () => {
     expect(chosen({ settings: { enabled: [PUR, SEN, JUN], defaultModel: SEN }, devices: [senior, junior, pur], xcell: "owned" })).toEqual(unit("sen-1"));
-    expect(chosen({ settings: seeded(SEN), devices: [senior, pur], xcell: "owned" })).toEqual(XCELL);
+  });
+  it("the seeded xCell default beside a registered Senior is a choice only in a studio that mostly charts on the xCell", () => {
+    const both = { settings: seeded(SEN), devices: [senior, pur], xcell: "owned" as const };
+    expect(chosen({ ...both, mostlyOnXcell: true })).toEqual(XCELL);
+    expect(chosen({ ...both, mostlyOnXcell: false })).toBeNull();
   });
   it("a default whose unit is retired, missing, a placeholder or unselectable is not used", () => {
     const settings: StudioMachineSettings = { enabled: [PUR, SEN, JUN], defaultModel: SEN };

@@ -21,6 +21,7 @@ const apply = (settings: StudioMachineSettings | null, over: Partial<Parameters<
     devices: all,
     legacyOffered: true,
     xcell: "owned",
+    mostlyOnXcell: true,
     unreadable: false,
     remembered: null,
     suggestedMachine: null,
@@ -44,6 +45,18 @@ describe("the owner's switches on a NEW area's picker", () => {
     const two = [dev("sen-b", SEN), dev("sen-a", SEN), dev("sen-0", SEN, { retiredAt: "2026-11-01T00:00:00Z" })];
     expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: two }).defaultMachine, "two in service: the practitioner chooses").toBeNull();
     expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: two, isSelectable: (d) => d.deviceId === "sen-b" }).defaultMachine).toEqual({ kind: "native", deviceId: "sen-b" });
+  });
+  it("the xCell default beside another machine that can be picked now starts only in a studio that mostly charts on the xCell", () => {
+    const settings: StudioMachineSettings = { enabled: [PUR, SEN], defaultModel: PUR };
+    const first = (over: Parameters<typeof apply>[1]) => apply(settings, { mostlyOnXcell: false, devices: [pur, senior], ...over });
+    expect(first({ mostlyOnXcell: true }).defaultMachine).toEqual({ kind: "legacy" });
+    expect(first({}).defaultMachine).toBeNull();
+    expect(first({}).manualOnly).toBe(false);
+    expect(first({ remembered: { deviceId: "sen-1" }, clientLastMachine: { deviceId: null } }), "saved machines stay").toMatchObject({ remembered: { deviceId: "sen-1" }, clientLastMachine: { deviceId: null } });
+    for (const [why, devices] of [["alone", [pur]], ["switched off", [pur, junior]], ["taken out of service", [pur, dev("sen-1", SEN, { retiredAt: "2026-11-01T00:00:00Z" })]]] as const) {
+      expect(first({ devices: [...devices] }).defaultMachine, why).toEqual({ kind: "legacy" });
+    }
+    expect(first({ isSelectable: (d) => d.deviceId !== "sen-1" }).defaultMachine, "cannot be charted on").toEqual({ kind: "legacy" });
   });
   it("a default with nothing the picker can show gives way to the only machine left, or to nothing", () => {
     expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: [pur] }).defaultMachine).toEqual({ kind: "legacy" });

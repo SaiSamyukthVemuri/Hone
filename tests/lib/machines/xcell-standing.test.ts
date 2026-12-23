@@ -20,7 +20,7 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-import { readXcellStanding, XCELL_ONLY_PROGRAMMES } from "@/lib/machines/xcell-standing";
+import { readMostlyOnXcell, readXcellStanding, XCELL_ONLY_PROGRAMMES } from "@/lib/machines/xcell-standing";
 import { selectableApilusModalities } from "@/lib/machines/apilus-modality-options";
 const PUR = "dectro-apilus:xcell-pur";
 const XCELL = "dectro-apilus:xcell";
@@ -92,5 +92,26 @@ describe("readXcellStanding (a studio with no live xCell unit)", () => {
     const xcell = [...selectableApilusModalities("thermo", "Apilus xCell Pur", null), ...selectableApilusModalities("blend", "Apilus xCell Pur", null)];
     const others = ["Apilus Senior 3G", "Apilus Junior 3G"].flatMap((m) => ["thermo", "blend"].flatMap((mode) => selectableApilusModalities(mode, m, null)));
     expect([...XCELL_ONLY_PROGRAMMES].sort()).toEqual(xcell.filter((p) => !others.includes(p)).sort());
+  });
+});
+
+describe("readMostlyOnXcell (a studio with a live xCell unit beside another machine)", () => {
+  const mostly = (saved: Answer | Error) => { db.answers = { session_blocks: saved }; return readMostlyOnXcell("s1"); };
+  it("is the same measure: more than half of the latest twenty areas, from at least five visits", async () => {
+    expect(await mostly(none)).toBe(false);
+    expect(await mostly(found(areas(4, PUR)))).toBe(false);
+    expect(await mostly(found(areas(5, PUR)))).toBe(true);
+    expect(await mostly(found([...areas(10, PUR), ...areas(10, SENIOR)]))).toBe(false);
+    expect(await mostly(found([...areas(11, PUR), ...areas(9, SENIOR)]))).toBe(true);
+    expect(db.calls).toContain("session_blocks.limit:20");
+    expect(db.calls).toContain("session_blocks.eq:studio_id,s1");
+  });
+  it("does not look at retired units, so a studio that replaced its xCell is not held back", async () => {
+    await mostly(found(areas(9, PUR)));
+    expect(db.calls.some((c) => c.startsWith("studio_machines"))).toBe(false);
+  });
+  it("a failed read is a no, so the practitioner is asked", async () => {
+    expect(await mostly(failed)).toBe(false);
+    expect(await mostly(new Error("network"))).toBe(false);
   });
 });

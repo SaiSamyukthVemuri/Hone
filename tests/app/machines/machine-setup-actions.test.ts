@@ -89,8 +89,8 @@ vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
 const CLIENT_LAST = vi.hoisted(() => ({ value: null as { profileId: string | null; deviceId: string | null; modeKey: string | null } | null }));
 vi.mock("@/lib/sessions/client-last-machine", () => ({ readClientLastMachine: async () => CLIENT_LAST.value }));
 // The evidence for an xCell with no registered unit is its own query; here it is a controlled value.
-const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[] }));
-vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; } }));
+const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[], mostly: false, mostlyReads: 0 }));
+vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; }, readMostlyOnXcell: async () => { XCELL.mostlyReads += 1; return XCELL.mostly; } }));
 // The owner's machine switches (a database read as the signed-in user); here a controlled value for the XCell Pur switch, with Senior on and the
 // default an enabled model. The default is "unavailable" (no settings), which is the old behaviour.
 const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean; seniorDefault?: true; seniorOff?: true } | { failed: true } }));
@@ -224,6 +224,8 @@ beforeEach(() => {
   XCELL.value = "none";
   XCELL.reads = 0;
   XCELL.beside = [];
+  XCELL.mostly = false;
+  XCELL.mostlyReads = 0;
   ROLLOUT.value = "on";
   ROLLOUT.reads = 0;
   SESSION.current = null;
@@ -3022,7 +3024,23 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       await actions.loadMachineSetupContext(NEW_SETUP);
       arrange([]);
       await actions.loadMachineSetupContext(EXISTING);
-      expect(XCELL.reads).toBe(0);
+      expect([XCELL.reads, XCELL.mostlyReads]).toEqual([0, 0]);
+    });
+    it("a registered Pur beside a Senior: the studio's latest areas decide, and only a new area with the xCell default asks for them", async () => {
+      arrange([purRow(), seniorRow()]);
+      for (const [mostly, machine] of [[false, null], [true, { kind: "legacy" }]] as const) {
+        XCELL.mostly = mostly;
+        const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+        expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([machine, false]);
+      }
+      expect(XCELL.mostlyReads).toBe(2);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual(SENIOR);
+      SWITCH.value = { available: true, enabled: true, seniorOff: true };
+      XCELL.mostly = false;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "the Senior is switched off").toEqual({ kind: "legacy" });
+      await actions.loadMachineSetupContext(EXISTING);
+      expect(XCELL.mostlyReads).toBe(2);
     });
     it("settings that could not be read: a remembered Senior stays listed but nothing is chosen; an existing area is unaffected", async () => {
       arrange([seniorRow()]);

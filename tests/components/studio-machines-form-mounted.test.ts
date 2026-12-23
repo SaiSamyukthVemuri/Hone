@@ -45,9 +45,17 @@ describe("the Dectro machines card", () => {
     const order = [...host!.querySelectorAll('[data-testid="studio-machine-default"], [role="switch"]')].map((e) => e.getAttribute("data-testid"));
     expect(order[0]).toBe("studio-machine-default");
   });
-  it("says when the default is used, not that it always is", () => {
-    mount({ enabled: [PUR, SEN], defaultModel: PUR });
-    expect(host!.textContent).toContain("Used for new treatment areas when no earlier machine applies.");
+  it("says when the default is used, and that an xCell beside another machine is not used until the studio mostly charts on it", () => {
+    const usual = "Used for new treatment areas when no earlier machine applies.";
+    const beside = "With a second machine on, the practitioner chooses for new treatment areas until the studio mostly charts on the xCell.";
+    mount({ enabled: [PUR], defaultModel: PUR });
+    expect(host!.textContent).toContain(usual);
+    act(() => sw(SEN).click());
+    expect(host!.textContent).toContain(beside);
+    expect(host!.textContent).not.toContain(usual);
+    pick(SEN);
+    expect(host!.textContent).toContain(usual);
+    expect(host!.textContent).not.toContain(beside);
   });
   it("the Default dropdown lists only the machines that are on, and the Default badge sits on that machine's row", () => {
     mount({ enabled: [PUR, SEN], defaultModel: SEN });

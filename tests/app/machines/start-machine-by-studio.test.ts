@@ -213,6 +213,44 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
     });
   });
 
+  describe("a registered xCell Pur beside it, and the xCell is the stored default", () => {
+    const pur = unit("pur-1", PUR);
+    const units = [...one, pur];
+    const onThePur = (client = "x"): Area => ({ machine: { machine_profile_id: PUR, studio_machine_id: "pur-1", machine_mode_key: "multiplex" }, client });
+    it.each([["nothing", [] as Area[]], ["its own machine", times(8, () => own(OWN))], ["areas that name no machine", times(40, unnamed)], ...STRAY])("the practitioner chooses: %s", async (_n, history) => {
+      expect(await start({ units, switches: on(PUR, OWN), history })).toBe("chooses");
+      expect(await start({ units: [...units, unit("other-1", OTHER)], switches: on(PUR, OWN, OTHER), history }), "three machines").toBe("chooses");
+      expect(await start({ units, history }), "settings off").toBe("chooses");
+    });
+    it.each([...XCELL, ["ten areas on the registered unit", times(10, onThePur)] as [string, Area[]]])("starts on the xCell it really charts on: %s", async (_n, history) => {
+      expect(await start({ units, switches: on(PUR, OWN), history })).toBe("xCell");
+      expect(await start({ units: [...units, unit("pur-old", PUR, GONE)], switches: on(PUR, OWN), history }), "it replaced an older Pur").toBe("xCell");
+    });
+    it("a machine that is switched off or taken out of service is no choice, so the xCell starts", async () => {
+      for (const history of [[], times(12, () => own(OWN))]) {
+        expect(await start({ units, switches: on(PUR), history }), "switched off").toBe("xCell");
+        expect(await start({ units: [pur, unit("own-1", OWN, GONE)], switches: on(PUR, OWN), history }), "out of service").toBe("xCell");
+      }
+    });
+    it("the client's last machine and the machine of this visit still come first", async () => {
+      const history = [...times(12, () => own(OWN)), xcell("stray")];
+      const settings = { units, switches: on(PUR, OWN) };
+      expect(await start({ ...settings, history, client: "stray" }), "last on the xCell").toBe("xCell");
+      expect(await start({ ...settings, history: times(10, onThePur).concat(own(OWN)), client: "own" }), "last on its own machine").toBe("own-1");
+      expect(await start({ ...settings, history: [...times(12, () => own(OWN)), thisVisit(xcell())] }), "the xCell in this visit").toBe("xCell");
+      expect(await start({ ...settings, history: [...times(12, xcell), thisVisit(own(OWN))] }), "its own machine in this visit").toBe("own-1");
+    });
+    it("another default of the owner always wins", async () => {
+      for (const [name, history] of [...STRAY, ...XCELL]) expect(await start({ units, switches: on(OWN, OWN), history }), name).toBe("own-1");
+    });
+    it("the history cannot be read: the practitioner chooses, and the panel is not turned manual", async () => {
+      expect(await start({ units, switches: on(PUR, OWN), history: times(10, xcell), fail: "history" })).toBe("chooses");
+      const ctx = await actions.loadMachineSetupContext({ clientId: "new", sessionId: "s-new" });
+      expect(ctx.manualMachineOnly).toBe(false);
+      expect(await start({ units, switches: on(PUR, OWN), history: times(10, xcell), client: "x", fail: "history" }), "the client's last machine").toBe("xCell");
+    });
+  });
+
   describe("its only machine was taken out of service", () => {
     const gone = [unit("own-1", OWN, GONE)];
     it("and it never charted on an xCell: the practitioner chooses", async () => {
@@ -242,9 +280,14 @@ describe("a studio with nothing registered and nothing retired", () => {
   it("the list of retired machines cannot be read: its Pur may be retired, so the practitioner chooses", async () => {
     expect(await start({ switches: on(PUR), history: [xcell()], fail: "retired" })).toBe("chooses");
   });
-  it("a registered Pur starts on the xCell, also beside a Senior", async () => {
-    expect(await start({ units: [unit("pur-1", PUR)], switches: on(PUR) })).toBe("xCell");
-    expect(await start({ units: [unit("pur-1", PUR), unit("sen-1", SEN)], switches: on(PUR, SEN) })).toBe("xCell");
+  it.each([["nothing", [] as Area[]], ["one xCell area", [xcell()]], ["many xCell areas", times(30, xcell)], ["areas that name no machine", times(6, unnamed)], ["many areas in one visit", times(8, () => ({ ...xcell(), visit: "one" }))]])("a studio with only a registered Pur always starts on it: %s", async (_n, history) => {
+    for (const units of [[unit("pur-1", PUR)], [unit("pur-1", PUR), unit("pur-old", PUR, GONE)]]) {
+      for (const fail of ["", "history", "retired"]) {
+        expect(await start({ units, switches: on(PUR), history, fail }), `settings on, ${fail}`).toBe("xCell");
+        expect(await start({ units, switches: on(PUR, SEN, JUN), history, fail }), `every model on, ${fail}`).toBe("xCell");
+        expect(["xCell", "pur-1"], `settings off, ${fail}`).toContain(await start({ units, history, fail }));
+      }
+    }
   });
   it("a retired Pur: the practitioner chooses", async () => {
     expect(await start({ units: [unit("pur-old", PUR, GONE)], switches: on(PUR), history: times(10, xcell) })).toBe("chooses");
