@@ -191,7 +191,10 @@ it("a receptionist gains neither the machine settings nor the tax settings", asy
     await beforeGraduation(q);
     const s = await ownedStudio(q);
     const desk = await person(q);
+    // A fixture row: production also carries the front desk seat gate of 0390. This file is about settings, not seats, so the seat triggers are skipped here.
+    await q("set local session_replication_role = replica");
     await q("insert into public.studio_receptionists(studio_id,user_id,display_name,active) values ($1,$2,'Synthetic desk',true)", [s.id, desk]);
+    await q("set local session_replication_role = origin");
     await q(up);
     expect(await signedInAs(q, s.owner, "select * from public.get_studio_machine_choices()"), "control: the owner reads them").toHaveLength(4);
     expect(await signedInAs(q, desk, "select * from public.get_studio_machine_choices()")).toEqual([]);
