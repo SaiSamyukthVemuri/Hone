@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { act, createElement, type ComponentProps } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -63,10 +63,9 @@ describe("what a person chose on the dashboard", () => {
 });
 
 const page = (open: boolean) =>
-  createElement(Overview, { open, children: [
-    createElement(OverviewToggle, { key: "toggle" }),
-    createElement(OverviewPart, { key: "tiles", part: "tiles", children: createElement("p", null, open ? "figures" : "frames") }),
-  ] });
+  createElement(Overview, { open } as ComponentProps<typeof Overview>,
+    createElement(OverviewToggle),
+    createElement(OverviewPart, { part: "tiles" } as ComponentProps<typeof OverviewPart>, createElement("p", null, open ? "figures" : "frames")));
 
 describe("Show overview", () => {
   let root: Root;

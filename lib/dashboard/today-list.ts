@@ -104,7 +104,7 @@ export function sortFold(folds: Folds, name: FoldName, rows: readonly TodayRow[]
     : { waiting: new Set(kept("waiting", "due")), finished: new Set([...folds.finished, ...kept("waiting", "done")]) };
 }
 
-// Constraint: a fold that is open keeps its visits, whatever is paid meanwhile. It is sorted again when it is closed.
+// Constraint: an open fold keeps its visits, whatever is paid meanwhile, and is sorted once it is closed.
 export function foldsNow(folds: Folds, shown: FoldsShown, rows: readonly TodayRow[]): Folds {
   return FOLDS.reduce((at, name) => (shown[name] ? at : sortFold(at, name, rows)), folds);
 }
