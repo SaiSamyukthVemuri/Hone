@@ -10,6 +10,7 @@ import { safeLog } from "@/lib/logging/safe-log";
 import {
   isPractitionerMethod,
   isSettlementMethod,
+  SETTLEMENT_ACTION_LABEL,
   SETTLEMENT_RESULT_MESSAGE,
   type SettlementMethod,
   type SettlementResultCode,
@@ -22,11 +23,13 @@ const VISIT_BILLED =
 const JURISDICTION_MISSING =
   "This studio's payment country and currency have not been confirmed yet, so nothing was recorded. Contact Hone support to finish payment setup.";
 
+const METHOD_UNAVAILABLE = `E-transfer is not used for a US studio, so nothing was recorded. Choose "${SETTLEMENT_ACTION_LABEL.paid_other_external}" instead.`;
+
 export type SettlementActionResult =
   | { ok: true; code: SettlementResultCode; message: string; settlementId: string | null }
   | {
       ok: false;
-      code: SettlementResultCode | "unavailable" | "payment_jurisdiction_missing" | "visit_billed";
+      code: SettlementResultCode | "unavailable" | "payment_jurisdiction_missing" | "visit_billed" | "settlement_method_unavailable";
       message: string;
     };
 
@@ -36,10 +39,12 @@ function classifyRpcError(error: { code?: string; message?: string }): {
   dbCode: string;
   jurisdictionMissing: boolean;
   visitBilled: boolean;
+  methodUnavailable: boolean;
 } {
   return {
     dbCode: dbErrorCode(error),
     visitBilled: error.code === "PY004" || (typeof error.message === "string" && error.message.startsWith("visit_is_billed:")),
+    methodUnavailable: typeof error.message === "string" && error.message.startsWith("settlement_method_unavailable:"),
     jurisdictionMissing:
       typeof error.message === "string" &&
       error.message.startsWith("payment_jurisdiction_missing:"),
@@ -48,9 +53,10 @@ function classifyRpcError(error: { code?: string; message?: string }): {
 
 function rpcFailure(
   action: SettlementAction,
-  failed: { dbCode: string; jurisdictionMissing: boolean; visitBilled: boolean },
+  failed: { dbCode: string; jurisdictionMissing: boolean; visitBilled: boolean; methodUnavailable: boolean },
 ): SettlementActionResult {
   if (failed.visitBilled) return { ok: false, code: "visit_billed", message: VISIT_BILLED };
+  if (failed.methodUnavailable) return { ok: false, code: "settlement_method_unavailable", message: METHOD_UNAVAILABLE };
   if (failed.jurisdictionMissing) {
     safeLog.error(
       JSON.stringify({

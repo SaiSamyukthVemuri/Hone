@@ -4,19 +4,25 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const role = vi.hoisted(() => ({ value: "owner" }));
 const rpc = vi.hoisted(() => vi.fn(async (..._a: unknown[]): Promise<{ data: unknown; error: unknown }> => ({ data: { ok: true, changed: true }, error: null })));
 vi.mock("@/lib/supabase/queries", () => ({
-  requirePractitionerWithStudio: vi.fn(async () => ({ practitioner: { role: role.value }, studio: { id: "studio-1" } })),
+  requirePractitionerWithStudio: vi.fn(async () => ({ practitioner: { role: role.value }, studio: { id: "studio-1", timezone: "America/Toronto" } })),
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn(async () => ({ rpc })) }));
+const loader = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/dashboard/unpaid-attention", () => ({ loadUnpaidAttention: loader }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }), redirect: vi.fn() }));
 vi.mock("next/link", () => ({ default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never), useLinkStatus: () => ({ pending: false }) }));
 const { dismissAttentionAction, restoreAttentionAction } = await import("@/app/(app)/dashboard/attention-actions");
 const { NeedsAttentionPanel } = await import("@/app/(app)/dashboard/needs-attention-panel");
 const { buildNeedsAttention } = await import("@/lib/dashboard/needs-attention-model");
+const OWED = { appointmentId: "a1", clientId: "c2", clientName: "Bo Client", endsAt: "2026-11-01T15:00:00Z", balance: { kind: "owed", outstandingCents: 5000, currency: "cad" } };
 beforeEach(() => {
   vi.stubEnv("HONE_DASHBOARD_DISMISSALS_ENABLED", "true");
+  vi.stubEnv("HONE_DASHBOARD_UNPAID_ENABLED", "true");
   role.value = "owner";
   rpc.mockClear();
+  loader.mockReset();
+  loader.mockResolvedValue({ ok: true, items: [OWED], windowDays: null, notReturned: 0, unlisted: 0 });
 });
 describe("dismiss and restore actions are owner-only on the server", () => {
   it("refuse a non-owner before the database is called", async () => {
@@ -32,11 +38,31 @@ describe("dismiss and restore actions are owner-only on the server", () => {
     expect(await restoreAttentionAction("bad key")).toEqual({ ok: false, code: "invalid_item" });
     expect(rpc).not.toHaveBeenCalled();
   });
-  it("send exactly the studio, key and token to the owner-only commands, and nothing money-shaped", async () => {
-    await dismissAttentionAction("unpaid:a1", "c5000");
+  it("send exactly the studio, key and token to the owner-only commands", async () => {
+    await dismissAttentionAction("intake:c1:intake_review", "t1");
     await restoreAttentionAction("unpaid:a1");
-    expect(rpc).toHaveBeenNthCalledWith(1, "dismiss_attention_item", { p_studio: "studio-1", p_item_key: "unpaid:a1", p_instance_token: "c5000" });
+    expect(rpc).toHaveBeenNthCalledWith(1, "dismiss_attention_item", { p_studio: "studio-1", p_item_key: "intake:c1:intake_review", p_instance_token: "t1" });
     expect(rpc).toHaveBeenNthCalledWith(2, "restore_attention_item", { p_studio: "studio-1", p_item_key: "unpaid:a1" });
+    expect(loader).not.toHaveBeenCalled();
+  });
+  it("an unpaid reminder: the server reads what is owed for that one visit and ignores what the browser sent", async () => {
+    expect(await dismissAttentionAction("unpaid:a1", "c999999")).toEqual({ ok: true });
+    expect(loader).toHaveBeenCalledWith(expect.objectContaining({ studioId: "studio-1", viewerIsOwner: true, windowDays: null, appointmentId: "a1" }));
+    expect(rpc).toHaveBeenCalledWith("dismiss_attention_item", { p_studio: "studio-1", p_item_key: "unpaid:a1", p_instance_token: "c5000" });
+  });
+  it("an unpaid reminder is not dismissed when nothing is owed, the amount is unknown, the read fails or the feature is off", async () => {
+    const items = (list: unknown[]) => ({ ok: true, items: list, windowDays: null, notReturned: 0, unlisted: 0 });
+    loader.mockResolvedValueOnce(items([]));
+    expect(await dismissAttentionAction("unpaid:a1", "1")).toEqual({ ok: false, code: "invalid_item" });
+    loader.mockResolvedValueOnce(items([{ ...OWED, balance: { kind: "unavailable" } }]));
+    expect(await dismissAttentionAction("unpaid:a1", "1")).toEqual({ ok: false, code: "invalid_item" });
+    loader.mockResolvedValueOnce({ ok: false });
+    expect(await dismissAttentionAction("unpaid:a1", "1")).toEqual({ ok: false, code: "unavailable" });
+    loader.mockRejectedValueOnce(new Error("42501"));
+    expect(await dismissAttentionAction("unpaid:a1", "1")).toEqual({ ok: false, code: "unavailable" });
+    vi.stubEnv("HONE_DASHBOARD_UNPAID_ENABLED", "false");
+    expect(await dismissAttentionAction("unpaid:a1", "1")).toEqual({ ok: false, code: "unavailable" });
+    expect(rpc).not.toHaveBeenCalled();
   });
   it("a database refusal or error is a plain code, never ok", async () => {
     rpc.mockResolvedValueOnce({ data: { ok: false, code: "refused" }, error: null });
@@ -51,20 +77,20 @@ describe("the panel", () => {
     intakesAwaitingReview: [{ clientId: "c1", clientName: "Ada Client", submittedAt: "2026-10-30T10:00:00Z" } as never],
     todo: { items: [], moreCount: 0 } as never,
     unpaid: [
-      { appointmentId: "a1", clientId: "c2", clientName: "Bo Client", endsAt: "2026-11-01T15:00:00Z", balance: { kind: "owed", outstandingCents: 5000, currency: "cad" } },
+      { appointmentId: "a1", clientId: "c2", clientName: "Bo Client", endsAt: "2026-11-01T15:00:00Z", balance: { kind: "owed" } },
       { appointmentId: "a2", clientId: "c3", clientName: "Cy Client", endsAt: "2026-11-01T16:00:00Z", balance: { kind: "unavailable" } },
     ],
   });
   const render = (over: Record<string, unknown> = {}) => renderToStaticMarkup(createElement(NeedsAttentionPanel, { needs: model, dismissalsEnabled: true, ...over } as never));
-  it("owner: Dismiss on dismissable items; the unpaid amount is the authoritative figure; an unknown balance reads Amount unavailable and has no Dismiss", () => {
+  it("owner: Dismiss on dismissable items; an unpaid visit is words only; an unknown balance has no Dismiss", () => {
     const html = render({ isOwner: true });
-    expect(html).toContain("Hone can see $50.00 CAD still owed");
-    expect(html).toContain("Amount unavailable");
+    expect(html).toContain("Visit not fully paid");
+    expect(html).toContain("Payment could not be checked");
     expect(html.match(/data-testid="attention-dismiss"/g)).toHaveLength(2);
-    expect(html).not.toMatch(/\$0\.00 still owed/);
+    expect(html).not.toMatch(/[$€£]|\bCAD\b|\bUSD\b|\d+\.\d{2}|amount/i);
   });
   it("non-owner: no Dismiss, no Dismissed view, even if rows were passed", () => {
-    const html = render({ isOwner: false, dismissed: [{ itemKey: "k", instanceToken: "1", who: "X", label: "L", detail: null, kind: "studio", href: "/h", actionLabel: "Open" }] });
+    const html = render({ isOwner: false, dismissed: [{ itemKey: "k", who: "X", label: "L", detail: null, kind: "studio", href: "/h", actionLabel: "Open" }] });
     expect(html).not.toContain("attention-dismiss");
     expect(html).not.toContain("attention-restore");
   });

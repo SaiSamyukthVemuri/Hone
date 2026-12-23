@@ -2,9 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   attentionIdentity, attentionInstanceToken, attentionItemKey, unpaidItemKey,
 } from "@/lib/dashboard/attention-identity";
-import {
-  isDismissed, partitionByDismissal, unpaidStaysDismissed,
-} from "@/lib/dashboard/attention-dismissal";
+import { isDismissed, partitionByDismissal } from "@/lib/dashboard/attention-dismissal";
+import { unpaidStaysDismissed } from "@/lib/dashboard/unpaid-dismissal";
 import { readFileSync } from "node:fs";
 const intake = { id: "intake:c1:intake_review", kind: "intake_review" as const };
 const charting = { id: "appointment:c1:a1:charting", kind: "charting" as const };
