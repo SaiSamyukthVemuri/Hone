@@ -50,7 +50,7 @@ export function PortalHomeLayout(props: Props) {
           <div className={styles.brand}><span className={styles.mark} aria-hidden="true">H</span>
             <div><strong>{studioName}</strong><small>Signed in · {firstName}</small></div>
           </div>
-          <form className={styles.logout} action={portalLogoutAction}><Button type="submit" variant="quiet" size="sm">Sign out</Button></form>
+          <form className={styles.logout} action={portalLogoutAction}><Button type="submit" variant="quiet" className="!px-2">Sign out</Button></form>
         </>}
         greeting={<PortalGreeting {...props} />}
         contact={props.contactHref && <div className={styles.contact}>
@@ -73,7 +73,7 @@ export function PortalHomeLayout(props: Props) {
                       <div><strong>{visit.serviceName}</strong> · {visit.minutes} min
                         <p>{new Intl.DateTimeFormat("en", { dateStyle: "long", timeZone: props.timezone }).format(new Date(visit.startsAt))}</p>
                       </div>
-                      <span className={styles.badge}>{visit.status === "completed" ? "Completed" : "Cancelled"}</span>
+                      <span className={styles.badge} data-tone={visit.status === "completed" ? "done" : undefined}>{visit.status === "completed" ? "Completed" : "Cancelled"}</span>
                     </li>
                   ))}</ul>}
               </section>

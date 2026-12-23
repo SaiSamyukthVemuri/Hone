@@ -15,7 +15,7 @@ export default async function ProfileSettingsPage() {
     : { metadata: null, readiness: "disconnected" as const };
 
   return (
-    <section className="flex flex-col gap-8">
+    <section className="flex flex-col gap-4">
       <div>
         <h2 tabIndex={-1} data-settings-heading className="text-xl font-medium outline-none">Personal details</h2>
         <p className="mt-1 text-sm text-neutral-500">

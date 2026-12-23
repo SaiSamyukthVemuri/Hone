@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, type E2eSeed } from "./helpers/seed";
+import { settled } from "./helpers/settled";
 let seed: E2eSeed;
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
@@ -10,11 +11,14 @@ const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 const underline = (l: Locator) => l.evaluate((e) => getComputedStyle(e).textDecorationLine);
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
+  await settled(row);
   const rest = await bg(row);
   await row.hover();
+  await settled(row);
   const hover = await bg(row);
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
+  await settled(row);
   const pressed = await bg(row);
   await page.mouse.move(1, 1);
   await page.mouse.up();

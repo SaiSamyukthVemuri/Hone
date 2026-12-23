@@ -166,6 +166,7 @@ function renderControl(
           <button
             key={opt.v}
             type="button"
+            aria-pressed={sel === opt.v}
             onClick={() => onChange(opt.v)}
             className={`min-h-[44px] flex-1 rounded-md border px-4 py-2 text-sm font-medium ${
               sel === opt.v
@@ -188,6 +189,7 @@ function renderControl(
             <button
               key={opt.value}
               type="button"
+              aria-pressed={selected}
               onClick={() => onChange(opt.value)}
               className={`min-h-[44px] rounded-md border px-4 py-3 text-left text-sm ${
                 selected
@@ -215,6 +217,7 @@ function renderControl(
             <button
               key={opt.value}
               type="button"
+              aria-pressed={isSel}
               onClick={() => {
                 if (isNone) {
                   onChange(isSel ? [] : [noneValue]);
