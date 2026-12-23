@@ -356,7 +356,7 @@ export async function loadMachineSetupContext(input: {
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
     clientLastMachine = validateClientLastMachine({
-      last: await readClientLastMachine(input.clientId),
+      last: await readClientLastMachine(input.clientId, input.sessionId),
       scope,
       devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,

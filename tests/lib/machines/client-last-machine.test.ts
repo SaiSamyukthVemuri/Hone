@@ -43,6 +43,17 @@ describe("validateClientLastMachine", () => {
     expect(carried([DEVICE]), "beside another machine one client's area is not enough").toEqual([legacy, legacy, null, null, null]);
     expect(carried([{ ...DEVICE, retiredAt: "2026-01-01" }]), "a retired unit is no longer registered").toEqual([legacy, legacy, legacy, null, null]);
   });
+  it("an xCell area of this visit carries on, also as MultiPlex without a unit, unless the studio retired its Pur", () => {
+    const legacy = { deviceId: null, modeKey: null, legacy: true };
+    const named = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true as const };
+    const multiplex = { profileId: "dectro-apilus:xcell-pur", deviceId: "no-unit", modeKey: "multiplex", thisVisit: true as const };
+    for (const last of [named, multiplex]) {
+      expect((["owned", "used", "none", "unknown", "removed"] as const).map((xcell) => validateClientLastMachine({ ...base, xcell, last }))).toEqual([legacy, legacy, legacy, legacy, null]);
+      expect(validateClientLastMachine({ ...base, legacyProfileId: null, last }), "xCell not offered").toBeNull();
+    }
+    expect(validateClientLastMachine({ ...base, last: { ...multiplex, thisVisit: undefined } }), "an earlier visit").toBeNull();
+    expect(validateClientLastMachine({ ...base, last: { ...multiplex, profileId: "fixture:last" } }), "another machine that is gone").toBeNull();
+  });
 });
 const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");
 describe("the reads and the use are scoped", () => {
