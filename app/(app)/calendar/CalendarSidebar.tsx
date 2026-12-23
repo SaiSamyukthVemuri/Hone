@@ -256,7 +256,7 @@ export function CalendarSidebar({
         className={asideClass}
       >
         <div className="flex flex-col gap-4 md:sticky md:top-4 md:max-h-[calc(100dvh-8rem)] md:overflow-y-auto md:px-1">
-          <div className="grid grid-cols-2 gap-1 rounded-lg bg-surface-sunken p-1" role="group" aria-label="Calendar sidebar mode">
+          <div className="grid grid-cols-2 gap-1 rounded-lg bg-neutral-100 p-1 dark:bg-neutral-900" role="group" aria-label="Calendar sidebar mode">
             <Button size="sm" variant={mode === "browse" ? "secondary" : "quiet"} aria-pressed={mode === "browse"}
               onClick={() => { setMode("browse"); clearOpening(); leaveRebook(false); }}>Browse</Button>
             <Button size="sm" variant={mode === "find" ? "secondary" : "quiet"} aria-pressed={mode === "find"}
@@ -278,7 +278,7 @@ export function CalendarSidebar({
             selectionParam={selectionParam}
           />
           <section aria-label="Practitioners" data-testid="calendar-sidebar-practitioners">
-            <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">Practitioners</h2>
+            <h2 className="mb-2 text-xs font-medium text-neutral-500">Practitioners</h2>
             <ul className="flex flex-col gap-1">
               {practitioners.map((p) => (
                 <li key={p.id} data-testid="calendar-sidebar-practitioner" data-practitioner-id={p.id}>
@@ -299,7 +299,7 @@ export function CalendarSidebar({
             </ul>
           </section>
           <details open data-testid="calendar-time-insights" className="group rounded-md border border-neutral-200 dark:border-neutral-800">
-            <summary className="cursor-pointer select-none px-3 py-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+            <summary className="cursor-pointer select-none px-3 py-2 text-xs font-medium text-neutral-500">
               Time insights
             </summary>
             <div className="flex flex-col gap-1 px-3 pb-3" title={INSIGHTS_RULE}>
@@ -338,7 +338,7 @@ export function CalendarSidebar({
             <span aria-hidden="true">☰</span>
             {expanded ? "Hide calendars" : "Calendars"}
           </button>
-          <Button size="sm" onClick={() => { clearOpening(); leaveRebook(true); findTimeMode(); }}>+ Appointment</Button>
+          <Button size="sm" variant="primary" onClick={() => { clearOpening(); leaveRebook(true); findTimeMode(); }}>+ Appointment</Button>
         </div>
         {rebook && <DashboardRebookSummary rebook={rebook} />}
         {children}

@@ -358,8 +358,9 @@ export default async function CalendarPage({
       <CalendarOpeningBooking date={initialSelectedDate} clientId={rebookSource?.clientId} clients={drawerClients}
         services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={studio.practitioner_capacity_enabled === true} viewer={{id: practitioner.id, name: practitioner.display_name}} />
+      <div className="flex flex-wrap items-center justify-between gap-3 empty:hidden">
       <CalendarBlockTime key={initialSelectedDate} showTrigger={byPractitioner} date={initialSelectedDate} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner} currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
-      {multiPersonWeek && <nav aria-label="Week layout" className="flex w-fit gap-1 rounded-lg bg-neutral-100 p-1 text-sm">
+      {multiPersonWeek && <nav aria-label="Week layout" className="order-first flex w-fit gap-0.5 rounded-lg bg-neutral-100 p-0.5 text-sm">
         {[{ label: "By practitioner", grid: false }, { label: "Time grid", grid: true }].map(({ label, grid }) => {
           const query = new URLSearchParams({ view: "week", day: initialSelectedDate });
           if (grid) query.set("layout", "grid");
@@ -369,6 +370,7 @@ export default async function CalendarPage({
             pendingLabel={`Opening ${label}…`} className="inline-flex items-center min-h-11 pointer-fine:min-h-0 rounded-md px-3 py-1.5 aria-[current=page]:bg-white aria-[current=page]:font-semibold aria-[current=page]:shadow-sm">{label}</PendingLink>;
         })}
       </nav>}
+      </div>
       {days.some((date, dow) => availabilityForDate(date, dow).hoursVary) && (
         <p className="text-sm text-neutral-600">
           Hours vary by practitioner. Check availability for the practitioner you select when booking.
@@ -824,8 +826,10 @@ async function renderTeamDayView(opts: {
       <CalendarOpeningBooking date={date} clientId={rebookSource?.clientId} clients={drawerClients}
         services={services} studioTimezone={studio.timezone} timeFormat={timeFormat} isOwner={isOwner}
         capacityEnabled={capacityEnabled} viewer={{id: practitioner.id, name: practitioner.display_name}} />
+      <div className="flex justify-end empty:hidden">
       <CalendarBlockTime date={date} studioTimezone={studio.timezone} blockScopeNames={blockScopeNames} isOwner={isOwner}
         currentPractitionerId={practitioner.id} currentPractitionerName={practitioner.display_name} />
+      </div>
       {notWorking.length > 0 && (
         <p data-testid="team-day-not-working" className="text-sm text-neutral-600 dark:text-neutral-400">
           Not working today: {notWorking.map((p) => p.name).join(", ")}

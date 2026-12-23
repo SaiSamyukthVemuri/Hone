@@ -721,7 +721,7 @@ export function DayColumn({
                   />
                 )}
                 {serviceName && (
-                  <div className="truncate text-[10px] opacity-70">
+                  <div className="truncate text-[10px] opacity-90">
                     {serviceName}
                   </div>
                 )}
@@ -736,7 +736,7 @@ export function DayColumn({
                   />
                 )}
                 {clientName}{" "}
-                <span className="font-normal tabular-nums opacity-70">
+                <span className="font-normal tabular-nums opacity-90">
                   {timeRange}
                   {trailingTag ? ` · ${trailingTag}` : ""}
                 </span>
@@ -926,7 +926,7 @@ function BlockoutCard({
           <div className="truncate font-medium">
             {purpose && <span aria-hidden="true" className="mr-1">{purpose.glyph}</span>}{label}
             {scope && <span data-block-scope="" className="font-normal"> · {scope}</span>}{" "}
-            <span className="opacity-70">· {startLocal}–{endLocal}</span>
+            <span className="opacity-90">· {startLocal}–{endLocal}</span>
           </div>
         )}
       </div>

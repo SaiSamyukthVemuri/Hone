@@ -20,7 +20,7 @@ type Props = {
 };
 
 const navItem = "flex min-h-11 items-center gap-2.5 rounded-md px-2.5 py-2 text-sm hover:bg-surface-sunken focus-visible:outline-2";
-const selected = "border-l-2 border-fg bg-surface-sunken font-medium";
+const selected = "bg-neutral-100 font-medium dark:bg-neutral-900";
 const shellControl = cx(CONTROL_MIN_TOUCH, "min-w-[44px] pointer-fine:min-h-10");
 
 export function SettingsShell({ sections, reachable = [], studioName, roleLabel, children }: Props) {
@@ -147,7 +147,7 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
         {["Studio settings", "Personal settings"].map(scope => {
           const groups = sections.filter(group => (scope === "Personal settings") === (group.name === "My profile"));
           return groups.length ? <div key={scope} role="group" aria-labelledby={dialogId + location + scope.replace(" ", "-")}>
-            <p id={dialogId + location + scope.replace(" ", "-")} className="px-2.5 pt-4 pb-1.5 text-xs font-semibold tracking-wide text-fg-muted">{scope}</p>
+            <p id={dialogId + location + scope.replace(" ", "-")} className="px-2.5 pt-4 pb-1.5 text-xs font-medium text-fg-muted">{scope}</p>
             {groups.map(group => <PendingLink pendingLabel="Loading settings…" key={group.name} href={group.links[0].href}
               aria-current={section === group ? "location" : undefined}
               className={navItem + (section === group ? " " + selected : "")}>
@@ -170,9 +170,9 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
         requestAnimationFrame(() => target?.focus({ preventScroll: true }));
       }}>
         <HashRedirect />
-        <aside aria-label="Settings navigation" className="hidden min-w-0 self-start border-r border-line pr-3 min-[911px]:sticky min-[911px]:top-[calc(var(--settings-top,4.5rem)_+_.75rem)] min-[911px]:block min-[911px]:max-h-[calc(100dvh_-_var(--settings-top,4.5rem)_-_var(--settings-tail,4.5rem)_-_1rem)] min-[911px]:overflow-y-auto">
+        <aside aria-label="Settings navigation" className="hidden min-w-0 self-start pr-3 min-[911px]:sticky min-[911px]:top-[calc(var(--settings-top,4.5rem)_+_.75rem)] min-[911px]:block min-[911px]:max-h-[calc(100dvh_-_var(--settings-top,4.5rem)_-_var(--settings-tail,4.5rem)_-_1rem)] min-[911px]:overflow-y-auto">
           <div className="mb-4 flex items-center gap-3 border-b border-line pb-4">
-            <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-lg bg-fg font-semibold text-white">{studioName.trim().slice(0,1)}</span>
+            <span aria-hidden className="grid size-9 shrink-0 place-items-center rounded-md bg-fg font-semibold text-white">{studioName.trim().slice(0,1)}</span>
             <div className="min-w-0"><p className="break-words text-sm font-semibold">{studioName}</p><p className="text-xs text-fg-muted">{roleLabel} workspace</p></div>
           </div>
           {categoryLinks("sidebar")}
@@ -194,8 +194,8 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
           {section && !isOverview && <nav aria-label="Settings sections" className="flex flex-wrap gap-x-1 border-b border-line">
             {section.links.map(link => <PendingLink pendingLabel="Loading settings…" key={link.href} href={link.href}
               aria-current={link === current ? "page" : undefined}
-              className={cx(shellControl, "rounded-t-md border-b-2 px-2.5 text-sm hover:bg-surface-sunken",
-                link === current ? "border-fg bg-surface-sunken font-medium" : "border-transparent text-fg-muted")}>
+              className={cx(shellControl, "rounded-none border-b-2 px-2.5 text-sm hover:text-fg",
+                link === current ? "border-fg font-medium" : "border-transparent text-fg-muted")}>
               {link.label}
             </PendingLink>)}
           </nav>}

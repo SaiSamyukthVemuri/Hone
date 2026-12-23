@@ -28,7 +28,7 @@ const NOT_A_RESERVATION = "Joining the waitlist does not reserve an appointment.
 const FOCUS_RING =
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2 focus-visible:ring-offset-[#FAFAF7]";
 
-const TEXT_INPUT_CLASS = `w-full max-w-full bg-transparent py-2 text-[16px] outline-none ${FOCUS_RING}`;
+const TEXT_INPUT_CLASS = `min-h-12 w-full max-w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] outline-none ${FOCUS_RING}`;
 
 const COLLECTION_NOTICE =
   "use the name, email and phone number you enter here, and whether you agreed to text messages, to manage this waitlist and contact you about availability.";
@@ -159,7 +159,7 @@ export function NewClientWaitlistForm({
         </div>
 
         <div className="flex w-full flex-col gap-1">
-          <label htmlFor={nameId} className="text-[12px] uppercase tracking-[0.1em]" style={{ color: MUTED }}>
+          <label htmlFor={nameId} className="text-[13px] font-medium" style={{ color: MUTED }}>
             Name <span aria-hidden="true">*</span>
           </label>
           <input
@@ -172,12 +172,12 @@ export function NewClientWaitlistForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             className={TEXT_INPUT_CLASS}
-            style={{ borderBottom: `1px solid ${INK}`, color: INK }}
+            style={{ color: INK }}
           />
         </div>
 
         <div className="flex w-full flex-col gap-1">
-          <label htmlFor={emailId} className="text-[12px] uppercase tracking-[0.1em]" style={{ color: MUTED }}>
+          <label htmlFor={emailId} className="text-[13px] font-medium" style={{ color: MUTED }}>
             Email <span aria-hidden="true">*</span>
           </label>
           <input
@@ -191,12 +191,12 @@ export function NewClientWaitlistForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             className={TEXT_INPUT_CLASS}
-            style={{ borderBottom: `1px solid ${INK}`, color: INK }}
+            style={{ color: INK }}
           />
         </div>
 
         <div className="flex w-full flex-col gap-1">
-          <label htmlFor={phoneId} className="text-[12px] uppercase tracking-[0.1em]" style={{ color: MUTED }}>
+          <label htmlFor={phoneId} className="text-[13px] font-medium" style={{ color: MUTED }}>
             {WAITLIST_PHONE_LABEL} <span aria-hidden="true">*</span>
           </label>
           <input
@@ -217,7 +217,7 @@ export function NewClientWaitlistForm({
             }}
             aria-describedby={phoneError ? `${phoneNoteId} ${phoneErrorId}` : phoneNoteId}
             className={TEXT_INPUT_CLASS}
-            style={{ borderBottom: `1px solid ${INK}`, color: INK }}
+            style={{ color: INK }}
           />
           <p id={phoneNoteId} className="text-[13px] leading-[1.6]" style={{ color: MUTED }}>
             {WAITLIST_PHONE_HELP}
@@ -240,8 +240,8 @@ export function NewClientWaitlistForm({
           <button
             type="submit"
             disabled={submitting}
-            className={`flex min-h-[44px] w-full items-center justify-center px-6 py-3 text-[13px] font-medium uppercase disabled:opacity-60 sm:w-auto sm:self-start ${FOCUS_RING}`}
-            style={{ backgroundColor: INK, color: CARD_BG, letterSpacing: "0.1em" }}
+            className={`flex min-h-[44px] w-full items-center justify-center inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium disabled:opacity-60 sm:w-auto sm:self-start ${FOCUS_RING}`}
+            style={{ backgroundColor: INK, color: CARD_BG }}
           >
             {submitting ? "Joining…" : "Join waitlist"}
           </button>

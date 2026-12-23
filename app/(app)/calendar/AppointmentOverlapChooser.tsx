@@ -60,7 +60,7 @@ export function OverlapAppointmentSummary({ appointment: a, tz, timeFormat, show
     <span className="block whitespace-normal font-semibold">{showPractitioner && <><WeekPractitionerDot appointment={a} />{" "}</>}{overlapClientName(a)}</span>
     <span className="block text-xs tabular-nums">{range}{tag && !noShow ? ` · ${tag}` : ""}</span>
     {a.practitioner?.display_name?.trim() ? <span className="block text-xs">{a.practitioner.display_name.trim()}</span> : null}
-    {a.service?.name?.trim() ? <span className="block text-xs opacity-70">{a.service.name.trim()}</span> : null}
+    {a.service?.name?.trim() ? <span className="block text-xs opacity-90">{a.service.name.trim()}</span> : null}
   </>;
 }
 

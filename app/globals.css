@@ -21,7 +21,7 @@
 
 :root {
   --background: #ffffff;
-  --foreground: #0a0a0a;
+  --foreground: #17211f;
 }
 
 @theme inline {
@@ -36,17 +36,14 @@
 /* ============================================================================
  * HONE UI FOUNDATIONS (UI0) — semantic design tokens for the PRACTITIONER APP
  * ----------------------------------------------------------------------------
- * Additive. Nothing here changes existing rendering: every value below is the
- * literal Tailwind v4.3 ramp step the app already paints with (named in the
- * comment beside it), promoted to a Hone-owned name so there is ONE place to
- * change it. The app previously had exactly two tokens (--background,
- * --foreground); the ~6,000 neutral-* and ~1,100 status-colour utilities in
- * app/ and components/ had no canonical owner at all.
+ * ONE place to change how the app is painted. The neutral ramp is redefined
+ * here, so the app's hand-written neutral-* utilities and the semantic tokens
+ * below always agree. The comment beside each token names the ramp step it
+ * equals.
  *
  * Values are pinned literals rather than `var(--color-neutral-200)` on purpose:
- * the TOKEN is the authority, not Tailwind's ramp. If Tailwind changes a ramp
- * step in a future minor, Hone's surfaces must not move underneath us — the
- * drift becomes a deliberate edit here instead of a silent repaint everywhere.
+ * the TOKEN is the authority. A change of tone is a deliberate edit here, never
+ * a silent repaint from a Tailwind minor.
  *
  * SCOPE BOUNDARY — practitioner/service identity colours are NOT part of this
  * authority and must never be routed through these tokens. Those are DATA
@@ -63,24 +60,67 @@
  * instead of maintaining a second copy of every utility.
  * ========================================================================== */
 @theme {
-  /* Surfaces ------------------------------------------------------------- */
-  --color-surface: #fff; /* white — the page/card ground */
-  --color-surface-sunken: oklch(98.5% 0 0); /* neutral-50 — wells, hover */
+  /* Paper and ink. The signed-in app draws from the same warm paper and green
+   * ink as the marketing site and the client portal, instead of Tailwind's pure
+   * grey. Redefining the ramp moves every existing neutral-* utility at once.
+   * Contrast on the canvas: 400 is 4.6:1, 500 is 5.3:1, 600 is 7:1, so every
+   * step used for text passes WCAG AA. (Tailwind's own 400 is 2.6:1.) */
+  --color-neutral-50: #f4f3ee;
+  --color-neutral-100: #edece5;
+  --color-neutral-200: #e4e2d9;
+  --color-neutral-300: #d1cfc4;
+  --color-neutral-400: #69706b;
+  --color-neutral-500: #5f6864;
+  --color-neutral-600: #4c5652;
+  --color-neutral-700: #39433f;
+  --color-neutral-800: #27312e;
+  --color-neutral-900: #17211f;
+  --color-neutral-950: #0d1513;
 
-  /* Lines. Hone is a hairline-delimited UI (3,247 `border` utilities, 37
-   * shadows in the whole app); these two carry nearly all of its structure. */
-  --color-line: oklch(92.2% 0 0); /* neutral-200 — static surface edge */
-  --color-line-strong: oklch(87% 0 0); /* neutral-300 — interactive control edge */
+  /* Tints for status pills and calendar service colours. Same hues as
+   * Tailwind's, less saturated, so a full calendar stays quiet. The -50 steps
+   * that paint clinical cautions are not changed. */
+  --color-emerald-100: #e0eee5;
+  --color-emerald-200: #c3e0cf;
+  --color-amber-100: #faeccb;
+  --color-teal-100: #d5eeea;
+  --color-indigo-200: #d5dbf3;
+  --color-violet-100: #eae5f6;
+  --color-sky-100: #e2eff6;
+  --color-sky-200: #c4dfec;
+  --color-orange-200: #f6dac0;
+  --color-lime-100: #e9f1d0;
+  --color-fuchsia-200: #efd3ee;
+
+  /* Shape. One step softer than Tailwind's 6/8/12, so a control sits inside a
+   * card with a concentric corner. */
+  --radius-md: 0.5rem;
+  --radius-lg: 0.75rem;
+  --radius-xl: 0.875rem;
+
+  /* Titles are set tighter and one step smaller than Tailwind's 30px. */
+  --tracking-tight: -0.022em;
+  --text-3xl: 1.75rem;
+  --text-3xl--line-height: 1.2;
+
+  /* Surfaces ------------------------------------------------------------- */
+  --color-canvas: #f9f8f5; /* the page behind every card, one step above neutral-50 so hover still shows */
+  --color-surface: #fff; /* white — the card ground */
+  --color-surface-sunken: #f4f3ee; /* neutral-50 — wells, hover */
+
+  /* Lines. */
+  --color-line: #e4e2d9; /* neutral-200 — static surface edge */
+  --color-line-strong: #d1cfc4; /* neutral-300 — interactive control edge */
 
   /* Text ----------------------------------------------------------------- */
-  --color-fg: oklch(20.5% 0 0); /* neutral-900 — primary text */
-  --color-fg-muted: oklch(55.6% 0 0); /* neutral-500 — secondary text, captions */
+  --color-fg: #17211f; /* neutral-900 — primary text */
+  --color-fg-muted: #5f6864; /* neutral-500 — secondary text, captions */
 
   /* Solid action. Same value as --color-fg today, deliberately a separate
    * name: "the colour text is" and "the colour a primary button is" are
    * independent decisions that happen to coincide. */
-  --color-accent: oklch(20.5% 0 0); /* neutral-900 */
-  --color-accent-hover: oklch(26.9% 0 0); /* neutral-800 */
+  --color-accent: #17211f; /* neutral-900 */
+  --color-accent-hover: #27312e; /* neutral-800 */
   /* UI-R01. The PRESSED step, and it exists because `active:` repeating the
    * hover fill left primary and danger with NO press feedback for a mouse user
    * under prefers-reduced-motion: the tactile scale is suppressed and the
@@ -92,26 +132,26 @@
    * direction by one documented step. Accent moves 900 -> 800 on hover, so
    * pressed is 700 (the same value this file already carries as
    * --color-status-neutral-fg). White on neutral-700 is ~10:1. */
-  --color-accent-active: oklch(37.1% 0 0); /* neutral-700 */
+  --color-accent-active: #39433f; /* neutral-700 */
   --color-on-accent: #fff;
 
   /* Focus. One canonical ring colour for every focusable primitive. */
-  --color-focus-ring: oklch(20.5% 0 0); /* neutral-900 */
+  --color-focus-ring: #17211f; /* neutral-900 */
 
   /* Semantic status. Surface + foreground pairs, taken from the pill recipes
    * already shipping (app/(app)/settings/launch/page.tsx is the closest thing
    * the app has to a canonical set). The CALLER owns what a status means;
    * these only say how a given tone is painted. */
-  --color-info-surface: oklch(93.2% 0.032 255.585); /* blue-100 */
-  --color-info-fg: oklch(42.4% 0.199 265.638); /* blue-800 */
-  --color-success-surface: oklch(95% 0.052 163.051); /* emerald-100 */
-  --color-success-fg: oklch(43.2% 0.095 166.913); /* emerald-800 */
-  --color-warning-surface: oklch(96.2% 0.059 95.617); /* amber-100 */
-  --color-warning-fg: oklch(41.4% 0.112 45.904); /* amber-900 */
-  --color-danger-surface: oklch(93.6% 0.032 17.717); /* red-100 */
-  --color-danger-fg: oklch(39.6% 0.141 25.723); /* red-900 */
-  --color-status-neutral-surface: oklch(92.2% 0 0); /* neutral-200 */
-  --color-status-neutral-fg: oklch(37.1% 0 0); /* neutral-700 */
+  --color-info-surface: #e4ecf4;
+  --color-info-fg: #234a72;
+  --color-success-surface: #e0eee5;
+  --color-success-fg: #1d5239;
+  --color-warning-surface: #faeccb;
+  --color-warning-fg: #70420c;
+  --color-danger-surface: #fae3e0;
+  --color-danger-fg: #7d201b;
+  --color-status-neutral-surface: #edece5; /* neutral-100 */
+  --color-status-neutral-fg: #39433f; /* neutral-700 */
 
   /* Destructive solid, for the one Button variant that needs a fill rather
    * than a tint (components/.../DeleteSessionForm.tsx already paints red-600). */
@@ -122,6 +162,56 @@
    * keeps its own progression. Still unmistakably red: destructive semantics
    * are preserved, and white on red-800 has MORE contrast than on red-700. */
   --color-danger-solid-active: oklch(44.4% 0.177 26.899); /* red-800 */
+}
+
+/* Cards and controls are white on the canvas. Most of the app spells its boxes
+ * by hand as a rounded neutral border with no fill, which reads as an outline
+ * drawn on the page. `:where()` keeps this at zero specificity in the base
+ * layer, so any bg-*, shadow-*, hover: or focus utility on the element wins.
+ * Coloured boxes (cautions, warnings, status) and dashed empty states are not
+ * matched and keep their own treatment. */
+@layer base {
+  /* Inter ships at 400 and 500 only (FONTS.md). Without this the browser smears
+   * the 500 face to fake every semibold and bold; now those render as true 500. */
+  :where(html) {
+    font-synthesis-weight: none;
+  }
+  /* Rose is the clinical-caution treatment (DESIGN.md, law 11). Its emphasis is
+   * patient safety, so cautions keep their full bold weight. */
+  :where(.bg-rose-50, .bg-rose-100, .text-rose-700, .text-rose-800, .text-rose-900, .text-rose-950) {
+    font-synthesis-weight: auto;
+  }
+  :where(input[type="checkbox"], input[type="radio"]) {
+    accent-color: var(--color-accent);
+  }
+  :where(
+      .border-neutral-200,
+      .border-neutral-300,
+      .border-line,
+      .border-line-strong
+    ):where(.border):where(
+      .rounded-md,
+      .rounded-lg,
+      .rounded-xl,
+      .rounded-2xl
+    ):where(:not(.border-dashed)) {
+    background-color: var(--color-surface);
+    box-shadow: 0 1px 2px rgb(23 33 31 / 0.05);
+  }
+  /* A sunken well is recessed, so it never casts a shadow. */
+  :where(.border):where(
+      .bg-neutral-50,
+      .bg-neutral-100,
+      .bg-surface-sunken,
+      .bg-transparent
+    ) {
+    box-shadow: none;
+  }
+  /* A box inside a box stays flat: depth is spent once. */
+  :where(.rounded-lg, .rounded-xl, .rounded-2xl):where(.border)
+    :where(.rounded-lg, .rounded-xl):where(.border) {
+    box-shadow: none;
+  }
 }
 
 /* Interaction timing. Three steps, no more. The app currently has 512 hover
