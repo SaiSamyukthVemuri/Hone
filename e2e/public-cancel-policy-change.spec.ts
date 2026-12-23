@@ -7,6 +7,7 @@ import {
   sql,
 } from "./helpers/seed";
 import { bookAppointment } from "./helpers/flows";
+import { expectNotStarted, holdScripts, started } from "./helpers/slow-scripts";
 async function setPolicy(studioId: string, cancelText: string | null) {
   await sql(
     `update public.studios set cancellation_policy_text = $2 where id = $1`,
@@ -127,6 +128,44 @@ test.describe("public cancellation — a policy edited mid-flight fails closed",
       )
     )[0];
     expect(ackRow.snapshot).toBe(POLICY_B);
+  });
+  test("a reason and a note given before the page's scripts arrive reach the studio, a tick only from the running page", async ({ page }) => {
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
+    await setPolicy(seed.studioId, POLICY_A);
+    await bookAppointment(page, seed);
+    const clientId = (await getClientIdByEmail(seed.studioId, seed.clientEmail))!;
+    const [{ id: appointmentId }] = await getAppointmentsForClient(seed.studioId, clientId);
+    const token = await getCancellationToken(seed.studioId, appointmentId);
+    const reason = page.getByRole("combobox", { name: /reason/i });
+    const [followUp, understood] = [page.locator("input[type=checkbox]").nth(0), page.locator("input[type=checkbox]").nth(1)];
+    await page.goto(`/cancel/${token}`);
+    await expect.poll(() => started(reason), { timeout: 30_000 }).toBe(true);
+    const note = page.getByRole("textbox", { name: /anything else/i });
+    await followUp.check();
+    await understood.check();
+    await note.fill("Typed before Back.");
+
+    // On Back the browser itself refills the page. The note counts again, a consent does not.
+    await page.goto("about:blank");
+    const letScriptsIn = await holdScripts(page);
+    await page.goBack({ waitUntil: "commit" });
+    await expectNotStarted(reason);
+    await expect(note).toHaveValue("Typed before Back.");
+    await reason.selectOption({ label: "Not ready yet" });
+    await understood.click({ force: true });
+    await letScriptsIn();
+    await expect.poll(() => started(reason), { timeout: 30_000 }).toBe(true);
+    await expect(followUp).not.toBeChecked();
+    await expect(understood).not.toBeChecked();
+    await understood.check();
+    await page.getByRole("button", { name: /cancel appointment/i }).click();
+    await expect(page.getByText(/cancelled/i).first()).toBeVisible({ timeout: 15_000 });
+    expect(await sql(
+      `select details->>'reason' as reason, details->>'note' as note, details->>'follow_up_allowed' as follow_up
+         from public.appointment_audit where appointment_id = $1 and action = 'cancelled'`,
+      [appointmentId],
+    )).toEqual([{ reason: "not_ready", note: "Typed before Back.", follow_up: "false" }]);
+    expect((await counts(appointmentId)).acks).toBe(1);
   });
   test("an unchanged policy still cancels normally, with evidence", async ({ page }) => {
     const seed = await seedE2eStudio(undefined, { booking: "legacy" });
