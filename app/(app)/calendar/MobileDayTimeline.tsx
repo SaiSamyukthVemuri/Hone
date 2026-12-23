@@ -42,7 +42,7 @@ import {
   timeRangeLabel,
 } from "./calendar-format";
 import { AppointmentStatusMark } from "./AppointmentStatusMark";
-import { NowLine } from "./NowLine";
+import { NowLine, NowTime } from "./NowLine";
 import { calendarBlockScopeLabel, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import type { DayAvailability } from "./DayColumn";
 
@@ -160,6 +160,7 @@ export function MobileDayTimeline({
         style={{ height: GRID_HEIGHT }}
         aria-hidden
       >
+        {isToday && <NowTime tz={tz} timeFormat={timeFormat} />}
         {Array.from(
           { length: HOUR_END - HOUR_START },
           (_, i) => HOUR_START + i,

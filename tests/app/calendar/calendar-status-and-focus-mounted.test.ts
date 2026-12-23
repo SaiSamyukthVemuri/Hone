@@ -12,6 +12,7 @@ vi.mock("@/app/(app)/calendar/AppointmentPreviewDrawer", () => ({
 const { act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { DayColumn } = await import("@/app/(app)/calendar/DayColumn");
+const { NowLine, NowTime } = await import("@/app/(app)/calendar/NowLine");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const visit = (id: string, status: string, time: string, client = "Avery Sample") => ({
@@ -57,6 +58,33 @@ describe("a finished visit is told apart by a mark and a word, not only by colou
   it("an upcoming visit carries no mark", () => {
     act(() => root.render(column([visit("a", "confirmed", "16:00")])));
     expect(host.querySelector("[data-status-mark]")).toBeNull();
+  });
+});
+
+describe("the current time", () => {
+  it("is written in the hours rail, and the line across the day carries no text over the visits", () => {
+    act(() => root.render(h("div", null, h(NowTime, { tz: "UTC", timeFormat: "12h" }), h(NowLine, { tz: "UTC" }))));
+    expect(host.querySelector("[data-now-time]")!.textContent).toBe("2:30");
+    expect(host.querySelector("[data-now-line]")!.textContent).toBe("");
+    expect(host.querySelector<HTMLElement>("[data-now-line]")!.style.top).toBe(host.querySelector<HTMLElement>("[data-now-time]")!.style.top);
+  });
+  it("puts no word or time of its own over a visit that is under way", () => {
+    const today = h(DayColumn as never, { ...(column([visit("a", "confirmed", "14:00")]) as { props: object }).props, isToday: true } as never);
+    act(() => root.render(column([visit("a", "confirmed", "14:00")])));
+    const without = host.textContent;
+    act(() => root.render(today));
+    expect(host.querySelector("[data-now-line]")).not.toBeNull();
+    expect(host.textContent).toBe(without);
+  });
+  it("follows the studio's 24 hour clock", () => {
+    act(() => root.render(h(NowTime, { tz: "UTC", timeFormat: "24h" })));
+    expect(host.textContent).toBe("14:30");
+  });
+  it("is absent outside the hours the calendar draws", () => {
+    vi.setSystemTime(new Date("2026-11-17T03:00:00.000Z"));
+    act(() => root.render(h("div", null, h(NowTime, { tz: "UTC", timeFormat: "24h" }), h(NowLine, { tz: "UTC" }))));
+    expect(host.textContent).toBe("");
+    expect(host.querySelector("[data-now-line]")).toBeNull();
   });
 });
 

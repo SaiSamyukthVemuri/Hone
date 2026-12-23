@@ -27,6 +27,7 @@ import type { Service, StudioTimedBlock } from "@/lib/types/database";
 import { PendingLink } from "@/components/pending-link";
 import { ContentSwap } from "@/components/motion/content-swap";
 import { SegmentedControl } from "@/components/ui/segmented-control";
+import { NowTime } from "./NowLine";
 import { PractitionerWeek } from "./PractitionerWeek";
 import { DayColumn } from "./DayColumn";
 import { resolveCalendarDayAvailability, resolvePractitionerDayAvailability } from "@/lib/calendar/day-availability";
@@ -454,9 +455,10 @@ export default async function CalendarPage({
 
           <div className="grid grid-cols-[60px_repeat(7,_minmax(0,1fr))]">
             <div
-              className="sticky left-0 z-30 border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
+              className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
             >
+              {days.includes(today) && <NowTime tz={studio.timezone} timeFormat={timeFormat} />}
               {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
                 (h) => (
                   <div
@@ -876,6 +878,7 @@ async function renderTeamDayView(opts: {
               className="sticky left-0 z-[15] border-r border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950"
               style={{ height: GRID_HEIGHT }}
             >
+              {date === today && <NowTime tz={studio.timezone} timeFormat={timeFormat} />}
               {Array.from({ length: HOUR_END - HOUR_START }, (_, i) => HOUR_START + i).map(
                 (h) => (
                   <div
