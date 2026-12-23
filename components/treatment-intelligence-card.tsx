@@ -1,6 +1,7 @@
 import { displayArea } from "@/lib/sessions/display-area";
 import { PROFILE_PANEL, ProfilePanelHeading } from "@/components/profile-panel";
 import { machineSetupLine } from "@/lib/sessions/machine-setup-line";
+import { DISCLOSURE_ROW_FEEDBACK, cx } from "@/components/ui/control-base";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import type {
@@ -9,7 +10,7 @@ import type {
 } from "@/lib/sessions/treatment-intelligence";
 
 function NotRecorded() {
-  return <span className="text-neutral-400">Not recorded</span>;
+  return <span className="not-recorded font-normal text-fg-muted">Not recorded</span>;
 }
 
 function Stat({
@@ -21,7 +22,7 @@ function Stat({
 }) {
   return (
     <div className="flex flex-col">
-      <span className="text-[22px] font-semibold leading-tight tracking-tight text-fg tabular-nums [&:has(>span.text-neutral-400)]:text-sm">{children}</span>
+      <span className="text-[22px] font-semibold leading-tight tracking-tight text-fg tabular-nums [&:has(>span.not-recorded)]:text-sm">{children}</span>
       <span className="mt-0.5 text-[11px] text-fg-muted">{label}</span>
     </div>
   );
@@ -52,7 +53,7 @@ function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string
   return (
     <li className="text-sm">
       <details className="group" data-testid="intelligence-area">
-        <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2.5 [&::-webkit-details-marker]:hidden">
+        <summary className={cx("-mx-2 flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 rounded-lg px-2 py-2.5 [&::-webkit-details-marker]:hidden", DISCLOSURE_ROW_FEEDBACK)}>
           <span className="min-w-0">
             <span className="block font-medium">{displayArea(area.name)}</span>
             <span className="block text-xs text-fg-muted">{statsLine}</span>
@@ -65,14 +66,14 @@ function AreaCard({ area, timeZone }: { area: AreaIntelligence; timeZone: string
           </span>
         </summary>
         <div className="flex flex-col gap-0.5 pb-3">
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-fg-muted">
             First <time dateTime={area.firstTreated}>{formatStudioDate(area.firstTreated, timeZone)}</time> · Last{" "}
             <time dateTime={area.lastTreated}>{formatStudioDate(area.lastTreated, timeZone)}</time>
           </p>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-fg-muted">
             Latest recorded setup: {setupLine || <NotRecorded />}
           </p>
-          <p className="text-xs text-neutral-600 dark:text-neutral-400">
+          <p className="text-xs text-fg-muted">
             Commonly recorded reaction:{" "}
             {area.commonReactionLabel ?? <NotRecorded />}
           </p>
@@ -109,7 +110,7 @@ export function TreatmentIntelligenceCard({
       {unavailable ? (
         <ClinicalUnavailableNotice testId="treatment-intelligence-unavailable" />
       ) : !intelligence.charted ? (
-        <p className="rounded-md border border-neutral-200 px-4 py-6 text-sm text-neutral-500 dark:border-neutral-700">
+        <p className="text-sm text-fg-muted">
           No charted treatment history yet.
         </p>
       ) : (
@@ -150,7 +151,7 @@ export function TreatmentIntelligenceCard({
             </span>
           </div>
 
-          <div className="flex flex-col gap-1 text-xs text-neutral-600 dark:text-neutral-400">
+          <div className="flex flex-col gap-1 text-xs text-fg-muted">
             <p>
               Commonly recorded reaction:{" "}
               {intelligence.commonReactionLabel ?? <NotRecorded />}
@@ -166,7 +167,7 @@ export function TreatmentIntelligenceCard({
               <h3 className="border-t border-line pt-3 text-[13px] font-semibold text-fg">
                 Treatment areas
               </h3>
-              <ul className="mt-1 flex flex-col divide-y divide-neutral-200 dark:divide-neutral-800">
+              <ul className="mt-1 flex flex-col divide-y divide-line">
                 {intelligence.areas.map((a) => (
                   <AreaCard key={a.name.toLowerCase()} area={a} timeZone={timeZone} />
                 ))}

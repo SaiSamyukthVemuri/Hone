@@ -6,6 +6,8 @@ import { TIMED_BLOCK_LABEL } from "./calendar-format";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
 import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
 import { useDialogKeyboard } from "@/components/use-dialog-keyboard";
+import { buttonClasses } from "@/components/ui/button";
+import { AppointmentStatusMark } from "./AppointmentStatusMark";
 import { appointmentDisplayStatus, appointmentStatusTag } from "./appointment-display-status";
 import { timeRangeLabel } from "./calendar-format";
 import { calendarBlockScopeLabel, type BlockScopeNames } from "@/lib/calendar/block-scope";
@@ -56,8 +58,8 @@ export function OverlapAppointmentSummary({ appointment: a, tz, timeFormat, show
   const tag = appointmentStatusTag(status);
   const noShow = status === "no_show";
   return <>
-    {noShow ? <span className="block text-xs font-semibold">No-show</span> : null}
-    <span className="block whitespace-normal font-semibold">{showPractitioner && <><WeekPractitionerDot appointment={a} />{" "}</>}{overlapClientName(a)}</span>
+    {noShow ? <span className="flex items-center gap-1 text-xs font-semibold"><AppointmentStatusMark status={status} />No-show</span> : null}
+    <span className="block whitespace-normal font-semibold">{noShow ? null : <AppointmentStatusMark status={status} className="mr-1 align-[-1px]" />}{showPractitioner && <><WeekPractitionerDot appointment={a} />{" "}</>}{overlapClientName(a)}</span>
     <span className="block text-xs tabular-nums">{range}{tag && !noShow ? ` · ${tag}` : ""}</span>
     {a.practitioner?.display_name?.trim() ? <span className="block text-xs">{a.practitioner.display_name.trim()}</span> : null}
     {a.service?.name?.trim() ? <span className="block text-xs opacity-90">{a.service.name.trim()}</span> : null}
@@ -79,15 +81,15 @@ export function AppointmentOverlapChooser({ appointments, timedBlocks = [], tz, 
   const chooserLabel = timedBlocks.length ? "Choose a calendar item" : "Choose an appointment";
   const { panelRef, initialFocusRef } = useDialogKeyboard<HTMLDivElement, HTMLButtonElement>({ open, onClose });
   if (!open) return null;
-  const rowClasses = "block min-h-[44px] min-w-[44px] w-full rounded-md border border-neutral-300 px-3 py-3 text-left text-sm hover:bg-neutral-50 focus-visible:outline-2 focus-visible:outline-offset-2 dark:border-neutral-700 dark:hover:bg-neutral-900";
+  const rowClasses = "block shrink-0 min-h-[44px] min-w-[44px] w-full rounded-lg border border-line px-3 py-3 text-left text-sm hover:border-line-strong hover:bg-surface-sunken focus-visible:outline-2 focus-visible:outline-offset-2";
   return (
-    <div role="dialog" aria-modal="true" aria-label={chooserLabel} className="fixed inset-0 z-50 flex items-center justify-center p-4">
+    <div role="dialog" aria-modal="true" aria-label={chooserLabel} data-presence="open" className="fixed inset-0 z-50 flex items-center justify-center p-4">
       <button type="button" aria-label={timedBlocks.length ? "Dismiss calendar item chooser" : "Dismiss appointment chooser"} onClick={onClose}
-        className="absolute inset-0 min-h-[44px] min-w-[44px] bg-black/30" />
-      <div ref={panelRef} tabIndex={-1} className="relative z-10 flex max-h-[80dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-xl bg-white p-4 shadow-xl dark:bg-neutral-950">
+        data-motion="backdrop" className="absolute inset-0 min-h-[44px] min-w-[44px] bg-black/30" />
+      <div ref={panelRef} tabIndex={-1} data-motion="panel" className="relative z-10 flex max-h-[80dvh] w-full max-w-md flex-col gap-3 overflow-y-auto rounded-xl bg-surface p-4 shadow-xl">
         <header className="flex items-center justify-between gap-3">
           <h2 className="text-base font-semibold">{chooserLabel}</h2>
-          <button ref={initialFocusRef} type="button" onClick={onClose} className="min-h-[44px] min-w-[44px] rounded-md border border-neutral-300 px-3 text-sm dark:border-neutral-700">Close</button>
+          <button ref={initialFocusRef} type="button" onClick={onClose} className={buttonClasses()}>Close</button>
         </header>
         {appointments.map((a) => onSelect ? (
           <button key={a.id} type="button" className={rowClasses} onClick={() => { onClose(); onSelect(a); }}>

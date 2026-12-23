@@ -204,6 +204,9 @@ async function provesTheTappedControlAcknowledges(
   await expect(liveRegion).toBeAttached();
   await expect(liveRegion).toHaveText("");
 
+  // On a phone the day buttons can start below the first screen, and a click scrolls to them. Scroll first, so only the
+  // control itself moving can change the box.
+  await todayLink.scrollIntoViewIfNeeded();
   const resting = await todayLink.boundingBox();
   expect(resting).not.toBeNull();
   // The 44px interaction floor is a property of the RESTING control.
@@ -405,6 +408,13 @@ test.describe("UI-01B segment change — 390px", () => {
   test.use({ viewport: { width: 390, height: 844 } });
   test("the same acknowledgement on a phone", async ({ page }) => {
     await provesSegmentChangeIsAcknowledged(page);
+  });
+});
+
+test.describe("UI-01 perceived speed: 820px", () => {
+  test.use({ viewport: { width: 820, height: 1180 } });
+  test("the same acknowledgement on an iPad, with the day buttons holding still", async ({ page }) => {
+    await provesTheTappedControlAcknowledges(page);
   });
 });
 

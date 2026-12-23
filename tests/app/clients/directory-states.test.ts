@@ -1,0 +1,68 @@
+// @vitest-environment jsdom
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
+vi.mock("@/components/pending-button", () => ({ PendingButton: () => null }));
+vi.mock("@/app/(app)/clients/[id]/actions", () => ({ unarchiveClientAction: async () => {} }));
+import { DirectoryResults } from "@/app/(app)/clients/ClientsDirectory";
+import { DirectoryControls } from "@/app/(app)/clients/DirectoryControls";
+import { parseDirectoryParams, queryDirectory, type DirectoryPage } from "@/lib/clients/directory-query";
+import { projectStaffRow } from "@/lib/clients/directory-rules";
+
+const source = ["Alex Test", "Blair Test", "Casey Test"].map((name, i) =>
+  projectStaffRow({ id: `c${i + 1}`, name, preferred_name: null, pronouns: null, email: null, phone: null, archived_at: null }),
+);
+const intake = new Map([["c1", "submitted" as const], ["c2", "reviewed" as const]]);
+const base = { view: "active" as const, q: "", filters: [], sort: "name" as const, lastVisit: "any" as const, page: 1 };
+const data = queryDirectory(source, { nextAppointments: new Map(), intake }, parseDirectoryParams({}));
+
+function show(over: Partial<DirectoryPage> = {}, state: object = {}, selectedId: string | null = null) {
+  const host = document.createElement("div");
+  host.innerHTML = renderToStaticMarkup(
+    createElement(DirectoryResults, { state: { ...base, ...state }, data: { ...data, ...over }, lastVisits: new Map(), selectedId, overview: selectedId ? "overview" : null }),
+  );
+  return host;
+}
+const pill = (host: HTMLElement, id: string, text: string) => [...host.querySelectorAll(`#client-${id} span`)].find((s) => s.textContent === text && !s.children.length)!;
+
+describe("the client list says what a state means", () => {
+  it("colours intake by meaning: amber waits on the studio, green is done, grey is neither", () => {
+    const host = show();
+    expect(pill(host, "c1", "Awaiting review").className).toContain("bg-warning-surface");
+    expect(pill(host, "c2", "Reviewed").className).toContain("bg-success-surface");
+    expect(pill(host, "c3", "Not submitted").className).toContain("bg-status-neutral-surface");
+  });
+
+  it("turns the arrow only on the open row", () => {
+    const host = show({}, {}, "c2");
+    const arrow = (id: string) => host.querySelector(`#client-${id} a[aria-expanded] svg`)!.getAttribute("class");
+    expect(arrow("c2")).toContain("rotate-90");
+    expect(arrow("c1")).not.toContain("rotate-90");
+  });
+
+  it("offers the way back from a search with no match and from a failed filter", () => {
+    expect(show({ total: 0 }, { q: "zzz" }).querySelector("a")!.textContent).toContain("Clear search and filters");
+    const failed = show({ blockedFilters: ["no_upcoming"] }, { filters: ["no_upcoming"] });
+    expect(failed.querySelector('[role="alert"]')!.textContent).toContain("We couldn't check upcoming appointments just now");
+    expect(failed.querySelector("a")!.getAttribute("href")).toBe("/clients?filter=no_upcoming");
+  });
+});
+
+describe("a filter that is on looks on", () => {
+  const controls = (state: object) => {
+    const host = document.createElement("div");
+    host.innerHTML = renderToStaticMarkup(createElement(DirectoryControls, { state: { ...base, ...state } }));
+    return host;
+  };
+  it("outlines a chosen last-visit range and leaves Any plain", () => {
+    const select = (state: object) => controls(state).querySelector('select[name="lastvisit"]')!.className;
+    expect(select({ lastVisit: "3" })).toContain("border-fg");
+    expect(select({})).not.toContain("border-fg");
+  });
+  it("keeps each filter's name as plain text, with the tick hidden from screen readers", () => {
+    const label = controls({ filters: ["no_upcoming"] }).querySelector('input[value="no_upcoming"]')!.closest("label")!;
+    expect(label.textContent).toBe("No upcoming appointment");
+    expect(label.querySelector("[data-tick]")!.getAttribute("aria-hidden")).toBe("true");
+  });
+});
