@@ -2,7 +2,6 @@ import Link from "next/link";
 import { SectionLabel } from "@/components/ui/section-label";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ClinicalDate } from "@/components/clinical-date";
-import { LastTreatmentWatch } from "@/components/last-treatment-watch";
 import type { PointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
 
 function Chip({ children }: { children: React.ReactNode }) {
@@ -110,7 +109,16 @@ export function LastTreatmentMemoryCard({
         </>
       )}
 
-      <LastTreatmentWatch watchLines={memory.watchLines} plan={memory.plan} showCautionsIn="current" />
+      {memory.plan && (
+        <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
+          <SectionLabel as="h3" tone="inherit" className="text-blue-800 dark:text-blue-300">
+            Watch today
+          </SectionLabel>
+          <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-blue-950 dark:text-blue-100">
+            <span className="font-medium">Plan:</span> {memory.plan}
+          </p>
+        </div>
+      )}
 
       {memory.areas.length > 0 && (
         <details open className="group">

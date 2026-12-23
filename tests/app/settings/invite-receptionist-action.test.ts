@@ -48,7 +48,7 @@ describe("inviting a receptionist", () => {
     const r = await invitePractitionerAction(
       form({ email: "Desk@Example.test", role: "receptionist", display_name: "Front Desk", studio_id: "forged" }),
     );
-    expect(r).toEqual({ ok: true, email: "desk@example.test" });
+    expect(r).toEqual({ ok: true, email: "desk@example.test", emailed: true });
     expect(ctx.inserted).toEqual([
       {
         table: "pending_invitations",
