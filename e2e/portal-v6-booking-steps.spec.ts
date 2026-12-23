@@ -154,7 +154,7 @@ test.describe("Portal V6 booking steps", () => {
     expect(await sql(`select 1 from public.appointments where client_id = $1`, [clientId])).toEqual([]);
   });
 
-  test("the finish page asked for six times at once still leaves the client one intake", async ({ page }) => {
+  test("the finish page asked for six times at once leaves the client one intake and shows it every time", async ({ page }) => {
     const seed = await seedE2eStudio();
     await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [seed.studioId]);
     const clientId = randomUUID();
@@ -172,6 +172,11 @@ test.describe("Portal V6 booking steps", () => {
     expect(answers.map((a) => a.status())).toEqual(Array(6).fill(200));
     expect(await sql(`select status from public.client_intake_forms where client_id = $1 and deleted_at is null`, [clientId]))
       .toEqual([{ status: "in_progress" }]);
+    const shown = await page.evaluate(
+      (pages) => pages.map((html) => new DOMParser().parseFromString(html, "text/html").querySelector("#finish-intake")?.textContent ?? "no intake part"),
+      await Promise.all(answers.map((a) => a.text())),
+    );
+    expect(shown.map((text) => (text.includes(INTAKE_STEPS[0]!.title) ? "the form" : text))).toEqual(Array(6).fill("the form"));
     await page.reload();
     await expect(page.getByRole("heading", { name: "Your intake" })).toBeVisible();
   });

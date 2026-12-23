@@ -22,6 +22,17 @@ async function together() {
   await new Promise<void>((go) => waiting.push(go));
 }
 
+// While a page is drawn Next.js answers a repeated GET from memory, unless the request carries a signal.
+function whileDrawingAPage(): typeof fetch {
+  const remembered = new Map<string, Promise<Response>>();
+  return async (request, init) => {
+    const { method, url } = new Request(request, init);
+    if (method !== "GET" || init?.signal) return table(request, init);
+    if (!remembered.has(url)) remembered.set(url, table(request, init));
+    return (await remembered.get(url)!).clone();
+  };
+}
+
 const conflict = () => Response.json({ code: "23505", message: "duplicate key", details: null, hint: null }, { status: 409 });
 
 async function table(request: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -58,7 +69,7 @@ beforeEach(() => {
   waiting = [];
   hold = 0;
   refusal = null;
-  vi.mocked(createAdminClient).mockImplementation(() => createClient("http://test.invalid", "fixture", { global: { fetch: table } }));
+  vi.mocked(createAdminClient).mockImplementation(() => createClient("http://test.invalid", "fixture", { global: { fetch: whileDrawingAPage() } }));
 });
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -78,8 +89,10 @@ describe("opening a client's intake twice at the same moment", () => {
   });
 
   it("opens nothing when the other caller's form was already finished in between", async () => {
+    const logged = vi.spyOn(console, "error");
     beforeInsert = (id) => rows.push(row({ id, status: "submitted" }));
     expect(await openIntakeForInlineView(who)).toBeNull();
+    expect(logged).not.toHaveBeenCalled();
     expect(rows.map((r) => r.status)).toEqual(["submitted"]);
   });
 
