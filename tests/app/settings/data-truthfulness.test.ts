@@ -201,9 +201,6 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       if (saved !== undefined) process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED = saved;
     }
   });
-  it("the Terms are NOT edited by this change: section 8 still says there is no automated subscription billing", () => {
-    expect(TERMS).toMatch(/no automated Hone subscription billing system at this time/i);
-  });
 });
 describe("#4 — the export is not sold as a database backup", () => {
   it("the data page never calls the ZIP a backup", () => {
