@@ -52,7 +52,7 @@ describe("which machines can be switched on (the existing publication gate)", ()
     { key: "flash", label: "Flash Thermo" },
     { key: "omniblend", label: "OmniBlend" },
   ];
-  it("a model with no chart settings of its own (XCell Pro) is locked", () => {
+  it("a model with no chart settings of its own (xCell Pro) is locked", () => {
     expect(machineAvailability({ chartable: false, gated: false, published: null, modes: [] })).toEqual({ lock: "Not published yet.", unavailableModes: [] });
   });
   it("a gated 3G model with no published mode is locked; a failed read locks it too", () => {
@@ -63,7 +63,7 @@ describe("which machines can be switched on (the existing publication gate)", ()
     expect(machineAvailability({ chartable: true, gated: true, published: ["flash"], modes })).toEqual({ lock: null, unavailableModes: ["Thermolysis", "OmniBlend"] });
     expect(machineAvailability({ chartable: true, gated: true, published: ["flash", "thermolysis", "omniblend"], modes })).toEqual({ lock: null, unavailableModes: [] });
   });
-  it("a model outside the gate (XCell Pur) is never locked", () => {
+  it("a model outside the gate (xCell Pur) is never locked", () => {
     expect(machineAvailability({ chartable: true, gated: false, published: null, modes: [] })).toEqual({ lock: null, unavailableModes: [] });
   });
 });

@@ -72,7 +72,7 @@ async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> 
     const modes = gated ? activeModes(profile).map((mode) => ({ key: mode.key, label: mode.nativeLabel })) : [];
     const availability = machineAvailability({ chartable, gated, published, modes });
     const name = profile?.profileId === XCELL_PRO_PROFILE_ID ? machineModelLabel(profile) : m.name;
-    return { modelId: m.modelId, group: m.fields === "xcell" ? "XCell" : "3G", name, ...availability, several: units.filter((u) => u.profileId === m.modelId).length > 1 };
+    return { modelId: m.modelId, group: m.fields === "xcell" ? "xCell" : "3G", name, ...availability, several: units.filter((u) => u.profileId === m.modelId).length > 1 };
   }));
 }
 

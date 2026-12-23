@@ -594,7 +594,7 @@ export async function recordBlockMachineIdentityAction(input: {
   }
 }
 
-const XCELL_ALREADY_REGISTERED = "This studio already has its xCell registered.";
+const XCELL_ALREADY_REGISTERED = "This studio already has its Apilus xCell Pur registered.";
 
 export async function registerMachineAction(input: {
   profileId: string;

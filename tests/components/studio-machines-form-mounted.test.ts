@@ -13,8 +13,8 @@ const PRO = "dectro-apilus:xcell-pro";
 const SEN = "dectro-apilus:senior-3g";
 const JUN = "dectro-apilus:junior-3g";
 const models: Array<{ modelId: string; group: string; name: string; lock: string | null; unavailableModes: string[] }> = [
-  { modelId: PUR, group: "XCell", name: "Apilus XCell Pur", lock: null, unavailableModes: [] },
-  { modelId: PRO, group: "XCell", name: "Apilus XCell Pro", lock: "Not published yet.", unavailableModes: [] },
+  { modelId: PUR, group: "xCell", name: "Apilus xCell Pur", lock: null, unavailableModes: [] },
+  { modelId: PRO, group: "xCell", name: "Apilus xCell Pro", lock: "Not published yet.", unavailableModes: [] },
   { modelId: SEN, group: "3G", name: "Apilus Senior 3G", lock: null, unavailableModes: [] },
   { modelId: JUN, group: "3G", name: "Apilus Junior 3G", lock: null, unavailableModes: ["Thermolysis", "OmniBlend"] },
 ];
@@ -36,11 +36,11 @@ const pick = (v: string) => act(() => { select().value = v; select().dispatchEve
 const flush = () => act(async () => { await Promise.resolve(); await Promise.resolve(); });
 
 describe("the Dectro machines card", () => {
-  it("one card: the count, the Default dropdown first, then XCell (Pur, Pro) and 3G (Senior, Junior), each with a switch", () => {
+  it("one card: the count, the Default dropdown first, then xCell (Pur, Pro) and 3G (Senior, Junior), each with a switch", () => {
     mount({ enabled: [PUR, SEN], defaultModel: PUR });
     expect(q("studio-machines-count")?.textContent).toBe("2 of 4 enabled");
-    expect([...host!.querySelectorAll("[data-machine-group]")].map((g) => g.getAttribute("data-machine-group"))).toEqual(["XCell", "3G"]);
-    expect(q("studio-machines-group-XCell")?.textContent).toContain("Pur and Pro share the same chart settings");
+    expect([...host!.querySelectorAll("[data-machine-group]")].map((g) => g.getAttribute("data-machine-group"))).toEqual(["xCell", "3G"]);
+    expect(q("studio-machines-group-xCell")?.textContent).toContain("Pur and Pro share the same chart settings");
     expect([...host!.querySelectorAll('[role="switch"]')].map((e) => (e as HTMLInputElement).checked)).toEqual([true, false, true, false]);
     const order = [...host!.querySelectorAll('[data-testid="studio-machine-default"], [role="switch"]')].map((e) => e.getAttribute("data-testid"));
     expect(order[0]).toBe("studio-machine-default");

@@ -35,7 +35,7 @@ describe("the owner's switches on a NEW area's picker", () => {
     expect(r.devices.map((d) => d.deviceId)).toEqual(["sen-1", "pur-1", "other-1"]);
     expect(r.legacyOffered).toBe(true);
   });
-  it("XCell Pur off removes the existing xCell entry and its units", () => {
+  it("xCell Pur off removes the existing xCell entry and its units", () => {
     const r = apply({ enabled: [SEN], defaultModel: SEN });
     expect(r.legacyOffered).toBe(false);
     expect(r.devices.map((d) => d.deviceId)).toEqual(["sen-1", "other-1"]);
@@ -87,10 +87,10 @@ describe("where the switches do not apply, nothing changes", () => {
 });
 describe("Sam's two picker and history rules (7 Dec)", async () => {
   const { singleMachineText, disabledInSettings } = await import("../../../lib/machines/enabled-machines");
-  const one = [{ value: "pur-legacy", label: "Apilus XCell Pur" }];
+  const one = [{ value: "pur-legacy", label: "Apilus xCell Pur" }];
   const two = [...one, { value: "sen-1", label: "Apilus Senior 3G" }];
   it("a NEW area with exactly one machine on shows that machine as plain text, not a dropdown", () => {
-    expect(singleMachineText({ switchesOn: true, creating: true, options: one, value: "pur-legacy" })).toBe("Apilus XCell Pur");
+    expect(singleMachineText({ switchesOn: true, creating: true, options: one, value: "pur-legacy" })).toBe("Apilus xCell Pur");
   });
   it("two or more machines, a saved area, switches off, or nothing chosen yet keep the dropdown", () => {
     expect(singleMachineText({ switchesOn: true, creating: true, options: two, value: "sen-1" })).toBeNull();

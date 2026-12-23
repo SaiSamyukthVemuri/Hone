@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { chooseDefault, draftsEqual, toggleMachine } from "@/lib/machines/studio-machines-draft";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 
-export type StudioMachineRow = { modelId: string; group: "XCell" | "3G"; name: string; lock: string | null; unavailableModes: readonly string[]; several?: boolean };
+export type StudioMachineRow = { modelId: string; group: "xCell" | "3G"; name: string; lock: string | null; unavailableModes: readonly string[]; several?: boolean };
 export type StudioMachinesState = { enabled: string[]; defaultModel: string };
 export type StudioMachinesResult = { ok: true; state: StudioMachinesState } | { ok: false; error: string; state?: StudioMachinesState };
 
@@ -15,7 +15,7 @@ type Props = {
 };
 
 const GROUP_NOTE: Record<StudioMachineRow["group"], string | null> = {
-  XCell: "Pur and Pro share the same chart settings",
+  xCell: "Pur and Pro share the same chart settings",
   "3G": null,
 };
 

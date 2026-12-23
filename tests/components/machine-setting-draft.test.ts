@@ -1277,7 +1277,8 @@ describe("switching machine or mode clears the collected draft", () => {
     // The selector is dead only when NOTHING can be chosen (no native unit AND no existing-workflow option), or while a write or an
     // unresolved save holds it.
     expect(src).toMatch(/\(pickerDevices\.length === 0 && !legacyMachine\) \|\|\s*selectionPending \|\|\s*identityFrozen\s*\}\s*data-testid="machine-select"/);
-    expect(src).toMatch(/\{pickerDevices\s*\.map\(\(\{ device, profile \}\)/);
+    expect(src).toMatch(/const unitOptions = pickerDevices\s*\.map\(\(\{ device, profile \}\)/);
+    expect(src).toMatch(/\{unitOptions\.map\(\(o\) => <option /);
     expect(src).toMatch(/disabled=\{selectionPending \|\| identityFrozen\}\s*aria-pressed=\{m\.key === mode\?\.key\}\s*data-testid=\{`machine-mode-\$\{m\.key\}`\}/);
   });
 

@@ -91,7 +91,7 @@ vi.mock("@/lib/sessions/client-last-machine", () => ({ readClientLastMachine: as
 // The evidence for an xCell with no registered unit is its own query; here it is a controlled value.
 const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[], mostly: false, mostlyReads: 0 }));
 vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; }, readMostlyOnXcell: async () => { XCELL.mostlyReads += 1; return XCELL.mostly; } }));
-// The owner's machine switches (a database read as the signed-in user); here a controlled value for the XCell Pur switch, with Senior on and the
+// The owner's machine switches (a database read as the signed-in user); here a controlled value for the xCell Pur switch, with Senior on and the
 // default an enabled model. The default is "unavailable" (no settings), which is the old behaviour.
 const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean; seniorDefault?: true; seniorOff?: true } | { failed: true } }));
 vi.mock("@/lib/machines/studio-machine-settings", async (orig) => ({
@@ -477,7 +477,7 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     DB.rowsFor.studio_machines = [purRow()];
     const r = await actions.registerMachineAction({ profileId: PUR, displayName: "xCell second room" });
     expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/already has its xCell registered/);
+    if (!r.ok) expect(r.error).toMatch(/already has its Apilus xCell Pur registered/);
     expect(wrote()).toBe(false);
   });
 
@@ -522,7 +522,7 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
     DB.rowsFor.studio_machines = []; // both tabs saw none
     DB.rpcError = { message: 'duplicate key value violates unique constraint "studio_machines_studio_display_name_uniq"', code: "23505" };
     const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "rejected", error: "This studio already has its xCell registered." });
+    expect(r).toMatchObject({ ok: false, code: "rejected", error: "This studio already has its Apilus xCell Pur registered." });
   });
   it("RACE: an UNRELATED unique violation (23505 on another constraint) or a matching message without the code is NOT disguised", async () => {
     for (const err of [
@@ -536,7 +536,7 @@ describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", 
       DB.rpcError = err;
       const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.error).not.toBe("This studio already has its xCell registered.");
+      if (!r.ok) expect(r.error).not.toBe("This studio already has its Apilus xCell Pur registered.");
     }
   });
   it("RACE: another database error on the xCell is NOT disguised as 'already registered'", async () => {
