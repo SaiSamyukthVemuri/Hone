@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 357,
-    "last": "0574_portal_v6_default.sql",
-    "sha256": "f1048e42aa65683fe4b7d2025c728fab3c676b2a7e20814d5a89bf7f6195299b"
+    "count": 358,
+    "last": "0595_cancel_schedule_binding_lock.sql",
+    "sha256": "f712b20c5171f683443f7684762386cd2092f20e043eec979c0c182507875d11"
   },
   "public": {
     "tables": [

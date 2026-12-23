@@ -19,9 +19,10 @@
     "supabase/migrations/0505_stripe_payment_cancel_notice.sql",
     "supabase/migrations/0526_voided_renewal_invoices.sql",
     "supabase/migrations/0535_invitation_link_verified_ownership.sql",
-    "supabase/migrations/0536_paid_signup_verified_ownership.sql"
+    "supabase/migrations/0536_paid_signup_verified_ownership.sql",
+    "supabase/migrations/0595_cancel_schedule_binding_lock.sql"
   ],
   "release_receipt": "01-ops/1878-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",
-  "deploy_before_apply_reason": "0387 through 0445 are already recorded as applied. 0447, 0481, 0475, 0505, 0526, 0535 and 0536 must be applied, in that order, before this app deploys: without them, renewing an owner invitation fails, and once billing is on, cancellation and renewal webhooks cannot record their results."
+  "deploy_before_apply_reason": "0387 through 0445 are already recorded as applied. 0447, 0481, 0475, 0505, 0526, 0535, 0536 and 0595 must be applied, in that order, before this app deploys: without them, renewing an owner invitation fails, and once billing is on, cancellation and renewal webhooks cannot record their results."
 }
