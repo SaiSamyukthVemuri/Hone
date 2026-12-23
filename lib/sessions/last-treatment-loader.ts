@@ -105,14 +105,17 @@ export async function loadLastChartedTreatment<
   before?: string | null;
   excludeSessionId?: string | null;
   limit?: number;
-}): Promise<LastChartedTreatment<T> | null> {
+}): Promise<{ treatment: LastChartedTreatment<T> | null; unavailable: boolean }> {
   const candidates = chartedSessionCandidates(input.sessions, {
     before: input.before,
     excludeSessionId: input.excludeSessionId,
     limit: input.limit,
   });
   const outcome = await selectFromCandidates(input.studioId, candidates);
-  return outcome.status === "selected" ? outcome.treatment : null;
+  return {
+    treatment: outcome.status === "selected" ? outcome.treatment : null,
+    unavailable: outcome.status === "unavailable",
+  };
 }
 
 type SelectOutcome<T extends SessionWithLoadedEntries> =

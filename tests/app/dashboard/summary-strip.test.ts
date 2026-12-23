@@ -139,9 +139,9 @@ describe("panel headers share one top edge (fidelity B)", () => {
 describe("Practice snapshot is one integrated card (fidelity E)", () => {
   const snap = readFileSync("app/(app)/dashboard/practice-snapshot.tsx", "utf8");
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
-  it("header with the segmented period control top-right, three columns, capacity row inside", () => {
+  it("header with the segmented period control top-right, the appointments card full width, capacity row inside", () => {
     expect(snap).toMatch(/justify-between[\s\S]{0,200}<h2 className="text-lg font-medium">Practice snapshot<\/h2>[\s\S]{0,200}role="group"/);
-    expect(snap).toMatch(/lg:grid-cols-3/);
+    expect(snap).not.toMatch(/lg:grid-cols-3/);
     expect(snap).toMatch(/\{children\}/);
     expect(stack).toMatch(/<PracticeSnapshot[\s\S]{0,400}\{capacityLink\}[\s\S]{0,40}<\/PracticeSnapshot>/);
   });

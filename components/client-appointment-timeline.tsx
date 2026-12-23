@@ -1,8 +1,10 @@
+import { BookingAttributionLine } from "@/components/appointment/booking-attribution";
 import { PendingLink } from "@/components/pending-link";
 import { EditAppointmentButton } from "@/app/(app)/calendar/EditAppointmentButton";
 
 import { buttonClasses } from "@/components/ui/button";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import type { AppointmentAttribution } from "@/lib/appointments/booking-attribution";
 import type { ClientAppointmentTimelineRow } from "@/lib/supabase/queries";
 
 type Bucket =
@@ -37,9 +39,11 @@ export function ClientAppointmentTimeline({
   clientId,
   rows,
   canEdit = false,
+  attribution = null,
 }: {
   clientId: string;
   rows: ReadonlyArray<ClientAppointmentTimelineRow>;
+  attribution?: ReadonlyMap<string, AppointmentAttribution> | null;
   canEdit?: boolean;
 }) {
   const nowMs = Date.now();
@@ -93,6 +97,7 @@ export function ClientAppointmentTimeline({
             clientId={clientId}
             nowMs={nowMs}
             canEdit={canEdit}
+            attribution={attribution}
           />
         ))
       )}
@@ -105,11 +110,13 @@ function TimelineGroup({
   clientId,
   nowMs,
   canEdit,
+  attribution,
 }: {
   group: Group;
   canEdit: boolean;
   clientId: string;
   nowMs: number;
+  attribution: ReadonlyMap<string, AppointmentAttribution> | null;
 }) {
   const list = (
     <ul className="mt-[9px] flex flex-col divide-y divide-line overflow-hidden rounded-[7px] border border-line bg-surface">
@@ -121,6 +128,7 @@ function TimelineGroup({
           clientId={clientId}
           nowMs={nowMs}
           canEdit={canEdit}
+          attribution={attribution?.get(row.id)}
         />
       ))}
     </ul>
@@ -159,12 +167,14 @@ function TimelineRow({
   clientId,
   nowMs,
   canEdit,
+  attribution,
 }: {
   row: ClientAppointmentTimelineRow;
   bucket: Bucket;
   clientId: string;
   nowMs: number;
   canEdit: boolean;
+  attribution: AppointmentAttribution | undefined;
 }) {
   const serviceLabel = row.service_name ?? "Appointment";
   const modalitySuffix = row.service_modality ? ` · ${row.service_modality}` : "";
@@ -189,6 +199,7 @@ function TimelineRow({
           {modalitySuffix}
           <StatusBadge bucket={bucket} isPast={isPast} />
         </div>
+        <BookingAttributionLine attribution={attribution} className="mt-1" />
         {bucket === "cancelled" && (
           <CancelledMeta
             cancelledAt={row.cancelled_at}

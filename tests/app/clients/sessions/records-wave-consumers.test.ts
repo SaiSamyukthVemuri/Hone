@@ -40,7 +40,7 @@ const PAIRING: Array<[string, RegExp]> = [
   ["electrolysisContext", /"session-chart\.electrolysis-context", readElectrolysisContext/],
   ["[activePlansForClient,attachedPlan]", /getActiveTreatmentPlansForClient.*getTreatmentPlanWithCount/],
   ["previousVisit", /"session-chart\.previous-note", readPreviousVisit/],
-  ["lastTreatment", /loadLastChartedTreatment/],
+  ["lastTreatmentResult", /loadLastChartedTreatment/],
   ["copyDescriptorResult", /"session-chart\.copy-descriptor", readCopyDescriptor/],
   ["checkoutSaleTax", /"session-chart\.sale-tax", \(\) => getAppointmentSaleTax/],
   ["chartEdited", /"session-chart\.chart-edited", \(\) => chartEditedAfterCompletion\(session\.id/],

@@ -1,5 +1,6 @@
 import "server-only";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import type { Studio } from "@/lib/types/database";
 
 export type RuntimeMode = "test" | "live";
 
@@ -138,6 +139,21 @@ export function bookingCardCopy(state: BookingCardCollection): string {
   return state === "off"
     ? "Booking-time card collection is off. Clients can still book without entering a card."
     : "Booking-time card collection is on.";
+}
+
+export function bookingCardPolicyCopy(
+  studio: Pick<Studio, "booking_all_card_mode" | "booking_steps_v6_enabled" | "booking_card_policy">,
+): string | null {
+  if (studio.booking_all_card_mode != null) {
+    return "Every new booking requires an authorized card, including free consultations and staff bookings.";
+  }
+  if (!studio.booking_steps_v6_enabled) return null;
+  if (studio.booking_card_policy === "required") {
+    return "First visits require an authorized card, including free consultations.";
+  }
+  return studio.booking_card_policy === "optional"
+    ? "Clients can choose whether to save a card during their first booking."
+    : null;
 }
 
 export type ManualFeeCapability = "not_configured" | "configured_but_hold";
