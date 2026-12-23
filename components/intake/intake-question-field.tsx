@@ -2,6 +2,7 @@
 
 import type { RefCallback } from "react";
 import { OnlyOnceStarted } from "@/components/forms/only-once-started";
+import { SavedText } from "@/components/forms/saved-text";
 import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { studioAnswerLimit } from "@/lib/intake/studio-questions";
 import { NONE_VALUE, type Question } from "@/lib/intake/questions";
@@ -72,14 +73,16 @@ export function IntakeQuestionField({
           >
             {q.followUpNotesPrompt}
           </label>
-          <textarea
-            ref={earlyNotes}
-            id={`${q.key}_notes`}
-            value={typeof notesValue === "string" ? notesValue : ""}
-            onChange={(e) => onNotesChange(e.target.value)}
-            rows={3}
-            className="w-full min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm leading-relaxed focus:border-neutral-900 focus:outline-none"
-          />
+          <SavedText saved={notesValue}>
+            <textarea
+              ref={earlyNotes}
+              id={`${q.key}_notes`}
+              value={typeof notesValue === "string" ? notesValue : ""}
+              onChange={(e) => onNotesChange(e.target.value)}
+              rows={3}
+              className="w-full min-h-[44px] rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm leading-relaxed focus:border-neutral-900 focus:outline-none"
+            />
+          </SavedText>
         </div>
       )}
     </div>
@@ -127,15 +130,17 @@ function renderControl(
   }
   if (q.type === "long_text") {
     return (
-      <textarea
-        ref={early}
-        id={q.key}
-        maxLength={studioAnswerLimit(q)}
-        value={typeof value === "string" ? value : ""}
-        onChange={(e) => onChange(e.target.value)}
-        rows={4}
-        className={`${baseInputClass} leading-relaxed`}
-      />
+      <SavedText saved={value}>
+        <textarea
+          ref={early}
+          id={q.key}
+          maxLength={studioAnswerLimit(q)}
+          value={typeof value === "string" ? value : ""}
+          onChange={(e) => onChange(e.target.value)}
+          rows={4}
+          className={`${baseInputClass} leading-relaxed`}
+        />
+      </SavedText>
     );
   }
   if (q.type === "date") {

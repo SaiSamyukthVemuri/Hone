@@ -1,6 +1,7 @@
 "use client";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { SavedText } from "@/components/forms/saved-text";
 import { useState, useTransition } from "react";
 import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { editableFields, type Profile } from "@/lib/portal/profile";
@@ -27,7 +28,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
     const [label, maxLength] = editableFields[key];
     return <label className={key === "address" ? "sm:col-span-2" : ""}>{label}
       {key === "address"
-        ? <textarea className={control} rows={2} name={key} defaultValue={profile[key] ?? ""} maxLength={maxLength} />
+        ? <SavedText saved={profile[key]}><textarea className={control} rows={2} name={key} defaultValue={profile[key] ?? ""} maxLength={maxLength} /></SavedText>
         : <input className={control} type={key.endsWith("phone") ? "tel" : "text"} name={key} maxLength={maxLength}
           {...(key === "preferred_name" ? { ref: earlyPreferred, value: preferred, onChange: (e) => setPreferred(e.target.value) } : { defaultValue: profile[key] ?? "" })} />}
     </label>;
