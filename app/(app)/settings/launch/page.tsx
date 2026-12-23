@@ -248,11 +248,11 @@ export default async function LaunchChecklistPage() {
           direct link.
         </p>
         <p className="text-lg font-medium tracking-tight tabular-nums">
-          <span className="text-success-fg">
+          <span className="font-medium text-success-fg">
             {readyCount} ready
           </span>
           {" · "}
-          <span className={needsSetupCount ? "text-warning-fg" : "text-fg-muted"}>
+          <span className="font-medium text-warning-fg">
             {needsSetupCount} still to do
           </span>
         </p>

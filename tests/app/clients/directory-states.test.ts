@@ -45,7 +45,7 @@ describe("the client list says what a state means", () => {
     expect(show({ total: 0 }, { q: "zzz" }).querySelector("a")!.textContent).toContain("Clear search and filters");
     const failed = show({ blockedFilters: ["no_upcoming"] }, { filters: ["no_upcoming"] });
     expect(failed.querySelector('[role="alert"]')!.textContent).toContain("We couldn't check upcoming appointments just now");
-    expect(failed.querySelector("a")!.getAttribute("href")).toBe("/clients?filter=no_upcoming");
+    expect(failed.querySelector('[role="alert"]')!.textContent).toContain("Remove the filter or try again.");
   });
 });
 

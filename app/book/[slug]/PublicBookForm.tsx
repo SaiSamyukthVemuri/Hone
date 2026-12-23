@@ -705,7 +705,7 @@ export function PublicBookForm({
                 onClick={() => onDate(day.date)}>
                 <span>{new Date(day.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" })}</span>
                 <span className="text-lg font-medium">{Number(day.date.slice(-2))}</span>
-                <span className="text-[11px] opacity-80">{day.slots.length || "None"}</span>
+                <span className={cx("text-[11px]", day.slots.length > 0 && "opacity-80")}>{day.slots.length || "None"}</span>
               </button>
             ))}
           </div>
@@ -1183,7 +1183,7 @@ function ConfirmationView({
             We’ll use {confirmation.email}.
           </p>
           {linkStatus ? (
-            <p role="status" className="flex items-start gap-2 text-sm"><SuccessCheck className="mt-0.5" /><span>{linkStatus} Open it and confirm to continue.</span></p>
+            <p role="status" className="text-sm">{linkStatus} Open it and confirm to continue.</p>
           ) : (
             <button type="button" disabled={sending} onClick={sendPortalLink}
               className={CLIENT_SECONDARY}>

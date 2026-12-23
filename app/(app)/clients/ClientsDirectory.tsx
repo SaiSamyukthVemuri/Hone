@@ -77,7 +77,7 @@ export function DirectoryResults({
 
   if (data.lastVisitBlocked) {
     return (
-      <ErrorState title="We couldn't check visit history just now, so that filter can't be applied." description="Remove the filter or try again." retry={{ href: href(state) }} />
+      <ErrorState title="We couldn't check visit history just now, so that filter can't be applied." description="Remove the filter or try again." />
     );
   }
   if (data.blockedFilters.length > 0) {
@@ -85,7 +85,6 @@ export function DirectoryResults({
       <ErrorState
         title={`We couldn't check ${data.blockedFilters.includes("intake_review") ? "intake status" : "upcoming appointments"} just now, so that filter can't be applied.`}
         description="Remove the filter or try again."
-        retry={{ href: href(state) }}
       />
     );
   }

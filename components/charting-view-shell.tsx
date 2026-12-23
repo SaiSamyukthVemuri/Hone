@@ -160,7 +160,7 @@ export function ChartingVisitSummary({
           <div>
             <dt className={label}>Save status</dt>
             <dd data-testid="visit-summary-status">
-              <StatusPill tone={status === "Saved" ? "success" : status === "Needs attention" ? "warning" : "neutral"}>{status}</StatusPill>
+              <StatusPill tone={status === "Saved" ? "success" : status === "Needs attention" ? "warning" : "neutral"} className="px-2.5! text-sm!">{status}</StatusPill>
             </dd>
           </div>
         ) : null}

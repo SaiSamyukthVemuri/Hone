@@ -76,7 +76,7 @@ export type ClientFormActionResult = {
 };
 
 const PANEL = "flex flex-col gap-5 rounded-xl border border-line bg-surface p-4 sm:p-5";
-const WARNING = "flex flex-col gap-3 rounded-lg bg-warning-surface p-4 text-sm text-warning-fg";
+const WARNING = "flex flex-col gap-3 rounded-lg border border-amber-300 bg-amber-50 p-4 text-sm text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100";
 
 type Props = {
   initialValues?: ClientFormValues;
@@ -141,7 +141,7 @@ function ConflictSideText({
           <summary className={cx("cursor-pointer text-xs underline", TEXT_LINK_FEEDBACK)}>Show full text ({label})</summary>
           <pre
             ref={boxRef}
-            className="relative mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded border border-line-strong bg-surface p-2 text-xs text-fg [overflow-wrap:anywhere]"
+            className="relative mt-1 max-h-64 overflow-auto whitespace-pre-wrap rounded border border-amber-300 bg-surface p-2 text-xs [overflow-wrap:anywhere] dark:border-amber-800"
           >
             {marked ? (
               <>

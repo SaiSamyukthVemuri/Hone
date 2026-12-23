@@ -8,12 +8,12 @@ import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
 import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
 const SETTLED_LABEL: Partial<Record<AppointmentPaymentState, string>> = {
-  settled_cash: "Paid · cash",
-  settled_e_transfer: "Paid · e-transfer",
-  settled_other: "Paid · other",
-  settled_cash_part: "Part paid · cash",
-  settled_e_transfer_part: "Part paid · e-transfer",
-  settled_other_part: "Part paid · other",
+  settled_cash: "Paid \u00b7 cash",
+  settled_e_transfer: "Paid \u00b7 e-transfer",
+  settled_other: "Paid \u00b7 other",
+  settled_cash_part: "Part paid \u00b7 cash",
+  settled_e_transfer_part: "Part paid \u00b7 e-transfer",
+  settled_other_part: "Part paid \u00b7 other",
   settled_waived: "Fee waived",
   settled_owing: "Still owes",
   settled_collected_none: "Still owes",

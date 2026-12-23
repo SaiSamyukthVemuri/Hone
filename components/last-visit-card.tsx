@@ -87,7 +87,7 @@ export function LastVisitCard({
 
           <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
             {aftercareExplainedAt ? (
-              <StatusPill tone="success">Aftercare explained</StatusPill>
+              <StatusPill tone="success" className="px-2.5! text-xs!">Aftercare explained</StatusPill>
             ) : (
               <span className="text-xs text-fg-muted">Aftercare not marked</span>
             )}
