@@ -715,7 +715,7 @@ export default async function SessionDetailPage({
             detachAction={detachChartEntryFromPlanAction}
           />
         )}
-        <LastVisitBox note={fromLastVisit} session={previousVisit.session} clientId={id} details={lastVisitDetails} />
+        <LastVisitBox note={fromLastVisit} session={previousVisit.session} clientId={id} details={lastVisitDetails} unavailable={previousVisit.unavailable} />
       </div>
       <aside className={styles.previous}>
         <ClassicViewOnly>

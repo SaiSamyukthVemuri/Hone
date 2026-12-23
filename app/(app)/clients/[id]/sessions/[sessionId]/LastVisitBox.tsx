@@ -9,8 +9,9 @@ import { FromLastVisitBand } from "@/components/from-last-visit-band";
 import { Icon } from "./icons";
 import styles from "./workspace.module.css";
 
-export function LastVisitBox({ note, session, clientId, details }: {
+export function LastVisitBox({ note, unavailable = false, session, clientId, details }: {
   note: string | null;
+  unavailable?: boolean;
   session: { id: string; startedAt: string } | null;
   clientId: string;
   details: ReactNode;
@@ -25,7 +26,7 @@ export function LastVisitBox({ note, session, clientId, details }: {
         {session ? <><span className="sr-only">Show the visit on </span><FormattedDateTime iso={session.startedAt} format="date" /></> : "Previous settings"}
         <Icon name="history" />
       </button>
-      <p className="whitespace-pre-wrap">{note ?? "No note was left for today."}</p>
+      <p className="whitespace-pre-wrap">{note ?? (unavailable ? "The note could not be loaded. Reload to try again." : "No note was left for today.")}</p>
       <ConfirmDialog
         open={open}
         title="Last visit"

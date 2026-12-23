@@ -150,6 +150,13 @@ describe("Charting Focus layout: item 4, the last visit", () => {
     await b.unmount();
   });
 
+  it("never says that no note was left when the note could not be loaded", async () => {
+    const { el, unmount } = await mount(inView("new", box({ note: null, session: null, unavailable: true })));
+    expect(el.textContent).not.toContain("No note was left");
+    expect(el.textContent).toContain("The note could not be loaded. Reload to try again.");
+    await unmount();
+  });
+
   it("the Classic view keeps the band with its link, only for a note", async () => {
     const a = await mount(inView("current", box()));
     expect(a.el.textContent).toContain("From last visit, for today");
