@@ -12,6 +12,7 @@ import {
   fetchEligiblePractitionersAction,
   type EligiblePractitioner,
 } from "./booking-actions";
+import { buttonClasses } from "@/components/ui/button";
 import { bookAppointmentForClientAction } from "../../calendar/actions";
 
 type Slot = { start: string; end: string; startLabel: string };
@@ -207,7 +208,7 @@ export function BookAppointment({
       <button
         type="button"
         onClick={handleOpen}
-        className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+        className={buttonClasses({ variant: "secondary", className: "gap-1.5 whitespace-nowrap max-sm:px-2" })}
       >
         <svg aria-hidden="true" data-testid="book-appointment-icon" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
           <rect x="3" y="5" width="18" height="16" rx="2" />
