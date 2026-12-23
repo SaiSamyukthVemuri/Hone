@@ -22,6 +22,7 @@ import {
   cleanupFakeStripeLedger,
 } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout, prepareInModal, closeModal, armReady } from "./helpers/checkout-flow";
+import { showFinishedVisits } from "../e2e/helpers/today-row";
 
 // ===========================================================================
 // Ambiguous-response recovery browser case (PR — Issue #420).
@@ -185,6 +186,7 @@ test("committed charge with a lost response recovers to Paid on reload (no dupli
 
   // --- Recovery: reload the dashboard → persisted Paid, no Checkout.
   await page.goto("/dashboard");
+  await showFinishedVisits(page);
   await expect(page.getByTestId("appointment-payment-paid")).toBeVisible();
   await expect(page.getByTestId("checkout-button")).toHaveCount(0);
 

@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eDashboardMemoryClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen } from "./helpers/last-visit-details";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // UI-06 — the flattened memory cards, proved at three widths.
 //
@@ -82,6 +83,7 @@ async function openDashboardMemory(page: Page) {
   await addSecondArea(seed.studioId, clientId);
   await loginAsOwner(page, seed);
   await page.goto("/dashboard");
+  await openEveryVisit(visitRows(page));
   const toggle = page.getByTestId("dashboard-memory-toggle").first();
   if (await toggle.count()) await ensureLastVisitDetailsOpen(toggle);
   return seed;

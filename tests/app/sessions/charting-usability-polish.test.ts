@@ -12,7 +12,8 @@ const LABELS = read("lib/sessions/charting-labels.ts");
 describe("A. opening the Add settings block by layout (no writes to open/cancel)", () => {
   it("(#1) a fresh chart starts on the compact CTA in Current view and opens the editor in New view", () => {
     expect(VIEW).not.toMatch(/useState\(blocks\.length === 0\)/);
-    expect(VIEW).toContain('const [adding, setAdding] = useState(() => view === "new" && blocks.length === 0)');
+    expect(VIEW).toContain('const [adding, setAdding] = useState(() => startAdding || (view === "new" && blocks.length === 0))');
+    expect(VIEW).toContain("startAdding = false,");
     expect(VIEW).toMatch(/data-testid="add-settings-block-cta"/);
     expect(VIEW).toMatch(/\{adding \? \(\s*\n?\s*<BlockSetupForm/);
   });

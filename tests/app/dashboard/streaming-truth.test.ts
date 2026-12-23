@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
 
 import { SecondaryStackSkeleton } from "@/app/(app)/dashboard/secondary-stack";
+import { DASHBOARD_WITH_ROWS } from "./helpers/dashboard-source";
 
 // ===========================================================================
 // PERF-01C — the Dashboard's secondary stack streams; the roster does not wait
@@ -31,7 +32,7 @@ import { SecondaryStackSkeleton } from "@/app/(app)/dashboard/secondary-stack";
 
 const read = (rel: string) => readFileSync(join(process.cwd(), rel), "utf8");
 
-const PAGE = read("app/(app)/dashboard/page.tsx");
+const PAGE = DASHBOARD_WITH_ROWS;
 const STACK = read("app/(app)/dashboard/secondary-stack.tsx");
 
 /**
@@ -92,10 +93,12 @@ describe("1 — the roster does not wait for the secondary stack", () => {
   it("the secondary stack sits behind exactly one Suspense boundary", () => {
     expect(PAGE_CODE).toContain("fallback={<SecondaryStackSkeleton />}");
     expect(PAGE_CODE).toContain("<SecondaryStack");
-    // The page has two region-wide loading states. A row's birthday badge
-    // can fill in separately without delaying the roster or showing a spinner.
+    // The page has two region-wide loading states. A row's birthday badge and the
+    // setup reminder under the panels fill in separately, without delaying the
+    // roster or showing a spinner.
     const pageBody = PAGE_CODE.slice(0, PAGE_CODE.indexOf("function AppointmentRow("));
-    expect(pageBody.match(/<Suspense\b/g)?.length ?? 0).toBe(2);
+    expect(pageBody.match(/<Suspense\b/g)?.length ?? 0).toBe(3);
+    expect(PAGE_CODE).toMatch(/<Suspense fallback=\{null\}>\s*<SetupReminders\b/);
     expect(PAGE_CODE).toMatch(/<Suspense fallback=\{null\}>\s*<BirthdayTodayBadge/);
     expect(PAGE_CODE).toContain("fallback={<NeedsAttentionSkeleton />}");
     expect(PAGE_CODE.match(/fallback=\{<SecondaryStackSkeleton \/>\}/g)).toHaveLength(1);
@@ -230,7 +233,7 @@ describe("negative controls — this suite is not vacuous", () => {
   it("BOUNDARY IS REAL: the page renders the stack ONLY inside Suspense", () => {
     // Reverting the child to a parent await would remove this and control 1
     // would go red. Without this assertion the suite passes on a no-op.
-    const stackAt = PAGE_CODE.indexOf("<SecondaryStack");
+    const stackAt = PAGE_CODE.search(/<SecondaryStack\s/);
     const suspenseAt = PAGE_CODE.lastIndexOf("<Suspense", stackAt);
     const closeAt = PAGE_CODE.indexOf("</Suspense>", suspenseAt);
     expect(suspenseAt).toBeGreaterThan(-1);

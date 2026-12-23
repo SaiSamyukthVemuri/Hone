@@ -1,6 +1,7 @@
+// @vitest-environment jsdom
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { openedAttention } from "./helpers/opened-attention";
 
 const h = vi.hoisted(() => ({
   role: "owner",
@@ -55,7 +56,7 @@ async function dashboard(outstandingCents: number): Promise<{ html: string; prop
     expiringSupplies: Promise.resolve([]),
     disinfectantNotices: Promise.resolve({ status: "ok", alerts: [] }),
   } as never)) as { props: unknown };
-  const html = renderToStaticMarkup(el as never);
+  const html = openedAttention(el as never);
   return { html, props: JSON.stringify(el.props), listed: html.includes('data-attention-issue="unpaid"') };
 }
 

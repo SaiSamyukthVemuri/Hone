@@ -10,8 +10,11 @@ import { COMPOSED_DASHBOARD } from "./helpers/composed-dashboard";
 //
 //     TODAY        what do I need to do now?
 //     TO DO        what unfinished work requires an action?
+//     SNAPSHOT     the practice at a glance, directly under those two (owner, 22 Dec 2026)
 //     BIRTHDAYS    useful relationship context
-//     (secondary)  reporting and setup
+//     (secondary)  setup, only while an owner has some left
+//
+// The owner's "calm home" directive of 22 Dec 2026 put everything after TO DO, setup apart, behind one press: the overview.
 //
 // WHY THIS FILE EXISTS
 // --------------------
@@ -64,6 +67,8 @@ function stripComments(src: string): string {
 }
 
 const DASH_CODE = stripComments(DASH);
+const PAGE = readFileSync(join(process.cwd(), "app/(app)/dashboard/page.tsx"), "utf8");
+const REMINDERS = DASH.slice(DASH.indexOf("export async function SetupReminders("), DASH.indexOf("export async function SecondaryStack("));
 
 /** Index of a unique source marker, asserted to exist exactly once. */
 function at(marker: string | RegExp): number {
@@ -92,7 +97,8 @@ const TODAY = "{dayHeading(selectedDayLocal, todayLocal)}";
 // session). The ordering law is unchanged: appointments, then the actionable
 // work, then relationship context.
 const TODO = 'id="needs-attention-heading"';
-const BIRTHDAYS = "<BirthdaysThisMonth";
+// The place where the stack puts the card, not the place where the card is written.
+const BIRTHDAYS = "      {birthdays}\n";
 const SNAPSHOT = "<PracticeSnapshot";
 
 /**
@@ -149,20 +155,31 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
 });
 
 describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted", () => {
-  it("the Practice Snapshot sits below Birthdays", () => {
-    // It is reporting, not an action. Its service value and payment figures now
-    // live in the owner-only Financials route; the appointment counts stay here.
-    expect(at(BIRTHDAYS)).toBeLessThan(at(SNAPSHOT));
+  it("the Practice Snapshot sits directly under Today and Needs attention, above Birthdays", () => {
+    // It is reporting, not an action, so it stays below both. Its service value and payment figures live in the owner-only
+    // Financials route; the appointment counts stay here.
+    expect(at(TODO)).toBeLessThan(at(SNAPSHOT));
+    expect(at(SNAPSHOT)).toBeLessThan(at(BIRTHDAYS));
+    const stack = DASH_CODE.slice(DASH_CODE.indexOf("export async function SecondaryStack("));
+    expect(stack, "the snapshot is the first thing the stack renders").toMatch(
+      /return \(\s*<div className="flex flex-col gap-10">\s*\{practiceMetrics && \(\s*<PracticeSnapshot/,
+    );
   });
 
   it("the Getting started card sits below the operational sections", () => {
     // Setup is not daily work. It used to render directly under Today.
     // Still the INCOMPLETE branch only — see the CHLOE D3 block below.
-    expect(at(BIRTHDAYS)).toBeLessThan(at("{isOwner && !onboardingV2On && !setupComplete && ("));
+    expect(PAGE.indexOf('<OverviewPart part="more"')).toBeGreaterThan(PAGE.indexOf(TODO));
+    expect(PAGE.indexOf("<SetupReminders")).toBeGreaterThan(PAGE.indexOf('<OverviewPart part="more"'));
+    expect(REMINDERS).toMatch(/\{stepsLeft && \(\s*<Link\s+href="\/getting-started"/);
   });
 
-  it("the booking setup card sits below Birthdays", () => {
-    expect(at(BIRTHDAYS)).toBeLessThan(at("<BookingSetupCard"));
+  it("booking that is unfinished, off or could not be checked is said below everything else, with the overview open or closed", () => {
+    expect(REMINDERS).toMatch(/const bookingNeedsWords = setupCard\.kind !== "hidden";\s*if \(!bookingNeedsWords && !stepsLeft\) return null;/);
+    expect(REMINDERS).toMatch(/\{bookingNeedsWords && <SetupStateNotice state=\{setupCard\}/);
+    expect(REMINDERS).toMatch(/\{\(setupCard\.kind === "incomplete" \|\| setupCard\.kind === "unknown"\) && readiness && <BookingSetupCard/);
+    const stack = DASH.slice(DASH.indexOf("export async function SecondaryStack("));
+    expect(stack).not.toMatch(/setupCard|<SetupStateNotice|<BookingSetupCard/);
   });
 
   it("the onboarding v2 surface still sits ABOVE Today", () => {
@@ -185,11 +202,10 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
   it("D2: the booking setup card is gated on readiness NOT being ready", () => {
     // Chloe saw "Booking page ready / Your public booking page is live" plus a
     // column of ticks, permanently. Complete readiness must render nothing.
-    expect(DASH).toMatch(
-      // WS-DB: also not shown when the owner has paused new-client booking (its
-      // own notice), which is a choice rather than unfinished setup.
-      /isOwner &&\s*readiness &&\s*readiness\.status !== "ready" &&\s*setupCard\.kind !== "paused_by_owner" && \(/,
-    );
+    // The one place names the states that show it. "ready" and the owner's
+    // choice to pause new-client booking are neither of them.
+    expect(REMINDERS).toMatch(/\{\(setupCard\.kind === "incomplete" \|\| setupCard\.kind === "unknown"\) && readiness && <BookingSetupCard/);
+    expect(DASH.match(/<BookingSetupCard/g)).toHaveLength(1);
     // The card itself refuses too, so the contract does not depend on a caller
     // remembering the guard.
     const cardRaw = readFileSync(
@@ -516,10 +532,17 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     }
   });
 
-  it("Birthdays is rendered unconditionally — relationship context is not owner-gated", () => {
+  it("Birthdays is there for everybody — relationship context is not owner-gated", () => {
     const i = at("<BirthdaysThisMonth");
     const line = DASH.slice(DASH.lastIndexOf("\n", i), i);
     expect(line, "Birthdays must not be behind a && guard").not.toMatch(/&&/);
+    // The owner's stack puts it after the snapshot. A practitioner has no stack, so the page puts it there itself.
+    // The open overview is its only condition, for everybody.
+    expect(PAGE).toMatch(/const birthdaysCard = overviewOpen && birthdays && \(/);
+    expect(PAGE).toMatch(/<SecondaryStack\s+birthdays=\{birthdaysCard\}/);
+    expect(PAGE).toMatch(/<OverviewPart part="more"[^>]*>\s*\{!isOwner \? birthdaysCard : /);
+    const slot = DASH.slice(DASH.lastIndexOf("\n", at(BIRTHDAYS)), at(BIRTHDAYS));
+    expect(slot.trim(), "nothing guards the place of the card").toBe("");
   });
 
   it("Today still renders appointments, intake actions and treatment memory", () => {
@@ -560,13 +583,13 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     // The earlier version of this guard sliced only the pure input-building
     // block, so an async child component fetching per appointment inside the
     // JSX map — a textbook N+1 — left every loader count at 1 and went unseen.
-    // The JSX map specifically — `{visibleAppointments.map((appt) => (`.
+    // The map that builds the rows — `rows={visibleAppointments.map((appt) => ({`.
     // There are earlier PURE maps over the same array (client_id projections);
     // indexOf() found one of those and made this assertion meaningless.
-    const start = DASH.indexOf("{visibleAppointments.map((appt) => (");
+    const start = DASH.indexOf("rows={visibleAppointments.map((appt) => ({");
     expect(start).toBeGreaterThan(-1);
-    const region = DASH.slice(start, DASH.indexOf("</ul>", start));
-    expect(region.length).toBeGreaterThan(0);
+    const region = DASH.slice(start, DASH.indexOf("}))}", start));
+    expect(region.length).toBeGreaterThan(500);
     expect(region, "no await inside the render map").not.toMatch(/\bawait\b/);
     expect(region, "no query inside the render map").not.toMatch(/supabase\.|\.from\(/);
   });

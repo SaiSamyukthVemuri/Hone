@@ -21,6 +21,7 @@ import {
   cleanupFakeStripeLedger,
 } from "./helpers/fake-stripe-ledger-e2e";
 import { openCheckout, prepareInModal, closeModal, armReady } from "./helpers/checkout-flow";
+import { showFinishedVisits } from "../e2e/helpers/today-row";
 
 // ===========================================================================
 // Duplicate-click browser case (PR #419).
@@ -143,6 +144,7 @@ test("rapid duplicate-click charges exactly once (one attempt, one effect)", asy
 
   // Reload persists Paid; no second charge is offered.
   await page.goto("/dashboard");
+  await showFinishedVisits(page);
   await expect(page.getByTestId("appointment-payment-paid")).toBeVisible();
   await expect(page.getByTestId("checkout-button")).toHaveCount(0);
 

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { buttonClasses } from "@/components/ui/button";
 import { countUnfinishedVisits, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 
 export function unfinishedTotalLabel(total: number, mine = false): string {
@@ -29,13 +30,11 @@ export async function UnfinishedVisitsNote({
   }
   if (total === 0) return null;
   return (
-    <p data-testid="unfinished-total" className="rounded-lg bg-warning-surface px-3 py-2 text-sm text-warning-fg">
-      <span className="font-medium">{unfinishedTotalLabel(total, practitionerId !== null)}</span>
-      {" · "}
-      <Link data-testid="unfinished-view-all" href={viewAllHref} className="inline-flex min-h-6 items-center rounded-sm font-medium underline underline-offset-2 hover:no-underline focus-visible:outline-2">
+    <p data-testid="unfinished-total" className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-fg">
+      {unfinishedTotalLabel(total, practitionerId !== null)}
+      <Link data-testid="unfinished-view-all" href={viewAllHref} className={buttonClasses({ variant: "quiet", size: "sm", className: "-mr-3" })}>
         View all
       </Link>
-      <span className="ml-2 text-xs">The list below shows the most recent only.</span>
     </p>
   );
 }
