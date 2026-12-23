@@ -69,9 +69,10 @@ describe("one scale", () => {
 });
 
 describe("base rules for controls", () => {
+  const reached = (el: Element) => el.matches(flat(controls().selector));
   const matches = (html: string) => {
     document.body.innerHTML = html;
-    return document.querySelector("[data-t]")!.matches(flat(controls().selector));
+    return reached(document.querySelector("[data-t]")!);
   };
   it("sit in the base layer, off paper, and list the property Tailwind really emits for a press", () => {
     expect(around(controls())).toBe("@media not print @layer base");
@@ -137,7 +138,14 @@ describe("base rules for controls", () => {
     }
     const forms = new Set(placed.map((p) => p.split(" ").at(-1)!));
     expect([...forms]).toEqual(expect.arrayContaining(["absolute", "absolute!"]));
-    const filled = placed.filter((p) => matches(`<div class="${p.startsWith("app/_components/marketing/") ? "marketing-surface" : ""}"><a data-t href="/x" class="${p.split(" ").at(-1)}">x</a></div>`));
+    const filled = placed.filter((p) => {
+      const around = document.createElement("div");
+      around.className = p.startsWith("app/_components/marketing/") ? "marketing-surface" : "";
+      const link = around.appendChild(document.createElement("a"));
+      link.href = "/x";
+      link.className = p.split(" ").at(-1)!;
+      return reached(link);
+    });
     expect(filled).toEqual([]);
   }, 30_000);
   it("the grey iOS tap flash is off", () => {
