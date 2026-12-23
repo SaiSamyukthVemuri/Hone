@@ -7,6 +7,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import {
+  localDateString,
   localLongDate,
   todayInTz,
   utcInstantFromLocal,
@@ -824,6 +825,7 @@ export async function updateTimedBlockAction(
 ): Promise<BlockActionResult> {
   const { studio } = await assertOwnerWithStudio();
   const id = trimmed(formData.get("id"));
+  const keepTime = trimmed(formData.get("keep_time")) === "true";
   const allDay = trimmed(formData.get("all_day")).toLowerCase() === "true";
   const dateStr = trimmed(formData.get("date"));
   const startLocal = trimmed(formData.get("start_local"));
@@ -836,15 +838,17 @@ export async function updateTimedBlockAction(
   }
 
   if (!id) return { ok: false, error: "Missing block id." };
-  if (!dateStr) return { ok: false, error: "Date is required." };
-  if (!allDay && (!startLocal || !endLocal)) {
-    return { ok: false, error: "Date and start/end times are required." };
-  }
   const todayLocal = todayInTz(studio.timezone);
-  if (dateStr < todayLocal) {
-    return { ok: false, error: "Blocked time cannot be created in the past." };
+  if (!keepTime) {
+    if (!dateStr) return { ok: false, error: "Date is required." };
+    if (!allDay && (!startLocal || !endLocal)) {
+      return { ok: false, error: "Date and start/end times are required." };
+    }
+    if (dateStr < todayLocal) {
+      return { ok: false, error: "Blocked time cannot be created in the past." };
+    }
   }
-  if (!allDay) {
+  if (!keepTime && !allDay) {
     if (!TIME_RE.test(startLocal) || !TIME_RE.test(endLocal)) {
       return { ok: false, error: "Times must be in HH:MM format." };
     }
@@ -858,17 +862,19 @@ export async function updateTimedBlockAction(
     return { ok: false, error: "Invalid category." };
   }
 
-  const { startsAt, endsAt } = allDay
-    ? buildAllDayBlockUtcRange(dateStr, studio.timezone)
-    : buildBlockUtcRange(dateStr, startLocal, endLocal, studio.timezone);
-  if (new Date(endsAt).getTime() <= Date.now()) {
+  const typed = keepTime
+    ? null
+    : allDay
+      ? buildAllDayBlockUtcRange(dateStr, studio.timezone)
+      : buildBlockUtcRange(dateStr, startLocal, endLocal, studio.timezone);
+  if (typed && new Date(typed.endsAt).getTime() <= Date.now()) {
     return { ok: false, error: "Blocked time must end in the future." };
   }
 
   const supabase = await createClient();
   const { data: existing, error: loadErr } = await supabase
     .from("studio_timed_blocks")
-    .select("practitioner_id, updated_at")
+    .select("practitioner_id, updated_at, starts_at, ends_at")
     .eq("id", id)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -884,13 +890,21 @@ export async function updateTimedBlockAction(
   if (expected.kind === "present" && existing.updated_at !== expected.value) {
     return { ok: false, error: STALE_BLOCK_MESSAGE, stale: true };
   }
+  const { startsAt, endsAt } = typed ?? { startsAt: existing.starts_at, endsAt: existing.ends_at };
+  if (!typed) {
+    if (localDateString(new Date(startsAt), studio.timezone) < todayLocal) {
+      return { ok: false, error: "Blocked time cannot be created in the past." };
+    }
+    if (new Date(endsAt).getTime() <= Date.now()) {
+      return { ok: false, error: "Blocked time must end in the future." };
+    }
+  }
   const scope = resolveSubmittedScope(formData, existing.practitioner_id);
 
   let update = supabase
     .from("studio_timed_blocks")
     .update({
-      starts_at: startsAt,
-      ends_at: endsAt,
+      ...(typed && { starts_at: startsAt, ends_at: endsAt }),
       category,
       private_note: privateNote,
       practitioner_id: scope,

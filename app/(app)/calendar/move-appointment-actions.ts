@@ -194,13 +194,14 @@ export async function moveAppointmentAction(input: {
   expectedStartsAt: string;
   expectedEndsAt: string;
   localDate: string;
-  localTime: string;
+  localTime?: string;
+  slotStartsAt?: string;
   mode: MoveMode;
   outsideAvailabilityConfirmed: boolean;
   targetPractitionerId?: string | null;
 }): Promise<MoveAppointmentResult> {
   const appointmentId = typeof input?.appointmentId === "string" ? input.appointmentId : "";
-  const { expectedStartsAt, expectedEndsAt, localDate, localTime } = input ?? {};
+  const { expectedStartsAt, expectedEndsAt, localDate, localTime: typedTime, slotStartsAt } = input ?? {};
   const mode = input?.mode;
   const requestedTarget =
     typeof input?.targetPractitionerId === "string" && UUID_RE.test(input.targetPractitionerId)
@@ -215,7 +216,9 @@ export async function moveAppointmentAction(input: {
     !isValidInstant(expectedStartsAt) ||
     !isValidInstant(expectedEndsAt) ||
     typeof localDate !== "string" || !DATE_RE.test(localDate) ||
-    typeof localTime !== "string" || !TIME_RE.test(localTime)
+    (slotStartsAt === undefined
+      ? typeof typedTime !== "string" || !TIME_RE.test(typedTime)
+      : mode !== "available_slot" || !isValidInstant(slotStartsAt))
   ) {
     return { ok: false, error: "Invalid request." };
   }
@@ -276,6 +279,7 @@ export async function moveAppointmentAction(input: {
     return { ok: false, error: "We couldn't move the appointment. Please try again." };
   }
 
+  const localTime = slotStartsAt ? localTimeString(new Date(slotStartsAt), studio.timezone) : typedTime!;
   const newStart = utcInstantFromLocal(localDate, localTime, studio.timezone);
   if (Number.isNaN(newStart.getTime()) || newStart.getTime() <= Date.now()) {
     return { ok: false, error: "Choose a valid future time." };

@@ -34,6 +34,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
@@ -98,12 +99,12 @@ export default async function TeamSettingsPage() {
             Invite a practitioner
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
-            We don&rsquo;t send the email automatically. Share the message we
-            give you with your teammate. They sign in with the same email and
-            join your studio.
+            We email your teammate a sign-in link, and give you a message you
+            can share too. They sign in with the same email and accept the
+            invitation to join your studio.
           </p>
         </div>
-        <InviteForm receptionistInvites={receptionistInvites} />
+        <InviteForm receptionistInvites={receptionistInvites} signInOrigin={getRequiredAppOrigin()} />
       </section>
 
       <PendingInvitations invitations={invitations} />
@@ -300,7 +301,7 @@ function PendingInvitations({
                 triggerLabel="Revoke"
                 triggerAriaLabel={`Revoke the invitation for ${inv.email}`}
                 title="Revoke this invitation?"
-                description={`The invitation sent to ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
+                description={`The invitation for ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
                 confirmLabel="Revoke invitation"
                 busyLabel="Revoking…"
                 afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was revoked.` }}
