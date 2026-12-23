@@ -17,6 +17,8 @@ import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
 import { readStudioMachineSwitches, studioMachineChartable, STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { saveStudioMachinesAction } from "./switch-actions";
+import { XCELL_PUR_LABEL } from "@/lib/machines/legacy-machine";
+import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { isPublicationGated } from "@/lib/machines/published-offer";
 import { machineAvailability } from "@/lib/machines/studio-machines-draft";
 import type { StudioMachineRow } from "@/components/machines/studio-machines-form";
@@ -117,7 +119,7 @@ async function legacyRegistration(studioId: string) {
           Register a machine
         </h3>
         <div className="mt-3">
-          <MachineRegisterForm models={models} register={register} contractCheckFailed={checkFailed && models.length === 0} />
+          <MachineRegisterForm models={models} fixedNames={{ [XCELL_PUR_PROFILE_ID]: XCELL_PUR_LABEL }} register={register} contractCheckFailed={checkFailed && models.length === 0} />
         </div>
       </section>
 

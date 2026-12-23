@@ -44,8 +44,8 @@ describe("a model that has its own fixed name", () => {
     host = document.createElement("div");
     document.body.appendChild(host);
     root = createRoot(host);
-    const pur = { profileId: "model-pur", label: "Apilus xCell Pur", fixedName: "Apilus xCell Pur" };
-    act(() => root!.render(createElement(MachineRegisterForm, { models: [pur, A], register } as never)));
+    const pur = { profileId: "model-pur", label: "Apilus xCell Pur" };
+    act(() => root!.render(createElement(MachineRegisterForm, { models: [pur, A], fixedNames: { "model-pur": "Apilus xCell Pur" }, register } as never)));
     const submit = () => act(async () => { host!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
     expect(host!.querySelector("#machine-name")).toBeNull();
     await submit();
