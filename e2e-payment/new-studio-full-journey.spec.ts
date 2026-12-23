@@ -1,6 +1,6 @@
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { expect, test, type Browser, type BrowserContext, type Page } from "@playwright/test";
-import { seedOperatorAuthUser, getClientIdByEmail, getIntakeTokenForClient, getStudioWeeklyDefaults } from "../e2e/helpers/seed";
+import { seedOperatorAuthUser, getClientIdByEmail, getStudioWeeklyDefaults } from "../e2e/helpers/seed";
 import { markResendLedger } from "../e2e/helpers/resend-ledger";
 import { chartOneBlock, ledgerFor, signInAnywhere } from "../e2e/practitioner-journey-support/journey";
 import { adminQuery, cleanupPaymentScenario, closePool, getSessionPaymentAttemptRows, idempotencySelectorForAttempt } from "./helpers/payment-fixture";
@@ -30,6 +30,7 @@ const CLIENT_EMAIL = `success+journey-client-${run}@harness.local`;
 const CLIENT_NAME = `Journey Client ${run}`;
 const CONSULTATION = "Journey Consultation";
 const TREATMENT = "Journey Treatment";
+const CONSENT = "Journey treatment consent";
 const ACCOUNT = `acct_test_e2e_${run}`;
 
 const outside: string[] = [];
@@ -74,8 +75,25 @@ async function addService(page: Page, name: string, modality: string, price: str
   await expect(page.getByTestId("service-menu-notice")).toHaveText(`Added ${name} to your booking menu.`, { timeout: T });
 }
 
+// The month view offers only days with an open time, so the walk does not depend on the day it runs on.
+async function pickFirstTime(page: Page): Promise<{ clock: string; half: string }> {
+  await page.getByRole("button", { name: "Month", exact: true }).click();
+  const openDays = page.locator('button[role="gridcell"]:enabled');
+  const noneThisMonth = page.getByText("No times are open this month. Try the next month.");
+  await expect(openDays.or(noneThisMonth).first()).toBeVisible({ timeout: T });
+  if ((await openDays.count()) === 0) await page.getByRole("button", { name: "Next month" }).click();
+  await openDays.first().click({ timeout: T });
+  const time = page.getByRole("group", { name: "Available times" }).getByRole("button").first();
+  await expect(time).toBeVisible({ timeout: T });
+  const [, clock, half] = /^(\d{1,2}:\d{2})\s*([AP]M)$/.exec((await time.innerText()).trim())!;
+  await time.click();
+  await expect(time).toHaveAttribute("aria-pressed", "true");
+  return { clock, half };
+}
+
 async function finishIntake(page: Page) {
-  for (let attempt = 0; attempt < 40 && !page.url().includes("thank-you"); attempt += 1) {
+  const review = page.getByRole("heading", { name: "Review & sign" });
+  for (let attempt = 0; attempt < 40 && !(await review.isVisible()); attempt += 1) {
     for (const input of await page.locator("input[type=text]:visible, input:not([type]):visible, textarea:visible").all()) {
       if ((await input.inputValue()) === "") {
         const id = (await input.getAttribute("id")) ?? "";
@@ -85,9 +103,8 @@ async function finishIntake(page: Page) {
     for (const input of await page.locator("input[type=date]:visible").all()) {
       if ((await input.inputValue()) === "") await input.fill("1990-01-01");
     }
-    const consent = page.getByTestId("intake-consent-agree");
-    if ((await consent.count()) > 0) await consent.first().check();
-    await page.getByRole("button", { name: /submit intake|next|continue/i }).first().click();
+    await page.getByRole("button", { name: /^continue( to review)?$/i }).click();
+    await expect(page.getByRole("button", { name: "Saving..." })).toHaveCount(0, { timeout: T });
     await page.waitForTimeout(400);
     for (const alert of await page.getByRole("alert").all()) {
       const question = alert.locator("..");
@@ -99,7 +116,7 @@ async function finishIntake(page: Page) {
       else if ((await option.count()) > 0) await option.click();
     }
   }
-  await expect(page).toHaveURL(/thank-you/, { timeout: T });
+  await expect(review).toBeVisible({ timeout: T });
 }
 
 async function openCheckout(page: Page) {
@@ -212,7 +229,7 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
 
     await page.goto("/settings/consent");
     await page.getByRole("button", { name: "+ New consent form" }).click();
-    await page.getByPlaceholder("e.g. Treatment consent").fill("Journey treatment consent");
+    await page.getByPlaceholder("e.g. Treatment consent").fill(CONSENT);
     await page.getByPlaceholder(/^Paste the full consent text/).fill("Synthetic consent wording for a local browser test.");
     await page.getByRole("button", { name: "Create form", exact: true }).click();
     await page.getByRole("button", { name: "Make active", exact: true }).click();
@@ -227,46 +244,42 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
     sharedLink = `http://${shown}`;
   });
 
-  await test.step("a new client books from that link and sees the studio's time", async () => {
+  await test.step("a new client reserves a time from that link, answers the intake, signs the consent form and is booked", async () => {
     const page = client.page;
     const mail = markResendLedger();
     await page.goto(sharedLink);
     await expect(page.getByText(STUDIO).first()).toBeVisible();
     await page.getByRole("button", { name: /new client/i }).click();
-    const slots = page.getByRole("button", { name: /^\d{1,2}:\d{2} (AM|PM)$/ });
-    const next = page.getByRole("button", { name: /^next available( day)?$/i });
-    await expect(slots.or(next).first()).toBeVisible({ timeout: T });
-    if ((await slots.count()) === 0) await next.click();
-    await expect(slots.first()).toBeVisible({ timeout: T });
-    const [clock, half] = (await slots.first().innerText()).trim().split(" ");
-    await slots.first().click();
-    await page.getByLabel(/your name/i).fill(CLIENT_NAME);
-    await page.getByLabel(/^email/i).fill(CLIENT_EMAIL);
-    await page.getByLabel(/phone/i).fill("+1 555 555 0123");
-    await page.getByRole("button", { name: /book appointment/i }).click();
-    await expect(page.getByRole("heading", { name: /your appointment is booked/i })).toBeVisible({ timeout: T });
-    expect((await ledgerFor(mail, CLIENT_EMAIL)).length, "the client is emailed about the booking").toBeGreaterThan(0);
-
+    await expect(page.getByRole("radio", { name: new RegExp(CONSULTATION) }), "a first visit is a consultation").toBeChecked();
+    const { clock, half } = await pickFirstTime(page);
+    await page.getByLabel(/^Full name/).fill(CLIENT_NAME);
+    await page.getByLabel(/^Email/).fill(CLIENT_EMAIL);
+    await page.getByLabel(/^Phone/).fill("+1 555 555 0123");
+    await page.getByRole("button", { name: "Continue to intake" }).click();
+    await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: T });
     clientId = (await getClientIdByEmail(studioId, CLIENT_EMAIL)) ?? "";
+    expect(await visits(clientId), "a reserved time is not a booking yet").toEqual([]);
+
+    await finishIntake(page);
+    await page.getByRole("checkbox", { name: `I agree to “${CONSENT}”.` }).check();
+    await page.getByLabel("Type your name to sign").fill(CLIENT_NAME);
+    await page.getByRole("button", { name: "Confirm appointment" }).click();
+    await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: T });
+    await expect.poll(async () => (await ledgerFor(mail, CLIENT_EMAIL)).length, { timeout: T, message: "the client is emailed about the booking" }).toBeGreaterThan(0);
+
     const booked = await visits(clientId);
     expect(booked.map((v) => v.status)).toEqual(["confirmed"]);
     firstVisit = booked[0].id;
-
-    const manage = await page.locator('a[href*="/manage/"]').first().getAttribute("href");
-    await page.goto(manage!);
-    await expect(page.getByText(new RegExp(`${clock}\\s${half}\\sE[SD]T`)).first()).toBeVisible({ timeout: T });
-  });
-
-  await test.step("the client completes the intake and agrees to the consent form", async () => {
-    const token = await getIntakeTokenForClient(studioId, CLIENT_EMAIL);
-    expect(token, "the booking opened an intake").toBeTruthy();
-    await client.page.goto(`/intake/${token}`);
-    await expect(client.page.getByText(/intake/i).first()).toBeVisible();
-    await finishIntake(client.page);
-    const intake = await one<{ status: string; responses: unknown }>(
-      "select status, responses from public.client_intake_forms where studio_id = $1 and client_id = $2", [studioId, clientId]);
+    const intake = await one<{ status: string }>(
+      "select status from public.client_intake_forms where studio_id = $1 and client_id = $2 and deleted_at is null", [studioId, clientId]);
     expect(intake.status).toBe("submitted");
-    expect(JSON.stringify(intake.responses)).toContain("Journey treatment consent");
+    const signed = await adminQuery(
+      "select template_title_snapshot as title, signature_name from public.client_consent_signatures where studio_id = $1 and client_id = $2", [studioId, clientId]);
+    expect(signed.rows).toEqual([{ title: CONSENT, signature_name: CLIENT_NAME }]);
+
+    await page.getByRole("link", { name: "Manage appointment" }).click();
+    await expect(page).toHaveURL(/\/manage\//, { timeout: T });
+    await expect(page.getByText(new RegExp(`${clock}\\s${half}\\sE[SD]T`)).first(), "the studio's time, not the phone's").toBeVisible({ timeout: T });
   });
 
   await test.step("the practitioner opens the visit, charts it and takes cash", async () => {
@@ -309,13 +322,16 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
     await expect.poll(() => new URL(page.url()).pathname, { timeout: T }).toBe("/portal");
 
     await page.getByRole("link", { name: "Book a visit" }).first().click();
-    await page.getByTestId("portal-rebook-service").selectOption(treatmentId);
-    const slot = page.getByTestId("portal-rebook-slot");
-    await expect(slot.or(page.getByTestId("portal-rebook-no-slots")).first()).toBeVisible({ timeout: T });
-    if ((await slot.count()) === 0) await page.getByTestId("portal-rebook-next-available").click();
-    await slot.first().click();
-    await page.getByTestId("portal-rebook-submit").click();
-    await expect(page.getByTestId("portal-rebook-confirmed")).toBeVisible({ timeout: T });
+    await expect(page).toHaveURL(new RegExp(`/book/${SLUG}/visit$`), { timeout: T });
+    await page.getByRole("combobox", { name: /^Treatment/ }).selectOption(treatmentId);
+    const time = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).first();
+    await expect(time).toBeVisible({ timeout: T });
+    await time.click();
+    await page.getByRole("button", { name: "Reserve this time" }).click();
+    await expect(page).toHaveURL(/\/visit\/finish\?hold=/, { timeout: T });
+    await page.getByLabel(/My health information is accurate/).check();
+    await page.getByRole("button", { name: "Confirm booking" }).click();
+    await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: T });
     const booked = await visits(clientId);
     expect(booked.map((v) => v.status)).toEqual(["completed", "confirmed"]);
     expect(booked[1].service_id).toBe(treatmentId);

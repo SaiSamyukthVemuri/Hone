@@ -106,7 +106,7 @@ describe("an expired team invitation", () => {
   });
 
   it("can be sent again in one step: the old one ends, one new one is recorded and one email goes out", async () => {
-    expect(await invite()).toEqual({ ok: true, email: "ada@example.test" });
+    expect(await invite()).toEqual({ ok: true, email: "ada@example.test", emailed: true });
     expect(ctx.invites.map((r) => r.status)).toEqual(["revoked", "pending"]);
     expect(ctx.sent).toBe(1);
   });
@@ -120,7 +120,7 @@ describe("an expired team invitation", () => {
 
   it("an underscore in an address never reaches another person's expired invitation", async () => {
     ctx.invites = [row({ id: "other", email: "annaxlee@example.test" })];
-    expect(await invite("anna_lee@example.test")).toEqual({ ok: true, email: "anna_lee@example.test" });
+    expect(await invite("anna_lee@example.test")).toEqual({ ok: true, email: "anna_lee@example.test", emailed: true });
     expect(ctx.invites.map((r) => [r.email, r.status])).toEqual([["annaxlee@example.test", "pending"], ["anna_lee@example.test", "pending"]]);
     expect(ctx.sent).toBe(1);
   });
