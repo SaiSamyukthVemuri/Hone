@@ -46,7 +46,7 @@
 [data-charting-view="new"] .notesOnly { display: grid; }
 /* Constraint: a fixed bar must never cover a warning, however long the warning is. */
 [data-charting-view="new"] .warnings { position: relative; z-index: 22; display: grid; grid-column: 1 / -1; gap: .375rem .625rem; margin-block: .375rem; background: var(--color-canvas); box-shadow: 0 0 0 100vw var(--color-canvas); clip-path: inset(0 -100vw); }
-[data-charting-view="new"] .unreadNote { display: block; }
+[data-charting-view="new"] .unreadNote { display: block; grid-column: 1 / -1; }
 [data-charting-view="new"] .unreadNote > * { padding: .5rem .75rem; }
 [data-charting-view="new"] :is(.page, .page:has(.warnings)) > .belowHeader { display: flex; flex-direction: column; gap: .75rem; min-width: 0; }
 [data-charting-view="new"] .context > *, [data-charting-view="new"] .focusContext > *, [data-charting-view="new"] .warnings > section { margin: 0; min-width: 0; padding: .5rem .75rem; gap: .125rem .5rem; border-radius: .5rem; }
