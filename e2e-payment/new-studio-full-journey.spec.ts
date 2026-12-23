@@ -179,6 +179,8 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
     await operator.page.locator("#owner_email").fill(OWNER_EMAIL);
     await operator.page.locator("#timezone").selectOption("America/Toronto");
     await operator.page.getByLabel("Payment country and currency").selectOption("CA");
+    await operator.page.getByLabel("Billing arrangement").selectOption("complimentary");
+    await operator.page.getByLabel("Plan", { exact: true }).selectOption("solo");
     await operator.page.getByRole("button", { name: /create studio & owner invitation/i }).click();
     await expect(operator.page.getByRole("heading", { name: "Studio created", level: 1 })).toBeVisible({ timeout: T });
     await expect(operator.page.getByText("CA · CAD")).toBeVisible();
