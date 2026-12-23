@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
@@ -17,8 +18,6 @@ vi.mock("@/components/quick-checkout-modal", () => ({
 const appointmentId = "dashboard-appointment";
 let host: HTMLDivElement;
 let root: Root;
-// Hints go away after some real seconds. The test may be over by then, and its window gone.
-let timers: MockInstance<typeof window.setTimeout>;
 const past = new Date(Date.now() - 60_000).toISOString();
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 beforeEach(() => {
@@ -26,16 +25,14 @@ beforeEach(() => {
   finishWaive.mockResolvedValue({ ok: true, message: "Visit completed and fee waived." });
   loadQuote.mockResolvedValue(null);
   loadState.mockResolvedValue(null);
-  timers = vi.spyOn(window, "setTimeout");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
 afterEach(() => {
   act(() => root.unmount());
-  for (const { value } of timers.mock.results) window.clearTimeout(value);
-  timers.mockRestore();
   host.remove();
 });
+clearWindowTimersAfterEach();
 async function render(
   status: string,
   startsAt?: string,

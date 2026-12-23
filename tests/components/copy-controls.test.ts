@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 const { createElement, act } = await import("react");
 const { createRoot } = await import("react-dom/client");
 const { CopyButton } = await import("@/components/copy-button");
@@ -21,13 +22,8 @@ function setClipboard(v: unknown) {
   Object.defineProperty(navigator, "clipboard", { value: v, configurable: true });
 }
 const flush = async () => { await act(async () => { await Promise.resolve(); await new Promise((r) => requestAnimationFrame(() => r(null))); }); };
-// "Copied" goes away after some real seconds. The test may be over by then, and its window gone.
-let timers: MockInstance<typeof window.setTimeout>;
-beforeEach(() => { timers = vi.spyOn(window, "setTimeout"); });
-afterEach(() => {
-  for (const { value } of timers.mock.results) window.clearTimeout(value);
-  mounts.splice(0).forEach((m) => m.remove()); vi.restoreAllMocks(); setClipboard(undefined);
-});
+afterEach(() => { mounts.splice(0).forEach((m) => m.remove()); vi.restoreAllMocks(); setClipboard(undefined); });
+clearWindowTimersAfterEach();
 describe("copyText", () => {
   it("true only after the write resolves; false for a rejection, a synchronous throw and a missing API", async () => {
     const w = vi.fn().mockResolvedValue(undefined);

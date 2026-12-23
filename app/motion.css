@@ -136,11 +136,11 @@
   }
 }
 
-/* SECTIONS. A native disclosure opens and closes in 180ms. Height is the one
- * layout property this layer animates, for native <details> only. There is no
- * @starting-style, so a section that is open on first render just appears. The
- * overflow is clipped while it moves and released at rest, so focus rings and
- * menus inside an open section are never cut off. */
+/* SECTIONS. A native disclosure stands at its full height at once and only fades
+ * in, in 180ms. It must never grow: controls below it would move between a press
+ * and its release, and the press would be lost or land on another control.
+ * Closing is immediate. There is no @starting-style, so a section that is open
+ * on first render just appears. */
 @supports selector(::details-content) {
   @media not print {
     :where(details):where(:not(.marketing-surface *))::details-content {
@@ -149,28 +149,6 @@
     :where(details[open]):where(:not(.marketing-surface *))::details-content {
       opacity: 1;
       transition: opacity var(--hone-duration-ui) ease-out;
-    }
-  }
-}
-@supports selector(::details-content) and (interpolate-size: allow-keywords) {
-  @media not print {
-    :where(details):where(:not(.marketing-surface *))::details-content {
-      interpolate-size: allow-keywords;
-      height: 0;
-      overflow: hidden;
-      transition:
-        height var(--hone-duration-ui) ease-out,
-        opacity var(--hone-duration-ui) ease-out,
-        content-visibility var(--hone-duration-ui) allow-discrete;
-    }
-    :where(details[open]):where(:not(.marketing-surface *))::details-content {
-      height: auto;
-      overflow: visible;
-      transition:
-        height var(--hone-duration-ui) ease-out,
-        opacity var(--hone-duration-ui) ease-out,
-        content-visibility var(--hone-duration-ui) allow-discrete,
-        overflow 0s linear var(--hone-duration-ui) allow-discrete;
     }
   }
 }

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 const add = vi.hoisted(() => ({ fn: vi.fn(), load: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ loadMachineSetupContext: add.load }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ addElectrolysisEntryAction: add.fn }));
@@ -14,6 +15,7 @@ import { NextVisitNoteForm } from "@/app/(app)/clients/[id]/sessions/[sessionId]
 let root: ReturnType<typeof createRoot> | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; vi.clearAllMocks(); });
+clearWindowTimersAfterEach();
 function Section({ id, label, saver }: { id: string; label: string; saver: () => Promise<SaveOutcome> }) {
   const ref = useRef<HTMLDivElement>(null);
   useRegisterVisitSaver(id, label, ref, saver);
