@@ -323,7 +323,10 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
 
     await page.getByRole("link", { name: "Book a visit" }).first().click();
     await expect(page).toHaveURL(new RegExp(`/book/${SLUG}/visit$`), { timeout: T });
+    // The price line appears once the page works; a treatment chosen before that can be lost.
+    await expect(page.getByText(/before tax · \$0 due today$/)).toBeVisible({ timeout: T });
     await page.getByRole("combobox", { name: /^Treatment/ }).selectOption(treatmentId);
+    await expect(page.getByText("$90 before tax · $0 due today", { exact: true }), "the page now books the chosen treatment").toBeVisible({ timeout: T });
     const time = page.locator("button[aria-pressed]").filter({ hasText: /\d:\d\d/ }).first();
     await expect(time).toBeVisible({ timeout: T });
     await time.click();
