@@ -80,6 +80,7 @@ import { upsertTreatmentGoalAction } from "./treatment-time-actions";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
 import { BookAppointment } from "./BookAppointment";
+import { ProfilePortalLinkButton } from "./ProfilePortalLinkButton";
 import { sanitizeDirectoryReturnTo } from "@/lib/nav/directory-return";
 import {
   addClientPricingAction,
@@ -818,7 +819,7 @@ export default async function ClientCheatSheetPage({
           </div>
           <div
             data-testid="client-profile-actions"
-            className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
+            className="grid w-full grid-cols-2 items-start gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
           >
             <PendingLink
               href={`/clients/${client.id}/sessions/new`}
@@ -848,6 +849,13 @@ export default async function ClientCheatSheetPage({
               >
                 View statement
               </PendingLink>
+            )}
+            {practitioner.active && (
+              <ProfilePortalLinkButton
+                clientId={client.id}
+                clientHasEmail={!!client.email?.trim()}
+                portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
+              />
             )}
             <PendingLink
               href={`/clients/${client.id}/edit`}
