@@ -407,7 +407,14 @@ for (const device of [
       expect((await blocksOf(next)).length).toBe(0);
       await sql("delete from public.studio_machines where id=$1", [xcellUnit]);
       await reopenNewArea();
-      await expect(page.getByTestId("machine-select"), "the xCell is not registered, but this studio charts on it").toHaveValue("legacy:xcell", { timeout: T });
+      await expect(page.getByTestId("machine-select"), "the xCell is not registered, and one visit on it is no sign that this studio charts on it: she chooses").toHaveValue("", { timeout: T });
+      for (let visit = 1; visit <= 4; visit++) {
+        const past = randomUUID();
+        await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,(select id from public.practitioners where studio_id=$2 limit 1),'electrolysis', now() - make_interval(days => $4))`, [past, s.seed.studioId, s.clientId, visit]);
+        await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, machine_profile_id, mode, energy_level, primary_area) values ($1,$2,$3,1,'dectro-apilus:xcell','thermo',5,'Chin')`, [randomUUID(), s.seed.studioId, past]);
+      }
+      await reopenNewArea();
+      await expect(page.getByTestId("machine-select"), "five visits on it: this studio charts on it").toHaveValue("legacy:xcell", { timeout: T });
       expect((await blocksOf(next)).length).toBe(0);
     });
     test("a SAVED xCell area with readings takes no native machine: the unit cannot be chosen, a forced pick writes nothing, the record is untouched", async ({ page }) => {
