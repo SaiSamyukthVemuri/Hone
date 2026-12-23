@@ -8,6 +8,7 @@ import {
   buildBookingConfirmationCopy,
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
+import { formatInZone } from "@/lib/booking/tz";
 import { PORTAL_REBOOK_GENERIC_REFUSAL } from "@/lib/portal/rebook-copy";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
@@ -240,11 +241,7 @@ export function PortalRebookCard({
         <p className="text-[14px]" style={{ color: "#3F3F3F" }}>
           {done.serviceName} ·{" "}
           <span data-testid="portal-rebook-confirmed-when">
-            {new Date(done.startsAt).toLocaleString(undefined, {
-              timeZone: timezone,
-              dateStyle: "full",
-              timeStyle: "short",
-            })}
+            {formatInZone(new Date(done.startsAt), timezone, undefined, { dateStyle: "full", timeStyle: "short" })}
           </span>
         </p>
         <ul className="flex flex-col gap-1">

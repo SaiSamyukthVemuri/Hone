@@ -9,7 +9,7 @@ import {
   formatServiceLabel,
   groupServicesByModality,
 } from "@/lib/booking/format";
-import { utcInstantFromLocal, formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
+import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
 import { rankDrawerClients } from "@/lib/clients/drawer-matches";
 import { clientDisplayName } from "@/lib/clients/identity";
 import {
@@ -90,7 +90,6 @@ export function QuickBookDrawer({
   draft,
   clients,
   services,
-  studioTimezone,
   timeFormat,
   practitionerCapacityEnabled,
   isOwner,
@@ -430,12 +429,8 @@ export function QuickBookDrawer({
     fd.set("service_id", serviceId);
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideEnabled) {
-      const utc = utcInstantFromLocal(
-        draft!.localDate,
-        overrideLocalTime,
-        studioTimezone,
-      );
-      fd.set("starts_at", utc.toISOString());
+      fd.set("local_date", draft!.localDate);
+      fd.set("local_time", overrideLocalTime);
       fd.set("allow_outside_availability", "true");
       if (parsedOverrideDuration != null) {
         fd.set(
