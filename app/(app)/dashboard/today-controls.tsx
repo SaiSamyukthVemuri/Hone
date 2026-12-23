@@ -53,32 +53,30 @@ export function TodayHeading({ title, dateLabel, dayNavigation, scopeChoice }: {
 }
 
 export function TodayRows({ visits }: { visits: ReadonlyArray<{ id: string; visit: ReactNode }> }) {
-  const { list, listed, finished, view, chooseView, openedByServer, openingScript } = useTodayList();
+  const { list, lines, toggleFold, view, chooseView, openedByServer, openingScript } = useTodayList();
   const mountedByClient = useMountedByClient();
   const byId = new Map(visits.map(({ id, visit }) => [id, visit]));
-  const show = (ids: readonly string[]) => ids.map((id) => <Fragment key={id}>{byId.get(id)}</Fragment>);
+  // Constraint: all lines are one list with keys, so a visit that moves keeps what is open or typed in it.
   return (
     <>
       <PanelScroller testId={TODAY_LIST_ID} box={list} placing={openedByServer}>
         <ul className="divide-y divide-line">
-          {show(listed)}
-          {finished.ids.length > 0 && (
-            <li key="finished">
+          {lines.map((line) => "visit" in line ? <Fragment key={line.visit}>{byId.get(line.visit)}</Fragment> : (
+            <li key={line.fold}>
               <button
                 type="button"
-                data-testid="today-finished"
-                aria-expanded={finished.shown}
-                onClick={finished.toggle}
+                data-testid={`today-${line.fold}`}
+                aria-expanded={line.shown}
+                onClick={() => toggleFold(line.fold)}
                 className={cx("flex min-h-11 w-full items-center justify-between gap-3 px-4 py-2 text-left text-sm text-fg-muted", DISCLOSURE_ROW_FEEDBACK)}
               >
-                <span>{finished.label}</span>
-                <span className="flex-none">{finished.shown ? "Hide" : "Show"}</span>
+                <span>{line.label}</span>
+                <span className="flex-none">{line.shown ? "Hide" : "Show"}</span>
               </button>
             </li>
-          )}
-          {finished.shown && show(finished.ids)}
+          ))}
         </ul>
-        {(listed.length > 0 || finished.shown) && (
+        {lines.some((line) => "visit" in line) && (
           <div className="flex justify-end border-t border-line px-4 py-2">
             <SegmentedControl kind="buttons" label="How much each visit shows" data-testid="today-view" compact value={view} onChange={chooseView} items={VIEWS} />
           </div>

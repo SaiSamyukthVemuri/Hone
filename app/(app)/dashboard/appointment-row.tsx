@@ -76,6 +76,9 @@ const PAYMENT_NEEDS_NOTHING: ReadonlySet<AppointmentPaymentState> = new Set([
 
 const CHECKOUT_WAITS: ReadonlySet<AppointmentPaymentState> = new Set(["chargeable", "no_session"]);
 
+// Constraint: the Checkout in the opened visit goes away at the start, so no window may open from it.
+const NEVER_READY = "not started";
+
 function nextActionOf({ appt, workflow, prepSummary, historyAsked, linkedSession, hasEnded }: AppointmentRowProps) {
   return resolveDayNextAction({
     status: appt.status,
@@ -119,7 +122,12 @@ export function todayRowOf(row: AppointmentRowProps, nowMs: number): TodayRowFac
     isNext: false,
     started: isFinished(appt) || Date.parse(appt.starts_at) <= nowMs,
     place: placeInDay(row),
-    hasWarning: !!appt.client?.allergies || !!readableHistory(row)?.caution,
+    warnings: [
+      appt.client?.allergies ? "allergy" as const : null,
+      readableHistory(row)?.caution ? "caution" as const : null,
+      row.pinnedNotes?.length ? "pinned note" as const : null,
+    ].filter((warning) => warning !== null),
+    unread: recordsUnavailable(row),
   };
 }
 
@@ -149,7 +157,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
   const chartsInRow = linkedSession !== null || !appt.practitioner || appt.practitioner.id === viewerId;
   const offerPortalLink = shouldOfferPortalLink(cardOnFile);
   const clientLabel = appt.client ? clientDisplayName(appt.client) : "Client deleted";
-  const checkout = isOwner ? (
+  const checkoutFrom = (startsAt: string) => isOwner ? (
     <div data-testid="today-row-checkout" className="min-w-0 empty:hidden [&>div.flex-col]:items-start [&_[data-testid=appointment-not-paid-yet]]:max-sm:hidden">
       <AppointmentCheckoutCell
         appointmentId={appt.id}
@@ -157,7 +165,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
         paymentState={paymentState}
         billed={billed}
         refundReviewedNote={refundReviewedNote}
-        dashboardStartsAt={appt.starts_at}
+        dashboardStartsAt={startsAt}
         dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
         dashboardCardOnFile={cardOnFile}
         dashboardChartOpenable={checkoutChartOpenable({ clientId: appt.client_id, practitionerId: appt.practitioner?.id, modality: appt.service?.modality }, viewerId)}
@@ -165,6 +173,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
       />
     </div>
   ) : null;
+  const checkout = checkoutFrom(appt.starts_at);
   const finishVisit = nextAction.label === "Finish visit" ? nextAction : null;
   const otherStep = nextAction.href !== chartHref && !finishVisit ? nextAction : null;
   const chip = nextAction.chip ?? (hasEnded && appt.status === "confirmed" ? "Not finished" : null);
@@ -315,7 +324,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
             ) : "No upcoming session booked"}
           </div>
           <VisitLinks
-            checkout={checkout && <OnceStarted otherwise={checkout}>{null}</OnceStarted>}
+            checkout={checkout && <OnceStarted otherwise={checkoutFrom(NEVER_READY)}>{null}</OnceStarted>}
             chartHref={chartsInRow ? null : chartHref}
             rebookHref={rebookHref}
             clientHref={appt.client ? `/clients/${appt.client_id}` : undefined}

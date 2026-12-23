@@ -338,7 +338,7 @@ test.describe("iPhone profile", () => {
 });
 test.describe("a full day beside Needs attention", () => {
   const LENGTH = 35;
-  // Sixteen visits, one every 40 minutes: five no-shows, two that are over and wait for checkout, the one going on now, then eight more.
+  // Sixteen visits, one every 40 minutes: four no-shows, three that are over and wait for checkout, the one going on now, then eight more.
   async function seedFullDay(seed: E2eSeed) {
     const visits = [];
     for (let i = 0; i < 16; i++) {
@@ -347,10 +347,10 @@ test.describe("a full day beside Needs attention", () => {
         label: `Visit ${i}`,
         startsMinutesFromNow,
         endsMinutesFromNow: startsMinutesFromNow + LENGTH,
-        status: i < 5 ? "no_show" : "confirmed",
+        status: i < 4 ? "no_show" : "confirmed",
       }));
     }
-    return { visits, noShow: visits[0]!, due: visits[5]!, now: visits[7]!, next: visits[8]! };
+    return { visits, noShow: visits[0]!, older: visits[4]!, due: visits[5]!, now: visits[7]!, next: visits[8]! };
   }
   const visitRow = (page: Page, visit: { appointmentId: string }) => page.locator(`#appointment-${visit.appointmentId}`);
   const todayList = (page: Page) => page.getByTestId("today-list");
@@ -366,7 +366,7 @@ test.describe("a full day beside Needs attention", () => {
     test.use({ viewport: { width: 1440, height: 900 } });
     test("both panels are equally high, and the day starts with who waits for checkout, who is here and who is next", async ({ page }) => {
       const seed = await seedE2eStudio();
-      const { visits, noShow, due, now, next } = await seedFullDay(seed);
+      const { visits, noShow, older, due, now, next } = await seedFullDay(seed);
       await loginAsOwner(page, seed);
       await openDashboard(page);
       await expect(visitRow(page, due)).toBeVisible({ timeout: T });
@@ -393,12 +393,23 @@ test.describe("a full day beside Needs attention", () => {
 
       await test.step("the no-shows are one line, and one press shows them", async () => {
         const line = page.getByTestId("today-finished");
-        await expect(line).toContainText("5 visits finished");
+        await expect(line).toContainText("4 visits finished");
         await expect(visitRow(page, noShow)).toHaveCount(0);
         await line.click();
         await expect(visitRow(page, noShow)).toContainText("No-show");
         await line.click();
         await expect(visitRow(page, noShow)).toHaveCount(0);
+      });
+
+      await test.step("the visit that waits longest is one line under the two that finished last, and one press shows it", async () => {
+        const line = page.getByTestId("today-waiting");
+        await expect(line).toContainText("1 more to check out");
+        await expect(visitRow(page, older)).toHaveCount(0);
+        await line.click();
+        await expect(visitRow(page, older).getByRole("button", { name: "Checkout", exact: true })).toBeInViewport();
+        await expect(line).toBeInViewport();
+        await line.click();
+        await expect(visitRow(page, older)).toHaveCount(0);
       });
 
       await test.step("Jump to now shows only while the visits that are due are out of view, and brings them back", async () => {

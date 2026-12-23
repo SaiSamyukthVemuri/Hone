@@ -34,6 +34,7 @@ export async function TodaySection({ rows, studioId, practitionerId, day, scope,
         rows={facts}
         savedView={savedView}
         isToday={isToday}
+        waitingFor={rows.some((row) => row.isOwner) ? "check out" : "finish"}
         serverNow={now.getTime()}
         placeKey={todayPlaceKey({ studioId, practitionerId, day, scope })}
       >

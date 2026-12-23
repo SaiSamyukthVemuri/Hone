@@ -3,7 +3,8 @@
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMountedByClient } from "@/components/motion/mounted-by-client";
 import {
-  anchorRow, finishedLabel, finishedRows, isRowOpen, keepOrder, openingRows, rowsAt, type OpenRows, type TodayRow, type TodayView,
+  anchorRow, foldsAtOpening, foldsNow, isRowOpen, keepOrder, openingRows, rowsAt, sortFold, todayLines,
+  type FoldsShown, type OpenRows, type TodayRow, type TodayView, type WaitingFor,
 } from "@/lib/dashboard/today-list";
 import { forgetTodayPlace, readTodayPlace, saveTodayPlace, type TodayPlace } from "@/lib/dashboard/today-place";
 import { chooseTodayViewAction } from "./choice-actions";
@@ -22,22 +23,34 @@ const targetOf = (place: TodayPlace): Target => ({ row: place.row, offset: place
 const openAsLeft = (rows: readonly TodayRow[], place: TodayPlace): OpenRows =>
   Object.fromEntries(rows.map((row) => [row.id, place.open.includes(row.id)]));
 
-function useClock(serverNow: number, isToday: boolean, mountedByClient: boolean): number {
-  const [device, setDevice] = useState(() => (mountedByClient ? Date.now() : 0));
+// Constraint: the server's time counts, a tablet's own clock can be wrong. Back can show an old page again.
+const deviceAhead = new Map<number, number>();
+function timeSince(serverNow: number): number {
+  const ahead = deviceAhead.get(serverNow) ?? Date.now() - serverNow;
+  deviceAhead.set(serverNow, ahead);
+  return Date.now() - ahead;
+}
+
+function useClock(serverNow: number, given: readonly TodayRow[], isToday: boolean, mountedByClient: boolean): number {
+  const [now, setNow] = useState(() => (mountedByClient ? timeSince(serverNow) : serverNow));
   useEffect(() => {
     if (!isToday) return;
+    const changes = given.flatMap((row) => [Date.parse(row.startsAt), Date.parse(row.endsAt)]);
+    let timer = 0;
     const tick = () => {
-      if (document.visibilityState === "visible") setDevice(Date.now());
+      window.clearTimeout(timer);
+      const at = timeSince(serverNow);
+      if (document.visibilityState === "visible") setNow((before) => Math.max(before, at));
+      timer = window.setTimeout(tick, Math.min(CLOCK_MS, ...changes.filter((change) => change > at).map((change) => change - at)));
     };
     tick();
-    const timer = window.setInterval(tick, CLOCK_MS);
     document.addEventListener("visibilitychange", tick);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       document.removeEventListener("visibilitychange", tick);
     };
-  }, [isToday]);
-  return Math.max(serverNow, device);
+  }, [serverNow, given, isToday]);
+  return Math.max(serverNow, now);
 }
 
 function openWithoutMotion(list: HTMLElement): void {
@@ -50,19 +63,20 @@ function coveredAbove(heading: HTMLElement | null): number {
   return (Number.parseFloat(getComputedStyle(heading).top) || 0) + heading.offsetHeight;
 }
 
-export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey, children }: {
+export function TodayList({ rows: given, savedView, isToday, waitingFor, serverNow, placeKey, children }: {
   rows: readonly TodayRow[];
   savedView: TodayView;
   isToday: boolean;
+  waitingFor: WaitingFor;
   serverNow: number;
   placeKey: string;
   children: ReactNode;
 }) {
   const mountedByClient = useMountedByClient();
   const [openedByClient] = useState(mountedByClient);
-  const now = useClock(serverNow, isToday, openedByClient);
+  const now = useClock(serverNow, given, isToday, openedByClient);
   const [orderAtOpening] = useState(() => given.map((row) => row.id));
-  const [finishedAtOpening] = useState(() => finishedRows(given, isToday));
+  const [folds, setFolds] = useState(() => foldsAtOpening(given, isToday));
   const rows = useMemo(() => {
     const byId = new Map(rowsAt(given, now, isToday).map((row) => [row.id, row]));
     return keepOrder([...byId.keys()], orderAtOpening).map((id) => byId.get(id)!);
@@ -71,7 +85,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
   const [place] = useState(() => (openedByClient ? readTodayPlace(tabStorage(), placeKey, cameBackHere()) : null));
   const [view, setView] = useState<TodayView>(savedView);
   const [open, setOpen] = useState<OpenRows>(() => (place ? openAsLeft(rows, place) : openingRows(rows, view)));
-  const [earlierShown, setEarlierShown] = useState(place?.earlierShown ?? false);
+  const [shown, setShown] = useState<FoldsShown>(place?.shown ?? { waiting: false, finished: false });
   const [target, setTarget] = useState<Target | null>(place && targetOf(place));
   const [nowInView, setNowInView] = useState(true);
 
@@ -80,15 +94,12 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
   const held = useRef<(Spot & { scrolledTo: number }) | null>(null);
   const throughRow = useRef(false);
 
-  const anchor = anchorRow(rows, isToday)?.id ?? null;
-  const folded = useMemo(
-    () => new Set([...finishedRows(rows, isToday)].filter((id) => finishedAtOpening.has(id))),
-    [rows, isToday, finishedAtOpening],
-  );
+  const lines = useMemo(() => todayLines(rows, foldsNow(folds, shown, rows), shown, waitingFor), [rows, folds, shown, waitingFor]);
+  const anchor = anchorRow(rows, lines, isToday)?.id ?? null;
 
-  const latest = useRef({ rows, view, open, earlierShown });
+  const latest = useRef({ rows, view, open, folds, shown });
   useLayoutEffect(() => {
-    latest.current = { rows, view, open, earlierShown };
+    latest.current = { rows, view, open, folds, shown };
   });
 
   const remember = useCallback((inUse: string | null = null) => {
@@ -112,15 +123,16 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
     forgetTodayPlace(store);
     forgetGoingBack();
     if (!box) return;
-    const linked = latest.current.rows.some((row) => window.location.hash === `#${ROW_ID}${row.id}`);
+    const linked = latest.current.rows.find((row) => window.location.hash === `#${ROW_ID}${row.id}`)?.id;
     if (left) {
       const moved = placedByScript(box) === "moved" ? firstVisibleRow(box) : null;
       openWithoutMotion(box);
       setOpen(openAsLeft(latest.current.rows, left));
-      setEarlierShown(left.earlierShown);
+      setShown(left.shown);
       setTarget(moved ? { ...moved, pageTop: null } : targetOf(left));
     } else if (linked) {
-      setEarlierShown(true);
+      const { waiting, finished } = latest.current.folds;
+      setShown({ waiting: waiting.has(linked), finished: finished.has(linked) });
     }
   }, [openedByClient, placeKey]);
 
@@ -169,7 +181,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
     const box = list.current;
     const save = () => {
       if (!box) return;
-      const { rows: current, view: shownAs, open: chosen, earlierShown: shown } = latest.current;
+      const { rows: current, view: shownAs, open: chosen, shown: foldsShown } = latest.current;
       const spot = firstVisibleRow(box);
       saveTodayPlace(tabStorage(), {
         key: placeKey,
@@ -178,7 +190,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
         offset: spot?.offset ?? 0,
         pageTop: window.scrollY,
         open: current.filter((row) => isRowOpen(row, shownAs, chosen)).map((row) => row.id),
-        earlierShown: shown,
+        shown: foldsShown,
       });
     };
     const shownAgain = (event: PageTransitionEvent) => {
@@ -249,12 +261,11 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
         if (box && !startsAtOrBelowTop(box, id)) openWithoutMotion(box);
         setOpen((chosen) => ({ ...chosen, [id]: next }));
       },
-      listed: rows.map((row) => row.id).filter((id) => !folded.has(id)),
-      finished: {
-        ids: rows.map((row) => row.id).filter((id) => folded.has(id)),
-        label: finishedLabel(rows, folded),
-        shown: earlierShown,
-        toggle: () => setEarlierShown((shown) => !shown),
+      lines,
+      toggleFold(name) {
+        held.current = null;
+        setFolds(sortFold(folds, name, rows));
+        setShown({ ...shown, [name]: !shown[name] });
       },
       now: {
         exists: anchor !== null,
@@ -272,7 +283,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
       openedByServer: !openedByClient,
       openingScript: openingScript(TODAY_LIST_ID, placeKey),
     };
-  }, [rows, view, open, folded, earlierShown, anchor, nowInView, openedByClient, placeKey]);
+  }, [rows, view, open, folds, shown, lines, anchor, nowInView, openedByClient, placeKey]);
 
   return <TodayListContext value={state}>{children}</TodayListContext>;
 }

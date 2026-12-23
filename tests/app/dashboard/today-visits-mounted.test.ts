@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup } from "react-dom/server";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppointmentRowProps } from "@/app/(app)/dashboard/appointment-row";
 import { buildTodayWorkflow } from "@/lib/dashboard/today-workflow";
@@ -14,7 +14,8 @@ vi.mock("next/navigation", () => ({
   useSearchParams: () => new URLSearchParams(),
 }));
 vi.mock("@/app/(app)/calendar/actions", () => ({ markAppointmentCompleteAction: async () => ({ ok: true }) }));
-vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: async () => null, getDashboardCheckoutStateAction: async () => null }));
+const quoted = vi.hoisted(() => ({ price: null as unknown }));
+vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getDashboardCheckoutQuoteAction: async () => quoted.price, getDashboardCheckoutStateAction: async () => null }));
 vi.mock("@/app/(app)/appointment-settlement-actions", () => ({ finishVisitAndWaiveFeeAction: async () => ({ ok: true }), recordAppointmentSettlementAction: async () => ({ ok: true }) }));
 vi.mock("@/components/quick-checkout-modal", () => ({ QuickCheckoutModal: () => null }));
 vi.mock("@/app/(app)/dashboard/actions", () => ({ sendPortalLinkAction: async () => ({ ok: true }) }));
@@ -23,6 +24,7 @@ vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
   editClientPinnedNoteAction: async () => undefined,
   removeClientPinnedNoteAction: async () => undefined,
 }));
+vi.mock("@/app/(app)/calendar/EditAppointmentDialog", () => ({ default: ({ open }: { open: boolean }) => (open ? createElement("input", { "data-testid": "edit-window" }) : null) }));
 const chosen = vi.hoisted(() => ({ views: [] as unknown[] }));
 vi.mock("@/app/(app)/dashboard/choice-actions", () => ({ chooseTodayViewAction: async (view: unknown) => void chosen.views.push(view) }));
 const { TodaySection } = await import("@/app/(app)/dashboard/today-section");
@@ -48,7 +50,7 @@ function visit(id: string, start: string, end: string, status: string, over: Par
     workflow, pinnedNotes: null, intakeStatus: "reviewed", linkedSession: null, paymentState: "no_session", billed: false, refundReviewedNote: null,
     isOwner: true, prepSummary: { hasTreatment: true, unavailable: false, compactSummary: "Oct 7 · chin · 30 min", remember: null, rememberSource: null },
     cardOnFile: "no_card", portalEnabled: true, namesPractitioner: true, historyAsked: true, isCurrent: Date.parse(at(start)) <= NOW.getTime() && NOW.getTime() < Date.parse(at(end)) && status === "confirmed",
-    hasEnded: Date.parse(at(end)) <= NOW.getTime(), tz: "UTC", timeFormat: "12h", ...rest,
+    hasEnded: Date.parse(at(end)) <= NOW.getTime(), canEdit: false, tz: "UTC", timeFormat: "12h", ...rest,
   } as AppointmentRowProps;
 }
 
@@ -66,12 +68,12 @@ const DAY = [
 let host: HTMLDivElement;
 let root: Root;
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
-const section = async (rows: readonly AppointmentRowProps[], isToday = true) => (await TodaySection({
-  rows, studioId: "studio", practitionerId: "robin", day: "2026-11-04", scope: "everyone", isToday, now: NOW,
+const section = async (rows: readonly AppointmentRowProps[], isToday = true, now = NOW) => (await TodaySection({
+  rows, studioId: "studio", practitionerId: "robin", day: "2026-11-04", scope: "everyone", isToday, now,
   title: createElement("h2", null, "Today"), dateLabel: null, dayNavigation: null, scopeChoice: null, daySummary: null, emptyDay: createElement("p", null, "No appointments today."),
 })) as ReactElement;
-async function show(rows: readonly AppointmentRowProps[] = DAY) {
-  const element = await section(rows);
+async function show(rows: readonly AppointmentRowProps[] = DAY, now = NOW) {
+  const element = await section(rows, true, now);
   act(() => root.render(element));
 }
 const row = (id: string) => document.getElementById(`appointment-${id}`)!;
@@ -84,9 +86,10 @@ const opener = (id: string) => part(id, "today-row-toggle") as HTMLButtonElement
 const inClosedPart = (id: string, testId: string) => !!part(id, "today-row-summary")!.querySelector(`[data-testid="${testId}"]`);
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval"] });
+  vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   jar.view = undefined;
+  quoted.price = null;
   window.history.replaceState(null, "", "/dashboard");
   chosen.views = [];
   window.sessionStorage.clear();
@@ -232,7 +235,7 @@ describe("the order of today's visits", () => {
   });
   it("finished visits are one line that names their warnings, and one press away", async () => {
     await show(BUSY);
-    expect(fold()!.textContent).toBe("1 visit finished, 1 with an allergy or cautionShow");
+    expect(fold()!.textContent).toBe("1 visit finished, 1 with an allergyShow");
     expect(row("paid")).toBeNull();
     showFinished();
     expect(order().at(-1)).toBe("paid");
@@ -242,6 +245,57 @@ describe("the order of today's visits", () => {
     await show([{ ...paid, workflow: { ...paid.workflow!, unavailable: true } }, visit("owes", "09:00", "10:00", "completed", { ...charted, paymentState: "settled_owing" }), soon]);
     expect(order()).toEqual(["soon", "paid", "owes"]);
     expect(fold()).toBeNull();
+  });
+  describe("with many visits that wait for checkout", () => {
+    const line = () => host.querySelector<HTMLButtonElement>('[data-testid="today-waiting"]');
+    const morning = (count: number, over: Record<number, Parameters<typeof visit>[4]> = {}) => ["04", "05", "06", "07", "08", "09", "10", "11"].slice(8 - count)
+      .map((hour, i) => visit(`w${hour}`, `${hour}:00`, `${hour}:45`, "completed", { ...charted, paymentState: "chargeable", ...over[i] }));
+    it("two stay in sight and the older ones are one line with one press, so who is here and who is next follow at once", async () => {
+      for (const [count, first, words] of [
+        [0, [], null], [1, ["w11"], null], [2, ["w10", "w11"], null], [3, ["w10", "w11"], "1 more to check outShow"], [8, ["w10", "w11"], "6 more to check outShow"],
+      ] as const) {
+        await show([...morning(count), DAY[1]!, soon]);
+        expect(order(), String(count)).toEqual([...first, "now", "soon"]);
+        expect(line()?.textContent ?? null, String(count)).toBe(words);
+        act(() => root.render(null));
+      }
+      await show([...morning(8), DAY[1]!, soon]);
+      expect(line()!.closest("li")!.previousElementSibling!.contains(row("w11")), "directly under the two").toBe(true);
+      act(() => line()!.click());
+      expect([order(), line()!.getAttribute("aria-expanded"), line()!.textContent]).toEqual([["w10", "w11", "w04", "w05", "w06", "w07", "w08", "w09", "now", "soon"], "true", "6 more to check outHide"]);
+      expect(part("w04", "today-row-checkout")!.querySelector("button")!.className).toMatch(/ bg-accent /);
+      expect(host.textContent).not.toMatch(/[$€£]\s?\d/);
+    });
+    it("the line names what a visit behind it carries, and one paid while it is open stays under the finger", async () => {
+      const pin = { pinnedNotes: [{ id: "x", text: "Pacemaker", created_by_practitioner_id: "robin" }] } as unknown as Parameters<typeof visit>[4];
+      const day = [...morning(5, { 0: { allergies: "Latex" }, 1: pin }), DAY[1]!, soon];
+      await show([...day.slice(0, 2), { ...day[2]!, workflow: { ...day[2]!.workflow!, unavailable: true } }, ...day.slice(3)]);
+      expect(line()!.textContent).toBe("3 more to check out, 2 with an allergy or pinned note, 1 with records that could not be readShow");
+      act(() => line()!.click());
+      const before = order();
+      await show(day.map((v) => (v.appt.id === "w07" ? { ...v, paymentState: "paid" as const } : v)));
+      expect([order(), line()!.textContent, fold()]).toEqual([before, "2 more to check out, 1 with a pinned noteHide", null]);
+      act(() => line()!.click());
+      expect([order(), line()!.textContent, fold()!.textContent]).toEqual([["w10", "w11", "now", "soon"], "2 more to check out, 1 with a pinned noteShow", "1 visit finished, 1 with an allergyShow"]);
+    });
+    it("a link to a visit behind the line opens the line", async () => {
+      window.history.replaceState(null, "", "/dashboard#appointment-w04");
+      const html = renderToString(await section([...morning(8), soon]));
+      expect(html).not.toContain("appointment-w04");
+      const element = await section([...morning(8), soon]);
+      act(() => root.unmount());
+      host.innerHTML = html;
+      act(() => { root = hydrateRoot(host, element); });
+      expect([line()!.getAttribute("aria-expanded"), !!row("w04")]).toEqual(["true", true]);
+    });
+    it("somebody who takes no payments reads what they have to do", async () => {
+      await show([...["04", "05", "06"].map((hour) => visit(`o${hour}`, `${hour}:00`, `${hour}:45`, "confirmed", { isOwner: false })), { ...soon, isOwner: false }]);
+      expect([order(), line()!.textContent]).toEqual([["o05", "o06", "soon"], "1 more to finishShow"]);
+    });
+  });
+  it("a finished visit with only a pinned note is named in the line", async () => {
+    await show([{ ...paid, appt: { ...paid.appt, client: { ...paid.appt.client!, allergies: null } }, pinnedNotes: [{ id: "x", text: "Pacemaker", created_by_practitioner_id: "robin" }] as never }, soon]);
+    expect(fold()!.textContent).toBe("1 visit finished, 1 with a pinned noteShow");
   });
   it("a day that is all done is one calm line", async () => {
     await show([paid, visit("second", "09:00", "10:00", "completed", { ...charted, paymentState: "paid" })]);
@@ -303,6 +357,87 @@ describe("a visit that becomes the present one", () => {
     expect(inClosedPart("later", "today-row-checkout")).toBe(true);
     expect(order()).toEqual(["now", "later"]);
   });
+});
+
+describe("what a person has open in a visit", () => {
+  const pass = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+  const type = (field: HTMLInputElement | HTMLTextAreaElement, value: string) => act(() => {
+    Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field) as object, "value")!.set!.call(field, value);
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+  });
+  const ready = (id: string) => [...row(id).querySelectorAll<HTMLButtonElement>('[data-testid="mark-appointment-complete"]')].filter((b) => !b.disabled);
+  const justBefore = new Date("2026-11-04T12:29:15Z");
+  const SOON = visit("soon", "12:30", "13:30", "confirmed", FULL);
+
+  it("Checkout opened from the opened visit in its first seconds keeps its window and the amount, whatever the clock and the order do", async () => {
+    quoted.price = { referenceCents: 9000, currency: "cad", saleTax: null, splitEnabled: false };
+    vi.setSystemTime(justBefore);
+    await show([DAY[1]!, SOON, DAY[2]!], justBefore);
+    act(() => opener("soon").click());
+    await pass(44_900);
+    expect(ready("soon"), "not one moment before the start").toEqual([]);
+    await pass(500);
+    expect(ready("soon"), "one Checkout, right at the start").toHaveLength(1);
+    act(() => ready("soon")[0]!.click());
+    await pass(10);
+    const fee = host.querySelector<HTMLInputElement>('[data-testid="checkout-final-fee"]')!;
+    type(fee, "75");
+    for (const ms of [31_000, 31 * 60_000, 60 * 60_000]) await pass(ms);
+    expect([fee.isConnected, fee.value, details("soon").open]).toEqual([true, "75", true]);
+    await show([visit("early", "08:00", "09:00", "completed", { linkedSession: { sessionId: "s", hasChartedArea: true } as never }), DAY[2]!, SOON, DAY[1]!], new Date(at("14:05")));
+    expect([fee.isConnected, fee.value, row("soon").contains(fee)]).toEqual([true, "75", true]);
+  });
+  it("Edit stands in the opened visit, and its window stays when the visit starts meanwhile", async () => {
+    vi.setSystemTime(justBefore);
+    await show([DAY[1]!, { ...SOON, canEdit: true }], justBefore);
+    expect(row("now").querySelector('[data-testid="edit-appointment-open"]')).toBeNull();
+    const edit = details("soon").querySelector<HTMLButtonElement>('[data-testid="edit-appointment-open"]')!;
+    act(() => opener("soon").click());
+    act(() => edit.click());
+    const field = host.querySelector<HTMLInputElement>('[data-testid="edit-window"]')!;
+    type(field, "15:30");
+    await pass(20 * 60_000);
+    expect([field.isConnected, field.value]).toEqual([true, "15:30"]);
+  });
+  it("a clock that is set back takes no window away", async () => {
+    vi.setSystemTime(justBefore);
+    await show([SOON], justBefore);
+    await pass(75_500);
+    act(() => ready("soon")[0]!.click());
+    await pass(10);
+    const sheet = host.querySelector('[role="alertdialog"]')!;
+    vi.setSystemTime(new Date(at("12:10")));
+    await pass(31_000);
+    expect([sheet.isConnected, row("soon").dataset.current]).toEqual([true, "true"]);
+  });
+  it("a pinned note half written stays in every place a visit can stand, also when its payment changes meanwhile", async () => {
+    const charted = { linkedSession: { sessionId: "s", hasChartedArea: true } as never };
+    const waiting = ["04", "05", "06"].map((hour) => visit(`w${hour}`, `${hour}:00`, `${hour}:45`, "completed", { ...charted, paymentState: "chargeable" }));
+    const day = [...waiting, visit("paid", "07:00", "08:00", "completed", { ...charted, paymentState: "paid" }), ...DAY.slice(1)];
+    await show(day);
+    for (const line of host.querySelectorAll<HTMLButtonElement>('[data-testid="today-waiting"], [data-testid="today-finished"]')) act(() => line.click());
+    const fields = ["w04", "w06", "paid", "now", "later"].map((id) => {
+      act(() => opener(id).click());
+      act(() => row(id).querySelector<HTMLButtonElement>("[data-add-pin]")!.click());
+      const field = row(id).querySelector("textarea")!;
+      type(field, `half a note for ${id}`);
+      return field;
+    });
+    await pass(3 * 60 * 60_000);
+    await show([...day].reverse().map((v) => ({ ...v, paymentState: v.paymentState === "paid" ? "chargeable" as const : v.appt.status === "completed" ? "paid" as const : v.paymentState })));
+    expect(fields.map((field) => [field.isConnected, field.value])).toEqual(["w04", "w06", "paid", "now", "later"].map((id) => [true, `half a note for ${id}`]));
+  });
+});
+
+it("the server's time counts when the clock of the tablet is wrong", async () => {
+  for (const [minute, clock] of [[11, "13:11"], [12, "11:12"]] as const) {
+    vi.setSystemTime(new Date(at(clock)));
+    await show([DAY[1]!, visit("soon", "13:00", "14:00", "confirmed")], new Date(at(`12:${minute}`)));
+    expect([row("now").dataset.current, !!part("soon", "today-next-pill"), row("soon").dataset.current], clock).toEqual(["true", true, undefined]);
+    await act(async () => { await vi.advanceTimersByTimeAsync(49 * 60_000); });
+    expect([row("now").dataset.current, row("soon").dataset.current], `${clock}, 49 minutes later`).toEqual([undefined, "true"]);
+    act(() => root.render(null));
+  }
 });
 
 it("a day without visits says so and offers no view to choose", async () => {

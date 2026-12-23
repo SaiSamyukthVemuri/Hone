@@ -1,3 +1,5 @@
+import type { FoldsShown } from "@/lib/dashboard/today-list";
+
 export const TODAY_PLACE_KEY = "hone.today.place";
 
 export type TodayPlace = {
@@ -7,7 +9,7 @@ export type TodayPlace = {
   offset: number;
   pageTop: number;
   open: string[];
-  earlierShown: boolean;
+  shown: FoldsShown;
 };
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -25,7 +27,7 @@ function isPlace(value: unknown): value is TodayPlace {
     (place.row === null || typeof place.row === "string") &&
     [place.offset, place.pageTop].every((n) => typeof n === "number" && Number.isFinite(n)) &&
     Array.isArray(place.open) && place.open.every((id) => typeof id === "string") &&
-    typeof place.earlierShown === "boolean"
+    typeof place.shown?.waiting === "boolean" && typeof place.shown.finished === "boolean"
   );
 }
 

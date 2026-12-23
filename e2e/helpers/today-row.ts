@@ -22,7 +22,10 @@ export async function openEveryVisit(rows: Locator, timeout = 20_000): Promise<v
 // A visit of today with nothing left to do (paid, charted, or a no-show) stands behind one line under the others. It is not on the page
 // until that line is pressed.
 export async function showFinishedVisits(page: Page, timeout = 20_000): Promise<void> {
-  const line = page.getByTestId("today-finished");
+  await pressLine(page.getByTestId("today-finished"), timeout);
+}
+
+async function pressLine(line: Locator, timeout: number): Promise<void> {
   if (!(await line.isVisible())) return;
   await expect(async () => {
     if ((await line.getAttribute("aria-expanded")) === "false") await line.click();
@@ -30,9 +33,10 @@ export async function showFinishedVisits(page: Page, timeout = 20_000): Promise<
   }).toPass({ timeout });
 }
 
+// With more than two visits that wait for checkout, the older ones stand behind a line of their own.
 export async function showVisit(row: Locator, timeout = 20_000): Promise<void> {
   await expect(async () => {
-    if (!(await row.isVisible())) await showFinishedVisits(row.page());
+    for (const line of ["today-waiting", "today-finished"]) if (!(await row.isVisible())) await pressLine(row.page().getByTestId(line), timeout);
     await expect(row).toBeVisible({ timeout: 1_000 });
   }).toPass({ timeout });
 }

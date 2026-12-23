@@ -105,7 +105,7 @@ export function DashboardBirthdays(props: BirthdaysProps) {
 
 export async function SetupReminders({
   studio,
-  staffManaged,
+  staffManaged: staffManagedPromise,
   bookingReadiness,
   gettingStartedSignals,
   onboardingV2On,
@@ -119,6 +119,7 @@ export async function SetupReminders({
   const readiness = await bookingReadiness;
   const setupCard = buildSetupCardState({ isOwner: true, readiness, studio });
   const signals = await gettingStartedSignals;
+  const staffManaged = await staffManagedPromise;
   const steps = buildGettingStarted(signals);
   const stepsLeft = !onboardingV2On && signals.nextStepSignalsAvailable && !isGettingStartedComplete(steps);
   const setupGuide = await loadDashboardSetupGuide({ role: "owner" }, studio, {
@@ -133,7 +134,7 @@ export async function SetupReminders({
     <div data-testid="dashboard-setup" className="flex flex-col gap-4">
       {setupGuide && <SetupGuideCard guide={setupGuide} />}
       {bookingNeedsWords && <SetupStateNotice state={setupCard} />}
-      {!setupGuide && (setupCard.kind === "incomplete" || setupCard.kind === "unknown") && readiness && <BookingSetupCard readiness={readiness} staffManaged={await staffManaged} />}
+      {!setupGuide && (setupCard.kind === "incomplete" || setupCard.kind === "unknown") && readiness && <BookingSetupCard readiness={readiness} staffManaged={staffManaged} />}
       {!setupGuide && stepsLeft && (
         <Link
           href="/getting-started"
