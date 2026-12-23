@@ -270,7 +270,7 @@ export function NeedsAttentionPanel({
     needs.detailsWindow !== null ? (
       <p data-testid="needs-attention-window" className="text-xs text-neutral-500">
         Checks the studio&apos;s most recent {needs.detailsWindow} charted
-        sessions for missing client or operator details.
+        sessions for missing client details, practitioner or treatment area.
       </p>
     ) : null;
 
