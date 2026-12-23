@@ -76,7 +76,7 @@ export function windowIsOpen(): boolean {
   return document.querySelector('[aria-modal="true"]') !== null;
 }
 
-// Constraint: Safari gives a pressed button no focus, so an unfolded part counts while the last press was in its visit.
+// Constraint: Safari gives a pressed button no focus, so the last press says where somebody works.
 export function rowInUse(id: string, lastPressed: string | null): boolean {
   const row = rowElement(id);
   if (!row) return false;

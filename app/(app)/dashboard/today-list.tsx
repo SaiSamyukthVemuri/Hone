@@ -95,7 +95,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
     latest.current = { rows, view, open, byClock };
   });
 
-  // Constraint: nobody is interrupted. Nothing opens or closes under a finger or behind a window, or while a visit is in use.
+  // Constraint: nothing opens or closes under a finger, behind a window, or while a visit is in use.
   const follow = useCallback(() => {
     const box = list.current;
     if (!box || pressing.current || windowIsOpen()) return;

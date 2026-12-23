@@ -242,7 +242,7 @@ describe("compact appointment rows (fidelity C)", () => {
     // Owner, 22 Dec 2026: the closed row offers Chart and the step that is due, the opened row every other link. All of them are
     // outside the profile link.
     const due = row.slice(row.indexOf("<VisitActionRow"), row.indexOf('testId="today-row-details"'));
-    for (const marker of ["checkout={checkout && <OnceStarted>", "chartHref={chartsInRow ? chartHref : null}", "finishVisit=", "<RowToggle"]) {
+    for (const marker of ["checkout={checkout && <OnceStarted otherwise={checkoutWaits}>", "chartHref={chartsInRow ? chartHref : null}", "finishVisit=", "<RowToggle"]) {
       expect(due, marker).toContain(marker);
       expect(body, marker).not.toContain(marker);
       expect(details, marker).not.toContain(marker);

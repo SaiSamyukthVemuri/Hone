@@ -20,6 +20,6 @@ describe("the Last treatment line opens the details of a visit", () => {
     expect(row.indexOf("<RowLastTreatment")).toBeLessThan(row.indexOf("<DashboardTreatmentMemory"));
   });
   it("needs no press in Detailed", () => {
-    expect(openByDefault({ status: "confirmed" }, "detailed")).toBe(true);
+    expect(openByDefault({ status: "confirmed", isMine: false, isCurrent: false }, "detailed")).toBe(true);
   });
 });
