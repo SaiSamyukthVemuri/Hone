@@ -153,6 +153,8 @@ const MULTIPLEX_MODALITY = "Multiplex";
 const EDIT_SAVE_UNCONFIRMED =
   "The connection failed, so whether your changes were saved is not known. Your edits are still here: press Save to try again, or reload the page to see what is saved.";
 
+const READINGS_NOT_SAVED = "This area has typed machine settings that are not saved. Press Save these settings, or clear the fields, then save the block.";
+
 const PRIMARY_AREA_MAX = 60;
 const CUSTOM_AREA_DETAIL_MAX = 60;
 const MINUTES_MAX = 1440;
@@ -696,8 +698,9 @@ export function BlockSetupForm({
   const wasConvertEligible = useRef(false);
   useEffect(() => {
     if (wasConvertEligible.current && !convertEligible && block && !block.machine_profile_id && !block.studio_machine_id) setMachineKind("none");
+    if (wasConvertEligible.current && !convertEligible && block) onIdentityDraft(null, true);
     wasConvertEligible.current = convertEligible;
-  }, [convertEligible, block, setMachineKind]);
+  }, [convertEligible, block, setMachineKind, onIdentityDraft]);
 
   if (initialDraftJson.current === null) {
     initialDraftJson.current = JSON.stringify(draft);
@@ -713,12 +716,16 @@ export function BlockSetupForm({
     Boolean(reuse?.reselected) ||
     JSON.stringify(draft) !== initialDraftJson.current ||
     draftRegistry.view.anyDraft;
+  const readingsTyped = Boolean(block) && !convertEligible && draftRegistry.view.anyDraft;
+  const [pressedReadings, setPressedReadings] = useState(false);
+  if (pressedReadings && (!readingsTyped || draftRegistry.view.anyUnresolved)) setPressedReadings(false);
+  const readingsNotice = pressedReadings && readingsTyped ? READINGS_NOT_SAVED : null;
   const [chosenModel, setChosenModel] = useState<string | null>(null);
   useReportVisitDraft(`block:${block?.id ?? "new"}`, {
     machine: visitMachineLine(chosenModel, draft.machineFrequency),
     draftAreas: block ? [] : draft.areas.map(formatAreaLabel),
     unsaved: dirty,
-    attention: error !== null,
+    attention: error !== null || readingsNotice !== null,
     activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
   });
   const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
@@ -940,6 +947,10 @@ export function BlockSetupForm({
   }
   function runSaveFor(draft: Draft, labelOnlyIdle: boolean): Promise<SaveOutcome> {
     if (saveBlocked) return Promise.resolve({ status: "held", message: heldMessage });
+    if (readingsTyped) {
+      setPressedReadings(true);
+      return Promise.resolve({ status: "held", message: READINGS_NOT_SAVED });
+    }
     const fail = (message: string): Promise<SaveOutcome> => {
       setError(message);
       return Promise.resolve({ status: "failed", message });
@@ -1219,11 +1230,6 @@ export function BlockSetupForm({
     if (multiplexLoad === "failed" && !(labelOnlyOpen && !(machineDraft && machineDraft.groups.length > 0))) {
       setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
-    }
-    if (block && !convertEligible && draftRegistry.view.anyDraft) {
-      const message = "This area has unsaved machine settings. Save or discard them first, then try again.";
-      setError(message);
-      return Promise.resolve<SaveOutcome>({ status: "held", message });
     }
     if (blockNothingToSave({ dirty, identityDirty, error, saveUnresolved })) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     let p!: Promise<SaveOutcome>;
@@ -2084,9 +2090,9 @@ export function BlockSetupForm({
         </p>
       )}
 
-      {(error ?? multiplexNotice) && (
+      {(readingsNotice ?? error ?? multiplexNotice) && (
         <p className="text-sm text-red-600 dark:text-red-400" role="alert">
-          {error ?? multiplexNotice}
+          {readingsNotice ?? error ?? multiplexNotice}
         </p>
       )}
 

@@ -25,6 +25,8 @@ import {
 import { LogLaserEntryForm } from "@/components/log-laser-entry-form";
 import { LaserEntryRow } from "@/components/entry-row";
 import { SessionPerformerLine } from "@/components/session-performer-line";
+import { RevealOnOpen } from "@/components/reveal-on-open";
+import { visitDetailToReveal } from "@/lib/record-keeping/detail-gaps";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import { loadVisitLedger, visitIsBilled } from "@/lib/billing/visit-payments";
@@ -528,6 +530,13 @@ export default async function SessionDetailPage({
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
   const paymentBadge = chartPaymentBadge(chartPaymentState);
   const chartBlockCount = session.modality === "electrolysis" ? savedBlocks.length : session.laser_entries.length;
+  const revealed = visitDetailToReveal(query.focus, {
+    id: session.id,
+    modality: session.modality,
+    performerId: session.performed_by_practitioner_id ?? session.practitioner_id,
+    areaCount: chartBlockCount,
+    readOnly: isFinalized,
+  });
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
   const dueSummary = !dueCurrency ? null
     : visitBilled ? (billedStillToCollectCents != null ? paymentDueSummary({ billedOwedCents: billedStillToCollectCents, currency: dueCurrency }) : null)
@@ -617,6 +626,7 @@ export default async function SessionDetailPage({
           storedPerformerId={session.performed_by_practitioner_id}
           performerName={sessionPerformerName(session, clientData.attributionRoster)}
           recordedByName={sessionRecordedByName(session, clientData.attributionRoster)}
+          startEditing={revealed?.field === "practitioner"}
           updatePerformerAction={updateSessionPerformerAction}
         />
         {runningTotal && !attachedPlan && (
@@ -757,6 +767,7 @@ export default async function SessionDetailPage({
           defaultPrimaryArea={defaultPrimaryArea}
           defaultMachineFrequency={practitioner.default_machine_frequency ?? null}
           autoEditBlockId={autoEditBlockId}
+          startAdding={revealed?.field === "treatment_area"}
           multiplexOffer={multiplexOffer}
           convertClaims={convertClaims}
           convertClaimsOk={convertClaimsOk}
@@ -791,6 +802,7 @@ export default async function SessionDetailPage({
           </section>
         </>
       )}
+      {revealed && <RevealOnOpen targetId={revealed.targetId} />}
 
       </div>
       <div id="chart-photos" className={`${styles.photoCard} empty:hidden`}>
@@ -1076,7 +1088,7 @@ function LaserEntriesSection({
 }) {
   if (entries.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-8 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+      <div className="rounded-lg border border-neutral-200 bg-white px-5 py-8 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
         No entries yet.
       </div>
     );

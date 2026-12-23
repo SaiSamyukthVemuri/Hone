@@ -103,6 +103,7 @@ type Props = {
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
   autoEditBlockId?: string | null;
+  startAdding?: boolean;
 };
 
 export function SessionBlocksView({
@@ -126,9 +127,10 @@ export function SessionBlocksView({
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   autoEditBlockId = null,
+  startAdding = false,
 }: Props) {
   const view = useChartingView();
-  const [adding, setAdding] = useState(() => view === "new" && blocks.length === 0);
+  const [adding, setAdding] = useState(() => startAdding || (view === "new" && blocks.length === 0));
   const [seenView, setSeenView] = useState(view);
   if (seenView !== view) {
     setSeenView(view);

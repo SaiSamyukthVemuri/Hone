@@ -753,7 +753,7 @@ function StatusPill({ status }: { status: AppointmentDisplayStatus }) {
   const v = variant[status];
   return (
     <span
-      className={`inline-flex w-fit items-center rounded-full px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider ${v.classes}`}
+      className={`inline-flex w-fit items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${v.classes}`}
     >
       {v.label}
     </span>
@@ -1009,7 +1009,7 @@ function LastTreatmentSection({
     return (
       <section
         data-testid="appointment-prep-empty"
-        className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 dark:border-neutral-700"
+        className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 text-sm text-neutral-500 dark:border-neutral-700"
       >
         <div>
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -1135,7 +1135,7 @@ function ChartSessionCard({
     );
   }
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-300 p-5 text-sm dark:border-neutral-700">
+    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-700">
       <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
         Session for this appointment
       </h2>
@@ -1232,7 +1232,7 @@ function TreatmentPlanCard({
 }) {
   if (plans.length === 0) {
     return (
-      <section className="rounded-lg border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 dark:border-neutral-700">
+      <section className="rounded-lg border border-neutral-200 p-5 text-sm text-neutral-500 dark:border-neutral-700">
         <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
           Treatment plan
         </h2>

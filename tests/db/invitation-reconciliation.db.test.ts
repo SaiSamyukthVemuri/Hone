@@ -6,6 +6,7 @@ import {
   closePool,
   seedStudio,
   userQuery,
+  verifyAuthUser,
 } from "./helpers/harness";
 
 // Migration 0141 — existing-user invitation reconciliation, proven on the real
@@ -27,6 +28,7 @@ async function newAuthUser(email: string): Promise<{ id: string; email: string }
     id,
     email,
   ]);
+  await verifyAuthUser(id);
   return { id, email };
 }
 
