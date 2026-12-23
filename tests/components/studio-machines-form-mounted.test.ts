@@ -45,17 +45,28 @@ describe("the Dectro machines card", () => {
     const order = [...host!.querySelectorAll('[data-testid="studio-machine-default"], [role="switch"]')].map((e) => e.getAttribute("data-testid"));
     expect(order[0]).toBe("studio-machine-default");
   });
-  it("says when the default is used, and that an xCell beside another machine is not used until the studio mostly charts on it", () => {
-    const usual = "Used for new treatment areas when no earlier machine applies.";
-    const beside = "With a second machine on, the practitioner chooses for new treatment areas until the studio mostly charts on the xCell.";
+  const USUAL = "Used for new treatment areas when no earlier machine applies.";
+  const BESIDE = "With a second machine on, new treatment areas start on the xCell only once the studio mostly charts on it.";
+  const SEVERAL = "You have more than one of this machine, so the practitioner chooses for new treatment areas.";
+  const twoOf = (id: string) => models.map((m) => ({ ...m, several: m.modelId === id }));
+  it.each([
+    ["only the xCell is on", { enabled: [PUR], defaultModel: PUR }, models, USUAL],
+    ["the xCell default and one 3G", { enabled: [PUR, SEN], defaultModel: PUR }, models, BESIDE],
+    ["the xCell default and two different 3G", { enabled: [PUR, SEN, JUN], defaultModel: PUR }, models, BESIDE],
+    ["the xCell default and two units of one 3G", { enabled: [PUR, SEN], defaultModel: PUR }, twoOf(SEN), BESIDE],
+    ["a 3G default with one unit", { enabled: [PUR, SEN], defaultModel: SEN }, models, USUAL],
+    ["a 3G default with two units", { enabled: [PUR, SEN], defaultModel: SEN }, twoOf(SEN), SEVERAL],
+    ["a 3G default with one unit, beside two of the other 3G", { enabled: [PUR, SEN, JUN], defaultModel: JUN }, twoOf(SEN), USUAL],
+  ])("says what the default does: %s", (_name, state, list, sentence) => {
+    mount(state, undefined, list);
+    for (const s of [USUAL, BESIDE, SEVERAL]) expect(host!.textContent!.includes(s), s).toBe(s === sentence);
+  });
+  it("the sentence follows the switches and the default before they are saved", () => {
     mount({ enabled: [PUR], defaultModel: PUR });
-    expect(host!.textContent).toContain(usual);
     act(() => sw(SEN).click());
-    expect(host!.textContent).toContain(beside);
-    expect(host!.textContent).not.toContain(usual);
+    expect(host!.textContent).toContain(BESIDE);
     pick(SEN);
-    expect(host!.textContent).toContain(usual);
-    expect(host!.textContent).not.toContain(beside);
+    expect(host!.textContent).toContain(USUAL);
   });
   it("the Default dropdown lists only the machines that are on, and the Default badge sits on that machine's row", () => {
     mount({ enabled: [PUR, SEN], defaultModel: SEN });
