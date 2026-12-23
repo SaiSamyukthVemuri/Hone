@@ -5,6 +5,7 @@ const h = vi.hoisted(() => {
   type ClientRow = {
     name: string;
     email: string | null;
+    pending_email: string | null;
     phone: string | null;
     sms_consent_at: string | null;
     sms_opted_out_at: string | null;
@@ -13,6 +14,7 @@ const h = vi.hoisted(() => {
   const freshClient = (): ClientRow => ({
     name: "Client",
     email: "client@example.test",
+    pending_email: null,
     phone: "604-555-0199",
     sms_consent_at: "2026-09-01T00:00:00Z",
     sms_opted_out_at: null,
@@ -96,6 +98,7 @@ const h = vi.hoisted(() => {
           const present = (state.client as Record<string, unknown>)[c.slice(7)] != null;
           return op === "is" ? !present : present;
         }
+        if (op === "clientOr") return String(v).split(",").some((part) => (state.client as Record<string, unknown>)[part.split(".")[0]!] != null);
         if (c !== "starts_at" || typeof v !== "string") return true;
         const at = Date.parse(APPT.starts_at);
         const bound = Date.parse(v);
@@ -160,8 +163,9 @@ const h = vi.hoisted(() => {
       limitN = n;
       return b;
     };
-    b.or = (c: string) => {
-      orClause = c;
+    b.or = (c: string, opts?: { referencedTable?: string }) => {
+      if (opts?.referencedTable === "client") filters.push(["clientOr", "client", c]);
+      else orClause = c;
       return b;
     };
     for (const op of ["eq", "is", "lt", "gt", "gte", "lte"]) {
@@ -614,6 +618,35 @@ describe("Codex finding: a text opt-out after the email window closed", () => {
   });
 });
 
+describe("a first-visit client whose address is still pending (0471)", () => {
+  beforeEach(() => {
+    h.state.client.email = null;
+    h.state.client.pending_email = "first@example.test";
+  });
+
+  it("a refused text falls back to the pending address, once", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    await run();
+    await run();
+    expect(h.state.due24).not.toBeNull();
+    expect(h.state.emailSends).toEqual(["first@example.test"]);
+  });
+
+  it("an opt-out after the held email's window closed also reaches the pending address", async () => {
+    h.APPT.starts_at = "2026-10-09T14:00:00.000Z";
+    vi.setSystemTime(new Date("2026-10-08T15:30:00.000Z"));
+    h.state.client.sms_opted_out_at = "2026-10-08T15:15:00.000Z";
+    await run();
+    expect(h.state.emailSends).toEqual(["first@example.test"]);
+  });
+
+  it("control: with no address at all nothing is emailed", async () => {
+    h.state.client.pending_email = null;
+    h.state.client.phone = NO_COUNTRY_CODE;
+    await run();
+    expect(h.state.emailSends).toEqual([]);
+  });
+});
 describe("studio channel mode composed with the client's own reminder choices", () => {
   it("a client who turned text reminders off gets the email instead, and no text", async () => {
     h.state.prefs = [{ reminder: "sms_24h", enabled: false }];
@@ -648,10 +681,10 @@ describe("studio channel mode composed with the client's own reminder choices", 
     expect(h.state.emailSends).toEqual([]);
   });
 
-  it("control: a studio without the fallback reads no client choices here", async () => {
+  it("control: a studio without the fallback reads each choice once per message, and a client who chose nothing gets both", async () => {
     h.APPT.studio.reminder_24h_email_fallback = false;
     await run();
-    expect(h.state.prefsReads).toBe(0);
+    expect(h.state.prefsReads).toBe(2);
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });

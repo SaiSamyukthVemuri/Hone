@@ -65,6 +65,7 @@ const scenario = {
   } as Session | null,
   clientArchived: false,
   firstVisit: false,
+  firstVisitCapability: null as { studioId: string; clientId: string; holdId: string } | null,
   pricingRows: [] as { studio_id: string; client_id: string; service_name: string; effective_from: string }[],
   pricingReadError: null as { code: string } | null,
   timezone: "UTC",
@@ -236,7 +237,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return {
       data: {
         id: HOLD_ID, studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT,
-        service_id: SERVICE_ID, practitioner_id: PRACTITIONER_ID,
+        service_id: scenario.firstVisit ? PAID_CONSULT_ID : SERVICE_ID, practitioner_id: PRACTITIONER_ID,
         starts_at: START_ISO, ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
         expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
       },
@@ -356,6 +357,7 @@ const admin = {
   from: (table: string) => makeChain(table),
   rpc: async (fn: string, args: Record<string, unknown>) => {
     rpcs.push({ fn, args });
+    if (fn === "booking_card_requirement_met") return { data: true, error: null };
     if (fn !== "create_public_appointment" && fn !== "confirm_public_booking_hold_with_policy") return { data: null, error: null };
     if (scenario.commandError) return { data: null, error: scenario.commandError };
     const created = scenario.commandResult === "created";
@@ -377,7 +379,7 @@ const admin = {
   },
 };
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
-vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => null }));
+vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => scenario.firstVisitCapability }));
 vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => scenario.session,
   requirePortalSessionForAction: async (expired: string) => {
@@ -578,6 +580,7 @@ beforeEach(() => {
     },
     clientArchived: false,
     firstVisit: false,
+    firstVisitCapability: null,
     pricingRows: [],
     pricingReadError: null,
     timezone: "UTC",
@@ -1470,6 +1473,31 @@ describe("confirmation fallback mode keeps intake email metadata truthful (porta
     expect(confirmationPayloads).toHaveLength(1);
     expect(fallbackIntake.ensures).toEqual([expect.objectContaining({ emailed: false })]);
     expect(fallbackIntake.emailed).toEqual(["intake-1"]);
+  });
+
+  describe("a first-visit booking, whose confirmation email follows after the response", () => {
+    beforeEach(() => {
+      scenario.firstVisit = true;
+      scenario.policyFlags = { ...FALLBACK, booking_steps_v6_enabled: true };
+      scenario.firstVisitCapability = { studioId: SESSION_STUDIO, clientId: SESSION_CLIENT, holdId: HOLD_ID };
+    });
+    const book = () => bookAnotherAppointmentAction(form({ serviceId: PAID_CONSULT_ID, holdId: HOLD_ID }));
+    const drain = async () => { for (const task of postResponse) await task(); };
+
+    it("queues no email when the text went", async () => {
+      expect(await book()).toMatchObject({ ok: true, confirmationEmailQueued: false });
+      await drain();
+      expect(smsCalls).toHaveLength(1);
+      expect(confirmationPayloads).toHaveLength(0);
+    });
+
+    it("queues the email when the text was refused", async () => {
+      fallbackIntake.smsResult = { ok: false, skipped: true, reason: "client_no_consent" };
+      expect(await book()).toMatchObject({ ok: true, confirmationEmailQueued: true });
+      expect(confirmationPayloads).toHaveLength(0);
+      await drain();
+      expect(confirmationPayloads).toHaveLength(1);
+    });
   });
 
   it("control: outside fallback mode the link is issued as emailed, as today", async () => {

@@ -730,8 +730,11 @@ async function sendSmsReminderPass(opts: {
     linkMayHaveGone = result.intakeLinkIncluded;
   } else if (result.skipped) {
     if (result.reason === "reminder_claim_unavailable") return "claim_unavailable";
-    // Constraint: a deferred claim never reached the provider but counts as one; hand over now, a later pass would not.
-    if (REMINDER_TEXT_REFUSALS.has(result.reason) || result.reason === "quiet_hours_deferred") await handOverToEmail(admin, appt, opts.kind);
+    if (REMINDER_TEXT_REFUSALS.has(result.reason)) await handOverToEmail(admin, appt, opts.kind);
+    // Constraint: a deferred claim never reached the provider; hand over once no send time is left.
+    else if (result.reason === "quiet_hours_deferred" && decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now()).action === "skip") {
+      await handOverToEmail(admin, appt, opts.kind);
+    }
     stats.skipped += 1;
   } else {
     stats.attempted += 1;
