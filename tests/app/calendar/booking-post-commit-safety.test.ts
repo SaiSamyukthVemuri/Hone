@@ -23,7 +23,8 @@ const booking = vi.hoisted(() => ({
   emptySlots: false,
   onSlotsRead: null as null | (() => void),
   rpcResult: "created",
-  rpcError: null as null | { code: string },
+  rpcError: null as null | { code: string; message?: string },
+  role: "owner",
   clientEmail: vi.fn(async () => ({ ok: true })),
   practitionerEmail: vi.fn(async () => ({ ok: true })),
   rpc: vi.fn(async () => ({ data: [{ result: booking.rpcResult, appointment_id: "appointment" }], error: booking.rpcError })),
@@ -31,7 +32,7 @@ const booking = vi.hoisted(() => ({
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({
-  practitioner: { id: "A", role: "owner", active: true, display_name: "Owner A", email: "a@example.test" },
+  practitioner: { id: "A", role: booking.role, active: true, display_name: "Owner A", email: "a@example.test" },
   studio: { booking_all_card_mode: cardGate.mode, studio_managed_appointments: booking.managed, id: "studio", timezone: "America/Toronto", practitioner_capacity_enabled: booking.capacityEnabled,
     default_appointment_duration_minutes: 60, buffer_minutes: 0, send_confirmation_emails: true },
 }) }));
@@ -83,7 +84,7 @@ beforeEach(() => {
   booking.onSlotsRead = null;
   booking.capacityEnabled = true;
   booking.slotError = null; booking.emptySlots = false; booking.rpcResult = "created"; booking.rpcError = null;
-  vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false;
+  vi.clearAllMocks(); booking.assignedId = "B"; booking.lookupError = false; booking.role = "owner";
   booking.assigned = { id: "B", studio_id: "studio", active: true, display_name: "Assigned B", email: "b@example.test" };
 });
 
@@ -138,6 +139,29 @@ describe("booking action — post-commit + safe-error hardening (Item 8)", () =>
     expect(ACTIONS.match(/\$\{[^}]*\.message\}/g) ?? []).toEqual([]);
   });
 
+});
+
+// A booking refused by the billing pause returns its message as text. The owner is told why and where to fix it; staff get
+// the neutral wording. The role comes from the server's practitioner, never from the form.
+describe("a booking refused while the studio is paused", () => {
+  const OWNER_UNPAID = "New bookings and chart entries are paused until your Hone subscription is paid. Open Settings, Subscription to pay.";
+  const OWNER_CANCELED = "New bookings and chart entries are paused because your Hone subscription was canceled. Open Settings, Subscription to restart it.";
+  const STAFF = "Hone can't add new records right now. Please ask the studio owner.";
+  it.each([
+    ["owner", "subscription_payment_required", OWNER_UNPAID],
+    ["owner", "ERROR: subscription_payment_required (P0001)", OWNER_UNPAID],
+    ["owner", "subscription_canceled", OWNER_CANCELED],
+    ["practitioner", "subscription_payment_required", STAFF],
+    ["practitioner", "subscription_canceled", STAFF],
+  ])("the %s refused with %s gets the pause message, never a generic error", async (role, message, text) => {
+    booking.role = role;
+    booking.rpcError = { code: "P0001", message };
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(await bookFor("A")).toEqual({ ok: false, error: text });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(message);
+    } finally { log.mockRestore(); }
+  });
 });
 
 describe("SCH-002 internal submit advisory availability failures", () => {

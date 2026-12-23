@@ -1097,7 +1097,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     ),
     consentGranted: marketingConsent,
     email: normalizedEmail,
-    phone: clientPhone,
     serviceModality: service.modality,
     eventSourceUrl: `${appOrigin}/book/${slug}`,
   });
