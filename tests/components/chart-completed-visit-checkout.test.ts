@@ -26,6 +26,7 @@ vi.mock("next/dynamic", async () => {
   return { default: () => mod.QuickCheckoutModal };
 });
 
+import { pressGuardRest } from "./helpers/press-guard";
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { ChartCheckout, ChartCheckoutButton } from "@/app/(app)/clients/[id]/sessions/[sessionId]/ChartWorkspace";
 
@@ -77,6 +78,7 @@ async function openFromChart(ctx: unknown) {
     h(ChartCheckout, { entry: { kind: "checkout", appointmentId: "appt" }, children: h(ChartCheckoutButton) }))));
   await click(button("Checkout"));
   await settle();
+  await pressGuardRest();
 }
 
 describe("Checkout from the chart on a completed visit opens the one Checkout dialog", () => {
