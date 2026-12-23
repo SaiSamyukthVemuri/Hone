@@ -8,6 +8,7 @@ import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
 import { seatLimitMessage } from "@/lib/subscriptions/team-seats";
 import type { InvitationRole } from "@/lib/types/database";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
@@ -22,7 +23,7 @@ const PG_UNIQUE_VIOLATION = "23505";
 const PG_RAISE_EXCEPTION = "P0001";
 
 export type InviteResult =
-  | { ok: true; email: string }
+  | { ok: true; email: string; emailed: boolean }
   | { ok: false; error: string };
 
 function nullableString(value: FormDataEntryValue | null): string | null {
@@ -61,17 +62,17 @@ async function sendInvitationEmail(params: {
   inviteeDisplayName: string | null;
   studioName: string;
   inviterName: string;
-}): Promise<void> {
+}): Promise<boolean> {
   const transport = getResendTransport();
   if (!transport) {
     console.warn(
       "Skipping invitation email: Resend client is not configured.",
     );
-    return;
+    return false;
   }
 
-  const { subject, html, text } = buildInvitationEmail(params);
   try {
+    const { subject, html, text } = buildInvitationEmail({ ...params, signInUrl: `${getRequiredAppOrigin()}/login` });
     const { error } = await transport.emails.send({
       from: FROM_ADDRESS,
       to: params.inviteeEmail,
@@ -81,9 +82,12 @@ async function sendInvitationEmail(params: {
     });
     if (error) {
       safeLog.error(invitationEmailFailure("provider_error", error));
+      return false;
     }
+    return true;
   } catch (error) {
     safeLog.error(invitationEmailFailure("transport_threw", error));
+    return false;
   }
 }
 
@@ -234,7 +238,7 @@ export async function invitePractitionerAction(
     return { ok: false, error: userFacingDbFailure("send the invite", error, "team_invite_insert_failed") };
   }
 
-  await sendInvitationEmail({
+  const emailed = await sendInvitationEmail({
     inviteeEmail: email,
     inviteeDisplayName: displayName,
     studioName,
@@ -242,7 +246,7 @@ export async function invitePractitionerAction(
   });
 
   revalidatePath("/settings/team");
-  return { ok: true, email };
+  return { ok: true, email, emailed };
 }
 
 export async function revokeInvitationAction(formData: FormData): Promise<void> {

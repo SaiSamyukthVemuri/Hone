@@ -69,10 +69,12 @@ beforeEach(() => {
 });
 afterEach(() => vi.unstubAllEnvs());
 
+const ORIGIN = "https://studio.example.test";
+
 describe("paid team invitations", () => {
   it("Solo shows the full-team state and has no receptionist invite control", () => {
     const html = renderToStaticMarkup(
-      createElement(InviteForm, { seats: solo }),
+      createElement(InviteForm, { signInOrigin: ORIGIN, seats: solo }),
     );
     expect(html).toContain("No team seats");
     expect(html).not.toContain("<form");
@@ -80,6 +82,7 @@ describe("paid team invitations", () => {
   it("offers a receptionist independently when the practitioner seats are full", () => {
     const html = renderToStaticMarkup(
       createElement(InviteForm, {
+        signInOrigin: ORIGIN,
         seats: { ...studio, practitioner_used: 3 },
       }),
     );
@@ -91,11 +94,12 @@ describe("paid team invitations", () => {
   it("the receptionist entitlement decides, never the desk flag: offered with the flag off, greyed out when the one seat is used", () => {
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
     expect(
-      renderToStaticMarkup(createElement(InviteForm, { seats: studio })),
+      renderToStaticMarkup(createElement(InviteForm, { signInOrigin: ORIGIN, seats: studio })),
     ).toContain('value="receptionist"');
     expect(
       renderToStaticMarkup(
         createElement(InviteForm, {
+          signInOrigin: ORIGIN,
           seats: { ...studio, receptionist_used: 1 },
         }),
       ),
@@ -112,7 +116,7 @@ describe("paid team invitations", () => {
     const granted = { ...solo, receptionist_limit: 1 };
     deps.seats.mockResolvedValue(granted);
     expect(
-      renderToStaticMarkup(createElement(InviteForm, { seats: granted })),
+      renderToStaticMarkup(createElement(InviteForm, { signInOrigin: ORIGIN, seats: granted })),
     ).toMatch(/<option[^>]+value="receptionist"[^>]*selected/);
     expect(await submit("receptionist")).toMatchObject({ ok: true });
     expect(deps.insert).toHaveBeenCalledWith(expect.objectContaining({ role: "receptionist" }));
@@ -130,7 +134,7 @@ describe("paid team invitations", () => {
     deps.seats.mockResolvedValue(null);
     vi.stubEnv("HONE_RECEPTIONIST_DESK_ENABLED", "false");
     const html = renderToStaticMarkup(
-      createElement(InviteForm, { seats: null }),
+      createElement(InviteForm, { signInOrigin: ORIGIN, seats: null }),
     );
     expect(html).toContain('value="receptionist"');
     expect(await submit("receptionist")).toMatchObject({ ok: true });

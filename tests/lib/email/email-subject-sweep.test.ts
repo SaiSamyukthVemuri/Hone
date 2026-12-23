@@ -206,7 +206,7 @@ const DECISIONS: Record<string, Decision[]> = {
   }],
   buildInvitationEmail: [{
     kind: "SUPERSEDES", why: "One per studio membership; a re-invite replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
-    build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner" }),
+    build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner", signInUrl: "https://hone.care/login" }),
   }],
   buildStudioWelcomeEmail: [{
     kind: "SUPERSEDES", why: "One per new studio (0430's durable claim); an operator's resend replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",

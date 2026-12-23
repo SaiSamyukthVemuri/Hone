@@ -37,6 +37,7 @@ import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 function relativeTime(iso: string): string {
   const then = new Date(iso).getTime();
@@ -102,7 +103,9 @@ export default async function TeamSettingsPage() {
             {seats ? <>Invite a team member</> : <>Invite a practitioner</>}
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
-            Teammates sign in with the email on their invitation. You can also copy the invitation instructions to share with them.
+            We email your teammate a sign-in link, and give you a message you
+            can share too. They sign in with the same email and accept the
+            invitation to join your studio.
           </p>
         </div>
         {seats && (
@@ -114,7 +117,7 @@ export default async function TeamSettingsPage() {
             <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted, revoked or expired.</p>
           </div>
         )}
-        <InviteForm seats={seats} receptionistInvites={receptionistInvites} />
+        <InviteForm seats={seats} receptionistInvites={receptionistInvites} signInOrigin={getRequiredAppOrigin()} />
       </section>
 
       <PendingInvitations invitations={invitations} />
@@ -321,8 +324,8 @@ function PendingInvitations({
                 triggerAriaLabel={`${expired ? "Remove" : "Revoke"} the invitation for ${inv.email}`}
                 title={expired ? "Remove this expired invitation?" : "Revoke this invitation?"}
                 description={expired
-                  ? `The invitation sent to ${inv.email} has expired and no longer works. You can invite them again later.`
-                  : `The invitation sent to ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
+                  ? `The invitation for ${inv.email} has expired and no longer works. You can invite them again later.`
+                  : `The invitation for ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
                 confirmLabel={expired ? "Remove invitation" : "Revoke invitation"}
                 busyLabel={expired ? "Removing…" : "Revoking…"}
                 afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was ${expired ? "removed" : "revoked"}.` }}
