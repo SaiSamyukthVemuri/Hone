@@ -9,31 +9,14 @@ import { actionFailureMessage } from "@/lib/actions/action-result";
 import {
   formatClockLabel,
   isAllDayInterval,
+  localDateString,
+  localTimeString,
   type TimeFormat,
 } from "@/lib/booking/tz";
 import {
   updateTimedBlockAction,
   deleteTimedBlockAction,
 } from "@/app/(app)/settings/availability/actions";
-
-function dateForInput(iso: string, tz: string): string {
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(new Date(iso));
-  const get = (t: string) => parts.find((p) => p.type === t)?.value ?? "";
-  return `${get("year")}-${get("month")}-${get("day")}`;
-}
-function timeForInput(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(iso));
-}
 
 const CATEGORY_OPTIONS = Object.entries(TIMED_BLOCK_LABEL).map(([value, label]) => ({
   value,
@@ -66,14 +49,20 @@ export function TimedBlockEditDrawer({
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [pending, startTransition] = useTransition();
   const seededId = useRef<string | null>(null);
+  const timeKey = [date, startLocal, endLocal, String(allDay)].join(" ");
+  const [openedTimeKey, setOpenedTimeKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (!block) { seededId.current = null; return; }
-    setDate(dateForInput(block.starts_at, studioTimezone));
+    const day = localDateString(new Date(block.starts_at), studioTimezone);
     const ad = isAllDayInterval(block.starts_at, block.ends_at, studioTimezone);
+    const from = ad ? "12:00" : localTimeString(new Date(block.starts_at), studioTimezone);
+    const to = ad ? "12:30" : localTimeString(new Date(block.ends_at), studioTimezone);
+    setDate(day);
     setAllDay(ad);
-    setStartLocal(ad ? "12:00" : timeForInput(block.starts_at, studioTimezone));
-    setEndLocal(ad ? "12:30" : timeForInput(block.ends_at, studioTimezone));
+    setStartLocal(from);
+    setEndLocal(to);
+    setOpenedTimeKey([day, from, to, String(ad)].join(" "));
     setCategory(block.category);
     setPrivateNote(block.private_note ?? "");
     if (seededId.current !== block.id) setError(null);
@@ -97,12 +86,16 @@ export function TimedBlockEditDrawer({
     const fd = new FormData();
     fd.set("id", block!.id);
     fd.set("expected_updated_at", block!.updated_at);
-    fd.set("date", date);
-    fd.set("start_local", startLocal);
-    fd.set("end_local", endLocal);
+    if (timeKey === openedTimeKey) {
+      fd.set("keep_time", "true");
+    } else {
+      fd.set("date", date);
+      fd.set("start_local", startLocal);
+      fd.set("end_local", endLocal);
+      if (allDay) fd.set("all_day", "true");
+    }
     fd.set("category", category);
     fd.set("private_note", privateNote);
-    if (allDay) fd.set("all_day", "true");
     startTransition(async () => {
       const r = await updateTimedBlockAction(fd);
       if (!r.ok) {
@@ -139,7 +132,7 @@ export function TimedBlockEditDrawer({
   const label = TIMED_BLOCK_LABEL[block.category] ?? "Unavailable";
   const rangeLabel = isAllDayInterval(block.starts_at, block.ends_at, studioTimezone)
     ? "All day"
-    : `${formatClockLabel(timeForInput(block.starts_at, studioTimezone), timeFormat)}–${formatClockLabel(timeForInput(block.ends_at, studioTimezone), timeFormat)}`;
+    : `${formatClockLabel(localTimeString(new Date(block.starts_at), studioTimezone), timeFormat)}–${formatClockLabel(localTimeString(new Date(block.ends_at), studioTimezone), timeFormat)}`;
 
   return (
     <div

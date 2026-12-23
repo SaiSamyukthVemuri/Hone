@@ -130,6 +130,26 @@ wrongly.
     it. The checkout window opened for one client is the only exception. This
     applies on phone, iPad and desktop. *(Owner decision, 2026-12-22.)*
 
+**Calm**
+
+18. **Simplicity is a product requirement.** Electrolysis takes long, close
+    concentration. Hone must cost a practitioner as little attention as possible,
+    and must stay simple as it gains features. Put the person's immediate task
+    first. Leave out statistics, cards, headings, labels and bold text that do not
+    help with it. Show each piece of information once. Keep intentional white
+    space, readable type and touch targets. *(Owner decision, 2026-12-22, from
+    studio feedback.)*
+19. **Home is a resting point between sessions.** At a glance the dashboard
+    answers three questions: who needs to be checked out, who is coming next, and
+    whether anything important needs attention. Everything else on it opens on
+    demand. Every element added to the dashboard must justify the attention it
+    asks for. *(Owner decision, 2026-12-22, from studio feedback.)*
+20. **Secondary detail waits until it is asked for. Warnings and frequent actions
+    do not.** Analytics and supporting detail sit behind a clear control, one
+    press away. Clinical and operational warnings are never hidden, and frequent
+    actions stay directly accessible. A calmer look never costs safety or
+    function. *(Owner decision, 2026-12-22, from studio feedback.)*
+
 ---
 
 ## `[CONTRACT]` — the current mechanisms
@@ -402,6 +422,9 @@ None of these is decided. None may be smuggled into a polish PR.
 - Soften a clinical caution into a general warning tone.
 - Add a second way to express something this file already has one way to express.
 - Put studio money on the dashboard, in any form or state (LAW 17).
+- Add a panel, tile or statistic to the dashboard that does not answer one of its
+  three questions, unless it opens on demand (LAWS 19 and 20).
+- Hide a clinical or operational warning to make a screen calmer (LAW 20).
 
 ---
 
