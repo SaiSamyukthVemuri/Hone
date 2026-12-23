@@ -51,7 +51,7 @@ The S1 read-back ran from 23:19:26Z to 23:19:42Z. All four claim and helper chec
 
 ### Paid subscription migrations waiting (not applied)
 
-`0447`, `0481`, `0475`, `0505`, `0526`, `0535`, `0536` and `0595` are in this tree and absent from production. They are applied in that order before the subscription code is deployed. Each needs its own approval. `0447` cancels pending invitations older than 14 days.
+`0447`, `0481`, `0475`, `0505`, `0526`, `0535`, `0536` and `0595` are in this tree and absent from production. They are applied in that order before the subscription code is deployed. Each needs its own approval. `0447` ends no invitation: every pending one gets 14 days from the apply.
 ### Adjusted external checkout fees (0381, applied)
 
 The settlement command stores the original service fee, the agreed visit fee, the reason for changing it, and the amount actually received in the same transaction. It was applied to production on 2026-11-26 before the adjusted-fee checkout was deployed (see *The 0381 apply* below); reception and fees are not activated by it. Its rollback refuses to remove recorded fee evidence. The Calendar work in PR #1764 claims `0376`–`0379`, and the independent receptionist work in PR #1774 claims `0380`.

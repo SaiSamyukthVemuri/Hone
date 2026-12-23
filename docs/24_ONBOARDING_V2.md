@@ -309,11 +309,10 @@ so two studios can invite the same person. Each invitation carries `expires_at`,
 counts as gone everywhere (acceptance, the signup hook, the chooser list) and
 `expire_pending_invitations()` (service role) marks it `expired`, which is final
 like `accepted` and `revoked`. Nothing schedules it: Admin calls it when an operator sends a new owner invitation.
-On the Team page a lapsed invitation says it expired, and inviting the same address again closes it as `revoked` first. At apply, `0447` first revokes every invitation
-still pending that was created more than 14 days earlier (operator decision,
-9 Dec 2026), so no stale invitation becomes acceptable again; the invitations
-still pending take `expires_at` = apply time + 14 days. The revocation is final
-and the rollback does not reopen it; the rollback also revokes every pending
+On the Team page a lapsed invitation says it expired, and inviting the same address again closes it as `revoked` first. `0447` ends no invitation
+at apply (operator decision, 23 Dec 2026, in place of the one-time clean-up
+decided on 9 Dec): every invitation still pending, whatever its age, takes
+`expires_at` = apply time + 14 days. The rollback revokes every pending
 invitation whose `expires_at` has passed before it drops the column, so an
 overdue invitation the sweeper never reached cannot become acceptable again.
 The admin new-studio wizard blocks an owner address only while one of its

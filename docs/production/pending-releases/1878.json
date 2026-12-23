@@ -14,6 +14,7 @@
     "supabase/migrations/0437_paid_signup_team_invitations_and_page_review.sql",
     "supabase/migrations/0444_paid_signup_studio_country.sql",
     "supabase/migrations/0445_owner_subscription_notice_claim.sql",
+    "supabase/migrations/0447_pending_invitations_per_studio_expiry.sql",
     "supabase/migrations/0475_welcome_email_queue_backoff.sql",
     "supabase/migrations/0481_paid_signup_expired_operator_invitations.sql",
     "supabase/migrations/0505_stripe_payment_cancel_notice.sql",

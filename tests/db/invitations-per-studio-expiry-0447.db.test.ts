@@ -68,46 +68,52 @@ describe("0447 one pending invitation per studio and email", () => {
   });
 });
 
-describe("0447 revokes the stale pending invitations at apply (operator decision, 9 Dec)", () => {
-  const UP = readFileSync("supabase/migrations/0447_pending_invitations_per_studio_expiry.sql", "utf8");
-  const start = UP.indexOf("update public.pending_invitations\n  set status = 'revoked'");
-  const STALE_REVOKE = UP.slice(start, UP.indexOf(";", start) + 1);
-  const ROLLBACK = new Error("roll back the replayed 0447 statement");
+describe("0447 ends no open invitation at apply (operator decision, 23 Dec)", () => {
+  const body = (path: string) => readFileSync(path, "utf8").replace(/^begin;$/m, "").replace(/^commit;$/m, "");
+  const UP = body("supabase/migrations/0447_pending_invitations_per_studio_expiry.sql");
+  const DOWN = body("supabase/rollbacks/0447_pending_invitations_per_studio_expiry.down.sql");
+  const UNDO = new Error("undo the replayed apply");
 
-  it("replays the migration's own statement: a pending invitation older than 14 days is revoked; a fresh one stays pending, expiring 14 days out", async () => {
-    expect(start).toBeGreaterThan(-1);
-    expect(STALE_REVOKE).toMatch(/created_at < now\(\) - interval '14 days';$/);
-    const a = await seedStudio("inv0447stale");
+  it("applied over invitations of every age, an open one still works and has 14 fresh days; a closed one stays closed", async () => {
+    const a = await seedStudio("inv0447apply");
+    const [old, revoked, accepted] = [freshEmail(), freshEmail(), freshEmail()];
+    const [oldUser, revokedUser, acceptedUser] = [await newUser(old), await newUser(revoked), await newUser(accepted)];
     const seen = await adminTx(async (x) => {
-      const ins = async (age: string) =>
+      // The way back refuses an address that is open at two studios; other tests leave such rows. Undone with the rest.
+      await x(`update public.pending_invitations set status = 'revoked' where status = 'pending'`);
+      await x("set constraints all immediate");
+      await x(DOWN);
+      const ins = async (email: string, age: string, status: string) =>
         (await x(
-          `insert into public.pending_invitations (studio_id, email, role, display_name, created_at)
-           values ($1, $2, 'practitioner', 'Invited', now() - $3::interval) returning id`,
-          [a.studioId, freshEmail(), age],
+          `insert into public.pending_invitations (studio_id, email, role, display_name, status, created_at)
+           values ($1, $2, 'practitioner', 'Invited', $3, now() - $4::interval) returning id`,
+          [a.studioId, email, status, age],
         )).rows[0].id as string;
-      const stale = await ins("141 days");
-      const fresh = await ins("0 seconds");
-      const acceptedStale = await ins("141 days");
-      await x(`update public.pending_invitations set status = 'accepted', accepted_at = now() where id = $1`, [acceptedStale]);
-      await x(STALE_REVOKE);
-      const rows = (await x(
-        `select id, status, round(extract(epoch from (expires_at - now())) / 86400)::int as days
-           from public.pending_invitations where id = any($1::uuid[])`,
-        [[stale, fresh, acceptedStale]],
-      )).rows as { id: string; status: string; days: number }[];
-      const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
-      const [{ n }] = (await x(
-        `select count(*)::int as n from public.pending_invitations where status = 'pending' and created_at < now() - interval '14 days'`,
-      )).rows as { n: number }[];
-      throw Object.assign(ROLLBACK, { seen: { stale: byId[stale], fresh: byId[fresh], acceptedStale: byId[acceptedStale], n } });
+      const open = [await ins(old, "141 days", "pending"), await ins(freshEmail(), "15 days", "pending"), await ins(freshEmail(), "0 seconds", "pending")];
+      const closed = [await ins(revoked, "141 days", "revoked"), await ins(accepted, "141 days", "accepted")];
+      const count = async () => (await x(`select count(*)::int as n from public.pending_invitations where status = 'pending'`)).rows[0].n as number;
+      const before = await count();
+      await x("set constraints all immediate");
+      await x(UP);
+      const lost = before - (await count());
+      const read = async (ids: string[]) => (await x(
+        `select status, round(extract(epoch from (expires_at - now())) / 86400)::int as days
+           from public.pending_invitations where id = any($1::uuid[]) order by array_position($1::uuid[], id)`, [ids])).rows as { status: string; days: number }[];
+      const openRows = await read(open), closedRows = await read(closed);
+      const accept = async (user: string, id: string) =>
+        (await x(`select public.admin_accept_pending_invitation($1, $2) as r`, [user, id])).rows[0].r.status as string;
+      const answers = [await accept(oldUser, open[0]), await accept(revokedUser, closed[0]), await accept(acceptedUser, closed[1])];
+      throw Object.assign(UNDO, { seen: { lost, openRows, closedRows: closedRows.map((r) => r.status), answers } });
     }).catch((e) => {
-      if (e !== ROLLBACK) throw e;
-      return (e as Error & { seen: Record<string, { status: string; days: number } | number> }).seen;
+      if (e !== UNDO) throw e;
+      return (e as Error & { seen: unknown }).seen;
     });
-    expect(seen.stale).toMatchObject({ status: "revoked" });
-    expect(seen.fresh).toEqual(expect.objectContaining({ status: "pending", days: 14 }));
-    expect(seen.acceptedStale).toMatchObject({ status: "accepted" });
-    expect(seen.n).toBe(0);
+    expect(seen).toEqual({
+      lost: 0,
+      openRows: Array(3).fill({ status: "pending", days: 14 }),
+      closedRows: ["revoked", "accepted"],
+      answers: ["linked", "no_invitation", "no_invitation"],
+    });
   });
 });
 

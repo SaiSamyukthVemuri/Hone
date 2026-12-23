@@ -1,7 +1,7 @@
 -- 0595: record_hone_cancel_schedule checks which subscription a purchase holds and only then waits for the row. A restart that
 -- replaced the subscription in between left the ended subscription's end date on the new one. The check now takes the row
 -- lock itself, so after a wait it reads the row again and refuses. Same signature, same grants, no data change.
--- ORDER: safe before or after the application change; the application calls it as before.
+-- ORDER: apply this BEFORE the application change ships
 -- Proved in tests/db/cancel-schedule-lock-0595.db.test.ts.
 begin;
 set local lock_timeout = '5s';
