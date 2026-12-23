@@ -5,7 +5,7 @@ import { LEGACY_MACHINE_PROFILE_ID } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { createClient } from "@/lib/supabase/server";
 
-// Constraint: no Senior or Junior has these programmes, so an older area that stored one of them was charted on an xCell.
+// Constraint: no Senior or Junior has these programmes, so an area that stored one is an xCell area.
 export const XCELL_ONLY_PROGRAMMES = ["Picoflash", "Meloflash", "Synchro", "Picoblend", "Evolublend", "Synchroblend"] as const;
 
 const PROGRAMMES = `apilus_modality.in.(${XCELL_ONLY_PROGRAMMES.join(",")})`;
@@ -13,7 +13,7 @@ const RECENT_AREAS = 20;
 const ENOUGH_VISITS = 5;
 type SavedArea = { session_id: string; machine_profile_id: string | null };
 
-// Constraint: one stray area is no sign of an xCell. Beside another machine it counts when most of the latest areas that name a machine are on it, over several visits.
+// Constraint: beside another machine a stray area is no sign of an xCell; most of the latest must be.
 function chartsOnXcell(areas: readonly SavedArea[]): boolean {
   const xcell = areas.filter((a) => a.machine_profile_id === null || a.machine_profile_id === LEGACY_MACHINE_PROFILE_ID || a.machine_profile_id === XCELL_PUR_PROFILE_ID);
   return xcell.length * 2 > areas.length && new Set(xcell.map((a) => a.session_id)).size >= ENOUGH_VISITS;

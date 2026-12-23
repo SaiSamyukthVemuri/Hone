@@ -7,15 +7,15 @@ import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 const SWITCHED: ReadonlySet<string> = new Set(STUDIO_MACHINE_MODELS.map((m) => m.modelId));
 type Pointer = { deviceId: string | null } | null;
 
-// Constraint: there is no generic xCell, so "used" (the studio charts on an xCell, no registered unit) is an Apilus xCell Pur.
-// Constraint: "removed" is a retired Pur, or a studio that retired its only machine and never charted on an xCell.
+// Constraint: there is no generic xCell, so "used" (charted on, never registered) is an Apilus xCell Pur.
+// Constraint: "removed" is a retired Pur, or a retired only machine in a studio that never used an xCell.
 export type XcellStanding = "owned" | "used" | "removed" | "none" | "unknown";
 
 export function hasRegisteredUnit(devices: readonly StudioDevice[]): boolean {
   return devices.some((d) => d.retiredAt === null && isRegisteredUnit(d));
 }
 
-// Constraint: every studio starts on xCell Pur unless it has only other machines or its own machines were retired. Null means it could not be read.
+// Constraint: a studio has an xCell unless it has or retired other machines only. Null: not readable.
 export function studioHasXcell(xcell: XcellStanding, devices: readonly StudioDevice[]): boolean | null {
   if (xcell === "owned" || xcell === "used") return true;
   if (xcell === "removed") return false;
@@ -33,7 +33,7 @@ function newAreaMachine(input: {
 }): { machine: Preselect; manualOnly: boolean } {
   const { legacyOffered, xcell, defaultModel } = input;
   const otherDefault = defaultModel !== null && defaultModel !== XCELL_PUR_PROFILE_ID;
-  // Constraint: an owner who chose another model as the default is never moved to xCell without a sign that the studio has one.
+  // Constraint: an owner's other default never gives way to an xCell the studio shows no sign of.
   const hasXcell = otherDefault && xcell === "none" ? false : otherDefault && xcell === "unknown" ? null : studioHasXcell(xcell, input.devices);
   const units = input.devices.filter((d) => d.retiredAt === null && isRegisteredUnit(d) && input.isSelectable(d) && !(legacyOffered && d.profileId === XCELL_PUR_PROFILE_ID));
   if (otherDefault) {
