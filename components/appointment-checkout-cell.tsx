@@ -181,12 +181,12 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
         >
           Not paid yet
         </span>
-        <CheckoutButton appointmentId={appointmentId} status={status} variant="compact" />
+        <CheckoutButton appointmentId={appointmentId} status={status} className={buttonClassName} variant="compact" />
       </span>
     );
   }
 
   return (
-    <CheckoutButton appointmentId={appointmentId} status={status} variant="compact" />
+    <CheckoutButton appointmentId={appointmentId} status={status} className={buttonClassName} variant="compact" />
   );
 }

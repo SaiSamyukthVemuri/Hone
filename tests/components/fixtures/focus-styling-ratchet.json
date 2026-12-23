@@ -139,10 +139,6 @@
     "outlineNone": 3,
     "bareFocus": 0
   },
-  "app/(auth)/login/LoginForm.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 0
-  },
   "app/(desk)/desk/DeskTimeGrid.tsx": {
     "outlineNone": 0,
     "bareFocus": 1
@@ -168,27 +164,7 @@
     "bareFocus": 0
   },
   "app/book/[slug]/PublicBookForm.tsx": {
-    "outlineNone": 10,
-    "bareFocus": 0
-  },
-  "app/cancel/[token]/CancelForm.tsx": {
     "outlineNone": 2,
-    "bareFocus": 0
-  },
-  "app/portal/PortalConsentForms.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 0
-  },
-  "app/portal/PortalReplyForm.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 0
-  },
-  "app/portal/login/LoginForm.tsx": {
-    "outlineNone": 1,
-    "bareFocus": 0
-  },
-  "app/reschedule/[token]/RescheduleForm.tsx": {
-    "outlineNone": 1,
     "bareFocus": 0
   },
   "components/add-pricing-form.tsx": {
