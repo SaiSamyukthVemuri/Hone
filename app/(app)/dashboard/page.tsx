@@ -889,10 +889,10 @@ function AppointmentRow({
   const endTime = formatTimeForStudio(new Date(appt.ends_at), tz, timeFormat);
   const performerName = appt.practitioner?.display_name?.trim();
   const performerColor = resolvePractitionerColor(appt.practitioner?.color);
-  const serviceName = appt.service?.name ?? null;
   const modality = appt.service?.modality
     ? appt.service.modality
     : null;
+  const serviceName = appt.service?.name ?? null;
   const showAllergyFlag = !!appt.client?.allergies;
   const chartHref = linkedSession
     ? `/clients/${appt.client_id}/sessions/${linkedSession.sessionId}`
@@ -1043,7 +1043,7 @@ function AppointmentRow({
         <div className="order-1 ml-[5.75rem] mt-1 basis-full text-xs leading-5 text-neutral-600 dark:text-neutral-400">
           <span className="font-medium">Upcoming session</span>{" · "}
           {nextVisit === "unavailable" ? "Couldn’t load upcoming sessions" : nextVisit ? (
-            <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="underline-offset-2 hover:underline">
+            <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="underline underline-offset-2">
               {localLongDate(new Date(nextVisit.starts_at), tz)} · {formatTimeForStudio(new Date(nextVisit.starts_at), tz, timeFormat)}
               <span className="block text-fg-muted">
                 {[nextVisit.service?.name, `${nextVisit.duration_minutes} min`, nextVisit.practitioner?.display_name].filter(Boolean).join(" · ")}
