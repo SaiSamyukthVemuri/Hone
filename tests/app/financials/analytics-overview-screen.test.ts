@@ -210,6 +210,21 @@ describe("a period with no visits at all draws no false zero (U3, through the re
     expect(t("ov-avgpaid")).not.toContain("$0.00");
   });
 });
+describe("the money labels say what each figure includes", () => {
+  const html = render(healthy());
+  const words = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");
+  it("the step above the price names sales tax, tips and refunded money", () => {
+    expect(words(card(html, "ov-line") ?? "")).toContain("+ Collected above the price (can include sales tax, tips and refunded amounts)");
+  });
+  it("the average says which visits it uses and what is in the amount", () => {
+    expect(words(card(html, "ov-avgpaid") ?? "")).toContain("Completed visits only, after refunds, with any sales tax included.");
+  });
+  it("the definition of collected says which refunds are taken off, and that disputes are not", () => {
+    expect(words(html)).toContain("A refund on a split payment is listed separately and is not taken off.");
+    expect(words(html)).toContain("Card disputes are not taken off. Check Stripe.");
+    expect(words(html)).not.toContain("A payment refunded in full is not counted.");
+  });
+});
 describe("the Overview layout", () => {
   const html = render(healthy());
   const text = (h: string) => h.replace(/<[^>]+>/g, " ").replace(/&#x27;/g, "'").replace(/\s+/g, " ");

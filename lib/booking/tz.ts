@@ -1,23 +1,62 @@
+import { servedOffsetMinutes } from "./studio-clock";
+
+export type ZonedFormat = Omit<Intl.DateTimeFormatOptions, "timeZone" | "timeZoneName" | "timeStyle"> & { timeStyle?: "short" | "medium" };
+
+// Constraint: a browser's zone rules can be out of date, so the offset the server sent wins here.
+function onStudioClock(d: Date, tz: string): { at: Date; zone: string } {
+  const minutes = servedOffsetMinutes(d, tz);
+  return minutes === null ? { at: d, zone: tz } : { at: new Date(d.getTime() + minutes * 60_000), zone: "UTC" };
+}
+
+export function formatInZone(d: Date, tz: string, locale: string | undefined, options: ZonedFormat): string {
+  const { at, zone } = onStudioClock(d, tz);
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: zone }).format(at);
+}
+
+// Constraint: a browser with old rules knows the wrong short name too, so it says the offset instead.
+export function zoneLabel(d: Date, tz: string): string {
+  const clock: ZonedFormat = { dateStyle: "short", timeStyle: "short" };
+  const own = new Intl.DateTimeFormat("en-CA", { ...clock, timeZone: tz }).format(d);
+  if (own === formatInZone(d, tz, "en-CA", clock)) {
+    const parts = new Intl.DateTimeFormat(undefined, { timeZone: tz, hour: "numeric", timeZoneName: "short" }).formatToParts(d);
+    return parts.find((p) => p.type === "timeZoneName")?.value ?? "";
+  }
+  const minutes = tzOffsetMinutes(d, tz);
+  const size = Math.abs(minutes);
+  return `GMT${minutes < 0 ? "-" : "+"}${Math.floor(size / 60)}${size % 60 ? `:${size % 60}` : ""}`;
+}
+
+const PARTS_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
+function partsFormatterFor(tz: string): Intl.DateTimeFormat {
+  let f = PARTS_FORMATTERS.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-CA", {
+      timeZone: tz,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit",
+      hour12: false,
+      weekday: "short",
+    });
+    if (PARTS_FORMATTERS.size < MAX_FORMATTERS_PER_KIND) PARTS_FORMATTERS.set(tz, f);
+  }
+  return f;
+}
+
 function partsInTz(date: Date, tz: string): Record<string, string> {
-  const f = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-    hour: "2-digit",
-    minute: "2-digit",
-    second: "2-digit",
-    hour12: false,
-    weekday: "short",
-  });
   const out: Record<string, string> = {};
-  for (const part of f.formatToParts(date)) {
+  for (const part of partsFormatterFor(tz).formatToParts(date)) {
     out[part.type] = part.value;
   }
   return out;
 }
 
 export function tzOffsetMinutes(date: Date, tz: string): number {
+  const served = servedOffsetMinutes(date, tz);
+  if (served !== null) return served;
   const parts = partsInTz(date, tz);
   let hour = Number(parts.hour);
   if (hour === 24) hour = 0;
@@ -48,7 +87,8 @@ export function utcInstantFromLocal(
 }
 
 export function localDateString(d: Date, tz: string): string {
-  return dateFormatterFor(tz).format(d);
+  const { at, zone } = onStudioClock(d, tz);
+  return dateFormatterFor(zone).format(at);
 }
 
 const MAX_FORMATTERS_PER_KIND = 64;
@@ -67,8 +107,8 @@ function normalizeHour24(time: string): string {
 }
 
 export function localTimeString(d: Date, tz: string): string {
-  const f = timeFormatterFor(tz);
-  return normalizeHour24(f.format(d));
+  const { at, zone } = onStudioClock(d, tz);
+  return normalizeHour24(timeFormatterFor(zone).format(at));
 }
 
 const TIME_FORMATTERS = new Map<string, Intl.DateTimeFormat>();
@@ -82,13 +122,7 @@ function timeFormatterFor(tz: string): Intl.DateTimeFormat {
 }
 
 export function localTimeString12h(d: Date, tz: string): string {
-  const f = new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    hour: "numeric",
-    minute: "2-digit",
-    hour12: true,
-  });
-  return f.format(d);
+  return formatInZone(d, tz, "en-US", { hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 export type TimeFormat = "12h" | "24h";
@@ -144,22 +178,11 @@ export function formatLocalDateLabel(ymd: string): string {
 }
 
 export function localLongDate(d: Date, tz: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-    year: "numeric",
-  }).format(d);
+  return formatInZone(d, tz, "en-US", { weekday: "long", month: "long", day: "numeric", year: "numeric" });
 }
 
 export function localWeekdayDate(d: Date, tz: string): string {
-  return new Intl.DateTimeFormat("en-US", {
-    timeZone: tz,
-    weekday: "long",
-    month: "long",
-    day: "numeric",
-  }).format(d);
+  return formatInZone(d, tz, "en-US", { weekday: "long", month: "long", day: "numeric" });
 }
 
 export function localDayOfWeek(d: Date, tz: string): number {
@@ -171,6 +194,10 @@ export function localDayOfWeek(d: Date, tz: string): number {
 export function localMinutesSinceMidnight(time: string): number {
   const [h, m] = time.split(":");
   return Number(h) * 60 + Number(m);
+}
+
+export function minutesNowInTz(tz: string): number {
+  return localMinutesSinceMidnight(localTimeString(new Date(), tz));
 }
 
 export function minutesToHHMM(minutes: number): string {

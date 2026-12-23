@@ -88,6 +88,13 @@ for (const vp of VIEWPORTS) {
         await page.goto("/records?section=sterile&stock=current");
         await expect(page.locator("span.font-mono", { hasText: "SYN-NEXT" })).toBeVisible({ timeout: T });
         await expect(page.locator("span.font-mono", { hasText: "SYN-UU" })).toHaveCount(0);
+        const filter = page.getByRole("navigation", { name: "Stock status" }).getByRole("link", { name: "Used up", exact: true });
+        if (vp.touch) expect((await filter.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+        await filter.click();
+        await expect(filter).toHaveAttribute("aria-current", "page", { timeout: T });
+        await expect(page.locator("span.font-mono", { hasText: "SYN-UU" })).toBeVisible();
+        await expect(page.locator("span.font-mono", { hasText: "SYN-NEXT" })).toHaveCount(0);
+        await expectNoHorizontalOverflow(page);
       });
 
       await test.step("Reselect refuses the used-up lot with the reason and offers another", async () => {
