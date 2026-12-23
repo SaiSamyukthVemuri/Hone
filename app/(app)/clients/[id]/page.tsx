@@ -80,6 +80,7 @@ import { upsertTreatmentGoalAction } from "./treatment-time-actions";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
 import { BookAppointment } from "./BookAppointment";
+import { ProfilePortalLinkButton } from "./ProfilePortalLinkButton";
 import { sanitizeDirectoryReturnTo } from "@/lib/nav/directory-return";
 import {
   addClientPricingAction,
@@ -139,6 +140,7 @@ import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
 import { loadTimelineAttachments, planSessionTimeline } from "./_profile/tabs/session-timeline-data";
+import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
 import type { MachineDb } from "@/lib/machines/machine-queries";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
@@ -405,6 +407,16 @@ export default async function ClientCheatSheetPage({
   const timelineAttachmentsTask = sessionTimeline
     ? loadTimelineAttachments({ studioId: studio.id, clientId: client.id, viewerRole: practitioner.role, rows: sessionTimeline.rows })
     : Promise.resolve(null);
+  const bookingAttributionTask = sessionTimeline
+    ? createClient().then((db) => loadBookingAttribution(db, {
+        studioId: studio.id,
+        appointmentIds: [
+          ...sessionTimeline.rows.flatMap((row) => row.session?.appointment_id ?? row.appointment?.id ?? []),
+          ...sessionTimeline.otherAppointments.map((row) => row.id),
+        ],
+        viewer: { practitionerId: practitioner.id, role: practitioner.role },
+      })).catch(() => null)
+    : Promise.resolve(null);
   let lastTreatment: (typeof sessions)[number] | null = null;
   let lastTreatmentSummary: LastSessionSummary | null = null;
   let lastTreatmentBlocks: ClinicalSummaryBlock[] = [];
@@ -607,7 +619,7 @@ export default async function ClientCheatSheetPage({
     });
   }
 
-  const [machineSetups, timelineAttachments] = await Promise.all([
+  const [machineSetups, timelineAttachments, bookingAttribution] = await Promise.all([
     readMachineSetups(
       isOverview || needsSessionsData
         ? [
@@ -620,6 +632,7 @@ export default async function ClientCheatSheetPage({
       async () => (await createClient()) as unknown as MachineDb,
     ),
     timelineAttachmentsTask,
+    bookingAttributionTask,
   ]);
   if (machineSetups.size > 0) {
     if (lastTreatment) {
@@ -804,7 +817,7 @@ export default async function ClientCheatSheetPage({
           </div>
           <div
             data-testid="client-profile-actions"
-            className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
+            className="grid w-full grid-cols-2 items-start gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
           >
             <PendingLink
               href={`/clients/${client.id}/sessions/new`}
@@ -834,6 +847,13 @@ export default async function ClientCheatSheetPage({
               >
                 View statement
               </PendingLink>
+            )}
+            {practitioner.active && (
+              <ProfilePortalLinkButton
+                clientId={client.id}
+                clientHasEmail={!!client.email?.trim()}
+                portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
+              />
             )}
             <PendingLink
               href={`/clients/${client.id}/edit`}
@@ -1096,6 +1116,7 @@ export default async function ClientCheatSheetPage({
           blocksBySession={blocksBySession}
           machineSetups={machineSetups}
           attributionRoster={attributionRoster}
+          bookingAttribution={bookingAttribution}
         />
       )}
 

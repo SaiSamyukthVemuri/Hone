@@ -1,5 +1,3 @@
-const SIGN_IN_URL = "https://hone.care/login";
-
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, "&amp;")
@@ -20,8 +18,10 @@ export function buildInvitationEmail(params: {
   inviteeDisplayName: string | null;
   studioName: string;
   inviterName: string;
+  signInUrl: string;
 }): InvitationEmail {
   const { inviteeEmail, inviteeDisplayName, studioName, inviterName } = params;
+  const safeSignInUrl = escapeHtml(params.signInUrl);
   const greetingName = inviteeDisplayName?.trim() || inviteeEmail;
 
   const subject = `You've been invited to ${studioName} on Hone`;
@@ -65,12 +65,12 @@ export function buildInvitationEmail(params: {
             </tr>
             <tr>
               <td style="padding-bottom:32px; font-family:-apple-system, system-ui, sans-serif; font-size:16px; line-height:1.6; color:#0A0A0A;">
-                To join the team, sign in at hone.care using <strong>${safeEmail}</strong>. You'll be added to ${safeStudio} automatically.
+                To join the team, sign in with <strong>${safeEmail}</strong> and accept the invitation to join ${safeStudio}.
               </td>
             </tr>
             <tr>
               <td style="padding-bottom:40px;">
-                <a href="${SIGN_IN_URL}" style="display:inline-block; padding:14px 28px; background-color:#0A0A0A; color:#FAFAF7; font-family:-apple-system, system-ui, sans-serif; font-size:13px; font-weight:500; letter-spacing:0.15em; text-transform:uppercase; text-decoration:none;">
+                <a href="${safeSignInUrl}" style="display:inline-block; padding:14px 28px; background-color:#0A0A0A; color:#FAFAF7; font-family:-apple-system, system-ui, sans-serif; font-size:13px; font-weight:500; letter-spacing:0.15em; text-transform:uppercase; text-decoration:none;">
                   Sign in to Hone
                 </a>
               </td>
@@ -99,9 +99,9 @@ export function buildInvitationEmail(params: {
 
 ${inviterName} invited you to join ${studioName} on Hone, the charting tool for electrolysis and laser practitioners.
 
-To join the team, sign in at hone.care using ${inviteeEmail}. You'll be added to ${studioName} automatically.
+To join the team, sign in with ${inviteeEmail} and accept the invitation to join ${studioName}.
 
-Sign in: ${SIGN_IN_URL}
+Sign in: ${params.signInUrl}
 
 Hone. Charting software for electrolysis and laser practitioners.
 hone.care
