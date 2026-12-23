@@ -1,0 +1,40 @@
+// @vitest-environment jsdom
+import { act, createElement } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, describe, expect, it, vi } from "vitest";
+const push = vi.fn();
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push }) }));
+import { ClientForm, EMPTY_CLIENT_FORM, type ClientFormActionResult, type ClientFormSavedResult } from "@/components/client-form";
+
+(globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
+let root: Root | null = null;
+afterEach(() => {
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+});
+
+async function save(result: ClientFormActionResult | ClientFormSavedResult) {
+  root = createRoot(document.body.appendChild(document.createElement("div")));
+  await act(async () => {
+    root!.render(createElement(ClientForm, { initialValues: { ...EMPTY_CLIENT_FORM, name: "Test Person" }, submitLabel: "Save", pendingLabel: "Saving…", cancelHref: "/clients", softSave: true, action: async () => result }));
+  });
+  await act(async () => {
+    document.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+  });
+}
+
+describe("the client form's saved tick", () => {
+  it("draws beside the word Saved once the server confirms", async () => {
+    await save({ ok: true, redirectTo: "/clients/11111111-1111-4111-8111-111111111111" });
+    const status = document.querySelector('[data-testid="client-saved"]')!;
+    expect(status.textContent).toBe("Saved.");
+    expect(status.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+  });
+
+  it("never draws on a refused save, and what was typed stays", async () => {
+    await save({ ok: false, error: "Not saved." });
+    expect(document.querySelector('[role="alert"]')!.textContent).toBe("Not saved.");
+    expect(document.querySelector("form svg")).toBeNull();
+    expect(document.querySelector<HTMLInputElement>("input")!.value).toBe("Test Person");
+  });
+});
