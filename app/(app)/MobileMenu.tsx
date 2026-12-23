@@ -10,6 +10,7 @@ import { SignOutMenuItem } from "./SignOutMenuItem";
 import { useSetSignOutInFlight, useSignOutInFlight } from "./signout-flight";
 import { SignOutFlightReporter } from "./SignOutFlightReporter";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
+import { Presence } from "@/components/motion/presence";
 import { cx, NAV_ROW_FEEDBACK, PRESS_TRANSITION } from "@/components/ui/control-base";
 import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL } from "@/lib/nav/business-menu";
 import { spinnerClasses } from "@/components/ui/spinner";
@@ -206,93 +207,97 @@ export function MobileMenu({
       <span role="status" className="sr-only">
         {navPending && navLabel ? `Opening ${navLabel}…` : ""}
       </span>
-      {open && (
-        <nav
-          id="mobile-navigation-panel"
-          aria-label="Mobile navigation"
-          className="fixed inset-x-3 top-16 z-40 flex max-h-[75vh] flex-col gap-0.5 overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-        >
-          <div className="border-b border-neutral-200 px-3 pb-2 pt-1 dark:border-neutral-800">
-            <p className="truncate text-sm font-medium">
-              {displayName.includes("@") ? "My account" : displayName}
-            </p>
-            <p className="truncate text-xs text-neutral-500">
-              {studioName} · {role === "owner" ? "Owner" : "Practitioner"}
-            </p>
-            {displayName.includes("@") && (
-              <p className="truncate text-[11px] text-neutral-400">
-                {displayName}
+      <Presence>
+        {open && (
+          <nav
+            id="mobile-navigation-panel"
+            aria-label="Mobile navigation"
+            data-motion="menu"
+            data-motion-from="top-right"
+            className="fixed inset-x-3 top-16 z-40 flex max-h-[75vh] flex-col gap-0.5 overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          >
+            <div className="border-b border-neutral-200 px-3 pb-2 pt-1 dark:border-neutral-800">
+              <p className="truncate text-sm font-medium">
+                {displayName.includes("@") ? "My account" : displayName}
               </p>
-            )}
-          </div>
-          {[
-            { href: "/dashboard", label: "Dashboard", match: "exact" as const },
-            { href: "/clients", label: "Clients" },
-            { href: "/calendar", label: "Calendar" },
-            ...(showWaitlist ? [{ href: WAITLIST_PATH, label: "Waitlist" }] : []),
-            { href: "/records", label: "Records" },
-          ].map((item) => workItem(item, false))}
-
-          {role === "owner" && (
-            <div role="group" aria-labelledby="mobile-nav-business-heading" className="contents">
-              <span
-                id="mobile-nav-business-heading"
-                data-testid="mobile-nav-business-heading"
-                className="px-3 pb-0.5 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500"
-              >
-                {BUSINESS_MENU_LABEL}
-              </span>
-              {BUSINESS_MENU_ITEMS.map((item) => workItem(item, true))}
+              <p className="truncate text-xs text-neutral-500">
+                {studioName} · {role === "owner" ? "Owner" : "Practitioner"}
+              </p>
+              {displayName.includes("@") && (
+                <p className="truncate text-[11px] text-neutral-400">
+                  {displayName}
+                </p>
+              )}
             </div>
-          )}
-          <div className="mt-0.5 flex flex-col gap-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">
             {[
-              { href: "/settings", label: "Settings" },
-              ...(role === "owner" && !setupComplete
-                  ? [{ href: "/getting-started", label: "Getting Started" }]
-                  : []),
-              ...(canSwitchStudio
-                ? [
-                    {
-                      href: "/no-access?reason=multiple-studios",
-                      label: "Switch studio",
-                    },
-                  ]
-                : []),
-              ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
-            ].map((item) => (
-              isHeld() ? (
-                <span
-                  key={item.href}
-                  aria-disabled="true"
-                  className="flex min-h-[44px] cursor-not-allowed items-center rounded-md px-3 py-2 opacity-50"
-                >
-                  {item.label}
-                </span>
-              ) : (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={(e) => navigate(e, item.href, item.label)}
-                  aria-current={currentFor(item.href) ? "page" : undefined}
-                  className={cx(
-                    "flex min-h-[44px] items-center rounded-md px-3 py-2",
-                    currentFor(item.href) ? NAV_LINK_CURRENT : NAV_ROW_FEEDBACK,
-                  )}
-                >
-                  {item.label}
-                </Link>
-              )
-            ))}
+              { href: "/dashboard", label: "Dashboard", match: "exact" as const },
+              { href: "/clients", label: "Clients" },
+              { href: "/calendar", label: "Calendar" },
+              ...(showWaitlist ? [{ href: WAITLIST_PATH, label: "Waitlist" }] : []),
+              { href: "/records", label: "Records" },
+            ].map((item) => workItem(item, false))}
 
-              <SignOutMenuItem
-                formId="signout-mobile"
-                minHeight="min-h-[44px]"
-                busy={signingOut}
-              />
-          </div>
-        </nav>
-      )}
+            {role === "owner" && (
+              <div role="group" aria-labelledby="mobile-nav-business-heading" className="contents">
+                <span
+                  id="mobile-nav-business-heading"
+                  data-testid="mobile-nav-business-heading"
+                  className="px-3 pb-0.5 pt-2 text-xs font-medium uppercase tracking-wide text-neutral-500"
+                >
+                  {BUSINESS_MENU_LABEL}
+                </span>
+                {BUSINESS_MENU_ITEMS.map((item) => workItem(item, true))}
+              </div>
+            )}
+            <div className="mt-0.5 flex flex-col gap-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">
+              {[
+                { href: "/settings", label: "Settings" },
+                ...(role === "owner" && !setupComplete
+                    ? [{ href: "/getting-started", label: "Getting Started" }]
+                    : []),
+                ...(canSwitchStudio
+                  ? [
+                      {
+                        href: "/no-access?reason=multiple-studios",
+                        label: "Switch studio",
+                      },
+                    ]
+                  : []),
+                ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
+              ].map((item) => (
+                isHeld() ? (
+                  <span
+                    key={item.href}
+                    aria-disabled="true"
+                    className="flex min-h-[44px] cursor-not-allowed items-center rounded-md px-3 py-2 opacity-50"
+                  >
+                    {item.label}
+                  </span>
+                ) : (
+                  <Link
+                    key={item.href}
+                    href={item.href}
+                    onClick={(e) => navigate(e, item.href, item.label)}
+                    aria-current={currentFor(item.href) ? "page" : undefined}
+                    className={cx(
+                      "flex min-h-[44px] items-center rounded-md px-3 py-2",
+                      currentFor(item.href) ? NAV_LINK_CURRENT : NAV_ROW_FEEDBACK,
+                    )}
+                  >
+                    {item.label}
+                  </Link>
+                )
+              ))}
+
+                <SignOutMenuItem
+                  formId="signout-mobile"
+                  minHeight="min-h-[44px]"
+                  busy={signingOut}
+                />
+            </div>
+          </nav>
+        )}
+      </Presence>
     </div>
   );
 }

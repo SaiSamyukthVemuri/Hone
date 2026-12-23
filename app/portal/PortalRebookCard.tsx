@@ -6,6 +6,7 @@ import {
   buildBookingConfirmationCopy,
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
+import { formatInZone } from "@/lib/booking/tz";
 import { PORTAL_REBOOK_GENERIC_REFUSAL } from "@/lib/portal/rebook-copy";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
@@ -227,11 +228,7 @@ export function PortalRebookCard({
         <p className="text-[14px]" style={{ color: "#3F3F3F" }}>
           {done.serviceName} ·{" "}
           <span data-testid="portal-rebook-confirmed-when">
-            {new Date(done.startsAt).toLocaleString(undefined, {
-              timeZone: timezone,
-              dateStyle: "full",
-              timeStyle: "short",
-            })}
+            {formatInZone(new Date(done.startsAt), timezone, undefined, { dateStyle: "full", timeStyle: "short" })}
           </span>
         </p>
         <ul className="flex flex-col gap-1">
@@ -244,11 +241,10 @@ export function PortalRebookCard({
         <a
           href={done.manageUrl}
           data-testid="portal-rebook-manage-link"
-          className="self-start px-5 py-2 text-[12px] font-medium uppercase"
+          className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
           style={{
             border: "1px solid #0A0A0A",
             color: "#0A0A0A",
-            letterSpacing: "0.1em",
           }}
         >
           {copy.manageLabel}
@@ -318,8 +314,7 @@ export function PortalRebookCard({
             data-testid="portal-rebook-next-available"
             onClick={onNextAvailable}
             disabled={inFlight || date.length === 0 || noneInHorizon}
-            className="border border-neutral-900 px-4 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
-            style={{ letterSpacing: "0.1em" }}
+            className="inline-flex min-h-11 items-center justify-center rounded-full border border-[#cfd0c8] bg-white px-5 py-2 text-[14px] font-medium disabled:opacity-50"
           >
             {findingNext ? "Looking…" : "Next available"}
           </button>
@@ -407,11 +402,10 @@ export function PortalRebookCard({
         type="submit"
         data-testid="portal-rebook-submit"
         disabled={inFlight || picked == null}
-        className="self-start px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+        className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
         style={{
           backgroundColor: "#0A0A0A",
           color: "#FAFAF7",
-          letterSpacing: "0.1em",
         }}
       >
         {booking ? "Booking…" : "Book appointment"}

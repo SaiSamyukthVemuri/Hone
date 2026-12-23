@@ -32,6 +32,7 @@ import {
   type StartAppointmentLookup,
 } from "@/lib/sessions/session-start-refusal";
 import { ModalityPicker } from "./ModalityPicker";
+import { ChartWarnings } from "../[sessionId]/ChartWarnings";
 import { SectionLabel } from "@/components/ui/section-label";
 import { PinnedNotesReadonly } from "@/components/pinned-notes-readonly";
 import { FOCUS_RING } from "@/components/ui/control-base";
@@ -86,7 +87,7 @@ export default async function NewSessionPage({
   const offerUnlinkedStart =
     refusal === "appointment_missing" || (refusal === "assigned_elsewhere" && assigneeInactive);
 
-  const [lastTreatment, pinnedNotes] = await Promise.all([
+  const [{ treatment: lastTreatment, unavailable: lastVisitUnavailable }, pinnedNotes] = await Promise.all([
     loadLastChartedTreatment({ studioId: studio.id, sessions: data.sessions }),
     getPinnedNotesForClient(studio.id, id).catch(() => null),
   ]);
@@ -115,6 +116,9 @@ export default async function NewSessionPage({
     }
   }
 
+  const lastVisitCautions = lastVisitUnavailable ? "unavailable" : previousSummary?.watchLines ?? [];
+  if (previousSummary) previousSummary = { ...previousSummary, watchLines: [] };
+
   const clientName = clientDisplayName(data.client);
   const sessionTitle = appointmentId || refusalCopy ? "New session" : "Walk-in session";
   const profileHref = `/clients/${encodeURIComponent(id)}`;
@@ -141,6 +145,8 @@ export default async function NewSessionPage({
           </div>
         </div>
       </header>
+
+      <ChartWarnings allergies={data.client.allergies} lastVisitCautions={lastVisitCautions} />
 
       {refusalCopy && (
         <section

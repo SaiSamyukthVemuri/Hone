@@ -1539,7 +1539,7 @@ The DB/RLS integration lane (PR #220) removed several items from this list: cros
 
 On an isolated stack, check a prior pilot, a nonmember and a brand new studio without enrolling any of them.
 
-1. Confirm Machines and tax configuration are owner-only. Check the saved default machine and switches. A new studio has no registered unit and collects no tax.
+1. Confirm Machines and tax configuration are owner-only. Check the saved default machine and switches. A new studio has no registered unit and collects no tax. With untouched settings, a studio that registered only a Senior 3G or only a Junior 3G starts a new treatment area on that machine, not on xCell. A studio that registered nothing starts it on Apilus xCell Pur and is never asked to register it. A studio with a registered xCell and another machine, still on the stored xCell default, is asked until it mostly charts on the xCell. Below the switches the owner keeps Register a machine and the list of registered machines: only models that are on are offered, a model that is off is named with where to turn it on, and a second Senior under its own name appears in the list.
 2. Check that a practitioner can change views and reopen a saved MultiPlex treatment under Thermolysis. Verify the receptionist cannot access the chart and unpublished modes stay unavailable.
 3. Confirm the platform admin has no Rollouts link and an old bookmark redirects to the overview. A studio member must be refused.
 4. Compare tax collection states, previous receipts and settings before and after. Rehearse the down script and reapply. Verify that a later emergency Off survives a retry.

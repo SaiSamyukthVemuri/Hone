@@ -101,7 +101,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
         <div className="mb-12 text-center">
           <Link
             href="/"
-            className="font-[var(--font-fraunces)] inline-block text-[28px] font-bold leading-none"
+            className="font-[var(--font-fraunces)] inline-block text-[22px] font-medium leading-none"
             style={{ letterSpacing: "-0.02em", color: PALETTE.ink }}
           >
             Hone
@@ -109,7 +109,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
         </div>
 
         <h1
-          className="font-[var(--font-fraunces)] mb-4 text-center text-[36px] font-bold leading-[1]"
+          className="font-[var(--font-fraunces)] mb-3 text-center text-[30px] font-medium leading-[1.15]"
           style={{ letterSpacing: "-0.02em", color: PALETTE.ink }}
         >
           Sign in to Hone
@@ -181,9 +181,9 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                 type="button"
                 onClick={handleGoogle}
                 disabled={gateDisabled}
-                className="mx-auto mb-6 flex w-full items-center justify-center gap-3 px-6 py-3 text-[14px] font-medium transition-colors disabled:opacity-50"
+                className="mx-auto mb-6 flex min-h-[48px] w-full items-center justify-center gap-3 rounded-lg px-6 py-3 text-[14px] font-medium transition-colors disabled:opacity-50"
                 style={{
-                  border: `1px solid ${PALETTE.ink}`,
+                  border: "1px solid var(--color-line-strong)",
                   backgroundColor: "#FFFFFF",
                   color: PALETTE.ink,
                 }}
@@ -257,21 +257,17 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="you@studio.com"
                 disabled={isBusy}
-                className="mb-8 block w-full bg-transparent pb-3 text-[18px] leading-none outline-none placeholder:text-[#6B6B6B] disabled:opacity-60"
-                style={{
-                  borderBottom: `1px solid ${PALETTE.ink}`,
-                  color: PALETTE.ink,
-                }}
+                className="mb-4 block min-h-[48px] w-full rounded-lg border border-line-strong bg-surface px-4 text-base focus-visible:border-fg focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-focus-ring placeholder:text-[#6B6B6B] disabled:opacity-60"
+                style={{ color: PALETTE.ink }}
               />
 
               <button
                 type="submit"
                 disabled={gateDisabled}
-                className="mb-10 block w-full px-8 py-4 text-[14px] font-medium uppercase transition-opacity hover:opacity-90 disabled:opacity-50"
+                className="mb-8 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100"
                 style={{
                   backgroundColor: PALETTE.ink,
                   color: PALETTE.bg,
-                  letterSpacing: "0.1em",
                 }}
               >
                 {status.kind === "sending" ? "Sending" : "Send magic link"}
@@ -396,8 +392,8 @@ function CodeForm(props: {
   error: string | null;
 }) {
   const fieldClass =
-    "mb-8 block w-full bg-transparent pb-3 text-[18px] leading-none focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-focus-ring placeholder:text-[#6B6B6B] disabled:opacity-60";
-  const fieldStyle = { borderBottom: `1px solid ${PALETTE.ink}`, color: PALETTE.ink };
+    "mb-4 block min-h-[48px] w-full rounded-lg border border-line-strong bg-surface px-4 text-base focus-visible:border-fg focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-focus-ring placeholder:text-[#6B6B6B] disabled:opacity-60";
+  const fieldStyle = { color: PALETTE.ink };
   return (
     <form onSubmit={props.onSubmit} data-testid="login-code-form">
       <label
@@ -444,11 +440,10 @@ function CodeForm(props: {
       <button
         type="submit"
         disabled={props.gateDisabled}
-        className="mb-6 block w-full px-8 py-4 text-[14px] font-medium uppercase transition-opacity hover:opacity-90 disabled:opacity-50"
+        className="mb-6 block min-h-[48px] w-full rounded-lg px-8 py-3 text-[15px] font-medium transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-[0.98] disabled:opacity-50 motion-reduce:active:scale-100"
         style={{
           backgroundColor: PALETTE.ink,
           color: PALETTE.bg,
-          letterSpacing: "0.1em",
         }}
       >
         {props.verifying ? "Signing in" : "Sign in"}

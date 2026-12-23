@@ -71,7 +71,7 @@ export function syntheticClassicView() {
 
 export async function seedE2eStudio(
   studioId: string = randomUUID(),
-  options: { chartingView?: "current" } = {},
+  options: { chartingView?: "current"; booking?: "legacy" } = {},
 ): Promise<E2eSeed> {
   const runId = randomUUID().slice(0, 8);
   const slug = `e2e-studio-${runId}`;
@@ -90,8 +90,8 @@ export async function seedE2eStudio(
   await sql(
     `insert into public.studios
        (id, name, owner_email, slug, timezone, buffer_minutes,
-        default_appointment_duration_minutes)
-     values ($1, $2, $3, $4, $5, 0, 30)`,
+        default_appointment_duration_minutes, booking_steps_v6_enabled)
+     values ($1, $2, $3, $4, $5, 0, 30, ${options.booking === "legacy" ? "false" : "default"})`,
     [studioId, studioName, ownerEmail, slug, timezoneWithLocalMorning()],
   );
 

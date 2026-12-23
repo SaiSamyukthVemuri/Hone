@@ -858,4 +858,4 @@ The owner-published layout uses the same portal identity and operational records
 
 ### 2026-12-20 — Studio availability follow-up
 
-Keep 0575 separate from Charting, Books and Portal. The empty 0574 marker reserves Portal V6 rollout in this branch. Remove it when integrating the actual Portal migration, and recheck the deployment order and migration history. After Charting lands, reconcile the branch with main, verify the migration number and run the availability checks in docs/12. Obtain separate migration approval before applying 0575 and removing the admin controls. See docs/09 for recovery. This entry records proposed behavior only.
+Keep 0575 separate from Charting, Books and Portal. It follows Portal's 0574 and the rule that a new treatment area starts only on a machine the studio has, so opening Machines to every studio does not start a 3G-only studio on xCell. Run the availability checks in docs/12. Obtain separate migration approval before applying 0575 and removing the admin controls. See docs/09 for recovery. This entry records proposed behavior only.

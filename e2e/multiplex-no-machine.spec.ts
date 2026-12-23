@@ -57,6 +57,32 @@ async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
   await modality(page).selectOption("Multiplex");
 }
+async function fillDraft(page: Page) {
+  for (const [index, value] of Object.values(V).entries()) await draft(page).nth(index).fill(value);
+}
+async function expectXcellUnderMultiplex(page: Page, shown: "plain text" | "list") {
+  const panel = page.getByTestId("machine-first-panel");
+  await expect(panel.getByTestId("machine-chosen")).toContainText("Apilus xCell Pur · MultiPlex", { timeout: T });
+  if (shown === "plain text") {
+    await expect(panel.getByTestId("machine-single")).toHaveText("Apilus xCell Pur");
+    await expect(panel.getByTestId("machine-select")).toHaveCount(0);
+  } else {
+    await expect(panel.getByTestId("machine-select")).toHaveValue("legacy:xcell");
+    await expect(panel.getByTestId("machine-select").locator("option:checked")).toHaveText("Apilus xCell Pur");
+    await expect(panel.getByTestId("machine-single")).toHaveCount(0);
+  }
+  await expect(panel).not.toContainText("Machine not specified");
+}
+async function saveSecondMultiplex(page: Page, sessionId: string, unitId: string) {
+  await chooseMultiplex(page);
+  await expect(draft(page)).toHaveCount(7, { timeout: T });
+  await fillDraft(page);
+  await page.getByRole("button", { name: "Chin", exact: true }).click();
+  await page.getByTestId("laterality-Chin-left").click();
+  await page.getByTestId("save-treatment-area").click({ timeout: T });
+  await expect.poll(async () => (await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
+  expect((await blocksOf(sessionId))[0], "the next visit is stored on the same machine").toMatchObject({ machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: unitId, machine_mode_key: "multiplex", mode: null });
+}
 async function openAreaWithPendingMachineLoad(page: Page, clientId: string, sessionId: string) {
   // Machines loads when the area opens. MultiPlex joins that same request.
   const response = Promise.withResolvers<"continue" | "abort">();
@@ -120,6 +146,7 @@ for (const device of DEVICES) {
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+      await expect(page.getByTestId("machine-single"), "the studio's only machine, chosen from the start").toHaveText("Apilus xCell Pur", { timeout: T });
       await expect(page.getByTestId("mode-multiplex")).toHaveCount(0);
       for (const m of ["Thermolysis", "Blend", "Galvanic"]) await expect(pill(page, m)).toBeVisible();
       await pill(page, "Thermolysis").click();
@@ -141,16 +168,9 @@ for (const device of DEVICES) {
       await expect(page.getByTestId("machine-setting-draft")).toHaveCount(1);
       await expect(draft(page)).toHaveCount(7);
       await expect(page.getByTestId("machine-first-panel").getByTestId("machine-setting-draft")).toHaveCount(0);
-      await expect(page.getByTestId("machine-chosen")).toContainText("Machine not specified");
-      await expect(page.getByTestId("machine-select")).toHaveValue("");
-      await expect(page.getByTestId("machine-select").locator("option")).not.toContainText(["Machine not specified"]);
+      await expectXcellUnderMultiplex(page, "plain text");
       const inputs = draft(page);
-      await inputs.nth(0).fill(V.el);
-      await inputs.nth(1).fill(V.slowDur);
-      await inputs.nth(2).fill(V.slowInt);
-      await inputs.nth(3).fill(V.flashDur);
-      await inputs.nth(4).fill(V.flashInt);
-      await inputs.nth(5).fill(V.pulses);
+      await fillDraft(page);
       for (const view of ["new", "current"] as const) {
         await switchChartingView(page, view);
         await expect(modality(page)).toHaveValue("Multiplex");
@@ -195,6 +215,7 @@ for (const device of DEVICES) {
       await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
       await expect(modality(page)).toHaveValue("Multiplex");
       await expect(page.getByTestId("machine-recorded-setups")).toContainText("0.033");
+      await expectXcellUnderMultiplex(page, "list");
       await noOverflow(page);
       await page.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
@@ -203,9 +224,52 @@ for (const device of DEVICES) {
       await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText(/3/);
+      await expect(page.getByTestId("machine-single"), "the next visit starts on the same machine").toHaveText("Apilus xCell Pur", { timeout: T });
+      await expect(page.getByTestId("machine-first-panel")).not.toContainText("Machine not specified");
       expect((await blocksOf(next)).length, "nothing is written for the new visit until it is entered").toBe(0);
+      await saveSecondMultiplex(page, next, unit[0]!.id);
+      expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [s.seed.studioId]))[0]!.n, "still one placeholder row").toBe(1);
       expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1 and not is_unspecified`, [s.seed.studioId]))[0]!.n, "still zero registered machines").toBe(0);
       await noOverflow(page);
+    });
+    narrowOnly("beside a Senior the machine is a list: the xCell picked there keeps its name through save, reopen and the next visit", async ({ page }) => {
+      const s = await seedZeroMachineStudio();
+      for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === "dectro-apilus:senior-3g")) await publishMachineContractFixture(c);
+      const senior = randomUUID();
+      await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,'dectro-apilus:senior-3g',3,$3)`, [senior, s.seed.studioId, "Senior (synthetic studio)"]);
+      await loginByMagicLink(page, s.member.email);
+      const sessionId = await startSession(page, s.clientId);
+      const select = page.getByTestId("machine-select");
+      await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+      await expect(select, "a new studio starts on the machine it registered").toHaveValue(senior, { timeout: T });
+      await expect(select.locator("option")).toHaveText(["Choose machine…", "Senior (synthetic studio) · Apilus Senior 3G", "Apilus xCell Pur"]);
+      await expect(page.getByTestId("machine-single")).toHaveCount(0);
+      await select.selectOption("legacy:xcell");
+      await expect(page.getByTestId("machine-legacy-chosen")).toContainText("Apilus xCell Pur", { timeout: T });
+      await chooseMultiplex(page);
+      await expect(draft(page)).toHaveCount(7, { timeout: T });
+      await expectXcellUnderMultiplex(page, "list");
+      await fillDraft(page);
+      await page.getByRole("button", { name: "Chin", exact: true }).click();
+      await page.getByTestId("laterality-Chin-left").click();
+      await noOverflow(page);
+      await page.getByTestId("save-treatment-area").click({ timeout: T });
+      let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
+      await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
+      const units = await sql<{ id: string }>(`select id from public.studio_machines where studio_id=$1 and is_unspecified`, [s.seed.studioId]);
+      expect(units, "one placeholder row for the xCell nobody registered").toHaveLength(1);
+      expect(blocks[0]).toMatchObject({ machine_profile_id: "dectro-apilus:xcell-pur", studio_machine_id: units[0]!.id, machine_mode_key: "multiplex", mode: null });
+      await page.reload();
+      await page.getByTestId(`edit-area-${blocks[0]!.id}`).click({ timeout: T });
+      await expectXcellUnderMultiplex(page, "list");
+      await noOverflow(page);
+      await page.goto(`/clients/${s.clientId}/sessions/${sessionId}`);
+      await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
+      const next = await startSession(page, s.clientId);
+      await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+      await expect(select, "one visit on the xCell is no sign that the studio charts on it").toHaveValue(senior, { timeout: T });
+      await select.selectOption("legacy:xcell");
+      await saveSecondMultiplex(page, next, units[0]!.id);
     });
     narrowOnly("pressing Save right after picking MultiPlex never saves a legacy area", async ({ page }) => {
       const s = await seedZeroMachineStudio();
@@ -302,19 +366,21 @@ for (const device of [
   test.describe(`the three existing modes in a studio with no machine, ${device.name}`, () => {
     if (device.viewport) test.use({ viewport: device.viewport });
     test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== device.only, `runs in the ${device.only} project`); });
-    test("Thermolysis, Blend and Galvanic areas save, reopen unchanged, and attach no machine", async ({ page }) => {
+    test("Thermolysis, Blend and Galvanic areas save on the studio's xCell, reopen unchanged, and register no machine", async ({ page }) => {
       const s = await seedZeroMachineStudio();
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       const num = (n: string) => page.getByRole("spinbutton", { name: n, exact: true });
       const saveArea = async (area: string, side: string, mode: string, fill: () => Promise<void>, expected: number) => {
         await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+        await expect(page.getByTestId("machine-single")).toHaveText("Apilus xCell Pur", { timeout: T });
         await pill(page, mode).click({ timeout: T });
         await fill();
         await page.getByRole("button", { name: area, exact: true }).click();
         await page.getByTestId(`laterality-${area}-${side}`).click();
         await page.getByTestId("save-treatment-area").click({ timeout: T });
         await expect.poll(async () => (await blocksOf(sessionId)).length, { timeout: T }).toBe(expected);
+        await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
       };
       await saveArea("Chin", "left", "Thermolysis", async () => {
         await num("Energy level (EL)").fill("42");
@@ -334,7 +400,7 @@ for (const device of [
         await num("Galvanic mA").fill("0.5");
       }, 3);
       const blocks = await blocksOf(sessionId);
-      for (const b of blocks) expect(b, "no machine of any kind is attached").toMatchObject({ studio_machine_id: null, machine_profile_id: null, machine_mode_key: null });
+      for (const b of blocks) expect(b, "the xCell is recorded, and no unit is attached").toMatchObject({ studio_machine_id: null, machine_profile_id: "dectro-apilus:xcell", machine_mode_key: null });
       expect(blocks.map((b) => b.mode)).toEqual(["thermo", "blend", "galv"]);
       expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [s.seed.studioId]))[0]!.n, "no placeholder or any machine row was created").toBe(0);
       expect((await sql<{ n: number }>(`select count(*)::int n from public.treatment_setup_readings where session_block_id = any($1)`, [blocks.map((b) => b.id)]))[0]!.n, "no native readings for legacy modes").toBe(0);

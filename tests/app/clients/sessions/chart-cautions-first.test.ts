@@ -1,0 +1,216 @@
+// @vitest-environment jsdom
+import { readFileSync } from "node:fs";
+import { act } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const state = vi.hoisted(() => ({
+  client: {} as Record<string, unknown>,
+  session: {} as Record<string, unknown>,
+  sessions: [] as Record<string, unknown>[],
+  blocks: { data: [], error: null } as { data: unknown[] | null; error: { code: string } | null },
+  view: "new" as "new" | "current",
+  plan: null as Record<string, unknown> | null,
+}));
+const swap = vi.hoisted(() => async (orig: () => Promise<unknown>, own: Record<string, unknown>) => ({ ...((await orig()) as Record<string, unknown>), ...own }));
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ refresh: vi.fn(), push: vi.fn(), replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+  usePathname: () => "/clients/c1/sessions/s1",
+  notFound: () => { throw new Error("notFound"); },
+  redirect: () => { throw new Error("redirect"); },
+}));
+vi.mock("@/lib/supabase/queries", (orig) => swap(orig, {
+  requirePractitionerWithStudio: async () => ({
+    practitioner: { id: "p1", role: "practitioner", display_name: "Test Practitioner", default_machine_frequency: null },
+    studio: { id: "st1", name: "Test Studio", timezone: "America/Toronto", owner_email: null, postcare_delivery_mode: "manual" },
+  }),
+  getClientById: async () => ({ client: state.client, pricing: [], sessions: state.sessions, practitioners: [], attributionRoster: [] }),
+  getSessionForClient: async () => state.session,
+  getSessionWithBlocks: async () => ({ blocks: [], orphan_entries: [] }),
+  getLaserTreatmentCountsForClient: async () => ({}),
+  getPriorLaserSessionCount: async () => 0,
+  getRecentEntryForClient: async () => null,
+  getSessionAudit: async () => [],
+}));
+vi.mock("@/lib/supabase/server", (orig) => swap(orig, {
+  createClient: async () => {
+    const chain = (result: unknown): unknown => new Proxy({}, {
+      get: (_t, key) => key === "then"
+        ? (done: (value: unknown) => void) => done(result)
+        : key === "maybeSingle"
+          ? async () => ({ data: { duration_minutes: 30, status: "confirmed", starts_at: "2026-11-20T15:00:00Z", ends_at: "2026-11-20T15:30:00Z", service: { name: "Test service", price_cents: 4000, modality: "electrolysis" }, practitioner: { display_name: "Test Practitioner" } }, error: null })
+          : () => chain(result),
+    });
+    return {
+      from: (table: string) => chain(table === "session_blocks" ? state.blocks : { data: [], error: null }),
+      rpc: async () => ({ data: null, error: null }),
+      auth: { getUser: async () => ({ data: { user: null } }) },
+    };
+  },
+}));
+vi.mock("@/lib/client-pinned-notes/queries", (orig) => swap(orig, { getPinnedNotesForClient: async () => [] }));
+vi.mock("@/lib/client-tags/queries", (orig) => swap(orig, { getClientTags: async () => [] }));
+vi.mock("@/lib/treatment-plans/queries", (orig) => swap(orig, {
+  getActiveTreatmentPlansForClient: async () => [],
+  getTreatmentPlanWithCount: async () => state.plan,
+}));
+vi.mock("@/lib/treatment-time/queries", (orig) => swap(orig, { getSessionNumberForClient: async () => null }));
+vi.mock("@/lib/record-keeping/queries", (orig) => swap(orig, {
+  getProbeLotInventory: async () => [],
+  getProbeLotSuggestions: async () => ({ byKey: {}, byLabel: {} }),
+}));
+vi.mock("@/lib/machines/multiplex-offer", (orig) => swap(orig, { loadMultiplexOffer: async () => null }));
+vi.mock("@/lib/machines/studio-machine-settings", (orig) => swap(orig, { readStudioMachineSettings: async () => null }));
+vi.mock("@/lib/clinical-notes/section-data", (orig) => swap(orig, { buildClinicalNoteSections: async () => [] }));
+vi.mock("@/lib/sessions/previous-visit-note", (orig) => swap(orig, { loadPreviousVisitNote: async () => ({ note: null, unavailable: false, session: null }) }));
+vi.mock("@/lib/sessions/chart-completion", (orig) => swap(orig, { chartEditedAfterCompletion: async () => false }));
+vi.mock("@/lib/charting/page-view", (orig) => swap(orig, { chartingViewForPage: async () => state.view }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/session-photos", (orig) => swap(orig, { signedSessionPhotos: async () => [] }));
+
+import SessionDetailPage from "@/app/(app)/clients/[id]/sessions/[sessionId]/page";
+
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+Element.prototype.scrollIntoView = vi.fn();
+
+const CSS = readFileSync("app/(app)/clients/[id]/sessions/[sessionId]/workspace.module.css", "utf8");
+const NAME = "Synthetic Client With A Rather Long Name";
+const ALLERGY = "Latex, synthetic value";
+const CAUTION = "Skin stayed red for two days, synthetic value";
+const LONG = Array.from({ length: 60 }, (_, i) => `Item ${i + 1} of a long synthetic list`).join(", ") + ". Last words of the list.";
+
+const session = (own: Record<string, unknown> = {}) => ({
+  id: "s1", studio_id: "st1", client_id: "c1", practitioner_id: "p1", performed_by_practitioner_id: null, modality: "electrolysis",
+  started_at: "2026-11-20T15:00:00Z", started_at_original: "2026-11-20T15:00:00Z", created_at: "2026-11-20T15:00:00Z", record_status: "draft",
+  deleted_at: null, treatment_plan_id: "tp1", appointment_id: "ap1", next_session_note: null, aftercare_and_risks_explained_at: null,
+  chart_completed_at: null, chart_completion_tracked: true, electrolysis_entries: [], laser_entries: [], ...own,
+});
+const lastVisit = () => {
+  state.sessions = [session({ id: "s0", started_at: "2026-10-20T15:00:00Z", appointment_id: null })];
+  state.blocks = { data: [{ id: "b0", session_id: "s0", sort_order: 1, primary_area: "Chin", side: "center", mode: "blend", minutes_performed: 12, caution_for_next_session: true, caution_note: CAUTION, structured_areas: [] }], error: null };
+};
+
+let host: HTMLDivElement;
+let root: Root;
+beforeEach(() => {
+  state.client = { id: "c1", studio_id: "st1", name: NAME, preferred_name: null, email: null, allergies: null };
+  state.session = session();
+  state.sessions = [];
+  state.blocks = { data: [], error: null };
+  state.view = "new";
+  state.plan = { id: "tp1", name: "Synthetic plan", status: "active", suggested_visit_count: 10, attached_count: 2, primary_area: "Chin", treatment_areas: ["Chin"], estimated_timeline_months_min: null, estimated_timeline_months_max: null, budget_notes: null, practitioner_notes: null };
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+  vi.restoreAllMocks();
+});
+
+const open = async () => {
+  const node = await SessionDetailPage({ params: Promise.resolve({ id: "c1", sessionId: "s1" }) });
+  await act(async () => root.render(node));
+};
+const warnings = () => host.querySelector<HTMLElement>('[data-testid="chart-warnings"]');
+const timesShown = (text: string) => (host.textContent ?? "").split(text).length - 1;
+const follows = (a: Element, b: Element) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+
+const CHARTS = {
+  "a booked electrolysis chart": {},
+  "a walk-in": { appointment_id: null },
+  "a laser chart": { modality: "laser" },
+  "an archived chart": { record_status: "finalized" },
+};
+
+describe.each(["new", "current"] as const)("the chart in the %s view", (view) => {
+  beforeEach(() => { state.view = view; });
+
+  it.each(Object.entries(CHARTS))("%s shows the allergies on file under the client's name, before anything to fill in", async (_kind, own) => {
+    state.session = session(own);
+    state.client.allergies = ALLERGY;
+    await open();
+    expect(timesShown(ALLERGY)).toBe(1);
+    const box = warnings()!;
+    expect(box.textContent).toContain("Clinical caution · Allergies");
+    expect(box.textContent).toContain(ALLERGY);
+    expect(box.closest("details, [hidden], [aria-hidden]")).toBeNull();
+    const heading = host.querySelector("h1")!;
+    expect(heading.textContent).toContain(NAME);
+    expect(follows(heading, box)).toBe(true);
+    expect(box.previousElementSibling!.contains(heading)).toBe(true);
+    const plan = [...host.querySelectorAll("*")].find((el) => el.children.length === 0 && el.textContent?.includes("Synthetic plan"))!;
+    expect(follows(box, plan)).toBe(true);
+    for (const field of host.querySelectorAll("input, textarea, select, form")) expect(follows(box, field)).toBe(true);
+  });
+
+  it("shows a long allergy text in full", async () => {
+    state.client.allergies = LONG;
+    await open();
+    expect(warnings()!.textContent).toContain(LONG);
+    expect(warnings()!.innerHTML).not.toMatch(/truncate|line-clamp|overflow-hidden|max-h-/);
+  });
+
+  it("then shows the cautions from the last visit, once on the page", async () => {
+    state.client.allergies = ALLERGY;
+    lastVisit();
+    await open();
+    expect(timesShown(CAUTION)).toBe(1);
+    const cautions = host.querySelector('[data-testid="previous-treatment-cautions"]')!;
+    expect(warnings()!.contains(cautions)).toBe(true);
+    expect(cautions.textContent).toContain(`Chin: ${CAUTION}`);
+    expect(cautions.className).toBe(host.querySelector('[data-testid="chart-allergies"]')!.className);
+    expect(cautions.className).toContain("rose");
+    expect(follows(host.querySelector('[data-testid="chart-allergies"]')!, cautions)).toBe(true);
+  });
+
+  it("shows the cautions from the last visit when no allergy is on file", async () => {
+    lastVisit();
+    await open();
+    expect(warnings()!.textContent).toContain(CAUTION);
+    expect(host.querySelector('[data-testid="chart-allergies"]')).toBeNull();
+  });
+
+  it.each([null, "", "  \n "])("adds nothing when none are on file (%j)", async (none) => {
+    state.client.allergies = none;
+    await open();
+    expect(host.querySelector("h1")!.textContent).toContain(NAME);
+    expect(warnings()).toBeNull();
+    expect(host.textContent).not.toMatch(/allerg/i);
+  });
+
+  it("says so when the allergies did not come with the client", async () => {
+    delete state.client.allergies;
+    await open();
+    expect(warnings()!.textContent).toContain("Could not load allergies on file. Reload to try again.");
+  });
+
+  it("says so when the last visit cannot be read, and still shows the allergies", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    state.client.allergies = ALLERGY;
+    lastVisit();
+    state.blocks = { data: null, error: { code: "57014" } };
+    await open();
+    expect(warnings()!.textContent).toContain(ALLERGY);
+    expect(warnings()!.textContent).toContain("Could not load cautions from the last visit. Reload to try again.");
+  });
+});
+
+describe("the action bar can never lie over the warnings", () => {
+  it("stays inside the part of the page that starts below the header", async () => {
+    state.client.allergies = ALLERGY;
+    await open();
+    const bar = [...host.querySelectorAll("button")].filter((b) => b.textContent === "Finish chart").at(-1)!;
+    const below = [...host.querySelectorAll("div")].find((el) => el.className.includes("belowHeader"))!;
+    expect(below.contains(bar)).toBe(true);
+    expect(below.contains(warnings())).toBe(false);
+    expect(follows(warnings()!, below)).toBe(true);
+  });
+
+  it("gives that part its own box in the new view only when a warning is shown", () => {
+    expect(CSS).toMatch(/\.actions \{\s*position: sticky;\s*bottom: 0;/);
+    expect(CSS).toContain(".belowHeader { display: contents; }");
+    expect(CSS).toMatch(/\[data-charting-view="new"\] \.page:has\(\.warnings\) > \.belowHeader \{ display: flex; flex-direction: column; gap: 1rem; min-width: 0; \}/);
+  });
+});

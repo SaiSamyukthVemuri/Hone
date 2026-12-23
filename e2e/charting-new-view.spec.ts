@@ -378,6 +378,7 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   const previousNote = "Synthetic previous visit note";
   const caution = "Synthetic caution on the left chin";
   const pinnedNote = "Synthetic pinned note for this client";
+  const allergy = "Synthetic allergy on file";
   const [previousVisit] = await sql<{ id: string }>(
     `insert into public.sessions (studio_id, client_id, practitioner_id, modality, started_at, next_session_note)
      select studio_id, client_id, practitioner_id, modality, started_at - interval '7 days', $2
@@ -391,6 +392,7 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
     [seed.studioId, previousVisit.id, caution],
   );
   await seedPinnedNote(seed.studioId, clientId, pinnedNote);
+  await sql(`update public.clients set allergies = $1 where id = $2`, [allergy, clientId]);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
@@ -409,6 +411,8 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
     await expect(cautions).toContainText("flagged to watch.");
     await expect(cautions).not.toContainText(previousNote);
     await expect(cautions).not.toContainText(pinnedNote);
+    await expect(page.getByTestId("chart-allergies")).toContainText(allergy);
+    await expect(page.getByTestId("chart-allergies")).toBeInViewport();
   }
   const settings = page.getByText("View previous settings", { exact: true });
   const settingsCard = page.getByTestId("last-treatment-memory");

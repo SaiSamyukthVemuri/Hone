@@ -67,7 +67,7 @@ test.describe("press Save while the MultiPlex pick is still settling", () => {
     const sessionId = await startSession(page, s.clientId);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
-    await expect(page.getByTestId("machine-single")).toHaveText("Dectro xCell", { timeout: T });
+    await expect(page.getByTestId("machine-single")).toHaveText("Apilus xCell Pur", { timeout: T });
     await pill(page, "Thermolysis").click();
     await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
     let release: () => void = () => undefined;
@@ -119,7 +119,7 @@ for (const device of DEVICES) {
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
-      await expect(page.getByTestId("machine-single")).toHaveText("Dectro xCell", { timeout: T });
+      await expect(page.getByTestId("machine-single")).toHaveText("Apilus xCell Pur", { timeout: T });
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");

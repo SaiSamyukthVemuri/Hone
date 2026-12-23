@@ -3,6 +3,8 @@ import { MarketingFooter } from "@/app/_components/MarketingFooter";
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { hasAnyPolicy } from "@/lib/booking/policy-acknowledgement";
 import { CLIENT_RESCHEDULE_DISABLED_CODE } from "@/lib/booking/client-self-service-policy";
@@ -49,7 +51,7 @@ export default async function ReschedulePage({
       <section className="px-6 py-20 md:px-12 lg:px-16">
         <div className="mx-auto max-w-[760px] flex flex-col gap-10">
           {isReschedulable && result.ok ? (
-            <>
+            <StudioClockProvider clock={studioClockTable(result.summary.studioTimezone)}>
               <div className="flex flex-col gap-6">
                 <a
                   href={`/manage/${encodeURIComponent(token)}`}
@@ -76,7 +78,7 @@ export default async function ReschedulePage({
                   {result.summary.serviceName}
                 </SummaryRow>
                 <SummaryRow label="Currently">
-                  <FormattedDateTime iso={result.summary.startsAt} />
+                  <FormattedDateTime iso={result.summary.startsAt} timeZone={result.summary.studioTimezone} />
                 </SummaryRow>
                 <SummaryRow label="Where">
                   {result.summary.studioName}
@@ -103,7 +105,7 @@ export default async function ReschedulePage({
                 })}
                 presentedPolicyHash={result.summary.presentedPolicyHash}
               />
-            </>
+            </StudioClockProvider>
           ) : rescheduleDisabled && !result.ok ? (
             <div>
               <EyebrowCaption>Reschedule appointment</EyebrowCaption>
@@ -135,22 +137,20 @@ export default async function ReschedulePage({
               <div className="mt-10 flex flex-col gap-3 sm:flex-row sm:items-center">
                 <a
                   href={`/cancel/${encodeURIComponent(token)}`}
-                  className="px-8 py-4 text-center text-[14px] font-medium uppercase"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
                   style={{
                     backgroundColor: "#0A0A0A",
                     color: "#FAFAF7",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   Cancel appointment
                 </a>
                 <a
                   href={`/manage/${encodeURIComponent(token)}`}
-                  className="px-8 py-4 text-center text-[14px] font-medium uppercase"
+                  className="inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-center text-[15px] font-medium"
                   style={{
-                    border: "1px solid #0A0A0A",
+                    border: "1px solid #cfd0c8",
                     color: "#0A0A0A",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   Keep my appointment
@@ -181,8 +181,8 @@ function SummaryRow({
   return (
     <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
       <dt
-        className="flex-none text-[11px] font-medium uppercase sm:w-24"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+        className="flex-none text-[13px] font-medium sm:w-24"
+        style={{ color: "#6B6B6B" }}
       >
         {label}
       </dt>

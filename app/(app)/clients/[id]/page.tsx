@@ -17,6 +17,7 @@ import {
 } from "@/lib/sessions/clinical-summary";
 import { TreatmentIntelligenceCard } from "@/components/treatment-intelligence-card";
 import { LastVisitCard } from "@/components/last-visit-card";
+import { ClinicalCautionBox } from "@/components/clinical-caution-box";
 import { ImportedTreatmentMemoryPanel, RememberToday } from "@/components/before-today-card";
 import { buildBeforeToday } from "@/lib/sessions/before-today";
 import { getImportedTreatmentMemoriesForClient } from "@/lib/imported-treatment-memory";
@@ -79,6 +80,7 @@ import { upsertTreatmentGoalAction } from "./treatment-time-actions";
 import { ProfileTabBar } from "@/components/profile-tab-bar";
 import { sanitizeAppointmentReturnTo } from "@/lib/nav/appointment-return";
 import { BookAppointment } from "./BookAppointment";
+import { ProfilePortalLinkButton } from "./ProfilePortalLinkButton";
 import { sanitizeDirectoryReturnTo } from "@/lib/nav/directory-return";
 import {
   addClientPricingAction,
@@ -138,6 +140,7 @@ import { HealthTab } from "./_profile/tabs/HealthTab";
 import { MessagesTab } from "./_profile/tabs/MessagesTab";
 import { SessionsTab } from "./_profile/tabs/SessionsTab";
 import { loadTimelineAttachments, planSessionTimeline } from "./_profile/tabs/session-timeline-data";
+import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { readMachineSetups } from "@/lib/machines/profile-machine-setups";
 import type { MachineDb } from "@/lib/machines/machine-queries";
 import { loadPhotosTabData } from "./_profile/tabs/photos-data";
@@ -404,6 +407,16 @@ export default async function ClientCheatSheetPage({
   const timelineAttachmentsTask = sessionTimeline
     ? loadTimelineAttachments({ studioId: studio.id, clientId: client.id, viewerRole: practitioner.role, rows: sessionTimeline.rows })
     : Promise.resolve(null);
+  const bookingAttributionTask = sessionTimeline
+    ? createClient().then((db) => loadBookingAttribution(db, {
+        studioId: studio.id,
+        appointmentIds: [
+          ...sessionTimeline.rows.flatMap((row) => row.session?.appointment_id ?? row.appointment?.id ?? []),
+          ...sessionTimeline.otherAppointments.map((row) => row.id),
+        ],
+        viewer: { practitionerId: practitioner.id, role: practitioner.role },
+      })).catch(() => null)
+    : Promise.resolve(null);
   let lastTreatment: (typeof sessions)[number] | null = null;
   let lastTreatmentSummary: LastSessionSummary | null = null;
   let lastTreatmentBlocks: ClinicalSummaryBlock[] = [];
@@ -606,7 +619,7 @@ export default async function ClientCheatSheetPage({
     });
   }
 
-  const [machineSetups, timelineAttachments] = await Promise.all([
+  const [machineSetups, timelineAttachments, bookingAttribution] = await Promise.all([
     readMachineSetups(
       isOverview || needsSessionsData
         ? [
@@ -619,6 +632,7 @@ export default async function ClientCheatSheetPage({
       async () => (await createClient()) as unknown as MachineDb,
     ),
     timelineAttachmentsTask,
+    bookingAttributionTask,
   ]);
   if (machineSetups.size > 0) {
     if (lastTreatment) {
@@ -756,7 +770,7 @@ export default async function ClientCheatSheetPage({
             <span
               aria-hidden
               data-testid="client-profile-avatar"
-              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface-sunken text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
+              className="flex size-[46px] shrink-0 items-center justify-center rounded-full border border-line bg-surface text-base font-semibold text-fg-muted md:size-[52px] md:text-[19px]"
             >
               {clientAvatarInitials(clientDisplay)}
             </span>
@@ -803,7 +817,7 @@ export default async function ClientCheatSheetPage({
           </div>
           <div
             data-testid="client-profile-actions"
-            className="grid w-full grid-cols-2 gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
+            className="grid w-full grid-cols-2 items-start gap-1.5 sm:flex sm:w-auto sm:flex-wrap sm:items-center sm:justify-end has-[>[data-booking]>div]:basis-full"
           >
             <PendingLink
               href={`/clients/${client.id}/sessions/new`}
@@ -833,6 +847,13 @@ export default async function ClientCheatSheetPage({
               >
                 View statement
               </PendingLink>
+            )}
+            {practitioner.active && (
+              <ProfilePortalLinkButton
+                clientId={client.id}
+                clientHasEmail={!!client.email?.trim()}
+                portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
+              />
             )}
             <PendingLink
               href={`/clients/${client.id}/edit`}
@@ -1095,6 +1116,7 @@ export default async function ClientCheatSheetPage({
           blocksBySession={blocksBySession}
           machineSetups={machineSetups}
           attributionRoster={attributionRoster}
+          bookingAttribution={bookingAttribution}
         />
       )}
 
@@ -1239,20 +1261,6 @@ export default async function ClientCheatSheetPage({
       )}
       </div>
     </div>
-  );
-}
-
-function ClinicalCautionBox({ text, bare = false }: { text: string; bare?: boolean }) {
-  return (
-    <section
-      data-testid="profile-clinical-caution"
-      className={bare
-        ? "rounded-md border border-rose-300 bg-rose-50 px-3 py-2.5 dark:border-rose-700 dark:bg-rose-950/30"
-        : "rounded-lg border border-rose-300 bg-rose-50 p-4 dark:border-rose-700 dark:bg-rose-950/30"}
-    >
-      <h2 className="text-[13px] font-semibold text-rose-800 dark:text-rose-300">Clinical caution · Allergies</h2>
-      <p className="mt-1.5 whitespace-pre-wrap text-sm text-rose-900 dark:text-rose-100">{text}</p>
-    </section>
   );
 }
 

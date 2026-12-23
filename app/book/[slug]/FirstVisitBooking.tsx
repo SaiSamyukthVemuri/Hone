@@ -32,6 +32,7 @@ import {
   type FirstVisitPractitioner,
 } from "./first-visit-actions";
 import { finishBookingAction } from "./visit/finish/actions";
+import { firstVisitFinishHref } from "@/lib/booking/finish-policy-hash";
 
 type Props = {
   slug: string;
@@ -312,13 +313,14 @@ export function FirstVisitBooking({ slug, studioName, services, setup, defaultDa
           }
         }
         if (started.intakeNext) {
-          router.push(`/book/${slug}/visit/finish?hold=${started.holdId}`);
+          router.push(firstVisitFinishHref(slug, started.holdId, askPolicy && policyOk ? setup.policyHash ?? null : null));
           return;
         }
         const confirm = new FormData();
         confirm.set("holdId", started.holdId);
         confirm.set("signature_name", signature.trim() || name.trim());
         confirm.set("policy_accepted", "true");
+        if (askPolicy && policyOk && setup.policyHash) confirm.set("policy_hash", setup.policyHash);
         confirm.set("accuracy_confirmed", "true");
         const done = await finishBookingAction(confirm);
         if (!done.ok) {

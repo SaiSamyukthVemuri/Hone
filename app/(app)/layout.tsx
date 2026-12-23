@@ -10,6 +10,8 @@ import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
 import { PageStudioGuard } from "@/components/page-studio-guard";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
@@ -62,7 +64,8 @@ export default async function AppLayout({
   );
 
   return (
-    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <StudioClockProvider clock={studioClockTable(studio.timezone)}>
+    <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
       {canSwitchStudio && (
         <PageStudioGuard
@@ -80,7 +83,7 @@ export default async function AppLayout({
       <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white print:hidden dark:border-neutral-800 dark:bg-neutral-950">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 md:px-8">
+        <div className="mx-auto flex max-w-[86rem] items-center justify-between gap-3 px-4 py-3 md:px-8">
           <div className="flex items-center gap-6">
             <PendingLink
               href="/dashboard"
@@ -161,6 +164,7 @@ export default async function AppLayout({
       <AppFooter />
       <SafeAnalytics />
     </div>
+    </StudioClockProvider>
   );
 }
 

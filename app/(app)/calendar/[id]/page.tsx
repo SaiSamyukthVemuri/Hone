@@ -44,8 +44,16 @@ import { calendarReturnHref } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
 import { PostcareSection } from "@/components/appointment/postcare-section";
+import { BookingHistory } from "@/components/appointment/booking-attribution";
+import { loadBookingAttribution } from "@/lib/appointments/booking-attribution-load";
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { ManualFeeChargeCard } from "./ManualFeeChargeCard";
+import { BookingPolicyAcceptanceCard } from "@/components/appointment/booking-policy-acceptance-card";
+import {
+  BOOKING_POLICY_ACCEPTANCE_COLUMNS,
+  bookingPolicyAcceptanceView,
+  type BookingPolicyAcceptanceRow,
+} from "@/lib/booking/policy-acceptance-view";
 import { projectFeeEligibility } from "@/lib/billing/manual-fee-card-view";
 import { CONTROL_MIN_TOUCH, TEXT_LINK_FEEDBACK, cx } from "@/components/ui/control-base";
 import { getManualFeeChargeEligibility } from "@/lib/billing/manual-fee-eligibility";
@@ -161,6 +169,12 @@ export default async function AppointmentDetailPage({
       })()
     : null;
 
+  const bookingAttributionTask = loadBookingAttribution(supabase, {
+    studioId: studio.id,
+    appointmentIds: [id],
+    viewer: { practitionerId: practitioner.id, role: practitioner.role },
+  }).then((map) => map?.get(id) ?? null);
+
   const isCancelled = data.status === "cancelled";
 
   type CancellationAuditDetails = {
@@ -243,6 +257,14 @@ export default async function AppointmentDetailPage({
       ? await loadAppointmentRepairStateAction(id)
       : null;
 
+  const policyAcceptance = isOwner
+    ? await supabase
+        .from("booking_policy_acceptances")
+        .select(BOOKING_POLICY_ACCEPTANCE_COLUMNS)
+        .eq("studio_id", studio.id)
+        .eq("appointment_id", id)
+        .maybeSingle<BookingPolicyAcceptanceRow>()
+    : null;
   let pinnedNotes: Awaited<ReturnType<typeof getPinnedNotesForClient>> = [];
   let tags: ClientTag[] = [];
   let intake: ClientIntakeForm | null = null;
@@ -297,6 +319,7 @@ export default async function AppointmentDetailPage({
     }
   }
 
+  const bookingAttribution = await bookingAttributionTask;
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
@@ -397,6 +420,16 @@ export default async function AppointmentDetailPage({
         clientId={data.client?.id ?? null}
       />
 
+      {bookingAttribution && (
+        <div className="rounded-lg border border-line p-5">
+          <BookingHistory
+            attribution={bookingAttribution}
+            timeZone={studio.timezone}
+            timeFormat={resolveTimeFormat(studio)}
+          />
+        </div>
+      )}
+
       {typedStatus === "confirmed" && (
         <section className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -429,6 +462,12 @@ export default async function AppointmentDetailPage({
 
       {
 }
+      {policyAcceptance?.error ? (
+        <p role="status" className="text-sm text-neutral-500">The booking policy record for this appointment could not be loaded. Reload to try again.</p>
+      ) : policyAcceptance?.data ? (
+        <BookingPolicyAcceptanceCard acceptance={bookingPolicyAcceptanceView(policyAcceptance.data)} />
+      ) : null}
+
       {isOwner && (typedStatus === "completed" || typedStatus === "confirmed") && (
         <section data-testid="calendar-checkout" className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-800">
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -714,7 +753,7 @@ function StatusPill({ status }: { status: AppointmentDisplayStatus }) {
   const v = variant[status];
   return (
     <span
-      className={`inline-flex w-fit items-center rounded-full px-2.5 py-0.5 text-xs font-medium uppercase tracking-wider ${v.classes}`}
+      className={`inline-flex w-fit items-center rounded-full px-2.5 py-0.5 text-xs font-medium ${v.classes}`}
     >
       {v.label}
     </span>
@@ -970,7 +1009,7 @@ function LastTreatmentSection({
     return (
       <section
         data-testid="appointment-prep-empty"
-        className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 dark:border-neutral-700"
+        className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 text-sm text-neutral-500 dark:border-neutral-700"
       >
         <div>
           <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
@@ -1096,7 +1135,7 @@ function ChartSessionCard({
     );
   }
   return (
-    <section className="flex flex-col gap-3 rounded-lg border border-dashed border-neutral-300 p-5 text-sm dark:border-neutral-700">
+    <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 text-sm dark:border-neutral-700">
       <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
         Session for this appointment
       </h2>
@@ -1193,7 +1232,7 @@ function TreatmentPlanCard({
 }) {
   if (plans.length === 0) {
     return (
-      <section className="rounded-lg border border-dashed border-neutral-300 p-5 text-sm text-neutral-500 dark:border-neutral-700">
+      <section className="rounded-lg border border-neutral-200 p-5 text-sm text-neutral-500 dark:border-neutral-700">
         <h2 className="text-xs font-medium uppercase tracking-wider text-neutral-500">
           Treatment plan
         </h2>

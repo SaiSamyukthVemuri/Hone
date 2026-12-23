@@ -96,6 +96,7 @@ for (const device of [
           await expect(toggle).toBeChecked();
           await openCreateForm(page, clientId, sessionId);
           await openMachinePanel(page);
+          await expect(page.getByTestId("machine-select"), "the only machine this studio has, although the stored default is still xCell").toHaveValue(machineId, { timeout: T });
           await page.getByTestId("machine-select").selectOption(machineId);
           await expect(page.getByTestId("machine-chosen")).toContainText(profile.model);
           for (const u of unsupportedModes(profile)) {
@@ -162,3 +163,34 @@ for (const device of [
     }
   });
 }
+test.describe("Settings at phone width", () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  test("an owner names a second Senior beside the switches, and both stay in the list", async ({ page }) => {
+    const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+    for (const c of planContractPublication().publish) await publishMachineContractFixture(c);
+    await loginAsOwner(page, seed);
+    await page.goto("/settings/machines");
+    const settings = page.getByTestId("studio-machines");
+    const models = page.locator("#machine-model option");
+    const senior = REAL.find((p) => p.profileId.endsWith("senior-3g"))!.profileId;
+    await expect(settings).toBeVisible({ timeout: T });
+    await expect(page.getByTestId("machine-register-off")).toHaveText("Apilus Senior 3G and Apilus Junior 3G are off. Turn one on above first, then press Save changes.");
+    await expect(page.getByTestId("machine-registered-none")).toBeVisible();
+    await settings.locator("label").filter({ has: page.getByTestId(`studio-machine-switch-${senior}`) }).click();
+    await page.getByTestId("studio-machines-save").click();
+    await expect(page.getByTestId("studio-machines-status")).toHaveText("Settings saved", { timeout: T });
+    const list = page.getByTestId("machine-registered-list").getByRole("listitem");
+    await expect(list, "the switch gave the studio one Senior").toHaveText(["Apilus Senior 3G"], { timeout: T });
+    await expect(page.getByTestId("machine-register-off")).toHaveText("Apilus Junior 3G is off. Turn it on above first, then press Save changes.");
+    await expect(models.filter({ hasText: "Senior" })).toHaveCount(1);
+    await expect(models.filter({ hasText: "Junior" })).toHaveCount(0);
+    await noOverflow(page);
+    await page.locator("#machine-model").selectOption(senior);
+    await page.locator("#machine-name").fill("Room 2");
+    await page.getByTestId("machine-register-submit").click();
+    await expect(page.getByTestId("machine-register-message")).toHaveText("Machine registered.", { timeout: T });
+    await expect(list).toHaveText(["Apilus Senior 3G", "Room 2"], { timeout: T });
+    await page.getByTestId("studio-machine-default").selectOption(senior);
+    await expect(settings).toContainText("You have more than one of this machine, so the practitioner chooses for new treatment areas.");
+  });
+});
