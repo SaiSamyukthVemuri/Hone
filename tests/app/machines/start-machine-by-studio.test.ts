@@ -72,6 +72,7 @@ const unnamed = (): Area => ({ machine: { mode: "thermo", apilus_modality: "Ther
 const multiplex = (): Area => ({ machine: { machine_profile_id: PUR, studio_machine_id: "ph-1", machine_mode_key: "multiplex" }, client: "x" });
 const own = (p: string): Area => ({ machine: { machine_profile_id: p, studio_machine_id: "own-1", machine_mode_key: "flash" }, client: "own" });
 const times = (n: number, area: () => Area): Area[] => Array.from({ length: n }, area);
+const thisVisit = (area: Area): Area => ({ ...area, client: "new", visit: "s-new" });
 
 type Studio = { units?: Row[]; history?: Area[]; switches?: null | { enabled: string[]; def: string }; client?: string; fail?: string };
 async function start(s: Studio): Promise<"xCell" | "chooses" | string> {
@@ -177,6 +178,38 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
     });
     it("the studio's history cannot be read: the practitioner chooses", async () => {
       expect(await start({ units: one, history: [...times(8, () => own(OWN)), xcell("stray")], fail: "history" })).toBe("chooses");
+    });
+  });
+
+  describe("an xCell picked by hand for the first area of a visit", () => {
+    const before = times(12, () => own(OWN));
+    const history = [...before, thisVisit(xcell())];
+    it("carries to the next area of that visit, whatever the studio's default is", async () => {
+      for (const switches of [on(PUR, OWN), on(OWN, OWN), null]) expect(await start({ units: one, switches, history }), switches?.def ?? "settings off").toBe("xCell");
+      expect(await start({ units: one, switches: on(PUR, OWN), history, fail: "history" }), "it needs no look at the studio's history").toBe("xCell");
+    });
+    it.each(two)("carries in a studio with %s too", async (_n, units, models) => {
+      for (const switches of [on(PUR, ...models), null]) expect(await start({ units, switches, history }), switches?.def ?? "settings off").toBe("xCell");
+    });
+    it("carries as MultiPlex without a unit too", async () => {
+      const units = [...one, unit("ph-1", PUR, { is_unspecified: true })];
+      expect(await start({ units, switches: on(PUR, OWN), history: [...before, thisVisit(multiplex())] })).toBe("xCell");
+    });
+    it("does not carry to a later visit, past a newer area on its own machine, or to an xCell that is off", async () => {
+      expect(await start({ units: one, switches: on(PUR, OWN), history: [...before, xcell("new")] }), "an earlier visit").toBe("own-1");
+      expect(await start({ units: one, switches: on(PUR, OWN), history: [...history, thisVisit(own(OWN))] }), "a newer area").toBe("own-1");
+      expect(await start({ units: one, switches: { enabled: [OWN], def: OWN }, history }), "xCell off").toBe("own-1");
+    });
+    it("does not carry once the studio retired its Pur in between, saved with or without the unit", async () => {
+      const units = [...one, unit("pur-old", PUR, GONE)];
+      const onThePur = { machine: { machine_profile_id: PUR, studio_machine_id: "pur-old", machine_mode_key: "multiplex" }, client: "x" };
+      for (const area of [xcell(), onThePur]) expect(await start({ units, switches: on(PUR, OWN), history: [...before, thisVisit(area)] })).toBe("own-1");
+    });
+    it("a correction of an area saved earlier is given no start machine", async () => {
+      await start({ units: one, switches: on(PUR, OWN), history });
+      const ctx = await actions.loadMachineSetupContext({ clientId: "new", sessionId: "s-new", blockId: "b013" });
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, false]);
+      expect(ctx.devices.map((x) => x.deviceId)).toContain("own-1");
     });
   });
 
