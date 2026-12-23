@@ -129,8 +129,9 @@
 @media (min-width: 640px) {
   [data-charting-view="new"] .editor [data-area-side] button { font-size: .875rem; }
   [data-charting-view="new"] .editor :is([data-regions], [data-testid="selected-areas"]) > [data-area-side] { padding-inline-start: 6.25rem; }
-  @container chart-areas (min-width: 38rem) {
-    [data-charting-view="new"] .editor [data-area-side] { grid-template-columns: 7.5rem max-content max-content; }
+  /* An iPad of 1024 leaves 36.75rem here. */
+  @container chart-areas (min-width: 36.5rem) {
+    [data-charting-view="new"] .editor [data-area-side] { grid-template-columns: 7.25rem max-content max-content; column-gap: .5rem; }
     [data-charting-view="new"] .editor [data-area-side] > button { grid-area: auto; }
     [data-charting-view="new"] .editor [data-side-options] { grid-column: 2; }
     [data-charting-view="new"] .editor [data-side-options] button { min-width: 2.75rem; padding-inline: .625rem; }
@@ -630,6 +631,10 @@
 [data-charting-view="new"] .page :global(#finish-appointment) > [data-completion]:has(button) > span { flex: 1 1 0; }
 [data-charting-view="new"] .page :global(#finish-appointment) > [data-completion]:has(button) > div { flex: 0 1 auto; width: auto; margin-left: auto; }
 [data-charting-view="new"] .page :global(#finish-appointment) > :is([data-completion], [data-postcare]):not(:empty) { border-top: 1px solid var(--color-line); padding-top: .5rem; margin-top: .125rem; }
+@media (max-width: 359px) {
+  [data-charting-view="new"] .editor [data-cell="probe"] > div:has(> span > [data-testid="probe-change"]) > :last-child { margin-top: 0; }
+  [data-charting-view="new"] .page :global(#finish-appointment) > [data-completion]:has(button) > span { flex: 1 1 100%; }
+}
 [data-charting-view="new"] .page [data-postcare] > section { display: flex; flex-flow: row wrap; align-items: center; justify-content: space-between; gap: .25rem .75rem; }
 [data-charting-view="new"] .page [data-postcare] > section > div { flex: 1 1 100%; }
 [data-charting-view="new"] .page [data-completion] button { border: 1px solid var(--color-line-strong); background: var(--color-surface); color: var(--color-fg); font-weight: 500; }
