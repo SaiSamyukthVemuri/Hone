@@ -4,6 +4,7 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState } from "@/components/ui/feedback-state";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { UnarchiveRowControl } from "./UnarchiveRowControl";
@@ -42,8 +43,6 @@ const INTAKE_LABEL: Record<IntakeState, string> = {
   unavailable: "Unavailable",
 };
 
-const EMPTY = "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-5 py-12 text-center text-sm font-medium text-fg";
-
 const INTAKE_TONE: Record<IntakeState, StatusTone> = {
   not_submitted: "neutral",
   awaiting_review: "warning",
@@ -78,7 +77,7 @@ export function DirectoryResults({
 
   if (data.lastVisitBlocked) {
     return (
-      <ErrorState title="We couldn't check visit history just now, so that filter can't be applied." description="Remove the filter or try again." />
+      <ErrorState title="We couldn't check visit history just now, so that filter can't be applied." description="Remove the filter or try again." retry={{ href: href(state) }} />
     );
   }
   if (data.blockedFilters.length > 0) {
@@ -86,20 +85,28 @@ export function DirectoryResults({
       <ErrorState
         title={`We couldn't check ${data.blockedFilters.includes("intake_review") ? "intake status" : "upcoming appointments"} just now, so that filter can't be applied.`}
         description="Remove the filter or try again."
+        retry={{ href: href(state) }}
       />
     );
   }
   if (data.directoryEmpty) {
     return (
-      <div className={EMPTY}>{archived ? "No archived clients." : "No clients yet."}</div>
+      <EmptyState
+        className="rounded-xl"
+        title={archived ? "No archived clients." : "No clients yet."}
+        description={archived ? "Clients you archive are kept here with their full history." : "Add your first client to book them in and keep their treatment history."}
+        action={archived ? undefined : <PendingLink href="/clients/new" className={buttonClasses()}>Add your first client</PendingLink>}
+      />
     );
   }
   if (data.total === 0) {
     return (
-      <div className={EMPTY}>
-        No clients match.
-        {filtered && <Link href={archived ? "/clients?view=archived" : "/clients"} className={buttonClasses()}>Clear search and filters</Link>}
-      </div>
+      <EmptyState
+        className="rounded-xl"
+        title="No clients match."
+        description="Check the spelling, or search by email or phone instead."
+        action={filtered ? <Link href={archived ? "/clients?view=archived" : "/clients"} className={buttonClasses()}>Clear search and filters</Link> : undefined}
+      />
     );
   }
 
