@@ -3,7 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 
 import { spinnerClasses } from "@/components/ui/spinner";
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
 
 import { PRESS_TRANSITION, cx } from "./ui/control-base";
 
@@ -16,6 +16,7 @@ export type PendingLinkProps = Omit<LinkProps, "className" | "children"> & {
 };
 
 const MARK = spinnerClasses("sm");
+const ASK_AGAIN_MS = 8_000;
 
 function PendingStatus({
   pending,
@@ -104,12 +105,16 @@ export function PendingContainerLink({
   onClick,
   ...rest
 }: PendingLinkProps & { waitingMarkAt?: string }) {
+  const askedAt = useRef(0);
   return (
     <Link
       {...rest}
       onClick={(event) => {
         onClick?.(event);
-        if (waitingMarkAt && event.currentTarget.querySelector("[data-link-pending]")) event.preventDefault();
+        if (!waitingMarkAt) return;
+        const waiting = event.currentTarget.querySelector("[data-link-pending]") !== null;
+        if (waiting && performance.now() - askedAt.current < ASK_AGAIN_MS) event.preventDefault();
+        else askedAt.current = performance.now();
       }}
       className={cx("relative", className)}
     >

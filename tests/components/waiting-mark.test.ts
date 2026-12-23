@@ -56,6 +56,20 @@ describe("a link that waits beside the words", () => {
     press();
     expect(link.opened).toBe(2);
   });
+  it("asks again on the next press when eight seconds brought no answer, and then waits anew", () => {
+    const clock = vi.spyOn(performance, "now").mockReturnValue(1_000);
+    show({ waitingMarkAt: "left-2 top-1" });
+    press();
+    link.waiting = true;
+    show({ waitingMarkAt: "left-2 top-1" });
+    const pressAt = (ms: number) => {
+      clock.mockReturnValue(ms);
+      press();
+      return link.opened;
+    };
+    expect([pressAt(8_999), pressAt(9_000), pressAt(9_001), pressAt(16_999), pressAt(17_000)]).toEqual([1, 2, 2, 2, 3]);
+    clock.mockRestore();
+  });
   it("still tells the caller about each press", () => {
     const onClick = vi.fn();
     show({ waitingMarkAt: "left-2 top-1", onClick });
