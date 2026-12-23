@@ -98,21 +98,39 @@ async function findOrCreateIntake(
   admin: SupabaseClient,
   params: { studioId: string; clientId: string },
 ): Promise<{ id: string; status: string } | null> {
+  // Constraint: while a page is drawn Next.js answers a repeated GET from memory; one with a signal is always sent.
+  const fresh = new AbortController().signal;
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { data: forms, error: lookupErr } = await admin
+    // Constraint: every index here holds only forms that are not deleted, so the usual look needs this condition.
+    const { data: open, error: lookupErr } = await admin
+      .from("client_intake_forms")
+      .select("id, status")
+      .eq("studio_id", params.studioId)
+      .eq("client_id", params.clientId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .abortSignal(fresh)
+      .maybeSingle();
+    if (lookupErr) {
+      console.error("Failed to look up intake for client:", dbErrorCode(lookupErr));
+      return null;
+    }
+    if (open) return open;
+
+    const { data: forms, error: allErr } = await admin
       .from("client_intake_forms")
       .select("id, status, deleted_at")
       .eq("studio_id", params.studioId)
       .eq("client_id", params.clientId)
       .order("created_at", { ascending: false })
-      // Constraint: while a page is drawn Next.js answers a repeated GET from memory; one with a signal is always sent.
-      .abortSignal(new AbortController().signal);
-    if (lookupErr) {
-      console.error("Failed to look up intake for client:", dbErrorCode(lookupErr));
+      .abortSignal(fresh);
+    if (allErr) {
+      console.error("Failed to look up intake for client:", dbErrorCode(allErr));
       return null;
     }
-    const latest = forms.find((form) => form.deleted_at === null);
-    if (latest) return { id: latest.id, status: latest.status };
+    const appeared = forms.find((form) => form.deleted_at === null);
+    if (appeared) return { id: appeared.id, status: appeared.status };
 
     const { data: created, error: insertErr } = await admin
       .from("client_intake_forms")
