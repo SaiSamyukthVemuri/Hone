@@ -69,6 +69,7 @@ export function BookAppointment({
   const [loadingPractitioners, startLoadingPractitioners] = useTransition();
   const eligibleReq = useRef(0);
   const slotReq = useRef(0);
+  const latestDate = useRef(defaultDate);
 
   function resolveDefaultTarget(
     list: EligiblePractitioner[],
@@ -126,7 +127,7 @@ export function BookAppointment({
         setPickedSlot(null);
         return;
       }
-      loadSlots(nextServiceId, nextDate, nextTarget);
+      if (latestDate.current) loadSlots(nextServiceId, latestDate.current, nextTarget);
     });
   }
 
@@ -152,6 +153,7 @@ export function BookAppointment({
   }
   function handleDate(v: string) {
     setDate(v);
+    latestDate.current = v;
     if (serviceId && v) loadSlots(serviceId, v, target);
   }
   function handleTarget(v: string) {
