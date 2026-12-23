@@ -49,7 +49,7 @@ describe("practitioner-facing surfaces use the preference", () => {
   });
   it("availability block DISPLAY uses the preference; the form INPUT stays 24h", () => {
     expect(BLOCKS).toMatch(/const time = formatTimeForStudio\(d, tz, format\)/);
-    expect(BLOCKS).toMatch(/function formatTimeForInput/);
-    expect(BLOCKS).toMatch(/hour12: false/);
+    expect(BLOCKS).toMatch(/DEFAULT_START : localTimeString\(/);
+    expect(BLOCKS).toMatch(/DEFAULT_END : localTimeString\(/);
   });
 });

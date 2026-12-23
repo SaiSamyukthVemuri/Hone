@@ -45,17 +45,24 @@ afterEach(() => {
   outside = null;
 });
 describe("the Business menu, mounted", () => {
-  it("is closed to begin with, and the button opens it to exactly the three links", () => {
+  it("is closed to begin with, and the button opens it to exactly the four links", () => {
     mount();
     expect(trigger().getAttribute("aria-expanded")).toBe("false");
     expect(panel()).toBeNull();
     click(trigger());
     expect(trigger().getAttribute("aria-expanded")).toBe("true");
     expect(links().map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+      ["Financials", "/financials"],
       ["Statements", "/financials/statement"],
       ["Analytics", "/financials/analytics"],
       ["Books", "/financials/books"],
     ]);
+  });
+  it("on Statements, only Statements reads as the current page", () => {
+    state.path = "/financials/statement";
+    mount();
+    click(trigger());
+    expect(links().filter((a) => a.getAttribute("aria-current") === "page").map((a) => a.textContent)).toEqual(["Statements"]);
   });
   it("Escape closes it and returns focus to the button", () => {
     mount();
