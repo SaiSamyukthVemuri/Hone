@@ -36,9 +36,9 @@ async function seedStudio() {
   for (const c of planContractPublication().publish) {
     await publishMachineContractFixture(c);
   }
-  const unit = async (profileId: string, name: string) => {
+  const unit = async (profileId: string, name: string, version = 3) => {
     const id = randomUUID();
-    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,3,$4)`, [id, seed.studioId, profileId, name]);
+    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,$4,$5)`, [id, seed.studioId, profileId, version, name]);
     return id;
   };
   const senior = await unit("dectro-apilus:senior-3g", "Senior (synthetic studio)");
@@ -46,7 +46,8 @@ async function seedStudio() {
   const oldSession = randomUUID();
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,(select id from public.practitioners where studio_id=$2 limit 1),'electrolysis', now() - interval '30 days')`, [oldSession, seed.studioId, clientId]);
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
-  return { seed, member, clientId, senior, junior };
+  const registerXcell = () => unit("dectro-apilus:xcell-pur", "xCell (synthetic studio)", 1);
+  return { seed, member, clientId, senior, junior, registerXcell };
 }
 const entryNote = async (blockId: string) =>
   (await sql<{ comments: string | null }>(`select comments from public.electrolysis_entries where block_id=$1 order by created_at limit 1`, [blockId]))[0]?.comments ?? null;

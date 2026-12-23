@@ -20,6 +20,8 @@ const apply = (settings: StudioMachineSettings | null, over: Partial<Parameters<
     creating: true,
     devices: all,
     legacyOffered: true,
+    xcell: "owned",
+    unreadable: false,
     remembered: null,
     suggestedMachine: null,
     clientLastMachine: null,
@@ -37,14 +39,15 @@ describe("the owner's switches on a NEW area's picker", () => {
     expect(r.legacyOffered).toBe(false);
     expect(r.devices.map((d) => d.deviceId)).toEqual(["sen-1", "other-1"]);
   });
-  it("the default is the preselect: the xCell entry for Pur, the lowest-id selectable live unit for Senior", () => {
+  it("the default is the preselect: the xCell entry for Pur, the one selectable live unit for Senior", () => {
     expect(apply({ enabled: [PUR, SEN], defaultModel: PUR }).defaultMachine).toEqual({ kind: "legacy" });
     const two = [dev("sen-b", SEN), dev("sen-a", SEN), dev("sen-0", SEN, { retiredAt: "2026-11-01T00:00:00Z" })];
-    expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: two }).defaultMachine).toEqual({ kind: "native", deviceId: "sen-a" });
+    expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: two }).defaultMachine, "two in service: the practitioner chooses").toBeNull();
     expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: two, isSelectable: (d) => d.deviceId === "sen-b" }).defaultMachine).toEqual({ kind: "native", deviceId: "sen-b" });
   });
-  it("a default with nothing the picker can show preselects nothing (it never falls back to another model)", () => {
-    expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: [pur] }).defaultMachine).toBeNull();
+  it("a default with nothing the picker can show gives way to the only machine left, or to nothing", () => {
+    expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: [pur] }).defaultMachine).toEqual({ kind: "legacy" });
+    expect(apply({ enabled: [PUR, SEN], defaultModel: SEN }, { devices: [pur, other] }).defaultMachine).toBeNull();
     expect(apply({ enabled: [PUR, SEN], defaultModel: PUR }, { legacyOffered: false }).defaultMachine).toBeNull();
   });
   it("a remembered, suggested or client-last pointer at a switched-off unit is cleared; one at an enabled unit is kept", () => {
@@ -62,7 +65,7 @@ describe("where the switches do not apply, nothing changes", () => {
     expect(r.remembered).toEqual({ deviceId: "sen-1" });
     expect(r.defaultMachine).toBeNull();
   });
-  it("no settings (rollout off, failed read): the picker is exactly what it was", () => {
+  it("no settings (rollout off): the picker is exactly what it was", () => {
     const r = apply(null, { remembered: { deviceId: "jun-1" } });
     expect(r.devices).toEqual(all);
     expect(r.remembered).toEqual({ deviceId: "jun-1" });

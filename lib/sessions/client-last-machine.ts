@@ -10,6 +10,7 @@ export type ClientLastMachine = {
   profileId: string | null;
   deviceId: string | null;
   modeKey: string | null;
+  modeOnly?: true;
 };
 
 export async function readClientLastMachine(clientId: string, scope: Scope = {}): Promise<ClientLastMachine | null> {
@@ -39,7 +40,7 @@ export async function readClientLastMachine(clientId: string, scope: Scope = {})
 }
 
 function legacyLast(): ClientLastMachine {
-  return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null };
+  return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null, modeOnly: true };
 }
 
 type Scope = { sessionId?: string };

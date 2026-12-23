@@ -591,8 +591,13 @@ describe("the one-choice preselect (both views, Sam 17 Dec)", () => {
     await mountCreate("new", { devices: [only], legacyMachine: CTX.legacyMachine });
     expect(machineSelect().value).toBe("");
   });
-  it("the existing xCell offered alone is the one entry and opens chosen", async () => {
+  it("the existing xCell opens chosen when the server chose it, and waits for the practitioner when it only offered it", async () => {
     await mountCreate("new", { devices: [], legacyMachine: CTX.legacyMachine });
+    expect(machineSelect().value).toBe("");
+    expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).toBeNull();
+    act(() => root!.unmount());
+    host!.remove();
+    await mountCreate("new", { devices: [], legacyMachine: CTX.legacyMachine, defaultMachine: { kind: "legacy" } });
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).not.toBeNull();
     expect(saveCalls()).toBe(0);
   });

@@ -414,7 +414,7 @@ export function MachineFirstSetupConnected({
   const hold = holdAutoSelect || reuse !== null;
   const newAreaLast = !hasSaved && !blockId && !hold ? (ctx.clientLastMachine ?? null) : null;
   const autoRemembered = hold ? null : (ctx.remembered ?? null);
-  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;
+  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered && !ctx.manualMachineOnly;
   const onlyChoice =
     freshArea && ctx.scope
       ? newAreaPreselect(

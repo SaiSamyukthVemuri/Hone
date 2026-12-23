@@ -12,7 +12,8 @@ export function preselectOnlyChoice(
   const natives = pickerUnits(selectable, { legacyOffered, xcellRouted, currentDeviceId: null });
   const total = natives.length + (legacyOffered ? 1 : 0);
   if (total !== 1) return null;
-  if (legacyOffered) return { kind: "legacy" };
+  // Constraint: being the only entry does not show the studio has an xCell; the server decides that.
+  if (legacyOffered) return null;
   return { kind: "native", deviceId: natives[0].device.deviceId };
 }
 

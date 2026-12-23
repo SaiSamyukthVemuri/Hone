@@ -37,9 +37,9 @@ async function seedStudio() {
   for (const c of planContractPublication().publish) {
     await publishMachineContractFixture(c);
   }
-  const unit = async (profileId: string, name: string) => {
+  const unit = async (profileId: string, name: string, version = 3) => {
     const id = randomUUID();
-    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,3,$4)`, [id, seed.studioId, profileId, name]);
+    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,$4,$5)`, [id, seed.studioId, profileId, version, name]);
     return id;
   };
   const senior = await unit("dectro-apilus:senior-3g", "Senior (synthetic studio)");
@@ -47,7 +47,8 @@ async function seedStudio() {
   const oldSession = randomUUID();
   await sql(`insert into public.sessions (id, studio_id, client_id, practitioner_id, modality, started_at) values ($1,$2,$3,(select id from public.practitioners where studio_id=$2 limit 1),'electrolysis', now() - interval '30 days')`, [oldSession, seed.studioId, clientId]);
   await sql(`insert into public.session_blocks (id, studio_id, session_id, sort_order, mode, energy_level, primary_area) values ($1,$2,$3,1,'thermo',7,'Upper lip')`, [randomUUID(), seed.studioId, oldSession]);
-  return { seed, member, clientId, senior, junior };
+  const registerXcell = () => unit("dectro-apilus:xcell-pur", "xCell (synthetic studio)", 1);
+  return { seed, member, clientId, senior, junior, registerXcell };
 }
 async function traverse(page: Page, dir: "back" | "forward") {
   await (dir === "back" ? page.goBack({ timeout: 3000 }) : page.goForward({ timeout: 3000 })).catch(() => undefined);
@@ -433,7 +434,7 @@ for (const device of [
       await expect.poll(async () => (await blocksOf(old[0]!.session_id))[0]!.machine_profile_id, { timeout: T }).toBe("dectro-apilus:xcell");
       expect((await blocksOf(old[0]!.session_id))[0]).toMatchObject({ mode: "thermo", energy_level: "7", studio_machine_id: null });
     });
-    test("a studio with xCell history and no registered native unit can choose and save xCell Pur", async ({ page }) => {
+    test("a studio whose older areas name no machine, and with no registered unit, chooses xCell once; its next area opens on it", async ({ page }) => {
       const s = await seedStudio();
       await sql(`delete from public.studio_machines where studio_id=$1`, [s.seed.studioId]);
       await loginByMagicLink(page, s.member.email);
@@ -442,6 +443,7 @@ for (const device of [
       await openPanel(page);
       const select = page.getByTestId("machine-select");
       await expect(select).toBeEnabled();
+      await expect(select, "nothing shows the studio has an xCell yet").toHaveValue("");
       const options = await select.locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
       expect(options).toContain("legacy:xcell");
       expect(options.filter((v) => v && v !== "legacy:xcell"), "no native unit is registered").toEqual([]);
@@ -453,6 +455,10 @@ for (const device of [
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect.poll(async () => (await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
       expect((await blocksOf(sessionId))[0]).toMatchObject({ machine_profile_id: "dectro-apilus:xcell", studio_machine_id: null, mode: "thermo", energy_level: "5" });
+      await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
+      await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+      await openPanel(page);
+      await expect(page.getByTestId("machine-select"), "the saved xCell area is evidence now").toHaveValue("legacy:xcell", { timeout: T });
       await noOverflow(page);
     });
     test("a saved native area whose unit was later retired keeps the legacy fields hidden and takes no legacy value on Save", async ({ page }) => {

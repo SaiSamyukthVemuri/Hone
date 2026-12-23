@@ -9,6 +9,7 @@ export type RegisterResult = { ok: boolean; error?: string };
 type Props = {
   models: ReadonlyArray<RegisterableModel>;
   contractCheckFailed?: boolean;
+  fixedName?: string;
   register: (input: {
     profileId: string;
     displayName: string;
@@ -34,10 +35,11 @@ export function reconcileProfileId(chosen: string, models: ReadonlyArray<Registe
   return models.some((m) => m.profileId === chosen) ? chosen : (models[0]?.profileId ?? "");
 }
 
-export function MachineRegisterForm({ models, register, contractCheckFailed = false }: Props) {
+export function MachineRegisterForm({ models, register, contractCheckFailed = false, fixedName }: Props) {
   const [chosen, setProfileId] = useState(models[0]?.profileId ?? "");
   const profileId = reconcileProfileId(chosen, models);
-  const [displayName, setDisplayName] = useState("");
+  const [typedName, setDisplayName] = useState("");
+  const displayName = fixedName ?? typedName;
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -112,7 +114,7 @@ export function MachineRegisterForm({ models, register, contractCheckFailed = fa
           ))}
         </select>
       </div>
-      <div>
+      {fixedName === undefined ? <div>
         <label htmlFor="machine-name" className="block text-sm font-medium">
           Name for this unit
         </label>
@@ -125,7 +127,7 @@ export function MachineRegisterForm({ models, register, contractCheckFailed = fa
           placeholder="For example, the room it lives in"
           className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
         />
-      </div>
+      </div> : null}
       <button
         type="submit"
         disabled={pending}

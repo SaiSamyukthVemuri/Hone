@@ -28,7 +28,7 @@ function mount(devices: StudioDevice[], legacy: boolean, route: { deviceId: stri
   const options = sel ? Array.from(sel.options).filter((o) => o.value !== "") : [];
   return { onlyChoice, options, value: sel?.value ?? "" };
 }
-describe("the preselect counts exactly what the picker renders", () => {
+describe("the preselect counts exactly what the picker renders, and never chooses the unregistered xCell entry by itself", () => {
   const cases: Array<[string, () => ReturnType<typeof mount>]> = [
     ["the existing xCell alone", () => mount([], true)],
     ["the existing xCell and one Pur unit", () => mount([unit("p1", PUR)], true)],
@@ -40,7 +40,7 @@ describe("the preselect counts exactly what the picker renders", () => {
   it.each(cases)("%s", (_name, run) => {
     const { onlyChoice, options, value } = run();
     expect(options.length, "control: the case renders at least one entry").toBeGreaterThan(0);
-    expect(onlyChoice !== null, `rendered ${options.map((o) => o.value).join(",")}`).toBe(options.length === 1);
+    expect(onlyChoice !== null, `rendered ${options.map((o) => o.value).join(",")}`).toBe(options.length === 1 && options[0].value !== "legacy:xcell");
     if (onlyChoice) expect(value).toBe(options[0].value);
     else expect(value).toBe("");
   });
