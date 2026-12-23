@@ -4,7 +4,7 @@ import { useState, useTransition } from "react";
 import { chooseDefault, draftsEqual, toggleMachine } from "@/lib/machines/studio-machines-draft";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 
-export type StudioMachineRow = { modelId: string; group: "XCell" | "3G"; name: string; lock: string | null; unavailableModes: readonly string[] };
+export type StudioMachineRow = { modelId: string; group: "XCell" | "3G"; name: string; lock: string | null; unavailableModes: readonly string[]; several?: boolean };
 export type StudioMachinesState = { enabled: string[]; defaultModel: string };
 export type StudioMachinesResult = { ok: true; state: StudioMachinesState } | { ok: false; error: string; state?: StudioMachinesState };
 
@@ -80,8 +80,10 @@ export function StudioMachinesForm({ models, initial, save }: Props) {
   const enabledModels = models.filter((m) => draft.enabled.includes(m.modelId));
   const defaultNote =
     draft.defaultModel === XCELL_PUR_PROFILE_ID && draft.enabled.length > 1
-      ? "With a second machine on, the practitioner chooses for new treatment areas until the studio mostly charts on the xCell."
-      : "Used for new treatment areas when no earlier machine applies.";
+      ? "With a second machine on, new treatment areas start on the xCell only once the studio mostly charts on it."
+      : models.some((m) => m.modelId === draft.defaultModel && m.several)
+        ? "You have more than one of this machine, so the practitioner chooses for new treatment areas."
+        : "Used for new treatment areas when no earlier machine applies.";
   const failed = message !== null && !message.ok;
   const statusText = failed ? message.text : dirty ? "Unsaved changes" : (message?.text ?? "");
   const statusTone = failed ? "text-red-700 dark:text-red-400" : "text-neutral-600 dark:text-neutral-400";

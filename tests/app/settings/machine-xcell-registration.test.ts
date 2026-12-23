@@ -42,4 +42,12 @@ describe("Settings never asks a studio to register its xCell", () => {
       expect(out).not.toMatch(/regist/i);
     }
   });
+  it("counts the units of the default model, so two Seniors are the practitioner's choice", async () => {
+    const senior = (id: string) => ({ profileId: SEN, deviceId: id, displayName: id });
+    S.enabled = [SEN, PUR];
+    S.units = { ok: true, value: [senior("a")] };
+    expect(await html()).not.toContain("You have more than one of this machine");
+    S.units = { ok: true, value: [senior("a"), senior("b")] };
+    expect(await html()).toContain("You have more than one of this machine, so the practitioner chooses for new treatment areas.");
+  });
 });
