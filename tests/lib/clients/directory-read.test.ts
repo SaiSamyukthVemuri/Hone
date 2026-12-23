@@ -89,11 +89,11 @@ describe("directory reads", () => {
 describe("bounded reads (Insurance K1, K2, K4)", () => {
   const NOW = "2030-06-01T00:00:00Z";
   const ops = (c: Call) => c.ops.map(([m, a]) => `${m}:${(a as unknown[]).join(",")}`);
-  it("scoped next-appointment and intake reads are limited to the page's clients, and end with an id tie-break", async () => {
+  it("scoped next-appointment and intake reads are limited to the page's clients, and end on id order", async () => {
     const next = fake(() => ({ data: [], error: null }));
     await readNextAppointments(next.supabase, "s", NOW, ["a", "b"]);
     expect(ops(next.calls[0])).toContain("in:client_id,a,b");
-    expect(next.calls[0].ops.filter(([m]) => m === "order").map(([, a]) => (a as unknown[])[0])).toEqual(["starts_at", "id"]);
+    expect(next.calls[0].ops.filter(([m]) => m === "order").map(([, a]) => (a as unknown[])[0])).toEqual(["id"]);
     const intake = fake(() => ({ data: [], error: null }));
     await readCurrentIntake(intake.supabase, "s", ["a"]);
     expect(ops(intake.calls[0])).toContain("in:client_id,a");
