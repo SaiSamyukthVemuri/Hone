@@ -113,6 +113,7 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
     "today-open-client",
     "today-consultation-notes",
     "today-review-intake",
+    "overview-end-of-day",
   ];
 
   it("uses PendingLink for each dashboard navigation control and the upcoming appointment", () => {

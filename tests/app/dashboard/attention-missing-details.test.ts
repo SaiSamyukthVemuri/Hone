@@ -120,6 +120,7 @@ async function dashboard(over: { practitionerId?: string | null; isOwner?: boole
     upcomingVisitClients: Promise.resolve(new Set<string>()),
     followUpAssistant: Promise.resolve({ items: [], hasItems: false, totalFound: 0 }),
     expiringSupplies: Promise.resolve([]),
+    disinfectantNotices: Promise.resolve({ status: "ok", alerts: [] }),
   } as never;
   const panel = renderToStaticMarkup((await NeedsAttentionSection(props)) as never);
   const count = await loadAttentionCount(props);
