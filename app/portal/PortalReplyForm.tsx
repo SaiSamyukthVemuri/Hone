@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { createPortalMessageReplyAction } from "./portal-message-actions";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
@@ -18,6 +19,7 @@ export function PortalReplyForm({
   replyCount: number;
 }) {
   const [body, setBody] = useState("");
+  const earlyBody = useEarlyAnswer<HTMLTextAreaElement>((box) => setBody(box.value));
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
@@ -65,6 +67,7 @@ export function PortalReplyForm({
           Reply to {studioName}
         </span>
         <textarea
+          ref={earlyBody}
           value={body}
           onChange={(e) => setBody(e.target.value)}
           rows={4}

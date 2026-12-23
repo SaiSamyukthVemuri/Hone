@@ -7,6 +7,7 @@ import {
   type ConfirmationEmailStatus,
 } from "@/lib/booking/confirmation-presentation";
 import { formatInZone } from "@/lib/booking/tz";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { PORTAL_REBOOK_GENERIC_REFUSAL } from "@/lib/portal/rebook-copy";
 import { nextCalendarDay } from "@/lib/portal/rebook-dates";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
@@ -58,6 +59,9 @@ export function PortalRebookCard({
   const dayWasRead = slotLoad === "loaded";
   const [picked, setPicked] = useState<Slot | null>(null);
   const [notes, setNotes] = useState("");
+  const earlyService = useEarlyAnswer<HTMLSelectElement>((box) => setServiceId(box.value));
+  const earlyDate = useEarlyAnswer<HTMLInputElement>((box) => setDate(box.value));
+  const earlyNotes = useEarlyAnswer<HTMLTextAreaElement>((box) => setNotes(box.value));
   const [error, setError] = useState<string | null>(null);
   const [noneInHorizon, setNoneInHorizon] = useState(false);
   const [slotReloadNonce, setSlotReloadNonce] = useState(0);
@@ -277,6 +281,7 @@ export function PortalRebookCard({
       <label className="flex flex-col gap-1 text-[13px]">
         <span style={{ color: "#6B6B6B" }}>Service</span>
         <select
+          ref={earlyService}
           data-testid="portal-rebook-service"
           value={serviceId}
           disabled={inFlight}
@@ -298,6 +303,7 @@ export function PortalRebookCard({
         <span style={{ color: "#6B6B6B" }}>Date</span>
         <div className="flex flex-wrap items-center gap-3">
           <input
+            ref={earlyDate}
             data-testid="portal-rebook-date"
             type="date"
             value={date}
@@ -381,6 +387,7 @@ export function PortalRebookCard({
           Anything {studioName} should know? (optional)
         </span>
         <textarea
+          ref={earlyNotes}
           data-testid="portal-rebook-notes"
           value={notes}
           onChange={(e) => setNotes(e.target.value)}

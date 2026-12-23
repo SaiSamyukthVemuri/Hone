@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 import type { Choices, Reminder } from "@/lib/portal/reminder-preferences";
 import { saveReminderChoice } from "./notification-actions";
@@ -31,7 +32,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
     return (
       <div data-reminder={key} className="border-t border-[#e8e5de] py-4">
         <label className="flex min-h-12 cursor-pointer items-start gap-3">
-          <input type="checkbox" className="mt-0.5 size-5 shrink-0 accent-[#141410]"
+          <input type="checkbox" autoComplete="off" className="mt-0.5 size-5 shrink-0 accent-[#141410]"
             checked={own && own.phase !== "failed" ? own.checked : choices[key]} disabled={saving}
             onChange={(event) => void change(key, event.currentTarget.checked)} />
           <span><strong className="font-medium">{label}</strong>
@@ -51,6 +52,7 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
     );
   }
   return (
+    <OnlyOnceStarted>
     <div className={styles.stack}>
       <p className="rounded-xl bg-[#f3f1e9] px-5 py-4 text-sm">
         Choose your appointment reminders. Each change saves on its own.
@@ -79,5 +81,6 @@ export function PortalNotificationsForm({ clientId, choices, offered, smsNotice 
         )}
       </section>
     </div>
+    </OnlyOnceStarted>
   );
 }

@@ -2,6 +2,7 @@
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useState, useTransition } from "react";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
 import { editableFields, type Profile } from "@/lib/portal/profile";
 import type { PhotoState } from "@/lib/portal/profile-photo";
 import { saveProfile } from "./profile-actions";
@@ -16,6 +17,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
   const [pending, start] = useTransition();
   const { requestPageRefresh } = usePageRefreshAfterAction(profile, pending);
   const [preferred, setPreferred] = useState(profile.preferred_name ?? "");
+  const earlyPreferred = useEarlyAnswer<HTMLInputElement>((box) => setPreferred(box.value));
   // Constraint: Keep the revision with the original inputs even if another panel refreshes the server tree.
   const [baseline, setBaseline] = useState(revision);
   function fixed(key: "name" | "date_of_birth" | "phone" | "email", label: string) {
@@ -27,7 +29,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
       {key === "address"
         ? <textarea className={control} rows={2} name={key} defaultValue={profile[key] ?? ""} maxLength={maxLength} />
         : <input className={control} type={key.endsWith("phone") ? "tel" : "text"} name={key} maxLength={maxLength}
-          {...(key === "preferred_name" ? { value: preferred, onChange: (e) => setPreferred(e.target.value) } : { defaultValue: profile[key] ?? "" })} />}
+          {...(key === "preferred_name" ? { ref: earlyPreferred, value: preferred, onChange: (e) => setPreferred(e.target.value) } : { defaultValue: profile[key] ?? "" })} />}
     </label>;
   }
   return <form className="grid gap-5" onChange={() => setMessage("")} onSubmit={event => {

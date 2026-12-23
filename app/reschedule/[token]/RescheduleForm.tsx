@@ -2,6 +2,8 @@
 
 import { useEffect, useState, useTransition } from "react";
 import { todayInTz } from "@/lib/booking/tz";
+import { useEarlyAnswer } from "@/lib/forms/early-answers";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -104,6 +106,7 @@ export function RescheduleForm({
   const [loadingSlots, startLoading] = useTransition();
   const [submitting, startSubmitting] = useTransition();
   const [acknowledged, setAcknowledged] = useState(false);
+  const earlyDate = useEarlyAnswer<HTMLInputElement>((box) => setDate(box.value));
   const [findingNext, startFindingNext] = useTransition();
   const [noneInHorizon, setNoneInHorizon] = useState(false);
 
@@ -248,6 +251,7 @@ export function RescheduleForm({
           Pick a new date
         </span>
         <input
+          ref={earlyDate}
           type="date"
           value={date}
           min={horizon.min}
@@ -320,12 +324,14 @@ export function RescheduleForm({
       </div>
 
       {requiresAcknowledgement && (
+        <OnlyOnceStarted>
         <label
           className="flex items-start gap-3 text-[14px] leading-[1.5]"
           style={{ color: "#0A0A0A" }}
         >
           <input
             type="checkbox"
+            autoComplete="off"
             checked={acknowledged}
             onChange={(e) => setAcknowledged(e.target.checked)}
             className="mt-1 h-4 w-4 flex-none"
@@ -335,6 +341,7 @@ export function RescheduleForm({
             policies.
           </span>
         </label>
+        </OnlyOnceStarted>
       )}
 
       {error && <p className="text-sm text-red-700">{error}</p>}
