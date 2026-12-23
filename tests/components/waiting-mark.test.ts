@@ -7,8 +7,8 @@ const link = vi.hoisted(() => ({ waiting: false, opened: 0 }));
 // Like next/link: the caller's onClick runs first, and a prevented press opens nothing.
 vi.mock("next/link", () => ({
   useLinkStatus: () => ({ pending: link.waiting }),
-  default: ({ onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) =>
-    createElement("a", { ...rest, onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+  default: ({ onClick, prefetch, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement> & { prefetch?: boolean }) =>
+    createElement("a", { ...rest, "data-prefetch": String(prefetch), onClick: (event: MouseEvent<HTMLAnchorElement>) => {
       onClick?.(event);
       if (event.defaultPrevented) return;
       event.preventDefault();
@@ -69,6 +69,12 @@ describe("a link that waits beside the words", () => {
     };
     expect([pressAt(8_999), pressAt(9_000), pressAt(9_001), pressAt(16_999), pressAt(17_000)]).toEqual([1, 2, 2, 2, 3]);
     clock.mockRestore();
+  });
+  it("is not fetched ahead, because Next answers a second press from that copy and never asks again", () => {
+    show({ waitingMarkAt: "left-0" });
+    expect(anchor().dataset.prefetch).toBe("false");
+    show({});
+    expect(anchor().dataset.prefetch).toBe("undefined");
   });
   it("still tells the caller about each press", () => {
     const onClick = vi.fn();

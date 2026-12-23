@@ -109,6 +109,8 @@ export function PendingContainerLink({
   return (
     <Link
       {...rest}
+      // Constraint: Next answers a second press from a page fetched ahead, so the server is not asked again.
+      {...(waitingMarkAt && { prefetch: false })}
       onClick={(event) => {
         onClick?.(event);
         if (!waitingMarkAt) return;
