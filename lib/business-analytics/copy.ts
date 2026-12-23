@@ -18,7 +18,10 @@ export const TREATMENT_CONTEXT_NOTE = "Treatment context here is only how many t
 
 export const COLLECTED_LABEL = "Collected (by visit date)";
 export const COLLECTED_DEFINITION =
-  "Money recorded for the visits in this period, whatever the visit's status and whatever day it was paid. It counts card payments that succeeded, cash and e-transfer the owner recorded, and cancellation and no-show fees. A payment refunded in full is not counted. A partly refunded or still-pending payment, and money in another currency, is not added in.";
+  "Money recorded for the visits in this period, whatever the visit's status and whatever day it was paid. It counts card payments that succeeded, cash and e-transfer the owner recorded, and cancellation and no-show fees. A single card payment refunded in full is not counted. A refund on a split payment is listed separately and is not taken off. A payment or refund that is not settled, and money in another currency, is not added in. Card disputes are not taken off. Check Stripe.";
+
+export const ABOVE_PRICE_INCLUDES = "(can include sales tax, tips and refunded amounts)";
+export const AVERAGE_PAID_NOTE = "Completed visits only, after refunds, with any sales tax included.";
 
 export const SERVICE_VALUE_LABEL = "Completed service value (by visit date)";
 export const SERVICE_VALUE_DEFINITION =
@@ -71,4 +74,4 @@ export const SOURCES_INTRO = "How clients found your studio, as reported at book
 export const SOURCES_NOT_RECORDED_NOTE = "Not recorded includes skipped answers, studio bookings and portal rebookings. Retired sources count as Other.";
 export const SOURCES_BOOKINGS_NOTE = "Bookings count completed visits only. Upcoming, cancelled and missed visits are excluded.";
 export const SOURCES_NEW_CLIENTS_NOTE = "New clients count once, by the source of their first completed visit in this period.";
-export const SOURCES_COLLECTED_NOTE = "Collected matches Overview by visit date. It includes fees and payments for incomplete visits and excludes refunds.";
+export const SOURCES_COLLECTED_NOTE = "Collected matches Overview by visit date. It includes fees and payments for incomplete visits. A single card payment refunded in full is left out. A refund on a split payment is not taken off.";
