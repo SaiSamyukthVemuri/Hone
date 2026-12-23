@@ -2,13 +2,13 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMountedByClient } from "@/components/motion/mounted-by-client";
-import { aroundNow, isRowOpen, openingRows, rowsAt, type OpenRows, type TodayRow, type TodayView } from "@/lib/dashboard/today-list";
+import { aroundNow, isRowOpen, openByClock, openingRows, rowsAt, type OpenRows, type TodayRow, type TodayView } from "@/lib/dashboard/today-list";
 import { forgetTodayPlace, readTodayPlace, saveTodayPlace, type TodayPlace } from "@/lib/dashboard/today-place";
 import { chooseTodayViewAction } from "./choice-actions";
 import { TodayListContext, type TodayListState } from "./today-context";
 import {
   PANEL_SCREEN, ROW_ID, cameBackHere, coveredAbove, firstVisibleRow, forgetGoingBack, keepsItsOwnPlace, listScrollsItself, movedByHand, openingScript, openingSpot,
-  pageWasReopened, putRowAt, rowElement, rowOf, rowToHold, scrollToSpot, scrolledTo, spotAroundNow, startsAtOrBelowTop, tabStorage, type Spot,
+  pageWasReopened, putRowAt, rowElement, rowInUse, rowOf, rowToHold, scrollToSpot, scrolledTo, spotAroundNow, startsAtOrBelowTop, tabStorage, windowIsOpen, type Spot,
 } from "./today-position";
 
 const CLOCK_MS = 30_000;
@@ -17,8 +17,13 @@ export const TODAY_LIST_ID = "today-list";
 type Target = { row: string | null; offset: number; pageTop: number | null; opening: boolean };
 
 const targetOf = (place: TodayPlace): Target => ({ row: place.row, offset: place.offset, pageTop: place.pageTop, opening: true });
-const openAsLeft = (rows: readonly TodayRow[], place: TodayPlace): OpenRows =>
-  Object.fromEntries(rows.map((row) => [row.id, place.open.includes(row.id)]));
+function openAsLeft(rows: readonly TodayRow[], place: TodayPlace, view: TodayView): OpenRows {
+  if (view === "detailed") return Object.fromEntries(rows.map((row) => [row.id, place.open.includes(row.id)]));
+  const decisions: Record<string, boolean> = {};
+  for (const id of place.open) decisions[id] = true;
+  for (const id of place.closed ?? []) decisions[id] = false;
+  return decisions;
+}
 
 // Constraint: the server's time counts, a tablet's own clock can be wrong. Back can show an old page again.
 const deviceAhead = new Map<number, number>();
@@ -72,7 +77,8 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
 
   const [place] = useState(() => (openedByClient ? readTodayPlace(tabStorage(), placeKey, cameBackHere()) : null));
   const [view, setView] = useState<TodayView>(savedView);
-  const [open, setOpen] = useState<OpenRows>(() => (place ? openAsLeft(rows, place) : openingRows(rows, view)));
+  const [open, setOpen] = useState<OpenRows>(() => (place ? openAsLeft(rows, place, view) : openingRows(rows, view)));
+  const [byClock, setByClock] = useState(() => openByClock([], rows, () => false));
   const [target, setTarget] = useState<Target | null>(place && targetOf(place));
   const [nowInView, setNowInView] = useState(true);
 
@@ -81,10 +87,51 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
   const throughRow = useRef(false);
   const positioned = useRef(false);
 
-  const latest = useRef({ rows, view, open });
+  const lastPressed = useRef<string | null>(null);
+  const pressing = useRef(false);
+
+  const latest = useRef({ rows, view, open, byClock });
   useLayoutEffect(() => {
-    latest.current = { rows, view, open };
+    latest.current = { rows, view, open, byClock };
   });
+
+  // Constraint: nobody is interrupted. Nothing opens or closes under a finger or behind a window, or while a visit is in use.
+  const follow = useCallback(() => {
+    const box = list.current;
+    if (!box || pressing.current || windowIsOpen()) return;
+    const before = latest.current.byClock;
+    const after = openByClock(before, latest.current.rows, (id) => rowInUse(id, lastPressed.current));
+    if (after === before) return;
+    const changed = [...before, ...after].filter((id) => before.includes(id) !== after.includes(id));
+    if (changed.some((id) => !startsAtOrBelowTop(box, id))) openWithoutMotion(box);
+    setByClock(after);
+  }, []);
+  useLayoutEffect(follow, [follow, rows, now]);
+  useEffect(() => {
+    let timer = 0;
+    const soon = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(follow);
+    };
+    const down = () => {
+      pressing.current = true;
+    };
+    const up = () => {
+      pressing.current = false;
+      soon();
+    };
+    const quiet = ["click", "keyup"] as const;
+    const ends = ["pointerup", "pointercancel"] as const;
+    document.addEventListener("pointerdown", down);
+    for (const event of quiet) document.addEventListener(event, soon);
+    for (const event of ends) document.addEventListener(event, up);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener("pointerdown", down);
+      for (const event of quiet) document.removeEventListener(event, soon);
+      for (const event of ends) document.removeEventListener(event, up);
+    };
+  }, [follow]);
 
   const remember = useCallback((inUse: string | null = null) => {
     const box = list.current;
@@ -112,7 +159,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
     if (left) {
       const moved = movedByHand(box) ? firstVisibleRow(box) : null;
       openWithoutMotion(box);
-      setOpen(openAsLeft(latest.current.rows, left));
+      setOpen(openAsLeft(latest.current.rows, left, latest.current.view));
       setTarget(moved ? { ...moved, pageTop: null, opening: false } : targetOf(left));
       return;
     }
@@ -175,7 +222,8 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
         row: spot?.row ?? null,
         offset: spot?.offset ?? 0,
         pageTop: window.scrollY,
-        open: current.filter((row) => isRowOpen(row, shownAs, chosen)).map((row) => row.id),
+        open: current.filter((row) => (shownAs === "compact" ? chosen[row.id] === true : isRowOpen(row, shownAs, chosen, []))).map((row) => row.id),
+        ...(shownAs === "compact" ? { closed: current.filter((row) => chosen[row.id] === false).map((row) => row.id) } : {}),
       });
     };
     const shownAgain = (event: PageTransitionEvent) => {
@@ -184,6 +232,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
     const clicked = (event: MouseEvent) => {
       if (!(event.target instanceof Element)) return;
       const row = rowOf(event.target);
+      lastPressed.current = row;
       if (row !== null) {
         throughRow.current = true;
         remember(row);
@@ -240,7 +289,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
       row: (id) => byId.get(id),
       isOpen(id) {
         const row = byId.get(id);
-        return row !== undefined && isRowOpen(row, view, open);
+        return row !== undefined && isRowOpen(row, view, open, byClock);
       },
       setRowOpen(id, next) {
         const box = list.current;
@@ -262,7 +311,7 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
       openedByServer: !openedByClient,
       openingScript: openingScript(TODAY_LIST_ID, placeKey, aroundAtOpening),
     };
-  }, [rows, view, open, around, nowInView, openedByClient, placeKey, aroundAtOpening]);
+  }, [rows, view, open, byClock, around, nowInView, openedByClient, placeKey, aroundAtOpening]);
 
   return <TodayListContext value={state}>{children}</TodayListContext>;
 }

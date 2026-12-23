@@ -1,29 +1,61 @@
 import { describe, expect, it } from "vitest";
-import { aroundNow, isRowOpen, openByDefault, openingRows, rowsAt, type TodayRow } from "@/lib/dashboard/today-list";
+import { aroundNow, isRowOpen, openByClock, openByDefault, openingRows, rowsAt, type TodayRow } from "@/lib/dashboard/today-list";
 
 const at = (hhmm: string) => `2026-11-02T${hhmm}:00.000Z`;
 const NOW = Date.parse(at("12:00"));
 const row = (id: string, start: string, end: string, over: Partial<TodayRow> = {}): TodayRow => ({
-  id, startsAt: at(start), endsAt: at(end), status: "confirmed", isCurrent: false, isNext: false, started: Date.parse(at(start)) <= NOW, ...over,
+  id, startsAt: at(start), endsAt: at(end), status: "confirmed", isMine: false, isCurrent: false, isNext: false, started: Date.parse(at(start)) <= NOW, ...over,
 });
 
 describe("which rows are open", () => {
-  it("Compact opens none, also not the current one, so the next client stays on the screen; Detailed opens what is not finished", () => {
-    expect(openByDefault({ status: "confirmed" }, "compact")).toBe(false);
-    expect(openByDefault({ status: "confirmed" }, "detailed")).toBe(true);
-    for (const status of ["completed", "no_show", "cancelled"] as const) expect(openByDefault({ status }, "detailed"), status).toBe(false);
+  const nobody = () => false;
+  it("Compact opens my visit that is on now and nothing else, Detailed opens what is not finished", () => {
+    const now = { status: "confirmed", isMine: true, isCurrent: true } as const;
+    expect(openByDefault(now, "compact")).toBe(true);
+    for (const not of [{ isMine: false }, { isCurrent: false }]) {
+      expect(openByDefault({ ...now, ...not }, "compact"), JSON.stringify(not)).toBe(false);
+      expect(openByDefault({ ...now, ...not }, "detailed")).toBe(true);
+    }
+    for (const status of ["completed", "no_show", "cancelled"] as const) for (const view of ["compact", "detailed"] as const) expect(openByDefault({ ...now, status }, view), `${status} ${view}`).toBe(false);
+  });
+  it("Compact follows my visits by the clock, also one that runs already, and keeps the order in Everyone", () => {
+    const visits = [row("mine", "12:00", "12:30", { isMine: true }), row("other", "12:00", "13:00"), row("later", "12:30", "13:00", { isMine: true })];
+    const visible = (time: number) => {
+      const rows = rowsAt(visits, time, true);
+      expect(rows.map((r) => r.id)).toEqual(["mine", "other", "later"]);
+      const byClock = openByClock([], rows, nobody);
+      return rows.filter((r) => isRowOpen(r, "compact", openingRows(rows, "compact"), byClock)).map((r) => r.id);
+    };
+    expect(visible(NOW - 1)).toEqual([]);
+    expect(visible(NOW)).toEqual(["mine"]);
+    expect(visible(Date.parse(at("12:30")))).toEqual(["later"]);
+    expect(visible(Date.parse(at("13:00")))).toEqual([]);
+  });
+  it("a visit that ends while somebody works in it stays open until they left it, and nothing else is opened that way", () => {
+    const rows = [row("ended", "11:00", "12:00", { isMine: true }), row("on", "12:00", "13:00", { isMine: true, isCurrent: true }), row("other", "11:00", "12:00")];
+    const everywhere = () => true;
+    expect(openByClock(["ended"], rows, (id) => id === "ended")).toEqual(["ended", "on"]);
+    expect(openByClock(["ended", "on"], rows, nobody)).toEqual(["on"]);
+    expect(openByClock([], rows, everywhere)).toEqual(["on"]);
+    const same = ["on"];
+    expect(openByClock(same, rows, nobody), "the same answer redraws nothing").toBe(same);
+  });
+  it("a choice by hand counts more than the clock", () => {
+    const mine = row("a", "11:30", "12:30", { isMine: true, isCurrent: true });
+    expect(isRowOpen(mine, "compact", { a: false }, ["a"])).toBe(false);
+    expect(isRowOpen({ ...mine, isCurrent: false }, "compact", { a: true }, [])).toBe(true);
   });
   it("the person's own choice wins over the default", () => {
     const current = row("a", "11:30", "12:30", { isCurrent: true });
-    expect(isRowOpen(current, "detailed", { a: false })).toBe(false);
-    expect(isRowOpen(row("b", "09:00", "10:00", { status: "completed" }), "compact", { b: true })).toBe(true);
-    expect(isRowOpen(current, "compact", {})).toBe(false);
+    expect(isRowOpen(current, "detailed", { a: false }, [])).toBe(false);
+    expect(isRowOpen(row("b", "09:00", "10:00", { status: "completed" }), "compact", { b: true }, [])).toBe(true);
+    expect(isRowOpen(current, "compact", {}, [])).toBe(false);
   });
   it("what was open when the list opened stays open after the visit is completed", () => {
     const rows = [row("a", "11:30", "12:30", { isCurrent: true })];
     const open = openingRows(rows, "detailed");
     expect(open).toEqual({ a: true });
-    expect(isRowOpen({ ...rows[0]!, status: "completed", isCurrent: false }, "detailed", open)).toBe(true);
+    expect(isRowOpen({ ...rows[0]!, status: "completed", isCurrent: false }, "detailed", open, [])).toBe(true);
   });
 });
 

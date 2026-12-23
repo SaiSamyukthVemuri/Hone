@@ -7,6 +7,7 @@ export type TodayPlace = {
   offset: number;
   pageTop: number;
   open: string[];
+  closed?: string[];
 };
 
 type Store = Pick<Storage, "getItem" | "setItem" | "removeItem">;
@@ -23,6 +24,7 @@ function isPlace(value: unknown): value is TodayPlace {
     typeof place.throughRow === "boolean" &&
     (place.row === null || typeof place.row === "string") &&
     [place.offset, place.pageTop].every((n) => typeof n === "number" && Number.isFinite(n)) &&
+    (place.closed === undefined || (Array.isArray(place.closed) && place.closed.every((id) => typeof id === "string"))) &&
     Array.isArray(place.open) && place.open.every((id) => typeof id === "string")
   );
 }

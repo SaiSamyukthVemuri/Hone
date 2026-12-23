@@ -36,6 +36,14 @@ describe("the place in today's list", () => {
     saveTodayPlace(store, place({ throughRow: false }));
     expect(readTodayPlace(store, KEY, true)?.row).toBe("a7");
   });
+  it("keeps deliberate closures separate from visits waiting to start", () => {
+    const store = memory();
+    const saved = place({ open: ["a7"], closed: ["b1"] });
+    saveTodayPlace(store, saved);
+    expect(readTodayPlace(store, KEY, true)).toEqual(saved);
+    store.setItem(TODAY_PLACE_KEY, JSON.stringify({ ...saved, closed: [false] }));
+    expect(readTodayPlace(store, KEY, true)).toBeNull();
+  });
   it("a damaged or refused store opens the list normally", () => {
     const store = memory();
     for (const bad of ["{", "null", "{}", JSON.stringify({ ...place(), offset: "12" }), JSON.stringify({ ...place(), open: [1] })]) {

@@ -22,7 +22,7 @@ import { DashboardQuickPin } from "./dashboard-quick-pin";
 import { DashboardTreatmentMemory } from "./dashboard-treatment-memory";
 import { RowLastTreatment, RowSafetyLines } from "./row-safety-lines";
 import { TodayPortalLinkButton } from "./TodayPortalLinkButton";
-import { LiveTimePill, NoteForTodayMark, OnceStarted, RowDisclosure, RowToggle, TodayRow } from "./today-row";
+import { CheckoutWaits, LiveTimePill, NoteForTodayMark, OnceStarted, RowDisclosure, RowToggle, TodayRow } from "./today-row";
 import { CardOnFilePill } from "./today-status-pills";
 import { NextSessionReminder, UNDER_VISIT_TEXT, VISIT_ACTION_CLASS, VISIT_BODY_WIDTH, VISIT_DUE_CLASS, VISIT_TEXT_WIDTH, VisitActionRow, VisitLinks } from "./visit-actions";
 
@@ -105,12 +105,13 @@ function checkoutIsDue({ appt, paymentState, hasEnded }: AppointmentRowProps): b
   return appt.status === "completed" ? CHECKOUT_WAITS.has(paymentState) : hasEnded && !isFinished(appt);
 }
 
-export function todayRowOf({ appt, isCurrent }: AppointmentRowProps, nowMs: number): TodayRowFacts {
+export function todayRowOf({ appt, isCurrent, viewerId }: AppointmentRowProps, nowMs: number): TodayRowFacts {
   return {
     id: appt.id,
     startsAt: appt.starts_at,
     endsAt: appt.ends_at,
     status: appt.status,
+    isMine: Boolean(viewerId && appt.practitioner?.id === viewerId),
     isCurrent,
     isNext: false,
     started: isFinished(appt) || Date.parse(appt.starts_at) <= nowMs,
@@ -160,6 +161,8 @@ export function AppointmentRow(row: AppointmentRowProps) {
     </div>
   ) : null;
   const checkout = checkoutFrom(appt.starts_at);
+  const checkoutWaits = isOwner && appt.status === "confirmed" && (paymentState === "chargeable" || paymentState === "no_session")
+    ? <CheckoutWaits from={time} className={VISIT_ACTION_CLASS} /> : null;
   const finishVisit = nextAction.label === "Finish visit" ? nextAction : null;
   const otherStep = nextAction.href !== chartHref && !finishVisit ? nextAction : null;
   const chip = nextAction.chip ?? (hasEnded && appt.status === "confirmed" ? "Not finished" : null);
@@ -263,7 +266,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
           </div>
         )}
         <VisitActionRow
-          checkout={checkout && <OnceStarted>{checkout}</OnceStarted>}
+          checkout={checkout && <OnceStarted otherwise={checkoutWaits}>{checkout}</OnceStarted>}
           chartHref={chartsInRow ? chartHref : null}
           finishVisit={isOwner ? null : finishVisit}
           more={<RowToggle client={clientLabel} time={time} />}
@@ -306,7 +309,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
             ) : "No upcoming session booked"}
           </div>
           <VisitLinks
-            checkout={checkout && <OnceStarted otherwise={checkoutFrom(NEVER_READY)}>{null}</OnceStarted>}
+            checkout={checkout && <OnceStarted otherwise={checkoutWaits ? null : checkoutFrom(NEVER_READY)}>{null}</OnceStarted>}
             chartHref={chartsInRow ? null : chartHref}
             rebookHref={rebookHref}
             clientHref={appt.client ? `/clients/${appt.client_id}` : undefined}

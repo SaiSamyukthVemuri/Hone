@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useMemo, type ReactNode } from "react";
+import { useId, useMemo, useState, type ReactNode } from "react";
 import { isFinished } from "@/lib/dashboard/today-list";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
@@ -100,6 +100,29 @@ export function LiveTimePill() {
 
 export function OnceStarted({ children, otherwise = null }: { children: ReactNode; otherwise?: ReactNode }) {
   return useTodayRow().started ? children : otherwise;
+}
+
+export function CheckoutWaits({ from, className }: { from: string; className: string }) {
+  const { open } = useTodayRow();
+  const [asked, setAsked] = useState(false);
+  const reasonId = useId();
+  return (
+    <div data-testid="today-row-checkout" className="flex min-w-0 flex-col items-center gap-1">
+      <button
+        type="button"
+        aria-disabled="true"
+        aria-describedby={reasonId}
+        title={`Checkout opens at ${from}`}
+        onClick={() => setAsked(!asked)}
+        className={cx(className, "cursor-default! bg-surface! opacity-50 active:scale-100")}
+      >
+        Checkout
+      </button>
+      <p id={reasonId} data-testid="mark-complete-not-started" hidden={!open && !asked} className="text-xs text-fg-muted">
+        From {from}
+      </p>
+    </div>
+  );
 }
 
 export function NoteForTodayMark() {

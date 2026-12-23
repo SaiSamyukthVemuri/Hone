@@ -25,7 +25,8 @@ let pageAt = 0;
 
 const listOf = () => document.querySelector<HTMLElement>('[data-testid="today-list"]')!;
 const rowsOf = () => [...document.querySelectorAll<HTMLElement>('[id^="appointment-"]')];
-const heightOf = (row: Element) => heights[row.id.slice("appointment-".length)] ?? 100;
+let whenOpen = 0;
+const heightOf = (row: Element) => (heights[row.id.slice("appointment-".length)] ?? 100) + ((row as HTMLElement).dataset.open === "true" ? whenOpen : 0);
 const firstRowAt = () => screen.aboveBar + screen.bar + screen.belowBar;
 const total = () => rowsOf().reduce((sum, row) => sum + heightOf(row), 0);
 const mostScroll = () => (screen.panel ? Math.max(0, total() - screen.list) : Math.max(0, firstRowAt() + total() + 400 - screen.height));
@@ -52,7 +53,7 @@ const movedTo = () => (screen.panel ? listOf().scrollTop : pageAt);
 const NOW = Date.parse("2026-11-04T15:05:00Z");
 const at = (minutes: number) => new Date(Date.parse("2026-11-04T08:00:00Z") + minutes * 60_000).toISOString();
 const slot = (i: number, over: Partial<TodayRowFacts> = {}): TodayRowFacts => ({
-  id: `v${i}`, startsAt: at(i * 30), endsAt: at(i * 30 + 30), status: Date.parse(at(i * 30 + 30)) <= NOW ? "completed" : "confirmed", isCurrent: false, isNext: false, started: false, ...over,
+  id: `v${i}`, startsAt: at(i * 30), endsAt: at(i * 30 + 30), status: Date.parse(at(i * 30 + 30)) <= NOW ? "completed" : "confirmed", isMine: false, isCurrent: false, isNext: false, started: false, ...over,
 });
 const day = (count = 28) => Array.from({ length: count }, (_, i) => slot(i));
 const CURRENT = "v14";
@@ -84,6 +85,7 @@ const wake = async (rows: readonly TodayRowFacts[], options?: Parameters<typeof 
 beforeEach(() => {
   screen = PHONE;
   heights = {};
+  whenOpen = 0;
   pageAt = 0;
   vi.useFakeTimers({ now: NOW });
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: query.includes("reduced-motion") || screen.panel, addEventListener: () => undefined, removeEventListener: () => undefined }));
@@ -291,6 +293,25 @@ it("the script in the first HTML and the app place every day the same way, with 
     const now = document.getElementById(`appointment-${around.now}`)!.getBoundingClientRect();
     const [from, to] = screen.panel ? [firstRowAt(), firstRowAt() + screen.list] : [screen.header + screen.bar, screen.height];
     expect((now.top >= from - 0.5 && now.bottom <= to + 0.5) || Math.abs(now.top - from) < 1, `round ${round}: ${now.top} to ${now.bottom} of ${from} to ${to}`).toBe(true);
+  }
+});
+
+it.each([["a list in its own panel", PANEL], ["a phone without scroll anchoring", PHONE]])("my visits open and close by the clock above the visible part of %s, and the visits that are read stand still", async (_name, on) => {
+  vi.stubGlobal("CSS", { supports: () => false });
+  screen = on;
+  whenOpen = 180;
+  const mine = day().map((row) => ({ ...row, status: "confirmed" as const, isMine: true }));
+  await openByLink(mine);
+  const open = () => rowsOf().filter((row) => row.dataset.open === "true").map((row) => row.id.slice("appointment-".length));
+  expect(open()).toEqual([CURRENT]);
+  if (screen.panel) listOf().scrollTop = 2100; else pageAt = firstRowAt() + 2100;
+  act(() => void (screen.panel ? listOf() : window).dispatchEvent(new Event("scroll")));
+  const read = rowsOf().find((row) => row.getBoundingClientRect().top >= (screen.panel ? firstRowAt() : 0))!;
+  const before = read.getBoundingClientRect().top;
+  for (const next of ["v15", "v16", "v17"]) {
+    await act(async () => { await vi.advanceTimersByTimeAsync(30 * 60_000); });
+    expect(open()).toEqual([next]);
+    expect(read.getBoundingClientRect().top, next).toBeCloseTo(before, 0);
   }
 });
 

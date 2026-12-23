@@ -72,6 +72,20 @@ export function rowOf(target: EventTarget | null): string | null {
   return (target instanceof Element && target.closest(`[id^="${ROW_ID}"]`)?.id.slice(ROW_ID.length)) || null;
 }
 
+export function windowIsOpen(): boolean {
+  return document.querySelector('[aria-modal="true"]') !== null;
+}
+
+// Constraint: Safari gives a pressed button no focus, so an unfolded part counts while the last press was in its visit.
+export function rowInUse(id: string, lastPressed: string | null): boolean {
+  const row = rowElement(id);
+  if (!row) return false;
+  const focused = document.activeElement;
+  return (focused !== row && row.contains(focused))
+    || row.querySelector("textarea, select, input:not([type=hidden])") !== null
+    || (lastPressed === id && row.querySelector('details [aria-expanded="true"]') !== null);
+}
+
 export function putRowAt(list: HTMLElement, spot: Spot): void {
   const row = rowElement(spot.row);
   if (!row) return;

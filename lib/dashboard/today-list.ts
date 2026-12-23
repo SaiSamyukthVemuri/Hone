@@ -8,6 +8,7 @@ export type TodayRow = {
   startsAt: string;
   endsAt: string;
   status: AppointmentStatus;
+  isMine: boolean;
   isCurrent: boolean;
   isNext: boolean;
   started: boolean;
@@ -25,16 +26,22 @@ function hasStarted(row: Pick<TodayRow, "startsAt" | "status">, nowMs: number): 
   return isFinished(row) || Date.parse(row.startsAt) <= nowMs;
 }
 
-export function openByDefault(row: Pick<TodayRow, "status">, view: TodayView): boolean {
-  return view === "detailed" && !isFinished(row);
+export function openByDefault(row: Pick<TodayRow, "status" | "isMine" | "isCurrent">, view: TodayView): boolean {
+  return !isFinished(row) && (view === "detailed" || (row.isMine && row.isCurrent));
+}
+
+export function openByClock(before: readonly string[], rows: readonly TodayRow[], inUse: (id: string) => boolean): readonly string[] {
+  const after = rows.filter((row) => openByDefault(row, "compact") || (before.includes(row.id) && inUse(row.id))).map((row) => row.id);
+  return after.length === before.length && after.every((id) => before.includes(id)) ? before : after;
 }
 
 export function openingRows(rows: readonly TodayRow[], view: TodayView): Record<string, boolean> {
+  if (view === "compact") return {};
   return Object.fromEntries(rows.map((row) => [row.id, openByDefault(row, view)]));
 }
 
-export function isRowOpen(row: TodayRow, view: TodayView, open: OpenRows): boolean {
-  return open[row.id] ?? openByDefault(row, view);
+export function isRowOpen(row: TodayRow, view: TodayView, open: OpenRows, byClock: readonly string[]): boolean {
+  return open[row.id] ?? (view === "compact" ? byClock.includes(row.id) : openByDefault(row, view));
 }
 
 export function rowsAt<Row extends TodayRow>(rows: readonly Row[], nowMs: number, isToday: boolean): readonly Row[] {

@@ -124,7 +124,7 @@ describe("a closed visit", () => {
     await show();
     const actions = (id: string) => [...part(id, "today-row-actions")!.querySelectorAll("a, button")].map((el) => el.textContent!.trim());
     expect(actions("now")).toEqual(["Checkout", "Chart", "Details"]);
-    expect(actions("later")).toEqual(["Chart", "Details"]);
+    expect(actions("later")).toEqual(["Checkout", "Chart", "Details"]);
     expect(actions("done")).toEqual(["Chart", "Details"]);
   });
   it("names the practitioner only where that says something, and keeps Chart for a colleague's visit in the opened part", async () => {
@@ -133,7 +133,7 @@ describe("a closed visit", () => {
     expect(row("later").textContent).not.toContain("Robin Example");
     expect(part("later", "today-chart")).not.toBeNull();
     expect(row("other").textContent).toContain("Sky Example");
-    expect(part("other", "today-row-actions")!.textContent).toBe("Details");
+    expect([...part("other", "today-row-actions")!.querySelectorAll("a, button")].map((el) => el.textContent)).toEqual(["Checkout", "Details"]);
     expect(inClosedPart("other", "today-chart")).toBe(false);
     expect(part("other", "today-chart")!.getAttribute("href")).toBe("/clients/client-later/sessions/new?appointment_id=other");
     expect(row("other").querySelectorAll('[href*="/sessions/new"]')).toHaveLength(1);
@@ -168,20 +168,57 @@ describe("closed and open together lose nothing that the row had before", () => 
       "/clients/client-later?tab=notes",
     ].sort());
   });
-  it("a visit that has not started keeps its checkout, with the reason it waits, in the opened part", async () => {
+  it("before the start Checkout stands in its place and waits, and a press says from when, without a window or an amount", async () => {
     await show();
-    expect(inClosedPart("later", "today-row-checkout")).toBe(false);
-    expect(details("later").querySelector('[data-testid="mark-complete-not-started"]')!.textContent).toContain("Available once the appointment has started");
-    expect(inClosedPart("now", "today-row-checkout")).toBe(true);
-    expect(row("now").querySelectorAll('[data-testid="today-row-checkout"]')).toHaveLength(1);
+    const waits = part("later", "today-row-checkout")!.querySelector("button")!;
+    const reason = part("later", "mark-complete-not-started")!;
+    expect(inClosedPart("later", "today-row-checkout")).toBe(true);
+    expect([waits.textContent, waits.getAttribute("aria-disabled"), waits.getAttribute("aria-describedby")]).toEqual(["Checkout", "true", reason.id]);
+    expect([reason.hidden, reason.textContent]).toEqual([true, "From 3:00 PM"]);
+    act(() => waits.click());
+    expect([reason.hidden, details("later").open]).toEqual([false, false]);
+    expect(host.querySelector('[role="alertdialog"], [role="dialog"]')).toBeNull();
+    expect(part("later", "today-row-checkout")!.textContent).not.toContain("$");
+    act(() => waits.click());
+    expect(reason.hidden).toBe(true);
+    act(() => opener("later").click());
+    expect(reason.hidden, "the opened visit always says it").toBe(false);
+    const real = part("now", "today-row-checkout")!.querySelector("button")!;
+    expect([real.textContent, real.getAttribute("aria-disabled"), real.disabled]).toEqual(["Checkout", null, false]);
+  });
+  it("Checkout waits for exactly those people and visits that get it at the start", async () => {
+    const colleague = { appt: { ...DAY[2]!.appt, id: "other", practitioner: { id: "sky", display_name: "Sky Example", color: "" } } };
+    await show([DAY[2]!, { ...DAY[2]!, ...colleague }]);
+    for (const id of ["later", "other"]) expect(part(id, "today-row-checkout")!.querySelector("button")!.getAttribute("aria-disabled"), id).toBe("true");
+    await act(async () => { await vi.advanceTimersByTimeAsync(171 * 60_000); });
+    for (const id of ["later", "other"]) expect(part(id, "today-row-checkout")!.querySelector("button")!.getAttribute("aria-disabled"), `${id} started`).toBeNull();
+    act(() => root.render(null));
+    vi.setSystemTime(NOW);
+    await show([{ ...DAY[2]!, isOwner: false }, { ...DAY[2]!, ...colleague, isOwner: false }]);
+    expect(host.querySelector('[data-testid="today-row-checkout"]')).toBeNull();
+    for (const paymentState of ["paid", "free", "unavailable", "settled_owing"] as const) {
+      await show([visit(paymentState, "20:00", "21:00", "confirmed", { paymentState })]);
+      expect(inClosedPart(paymentState, "today-row-checkout"), paymentState).toBe(false);
+      expect(details(paymentState).querySelector('[data-testid="mark-complete-not-started"]')!.textContent).toContain("Available once the appointment has started");
+    }
+    await show([visit("gone", "20:00", "21:00", "cancelled")]);
+    expect(row("gone").querySelector('[data-testid="today-row-checkout"] button'), "cancelled").toBeNull();
   });
 });
 
 describe("opening and closing", () => {
-  it("starts with every visit closed, the current one marked, so the next client is on the screen too", async () => {
+  it("starts with my present visit open and marked and every other one closed, already in the first HTML", async () => {
     await show();
-    expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, false, false]);
+    expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, true, false]);
     expect(row("now").dataset.current).toBe("true");
+    const page = new DOMParser().parseFromString(renderToStaticMarkup(await section(DAY)), "text/html");
+    expect([...page.querySelectorAll('[data-open="true"]')].map((el) => el.id)).toEqual(["appointment-now"]);
+  });
+  it("opens no visit of a colleague, of nobody, or where both sides are unknown", async () => {
+    const by = (id: string, practitioner: unknown, over = {}) => { const v = visit(id, "12:00", "13:00", "confirmed", over); return { ...v, appt: { ...v.appt, practitioner } } as AppointmentRowProps; };
+    await show([by("sky", { id: "sky", display_name: "Sky Example", color: "" }), by("nobody", null), by("unknown", null, { viewerId: undefined }), by("blank", { id: "", display_name: "", color: "" }, { viewerId: "" }), DAY[1]!]);
+    expect([...host.querySelectorAll('[data-current="true"]')]).toHaveLength(5);
+    expect([...host.querySelectorAll('[data-open="true"]')].map((el) => el.id)).toEqual(["appointment-now"]);
   });
   it("the opener names the client, points at the details and turns both ways", async () => {
     await show();
@@ -317,7 +354,7 @@ describe("the choice between Compact and Detailed", () => {
     expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, true, true]);
     expect(chosen.views).toEqual(["detailed"]);
     act(() => choice("Compact").click());
-    expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, false, false]);
+    expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, true, false]);
     expect(chosen.views).toEqual(["detailed", "compact"]);
     expect(document.cookie, "page script writes no cookie").toBe("");
   });
@@ -335,14 +372,110 @@ describe("a visit that becomes the present one", () => {
     vi.setSystemTime(NOW.getTime() + count * 60_000);
     vi.advanceTimersByTime(30_000);
   });
-  it("gets its marking and its button, and nothing opens or moves by itself", async () => {
+  it("gets its marking and its button and opens, the one before it closes, and nothing changes its place", async () => {
     await show();
     expect(part("later", "today-next-pill")).not.toBeNull();
+    minutes(49);
+    expect([details("now").open, details("later").open]).toEqual([true, false]);
+    minutes(51);
+    expect([details("now").open, details("later").open]).toEqual([false, false]);
     minutes(171);
-    expect([row("later").dataset.current, details("later").open]).toEqual(["true", false]);
+    expect([row("later").dataset.current, details("later").open]).toEqual(["true", true]);
     expect(part("later", "today-next-pill")).toBeNull();
     expect(inClosedPart("later", "today-row-checkout")).toBe(true);
     expect(order()).toEqual(["done", "now", "later"]);
+  });
+});
+
+describe("a visit that ends while somebody is in it", () => {
+  const pass = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms); }); };
+  const BACK_TO_BACK = [DAY[1]!, visit("then", "13:00", "14:00", "confirmed", FULL)];
+  const opened = () => ["now", "then"].filter((id) => details(id).open);
+  const pressElsewhere = async () => {
+    act(() => { (document.activeElement as HTMLElement | null)?.blur(); });
+    act(() => host.querySelector("h2")!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    await pass(10);
+  };
+  it("closes on the minute when nobody is in it, also after Jump to now gave the row the focus", async () => {
+    await show(BACK_TO_BACK);
+    act(() => row("now").focus());
+    await pass(49 * 60_000);
+    expect(opened()).toEqual(["now"]);
+    await pass(60_100);
+    expect(opened()).toEqual(["then"]);
+  });
+  it("stays open while something in it has the focus and closes when that is left", async () => {
+    await show(BACK_TO_BACK);
+    act(() => part("now", "today-rebook")!.focus());
+    await pass(55 * 60_000);
+    expect(opened()).toEqual(["now", "then"]);
+    await pressElsewhere();
+    expect(opened()).toEqual(["then"]);
+  });
+  it("stays open while a pinned note is being written, also without the focus, until the note is put away", async () => {
+    await show(BACK_TO_BACK);
+    act(() => row("now").querySelector<HTMLButtonElement>("[data-add-pin]")!.click());
+    await pressElsewhere();
+    await pass(55 * 60_000);
+    await pressElsewhere();
+    expect([opened(), !!row("now").querySelector("textarea")]).toEqual([["now", "then"], true]);
+    act(() => [...row("now").querySelectorAll("button")].find((b) => b.textContent === "Cancel")!.click());
+    await pass(100);
+    await pressElsewhere();
+    expect(opened()).toEqual(["then"]);
+  });
+  it("stays open while its last treatment is unfolded, on a tablet that gives buttons no focus, until a press elsewhere", async () => {
+    vi.stubGlobal("fetch", async () => new Response("{}", { status: 404 }));
+    await show(BACK_TO_BACK);
+    act(() => part("now", "dashboard-memory-toggle")!.click());
+    await pass(55 * 60_000);
+    expect(opened()).toEqual(["now", "then"]);
+    await pressElsewhere();
+    expect(opened()).toEqual(["then"]);
+  });
+  it("nothing opens or closes behind an open checkout, and the list catches up once it is closed", async () => {
+    await show(BACK_TO_BACK);
+    act(() => part("now", "today-row-checkout")!.querySelector("button")!.click());
+    await pass(55 * 60_000);
+    expect(host.querySelector('[aria-modal="true"]')).not.toBeNull();
+    expect(opened()).toEqual(["now"]);
+    act(() => [...host.querySelectorAll<HTMLButtonElement>('[aria-modal="true"] button')].find((b) => /Cancel|Go back|Not now/.test(b.textContent!))!.click());
+    await pass(3_000);
+    await pressElsewhere();
+    expect(opened()).toEqual(["then"]);
+  });
+  it("nothing moves between a finger going down and its press", async () => {
+    await show(BACK_TO_BACK);
+    await pass(49 * 60_000 + 59_000);
+    act(() => void document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    await pass(2_000);
+    expect(opened()).toEqual(["now"]);
+    act(() => void document.body.dispatchEvent(new Event("pointerup", { bubbles: true })));
+    await pass(10);
+    expect(opened()).toEqual(["then"]);
+  });
+  it("what was opened or closed by hand stays that way", async () => {
+    await show(BACK_TO_BACK);
+    act(() => opener("now").click());
+    expect(opened()).toEqual([]);
+    act(() => opener("then").click());
+    await pass(20 * 60_000);
+    expect(opened()).toEqual(["then"]);
+    await pass(120 * 60_000);
+    expect(opened()).toEqual(["then"]);
+  });
+  it("back from a chart keeps what was closed by hand, and follows the clock for the rest", async () => {
+    await show(BACK_TO_BACK);
+    act(() => opener("now").click());
+    act(() => part("then", "today-chart")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    act(() => root.render(createElement("p", null, "The chart")));
+    await show(BACK_TO_BACK);
+    expect(opened(), "closed by hand").toEqual([]);
+    act(() => part("then", "today-chart")!.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true })));
+    act(() => root.render(createElement("p", null, "The chart")));
+    vi.setSystemTime(new Date(at("13:05")));
+    await show(BACK_TO_BACK, new Date(at("13:05")));
+    expect(opened(), "the visit that started meanwhile").toEqual(["then"]);
   });
 });
 
