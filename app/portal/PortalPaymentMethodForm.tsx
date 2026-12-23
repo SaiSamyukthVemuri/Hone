@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessCheck } from "@/components/ui/success-check";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { TEST_MODE_CARD_NOTE } from "@/lib/payments/portal-card-copy";
 import { Elements, PaymentElement, useElements, useStripe } from "@stripe/react-stripe-js";
@@ -386,7 +387,8 @@ function PaymentForm({
 
   if (phase === "saved") {
     return (
-      <p className="text-[14px]" style={{ color: "#0A0A0A" }} role="status">
+      <p className="flex items-center gap-2 text-[14px] font-medium text-success-fg" role="status">
+        <SuccessCheck />
         {copy.successHeadline}
       </p>
     );

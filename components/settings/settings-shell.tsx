@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
+import { Presence } from "@/components/motion/presence";
 import { PendingLink } from "@/components/pending-link";
 import { CONTROL_MIN_TOUCH, cx } from "@/components/ui/control-base";
 import type { OverviewSection } from "@/lib/settings/overview";
@@ -207,9 +208,9 @@ export function SettingsShell({ sections, reachable = [], studioName, roleLabel,
             <h2 className="text-lg font-semibold">{panel === "search" ? "Find a setting" : "Settings menu"}</h2>
             <button type="button" onClick={() => popup.current?.close()} className={cx(shellControl, "rounded-md px-2 text-sm hover:bg-surface-sunken")}>Close</button>
           </div>
-          {open && <div>
+          <Presence returnFocus={false}>{open && <div>
             {panel === "menu" ? categoryLinks("menu") : <SettingsDirectory sections={sections}/>}
-          </div>}
+          </div>}</Presence>
         </dialog>
       </UnsavedChangesProvider>
     </div>

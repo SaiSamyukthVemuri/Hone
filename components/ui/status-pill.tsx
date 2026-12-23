@@ -9,7 +9,7 @@ export type StatusTone =
   | "warning"
   | "danger";
 
-const TONE: Record<StatusTone, string> = {
+export const STATUS_TONE: Record<StatusTone, string> = {
   neutral: "bg-status-neutral-surface text-status-neutral-fg",
   info: "bg-info-surface text-info-fg",
   success: "bg-success-surface text-success-fg",
@@ -29,7 +29,7 @@ export function StatusPill({ children, tone = "neutral", className }: Props) {
       className={cx(
         "inline-flex h-fit flex-none items-center rounded-full px-2 py-0.5",
         "text-[11px] font-medium leading-4",
-        TONE[tone],
+        STATUS_TONE[tone],
         className,
       )}
     >

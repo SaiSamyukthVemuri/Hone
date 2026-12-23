@@ -1,4 +1,4 @@
-import { PendingLink } from "@/components/pending-link";
+import { SegmentedControl } from "@/components/ui/segmented-control";
 
 export function CalendarViewToggle({
   currentView,
@@ -11,40 +11,18 @@ export function CalendarViewToggle({
   monthHref: string;
   dayHref?: string;
 }) {
-  const tabs: ReadonlyArray<{
-    value: "day" | "week" | "month";
-    label: string;
-    href: string;
-  }> = [
-    ...(dayHref ? [{ value: "day" as const, label: "Day", href: dayHref }] : []),
-    { value: "week", label: "Week", href: weekHref },
-    { value: "month", label: "Month", href: monthHref },
-  ];
   return (
-    <nav
-      aria-label="Calendar view"
-      className="flex w-fit gap-0.5 rounded-lg bg-neutral-100 p-0.5 text-sm dark:bg-neutral-900"
-    >
-
-      {tabs.map((tab) => {
-        const active = tab.value === currentView;
-        return (
-          <PendingLink
-            key={tab.value}
-            href={tab.href}
-            aria-current={active ? "page" : undefined}
-            data-testid={`calendar-view-${tab.value}`}
-            pendingLabel="Loading view…"
-            className={
-              active
-                ? "inline-flex items-center min-h-11 pointer-fine:min-h-0 rounded-md bg-white px-3 py-1.5 font-medium text-neutral-900 shadow-sm dark:bg-neutral-950 dark:text-neutral-100"
-                : "inline-flex items-center min-h-11 pointer-fine:min-h-0 rounded-md px-3 py-1.5 text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-            }
-          >
-            {tab.label}
-          </PendingLink>
-        );
-      })}
-    </nav>
+    <SegmentedControl
+      kind="links"
+      compact
+      label="Calendar view"
+      current={currentView}
+      pendingLabel="Loading view…"
+      items={[
+        ...(dayHref ? [{ key: "day" as const, label: "Day", href: dayHref, "data-testid": "calendar-view-day" }] : []),
+        { key: "week" as const, label: "Week", href: weekHref, "data-testid": "calendar-view-week" },
+        { key: "month" as const, label: "Month", href: monthHref, "data-testid": "calendar-view-month" },
+      ]}
+    />
   );
 }

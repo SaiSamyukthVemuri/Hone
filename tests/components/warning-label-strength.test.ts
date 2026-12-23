@@ -1,6 +1,17 @@
+// @vitest-environment jsdom
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { describe, expect, it } from "vitest";
+import { createElement as h, type ReactElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { StatusPill } from "@/components/ui/status-pill";
+import { ErrorState } from "@/components/ui/feedback-state";
+import { PaymentBadge } from "@/components/payment-badge";
+
+vi.mock("server-only", () => ({}));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh() {}, push() {} }) }));
+vi.mock("@/components/checkout-button", () => ({ CheckoutButton: () => null }));
+const { AppointmentCheckoutCell } = await import("@/components/appointment-checkout-cell");
 
 // The labels that announce a caution, a pinned note, a consent answer, an
 // overdue item or money still owed. A change of look may move them, but may not
@@ -74,4 +85,53 @@ describe("warning labels keep their strength", () => {
       expect(body).toContain("font-synthesis-weight: auto;");
     }
   });
+});
+
+// The status words that the shared pill, badge and message box draw. Contrast of
+// the tones themselves is measured in visual-kit-tokens.test.ts.
+describe("status words keep their tone, weight and size", () => {
+  const shown = (el: ReactElement, words: string) => {
+    const page = new DOMParser().parseFromString(renderToStaticMarkup(el), "text/html").body;
+    const own = [...page.querySelectorAll<HTMLElement>("*")].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent?.includes(words)));
+    expect(own, `one element says "${words}"`).toHaveLength(1);
+    const chain: string[] = [];
+    for (let e: Element | null = own[0]!; e && e !== page; e = e.parentElement) chain.unshift(...(e.getAttribute("class") ?? "").split(/\s+/));
+    return chain;
+  };
+  const px = (classes: string[]) => sizeOf([...classes.filter((c) => !c.endsWith("!")), ...classes.filter((c) => c.endsWith("!")).map((c) => c.slice(0, -1))]);
+
+  it.each([
+    ["warning", "bg-warning-surface", "text-warning-fg"],
+    ["danger", "bg-danger-surface", "text-danger-fg"],
+    ["success", "bg-success-surface", "text-success-fg"],
+  ] as const)("a %s pill", (tone, surface, words) => {
+    const classes = shown(h(StatusPill, { tone, children: "Edited after completion" }), "Edited after completion");
+    expect(classes).toEqual(expect.arrayContaining(["font-medium", surface, words]));
+    expect(px(classes)).toBeGreaterThanOrEqual(11);
+  });
+
+  it("a payment badge", () => {
+    const classes = shown(h(PaymentBadge, { testId: "t", label: "Refund needs review", tone: "warning" }), "Refund needs review");
+    expect(classes).toEqual(expect.arrayContaining(["font-medium", "bg-warning-surface", "text-warning-fg"]));
+    expect(px(classes)).toBeGreaterThanOrEqual(12);
+  });
+
+  it.each(["refund_pending", "refund_action", "refund_needs_review", "processing"] as const)("a payment that still needs something is amber: %s", (paymentState) => {
+    const html = renderToStaticMarkup(h(AppointmentCheckoutCell, { appointmentId: "a", status: "completed", paymentState } as never));
+    expect(html).toMatch(/bg-warning-surface text-warning-fg/);
+  });
+
+  it("a problem that stops the page", () => {
+    const classes = shown(h(ErrorState, { title: "We couldn't check upcoming appointments" }), "We couldn't check");
+    expect(classes).toEqual(expect.arrayContaining(["font-medium", "bg-danger-surface", "text-danger-fg"]));
+    expect(px(classes)).toBeGreaterThanOrEqual(14);
+  });
+
+  it.each([
+    ["the chart's save status", "components/charting-view-shell.tsx", /status === "Needs attention" \? "warning"[^>]*text-sm!/],
+    ["a chart edited after it was finished", `${CHART}/ChartCompletionControl.tsx`, /<StatusPill tone="warning">Edited after completion</],
+    ["an intake that waits for a review", "app/(app)/clients/ClientsDirectory.tsx", /awaiting_review: "warning"/],
+    ["a save that clashes with another one, and a possible duplicate", "components/client-form.tsx", /const WARNING = "[^"]*border-amber-300 bg-amber-50[^"]*text-amber-900/],
+    ["setup still to do", "app/(app)/settings/launch/page.tsx", /font-medium text-warning-fg">\s*\{needsSetupCount\} still to do/],
+  ])("%s", (_name, file, rule) => expect(read(file)).toMatch(rule));
 });
