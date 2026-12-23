@@ -14,6 +14,9 @@ import {
 // Nothing leaves the machine: app email goes to the fake Resend ledger, sign-in mail to the local Mailpit, cards to the fake
 // Stripe ledger, and each browser context refuses any request that is not to a local address. Synthetic names only.
 //
+// The earlier booking form is chosen in the database, labelled SETUP. e2e/portal-v6-booking-steps.spec.ts covers the booking
+// steps a new studio starts with.
+//
 // Four things a local run cannot do in the browser are done in the database, each labelled SETUP: time passing (a booked
 // visit is moved into the past), reading the emailed portal link (the ledger keeps no bodies in this lane), typing a card into
 // Stripe's own iframe, and a real (live) card payment, because Books leaves Stripe test payments out.
@@ -183,6 +186,8 @@ test("a new studio goes from sign-up to a repeat client and money in the books",
     await expect(operator.page.getByRole("heading", { name: "Studio created", level: 1 })).toBeVisible({ timeout: T });
     await expect(operator.page.getByText("CA · CAD")).toBeVisible();
     studioId = (await one<{ id: string }>("select id from public.studios where slug = $1", [SLUG])).id;
+    // SETUP: a new studio starts with the booking steps (0574); this journey walks the earlier booking form.
+    await adminQuery("update public.studios set booking_steps_v6_enabled = false where id = $1", [studioId]);
   });
 
   await test.step("the owner signs in, accepts and lands in their studio", async () => {
