@@ -25,7 +25,7 @@ export function useDialogKeyboard<
     target?.focus();
     return () => {
       const opener = openerRef.current;
-      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
     };
   }, [open]);
 

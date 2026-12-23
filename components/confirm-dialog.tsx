@@ -69,7 +69,7 @@ export function ConfirmDialog({
     else confirmRef.current?.focus();
     return () => {
       const opener = openerRef.current;
-      if (opener instanceof HTMLElement) opener.focus();
+      if (opener instanceof HTMLElement) opener.focus({ preventScroll: true });
     };
   }, [live]);
 
