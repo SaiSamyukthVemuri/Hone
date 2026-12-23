@@ -12,17 +12,20 @@ if (typeof (globalThis as { WebSocket?: unknown }).WebSocket === "undefined") {
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 
 // The real application code against the real database. Each caller has its own request, so its own transaction.
-// `hold` keeps the first answers to "does this client have a form?" back until that many callers have one.
-let hold = 0;
-let waiting: (() => void)[] = [];
+// `holdBoth` keeps the first answers to each kind of look (forms not deleted, all forms) back until that many callers have one.
+type Look = "live" | "all";
+let hold: Record<Look, number> = { live: 0, all: 0 };
+let waiting: Record<Look, (() => void)[]> = { live: [], all: [] };
+const holdBoth = (n: number) => { hold = { live: n, all: n }; };
 
 const gated: typeof fetch = async (input, init) => {
   const answer = await fetch(input, init);
   const url = String(input instanceof Request ? input.url : input);
-  if ((init?.method ?? "GET") !== "GET" || !url.includes("/client_intake_forms") || hold === 0) return answer;
-  hold -= 1;
-  if (hold === 0) waiting.splice(0).forEach((go) => go());
-  else await new Promise<void>((go) => waiting.push(go));
+  const look: Look = url.includes("deleted_at=is.null") ? "live" : "all";
+  if ((init?.method ?? "GET") !== "GET" || !url.includes("/client_intake_forms") || hold[look] === 0) return answer;
+  hold[look] -= 1;
+  if (hold[look] === 0) waiting[look].splice(0).forEach((go) => go());
+  else await new Promise<void>((go) => waiting[look].push(go));
   return answer;
 };
 
@@ -38,8 +41,8 @@ const finish = (id: string) =>
 
 beforeEach(() => {
   vi.stubEnv("INTAKE_SIGNING_SECRET", "x".repeat(40));
-  hold = 0;
-  waiting = [];
+  holdBoth(0);
+  waiting = { live: [], all: [] };
   vi.mocked(createAdminClient).mockImplementation(() =>
     createClient(E2E_SUPABASE_URL, E2E_SERVICE_ROLE_KEY, { global: { fetch: gated }, auth: { persistSession: false, autoRefreshToken: false } }));
 });
@@ -50,7 +53,7 @@ describe("one intake form for each client", () => {
     const made: number[] = [];
     for (let i = 0; i < 20; i++) {
       const s = await seedStudio(`one-intake-${i}`);
-      hold = 2;
+      holdBoth(2);
       const [a, b] = await Promise.all([openIntakeForInlineView(who(s)), openIntakeForInlineView(who(s))]);
       const all = await forms(s);
       made.push(all.length);
@@ -61,7 +64,7 @@ describe("one intake form for each client", () => {
 
   it("a booking message and the page opening together also share one form", async () => {
     const s = await seedStudio("one-intake-mixed");
-    hold = 4;
+    holdBoth(4);
     const opened = await Promise.all([
       ensureIntakeForClient(who(s)), openIntakeForInlineView(who(s)), ensureIntakeForClient(who(s)), openIntakeForInlineView(who(s)),
     ]);
@@ -72,7 +75,7 @@ describe("one intake form for each client", () => {
 
   it("a finished form stays finished, and nothing blank appears beside it", async () => {
     const s = await seedStudio("one-intake-finished");
-    hold = 2;
+    holdBoth(2);
     const [a] = await Promise.all([openIntakeForInlineView(who(s)), openIntakeForInlineView(who(s))]);
     await finish(a!.id);
     expect(await Promise.all([openIntakeForInlineView(who(s)), ensureIntakeForClient(who(s))])).toEqual([null, null]);
@@ -107,7 +110,7 @@ describe("one intake form for each client", () => {
       const opened = await openIntakeForInlineView(who(s));
       await adminQuery(`update public.client_intake_forms set deleted_at = now() where id = $1`, [opened!.id]);
     }
-    hold = 2;
+    holdBoth(2);
     await Promise.all([openIntakeForInlineView(who(s)), openIntakeForInlineView(who(s))]);
     expect(await forms(s)).toHaveLength(1);
   });
