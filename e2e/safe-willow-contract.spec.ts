@@ -22,7 +22,7 @@ test("SAFE-WILLOW: treatment-memory activation loop (synthetic Studio A)", async
   page,
 }) => {
   await test.step("seed a synthetic studio (never Willow/production)", async () => {
-    seed = await seedE2eStudio(undefined, { chartingView: "current" });
+    seed = await seedE2eStudio(undefined, { booking: "legacy", chartingView: "current" });
     expect(seed.studioId).toBeTruthy();
     expect(seed.clientEmail).toMatch(/@harness\.local$/);
   });
