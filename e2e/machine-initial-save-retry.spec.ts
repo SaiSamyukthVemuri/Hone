@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 
 // MPX-03 — THE LOST RESPONSE, AND PRESSING SAVE AGAIN.
 //
@@ -48,29 +49,28 @@ async function registerMachine(studioId: string, displayName: string) {
      values ($1, $2, $3, $4, $5)`,
     [id, studioId, PROFILE_ID, VERSION, displayName],
   );
-  await sql(
-    `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
-    [
-      PROFILE_ID,
-      VERSION,
-      CHANNELS,
-      JSON.stringify([
-        { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
-        { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
-        {
-          field_key: "energy_shown",
-          native_unit: "device-display",
-          decimals: 2,
-          quantity: "energy-display",
-          // OPTIONAL in the real synthetic profile, and the command now
-          // refuses a capture missing a REQUIRED field (Codex, #860
-          // 4299434251). A fixture contract must describe the product it
-          // stands in for, not a stricter machine.
-          optional: true,
-        },
-      ]),
+  await publishMachineContractFixture({
+    p_machine_profile_id: PROFILE_ID,
+    p_machine_profile_version: VERSION,
+    p_mode_key: "galvanic",
+    p_channels_max: CHANNELS,
+    p_requires_installed_option: null,
+    p_fields: [
+      { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
+      { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
+      {
+        field_key: "energy_shown",
+        native_unit: "device-display",
+        decimals: 2,
+        quantity: "energy-display",
+        // OPTIONAL in the real synthetic profile, and the command now
+        // refuses a capture missing a REQUIRED field (Codex, #860
+        // 4299434251). A fixture contract must describe the product it
+        // stands in for, not a stricter machine.
+        optional: true,
+      },
     ],
-  );
+  });
   return id;
 }
 
@@ -955,16 +955,14 @@ async function registerSingleProbe(studioId: string, displayName: string) {
   // about the contract — which would read exactly like the defect being
   // looked for here.
   for (const [modeKey, fields] of Object.entries(SINGLE_PROBE.modes)) {
-    await sql(
-      `select public.sync_machine_profile_contract($1, $2, $3, $4, null, $5::jsonb)`,
-      [
-        SINGLE_PROBE.profileId,
-        SINGLE_PROBE.version,
-        modeKey,
-        SINGLE_PROBE.channels,
-        JSON.stringify(fields),
-      ],
-    );
+    await publishMachineContractFixture({
+      p_machine_profile_id: SINGLE_PROBE.profileId,
+      p_machine_profile_version: SINGLE_PROBE.version,
+      p_mode_key: modeKey,
+      p_channels_max: SINGLE_PROBE.channels,
+      p_requires_installed_option: null,
+      p_fields: fields,
+    });
   }
   return id;
 }
