@@ -11,7 +11,7 @@ export function OnlyOnceStarted({ children }: { children: ReactNode }) {
     if (!group || redrawn.current) return;
     redrawn.current = true;
     group.querySelectorAll("input").forEach((box) => {
-      if (box.type === "checkbox") box.checked = box.defaultChecked;
+      if (box.type === "checkbox" || box.type === "radio") box.checked = box.defaultChecked;
       else box.value = box.defaultValue;
     });
   }, []);

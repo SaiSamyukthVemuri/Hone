@@ -1,6 +1,7 @@
 "use server";
 
 import { verifyDeskBookingCard } from "@/lib/booking/verify-saved-card";
+import { BILLING_LOCK_STAFF_MESSAGE, isBillingLockError } from "@/lib/subscriptions/lock-message";
 import { revalidatePath } from "next/cache";
 import { daysBetween, isRealLocalDate } from "@/lib/business-analytics/period";
 import { bookingClient, deskText, instant, validDeskId, type DeskBookingClient, type DeskBookingOptions, type DeskOpening, type DeskResult } from "@/lib/desk/booking";
@@ -137,6 +138,7 @@ export async function bookDeskOpeningAction(input: {
     if (booked.error?.code === "HB071") {
       return { ok: false, error: "Ask the client to authorize a card in their portal before booking. No appointment was created." };
     }
+    if (isBillingLockError(booked.error)) return { ok: false, error: BILLING_LOCK_STAFF_MESSAGE };
     if (booked.error?.code === "23P01") return staleOpening;
     if (booked.error?.code === "42501") return { ok: false, error: refusalMessages.not_authorized };
     if (booked.error || !Array.isArray(booked.data) || booked.data.length !== 1) return uncertainBooking;
