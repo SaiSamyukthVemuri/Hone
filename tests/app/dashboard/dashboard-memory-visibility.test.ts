@@ -51,7 +51,7 @@ describe("nothing else on the dashboard changed", () => {
   it("the row still grows instead of clipping (layout contract)", () => {
     const SHELL = read("app/(app)/dashboard/today-row.tsx");
     expect(PAGE).toMatch(/data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1"/);
-    expect(SHELL).toMatch(/py-3 pr-4/);
+    expect(SHELL).toMatch(/py-2\.5 pr-4/);
     expect(SHELL).toMatch(/pl-4 hover:bg-neutral-50/);
     expect(SHELL + ROW_SRC).not.toMatch(/overflow-hidden|max-h-/);
     const actions = ACTIONS.match(/data-testid="today-row-actions" className=\{cx\("([^"]+)"/)?.[1] ?? "";

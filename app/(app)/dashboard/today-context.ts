@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useContext, type RefObject } from "react";
-import type { FoldName, TodayLine, TodayRow, TodayView } from "@/lib/dashboard/today-list";
+import type { TodayRow, TodayView } from "@/lib/dashboard/today-list";
 
 export type TodayListState = {
   view: TodayView;
@@ -9,11 +9,8 @@ export type TodayListState = {
   row: (id: string) => TodayRow | undefined;
   isOpen: (id: string) => boolean;
   setRowOpen: (id: string, open: boolean) => void;
-  lines: readonly TodayLine[];
-  toggleFold: (name: FoldName) => void;
   now: { exists: boolean; inView: boolean; jump: () => void };
   list: RefObject<HTMLDivElement | null>;
-  heading: RefObject<HTMLDivElement | null>;
   openedByServer: boolean;
   openingScript: string;
 };

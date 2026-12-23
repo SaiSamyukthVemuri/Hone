@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { cookies } from "next/headers";
-import { dayOrder } from "@/lib/dashboard/today-list";
 import { parseTodayView, todayViewCookieName } from "@/lib/dashboard/dashboard-choices";
+import { dayOrder } from "@/lib/dashboard/day-order";
 import { todayPlaceKey } from "@/lib/dashboard/today-place";
 import { cx } from "@/components/ui/control-base";
 import { AppointmentRow, todayRowOf, type AppointmentRowProps } from "./appointment-row";
@@ -25,23 +25,22 @@ export async function TodaySection({ rows, studioId, practitionerId, day, scope,
   emptyDay: ReactNode;
 }) {
   const savedView = parseTodayView((await cookies()).get(todayViewCookieName(practitionerId))?.value);
-  const facts = dayOrder(rows.map((row) => todayRowOf(row, now.getTime())), isToday);
   const byId = new Map(rows.map((row) => [row.appt.id, row]));
+  const inOrder = dayOrder(rows.map(({ appt }) => ({ id: appt.id, startsAt: appt.starts_at, endsAt: appt.ends_at, practitioner: appt.practitioner?.display_name ?? "" }))).map((id) => byId.get(id)!);
   return (
     <section id="appointments" aria-label="Appointments" className={cx("flex min-w-0 scroll-mt-20 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800", PANEL_HEIGHT)}>
       <TodayList
         key={`${day}:${scope}`}
-        rows={facts}
+        rows={inOrder.map((row) => todayRowOf(row, now.getTime()))}
         savedView={savedView}
         isToday={isToday}
-        waitingFor={rows.some((row) => row.isOwner) ? "check out" : "finish"}
         serverNow={now.getTime()}
         placeKey={todayPlaceKey({ studioId, practitionerId, day, scope })}
       >
-        <TodayHeading title={title} dateLabel={dateLabel} dayNavigation={dayNavigation} scopeChoice={scopeChoice} />
+        <TodayHeading title={title} dateLabel={dateLabel} dayNavigation={dayNavigation} scopeChoice={scopeChoice} hasVisits={rows.length > 0} />
         {daySummary}
         {rows.length === 0 ? emptyDay : (
-          <TodayRows visits={facts.map(({ id }) => ({ id, visit: <AppointmentRow {...byId.get(id)!} /> }))} />
+          <TodayRows visits={inOrder.map((row) => ({ id: row.appt.id, visit: <AppointmentRow {...row} /> }))} />
         )}
       </TodayList>
     </section>

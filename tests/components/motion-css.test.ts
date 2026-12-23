@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
+import ts from "typescript";
 import { beforeAll, describe, expect, it } from "vitest";
 import type { AtRule, Declaration, Root, Rule } from "postcss";
 
@@ -98,6 +99,47 @@ describe("base rules for controls", () => {
     ["something moved by an inline transform", '<button data-t style="transform:translateY(4px)">x</button>'],
     ["the same, after another style", '<button data-t style="top: 0px; transform: none;">x</button>'],
   ])("leave %s alone", (_, html) => expect(matches(html)).toBe(false));
+  // A control placed over something else is transparent, so a pressed fill on it hides
+  // what lies below: on a dashboard row that is the allergy and caution words.
+  it("leave every positioned link, button and summary of the app alone, in whatever way its class is written", () => {
+    const placed: string[] = [];
+    const files = ["app", "components"].flatMap((dir) => readdirSync(dir, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx")).map((f) => path.join(dir, f)));
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      if (!/absolute|fixed/.test(text)) continue;
+      const code = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+      const named = new Map<string, ts.Expression>();
+      const strings = (node: ts.Node, seen: readonly string[] = []): string[] => {
+        if (ts.isStringLiteralLike(node) || ts.isTemplateHead(node) || ts.isTemplateMiddleOrTemplateTail(node)) return [node.text];
+        if (ts.isIdentifier(node) && named.has(node.text) && !seen.includes(node.text)) return strings(named.get(node.text)!, [...seen, node.text]);
+        const out: string[] = [];
+        node.forEachChild((child) => { out.push(...strings(child, seen)); });
+        return out;
+      };
+      const each = (node: ts.Node, visit: (n: ts.Node) => void): void => { visit(node); node.forEachChild((child) => each(child, visit)); };
+      each(code, (n) => { if (ts.isVariableDeclaration(n) && ts.isIdentifier(n.name) && n.initializer) named.set(n.name.text, n.initializer); });
+      each(code, (n) => {
+        if (!ts.isJsxOpeningElement(n) && !ts.isJsxSelfClosingElement(n)) return;
+        const attributes = n.attributes.properties.filter(ts.isJsxAttribute);
+        const role = attributes.find((a) => a.name.getText() === "role")?.initializer?.getText() ?? "";
+        if (!/^(a|button|summary|label)$|(Link|Button)$/.test(n.tagName.getText()) && !/button|tab"/.test(role)) return;
+        const at = `${file}:${code.getLineAndCharacterOfPosition(n.getStart()).line + 1}`;
+        for (const a of attributes) {
+          if (!a.initializer) continue;
+          if (a.name.getText() === "style" && /position:\s*["'](absolute|fixed)/.test(a.initializer.getText())) placed.push(`${at} style`);
+          if (!/class(Name)?$/i.test(a.name.getText())) continue;
+          for (const c of strings(a.initializer).join(" ").split(/\s+/)) {
+            const [, variants, form] = /^((?:[^\s:[\]]+:|\[[^\]]*\]:)*)(!?(?:absolute|fixed|\[position:(?:absolute|fixed)\])!?)$/.exec(c) ?? [];
+            if (form && !/(before|after|file|marker|placeholder|backdrop):|&/.test(variants!)) placed.push(`${at} ${c}`);
+          }
+        }
+      });
+    }
+    const forms = new Set(placed.map((p) => p.split(" ").at(-1)!));
+    expect([...forms]).toEqual(expect.arrayContaining(["absolute", "absolute!"]));
+    const filled = placed.filter((p) => matches(`<div class="${p.startsWith("app/_components/marketing/") ? "marketing-surface" : ""}"><a data-t href="/x" class="${p.split(" ").at(-1)}">x</a></div>`));
+    expect(filled).toEqual([]);
+  }, 30_000);
   it("the grey iOS tap flash is off", () => {
     expect(declared("-webkit-tap-highlight-color").map((d) => d.value)).toEqual(["transparent"]);
   });

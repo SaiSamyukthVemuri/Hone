@@ -20,7 +20,8 @@
 /* CONTROLS. Resting rules sit at zero specificity in the base layer, so any
  * utility on the element wins. Only real controls match. Left out: the public
  * website, disabled controls, and anything dragged or positioned by hand (the
- * calendar's drag surface and appointment blocks are absolutely positioned). */
+ * calendar's drag surface and appointment blocks are absolutely positioned; the
+ * link over a dashboard row lies on top of the allergy and caution words). */
 @layer base {
   @media not print {
     :where(
@@ -34,7 +35,9 @@
         :not(
           .marketing-surface *,
           .absolute,
+          .absolute\!,
           .fixed,
+          .fixed\!,
           .touch-none,
           [draggable="true"],
           [style^="transform:"],

@@ -12,8 +12,9 @@ import { toDisclosureSummary, type DashboardPrepSummary } from "@/lib/dashboard/
 import { resolveDayNextAction } from "@/lib/dashboard/day-next-action";
 import type { NextRosterVisit } from "@/lib/dashboard/next-visit-for-roster";
 import { resolveTodayIntakeAction } from "@/lib/dashboard/today-intake";
-import { isFinished, type DayPlace, type TodayRow as TodayRowFacts } from "@/lib/dashboard/today-list";
+import { isFinished, type TodayRow as TodayRowFacts } from "@/lib/dashboard/today-list";
 import type { TodayWorkflowItem } from "@/lib/dashboard/today-workflow";
+import { lengthUnlessNamed } from "@/lib/dashboard/visit-length";
 import { shouldOfferPortalLink, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import type { Appointment, AppointmentStatus, Client, ClientIntakeForm, ClientPinnedNote, Service } from "@/lib/types/database";
@@ -70,14 +71,12 @@ export type AppointmentRowProps = {
   timeFormat: TimeFormat;
 };
 
-const PAYMENT_NEEDS_NOTHING: ReadonlySet<AppointmentPaymentState> = new Set([
-  "paid", "processing", "refunded", "refund_pending", "free", "settled_cash", "settled_e_transfer", "settled_other", "settled_waived",
-]);
-
-const CHECKOUT_WAITS: ReadonlySet<AppointmentPaymentState> = new Set(["chargeable", "no_session"]);
+const CHECKOUT_WAITS: ReadonlySet<AppointmentPaymentState> = new Set(["chargeable", "no_session", "settled_owing"]);
 
 // Constraint: the Checkout in the opened visit goes away at the start, so no window may open from it.
 const NEVER_READY = "not started";
+
+const QUIET_ONCE_FINISHED = "font-medium group-data-[finished=true]/visit:font-normal group-data-[finished=true]/visit:text-fg-muted";
 
 function nextActionOf({ appt, workflow, prepSummary, historyAsked, linkedSession, hasEnded }: AppointmentRowProps) {
   return resolveDayNextAction({
@@ -102,17 +101,11 @@ function nextActionOf({ appt, workflow, prepSummary, historyAsked, linkedSession
 const recordsUnavailable = ({ workflow, prepSummary }: AppointmentRowProps) => (workflow?.unavailable ?? false) || prepSummary.unavailable;
 const readableHistory = ({ workflow }: AppointmentRowProps) => (workflow && !workflow.unavailable && workflow.hasHistory ? workflow : null);
 
-function placeInDay(row: AppointmentRowProps): DayPlace {
-  const { appt, isOwner, paymentState, intakeStatus, hasEnded } = row;
-  if (!isFinished(appt)) return hasEnded ? "due" : "ahead";
-  const owed = isOwner && appt.status === "completed" && !PAYMENT_NEEDS_NOTHING.has(paymentState);
-  if (owed && CHECKOUT_WAITS.has(paymentState)) return "due";
-  const somethingLeft = owed || nextActionOf(row).chip === "Charting needed" || recordsUnavailable(row) || intakeStatus === "submitted";
-  return somethingLeft ? "after" : "done";
+function checkoutIsDue({ appt, paymentState, hasEnded }: AppointmentRowProps): boolean {
+  return appt.status === "completed" ? CHECKOUT_WAITS.has(paymentState) : hasEnded && !isFinished(appt);
 }
 
-export function todayRowOf(row: AppointmentRowProps, nowMs: number): TodayRowFacts {
-  const { appt, isCurrent } = row;
+export function todayRowOf({ appt, isCurrent }: AppointmentRowProps, nowMs: number): TodayRowFacts {
   return {
     id: appt.id,
     startsAt: appt.starts_at,
@@ -121,13 +114,6 @@ export function todayRowOf(row: AppointmentRowProps, nowMs: number): TodayRowFac
     isCurrent,
     isNext: false,
     started: isFinished(appt) || Date.parse(appt.starts_at) <= nowMs,
-    place: placeInDay(row),
-    warnings: [
-      appt.client?.allergies ? "allergy" as const : null,
-      readableHistory(row)?.caution ? "caution" as const : null,
-      row.pinnedNotes?.length ? "pinned note" as const : null,
-    ].filter((warning) => warning !== null),
-    unread: recordsUnavailable(row),
   };
 }
 
@@ -169,7 +155,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
         dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
         dashboardCardOnFile={cardOnFile}
         dashboardChartOpenable={checkoutChartOpenable({ clientId: appt.client_id, practitionerId: appt.practitioner?.id, modality: appt.service?.modality }, viewerId)}
-        buttonClassName={placeInDay(row) === "due" ? VISIT_DUE_CLASS : VISIT_ACTION_CLASS}
+        buttonClassName={checkoutIsDue(row) ? VISIT_DUE_CLASS : VISIT_ACTION_CLASS}
       />
     </div>
   ) : null;
@@ -182,7 +168,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
     <TodayRow id={appt.id}>
       <div data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1">
         <div data-testid="today-row-body" className={cx("relative isolate flex min-h-11 min-w-0 flex-wrap gap-x-3 pointer-fine:min-h-0", VISIT_BODY_WIDTH)}>
-          <div className="w-20 flex-none text-sm font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
+          <div className={cx("w-20 flex-none text-sm tabular-nums text-neutral-700 dark:text-neutral-300", QUIET_ONCE_FINISHED)}>
             <span>{time}</span>
             <span className="block text-xs font-normal text-neutral-500" data-testid="today-row-end-time">
               {endTime}
@@ -195,13 +181,13 @@ export function AppointmentRow(row: AppointmentRowProps) {
                   href={`/clients/${appt.client.id}`}
                   prefetch={false}
                   pendingLabel="Opening client…"
-                  className="z-10 -my-3 min-h-11 min-w-11 max-w-full py-3 text-base pointer-fine:my-0 font-medium leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline-offset-2 hover:underline"
+                  className={cx("z-10 -my-3 min-h-11 min-w-11 max-w-full py-3 text-base pointer-fine:my-0 leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline-offset-2 hover:underline", QUIET_ONCE_FINISHED)}
                   data-testid="today-row-client-name"
                 >
                   <span className="block [overflow-wrap:anywhere]">{clientLabel}</span>
                 </PendingLink>
               ) : (
-                <span className="text-base font-medium leading-5">{clientLabel}</span>
+                <span className={cx("text-base leading-5", QUIET_ONCE_FINISHED)}>{clientLabel}</span>
               )}
               {todayBirthdayIds && (
                 <Suspense fallback={null}>
@@ -229,12 +215,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-5 text-neutral-600 dark:text-neutral-400">
               <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                {serviceName && <span>{serviceName}</span>}
-                {modality && <span>{serviceName ? " · " : ""}{modality}</span>}
-                <span>
-                  {(serviceName || modality) ? " · " : ""}
-                  {appt.duration_minutes} min
-                </span>
+                {[serviceName, modality, lengthUnlessNamed(serviceName, appt.duration_minutes)].filter(Boolean).join(" · ")}
               </span>
               {!namesPractitioner ? null : performerName ? (
                 <span className="flex items-center gap-1.5">
@@ -318,7 +299,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
               <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="underline-offset-2 hover:underline">
                 {localLongDate(new Date(nextVisit.starts_at), tz)} · {formatTimeForStudio(new Date(nextVisit.starts_at), tz, timeFormat)}
                 <span className="block text-fg-muted">
-                  {[nextVisit.service?.name, `${nextVisit.duration_minutes} min`, nextVisit.practitioner?.display_name].filter(Boolean).join(" · ")}
+                  {[nextVisit.service?.name, lengthUnlessNamed(nextVisit.service?.name, nextVisit.duration_minutes), nextVisit.practitioner?.display_name].filter(Boolean).join(" · ")}
                 </span>
               </PendingLink>
             ) : "No upcoming session booked"}

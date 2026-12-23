@@ -53,7 +53,7 @@ describe("long client names never widen the row (T-1: 22px horizontal scroll at 
     expect(shell).toMatch(/group\/visit [^"]*min-w-0 max-w-full/);
     expect(ROW_SRC).toMatch(/data-testid="today-row-summary" className="flex min-w-0 flex-wrap items-start gap-x-3/);
     expect(ROW_SRC).toMatch(/data-testid="today-row-body" className=\{cx\("relative isolate flex min-h-11 min-w-0 flex-wrap/);
-    expect(ROW_SRC).toMatch(/min-w-11 max-w-full[^"]*"\s*data-testid="today-row-client-name"\s*>\s*<span className="block \[overflow-wrap:anywhere\]">/);
+    expect(ROW_SRC).toMatch(/min-w-11 max-w-full[^"]*", QUIET_ONCE_FINISHED\)\}\s*data-testid="today-row-client-name"\s*>\s*<span className="block \[overflow-wrap:anywhere\]">/);
   });
 });
 
@@ -135,12 +135,12 @@ describe("panel headers share one top edge (fidelity B)", () => {
   const heading = readFileSync("app/(app)/dashboard/today-controls.tsx", "utf8");
   const today = readFileSync("app/(app)/dashboard/today-section.tsx", "utf8");
   it("both column header rows have the same minimum height; the Needs attention header is its title alone", () => {
-    expect(page).toMatch(/<div className="flex min-h-\[44px\] flex-none[^"]*lg:border-b lg:border-line lg:py-3">\s*<h2 id="needs-attention-heading"/);
-    expect(heading).toMatch(/data-testid="today-heading" className="[^"]*lg:min-h-\[44px\] lg:flex-none[^"]*lg:border-b lg:border-line[^"]*lg:py-3"/);
+    expect(page).toMatch(/<div className="flex min-h-\[44px\] flex-none[^"]*panel:border-b panel:border-line panel:py-2">\s*<h2 id="needs-attention-heading"/);
+    expect(heading).toMatch(/data-testid="today-heading" className="[^"]*panel:min-h-\[44px\] panel:flex-none[^"]*panel:border-b panel:border-line[^"]*panel:py-2"/);
     expect(page).toMatch(/<h2 id="needs-attention-heading"[\s\S]{0,200}<\/h2>\s*<\/div>\s*<PanelScroller/);
   });
   it("the day buttons stand after a title that takes all the room left, so they stay under the pointer from day to day", () => {
-    expect(heading).toMatch(/className="grid min-w-0 flex-1 basis-20 items-center">\s*\{title\}\s*[\s\S]*?<\/div>\s*\{dayNavigation\}/);
+    expect(heading).toMatch(/className="grid min-w-0 flex-1 basis-20 items-center">\s*<div className="[^"]*">\s*\{title\}\s*[\s\S]*?<\/div>\s*\{dayNavigation\}/);
   });
   it("both panels take their height from one rule and scroll their own list under the header", () => {
     expect(page).toMatch(/<section id="needs-attention"[^>]*PANEL_HEIGHT/);
@@ -148,7 +148,7 @@ describe("panel headers share one top edge (fidelity B)", () => {
     expect(page).toMatch(/<\/div>\s*<PanelScroller testId="needs-attention-scroll"/);
     expect(heading).toMatch(/<PanelScroller testId=\{TODAY_LIST_ID\}/);
     const rule = readFileSync("app/(app)/dashboard/panel-height.ts", "utf8");
-    expect(rule).toContain('"lg:max-h-[clamp(550px,calc(100dvh-6rem),700px)]"');
+    expect(rule).toContain('"panel:max-h-[clamp(550px,calc(100dvh-12rem),700px)]"');
   });
 });
 

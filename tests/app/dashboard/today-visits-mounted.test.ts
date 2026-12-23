@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement, type ReactElement } from "react";
-import { createRoot, hydrateRoot, type Root } from "react-dom/client";
-import { renderToStaticMarkup, renderToString } from "react-dom/server";
+import { createRoot, type Root } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppointmentRowProps } from "@/app/(app)/dashboard/appointment-row";
 import { buildTodayWorkflow } from "@/lib/dashboard/today-workflow";
@@ -78,8 +78,6 @@ async function show(rows: readonly AppointmentRowProps[] = DAY, now = NOW) {
 }
 const row = (id: string) => document.getElementById(`appointment-${id}`)!;
 const order = () => [...host.querySelectorAll('[id^="appointment-"]')].map((el) => el.id.slice("appointment-".length));
-const fold = () => host.querySelector<HTMLButtonElement>('[data-testid="today-finished"]');
-const showFinished = () => act(() => fold()!.click());
 const part = (id: string, testId: string) => row(id).querySelector<HTMLElement>(`[data-testid="${testId}"]`);
 const details = (id: string) => part(id, "today-row-details") as HTMLDetailsElement;
 const opener = (id: string) => part(id, "today-row-toggle") as HTMLButtonElement;
@@ -115,7 +113,6 @@ describe("a closed visit", () => {
   });
   it("offers Chart and the one step that is due, then the opener", async () => {
     await show();
-    showFinished();
     const actions = (id: string) => [...part(id, "today-row-actions")!.querySelectorAll("a, button")].map((el) => el.textContent!.trim());
     expect(actions("now")).toEqual(["Checkout", "Chart", "Details"]);
     expect(actions("later")).toEqual(["Chart", "Details"]);
@@ -174,7 +171,6 @@ describe("closed and open together lose nothing that the row had before", () => 
 describe("opening and closing", () => {
   it("starts with every visit closed, the current one marked, so the next client is on the screen too", async () => {
     await show();
-    showFinished();
     expect(["done", "now", "later"].map((id) => details(id).open)).toEqual([false, false, false]);
     expect(row("now").dataset.current).toBe("true");
   });
@@ -206,116 +202,93 @@ describe("opening and closing", () => {
   });
 });
 
-describe("the order of today's visits", () => {
+describe("the order of the visits", () => {
   const charted = { linkedSession: { sessionId: "s", hasChartedArea: true } as never };
   const paid = visit("paid", "08:00", "09:00", "completed", { ...charted, paymentState: "paid", allergies: "Latex" });
   const unpaid = visit("unpaid", "09:00", "10:00", "completed", { ...charted, paymentState: "chargeable" });
   const uncharted = visit("uncharted", "10:00", "11:00", "completed", { paymentState: "paid" });
   const over = visit("over", "11:00", "12:00", "confirmed");
   const soon = visit("soon", "13:00", "14:00", "confirmed");
-  const BUSY = [paid, unpaid, uncharted, over, DAY[1]!, soon, DAY[2]!];
+  const evening = visit("evening", "22:35", "23:20", "confirmed");
+  const BUSY = [paid, unpaid, uncharted, over, DAY[1]!, soon, DAY[2]!, evening];
+  const byTheClock = ["paid", "unpaid", "uncharted", "over", "now", "soon", "later", "evening"];
 
-  it("who waits for checkout stands first with the button, then who is here, who is next, the rest, and what is left to chart", async () => {
-    await show(BUSY);
-    expect(order()).toEqual(["unpaid", "over", "now", "soon", "later", "uncharted"]);
-    for (const id of ["unpaid", "over"]) {
-      expect(part(id, "today-row-checkout")!.textContent, id).toContain("Checkout");
-      expect(part(id, "today-row-checkout")!.querySelector("button")!.className, id).toMatch(/ bg-accent /);
+  it("is the clock, on every day, in every scope and view, however the visits arrive, and all of them are there without a press", async () => {
+    for (const arrival of [BUSY, [...BUSY].reverse(), [...BUSY.slice(4), ...BUSY.slice(0, 4)]]) {
+      for (const view of ["compact", "detailed"]) {
+        for (const isToday of [true, false]) {
+          jar.view = view;
+          const element = await section(arrival, isToday);
+          act(() => root.render(element));
+          expect(order(), `${view} ${isToday}`).toEqual(byTheClock);
+          expect([...host.querySelectorAll("li")].filter((li) => li.closest('[data-testid="today-list"]')!.firstElementChild === li.parentElement!.parentElement).length, "a line that is no visit").toBe(BUSY.length);
+          act(() => root.render(null));
+        }
+      }
     }
-    const loud = [...host.querySelectorAll('[data-testid="today-chart"]')].filter((a) => / bg-accent /.test(a.className)).map((a) => a.closest("[id]")!.id);
-    expect(loud, "Chart stands out only where it is the step that comes now").toEqual(["appointment-now", "appointment-soon"]);
+  });
+  it("knows no payment, chart, intake, status, person or checkout: every combination keeps its time", async () => {
+    const payments = ["paid", "processing", "refunded", "refund_pending", "refund_action", "refund_needs_review", "free", "chargeable", "no_session", "unavailable", "settled_cash", "settled_cash_part", "settled_waived", "settled_owing", "settled_collected_none"] as const;
+    const facts = payments.flatMap((paymentState) => ["confirmed", "completed", "no_show"].flatMap((status) => [true, false].flatMap((hasChart) => ["reviewed", "submitted", null].flatMap((intakeStatus) => ["robin", "sky"].map((who) =>
+      ({ paymentState, status, intakeStatus, who, ...(hasChart ? charted : {}) }))))));
+    const clock = (minutes: number) => new Date(Date.parse(at("00:00")) + minutes * 60_000).toISOString().slice(11, 16);
+    const rows = facts.map(({ status, who, ...over }, i) => {
+      const row = visit(`v${i}`, clock(i * 2), clock(i * 2 + 45), status, { ...over, intakeStatus: over.intakeStatus as never, isOwner: i % 3 > 0 });
+      return { ...row, appt: { ...row.appt, practitioner: { id: who, display_name: `${who} Example`, color: "" } } };
+    });
+    const mixed = rows.map((row, i) => ({ row, place: (i * 197) % rows.length })).sort((a, b) => a.place - b.place).map(({ row }) => row);
+    expect(mixed.map((row) => row.appt.id)).not.toEqual(rows.map((row) => row.appt.id));
+    const page = new DOMParser().parseFromString(renderToStaticMarkup(await section(mixed)), "text/html");
+    expect(page.querySelectorAll('[data-current="true"]').length).toBeGreaterThan(1);
+    expect([...page.querySelectorAll('[id^="appointment-"]')].map((el) => el.id)).toEqual(rows.map((row) => `appointment-${row.appt.id}`));
+  });
+  it("stays when a visit is completed, paid, charted, a no-show or reviewed while the page is open", async () => {
+    await show(BUSY);
+    const changes = [{ paymentState: "paid" }, { paymentState: "chargeable" }, charted, { intakeStatus: "submitted" }, { hasEnded: true }] as unknown as Partial<AppointmentRowProps>[];
+    for (const row of BUSY) {
+      for (const change of [...changes, ...["completed", "no_show"].map((status) => ({ appt: { ...row.appt, status } as AppointmentRowProps["appt"] }))]) {
+        await show(BUSY.map((other) => (other === row ? { ...row, ...change } : other)));
+        expect(order(), `${row.appt.id} ${Object.keys(change)[0]}`).toEqual(byTheClock);
+      }
+    }
+  });
+  it("two at the same time stand by their end, then by the practitioner's name", async () => {
+    const same = (id: string, end: string, name: string) => {
+      const row = visit(id, "15:00", end, "confirmed");
+      return { ...row, appt: { ...row.appt, practitioner: { id: name, display_name: name, color: "" } } };
+    };
+    await show([same("sky", "16:00", "Sky"), same("robin", "16:00", "Robin"), same("short", "15:30", "Sky")]);
+    expect(order()).toEqual(["short", "robin", "sky"]);
+  });
+  it("a visit that is moved to another time stands there after the next read", async () => {
+    await show(BUSY);
+    await show(BUSY.map((row) => (row === soon ? visit("soon", "20:00", "21:00", "confirmed") : row)));
+    expect(order()).toEqual(["paid", "unpaid", "uncharted", "over", "now", "later", "soon", "evening"]);
+  });
+  it("Checkout is the loud button of every visit that waits for it, in its place, and Chart where the visit is now or next", async () => {
+    await show([...BUSY, visit("owes", "07:00", "08:00", "completed", { ...charted, paymentState: "settled_owing" })]);
+    const loud = (selector: string) => [...host.querySelectorAll(`[data-testid="today-row-actions"] ${selector}`)].filter((el) => / bg-accent /.test(el.className)).map((el) => el.closest('[id^="appointment-"]')!.id.slice("appointment-".length));
+    expect(loud('[data-testid="today-row-checkout"] button')).toEqual(["owes", "unpaid", "over"]);
+    expect(loud('[data-testid="today-chart"]')).toEqual(["now", "soon"]);
     expect(row("over").textContent).toContain("Not finished");
     expect(host.querySelectorAll('[data-testid="today-next-pill"]')).toHaveLength(1);
     expect(part("soon", "today-next-pill")!.textContent).toBe("Next");
   });
-  it("a practitioner without checkout sees the visits to finish first, and a completed one needs nothing from them", async () => {
+  it("a practitioner without checkout reads the same order", async () => {
     await show(BUSY.map((v) => ({ ...v, isOwner: false })));
-    expect(order()).toEqual(["over", "now", "soon", "later", "uncharted"]);
+    expect(order()).toEqual(byTheClock);
     expect(host.querySelector('[data-testid="today-row-checkout"]')).toBeNull();
   });
-  it("finished visits are one line that names their warnings, and one press away", async () => {
-    await show(BUSY);
-    expect(fold()!.textContent).toBe("1 visit finished, 1 with an allergyShow");
-    expect(row("paid")).toBeNull();
-    showFinished();
-    expect(order().at(-1)).toBe("paid");
-    expect(fold()!.getAttribute("aria-expanded")).toBe("true");
-  });
-  it("what could not be read, and a balance that stays open, never fold away", async () => {
-    await show([{ ...paid, workflow: { ...paid.workflow!, unavailable: true } }, visit("owes", "09:00", "10:00", "completed", { ...charted, paymentState: "settled_owing" }), soon]);
-    expect(order()).toEqual(["soon", "paid", "owes"]);
-    expect(fold()).toBeNull();
-  });
-  describe("with many visits that wait for checkout", () => {
-    const line = () => host.querySelector<HTMLButtonElement>('[data-testid="today-waiting"]');
-    const morning = (count: number, over: Record<number, Parameters<typeof visit>[4]> = {}) => ["04", "05", "06", "07", "08", "09", "10", "11"].slice(8 - count)
-      .map((hour, i) => visit(`w${hour}`, `${hour}:00`, `${hour}:45`, "completed", { ...charted, paymentState: "chargeable", ...over[i] }));
-    it("two stay in sight and the older ones are one line with one press, so who is here and who is next follow at once", async () => {
-      for (const [count, first, words] of [
-        [0, [], null], [1, ["w11"], null], [2, ["w10", "w11"], null], [3, ["w10", "w11"], "1 more to check outShow"], [8, ["w10", "w11"], "6 more to check outShow"],
-      ] as const) {
-        await show([...morning(count), DAY[1]!, soon]);
-        expect(order(), String(count)).toEqual([...first, "now", "soon"]);
-        expect(line()?.textContent ?? null, String(count)).toBe(words);
-        act(() => root.render(null));
-      }
-      await show([...morning(8), DAY[1]!, soon]);
-      expect(line()!.closest("li")!.previousElementSibling!.contains(row("w11")), "directly under the two").toBe(true);
-      act(() => line()!.click());
-      expect([order(), line()!.getAttribute("aria-expanded"), line()!.textContent]).toEqual([["w10", "w11", "w04", "w05", "w06", "w07", "w08", "w09", "now", "soon"], "true", "6 more to check outHide"]);
-      expect(part("w04", "today-row-checkout")!.querySelector("button")!.className).toMatch(/ bg-accent /);
-      expect(host.textContent).not.toMatch(/[$€£]\s?\d/);
-    });
-    it("the line names what a visit behind it carries, and one paid while it is open stays under the finger", async () => {
-      const pin = { pinnedNotes: [{ id: "x", text: "Pacemaker", created_by_practitioner_id: "robin" }] } as unknown as Parameters<typeof visit>[4];
-      const day = [...morning(5, { 0: { allergies: "Latex" }, 1: pin }), DAY[1]!, soon];
-      await show([...day.slice(0, 2), { ...day[2]!, workflow: { ...day[2]!.workflow!, unavailable: true } }, ...day.slice(3)]);
-      expect(line()!.textContent).toBe("3 more to check out, 2 with an allergy or pinned note, 1 with records that could not be readShow");
-      act(() => line()!.click());
-      const before = order();
-      await show(day.map((v) => (v.appt.id === "w07" ? { ...v, paymentState: "paid" as const } : v)));
-      expect([order(), line()!.textContent, fold()]).toEqual([before, "2 more to check out, 1 with a pinned noteHide", null]);
-      act(() => line()!.click());
-      expect([order(), line()!.textContent, fold()!.textContent]).toEqual([["w10", "w11", "now", "soon"], "2 more to check out, 1 with a pinned noteShow", "1 visit finished, 1 with an allergyShow"]);
-    });
-    it("a link to a visit behind the line opens the line", async () => {
-      window.history.replaceState(null, "", "/dashboard#appointment-w04");
-      const html = renderToString(await section([...morning(8), soon]));
-      expect(html).not.toContain("appointment-w04");
-      const element = await section([...morning(8), soon]);
-      act(() => root.unmount());
-      host.innerHTML = html;
-      act(() => { root = hydrateRoot(host, element); });
-      expect([line()!.getAttribute("aria-expanded"), !!row("w04")]).toEqual(["true", true]);
-    });
-    it("somebody who takes no payments reads what they have to do", async () => {
-      await show([...["04", "05", "06"].map((hour) => visit(`o${hour}`, `${hour}:00`, `${hour}:45`, "confirmed", { isOwner: false })), { ...soon, isOwner: false }]);
-      expect([order(), line()!.textContent]).toEqual([["o05", "o06", "soon"], "1 more to finishShow"]);
-    });
-  });
-  it("a finished visit with only a pinned note is named in the line", async () => {
-    await show([{ ...paid, appt: { ...paid.appt, client: { ...paid.appt.client!, allergies: null } }, pinnedNotes: [{ id: "x", text: "Pacemaker", created_by_practitioner_id: "robin" }] as never }, soon]);
-    expect(fold()!.textContent).toBe("1 visit finished, 1 with a pinned noteShow");
-  });
-  it("a day that is all done is one calm line", async () => {
-    await show([paid, visit("second", "09:00", "10:00", "completed", { ...charted, paymentState: "paid" })]);
-    expect(order()).toEqual([]);
-    expect(fold()!.textContent).toContain("All 2 visits finished");
-  });
-  it("after a checkout the visit stays under the finger until the page is opened again", async () => {
-    await show(BUSY);
-    await show(BUSY.map((v) => (v === unpaid ? { ...unpaid, paymentState: "paid" as const } : v)));
-    expect(order()).toEqual(["unpaid", "over", "now", "soon", "later", "uncharted"]);
-    act(() => root.render(null));
-    await show(BUSY.map((v) => (v === unpaid ? { ...unpaid, paymentState: "paid" as const } : v)));
-    expect(order()).toEqual(["over", "now", "soon", "later", "uncharted"]);
-  });
-  it("another day keeps the order of the clock, folds nothing and calls nobody next", async () => {
+  it("another day calls nobody next and has no now to jump to", async () => {
     const element = await section(BUSY, false);
     act(() => root.render(element));
-    expect(order()).toEqual(BUSY.map((v) => v.appt.id));
-    expect(fold()).toBeNull();
-    expect(host.querySelector('[data-testid="today-next-pill"]')).toBeNull();
+    expect(host.querySelector('[data-testid="today-next-pill"], [data-testid="today-jump-to-now"]')).toBeNull();
+  });
+  it("only a visit that is over in the records is quieter, and its warnings, note and button are not", async () => {
+    await show([{ ...unpaid, appt: { ...unpaid.appt, client: { ...unpaid.appt.client!, allergies: "Latex" } }, pinnedNotes: [{ id: "x", text: "Pacemaker", created_by_practitioner_id: "robin" }] as never }, over, DAY[1]!, soon]);
+    expect([...host.querySelectorAll("[data-finished]")].map((el) => el.id)).toEqual(["appointment-unpaid"]);
+    const quiet = [...row("unpaid").querySelectorAll('[class*="data-[finished=true]"]')].map((el) => el.textContent);
+    expect(quiet).toEqual(["9:00 AM10:00 AM", "Client unpaid"]);
   });
 });
 
@@ -323,7 +296,6 @@ describe("the choice between Compact and Detailed", () => {
   const choice = (label: string) => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="today-view"] button')].find((b) => b.textContent === label)!;
   it("Detailed opens every visit that is not finished and the server keeps it for the next page", async () => {
     await show();
-    showFinished();
     act(() => choice("Compact").click());
     expect(chosen.views, "a press on the view in use asks for nothing").toEqual([]);
     act(() => choice("Detailed").click());
@@ -348,14 +320,14 @@ describe("a visit that becomes the present one", () => {
     vi.setSystemTime(NOW.getTime() + count * 60_000);
     vi.advanceTimersByTime(30_000);
   });
-  it("gets its marking, its button moves up, and nothing opens or moves by itself", async () => {
+  it("gets its marking and its button, and nothing opens or moves by itself", async () => {
     await show();
     expect(part("later", "today-next-pill")).not.toBeNull();
     minutes(171);
     expect([row("later").dataset.current, details("later").open]).toEqual(["true", false]);
     expect(part("later", "today-next-pill")).toBeNull();
     expect(inClosedPart("later", "today-row-checkout")).toBe(true);
-    expect(order()).toEqual(["now", "later"]);
+    expect(order()).toEqual(["done", "now", "later"]);
   });
 });
 
@@ -410,13 +382,12 @@ describe("what a person has open in a visit", () => {
     await pass(31_000);
     expect([sheet.isConnected, row("soon").dataset.current]).toEqual([true, "true"]);
   });
-  it("a pinned note half written stays in every place a visit can stand, also when its payment changes meanwhile", async () => {
+  it("a pinned note half written stays, also when the payment of its visit changes or another visit is added meanwhile", async () => {
     const charted = { linkedSession: { sessionId: "s", hasChartedArea: true } as never };
-    const waiting = ["04", "05", "06"].map((hour) => visit(`w${hour}`, `${hour}:00`, `${hour}:45`, "completed", { ...charted, paymentState: "chargeable" }));
-    const day = [...waiting, visit("paid", "07:00", "08:00", "completed", { ...charted, paymentState: "paid" }), ...DAY.slice(1)];
+    const day = [visit("owed", "06:00", "06:45", "completed", { ...charted, paymentState: "chargeable" }), visit("paid", "07:00", "08:00", "completed", { ...charted, paymentState: "paid" }), ...DAY.slice(1)];
     await show(day);
-    for (const line of host.querySelectorAll<HTMLButtonElement>('[data-testid="today-waiting"], [data-testid="today-finished"]')) act(() => line.click());
-    const fields = ["w04", "w06", "paid", "now", "later"].map((id) => {
+    const ids = ["owed", "paid", "now", "later"];
+    const fields = ids.map((id) => {
       act(() => opener(id).click());
       act(() => row(id).querySelector<HTMLButtonElement>("[data-add-pin]")!.click());
       const field = row(id).querySelector("textarea")!;
@@ -424,8 +395,9 @@ describe("what a person has open in a visit", () => {
       return field;
     });
     await pass(3 * 60 * 60_000);
-    await show([...day].reverse().map((v) => ({ ...v, paymentState: v.paymentState === "paid" ? "chargeable" as const : v.appt.status === "completed" ? "paid" as const : v.paymentState })));
-    expect(fields.map((field) => [field.isConnected, field.value])).toEqual(["w04", "w06", "paid", "now", "later"].map((id) => [true, `half a note for ${id}`]));
+    await show([visit("new", "05:00", "05:30", "confirmed"), ...[...day].reverse().map((v) => ({ ...v, paymentState: v.paymentState === "paid" ? "chargeable" as const : v.appt.status === "completed" ? "paid" as const : v.paymentState }))]);
+    expect(order()).toEqual(["new", ...ids]);
+    expect(fields.map((field) => [field.isConnected, field.value])).toEqual(ids.map((id) => [true, `half a note for ${id}`]));
   });
 });
 

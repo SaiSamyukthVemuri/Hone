@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useMemo, type ReactNode } from "react";
+import { isFinished } from "@/lib/dashboard/today-list";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { NAV_ROW_FOCUS, UI_TRANSITION, cx } from "@/components/ui/control-base";
@@ -30,8 +31,9 @@ export function TodayRow({ id, children }: { id: string; children: ReactNode }) 
           data-testid={isCurrent ? "today-current-row" : undefined}
           data-current={isCurrent ? "true" : undefined}
           data-open={open}
+          data-finished={row && isFinished(row) ? "true" : undefined}
           className={cx(
-            "group/visit scroll-mt-20 min-w-0 max-w-full py-3 pr-4 max-lg:scroll-mt-40",
+            "group/visit scroll-mt-20 min-w-0 max-w-full py-2.5 pr-4 page:scroll-mt-40",
             NAV_ROW_FOCUS,
             isCurrent
               ? "border-l-4 border-l-accent bg-surface-sunken pl-3 dark:border-l-blue-400 dark:bg-blue-950/40 dark:hover:bg-blue-950/60"

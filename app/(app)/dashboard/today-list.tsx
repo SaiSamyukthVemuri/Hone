@@ -2,24 +2,21 @@
 
 import { startTransition, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useMountedByClient } from "@/components/motion/mounted-by-client";
-import {
-  anchorRow, foldsAtOpening, foldsNow, isRowOpen, keepOrder, openingRows, rowsAt, sortFold, todayLines,
-  type FoldsShown, type OpenRows, type TodayRow, type TodayView, type WaitingFor,
-} from "@/lib/dashboard/today-list";
+import { aroundNow, isRowOpen, openingRows, rowsAt, type OpenRows, type TodayRow, type TodayView } from "@/lib/dashboard/today-list";
 import { forgetTodayPlace, readTodayPlace, saveTodayPlace, type TodayPlace } from "@/lib/dashboard/today-place";
 import { chooseTodayViewAction } from "./choice-actions";
 import { TodayListContext, type TodayListState } from "./today-context";
 import {
-  PEEK, ROW_ID, WIDE_SCREEN, cameBackHere, firstVisibleRow, forgetGoingBack, isWideScreen, keepsItsOwnPlace, openingScript,
-  pageWasReopened, placedByScript, putRowAt, rowElement, rowOf, rowToHold, scrollToRow, scrolledTo, startsAtOrBelowTop, tabStorage, type Spot,
+  PANEL_SCREEN, ROW_ID, cameBackHere, coveredAbove, firstVisibleRow, forgetGoingBack, keepsItsOwnPlace, listScrollsItself, movedByHand, openingScript, openingSpot,
+  pageWasReopened, putRowAt, rowElement, rowOf, rowToHold, scrollToSpot, scrolledTo, spotAroundNow, startsAtOrBelowTop, tabStorage, type Spot,
 } from "./today-position";
 
 const CLOCK_MS = 30_000;
 export const TODAY_LIST_ID = "today-list";
 
-type Target = { row: string | null; offset: number; pageTop: number | null };
+type Target = { row: string | null; offset: number; pageTop: number | null; opening: boolean };
 
-const targetOf = (place: TodayPlace): Target => ({ row: place.row, offset: place.offset, pageTop: place.pageTop });
+const targetOf = (place: TodayPlace): Target => ({ row: place.row, offset: place.offset, pageTop: place.pageTop, opening: true });
 const openAsLeft = (rows: readonly TodayRow[], place: TodayPlace): OpenRows =>
   Object.fromEntries(rows.map((row) => [row.id, place.open.includes(row.id)]));
 
@@ -58,16 +55,10 @@ function openWithoutMotion(list: HTMLElement): void {
   requestAnimationFrame(() => requestAnimationFrame(() => delete list.dataset.still));
 }
 
-function coveredAbove(heading: HTMLElement | null): number {
-  if (!heading) return 0;
-  return (Number.parseFloat(getComputedStyle(heading).top) || 0) + heading.offsetHeight;
-}
-
-export function TodayList({ rows: given, savedView, isToday, waitingFor, serverNow, placeKey, children }: {
+export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey, children }: {
   rows: readonly TodayRow[];
   savedView: TodayView;
   isToday: boolean;
-  waitingFor: WaitingFor;
   serverNow: number;
   placeKey: string;
   children: ReactNode;
@@ -75,31 +66,24 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
   const mountedByClient = useMountedByClient();
   const [openedByClient] = useState(mountedByClient);
   const now = useClock(serverNow, given, isToday, openedByClient);
-  const [orderAtOpening] = useState(() => given.map((row) => row.id));
-  const [folds, setFolds] = useState(() => foldsAtOpening(given, isToday));
-  const rows = useMemo(() => {
-    const byId = new Map(rowsAt(given, now, isToday).map((row) => [row.id, row]));
-    return keepOrder([...byId.keys()], orderAtOpening).map((id) => byId.get(id)!);
-  }, [given, now, isToday, orderAtOpening]);
+  const rows = useMemo(() => rowsAt(given, now, isToday), [given, now, isToday]);
+  const around = useMemo(() => aroundNow(rows, isToday), [rows, isToday]);
+  const [aroundAtOpening] = useState(around);
 
   const [place] = useState(() => (openedByClient ? readTodayPlace(tabStorage(), placeKey, cameBackHere()) : null));
   const [view, setView] = useState<TodayView>(savedView);
   const [open, setOpen] = useState<OpenRows>(() => (place ? openAsLeft(rows, place) : openingRows(rows, view)));
-  const [shown, setShown] = useState<FoldsShown>(place?.shown ?? { waiting: false, finished: false });
   const [target, setTarget] = useState<Target | null>(place && targetOf(place));
   const [nowInView, setNowInView] = useState(true);
 
   const list = useRef<HTMLDivElement>(null);
-  const heading = useRef<HTMLDivElement>(null);
   const held = useRef<(Spot & { scrolledTo: number }) | null>(null);
   const throughRow = useRef(false);
+  const positioned = useRef(false);
 
-  const lines = useMemo(() => todayLines(rows, foldsNow(folds, shown, rows), shown, waitingFor), [rows, folds, shown, waitingFor]);
-  const anchor = anchorRow(rows, lines, isToday)?.id ?? null;
-
-  const latest = useRef({ rows, view, open, folds, shown });
+  const latest = useRef({ rows, view, open });
   useLayoutEffect(() => {
-    latest.current = { rows, view, open, folds, shown };
+    latest.current = { rows, view, open };
   });
 
   const remember = useCallback((inUse: string | null = null) => {
@@ -118,34 +102,36 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
   useLayoutEffect(() => {
     const box = list.current;
     if (box) delete box.dataset.placing;
+    if (positioned.current) return;
+    positioned.current = true;
     const store = tabStorage();
     const left = openedByClient ? null : readTodayPlace(store, placeKey, pageWasReopened());
     forgetTodayPlace(store);
     forgetGoingBack();
     if (!box) return;
-    const linked = latest.current.rows.find((row) => window.location.hash === `#${ROW_ID}${row.id}`)?.id;
     if (left) {
-      const moved = placedByScript(box) === "moved" ? firstVisibleRow(box) : null;
+      const moved = movedByHand(box) ? firstVisibleRow(box) : null;
       openWithoutMotion(box);
       setOpen(openAsLeft(latest.current.rows, left));
-      setShown(left.shown);
-      setTarget(moved ? { ...moved, pageTop: null } : targetOf(left));
-    } else if (linked) {
-      const { waiting, finished } = latest.current.folds;
-      setShown({ waiting: waiting.has(linked), finished: finished.has(linked) });
+      setTarget(moved ? { ...moved, pageTop: null, opening: false } : targetOf(left));
+      return;
     }
-  }, [openedByClient, placeKey]);
+    const linked = latest.current.rows.some((row) => window.location.hash === `#${ROW_ID}${row.id}`);
+    if (place || linked || movedByHand(box) || !aroundAtOpening) return;
+    const spot = openingSpot(box, aroundAtOpening);
+    if (spot) setTarget({ ...spot, pageTop: null, opening: true });
+  }, [openedByClient, placeKey, place, aroundAtOpening]);
 
   useLayoutEffect(() => {
     const box = list.current;
     if (!target || !box) return;
     const apply = () => {
-      if (target.pageTop !== null && (isWideScreen() || target.row === null)) window.scrollTo({ top: target.pageTop, behavior: "instant" });
+      if (target.pageTop !== null && (listScrollsItself() || target.row === null)) window.scrollTo({ top: target.pageTop, behavior: "instant" });
       if (target.row !== null) putRowAt(box, { row: target.row, offset: target.offset });
       remember();
     };
     apply();
-    if (target.pageTop === null) return;
+    if (!target.opening) return;
     // Constraint: the router scrolls the page to its top after this commit, so place it again before the paint.
     const frame = requestAnimationFrame(apply);
     return () => cancelAnimationFrame(frame);
@@ -158,9 +144,9 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
     if (!box) return;
     const grown = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(hold);
     if (box.firstElementChild) grown?.observe(box.firstElementChild);
-    const wide = window.matchMedia(WIDE_SCREEN);
+    const panel = window.matchMedia(PANEL_SCREEN);
     const turned = () => {
-      if (wide.matches && held.current) putRowAt(box, { row: held.current.row, offset: PEEK });
+      if (panel.matches && held.current) putRowAt(box, { row: held.current.row, offset: 0 });
       remember();
     };
     const scrolled = () => {
@@ -168,12 +154,12 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
     };
     box.addEventListener("scroll", scrolled, { passive: true });
     window.addEventListener("scroll", scrolled, { passive: true });
-    wide.addEventListener("change", turned);
+    panel.addEventListener("change", turned);
     return () => {
       grown?.disconnect();
       box.removeEventListener("scroll", scrolled);
       window.removeEventListener("scroll", scrolled);
-      wide.removeEventListener("change", turned);
+      panel.removeEventListener("change", turned);
     };
   }, [hold, remember]);
 
@@ -181,7 +167,7 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
     const box = list.current;
     const save = () => {
       if (!box) return;
-      const { rows: current, view: shownAs, open: chosen, shown: foldsShown } = latest.current;
+      const { rows: current, view: shownAs, open: chosen } = latest.current;
       const spot = firstVisibleRow(box);
       saveTodayPlace(tabStorage(), {
         key: placeKey,
@@ -190,7 +176,6 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
         offset: spot?.offset ?? 0,
         pageTop: window.scrollY,
         open: current.filter((row) => isRowOpen(row, shownAs, chosen)).map((row) => row.id),
-        shown: foldsShown,
       });
     };
     const shownAgain = (event: PageTransitionEvent) => {
@@ -215,27 +200,28 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
     };
   }, [placeKey, remember]);
 
+  const nowId = around?.now ?? null;
   useEffect(() => {
     const box = list.current;
-    const row = anchor === null ? null : rowElement(anchor);
+    const row = nowId === null ? null : rowElement(nowId);
     if (!box || !row || typeof IntersectionObserver === "undefined") return;
-    const wide = window.matchMedia(WIDE_SCREEN);
+    const panel = window.matchMedia(PANEL_SCREEN);
     let seen: IntersectionObserver | null = null;
     const watch = () => {
       seen?.disconnect();
       seen = new IntersectionObserver((entries) => setNowInView(entries.at(-1)?.isIntersecting ?? true), {
-        root: wide.matches ? box : null,
-        rootMargin: `${wide.matches ? -24 : -Math.round(coveredAbove(heading.current))}px 0px -24px`,
+        root: panel.matches ? box : null,
+        rootMargin: `${panel.matches ? -24 : -Math.round(coveredAbove(box))}px 0px -24px`,
       });
       seen.observe(row);
     };
     watch();
-    wide.addEventListener("change", watch);
+    panel.addEventListener("change", watch);
     return () => {
       seen?.disconnect();
-      wide.removeEventListener("change", watch);
+      panel.removeEventListener("change", watch);
     };
-  }, [anchor]);
+  }, [nowId]);
 
   const state = useMemo<TodayListState>(() => {
     const byId = new Map(rows.map((row) => [row.id, row]));
@@ -249,7 +235,7 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
         if (box) openWithoutMotion(box);
         setView(next);
         setOpen(openingRows(rows, next));
-        if (spot) setTarget({ row: spot.row, offset: Math.max(spot.offset, 0), pageTop: null });
+        if (spot) setTarget({ row: spot.row, offset: Math.max(spot.offset, 0), pageTop: null, opening: false });
       },
       row: (id) => byId.get(id),
       isOpen(id) {
@@ -261,29 +247,22 @@ export function TodayList({ rows: given, savedView, isToday, waitingFor, serverN
         if (box && !startsAtOrBelowTop(box, id)) openWithoutMotion(box);
         setOpen((chosen) => ({ ...chosen, [id]: next }));
       },
-      lines,
-      toggleFold(name) {
-        held.current = null;
-        setFolds(sortFold(folds, name, rows));
-        setShown({ ...shown, [name]: !shown[name] });
-      },
       now: {
-        exists: anchor !== null,
+        exists: around !== null,
         inView: nowInView,
         jump() {
           const box = list.current;
-          const row = anchor === null ? null : rowElement(anchor);
-          if (!box || !row) return;
-          scrollToRow(box, row, coveredAbove(heading.current) + 8);
-          row.focus({ preventScroll: true });
+          const spot = box && around && spotAroundNow(box, around);
+          if (!spot) return;
+          scrollToSpot(box, spot);
+          rowElement(around.now)?.focus({ preventScroll: true });
         },
       },
       list,
-      heading,
       openedByServer: !openedByClient,
-      openingScript: openingScript(TODAY_LIST_ID, placeKey),
+      openingScript: openingScript(TODAY_LIST_ID, placeKey, aroundAtOpening),
     };
-  }, [rows, view, open, folds, shown, lines, anchor, nowInView, openedByClient, placeKey]);
+  }, [rows, view, open, around, nowInView, openedByClient, placeKey, aroundAtOpening]);
 
   return <TodayListContext value={state}>{children}</TodayListContext>;
 }

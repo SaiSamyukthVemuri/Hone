@@ -658,8 +658,8 @@ export default async function DashboardPage({
         }
         dateLabel={daySubLabel(selectedDayLocal, todayLocal) && (
           <p className="text-sm text-neutral-600 dark:text-neutral-400">
-            <span className="sm:hidden">{shortDayLabel(selectedDayLocal)}</span>
-            <span className="max-sm:hidden">{daySubLabel(selectedDayLocal, todayLocal)}</span>
+            <span className="xl:hidden">{shortDayLabel(selectedDayLocal)}</span>
+            <span className="max-xl:hidden">{daySubLabel(selectedDayLocal, todayLocal)}</span>
           </p>
         )}
         dayNavigation={
@@ -776,12 +776,12 @@ export default async function DashboardPage({
         emptyDay={<EmptyDayState selectedDay={selectedDayLocal} todayLocal={todayLocal} />}
       />
       <section id="needs-attention" aria-labelledby="needs-attention-heading" className={cx("flex min-w-0 scroll-mt-20 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800", PANEL_HEIGHT)}>
-        <div className="flex min-h-[44px] flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-3 lg:border-b lg:border-line lg:py-3">
+        <div className="flex min-h-[44px] flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-3 panel:border-b panel:border-line panel:py-2">
           <h2 id="needs-attention-heading" className="text-lg font-semibold tracking-tight">
             Needs attention
           </h2>
         </div>
-        <PanelScroller testId="needs-attention-scroll" className="flex flex-col gap-3 p-4 max-lg:pt-3">
+        <PanelScroller testId="needs-attention-scroll" className="flex flex-col gap-3 p-4 page:pt-3">
           <Suspense
             key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}
             fallback={<NeedsAttentionSkeleton />}

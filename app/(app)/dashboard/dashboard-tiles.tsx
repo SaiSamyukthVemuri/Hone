@@ -12,6 +12,7 @@ import type { NoOpenTime, OpenTime } from "@/lib/dashboard/open-time";
 import { NO_NEXT_BOOKING_HREF } from "@/lib/dashboard/no-next-visit";
 import type { DayMinutes, DaysAhead, TodayTile } from "@/lib/dashboard/tile-figures";
 import { UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
+import { lengthUnlessNamed } from "@/lib/dashboard/visit-length";
 
 import { StartsIn } from "./starts-in";
 
@@ -108,7 +109,7 @@ async function NextCard({ ahead, label, clock, calendarHref }: { ahead: Failable
         note={next && starts ? (
           <span className="flex min-w-0 max-sm:flex-col max-sm:gap-1 sm:gap-1.5">
             <span className="shrink-0 font-medium text-fg">{inDays === 0 ? <StartsIn startsAt={next.startsAt} now={clock.now.getTime()} /> : inDays === 1 ? "Tomorrow" : weekday(starts, clock, "long")}</span>{" "}
-            <span className="min-w-0 truncate">{[`${next.minutes} min`, next.service].filter(Boolean).join(" ")}</span>
+            <span className="min-w-0 truncate">{[lengthUnlessNamed(next.service, next.minutes), next.service].filter(Boolean).join(" ")}</span>
           </span>
         ) : "In the next 7 days"}
         foot="history"

@@ -64,7 +64,7 @@ describe("compact row layout pins (OPS 1308: full-width visit information)", () 
   });
   it("the intake pill sits on the name line, ahead of the service line", () => {
     expect(row.indexOf("<IntakePill")).toBeGreaterThan(row.indexOf("{nextAction.chip && ("));
-    expect(row.indexOf("<IntakePill")).toBeLessThan(row.indexOf("{serviceName && <span>{serviceName}</span>}"));
+    expect(row.indexOf("<IntakePill")).toBeLessThan(row.indexOf("{[serviceName, modality,"));
   });
   it("pinned notes and details are indented to the text column (80px time cell + 12px gap)", () => {
     expect(actionsFile).toMatch(/UNDER_VISIT_TEXT = "pl-\[clamp\([^"]*,5\.75rem\)\]"/);

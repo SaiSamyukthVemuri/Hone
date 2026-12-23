@@ -10,7 +10,7 @@ function memory(): Storage {
 }
 const KEY = todayPlaceKey({ studioId: "s1", practitionerId: "p1", day: "2026-11-02", scope: "mine" });
 const place = (over: Partial<TodayPlace> = {}): TodayPlace => ({
-  key: KEY, throughRow: true, row: "a7", offset: -12, pageTop: 120, open: ["a7"], shown: { waiting: false, finished: false }, ...over,
+  key: KEY, throughRow: true, row: "a7", offset: -12, pageTop: 120, open: ["a7"], ...over,
 });
 
 describe("the place in today's list", () => {

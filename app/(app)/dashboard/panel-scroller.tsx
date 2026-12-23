@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { UI_TRANSITION, cx } from "@/components/ui/control-base";
 
-const EDGE = cx("pointer-events-none absolute inset-x-0 z-20 h-2.5 from-fg/12 to-transparent max-lg:hidden", UI_TRANSITION);
+const EDGE = cx("pointer-events-none absolute inset-x-0 z-20 h-2.5 from-fg/12 to-transparent page:hidden", UI_TRANSITION);
 
 export function PanelScroller({ testId, box, placing = false, className, children }: {
   testId: string;
@@ -36,8 +36,8 @@ export function PanelScroller({ testId, box, placing = false, className, childre
   }, [area]);
 
   return (
-    <div className="relative min-w-0 lg:flex lg:min-h-0 lg:flex-1 lg:flex-col">
-      <div ref={area} data-testid={testId} data-placing={placing ? "" : undefined} suppressHydrationWarning={placing} className="panel-scroll min-w-0 lg:min-h-0 lg:flex-1">
+    <div className="relative min-w-0 panel:flex panel:min-h-0 panel:flex-1 panel:flex-col">
+      <div ref={area} data-testid={testId} data-placing={placing ? "" : undefined} suppressHydrationWarning={placing} className="panel-scroll min-w-0 panel:min-h-0 panel:flex-1">
         <div className={className}>{children}</div>
       </div>
       <span aria-hidden="true" className={cx(EDGE, "top-0 bg-linear-to-b", more.above ? "opacity-100" : "opacity-0")} />

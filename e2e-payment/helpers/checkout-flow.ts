@@ -1,5 +1,4 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { showFinishedVisits } from "../../e2e/helpers/today-row";
 
 // Shared quick-checkout UI steps for the payment browser E2E specs. These drive
 // the REAL modal + the REAL prepare/execute server actions; nothing bypasses the
@@ -39,9 +38,8 @@ export function modalOf(page: Page): Locator {
 }
 
 // Open checkout from the current surface (dashboard or calendar — same testid on
-// both) and wait for the modal. On the dashboard a paid or refunded visit can stand behind the "finished" line.
+// both) and wait for the modal.
 export async function openCheckout(page: Page): Promise<Locator> {
-  await showFinishedVisits(page);
   return openCardCheckout(page, page.getByTestId("checkout-button"));
 }
 

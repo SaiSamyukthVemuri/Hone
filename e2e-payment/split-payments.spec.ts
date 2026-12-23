@@ -14,7 +14,6 @@ import { openCheckout } from "./helpers/checkout-flow";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import type { TestInfo } from "@playwright/test";
-import { showFinishedVisits } from "../e2e/helpers/today-row";
 
 /** An iPhone-sized screenshot, attached to the report and, when HONE_E2E_EVIDENCE_DIR is set, written there (a passing test keeps no attachment files). */
 async function shot(page: Page, testInfo: TestInfo, name: string) {
@@ -170,7 +169,6 @@ test("the $225 example: lost response after Stripe accepts, then cash once, tran
   await expect.poll(async () => (await attempts()).map((a) => a.status), { timeout: 30_000 }).toEqual(["succeeded", "succeeded"]);
   await markCardsLive(); // CHANGED (Sam, 28 Nov 2026): the second card is a test payment too; it must stand for real money for the visit to read Paid
   await page.goto("/dashboard");
-  await showFinishedVisits(page);
   await expect(page.getByTestId("appointment-payment-paid")).toBeVisible(); // $100 + $50 cash + $75 card = $225: now Paid
   expect(pis()).toHaveLength(2); // $100 and $75: no duplicate anywhere
   await expect.poll(receipts, { timeout: 30_000 }).toBe(2); // one receipt per card payment
@@ -190,7 +188,6 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
   // Fully paid: the visit leaves Checkout, so read the outcome from the database and the reloaded roster, not from a modal that closes.
   await expect.poll(async () => (await externals()).map((e) => e.state), { timeout: 30_000 }).toEqual(["confirmed"]);
   await page.goto("/dashboard");
-  await showFinishedVisits(page);
   await expect(page.getByTestId("appointment-payment-paid")).toBeVisible();
   await expect(page.getByRole("button", { name: "Checkout", exact: true })).toHaveCount(0); // no charge button, but a way back in to manage the paid visit
   await expect(page.getByRole("button", { name: "Manage payments", exact: true })).toHaveCount(1);
@@ -201,7 +198,6 @@ test("a transfer confirmed settles the bill and nothing is charged", async ({ pa
   const viewport = { width: 375, height: 667 };
   await page.setViewportSize(viewport);
   await page.goto("/dashboard");
-  await showFinishedVisits(page);
   const wrapper = page.getByTestId("today-row-actions").getByTestId("today-row-checkout");
   await expect(wrapper, "the checkout wrapper holds the billed entry").toHaveCount(1);
   for (const [label, control] of [

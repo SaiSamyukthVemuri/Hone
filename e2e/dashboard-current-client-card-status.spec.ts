@@ -9,7 +9,7 @@ import {
   seedE2eCardOnFileCapability,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
-import { openVisit, showVisit } from "./helpers/today-row";
+import { openVisit } from "./helpers/today-row";
 const T = 30_000;
 function row(page: Page, clientName: string): Locator {
   return page.locator("li").filter({ hasText: clientName }).first();
@@ -81,7 +81,6 @@ test.describe("Today row: current client, card status, one-tap actions", () => {
       ).toHaveCount(0);
     });
     await test.step("a NO-SHOW inside the interval is NOT current", async () => {
-      await showVisit(row(page, noShow.name), T);
       await expect(
         row(page, noShow.name).getByTestId("today-current-pill"),
       ).toHaveCount(0);
@@ -102,7 +101,6 @@ test.describe("Today row: current client, card status, one-tap actions", () => {
     });
     await loginAsOwner(page, seed);
     await openDashboard(page);
-    await showVisit(row(page, finishedEarly.name), T);
     await expect(
       row(page, finishedEarly.name).getByTestId("today-current-pill"),
     ).toHaveCount(0);
@@ -350,26 +348,26 @@ test.describe("a full day beside Needs attention", () => {
         status: i < 4 ? "no_show" : "confirmed",
       }));
     }
-    return { visits, noShow: visits[0]!, older: visits[4]!, due: visits[5]!, now: visits[7]!, next: visits[8]! };
+    return { visits, byTime: visits.map((visit) => visit.appointmentId), first: visits[0]!, due: visits[6]!, now: visits[7]!, next: visits[8]! };
   }
   const visitRow = (page: Page, visit: { appointmentId: string }) => page.locator(`#appointment-${visit.appointmentId}`);
   const todayList = (page: Page) => page.getByTestId("today-list");
   const inList = (page: Page, visit: { appointmentId: string }) => visitRow(page, visit).evaluate((row) => {
     const list = document.querySelector('[data-testid="today-list"]')!.getBoundingClientRect();
     const box = row.getBoundingClientRect();
-    return { top: Math.round(box.top - list.top), visible: box.top >= list.top - 1 && box.top < list.bottom };
+    return { top: Math.round(box.top - list.top), whole: box.top >= list.top - 1 && box.bottom <= list.bottom + 1 };
   });
   const listScroll = (page: Page) => todayList(page).evaluate((list) => ({ top: Math.round(list.scrollTop), scrolls: list.scrollHeight > list.clientHeight + 1 }));
   const orderOnPage = (page: Page) => page.locator('[id^="appointment-"]').evaluateAll((rows) => rows.map((row) => row.id.replace("appointment-", "")));
 
   test.describe("desktop", () => {
     test.use({ viewport: { width: 1440, height: 900 } });
-    test("both panels are equally high, and the day starts with who waits for checkout, who is here and who is next", async ({ page }) => {
+    test("both panels are equally high, every visit stands in the order of the clock, and the list opens around now", async ({ page }) => {
       const seed = await seedE2eStudio();
-      const { visits, noShow, older, due, now, next } = await seedFullDay(seed);
+      const { visits, byTime, first, due, now, next } = await seedFullDay(seed);
       await loginAsOwner(page, seed);
       await openDashboard(page);
-      await expect(visitRow(page, due)).toBeVisible({ timeout: T });
+      await expect(visitRow(page, now)).toBeVisible({ timeout: T });
 
       await test.step("equal panels, one scrolling list, no page jump", async () => {
         const today = (await page.locator("#appointments").boundingBox())!;
@@ -378,48 +376,29 @@ test.describe("a full day beside Needs attention", () => {
         expect(Math.abs(today.y - attention.y)).toBeLessThanOrEqual(1);
         expect(today.height).toBeGreaterThanOrEqual(549);
         expect(today.height).toBeLessThanOrEqual(701);
-        expect(await listScroll(page)).toEqual({ top: 0, scrolls: true });
+        expect((await listScroll(page)).scrolls).toBe(true);
         expect(await page.evaluate(() => window.scrollY)).toBe(0);
       });
 
-      await test.step("without scrolling: the visit to check out with its button, the present client and the next one", async () => {
-        expect(await orderOnPage(page)).toEqual(visits.slice(5).map((visit) => visit.appointmentId));
-        for (const visit of [due, now, next]) await expect(visitRow(page, visit).getByTestId("today-row-client-name")).toBeInViewport();
+      await test.step("without a click: every visit by start time, the visit before now, the present client and the next one in view", async () => {
+        expect(await orderOnPage(page)).toEqual(byTime);
+        await expect.poll(async () => (await listScroll(page)).top).toBeGreaterThan(0);
+        for (const visit of [due, now, next]) await expect.poll(async () => (await inList(page, visit)).whole).toBe(true);
         await expect(visitRow(page, due).getByRole("button", { name: "Checkout", exact: true })).toBeInViewport();
         await expect(visitRow(page, now).getByTestId("today-current-pill")).toBeInViewport();
         await expect(visitRow(page, next).getByTestId("today-next-pill")).toBeInViewport();
         expect(await page.locator('[id^="appointment-"][data-open="true"]').count()).toBe(0);
       });
 
-      await test.step("the no-shows are one line, and one press shows them", async () => {
-        const line = page.getByTestId("today-finished");
-        await expect(line).toContainText("4 visits finished");
-        await expect(visitRow(page, noShow)).toHaveCount(0);
-        await line.click();
-        await expect(visitRow(page, noShow)).toContainText("No-show");
-        await line.click();
-        await expect(visitRow(page, noShow)).toHaveCount(0);
-      });
-
-      await test.step("the visit that waits longest is one line under the two that finished last, and one press shows it", async () => {
-        const line = page.getByTestId("today-waiting");
-        await expect(line).toContainText("1 more to check out");
-        await expect(visitRow(page, older)).toHaveCount(0);
-        await line.click();
-        await expect(visitRow(page, older).getByRole("button", { name: "Checkout", exact: true })).toBeInViewport();
-        await expect(line).toBeInViewport();
-        await line.click();
-        await expect(visitRow(page, older)).toHaveCount(0);
-      });
-
-      await test.step("Jump to now shows only while the visits that are due are out of view, and brings them back", async () => {
+      await test.step("scrolling up reaches the first visit of the day, and Jump to now brings the present client back", async () => {
         const jump = page.getByTestId("today-jump-to-now");
-        await todayList(page).evaluate((list) => { list.scrollTop = 0; });
         await expect(jump).toBeHidden();
-        await todayList(page).evaluate((list) => { list.scrollTop = list.scrollHeight; });
+        await todayList(page).evaluate((list) => { list.scrollTop = 0; });
+        await expect.poll(async () => (await inList(page, first)).whole).toBe(true);
+        await expect(visitRow(page, first)).toContainText("No-show");
         await expect(jump).toBeVisible();
         await jump.click();
-        await expect.poll(async () => (await inList(page, due)).visible).toBe(true);
+        await expect.poll(async () => (await inList(page, now)).whole).toBe(true);
         await expect(jump).toBeHidden();
       });
 
@@ -428,7 +407,7 @@ test.describe("a full day beside Needs attention", () => {
           const list = row.closest('[data-testid="today-list"]')!;
           list.scrollTop += row.getBoundingClientRect().top - list.getBoundingClientRect().top;
         });
-        await expect.poll(async () => (await inList(page, due)).visible).toBe(false);
+        await expect.poll(async () => (await inList(page, due)).whole).toBe(false);
         const before = await inList(page, next);
         await visitRow(page, due).getByTestId("today-row-toggle").evaluate((button: HTMLElement) => button.click());
         await expect(visitRow(page, due)).toHaveAttribute("data-open", "true");
@@ -456,27 +435,49 @@ test.describe("a full day beside Needs attention", () => {
         await page.goto("/dashboard");
         await expect(later).toHaveAttribute("data-open", "true", { timeout: T });
       });
+
+      await test.step("a visit that is completed, and one that becomes a no-show, keep their place", async () => {
+        await sql("update public.appointments set status = 'completed' where id = $1", [due.appointmentId]);
+        await sql("update public.appointments set status = 'no_show' where id = $1", [now.appointmentId]);
+        await page.reload();
+        await expect(visitRow(page, due)).toContainText("Completed", { timeout: T });
+        await expect(visitRow(page, now)).toContainText("No-show");
+        expect(await orderOnPage(page)).toEqual(byTime);
+      });
     });
   });
 
-  test.describe("phone", () => {
-    test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-    test("there is no scrolling inside the page, and opening the page does not move it", async ({ page }) => {
-      const seed = await seedE2eStudio();
-      const { due, now } = await seedFullDay(seed);
-      await loginAsOwner(page, seed);
-      await openDashboard(page);
-      await expect(visitRow(page, now)).toBeVisible({ timeout: T });
-      expect((await listScroll(page)).scrolls).toBe(false);
-      expect(await page.evaluate(() => window.scrollY)).toBe(0);
-      await expect(visitRow(page, due).getByRole("button", { name: "Checkout", exact: true })).toBeInViewport();
-      const jump = page.getByTestId("today-jump-to-now");
-      await expect(jump).toBeHidden();
-      await visitRow(page, now).evaluate((row) => row.scrollIntoView({ block: "center", behavior: "instant" }));
-      await jump.tap();
-      await expect(visitRow(page, due)).toBeInViewport();
+  for (const [width, height] of [[390, 844], [375, 667]] as const) {
+    test.describe(`phone of ${width} by ${height}`, () => {
+      test.use({ viewport: { width, height }, isMobile: true, hasTouch: true });
+      test("the page opens with the present client and the visit before on the first screen, and one tap leads to its top", async ({ page }) => {
+        const seed = await seedE2eStudio();
+        const { byTime, due, now } = await seedFullDay(seed);
+        await loginAsOwner(page, seed);
+        await openDashboard(page);
+        await expect(visitRow(page, now)).toBeVisible({ timeout: T });
+        const onScreen = (visit: { appointmentId: string }) => visitRow(page, visit).evaluate((row) => {
+          const box = row.getBoundingClientRect();
+          const from = document.querySelector('[data-testid="today-bar"]')!.getBoundingClientRect().bottom;
+          return { shows: Math.round(box.bottom - from), whole: box.top >= from - 1 && box.bottom <= window.innerHeight + 1 };
+        });
+        await expect.poll(async () => (await onScreen(now)).whole).toBe(true);
+        expect((await onScreen(due)).shows).toBeGreaterThanOrEqual(20);
+        expect(await orderOnPage(page)).toEqual(byTime);
+        expect((await listScroll(page)).scrolls).toBe(false);
+
+        const title = page.getByRole("heading", { level: 1 });
+        await expect(title).not.toBeInViewport();
+        await page.getByTestId("today-back-to-top").tap();
+        await expect(title).toBeInViewport();
+        await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+        const jump = page.getByTestId("today-jump-to-now");
+        await expect(jump).toBeVisible();
+        await jump.tap();
+        await expect.poll(async () => (await onScreen(now)).whole).toBe(true);
+      });
     });
-  });
+  }
 });
 test("a studio with no card-on-file route shows no card UI at all", async ({ page }) => {
   const seed = await seedE2eStudio();
