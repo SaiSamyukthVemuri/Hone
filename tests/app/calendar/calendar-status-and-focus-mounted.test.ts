@@ -76,6 +76,21 @@ describe("the current time", () => {
     expect(host.querySelector("[data-now-line]")).not.toBeNull();
     expect(host.textContent).toBe(without);
   });
+  it.each([
+    ["14:10", 14], ["14:27", 14], ["14:56", 15], ["14:28", null], ["14:55", null],
+  ])("at %s no hour is cut in half by the time", (clock, hour) => {
+    vi.setSystemTime(new Date(`2026-11-17T${clock}:00.000Z`));
+    act(() => root.render(h(NowTime, { tz: "UTC", timeFormat: "24h" })));
+    const covered = host.querySelector<HTMLElement>("[data-covered-hour]");
+    expect(covered?.style.top ?? null).toBe(hour === null ? null : `${(hour - 6) * 60 + 2}px`);
+    expect(host.textContent).toBe(clock);
+  });
+  it("keeps the whole dot inside the day, clear of the hours column", () => {
+    act(() => root.render(h(NowLine, { tz: "UTC" })));
+    const dot = host.querySelector("[data-now-dot]")!.className;
+    expect(dot).toContain("left-0");
+    expect(dot).not.toContain("-translate-x-");
+  });
   it("follows the studio's 24 hour clock", () => {
     act(() => root.render(h(NowTime, { tz: "UTC", timeFormat: "24h" })));
     expect(host.textContent).toBe("14:30");
