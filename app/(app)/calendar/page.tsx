@@ -366,7 +366,7 @@ export default async function CalendarPage({
           if (params.rebook) query.set("rebook", params.rebook);
           if (params.find) query.set("find", params.find);
           return <PendingLink key={label} href={withSelection(`/calendar?${query}`, sidebar.param)} aria-current={grid !== byPractitioner ? "page" : undefined}
-            pendingLabel={`Opening ${label}…`} className="rounded-md px-3 py-1.5 aria-[current=page]:bg-white aria-[current=page]:font-semibold aria-[current=page]:shadow-sm">{label}</PendingLink>;
+            pendingLabel={`Opening ${label}…`} className="inline-flex items-center min-h-11 pointer-fine:min-h-0 rounded-md px-3 py-1.5 aria-[current=page]:bg-white aria-[current=page]:font-semibold aria-[current=page]:shadow-sm">{label}</PendingLink>;
         })}
       </nav>}
       {days.some((date, dow) => availabilityForDate(date, dow).hoursVary) && (

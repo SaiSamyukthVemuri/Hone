@@ -1,7 +1,9 @@
+import { BookingAttributionLine } from "@/components/appointment/booking-attribution";
 import { PendingLink } from "@/components/pending-link";
 
 import { buttonClasses } from "@/components/ui/button";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import type { AppointmentAttribution } from "@/lib/appointments/booking-attribution";
 import type { ClientAppointmentTimelineRow } from "@/lib/supabase/queries";
 
 type Bucket =
@@ -35,9 +37,11 @@ type Group = {
 export function ClientAppointmentTimeline({
   clientId,
   rows,
+  attribution = null,
 }: {
   clientId: string;
   rows: ReadonlyArray<ClientAppointmentTimelineRow>;
+  attribution?: ReadonlyMap<string, AppointmentAttribution> | null;
 }) {
   const nowMs = Date.now();
   const groups: Group[] = [
@@ -89,6 +93,7 @@ export function ClientAppointmentTimeline({
             group={g}
             clientId={clientId}
             nowMs={nowMs}
+            attribution={attribution}
           />
         ))
       )}
@@ -100,10 +105,12 @@ function TimelineGroup({
   group,
   clientId,
   nowMs,
+  attribution,
 }: {
   group: Group;
   clientId: string;
   nowMs: number;
+  attribution: ReadonlyMap<string, AppointmentAttribution> | null;
 }) {
   const list = (
     <ul className="mt-[9px] flex flex-col divide-y divide-line overflow-hidden rounded-[7px] border border-line bg-surface">
@@ -114,6 +121,7 @@ function TimelineGroup({
           bucket={group.key}
           clientId={clientId}
           nowMs={nowMs}
+          attribution={attribution?.get(row.id)}
         />
       ))}
     </ul>
@@ -151,11 +159,13 @@ function TimelineRow({
   bucket,
   clientId,
   nowMs,
+  attribution,
 }: {
   row: ClientAppointmentTimelineRow;
   bucket: Bucket;
   clientId: string;
   nowMs: number;
+  attribution: AppointmentAttribution | undefined;
 }) {
   const serviceLabel = row.service_name ?? "Appointment";
   const modalitySuffix = row.service_modality ? ` · ${row.service_modality}` : "";
@@ -180,6 +190,7 @@ function TimelineRow({
           {modalitySuffix}
           <StatusBadge bucket={bucket} isPast={isPast} />
         </div>
+        <BookingAttributionLine attribution={attribution} className="mt-1" />
         {bucket === "cancelled" && (
           <CancelledMeta
             cancelledAt={row.cancelled_at}

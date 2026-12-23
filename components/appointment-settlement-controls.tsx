@@ -1,11 +1,12 @@
 "use client";
 
-import { useEffect, useState, useTransition, type ReactNode } from "react";
-import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
+import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
+import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
   CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, isReceivedMethod,
   settlementFormData, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
+import { usePressGuard } from "@/components/use-press-guard";
 import { useRouter } from "next/navigation";
 import {
   recordAppointmentSettlementAction,
@@ -99,6 +100,13 @@ export function AppointmentSettlementControls({
   const defaultTaxLine = !draft && defaultAmountCents !== null && defaultAmountCents > 0 && saleTax
     ? formatSaleTaxLine(saleTaxBreakdown(defaultAmountCents, saleTax))
     : null;
+  const confirmLabel = open === null ? "Record payment"
+    : open === "waived" || zeroWaiver ? (finishVisit ? "Finish & waive fee" : "Record waiver")
+    : open === "still_owes" ? "Record amount owed"
+    : receivedCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(receivedCents, currency)}`;
+  const press = usePressGuard(confirmLabel, open === null || pending);
+  const chooseId = useId();
+  const chooseFirst = open === null && !pending && !stripeForm && !finishVisit;
 
   if (settledMethod) {
     return (
@@ -196,9 +204,6 @@ export function AppointmentSettlementControls({
     });
   };
 
-  const enteredCents = receivedCents;
-  const confirmPaymentLabel = enteredCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(enteredCents, currency)}`;
-
   return (
     <div
       data-testid="appointment-settlement-controls"
@@ -207,6 +212,7 @@ export function AppointmentSettlementControls({
       <CheckoutMethodPicker
         method={open ?? (stripeForm ? "stripe" : null)}
         onSelect={method => {
+          press.changedByPerson();
           setError(null);
           if (method === "waived" && open !== "waived") setWaiverReason(zeroWaiver ? draft?.reason ?? "" : "");
           setOpen(method === "stripe" ? null : method);
@@ -232,14 +238,14 @@ export function AppointmentSettlementControls({
         </p>
       )}
 
-      {open && (
+      {(open || chooseFirst) && (
         <div className="mt-3 flex flex-col gap-2">
-          {open === "waived" ? (
+          {chooseFirst ? <p id={chooseId} className="text-sm">{CHOOSE_METHOD_FIRST}</p> : open === "waived" ? (
             draft ? <WaiverFeeFields referenceCents={draft.referenceCents} reason={waiverReason}
               onReasonChange={setWaiverReason} currency={currency} disabled={pending} />
               : <p role="status" className="text-sm">The original fee could not be confirmed. Reopen checkout before waiving it.</p>
           ) : draft ? (
-            <CheckoutFeeFields draft={draft} onChange={changeDraft} currency={currency}
+            <CheckoutFeeFields draft={draft} onChange={next => { press.changedByPerson(); changeDraft(next); }} currency={currency}
               showReceived={isReceivedMethod(open)} disabled={pending} saleTax={saleTax} />
           ) : <label className="text-xs text-neutral-700 dark:text-neutral-300">
             {open === "still_owes" ? "Amount still owed" : "Amount collected"}
@@ -248,7 +254,7 @@ export function AppointmentSettlementControls({
               value={amount}
               disabled={pending}
               data-testid="settlement-amount"
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => { press.changedByPerson(); setAmount(e.target.value); }}
               className="mt-1 block w-40 rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
             {defaultTaxLine && (
@@ -258,7 +264,7 @@ export function AppointmentSettlementControls({
               <span data-testid="checkout-tax-refused" role="status" className="mt-1 block text-amber-800 dark:text-amber-300">{taxRefusal}</span>
             )}
           </label>}
-          {open !== "waived" && !zeroWaiver && <label className="text-xs text-neutral-700 dark:text-neutral-300">
+          {open && open !== "waived" && !zeroWaiver && <label className="text-xs text-neutral-700 dark:text-neutral-300">
             Note (optional, kept internal)
             <input
               value={note}
@@ -269,17 +275,20 @@ export function AppointmentSettlementControls({
               className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
           </label>}
-          {zeroWaiver && open !== "waived" && <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>}
+          {zeroWaiver && open && open !== "waived" && <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>}
           <div>
             <button
               type="button"
-              disabled={pending || (taxRefusal !== null && open !== "waived" && !zeroWaiver)}
+              disabled={pending || (taxRefusal !== null && open !== null && open !== "waived" && !zeroWaiver)}
               data-testid={`settlement-confirm-${open}`}
-              onClick={() => submit(open)}
-              className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+              aria-describedby={chooseFirst ? chooseId : undefined}
+              {...press.buttonProps}
+              onClick={() => { if (press.accepts() && open) submit(open); }}
+              className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
             >
-              {pending ? "Recording..." : open === "waived" || zeroWaiver ? (finishVisit ? "Finish & waive fee" : "Record waiver") : open === "still_owes" ? "Record amount owed" : confirmPaymentLabel}
+              {pending ? "Recording..." : confirmLabel}
             </button>
+            <span role="status" className="sr-only">{press.announcement}</span>
           </div>
         </div>
       )}

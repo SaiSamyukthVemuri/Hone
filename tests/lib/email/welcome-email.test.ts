@@ -5,6 +5,7 @@ const BASE = {
   ownerEmail: "alex@example.com",
   studioName: "Rivera Electrolysis",
   bookingUrl: "https://hone.care/book/rivera",
+  signInUrl: "https://hone.care/login",
 };
 describe("buildWelcomeEmail — one truthful invitation email", () => {
   const email = buildWelcomeEmail(BASE);

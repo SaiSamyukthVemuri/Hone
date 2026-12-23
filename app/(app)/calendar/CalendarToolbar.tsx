@@ -21,7 +21,7 @@ type Props = {
 };
 
 const STEP_LINK =
-  "flex h-9 w-9 items-center justify-center text-lg leading-none hover:bg-neutral-50 dark:hover:bg-neutral-900";
+  "flex h-11 w-11 pointer-fine:h-9 pointer-fine:w-9 items-center justify-center text-lg leading-none hover:bg-neutral-50 dark:hover:bg-neutral-900";
 
 export function CalendarToolbar({
   rebook,
@@ -65,7 +65,7 @@ export function CalendarToolbar({
             href={todayHref}
             data-testid="calendar-today"
             pendingLabel="Loading calendar…"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className="min-h-11 pointer-fine:min-h-0 inline-flex items-center rounded-md border border-neutral-300 px-3 py-1.5 font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
             Today
           </PendingLink>
@@ -95,7 +95,7 @@ export function CalendarToolbar({
           href={upcomingHref}
           data-testid="calendar-upcoming"
           pendingLabel="Opening upcoming…"
-          className="rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+          className="min-h-11 pointer-fine:min-h-0 inline-flex items-center rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
         >
           Upcoming
         </PendingLink>
@@ -104,7 +104,7 @@ export function CalendarToolbar({
             href={reviewAssignmentsHref}
             data-testid="calendar-review-assignments"
             pendingLabel="Opening review…"
-            className="rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className="min-h-11 pointer-fine:min-h-0 inline-flex items-center rounded-md border border-neutral-300 px-3 py-1.5 hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
             Review practitioner assignments
           </PendingLink>
