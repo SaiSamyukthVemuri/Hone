@@ -1,14 +1,15 @@
+import { formatInZone } from "@/lib/booking/tz";
 import type { AppointmentPrepMemory } from "@/lib/sessions/appointment-prep-memory";
 
 export function compactSummary(memory: AppointmentPrepMemory, timeZone?: string): string {
   const date = new Date(memory.startedAt);
   const dayText = (): string => {
-    const opts: Intl.DateTimeFormatOptions = { year: "numeric", month: "short", day: "numeric" };
+    const opts = { year: "numeric", month: "short", day: "numeric" } as const;
     if (!timeZone) return date.toLocaleDateString(undefined, opts);
     try {
-      return new Intl.DateTimeFormat("en-US", { ...opts, timeZone }).format(date);
+      return formatInZone(date, timeZone, "en-US", opts);
     } catch {
-      return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(date);
+      return formatInZone(date, "UTC", "en-US", opts);
     }
   };
   const parts: string[] = [Number.isNaN(date.getTime()) ? "Date not recorded" : dayText()];
