@@ -104,7 +104,9 @@ async function findOrCreateIntake(
       .select("id, status, deleted_at")
       .eq("studio_id", params.studioId)
       .eq("client_id", params.clientId)
-      .order("created_at", { ascending: false });
+      .order("created_at", { ascending: false })
+      // Constraint: while a page is drawn Next.js answers a repeated GET from memory; one with a signal is always sent.
+      .abortSignal(new AbortController().signal);
     if (lookupErr) {
       console.error("Failed to look up intake for client:", dbErrorCode(lookupErr));
       return null;
