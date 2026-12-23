@@ -315,6 +315,42 @@ it.each([["a list in its own panel", PANEL], ["a phone without scroll anchoring"
   }
 });
 
+describe.each([["that keeps the place by itself", true], ["without scroll anchoring", false]])("my visit starts under the bar of a phone %s", (_name, anchors) => {
+  const starts = [["just under the bar", 60], ["above the screen", 200]] as const;
+  const day14 = (now: number) => day().map((row) => ({ ...row, status: Date.parse(row.endsAt) <= now ? "completed" as const : "confirmed" as const, isMine: row.id === CURRENT }));
+  const topOf = (id: string) => document.getElementById(`appointment-${id}`)!.getBoundingClientRect().top;
+  const byBrowser = () => document.documentElement.style.overflowAnchor;
+  const isOpen = () => document.getElementById(`appointment-${CURRENT}`)!.dataset.open === "true";
+  const put = (hidden: number) => {
+    pageAt += topOf(CURRENT) - (screen.header + screen.bar - hidden);
+    act(() => void window.dispatchEvent(new Event("scroll")));
+  };
+  beforeEach(() => {
+    vi.stubGlobal("CSS", { supports: () => anchors });
+    whenOpen = 280;
+  });
+  it.each(starts)("%s: it closes, and the visits below stand still at once", async (_where, hidden) => {
+    await openByLink(day14(NOW));
+    put(hidden);
+    const before = topOf("v15");
+    await act(async () => { await vi.advanceTimersByTimeAsync(Date.parse(at(450)) - Date.now() + 1); });
+    expect([isOpen(), listOf().dataset.still, byBrowser()]).toEqual([false, "", "none"]);
+    expect(topOf("v15")).toBeCloseTo(before, 0);
+    await frame();
+    expect(byBrowser(), "the browser may keep the place again").toBe("");
+  });
+  it.each(starts.slice(0, 1))("%s: it opens, and the visits below stand still at once", async (_where, hidden) => {
+    vi.setSystemTime(NOW - 10 * 60_000);
+    await openByLink(day14(Date.now()), { now: Date.now() });
+    expect(isOpen()).toBe(false);
+    put(hidden);
+    const before = topOf("v15");
+    await act(async () => { await vi.advanceTimersByTimeAsync(Date.parse(at(420)) - Date.now() + 1); });
+    expect([isOpen(), listOf().dataset.still, byBrowser()]).toEqual([true, "", "none"]);
+    expect(topOf("v15")).toBeCloseTo(before, 0);
+  });
+});
+
 it("a stored place that belongs to another day or person moves nothing", async () => {
   window.sessionStorage.setItem(TODAY_PLACE_KEY, JSON.stringify({ key: "other", throughRow: true, row: "v2", offset: 0, pageTop: 0, open: [] }));
   firstHtml(day());

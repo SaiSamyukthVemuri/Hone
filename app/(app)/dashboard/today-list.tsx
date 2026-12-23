@@ -7,8 +7,8 @@ import { forgetTodayPlace, readTodayPlace, saveTodayPlace, type TodayPlace } fro
 import { chooseTodayViewAction } from "./choice-actions";
 import { TodayListContext, type TodayListState } from "./today-context";
 import {
-  PANEL_SCREEN, ROW_ID, cameBackHere, coveredAbove, firstVisibleRow, forgetGoingBack, keepsItsOwnPlace, listScrollsItself, movedByHand, openingScript, openingSpot,
-  pageWasReopened, putRowAt, rowElement, rowInUse, rowOf, rowToHold, scrollToSpot, scrolledTo, spotAroundNow, startsAtOrBelowTop, tabStorage, windowIsOpen, type Spot,
+  PANEL_SCREEN, ROW_ID, cameBackHere, coveredAbove, firstVisibleRow, forgetGoingBack, keepPlaceWithoutBrowser, keepsItsOwnPlace, listScrollsItself, movedByHand, openingScript, openingSpot,
+  pageWasReopened, putRowAt, rowElement, rowInUse, rowOf, rowToHold, scrollToSpot, scrolledTo, spotAroundNow, startsAtOrBelowTop, startsInSight, tabStorage, windowIsOpen, type Spot,
 } from "./today-position";
 
 const CLOCK_MS = 30_000;
@@ -102,8 +102,9 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
     const before = latest.current.byClock;
     const after = openByClock(before, latest.current.rows, (id) => rowInUse(id, lastPressed.current));
     if (after === before) return;
+    keepPlaceWithoutBrowser();
     const changed = [...before, ...after].filter((id) => before.includes(id) !== after.includes(id));
-    if (changed.some((id) => !startsAtOrBelowTop(box, id))) openWithoutMotion(box);
+    if (changed.some((id) => !startsInSight(box, id))) openWithoutMotion(box);
     setByClock(after);
   }, []);
   useLayoutEffect(follow, [follow, rows, now]);

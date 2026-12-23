@@ -14,7 +14,14 @@ export function listScrollsItself(): boolean {
 
 // Constraint: Safari does not keep the page still when something above grows, other browsers do.
 export function keepsItsOwnPlace(): boolean {
-  return !listScrollsItself() && CSS.supports("overflow-anchor", "auto");
+  return !listScrollsItself() && CSS.supports("overflow-anchor", "auto") && document.documentElement.style.overflowAnchor !== "none";
+}
+
+// Constraint: a browser holds what lies under the bar, so for a change by the clock the list does it alone.
+export function keepPlaceWithoutBrowser(): void {
+  const page = document.documentElement.style;
+  page.overflowAnchor = "none";
+  requestAnimationFrame(() => requestAnimationFrame(() => { page.overflowAnchor = ""; }));
 }
 
 export function rowElement(id: string): HTMLElement | null {
@@ -29,9 +36,17 @@ function offsetOf(list: HTMLElement, row: HTMLElement): number {
   return row.getBoundingClientRect().top - topEdge(list);
 }
 
+// Constraint: on a phone the header and the bar lie over the page, so a visit is read from the bar down.
+const hiddenAbove = (list: HTMLElement) => (listScrollsItself() ? 0 : coveredAbove(list));
+
 export function startsAtOrBelowTop(list: HTMLElement, id: string): boolean {
   const row = rowElement(id);
   return row !== null && offsetOf(list, row) >= -1;
+}
+
+export function startsInSight(list: HTMLElement, id: string): boolean {
+  const row = rowElement(id);
+  return row !== null && offsetOf(list, row) >= hiddenAbove(list) - 1;
 }
 
 export function firstVisibleRow(list: HTMLElement): Spot | null {
@@ -63,8 +78,9 @@ export function rowToHold(list: HTMLElement, inUse: string | null): Spot | null 
     const spot = spotOf(used);
     if (spot.offset < bottom && spot.offset + used.getBoundingClientRect().height > 0) return spot;
   }
-  if (seen.offset >= -1) return seen;
-  const whole = [...list.querySelectorAll<HTMLElement>(`[id^="${ROW_ID}"]`)].map(spotOf).find((spot) => spot.offset >= -1);
+  const top = hiddenAbove(list) - 1;
+  if (seen.offset >= top) return seen;
+  const whole = [...list.querySelectorAll<HTMLElement>(`[id^="${ROW_ID}"]`)].map(spotOf).find((spot) => spot.offset >= top);
   return whole && whole.offset < bottom ? whole : seen;
 }
 

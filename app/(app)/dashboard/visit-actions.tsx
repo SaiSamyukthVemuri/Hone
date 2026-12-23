@@ -11,7 +11,7 @@ const QUIET_ACTION_CLASS = buttonClasses({ variant: "quiet", size: "sm" });
 export const VISIT_BODY_WIDTH = "grow basis-[clamp(18rem,calc((34rem-100%)*999),100%)]";
 export const VISIT_TEXT_WIDTH = "min-w-0 grow basis-[clamp(0rem,calc((13rem-100%)*999),100%)]";
 export const UNDER_VISIT_TEXT = "pl-[clamp(0rem,calc((100%-13rem)*999),5.75rem)]";
-const VISIT_ACTIONS_PLACE = "max-w-full pl-[clamp(0rem,min(calc((34rem-100%)*999),calc((100%-13rem)*999)),5.75rem)] sm:ml-auto page:not-has-[a,div]:-my-2";
+const VISIT_ACTIONS_PLACE = "max-w-full pl-[clamp(0rem,min(calc((34rem-100%)*999),calc((100%-20rem)*999)),5.75rem)] sm:ml-auto page:not-has-[a,div]:-my-2";
 
 export function VisitActionRow({ checkout, chartHref, finishVisit, more }: {
   checkout: ReactNode;

@@ -14,6 +14,8 @@ const { TodayRowContext } = await import("@/app/(app)/dashboard/today-context");
 const { VISIT_ACTION_CLASS, VISIT_DUE_CLASS, VisitActionRow, VisitLinks } = await import("@/app/(app)/dashboard/visit-actions");
 const { CheckoutButton } = await import("@/components/checkout-button");
 const { MarkAppointmentCompleteControl } = await import("@/components/appointment/mark-complete-control");
+// Measured in Chromium with this page's own type: 83 + 58 + 77 px and the space between them.
+const CHECKOUT_CHART_DETAILS = 226;
 const attr = (tag: string, name: string) => new RegExp(`${name}="([^"]*)"`).exec(tag)?.[1] ?? "";
 const tags = (html: string, re: RegExp) => html.match(re) ?? [];
 function closedActions(checkout: ReturnType<typeof createElement> | null, over: Record<string, unknown> = {}) {
@@ -52,6 +54,14 @@ describe("1. the step due and Chart on the closed visit, every other link in ONE
       expect(closed, id).not.toContain(`data-testid="${id}"`);
     }
     expect(attr(opened.slice(0, opened.indexOf(">") + 1), "class")).toMatch(/\bflex\b.*\bflex-wrap\b/);
+  });
+  it.each([[320, 254], [360, 294], [375, 309], [390, 324]])("on a phone %i px wide, Checkout, Chart and Details have room for one line", (_phone, row) => {
+    const group = closedActions(checkoutControl);
+    const place = /(?:^| )pl-\[([^\]]+)\]/.exec(attr(group.slice(0, group.indexOf(">") + 1), "class"))![1]!;
+    const sum = place.replace(/([\d.]+)rem/g, (_, rem) => String(Number(rem) * 16)).replaceAll("100%", String(row)).replaceAll("calc", "");
+    const indent = Number(new Function("clamp", "min", `return ${sum}`)((low: number, want: number, high: number) => Math.max(low, Math.min(want, high)), Math.min));
+    expect(row - indent).toBeGreaterThanOrEqual(CHECKOUT_CHART_DETAILS);
+    expect(indent).toBe(row >= 320 ? 92 : 0);
   });
   it("Finish visit, the step due for somebody who takes no payments, is on the closed visit too", () => {
     const html = closedActions(null, { finishVisit: { href: "/calendar/a1", label: "Finish visit" } });
