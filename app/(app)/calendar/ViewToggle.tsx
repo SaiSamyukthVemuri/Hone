@@ -37,8 +37,8 @@ export function CalendarViewToggle({
             pendingLabel="Loading view…"
             className={
               active
-                ? "rounded-md bg-white px-3 py-1 font-medium text-neutral-900 shadow-sm dark:bg-neutral-950 dark:text-neutral-100"
-                : "rounded-md px-3 py-1 text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
+                ? "inline-flex items-center min-h-11 pointer-fine:min-h-0 rounded-md bg-white px-3 py-1 font-medium text-neutral-900 shadow-sm dark:bg-neutral-950 dark:text-neutral-100"
+                : "inline-flex items-center min-h-11 pointer-fine:min-h-0 rounded-md px-3 py-1 text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
             }
           >
             {tab.label}

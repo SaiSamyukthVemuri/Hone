@@ -245,7 +245,7 @@ function signals(
   return {
     studioName: "Studio A",
     practitionerName: "Owner",
-    hasSlug: true,
+    bookingPage: { state: "ready" },
     activeServices: 1,
     appointments: 1,
     clients: 1,

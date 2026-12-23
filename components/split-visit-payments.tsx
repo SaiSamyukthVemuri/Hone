@@ -5,6 +5,8 @@ import { Fragment, useCallback, useEffect, useReducer, useRef, useState } from "
 import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import { PendingLink } from "@/components/pending-link";
+import { GuardedButton } from "@/components/guarded-button";
+import { usePressGuard } from "@/components/use-press-guard";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
   canStartCharge, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
@@ -168,6 +170,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   ].filter((r) => r.cents > 0 && !ledger.reviewOpen);
   const tenderLabel = tender === "card" ? "Charge card" : tender === "paid_cash" ? "Record cash received" : "Record transfer";
   const submitLabel = cents ? `${tenderLabel} ${fmt(cents)}` : tenderLabel;
+  const adding = !unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0);
+  const press = usePressGuard(submitLabel, busy || !adding);
 
   const summary = visitMoneySummary(ledger);
   const money = moneyRows(summary);
@@ -224,10 +228,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
               : "Stripe has not finished this refund yet. Until it does, this visit is not marked as settled and refunds for that payment are paused."}
           </p>
           {rv.settled && (
-            <button type="button" className={`${secondary} mt-2`} disabled={busy} data-testid="split-review-confirm"
-              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }}>
-              Confirm this refund
-            </button>
+            <GuardedButton className={`${secondary} mt-2`} busy={busy} data-testid="split-review-confirm" words="Confirm this refund"
+              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }} />
           )}
         </div>
       ))}
@@ -262,6 +264,9 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
                   Cancel this card payment
                 </button>
               )}
+              {l.status === "expired" && (
+                <a href="#split-add-payment" className="text-sm underline" data-testid="split-prepare-new">Prepare a new charge</a>
+              )}
               {l.status === "refund_needs_review" && (
                 <button type="button" className="text-sm underline" disabled={busy} data-testid="split-mark-reviewed"
                   onClick={async () => { setBusy(true); try { apply(await markRefundReviewedAction(form({ refund_id: l.key.slice(7) }))); } finally { setBusy(false); } }}>
@@ -283,25 +288,26 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         )}
       </ul>
 
-      {!unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0) && (
-        <fieldset className="flex flex-col gap-3" disabled={busy}>
+      {adding && (
+        <fieldset id="split-add-payment" className="flex flex-col gap-3" disabled={busy}>
           <legend className="text-sm font-semibold">Add a payment</legend>
           <div role="radiogroup" aria-label="How was it paid?" className="flex flex-wrap gap-2">
             {([["card", "Card"], ["paid_cash", "Cash"], [country === "US" ? "paid_other_external" : "paid_e_transfer", country === "US" ? "Transfer or other" : "E-transfer"]] as [Tender, string][]).map(([v, label]) => (
               <label key={v} className={`${secondary} cursor-pointer ${tender === v ? "ring-2 ring-neutral-900 dark:ring-neutral-100" : ""}`}>
-                <input type="radio" name="tender" className="sr-only" checked={tender === v} onChange={() => setTender(v)} />{label}
+                <input type="radio" name="tender" className="sr-only" checked={tender === v} onChange={() => { press.changedByPerson(); setTender(v); }} />{label}
               </label>
             ))}
           </div>
           <label className="text-sm font-medium">
             Amount ({currency.toUpperCase()})
-            <input inputMode="decimal" autoComplete="off" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby="split-amount-help" />
+            <input inputMode="decimal" autoComplete="off" className={input} value={amount} onChange={(e) => { press.changedByPerson(); setAmount(e.target.value); }} aria-describedby="split-amount-help" />
           </label>
           <p id="split-amount-help" className="text-sm text-neutral-600 dark:text-neutral-400">Up to {fmt(collectable)} can be collected now.</p>
-          <button type="button" className={primary} disabled={cents === null || cents > collectable || busy}
-            onClick={() => (tender === "card" ? void chargeCard() : void recordExternal())}>
+          <button type="button" className={`${primary} aria-disabled:cursor-not-allowed aria-disabled:opacity-50`} disabled={cents === null || cents > collectable || busy} {...press.buttonProps}
+            onClick={() => { if (press.accepts()) void (tender === "card" ? chargeCard() : recordExternal()); }}>
             {submitLabel}
           </button>
+          <span role="status" className="sr-only">{press.announcement}</span>
           {tender !== "card" && tender !== "paid_cash" && (
             <p className="text-sm text-neutral-600 dark:text-neutral-400">A transfer is not counted as received until you confirm it. Its amount is reserved meanwhile.</p>
           )}
@@ -341,7 +347,7 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
     <div className="rounded-md border border-neutral-300 p-3 dark:border-neutral-700" data-testid="split-pending-transfer">
       <p className="text-sm font-medium">{props.label} of {props.amount} is waiting for confirmation</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className={primary} disabled={props.busy} onClick={() => void props.onConfirm()}>Confirm {props.amount} transfer received</button>
+        <GuardedButton className={primary} busy={props.busy} words={`Confirm ${props.amount} transfer received`} onClick={() => void props.onConfirm()} />
         <button type="button" className={secondary} disabled={props.busy} onClick={() => setVoiding((v) => !v)}>Cancel this transfer</button>
       </div>
       {voiding && (

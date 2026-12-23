@@ -3,6 +3,7 @@ import { isRecordUuid } from "@/lib/record-keeping/disinfectant-focus";
 import { getSessionBlockAreasByBlockIds } from "@/lib/supabase/queries";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { blockAreasLabel } from "@/lib/sessions/block-areas";
+import { hasLiveLaserEntry } from "@/lib/sessions/charted-session";
 import {
   normalizeProbeLabel,
   chartedLifecycleStatus,
@@ -60,6 +61,7 @@ export async function getExpiringSterileItems(
     .select("id, item_description, manufacturer_name, expiry_date")
     .eq("studio_id", studioId)
     .is("date_discarded", null)
+    .is("used_up_on", null)
     .not("expiry_date", "is", null)
     .lte("expiry_date", horizon)
     .order("expiry_date", { ascending: true })
@@ -79,7 +81,7 @@ export async function getProbeLotInventory(
   const { data } = await supabase
     .from("record_keeping_sterile_items")
     .select(
-      "id, probe_key, lot_number, item_description, manufacturer_name, expiry_date, date_discarded",
+      "id, probe_key, lot_number, item_description, manufacturer_name, expiry_date, date_discarded, used_up_on",
     )
     .eq("studio_id", studioId)
     .not("probe_key", "is", null)
@@ -95,6 +97,7 @@ export async function getProbeLotInventory(
     manufacturer_name: string | null;
     expiry_date: string | null;
     date_discarded: string | null;
+    used_up_on: string | null;
   }>).map((r) => ({
     id: r.id,
     probeKey: r.probe_key,
@@ -103,6 +106,7 @@ export async function getProbeLotInventory(
     manufacturerName: r.manufacturer_name ?? null,
     expiryDate: r.expiry_date,
     dateDiscarded: r.date_discarded,
+    usedUpOn: r.used_up_on,
   }));
   return buildProbeLotOptions(rows, today);
 }
@@ -245,6 +249,7 @@ export type InventoryLifecycleFact = {
   id: string;
   expiryDate: string | null;
   dateDiscarded: string | null;
+  usedUpOn: string | null;
 };
 
 export async function getInventoryLifecycleByIds(
@@ -258,7 +263,7 @@ export async function getInventoryLifecycleByIds(
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("record_keeping_sterile_items")
-    .select("id, expiry_date, date_discarded")
+    .select("id, expiry_date, date_discarded, used_up_on")
     .eq("studio_id", studioId)
     .in("id", unique);
   if (error) return { ok: false };
@@ -267,11 +272,13 @@ export async function getInventoryLifecycleByIds(
     id: string;
     expiry_date: string | null;
     date_discarded: string | null;
+    used_up_on: string | null;
   }>) {
     byId.set(r.id, {
       id: r.id,
       expiryDate: r.expiry_date,
       dateDiscarded: r.date_discarded,
+      usedUpOn: r.used_up_on,
     });
   }
   return { ok: true, byId };
@@ -331,6 +338,7 @@ export async function getExposureIncidentRecords(
 export type ClientProcedureRecord = {
   sessionId: string;
   clientId: string;
+  clientRead: boolean;
   startedAt: string;
   modality: string;
   clientName: string;
@@ -339,9 +347,12 @@ export type ClientProcedureRecord = {
   phone: string | null;
   email: string | null;
   address: string | null;
+  operatorId: string | null;
   operatorName: string | null;
   practitionerId?: string | null;
   aftercareExplainedAt: string | null;
+  readOnly: boolean;
+  laserCharted?: boolean;
   areas: Array<{
     name: string;
     probeLabel: string | null;
@@ -428,7 +439,7 @@ export async function getClientProcedureRecords(
   let query = supabase
     .from("sessions")
     .select(
-      "id, started_at, modality, practitioner_id, performed_by_practitioner_id, aftercare_and_risks_explained_at, clients(id, name, preferred_name, date_of_birth, phone, email, address)",
+      "id, client_id, started_at, modality, record_status, practitioner_id, performed_by_practitioner_id, aftercare_and_risks_explained_at, laser_entries(deleted_at), clients(id, name, preferred_name, date_of_birth, phone, email, address)",
     )
     .eq("studio_id", studioId)
     .is("deleted_at", null);
@@ -514,7 +525,8 @@ export async function getClientProcedureRecords(
       (s.practitioner_id as string | null);
     return {
       sessionId: s.id as string,
-      clientId: (client?.id as string | undefined) ?? "",
+      clientId: s.client_id as string,
+      clientRead: client != null,
       startedAt: s.started_at as string,
       modality: s.modality as string,
       clientName: client?.name ?? "",
@@ -523,12 +535,15 @@ export async function getClientProcedureRecords(
       phone: client?.phone ?? null,
       email: client?.email ?? null,
       address: client?.address ?? null,
+      operatorId,
       operatorName: operatorId
         ? (practitionerName.get(operatorId) ?? null)
         : null,
       practitionerId: (s.practitioner_id as string | null) ?? null,
       aftercareExplainedAt:
         (s.aftercare_and_risks_explained_at as string | null) ?? null,
+      readOnly: s.record_status === "finalized" || s.record_status === "void",
+      laserCharted: hasLiveLaserEntry((s as { laser_entries?: Array<{ deleted_at: string | null }> | null }).laser_entries),
       areas: blocksBySession.get(s.id as string) ?? [],
     };
   });

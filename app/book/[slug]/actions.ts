@@ -1,5 +1,6 @@
 "use server";
 
+import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { loadCommunicationName } from "@/lib/clients/communication-name-loader";
@@ -134,7 +135,8 @@ export async function fetchPublicSlotsAction(params: {
   slug: string;
   serviceId: string;
   date: string;
-}): Promise<{ ok: true; slots: Slot[] } | { ok: false; error: string }> {
+  week?: boolean;
+}): Promise<{ ok: true; slots: Slot[]; days?: { date: string; slots: Slot[] }[] } | { ok: false; error: string }> {
   const slotGate = await limitPublicSlots({
     headers: await headers(),
     slug: params.slug,
@@ -180,6 +182,27 @@ export async function fetchPublicSlotsAction(params: {
 
   try {
     throwIfSlotReadFaulted(params.slug);
+    if (params.week === true) {
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(params.date) ||
+          !Number.isFinite(Date.parse(params.date)) || addDays(params.date, 0) !== params.date) {
+        return { ok: false, error: "Choose a valid date." };
+      }
+      const dates = Array.from({ length: 7 }, (_, i) => addDays(params.date, i))
+        .filter((day) => day <= horizon.maxDateStr);
+      const range = await loadPublicSlotsByDate(admin, {
+        studioId: studio.id,
+        timezone: studio.timezone,
+        publicBookingHorizonMonths: studio.public_booking_horizon_months,
+        bufferMinutes: studio.buffer_minutes,
+        serviceDurationMinutes: service.default_duration_minutes,
+      }, dates);
+      if (!range.ok) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
+      const days = range.scanned.map((date) => ({
+        date,
+        slots: range.byDate.find((d) => d.date === date)?.slots ?? [],
+      }));
+      return { ok: true, slots: days[0]?.slots ?? [], days };
+    }
     const slots = await getAvailableSlots(
       admin,
       {
@@ -302,8 +325,10 @@ export type PublicBookResult =
       error: string;
       code?:
         | "slot_taken"
+        | "booking_steps_required"
         | typeof NEW_CLIENT_WAITLIST_REFUSAL_CODE
         | typeof NEW_CLIENT_ADMISSION_REFUSAL_CODE
+        | "invitation_card_required"
         | "invitation_refused"
         | "invitation_consumed"
         | "invitation_booking_indeterminate"
@@ -371,14 +396,18 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const studio = await getStudioBySlug(slug);
   if (!studio) return { ok: false, error: "Studio not found." };
   if (studioManagesAppointments(studio)) return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
+  const invitationToken = trimmed(formData.get("invitation_token"));
+  const invitationCapability = trimmed(formData.get("invitation_capability"));
+  // Security: on V6 only a new client with both invitation halves continues, to the exact-slot check below.
+  if (studio.booking_steps_v6_enabled === true && !(clientType === "new" && invitationToken && invitationCapability)) {
+    return { ok: false, code: "booking_steps_required", error: "This studio's booking process has changed. Open the studio's booking page to continue." };
+  }
 
   const clientSelfService = clientSelfServicePolicyFromStudio(studio);
   if (clientType === "existing" && !clientSelfService.portal) {
     return { ok: false, error: clientOnlineBookingDisabledMessage(studio.name) };
   }
 
-  const invitationToken = trimmed(formData.get("invitation_token"));
-  const invitationCapability = trimmed(formData.get("invitation_capability"));
   let invitationAuth: BookingAuthorization | null = null;
 
   const invitationPresented = Boolean(invitationToken) || Boolean(invitationCapability);
@@ -431,6 +460,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
           : "invitation_refused",
       };
     }
+  }
+  if (studio.booking_steps_v6_enabled === true && invitationAuth?.kind !== "authorized") {
+    return { ok: false, code: "booking_steps_required", error: "This studio's booking process has changed. Open the studio's booking page to continue." };
   }
 
   const start = new Date(startsAtRaw);
@@ -509,6 +541,18 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     return { ok: false, error: "Enter a valid email address." };
   }
 
+  // Security: a direct action call must prove the recipient before learning anything about a saved card.
+  if (studio.booking_all_card_mode != null && invitationAuth?.kind === "authorized") {
+    const { data, error } = await admin.rpc("resolve_waitlist_invitation_recipient_identity", {
+      p_raw_token: invitationAuth.rawToken,
+      p_raw_capability: invitationCapability,
+    });
+    const row = Array.isArray(data) && data.length === 1 ? data[0] : null;
+    if (error || row?.result !== "resolved" || typeof row.email !== "string" || normalizeEmail(row.email) !== normalizedEmail) {
+      return { ok: false, code: "invitation_refused", error: "Please reopen your invitation and verify your email." };
+    }
+  }
+
   const { data: existingClientRaw, error: lookupErr } = await readWithPreferredName((includePreferred) =>
     admin
       .from("clients")
@@ -554,6 +598,12 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     invitationAuth?.kind === "authorized" && waitlistBookingCommandEnabled()
       ? invitationAuth
       : null;
+  if (studio.booking_all_card_mode != null && invitationAuth?.kind === "authorized") {
+    if (!invitedCommand) return { ok: false, error: PUBLIC_BOOKING_GENERIC_ERROR };
+    if (!existingClient || !await verifySavedBookingCard(studio.id, existingClient.id, studio.booking_all_card_mode)) {
+      return { ok: false, code: "invitation_card_required", error: "Save or replace your card in the portal or contact the studio." };
+    }
+  }
   if (invitationAuth?.kind === "authorized" && !invitedCommand) {
     const redeemed = await consumeInvitationForBooking(
       invitationAuth,
@@ -728,6 +778,9 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
   const commandRow = Array.isArray(rpcRows) ? rpcRows[0] : rpcRows;
   const rawCommandResult = (commandRow?.result as string | undefined) ?? null;
 
+  if (rpcErr?.code === "HB071") {
+    return { ok: false, error: "A valid authorized card is required. Please contact the studio for help with this invitation." };
+  }
   if (invitedCommand && rpcErr) {
     if (rpcErr.code === "PGRST202" || rpcErr.code === "42883") {
       console.error(

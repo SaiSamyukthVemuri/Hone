@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import {
   FLUENCE_DEFAULT,
   FLUENCE_MAX,
@@ -10,6 +11,7 @@ import {
 } from "@/lib/constants";
 import type { LaserEntry } from "@/lib/types/database";
 import { appendComment } from "@/lib/comments";
+import { LASER_ZONE_INPUT_ID } from "@/lib/record-keeping/detail-gaps";
 import { ChipSelector } from "./chip-selector";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
 
@@ -78,6 +80,14 @@ export function LogLaserEntryForm({
   const [showSaved, setShowSaved] = useState(false);
   const [pending, startTransition] = useTransition();
 
+  const formRef = useRef<HTMLFormElement>(null);
+  useRegisterVisitSaver("laser-entry", "Laser entry", formRef, () => {
+    const blank = emptyState();
+    const unadded = (Object.keys(blank) as (keyof FormState)[]).some((k) => state[k] !== blank[k]);
+    if (!unadded && !pending) return Promise.resolve<SaveOutcome>({ status: "nothing" });
+    return Promise.resolve<SaveOutcome>({ status: "held", message: "This laser entry is not added yet. Add it or clear it first." });
+  });
+
   function update<K extends keyof FormState>(key: K, value: FormState[K]) {
     setState((s) => ({ ...s, [key]: value }));
   }
@@ -135,6 +145,7 @@ export function LogLaserEntryForm({
 
   return (
     <form
+      ref={formRef}
       onSubmit={handleSubmit}
       className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950"
     >
@@ -153,7 +164,7 @@ export function LogLaserEntryForm({
         </button>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div id={LASER_ZONE_INPUT_ID} className="flex flex-col gap-2">
         <span className="text-sm font-medium">
           Zone<span className="ml-1 text-red-500">*</span>
         </span>

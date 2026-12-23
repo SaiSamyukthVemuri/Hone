@@ -32,6 +32,7 @@ import { loadMyDismissals, restoreResolvedDismissals } from "@/lib/dashboard/att
 import { dashboardDismissalsEnabled } from "@/lib/dashboard/dismissals-gate";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
 import { loadUnpaidAttention, UNPAID_DEFAULT_WINDOW_DAYS } from "@/lib/dashboard/unpaid-attention";
+import { dismissedUnpaidKeys } from "@/lib/dashboard/unpaid-dismissal";
 import type { IntakeAwaitingReview } from "@/lib/dashboard/intakes-awaiting-review";
 import {
   buildGettingStarted,
@@ -39,7 +40,6 @@ import {
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { inferStripeLivemode } from "@/lib/stripe/server";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type AttentionSources = readonly [
@@ -154,11 +154,16 @@ export async function SecondaryStack({
 
   const setupComplete = isGettingStartedComplete(gettingStarted);
 
+  const linkRow =
+    "flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4 text-sm hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100";
+  const financialsLink = practiceMetrics && (
+    <PendingContainerLink href={`/financials?period=${practiceMetrics.period}`} prefetch={false} className={linkRow}>
+      <span className="font-medium">Financials</span>
+      <span className="text-fg-muted">Service value and payments, on their own screen &rarr;</span>
+    </PendingContainerLink>
+  );
   const capacityLink = (
-    <PendingContainerLink
-      href="/dashboard/capacity"
-      className="flex items-baseline justify-between gap-3 border-t border-neutral-200 pt-4 text-sm hover:text-neutral-900 dark:border-neutral-800 dark:hover:text-neutral-100"
-    >
+    <PendingContainerLink href="/dashboard/capacity" className={linkRow}>
       <span className="font-medium">Practice capacity</span>
       <span className="text-fg-muted">
         Who is in treatment, and who has no treatment booked &rarr;
@@ -182,12 +187,12 @@ export async function SecondaryStack({
       {isOwner && practiceMetrics && (
         <PracticeSnapshot
           metrics={practiceMetrics}
-          livemode={inferStripeLivemode()}
           selectedDay={selectedDayLocal}
           todayLocal={todayLocal}
           who={who}
           staffManaged={staffManaged}
         >
+          {financialsLink}
           {capacityLink}
         </PracticeSnapshot>
       )}
@@ -463,6 +468,7 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
       ...input,
       unavailableChecks: [...input.unavailableChecks, ...(unpaidRead && !unpaidRead.ok ? [UNAVAILABLE_UNPAID] : [])],
       unpaid: unpaidRead?.ok ? unpaidRead.items : undefined,
+      visitClock: { timezone: props.studioTimezone, todayLocal: props.todayLocal },
     });
     const unpaid = unpaidRead?.ok ? { windowDays: unpaidRead.windowDays, notReturned: unpaidRead.notReturned, unlisted: unpaidRead.unlisted } : null;
     const countKnown = !model.unavailableChecks.some((c) => !STUDIO_ONLY_CHECKS.has(c));
@@ -470,7 +476,7 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
     if (!dashboardDismissalsEnabled()) return { shown: model, unpaid, dismissed: [], dismissalsEnabled: false, dismissalsUnavailable: false, countKnown };
     const read = await loadMyDismissals(props.studioId);
     if (!read.ok) return { shown: model, unpaid, dismissed: [], dismissalsEnabled: true, dismissalsUnavailable: true, countKnown };
-    const { shown, dismissed } = applyDismissals(model, read.rows);
+    const { shown, dismissed } = applyDismissals(model, read.rows, dismissedUnpaidKeys(unpaidRead?.ok ? unpaidRead.items : [], read.rows));
     await restoreResolvedDismissals(
       props.studioId,
       resolvedStudioDismissalKeys(model, read.rows, { suppliesMayBeCapped }),

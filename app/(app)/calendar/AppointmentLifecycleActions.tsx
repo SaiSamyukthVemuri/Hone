@@ -11,6 +11,7 @@ export type AppointmentLifecycleActionsProps = {
   status: "confirmed" | "completed" | "cancelled" | "no_show";
   startsAt: string;
   endsAt: string;
+  completeHere?: boolean;
 };
 
 const NO_SHOW_CONFIRM_MESSAGE =
@@ -23,6 +24,7 @@ export function AppointmentLifecycleActions({
   status,
   startsAt,
   endsAt,
+  completeHere = true,
 }: AppointmentLifecycleActionsProps) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -79,11 +81,11 @@ export function AppointmentLifecycleActions({
   return (
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-start gap-2">
-        <MarkAppointmentCompleteControl
+        {completeHere && <MarkAppointmentCompleteControl
           appointmentId={appointmentId}
           startsAt={startsAt}
           notStartedHint="Available once the appointment has started."
-        />
+        />}
         <button
           type="button"
           disabled={pending || !hasEnded}

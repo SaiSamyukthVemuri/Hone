@@ -36,7 +36,7 @@
     "bareFocus": 4
   },
   "app/(app)/calendar/QuickBookDrawer.tsx": {
-    "outlineNone": 10,
+    "outlineNone": 0,
     "bareFocus": 20
   },
   "app/(app)/calendar/[id]/ManualFeeChargeCard.tsx": {

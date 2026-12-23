@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useTransition } from "react";
+import { todayInTz } from "@/lib/booking/tz";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -46,22 +47,13 @@ type Props = {
   presentedPolicyHash: string | null;
 };
 
-function todayInStudio(tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date());
-}
-
 function horizonInStudio(
   tz: string,
   months: number,
 ): { min: string; max: string } {
   const safeMonths =
     Number.isInteger(months) && months >= 1 && months <= 12 ? months : 3;
-  const min = todayInStudio(tz);
+  const min = todayInTz(tz);
   const [y, m, d] = min.split("-").map(Number);
   const noon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   noon.setUTCDate(noon.getUTCDate() + safeMonths * 31);
@@ -94,6 +86,7 @@ export function RescheduleForm({
   requiresAcknowledgement,
   presentedPolicyHash,
 }: Props) {
+  const detailsHref = `/manage/${encodeURIComponent(token)}`;
   const horizon = horizonInStudio(
     studioTimezone,
     studioPublicBookingHorizonMonths,
@@ -105,6 +98,7 @@ export function RescheduleForm({
   const [done, setDone] = useState<{
     when: string;
     manageUrl: string;
+    portalUrl: string | null;
     emailStatus: "sent" | "failed" | "disabled";
   } | null>(null);
   const [loadingSlots, startLoading] = useTransition();
@@ -191,6 +185,7 @@ export function RescheduleForm({
       setDone({
         when: picked.startLabel,
         manageUrl: r.manageUrl,
+        portalUrl: r.portalUrl,
         emailStatus: r.confirmationEmailStatus,
       });
     });
@@ -226,17 +221,19 @@ export function RescheduleForm({
           Manage new appointment
         </a>
 
-        <a
-          href="/portal"
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-          style={{
-            border: "1px solid #0A0A0A",
-            color: "#0A0A0A",
-            letterSpacing: "0.1em",
-          }}
-        >
-          Back to client portal
-        </a>
+        {done.portalUrl ? (
+          <a
+            href={done.portalUrl}
+            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            style={{
+              border: "1px solid #0A0A0A",
+              color: "#0A0A0A",
+              letterSpacing: "0.1em",
+            }}
+          >
+            View my appointments
+          </a>
+        ) : null}
       </div>
     );
   }
@@ -351,13 +348,23 @@ export function RescheduleForm({
         >
           {submitting ? "Rescheduling…" : "Confirm new time"}
         </button>
+        {!submitting && (
+          <a
+            href={detailsHref}
+            className="inline-flex min-h-11 items-center rounded-md border border-[#0A0A0A] px-5 py-3 text-base font-medium text-[#0A0A0A]"
+          >
+            Cancel
+          </a>
+        )}
       </div>
-
       {blockedReason && (
         <p id={BLOCKED_HINT_ID} className="text-sm text-neutral-600">
           {blockedReason}
         </p>
       )}
+      <p className="text-sm text-neutral-600">
+        Your current appointment stays booked until the new time is confirmed.
+      </p>
     </form>
   );
 }

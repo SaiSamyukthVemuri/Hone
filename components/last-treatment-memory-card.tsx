@@ -21,7 +21,6 @@ export function LastTreatmentMemoryCard({
   memory: PointOfCareMemory;
   notesHref: string;
 }) {
-  const hasWatchOrPlan = memory.watchLines.length > 0 || !!memory.plan;
   const responseAreas = memory.areas.filter(
     (a) => a.responseLine || a.toleranceLine || a.responseNote,
   );
@@ -110,23 +109,14 @@ export function LastTreatmentMemoryCard({
         </>
       )}
 
-      {hasWatchOrPlan && (
+      {memory.plan && (
         <div className="rounded-md border border-blue-200 bg-blue-50 px-4 py-3 dark:border-blue-900 dark:bg-blue-950/40">
           <SectionLabel as="h3" tone="inherit" className="text-blue-800 dark:text-blue-300">
             Watch today
           </SectionLabel>
-          <div className="mt-1.5 flex flex-col gap-1 text-sm text-blue-950 dark:text-blue-100">
-            {memory.watchLines.map((line) => (
-              <p key={line} className="break-words">
-                <span className="font-medium">Watch:</span> {line}
-              </p>
-            ))}
-            {memory.plan && (
-              <p className="whitespace-pre-wrap break-words">
-                <span className="font-medium">Plan:</span> {memory.plan}
-              </p>
-            )}
-          </div>
+          <p className="mt-1.5 whitespace-pre-wrap break-words text-sm text-blue-950 dark:text-blue-100">
+            <span className="font-medium">Plan:</span> {memory.plan}
+          </p>
         </div>
       )}
 
@@ -156,7 +146,7 @@ export function LastTreatmentMemoryCard({
                   )}
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  {a.frequency && <Chip>{a.frequency}</Chip>}
+                  {a.frequency && <span data-frequency="" className="contents"><Chip>{a.frequency}</Chip></span>}
                   {a.probeLine && <Chip>{a.probeLine}</Chip>}
                   {a.modeLabel && <Chip>{a.modeLabel}</Chip>}
                   {a.modalityLabel && <Chip>{a.modalityLabel}</Chip>}

@@ -1,5 +1,7 @@
 "use client";
 
+import { useChartRailRequest } from "./chart-rail";
+import { useChartingView } from "@/components/charting-view-context";
 import { disabledInSettings } from "@/lib/machines/enabled-machines";
 import type { StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
@@ -95,6 +97,7 @@ type Props = {
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
   autoEditBlockId?: string | null;
+  startAdding?: boolean;
 };
 
 export function SessionBlocksView({
@@ -114,9 +117,45 @@ export function SessionBlocksView({
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   autoEditBlockId = null,
+  startAdding = false,
 }: Props) {
-  const [adding, setAdding] = useState(false);
+  const view = useChartingView();
+  const [adding, setAdding] = useState(() => startAdding || (view === "new" && blocks.length === 0));
+  const [seenView, setSeenView] = useState(view);
+  if (seenView !== view) {
+    setSeenView(view);
+    if (view === "new" && blocks.length === 0) setAdding(true);
+  }
+  const railRequest = useChartRailRequest();
+  const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
+  const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
+  const [reselectFrom, setReselectFrom] = useState(false);
+  const [formKey, setFormKey] = useState(0);
+  if (railRequest && railRequest.n !== seenRail) {
+    setSeenRail(railRequest.n);
+    if (!adding) {
+      const copies = railRequest.kind === "reuse" || railRequest.kind === "reselect";
+      setReuseFrom(copies ? blocks.find((b) => b.id === railRequest.blockId) ?? null : null);
+      setReselectFrom(railRequest.kind === "reselect");
+      setFormKey((k) => k + 1);
+      setAdding(true);
+    }
+  }
+  const [wasAdding, setWasAdding] = useState(adding);
+  if (wasAdding !== adding) {
+    setWasAdding(adding);
+    if (!adding) {
+      setReuseFrom(null);
+      setReselectFrom(false);
+    }
+  }
+  useEffect(() => {
+    if (seenRail === 0) return;
+    document.getElementById("new-settings-block")?.scrollIntoView({ block: "start" });
+  }, [seenRail]);
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
+  const reuseDeviceId = reuseFrom?.studio_machine_id ?? null;
+  const reuseReadings = reuseFrom && reuseDeviceId ? nativeReadings[reuseFrom.id] : null;
   const pendingConversions = pendingMultiplexConversions(blocks);
 
   useEffect(() => {
@@ -146,6 +185,7 @@ export function SessionBlocksView({
           pendingTwinId={pendingConversions.get(block.id) ?? null}
           disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
+          newAreaOpen={adding}
         />
       ))}
 
@@ -168,8 +208,18 @@ export function SessionBlocksView({
         </section>
       )}
 
+      {adding && <div id="new-settings-block" className="scroll-mt-28" aria-hidden="true" />}
       {adding ? (
         <BlockSetupForm
+          key={formKey}
+          copyLandingId={formKey === 0 && blocks.some((b) => b.id === autoEditBlockId) ? autoEditBlockId : null}
+          copyFrom={reuseFrom}
+          reselect={reselectFrom}
+          copyFromSetup={reuseDeviceId ? {
+            readings: reuseReadings?.readings ?? [],
+            unavailable: reuseReadings?.unavailable ?? true,
+            unitName: nativeUnitNames[reuseDeviceId] ?? null,
+          } : undefined}
           sessionId={sessionId}
           clientId={clientId}
           previousBlock={previousBlock}
@@ -213,7 +263,9 @@ function BlockSection({
   pendingTwinId = null,
   pendingTwin = null,
   disabledInSettings: markedDisabled = false,
+  newAreaOpen = false,
 }: {
+  newAreaOpen?: boolean;
   disabledInSettings?: boolean;
   pendingTwinId?: string | null;
   pendingTwin?: Props["blocks"][number] | null;
@@ -254,18 +306,19 @@ function BlockSection({
     [block],
   );
 
+  const hideFrequency = useChartingView() === "new";
   const paramsLine = useMemo(() => {
     const parts: string[] = [];
     const mLabel = ELECTROLYSIS_MODES.find((m) => m.value === block.mode)?.label;
     if (mLabel) parts.push(mLabel);
     if (block.apilus_modality) parts.push(apilusModalityLabel(block.apilus_modality));
     if (block.energy_level != null) parts.push(`EL ${block.energy_level}`);
-    if (block.machine_frequency) parts.push(block.machine_frequency);
+    if (block.machine_frequency && !hideFrequency) parts.push(block.machine_frequency);
     if (block.minutes_performed != null) {
       parts.push(`${block.minutes_performed} min`);
     }
     return parts.join(" · ");
-  }, [block]);
+  }, [block, hideFrequency]);
 
   const probeLine = useMemo(() => {
     const lot = block.probe_lot_number?.trim()
@@ -326,6 +379,7 @@ function BlockSection({
             side: block.side,
           })}
           multiplexConvertOffer={multiplexConvertOffer}
+          newAreaOpen={newAreaOpen}
           onCancel={() => setEditing(false)}
         />
       ) : (

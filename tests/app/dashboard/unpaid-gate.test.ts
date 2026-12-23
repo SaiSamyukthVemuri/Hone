@@ -47,7 +47,7 @@ const count = async (over?: Record<string, unknown>) => {
   const child = el.props.children;
   return renderToStaticMarkup((await child.type(child.props)) as never);
 };
-const UNPAID_MARKERS = ["attention-unpaid-amount", "needs-attention-unpaid-window", "needs-attention-unpaid-toggle", "Show all outstanding", "Show last 90 days only", "still owed", "Amount unavailable", "Bo Client", "Cy Client", "unpaid balances", 'data-attention-issue="unpaid"'];
+const UNPAID_MARKERS = ["needs-attention-unpaid-window", "needs-attention-unpaid-toggle", "Show all outstanding", "Show last 90 days only", "not fully paid", "Payment could not be checked", "Bo Client", "Cy Client", "unpaid balances", 'data-attention-issue="unpaid"'];
 beforeEach(() => {
   vi.unstubAllEnvs();
   loader.mockReset();
@@ -85,14 +85,14 @@ describe("gate OFF: nothing unpaid, and the loader is never called", () => {
     expect(loader).not.toHaveBeenCalled();
   });
 });
-describe("gate ON: #1356 behaviour unchanged (the control case)", () => {
+describe("gate ON (the control case)", () => {
   beforeEach(() => vi.stubEnv("HONE_DASHBOARD_UNPAID_ENABLED", "true"));
-  it("an owner sees the unpaid items, the authoritative amount, Amount unavailable, the window note and the link", async () => {
+  it("an owner sees which visits are not fully paid, never how much, with the window note and the link", async () => {
     const html = await section();
     expect(html).toContain("Bo Client");
-    expect(html).toContain("still owed");
-    expect(html).toContain("$50.00");
-    expect(html).toContain("Amount unavailable");
+    expect(html).toContain("Visit not fully paid");
+    expect(html).toContain("Payment could not be checked");
+    expect(html).not.toMatch(/[$€£]|\bCAD\b|50\.00|5000|amount/i);
     expect(html).toContain("needs-attention-unpaid-window");
     expect(html).toContain("Show all outstanding");
     expect(loader).toHaveBeenCalledWith(expect.objectContaining({ studioId: "studio-1", viewerIsOwner: true, windowDays: 90 }));
@@ -118,8 +118,8 @@ describe("source pins", () => {
     expect(stack).toMatch(/const unpaidRead = props\.isOwner && dashboardUnpaidEnabled\(\)\s*\?\s*await loadUnpaidAttention\(/);
     expect(stack.split("loadUnpaidAttention(").length - 1).toBe(1);
   });
-  it("secondary-stack is the only app caller of the unpaid loader", () => {
+  it("the dashboard list, the dismiss action and the owner's Financials page are the only app callers of the unpaid loader", () => {
     const callers = execFileSync("grep", ["-rl", "loadUnpaidAttention", "app", "lib"], { encoding: "utf8" }).split("\n").filter(Boolean).sort();
-    expect(callers).toEqual(["app/(app)/dashboard/secondary-stack.tsx", "lib/dashboard/unpaid-attention.ts"]);
+    expect(callers).toEqual(["app/(app)/dashboard/attention-actions.ts", "app/(app)/dashboard/secondary-stack.tsx", "app/(app)/financials/practice-figures.tsx", "lib/dashboard/unpaid-attention.ts"]);
   });
 });
