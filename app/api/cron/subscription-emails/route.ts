@@ -2,7 +2,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { alertStalledNoticeDrain } from "@/lib/subscriptions/notice-stall-alert";
+import { alertNoticeMayHaveArrived, alertStalledNoticeDrain, noticeMayHaveArrived } from "@/lib/subscriptions/notice-stall-alert";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import {
   deliverSubscriptionNotice,
@@ -65,6 +65,7 @@ export async function GET(req: Request) {
       }
       const notice: Notice = data;
       const lease = { p_id: notice.id, p_lease: notice.lease };
+      if (await noticeMayHaveArrived(notice.id)) continue;
       try {
         const sent = await deliverSubscriptionNotice(notice, {
           readInvoice: stripe.readNoticeInvoice,
@@ -92,6 +93,10 @@ export async function GET(req: Request) {
           },
         });
         if (sent === "accepted") accepted++;
+        if (sent === "unclear") {
+          failures++;
+          await alertNoticeMayHaveArrived(notice.id, notice.kind);
+        }
       } catch {
         failures++;
       }

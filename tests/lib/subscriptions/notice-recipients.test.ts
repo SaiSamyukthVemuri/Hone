@@ -149,6 +149,47 @@ describe("who a subscription notice may reach", () => {
     expect(openAlerts).toHaveBeenCalledWith("ops_alerts");
   });
 
+  it("an email that may have arrived is never sent again: one alert for a person, then no further try", async () => {
+    setup("sk_live_fixture", "https://hone.care", "");
+    const id = "7c2e9d14-3b5a-4f60-8e21-9a0b1c2d3e4f";
+    let due = false;
+    rpc.mockImplementation(async (name: string) => {
+      if (name === "claim_hone_owner_subscription_notice") { const data = due ? notice(id, "owner-a@example.test") : null; due = false; return { data }; }
+      return { data: name === "authorize_hone_subscription_notice" };
+    });
+    const open: unknown[] = [];
+    openAlerts.mockImplementation(async () => ({ data: open, error: null }));
+    alert.mockImplementation(async (input: { event: string }) => { open.push({ id: input.event }); return true; });
+    send.mockResolvedValue({ data: null, error: { name: "invalid_idempotent_request", statusCode: 409 } }).mockRejectedValueOnce(new Error("answer lost"));
+    const run = async () => { due = true; return (await GET(request())).json(); };
+
+    expect(await run()).toMatchObject({ accepted: 0, failures: 1 });
+    expect(alert).not.toHaveBeenCalled();
+    expect(await run()).toMatchObject({ accepted: 0, failures: 1 });
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(alert.mock.calls[0][0]).toMatchObject({ severity: "critical", event: "subscription_notice_may_have_arrived", dedupeKey: id, safeDetails: { notice: id, kind: "receipt" } });
+    expect(alert.mock.calls[0][0].message).toMatch(/may have arrived/);
+    expect(JSON.stringify(alert.mock.calls[0][0])).not.toMatch(/@/);
+    for (let n = 0; n < 3; n++) expect(await run()).toMatchObject({ accepted: 0, failures: 0 });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(alert).toHaveBeenCalledTimes(1);
+    expect(names()).not.toContain("finish_hone_subscription_notice");
+  });
+
+  it("an alert that could not be stored is raised again at the next try", async () => {
+    setup("sk_live_fixture", "https://hone.care", "");
+    rpc.mockImplementation(async (name: string) => {
+      if (name === "claim_hone_owner_subscription_notice") return { data: names().filter((x) => x === name).length % 2 ? notice("a", "owner-a@example.test") : null };
+      return { data: name === "authorize_hone_subscription_notice" };
+    });
+    openAlerts.mockResolvedValue({ data: null, error: { code: "08006" } });
+    alert.mockResolvedValue(false);
+    send.mockResolvedValue({ data: null, error: { name: "invalid_idempotent_request", statusCode: 409 } });
+    await GET(request());
+    await GET(request());
+    expect(alert).toHaveBeenCalledTimes(2);
+  });
+
   it("an alert already open for the stall is not raised again", async () => {
     setup("sk_live_fixture", "https://hone.care", "");
     rpc.mockImplementation(async (name: string) =>

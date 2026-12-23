@@ -188,6 +188,92 @@ describe("owner subscription email", () => {
       ports.authorize.mock.calls[2],
     );
   });
+
+  // Stripe signs the time of the read into hosted_invoice_url: read again after a minute, the same invoice has another link.
+  const link = (time: string, signature: string, invoiceToken = "_InvoiceToken123", account = "acct_1Test", mode = "test") =>
+    "https://invoice.stripe.com/i/" + account + "/" + mode + "_" + Buffer.from(account + "," + invoiceToken + "," + time).toString("base64") + "0200" + signature + "?s=ap";
+  const first = link("188532968", "aBcD1234");
+  const later = link("188533030", "zYxW9876");
+  const refusals: [string, () => Promise<{ data: null; error: unknown }>][] = [
+    ["busy", async () => ({ data: null, error: { name: "rate_limit_exceeded", statusCode: 429 } })],
+    ["in error", async () => ({ data: null, error: { name: "application_error", statusCode: 500 } })],
+    ["silent", async () => { throw new Error("no answer"); }],
+  ];
+  // As authorize_hone_subscription_notice: the first payload hash is kept, and only the same hash is allowed again.
+  const database = () => {
+    let kept: string | null = null;
+    return vi.fn(async (hash: string) => (kept ??= hash) === hash);
+  };
+
+  it.each((["receipt", "warning", "paused"] as const).flatMap((kind) => refusals.map(([state, answer]) => [kind, state, answer] as const)))(
+    "a %s email goes out once on the second try when the mail service was %s and Stripe's link has changed", async (kind, _state, answer) => {
+      const base = kind === "receipt" ? invoice : unpaid;
+      const ports = inputs();
+      const send = vi.fn(async (_mail: { text: string }, _key: string): Promise<{ data: { id: string } | null; error: unknown }> => ({ data: { id: "email_1" }, error: null })).mockImplementationOnce(answer);
+      const readInvoice = vi.fn(async () => ({ ...base, hostedUrl: later })).mockResolvedValueOnce({ ...base, hostedUrl: first });
+      const input = { ...ports, authorize: database(), send, readInvoice };
+      await expect(deliverSubscriptionNotice({ ...notice, kind }, input)).rejects.toThrow();
+      expect(ports.finish).not.toHaveBeenCalled();
+      expect(await deliverSubscriptionNotice({ ...notice, kind }, input)).toBe("accepted");
+      expect(send.mock.calls.map((call) => call[1])).toEqual(["hone-subscription/test", "hone-subscription/test"]);
+      expect(send.mock.calls[1][0].text).toContain(later);
+      expect(ports.finish).toHaveBeenCalledTimes(1);
+    });
+
+  it("a first email that arrived without an answer is never counted as sent and never sent twice", async () => {
+    const ports = inputs();
+    const arrived = new Map<string, string>();
+    const send = vi.fn(async (mail: { text: string }, key: string): Promise<{ data: { id: string } | null; error: unknown }> => {
+      const known = arrived.get(key);
+      if (known !== undefined && known !== mail.text) return { data: null, error: { name: "invalid_idempotent_request", statusCode: 409 } };
+      if (known === undefined) { arrived.set(key, mail.text); throw new Error("answer lost"); }
+      return { data: { id: "email_1" }, error: null };
+    });
+    const readInvoice = vi.fn(async () => ({ ...invoice, hostedUrl: later })).mockResolvedValueOnce({ ...invoice, hostedUrl: first });
+    const input = { ...ports, authorize: database(), send, readInvoice };
+    await expect(deliverSubscriptionNotice(notice, input)).rejects.toThrow();
+    expect(await deliverSubscriptionNotice(notice, input)).toBe("unclear");
+    expect(arrived.size).toBe(1);
+    expect(ports.finish).not.toHaveBeenCalled();
+  });
+
+  const cancelAt = "2026-12-25T17:00:00.000Z";
+  it.each([
+    ["only the read time", {}, { hostedUrl: later }, {}, true],
+    ["no link any more", {}, { hostedUrl: null }, {}, false],
+    ["a link to another host", {}, { hostedUrl: later.replace("invoice.stripe.com", "invoice.stripe.example.test") }, {}, false],
+    ["a link to another invoice", {}, { hostedUrl: link("188533030", "zYxW9876", "_AnotherToken99") }, {}, false],
+    ["a link to another account", {}, { hostedUrl: link("188533030", "zYxW9876", "_InvoiceToken123", "acct_1Other") }, {}, false],
+    ["a live link instead of a test one", {}, { hostedUrl: link("188533030", "zYxW9876", "_InvoiceToken123", "acct_1Test", "live") }, {}, false],
+    ["another part of the link", {}, { hostedUrl: later.replace("?s=ap", "?s=il") }, {}, false],
+    ["the amount", {}, { hostedUrl: later, amountRemaining: 5000 }, {}, false],
+    ["the recipient", { recipient: "other@example.test" }, { hostedUrl: later }, {}, false],
+    ["the deadline", { deadline: "2026-12-05T15:30:00.000Z" }, { hostedUrl: later }, {}, false],
+    ["the end date", { cancel_at: cancelAt }, { hostedUrl: later }, {}, false],
+    ["the text", { kind: "paused" as const }, { hostedUrl: later }, {}, false],
+    ["the sender", {}, { hostedUrl: later }, { from: "Other <billing@example.test>" }, false],
+    ["the billing settings link", {}, { hostedUrl: later }, { billingUrl: billingUrl + "?studio=2" }, false],
+  ] as const)("a second try that differs in %s", async (_what, noticeChange, invoiceChange, inputChange, allowed) => {
+    const authorize = database();
+    const refused = { ...inputs(), authorize, send: vi.fn(async () => ({ data: null, error: { name: "rate_limit_exceeded" } })), readInvoice: vi.fn(async () => ({ ...unpaid, hostedUrl: first })) };
+    await expect(deliverSubscriptionNotice({ ...notice, kind: "warning" }, refused)).rejects.toThrow();
+    const again = { ...inputs(), authorize, readInvoice: vi.fn(async () => ({ ...unpaid, ...invoiceChange }) as typeof unpaid), ...inputChange };
+    expect(await deliverSubscriptionNotice({ ...notice, kind: "warning", ...noticeChange }, again)).toBe(allowed ? "accepted" : "skipped");
+    expect(again.send).toHaveBeenCalledTimes(allowed ? 1 : 0);
+  });
+
+  it.each([
+    ["the plan and its price", { price: STUDIO_PRICE, amountPaid: 9900, total: 9900, subtotal: 9900 }],
+    ["the invoice number", { number: "HONE-0043" }],
+    ["the billing period", { period: { start: 1795611600, end: 1798290000 } }],
+  ])("a second receipt that differs in %s is refused", async (_what, change) => {
+    const authorize = database();
+    const refused = { ...inputs(), authorize, send: vi.fn(async () => ({ data: null, error: { name: "rate_limit_exceeded" } })), readInvoice: vi.fn(async () => ({ ...invoice, hostedUrl: first })) };
+    await expect(deliverSubscriptionNotice(notice, refused)).rejects.toThrow();
+    const again = { ...inputs(), authorize, readInvoice: vi.fn(async () => ({ ...invoice, hostedUrl: later, ...change }) as typeof invoice) };
+    expect(await deliverSubscriptionNotice(notice, again)).toBe("skipped");
+    expect(again.send).not.toHaveBeenCalled();
+  });
 });
 
 // Sam (6 Dec, #1878, 0430): the cancellation confirmation shows the paid-through date, and the payment-failed and paused emails

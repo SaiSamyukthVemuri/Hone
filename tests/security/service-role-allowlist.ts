@@ -980,8 +980,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "lib/subscriptions/notice-stall-alert.ts",
-    purpose: "HON-70: raise one critical operator alert when the subscription-emails cron stops on a notice that needs reconciliation.",
-    why: "Runs only inside the CRON_SECRET-authorized subscription-emails cron, with no user session. Reads ops_alerts for an open alert of its own event and records one operator-only alert with no address or studio id. Writes nothing else.",
+    purpose: "HON-70: raise one critical operator alert when the subscription-emails cron stops on a notice that needs reconciliation, or when one email may already have arrived.",
+    why: "Runs only inside the CRON_SECRET-authorized subscription-emails cron, with no user session. Reads ops_alerts for an alert of its own two events and records one operator-only alert with no address or studio id. Writes nothing else.",
     scopeGuard: "NOTICE_STALL_EVENT",
   },
   {

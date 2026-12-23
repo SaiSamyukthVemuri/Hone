@@ -5,7 +5,7 @@ import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import type { createBillingStripeClient } from "./billing-client";
 import { isBillingLive } from "./billing-mode";
 import { formatBillingDeadline } from "./billing-deadline";
-import { hostedInvoiceUrl } from "./hosted-invoice-url";
+import { hostedInvoiceUrl, withoutReadTime } from "./hosted-invoice-url";
 import { parsePlanKey, planForPriceId, PLANS, subscriptionMoney, type SubscriptionEnv } from "./plans";
 
 export type Notice = {
@@ -217,17 +217,16 @@ export async function deliverSubscriptionNotice(
     from: string;
   },
 ) {
-  const mail = subscriptionEmail(
-    notice,
-    notice.kind === "cancel_scheduled" || notice.kind === "payment_canceled" ? null : await input.readInvoice(notice.invoice_id),
-    input.env,
-    input.billingUrl,
-    input.from,
-  );
+  const invoice = notice.kind === "cancel_scheduled" || notice.kind === "payment_canceled" ? null : await input.readInvoice(notice.invoice_id);
+  const email = (value: Invoice | null) => subscriptionEmail(notice, value, input.env, input.billingUrl, input.from);
+  const mail = email(invoice);
   if (!mail) return "skipped";
-  const hash = createHash("sha256").update(JSON.stringify(mail)).digest("hex");
+  // Constraint: a second try is allowed only for the same email, so the hash leaves out the link's read time.
+  const compared = email(invoice && { ...invoice, hostedUrl: withoutReadTime(hostedInvoiceUrl(invoice.hostedUrl)) });
+  const hash = createHash("sha256").update(JSON.stringify(compared)).digest("hex");
   if (!(await input.authorize(hash))) return "skipped";
   const result = await input.send(mail, "hone-subscription/" + notice.id);
+  if ((result.error as { name?: unknown } | null)?.name === "invalid_idempotent_request") return "unclear";
   if (result.error || !result.data?.id || !(await input.finish()))
     throw new Error("Billing mail unconfirmed");
   return "accepted";
