@@ -41,6 +41,19 @@ describe("the one owner email action in Admin", () => {
     expect(status()).toMatch(/^The new invitation is ready, but the email was not sent\./);
   });
 
+  const TRIED = "A welcome email was tried a few minutes ago and may still go out by itself. If it has not arrived in 15 minutes, press Resend.";
+  const UNKNOWN = "Hone could not check if a welcome email is already on its way, so nothing was sent. Press Resend in a few minutes.";
+  it.each([["recently_tried", TRIED], ["not_checked", UNKNOWN]])("never says sent when nothing was sent (%s), for both buttons", async (result, words) => {
+    a.renew.mockResolvedValue({ ok: true, status: result });
+    show(true);
+    await press();
+    expect(status()).toBe("The new invitation is ready. " + words);
+    a.resend.mockResolvedValue({ ok: true, status: result });
+    show(false);
+    await press();
+    expect(status()).toBe(words);
+  });
+
   it("asks for a tick before a second studio, then sends the confirmation", async () => {
     a.renew.mockResolvedValueOnce({ ok: false, needsConfirmation: true, error: "Tick the box." }).mockResolvedValueOnce({ ok: true, status: "sent" });
     show(true);

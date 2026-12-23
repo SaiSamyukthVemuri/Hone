@@ -11,6 +11,7 @@ import {
 import { AdminModeBadge } from "@/app/admin/mode-badge";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ResendWelcomeButton } from "./ResendWelcomeButton";
+import { welcomeTryUnanswered } from "@/lib/email/send-studio-welcome";
 import { BookingPageReviewSection } from "./booking-page-review";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import {
@@ -44,7 +45,7 @@ type StudioDetail = {
 type OnboardingAdminView = {
   enabled: boolean;
   status: string;
-  welcomeEmailStatus: "not_sent" | "sending" | "sent" | "failed";
+  welcomeEmailStatus: "not_sent" | "sending" | "sent" | "failed" | "unanswered";
   welcomeEmailLastSentAt: string | null;
   completedAt: string | null;
   dismissedAt: string | null;
@@ -72,7 +73,7 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
     admin
       .from("studio_onboarding")
       .select(
-        "status, welcome_email_status, welcome_email_last_sent_at, completed_at, dismissed_at",
+        "status, welcome_email_status, welcome_email_last_attempted_at, welcome_email_last_sent_at, completed_at, dismissed_at",
       )
       .eq("studio_id", id)
       .maybeSingle(),
@@ -113,6 +114,7 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
   const ob = (onboardingRes.data ?? null) as {
     status: string;
     welcome_email_status: "not_sent" | "sending" | "sent" | "failed";
+    welcome_email_last_attempted_at: string | null;
     welcome_email_last_sent_at: string | null;
     completed_at: string | null;
     dismissed_at: string | null;
@@ -137,7 +139,11 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
         (flagRes.data as { onboarding_v2_enabled?: boolean } | null)
           ?.onboarding_v2_enabled === true,
       status: ob?.status ?? "not_started",
-      welcomeEmailStatus: ob?.welcome_email_status ?? "not_sent",
+      welcomeEmailStatus: !ob
+        ? "not_sent"
+        : welcomeTryUnanswered(ob.welcome_email_status, ob.welcome_email_last_attempted_at, Date.now())
+          ? "unanswered"
+          : ob.welcome_email_status,
       welcomeEmailLastSentAt: ob?.welcome_email_last_sent_at ?? null,
       completedAt: ob?.completed_at ?? null,
       dismissedAt: ob?.dismissed_at ?? null,
@@ -275,6 +281,8 @@ export default async function AdminStudioPage({
               </span>
             ) : studio.onboarding.welcomeEmailStatus === "sending" ? (
               <span className="text-neutral-500">Sending…</span>
+            ) : studio.onboarding.welcomeEmailStatus === "unanswered" ? (
+              <span className="text-amber-700 dark:text-amber-300">Not confirmed</span>
             ) : studio.onboarding.welcomeEmailStatus === "failed" ? (
               <span className="text-amber-700 dark:text-amber-300">Failed</span>
             ) : (

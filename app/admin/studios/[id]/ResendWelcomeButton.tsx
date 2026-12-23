@@ -1,11 +1,18 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { resendWelcomeEmailAction, sendNewOwnerInvitationAction, type RenewOwnerInvitationResult } from "./actions";
+import { resendWelcomeEmailAction, sendNewOwnerInvitationAction, type RenewOwnerInvitationResult, type ResendWelcomeResult } from "./actions";
+
+const NOT_SENT_NOW: Partial<Record<NonNullable<ResendWelcomeResult["status"]>, string>> = {
+  recently_tried: "A welcome email was tried a few minutes ago and may still go out by itself. If it has not arrived in 15 minutes, press Resend.",
+  not_checked: "Hone could not check if a welcome email is already on its way, so nothing was sent. Press Resend in a few minutes.",
+};
 
 function renewalMessage(res: RenewOwnerInvitationResult): string {
   if (!res.ok) return res.error ?? "The new invitation was not created. Please try again.";
   if (res.status === "sent") return "New invitation sent.";
+  const later = res.status && NOT_SENT_NOW[res.status];
+  if (later) return "The new invitation is ready. " + later;
   if (res.status === "not_configured") return "The new invitation is ready. Email is not configured in this environment (nothing sent).";
   return "The new invitation is ready, but the email was not sent. Resend the welcome email to try again.";
 }
@@ -38,7 +45,7 @@ export function ResendWelcomeButton({ studioId, renew = false }: { studioId: str
             } else if (res.status === "already_in_progress") {
               setMsg("A send is already in progress, nothing sent this time.");
             } else {
-              setMsg("Welcome email sent.");
+              setMsg((res.status && NOT_SENT_NOW[res.status]) ?? "Welcome email sent.");
             }
           })
         }

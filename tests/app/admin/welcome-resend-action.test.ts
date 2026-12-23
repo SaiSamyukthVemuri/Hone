@@ -17,7 +17,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => h.admin }));
 vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: (e: unknown) => h.log(e) }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
-vi.mock("@/lib/email/send-welcome", () => ({ deliverWelcomeEmail: h.deliver }));
+vi.mock("@/lib/email/send-welcome", () => ({ deliverOwnerWelcome: h.deliver }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "op-1", email: "operator@example.test" } } }) } }),
 }));
@@ -62,6 +62,12 @@ describe("operator resend of the Welcome to Hone email", () => {
       ["practitioners", "studio_id", "studio-1"], ["practitioners", "role", "owner"], ["practitioners", "active", true],
       ["practitioners", "user_id is", null],
     ]));
+  });
+
+  it.each(["recently_tried", "not_checked"])("a welcome that may be on its way is not sent again, and the log says blocked (%s)", async (status) => {
+    h.deliver.mockResolvedValueOnce(status);
+    expect(await resendWelcomeEmailAction("studio-1")).toEqual({ ok: true, status });
+    expect(h.log.mock.calls[0][0]).toMatchObject({ action: "welcome_email_resent", outcome: "blocked", metadata: { delivery_result: status } });
   });
 
   it("an owner who has joined gets the studio link instead", async () => {

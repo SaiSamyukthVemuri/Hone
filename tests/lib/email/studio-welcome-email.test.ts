@@ -5,7 +5,8 @@ vi.mock("@/lib/email/client", () => ({ FROM_ADDRESS: "Hone <hello@hone.care>", g
 import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
 import { readFileSync } from "node:fs";
 import {
-  deliverStudioWelcome, drainStudioWelcomes, welcomeRecipientAllowed, WELCOME_PRODUCTION_ORIGIN, type StudioWelcomeClaim,
+  deliverStudioWelcome, drainStudioWelcomes, welcomeRecipientAllowed, welcomeTryUnanswered, WELCOME_LEASE_MINUTES, WELCOME_NOTE_MINUTES,
+  WELCOME_PRODUCTION_ORIGIN, type StudioWelcomeClaim,
 } from "@/lib/email/send-studio-welcome";
 
 // ONE branded "Welcome to Hone" email per studio, for paid studios and for operator-made studios
@@ -14,6 +15,10 @@ import {
 // invitation's acceptance page: they must still accept.
 const origin = "https://twin.example.test";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
+
+// The two note commands (0141) are not queue commands; "every claimed welcome leaves one note" below pins them. Here they only answer,
+// so that each list of queue commands stays exact.
+const noteAnswer = (fn: string) => (fn === "claim_welcome_email_attempt" || fn === "record_welcome_email_result" ? { data: "try-1", error: null } : null);
 
 // 0430's freeze_studio_welcome_email, as the harnesses model it: the FIRST payload stored under a delivery key is the one
 // returned to every later call; finishing as not sent clears it with the key (Codex P2 4819923160).
@@ -70,6 +75,8 @@ describe("deliverStudioWelcome", () => {
     const send = vi.fn(opts.send ?? (async () => ({ data: { id: "email_1" }, error: null })));
     const f = freezer();
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      const noted = noteAnswer(fn);
+      if (noted) return noted;
       calls.push([fn, args]);
       if (fn === "claim_studio_welcome_email") return { data: opts.claimed === undefined ? claim : opts.claimed, error: null };
       if (fn === "freeze_studio_welcome_email") return { data: f.freeze(args), error: null };
@@ -128,7 +135,7 @@ describe("deliverStudioWelcome", () => {
 
     const lost = stateful({ data: null, error: { name: "application_error", message: "Unable to fetch data." } });
     expect(await deliverStudioWelcome(null, lost.deps)).toBe("retry");
-    expect(lost.rpc.mock.calls.map(([fn]) => fn)).toEqual(["claim_studio_welcome_email", "freeze_studio_welcome_email"]);
+    expect(lost.rpc.mock.calls.map(([fn]) => fn).filter((fn) => !noteAnswer(fn))).toEqual(["claim_studio_welcome_email", "freeze_studio_welcome_email"]);
     expect(await deliverStudioWelcome(null, lost.deps)).toBe("sent");
     expect(keys(lost)).toEqual(["hone-studio-welcome/" + claim.delivery_key, "hone-studio-welcome/" + claim.delivery_key]);
 
@@ -193,6 +200,8 @@ describe("deliverStudioWelcome sends one frozen message per delivery key", () =>
     const fns: string[] = [];
     const send = vi.fn(async () => answers.shift() ?? { data: { id: "email_ok" }, error: null });
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      const noted = noteAnswer(fn);
+      if (noted) return noted;
       fns.push(fn);
       if (fn === "claim_studio_welcome_email") return { data: { ...claim, studio_name: studioName, delivery_key: key }, error: null };
       if (fn === "freeze_studio_welcome_email") return freezeOverride ? freezeOverride(args) : { data: f.freeze(args), error: null };
@@ -307,6 +316,8 @@ describe("deliverStudioWelcome applies the guard before the provider", () => {
     const fns: string[] = [];
     const send = vi.fn(async () => ({ data: { id: "e" }, error: null }));
     const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => {
+      const noted = noteAnswer(fn);
+      if (noted) return noted;
       fns.push(fn);
       if (fn === "freeze_studio_welcome_email") return { data: args.p_payload, error: null };
       return fn === "claim_studio_welcome_email" ? { data: { ...claim, recipient }, error: null } : { data: true, error: null };
@@ -372,5 +383,90 @@ describe("deliverStudioWelcome applies the guard before the provider", () => {
     // The frozen recipient is checked after the freeze, and the provider is handed exactly that recipient.
     expect(body.indexOf("recipientAllowed(deps, message.to)")).toBeGreaterThan(body.indexOf('"freeze_studio_welcome_email"'));
     expect(body.slice(send, body.indexOf("idempotencyKey", send))).toMatch(/to: message\.to,/);
+  });
+});
+
+// The server role may not read the queue, so every claimed row leaves a note in studio_onboarding (0141's two commands), whoever
+// drains it. The operator's Resend reads it. The note must never stop or delay the email.
+describe("every claimed welcome leaves one note", () => {
+  const studio = (n: number) => `${n}`.repeat(8) + "-1111-4111-8111-111111111111";
+  const row = (n: number, recipient: string | null = "delivered+note@resend.dev") => ({
+    studio: studio(n), studio_name: "Glow", plan: "solo", source: "paid", recipient, owner_name: null, invited: false, delivery_key: "key-" + n, lease: "lease-" + n,
+  });
+  function queue(rows: unknown[], over: Record<string, (args: Record<string, unknown>) => unknown> = {}) {
+    const calls: Array<[string, Record<string, unknown>]> = [];
+    const answers: Record<string, (args: Record<string, unknown>) => unknown> = {
+      claim_studio_welcome_email: () => ({ data: rows.shift() ?? null, error: null }),
+      freeze_studio_welcome_email: (args) => ({ data: args.p_payload, error: null }),
+      finish_studio_welcome_email: () => ({ data: true, error: null }),
+      claim_welcome_email_attempt: (args) => ({ data: "try-" + args.p_studio_id, error: null }),
+      record_welcome_email_result: () => ({ data: true, error: null }),
+      ...over,
+    };
+    const send = vi.fn(async (): Promise<{ data?: { id: string } | null; error: { message: string; name?: string; statusCode?: number } | null }> => ({ data: { id: "email" }, error: null }));
+    const rpc = vi.fn(async (fn: string, args: Record<string, unknown>) => (calls.push([fn, args]), answers[fn](args) as { data: unknown; error: unknown }));
+    const notes = () => calls.filter(([fn]) => fn === "claim_welcome_email_attempt" || fn === "record_welcome_email_result");
+    return { deps: { rpc, transport: { emails: { send } }, origin }, send, notes, calls };
+  }
+  const started = (n: number) => ["claim_welcome_email_attempt", { p_studio_id: studio(n) }];
+  const ended = (n: number, status: string) => ["record_welcome_email_result", { p_studio_id: studio(n), p_attempt_id: "try-" + studio(n), p_status: status }];
+
+  it.each([["the five-minute job", 10], ["the billing webhook", 3]])("%s: one note and one result for each studio, none when nothing is due", async (_label, max) => {
+    const q = queue([row(1), row(2)]);
+    expect(await drainStudioWelcomes(q.deps, max)).toBe(2);
+    expect(q.notes()).toEqual([started(1), ended(1, "sent"), started(2), ended(2, "sent")]);
+    const empty = queue([]);
+    await drainStudioWelcomes(empty.deps, max);
+    expect(empty.notes()).toEqual([]);
+  });
+
+  it("a try that did not end as sent stays owed, so its note says not sent and never failed", async () => {
+    const nobody = queue([row(1, null)]);
+    expect(await deliverStudioWelcome(null, nobody.deps)).toBe("retry");
+    expect(nobody.notes()).toEqual([started(1), ended(1, "not_sent")]);
+    const off = queue([row(1)]);
+    expect(await deliverStudioWelcome(null, { ...off.deps, transport: null })).toBe("not_configured");
+    expect(off.notes()).toEqual([started(1), ended(1, "not_sent")]);
+  });
+
+  it.each([
+    ["answers with an error", () => ({ data: null, error: { message: "down" } })],
+    ["throws", () => { throw new Error("fetch failed"); }],
+  ])("a note that %s changes nothing for the email", async (_label, broken) => {
+    const err = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    const q = queue([row(1)], { claim_welcome_email_attempt: broken });
+    expect(await deliverStudioWelcome(null, q.deps)).toBe("sent");
+    expect(q.send).toHaveBeenCalledTimes(1);
+    expect(q.notes()).toEqual([started(1)]);
+    expect(err).toHaveBeenCalledWith("studio_welcome_email:note_failed");
+    const late = queue([row(1)], { record_welcome_email_result: broken });
+    expect(await deliverStudioWelcome(null, late.deps)).toBe("sent");
+    err.mockRestore();
+  });
+
+  it("the email does not wait for the note", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    const q = queue([row(1)], { claim_welcome_email_attempt: () => new Promise((r) => { answer = r; }) });
+    const done = deliverStudioWelcome(null, q.deps);
+    await vi.waitFor(() => expect(q.send).toHaveBeenCalledTimes(1));
+    answer({ data: "try-" + studio(1), error: null });
+    expect(await done).toBe("sent");
+    expect(q.notes()).toEqual([started(1), ended(1, "sent")]);
+  });
+
+  it("the two times are the ones in the database commands", () => {
+    const sql = (name: string) => readFileSync("supabase/migrations/" + name, "utf8");
+    const minutes = (text: string, re: RegExp) => [...text.matchAll(re)].map((m) => Number(m[1]));
+    expect(minutes(sql("0475_welcome_email_queue_backoff.sql"), /lease_until=now\(\)\+interval '(\d+) minutes'/g)).toEqual([WELCOME_LEASE_MINUTES]);
+    const wait = minutes(sql("0430_paid_signup_another_studio_and_period_end_cancel.sql"), /else now\(\) \+ interval '(\d+) minutes'/g);
+    expect(wait).toHaveLength(1);
+    expect(wait[0]).toBeLessThanOrEqual(WELCOME_LEASE_MINUTES);
+    expect(minutes(sql("0141_onboarding_invitation_reconciliation.sql"), /welcome_email_last_attempted_at < now\(\) - interval '(\d+) minutes'/g)).toEqual([WELCOME_NOTE_MINUTES]);
+  });
+
+  it("Admin stops saying Sending once a try can no longer answer", () => {
+    const at = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+    expect(["sending", "sending", "sent", "not_sent"].map((status, i) => welcomeTryUnanswered(status, at([14, 16, 60, 60][i]), Date.now()))).toEqual([false, true, false, false]);
+    expect(welcomeTryUnanswered("sending", null, Date.now())).toBe(true);
   });
 });

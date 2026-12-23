@@ -19,7 +19,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/admin", () => ({ isAdmin: () => h.admin }));
 vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: h.log }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
-vi.mock("@/lib/email/send-welcome", () => ({ deliverWelcomeEmail: h.deliver, deliverRenewedOwnerWelcome: h.deliver }));
+vi.mock("@/lib/email/send-welcome", () => ({ deliverOwnerWelcome: h.deliver }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { getUser: async () => ({ data: { user: { id: "op-1", email: "operator@example.test" } } }) } }),
 }));

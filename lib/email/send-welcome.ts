@@ -1,7 +1,7 @@
 import "server-only";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
 import { isE2eFakeResendEnabled, isHarnessRecipient } from "@/lib/email/e2e-fake-resend";
-import { deliverStudioWelcome, studioWelcomeDeps, welcomeRecipientAllowed, type StudioWelcomeResult } from "@/lib/email/send-studio-welcome";
+import { deliverStudioWelcome, studioWelcomeDeps, welcomeMayStillBeHeld, welcomeRecipientAllowed, type StudioWelcomeResult } from "@/lib/email/send-studio-welcome";
 import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
 import {
   claimWelcomeEmailAttempt,
@@ -14,7 +14,9 @@ export type WelcomeEmailResult =
   | "sent"
   | "failed"
   | "not_configured"
-  | "already_in_progress";
+  | "already_in_progress"
+  | "recently_tried"
+  | "not_checked";
 
 export type OwnerWelcomeParams = {
   studioId: string;
@@ -95,26 +97,32 @@ export async function deliverWelcomeEmail(
   return sendStatus;
 }
 
-const onboardingStatus = (result: StudioWelcomeResult): "sent" | "not_sent" | "failed" =>
-  result === "sent" ? "sent" : result === "not_configured" ? "not_sent" : "failed";
-
 const welcomeResult = (result: StudioWelcomeResult): WelcomeEmailResult =>
   result === "sent" ? "sent" : result === "not_configured" ? "not_configured" : "failed";
 
-export async function deliverRenewedOwnerWelcome(
+async function welcomeOnItsWay(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<"recently_tried" | "not_checked" | null> {
+  try {
+    const { data, error } = await admin
+      .from("studio_onboarding")
+      .select("welcome_email_status, welcome_email_last_attempted_at")
+      .eq("studio_id", studioId)
+      .maybeSingle();
+    if (!error) return welcomeMayStillBeHeld(data, Date.now()) ? "recently_tried" : null;
+  } catch {
+  }
+  markError("note", "read_failed");
+  return "not_checked";
+}
+
+export async function deliverOwnerWelcome(
   admin: ReturnType<typeof createAdminClient>,
   params: OwnerWelcomeParams,
 ): Promise<WelcomeEmailResult> {
   // Constraint: an email still owed must leave from its queue, or the five-minute job sends it a second time.
   const owed = await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin));
-  if (owed === "none") return deliverWelcomeEmail(admin, params);
-  const attempt = await claimWelcomeEmailAttempt(admin, params.studioId);
-  if (attempt.error) markError("claim", "write_failed");
-  if (attempt.attemptId) {
-    const rec = await recordWelcomeEmailResult(admin, params.studioId, attempt.attemptId, onboardingStatus(owed));
-    if (rec.error) markError("stamp", "write_failed");
-  }
-  return welcomeResult(owed);
+  if (owed !== "none") return welcomeResult(owed);
+  // Constraint: "none" also means that another try holds the row right now, and that one still sends it.
+  return (await welcomeOnItsWay(admin, params.studioId)) ?? deliverWelcomeEmail(admin, params);
 }
 
 export async function welcomeNewAdminStudio(
@@ -131,12 +139,5 @@ export async function welcomeNewAdminStudio(
     markError("owe", "write_failed");
     return "failed";
   }
-  const attempt = await claimWelcomeEmailAttempt(admin, params.studioId);
-  if (attempt.error) markError("claim", "write_failed");
-  const result = await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin));
-  if (attempt.attemptId) {
-    const rec = await recordWelcomeEmailResult(admin, params.studioId, attempt.attemptId, onboardingStatus(result));
-    if (rec.error) markError("stamp", "write_failed");
-  }
-  return welcomeResult(result);
+  return welcomeResult(await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin)));
 }

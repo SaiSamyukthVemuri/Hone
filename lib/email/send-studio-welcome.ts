@@ -20,6 +20,10 @@ export type StudioWelcomeClaim = {
 export type StudioWelcomeResult = "sent" | "none" | "retry" | "refused" | "not_configured" | "unavailable";
 
 export const WELCOME_PRODUCTION_ORIGIN: string = CANONICAL_HOST;
+// Constraint: 0475's claim holds a row this long. The server role may not read the queue, only the note of a try.
+export const WELCOME_LEASE_MINUTES = 10;
+// Constraint: 0141 accepts no new note this long after a try that has not answered.
+export const WELCOME_NOTE_MINUTES = 15;
 const TEST_INBOX_DOMAIN = "resend.dev";
 const HARNESS_DOMAIN = "harness.local";
 
@@ -57,6 +61,33 @@ function recipientAllowed(deps: StudioWelcomeDeps, address: string): boolean {
   return welcomeRecipientAllowed(deps.origin, address) || Boolean(deps.fake && isHarnessRecipient(address));
 }
 
+type WelcomeNote = { welcome_email_status: string; welcome_email_last_attempted_at: string | null };
+
+function noteYoungerThan(minutes: number, attemptedAt: string, now: number): boolean {
+  return !(now - Date.parse(attemptedAt) >= minutes * 60_000);
+}
+
+export function welcomeMayStillBeHeld(note: WelcomeNote | null, now: number): boolean {
+  const at = note?.welcome_email_last_attempted_at;
+  if (!note || !at) return false;
+  if (note.welcome_email_status === "not_sent") return noteYoungerThan(WELCOME_LEASE_MINUTES, at, now);
+  return note.welcome_email_status === "sending" && noteYoungerThan(WELCOME_NOTE_MINUTES + WELCOME_LEASE_MINUTES, at, now);
+}
+
+export function welcomeTryUnanswered(status: string, attemptedAt: string | null, now: number): boolean {
+  return status === "sending" && !(attemptedAt && noteYoungerThan(WELCOME_NOTE_MINUTES, attemptedAt, now));
+}
+
+async function writeNote(deps: StudioWelcomeDeps, fn: string, args: Record<string, unknown>): Promise<unknown> {
+  try {
+    const { data, error } = await deps.rpc(fn, args);
+    if (!error) return data;
+  } catch {
+  }
+  mark("note_failed");
+  return null;
+}
+
 export async function deliverStudioWelcome(studioId: string | null, deps: StudioWelcomeDeps): Promise<StudioWelcomeResult> {
   let claim: StudioWelcomeClaim | null;
   try {
@@ -71,11 +102,26 @@ export async function deliverStudioWelcome(studioId: string | null, deps: Studio
     return "unavailable";
   }
   if (!claim) return "none";
+  // Constraint: the email never waits for its note, and a note that fails never stops it.
+  const note = writeNote(deps, "claim_welcome_email_attempt", { p_studio_id: claim.studio });
+  const result = await sendHeldWelcome(claim, deps);
+  const attempt = await note;
+  if (attempt) {
+    await writeNote(deps, "record_welcome_email_result", {
+      p_studio_id: claim.studio,
+      p_attempt_id: attempt,
+      p_status: result === "sent" ? "sent" : "not_sent",
+    });
+  }
+  return result;
+}
+
+async function sendHeldWelcome(claim: StudioWelcomeClaim, deps: StudioWelcomeDeps): Promise<StudioWelcomeResult> {
   const finish = async (sent: boolean) => {
     try {
       const { data, error } = await deps.rpc("finish_studio_welcome_email", {
-        p_studio: claim!.studio,
-        p_lease: claim!.lease,
+        p_studio: claim.studio,
+        p_lease: claim.lease,
         p_sent: sent,
       });
       return !error && data === true;

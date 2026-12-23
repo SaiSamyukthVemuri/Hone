@@ -67,7 +67,7 @@ describe("sign-in links in team emails", () => {
   it("every sender builds the link from the canonical app origin", () => {
     expect(read("app/(app)/settings/team/actions.ts")).toMatch(/signInUrl: `\$\{getRequiredAppOrigin\(\)\}\/login`/);
     for (const [p, calls] of [["app/admin/studios/[id]/actions.ts", 2], ["app/admin/studios/new/actions.ts", 1]] as const) {
-      expect(read(p).match(/(?:deliverWelcomeEmail|deliverRenewedOwnerWelcome|welcomeNewAdminStudio)\(admin, \{[^}]*?origin: getRequiredAppOrigin\(\),\s*\}\)/g)).toHaveLength(calls);
+      expect(read(p).match(/(?:deliverOwnerWelcome|welcomeNewAdminStudio)\(admin, \{[^}]*?origin: getRequiredAppOrigin\(\),\s*\}\)/g)).toHaveLength(calls);
     }
   });
 });

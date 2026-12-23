@@ -221,8 +221,8 @@ describe("admin new studio: what one submission writes", () => {
     expect(await run(form({ owner_email: INBOX, enable_onboarding_v2: "on" }))).toMatch(/created=studios-1$/);
     expect(welcomeWrites().map((w) => [w.table, w.value])).toEqual([
       ["rpc:owe_studio_welcome_email", { p_studio: "studios-1", p_plan: "studio" }],
-      ["rpc:claim_welcome_email_attempt", { p_studio_id: "studios-1" }],
       ["rpc:claim_studio_welcome_email", { p_studio: "studios-1" }],
+      ["rpc:claim_welcome_email_attempt", { p_studio_id: "studios-1" }],
       ["rpc:freeze_studio_welcome_email", expect.objectContaining({ p_studio: "studios-1" })],
       ["rpc:finish_studio_welcome_email", { p_studio: "studios-1", p_lease: "lease-1", p_sent: true }],
       ["rpc:record_welcome_email_result", { p_studio_id: "studios-1", p_attempt_id: "attempt-1", p_status: "sent" }],

@@ -5,7 +5,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { deliverRenewedOwnerWelcome, deliverWelcomeEmail } from "@/lib/email/send-welcome";
+import { deliverOwnerWelcome } from "@/lib/email/send-welcome";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { ownerInviteEnded, ownerInviteStatus, type OwnerInviteRow } from "@/lib/studios/owner-invite-status";
 
@@ -76,7 +76,7 @@ export async function resendWelcomeEmailAction(
       return { ok: false, error: "The owner's invitation no longer works. Send a new invitation instead." };
     }
   }
-  const status = await deliverWelcomeEmail(admin, {
+  const status = await deliverOwnerWelcome(admin, {
     studioId: studio.id,
     ownerDisplayName: null,
     ownerEmail: studio.owner_email,
@@ -180,7 +180,7 @@ export async function sendNewOwnerInvitationAction(
     return { ok: false, error: "The new invitation was not created and nothing was sent. Refresh the page and try again." };
   }
 
-  const status = await deliverRenewedOwnerWelcome(admin, {
+  const status = await deliverOwnerWelcome(admin, {
     studioId: studio.id,
     ownerDisplayName,
     ownerEmail,
