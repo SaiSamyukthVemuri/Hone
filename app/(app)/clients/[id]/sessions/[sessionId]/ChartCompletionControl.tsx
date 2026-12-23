@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
+import { formatInZone } from "@/lib/booking/tz";
 import { completeSessionChartAction, reopenSessionChartAction } from "./chart-completion-actions";
 
 type Props = {
@@ -17,7 +18,7 @@ type Props = {
 };
 
 function formatCompleted(iso: string, timezone: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  return formatInZone(new Date(iso), timezone, "en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function ChartCompletionControl({ sessionId, clientId, timezone, completedAt, editedAfterCompletion, tracked = true, finishInWorkspace = false }: Props) {
