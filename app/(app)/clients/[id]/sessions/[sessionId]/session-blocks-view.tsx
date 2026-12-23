@@ -64,6 +64,7 @@ type Props = {
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
   openMachineForNewArea?: boolean;
+  soleMachine?: string | null;
   machineSwitches?: StudioMachineSettings | null;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
@@ -83,6 +84,7 @@ export function SessionBlocksView({
   defaultMachineFrequency = null,
   multiplexOffer = null,
   openMachineForNewArea = false,
+  soleMachine = null,
   machineSwitches = null,
   priorProbe,
   lastVisit = null,
@@ -314,6 +316,7 @@ export function SessionBlocksView({
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
+          soleMachine={soleMachine}
           openForms={openForms}
           onCancel={() => setAdding(false)}
           onSavedAddAnother={() => {

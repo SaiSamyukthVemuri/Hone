@@ -311,6 +311,7 @@ describe("compact charting: the save row", () => {
     await chart("new");
     await press(byId("edit-area-b1"));
     expect(byId("new-view-hint-save-row")!.textContent).toBe("Left Chin");
+    expect(host.querySelector('[data-save-message="short"]')!.textContent).toContain("Saved");
     await press(byId("cancel-treatment-area"));
     await openNew();
     expect(byId("new-view-hint-save-row")!.textContent).toBe("New block");

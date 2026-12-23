@@ -93,7 +93,7 @@
 [data-charting-view="new"] .page div:has(> span + [data-regions]) { display: contents; }
 [data-charting-view="new"] .page span:has(+ [data-regions]) { display: none; }
 [data-charting-view="new"] .editor [data-region] > span { font-size: .6875rem; font-weight: 500; }
-[data-charting-view="new"] .editor [data-region] button { min-height: 2rem; border-radius: .5rem; font-weight: 450; letter-spacing: -.008em; }
+[data-charting-view="new"] .editor [data-region] button { min-height: 2rem; border-radius: .5rem; font-weight: 400; letter-spacing: -.008em; }
 [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed] { padding-inline: .625rem; }
 /* A chosen area is green with a bar at its foot, so it is not told by colour alone. */
 [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed="true"] { background: var(--color-success-surface) linear-gradient(var(--color-success-fg), var(--color-success-fg)) center bottom / calc(100% - 1.125rem) 3px no-repeat; }
@@ -280,7 +280,9 @@
 [data-charting-view="new"] .editor [data-focus-editor] > [data-editor-title] { margin: -.75rem -1rem 0; border-bottom: 1px solid var(--color-line); padding: .625rem 1rem; }
 [data-charting-view="new"] .editor [data-reuse-actions] button { gap: .375rem; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-editor-title] h3 { flex: none; font-size: 1.0625rem; font-weight: 600; letter-spacing: -.015em; }
-[data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has([data-testid="machine-select"], [data-testid="machine-single"]) > :first-child { font-size: .875rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: inherit; }
+[data-charting-view="new"] .editor :is([data-testid="machine-first-panel"], [data-testid="machine-first-trigger"]) > :has([data-testid="machine-select"], [data-testid="machine-single"], [data-testid="machine-loading"], [data-testid="machine-first-open"]) > :first-child { font-size: .875rem; font-weight: 500; letter-spacing: 0; text-transform: none; color: inherit; }
+[data-charting-view="new"] .editor [data-focus-editor] [data-testid="machine-first-open"] { justify-content: space-between; width: 100%; min-height: 2.25rem; padding: .375rem .75rem; font-size: .875rem; font-weight: 400; box-shadow: none; }
+[data-charting-view="new"] .editor [data-focus-editor] [data-testid="machine-first-open"]::after { content: ""; flex: none; width: .4375rem; height: .4375rem; margin: 0 .125rem .1875rem .5rem; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: rotate(45deg); }
 [data-charting-view="new"] .editor [data-focus-editor] [data-step-row] { display: flex; flex-wrap: wrap; align-items: baseline; gap: .125rem .75rem; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-step-row] > p:not([data-testid="new-view-hint-areas"]) { display: none; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-testid="new-view-hint-areas"] { font-size: .8125rem; color: var(--color-fg-muted); }
@@ -291,8 +293,8 @@
 [data-charting-view="new"] .editor [data-focus-editor] input:not([type="checkbox"]), [data-charting-view="new"] .editor [data-focus-editor] select { width: 100%; max-width: none; min-height: 2.25rem; padding-block: .375rem; }
 [data-charting-view="new"] .editor [data-focus-editor] :is([data-cell], [data-readings]) :is(label, [data-pulse]) > span:first-child { line-height: 1.25; }
 
-[data-charting-view="new"] .editor [data-testid="machine-first-panel"], [data-charting-view="new"] .editor [data-readings] > section { display: contents; }
-[data-charting-view="new"] .editor [data-testid="machine-first-panel"] > * { grid-column: 1 / -1; min-width: 0; border-top: 0; padding-top: 0; }
+[data-charting-view="new"] .editor :is([data-testid="machine-first-panel"], [data-testid="machine-first-trigger"]), [data-charting-view="new"] .editor [data-readings] > section { display: contents; }
+[data-charting-view="new"] .editor :is([data-testid="machine-first-panel"], [data-testid="machine-first-trigger"]) > * { grid-column: 1 / -1; min-width: 0; border-top: 0; padding-top: 0; }
 [data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has(> [id="machine-first-heading"], [id="machine-first-heading"]),
 [data-charting-view="new"] .editor [data-testid="machine-first-status"]:not([data-persistence="none"]), [data-charting-view="new"] .editor [data-testid="machine-first-status"] > :not(:first-child),
 [data-charting-view="new"] .editor [data-testid="machine-chosen"] button[data-testid="machine-change"] { display: none; }
@@ -343,7 +345,7 @@
 [data-charting-view="new"] .editor [data-tolerance-options] { display: flex; }
 [data-charting-view="new"] .editor [data-focus-editor] :is([data-cell="mode"], [data-cell="probe"]) button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { background-position: .4375rem center; background-size: .5rem; padding-inline: 1.125rem .375rem; }
 [data-charting-view="new"] .editor [data-focus-editor] [data-finding-row] button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { background-position: .3125rem center; background-size: .5rem; padding-inline: 1.0625rem .3125rem; }
-[data-charting-view="new"] .editor [data-focus-editor] :is([data-finding-row], [data-cell="mode"], [data-cell="probe"]) button { font-weight: 450; }
+[data-charting-view="new"] .editor [data-focus-editor] :is([data-finding-row], [data-cell="mode"], [data-cell="probe"]) button { font-weight: 400; }
 
 [data-charting-view="new"] .page [data-grow] { position: relative; display: grid; min-height: 4rem; min-width: 0; }
 [data-charting-view="new"] .page [data-grow]::after { content: attr(data-grow) " "; visibility: hidden; white-space: pre-wrap; overflow-wrap: anywhere; padding: .625rem .75rem; border: 1px solid transparent; font-size: 1rem; line-height: 1.5; }
@@ -475,7 +477,7 @@
 :global(html[data-keyboard-open]) [data-charting-view="new"] .page .actions { display: none; }
 :global(html[data-keyboard-open]) [data-charting-view="new"] .page [data-save-bar] { bottom: var(--keyboard-inset, 0px); padding-bottom: .5rem; }
 @media (pointer: coarse) {
-  [data-charting-view="new"] .editor [data-focus-editor] :is(input:not([type="checkbox"]), select),
+  [data-charting-view="new"] .editor [data-focus-editor] :is(input:not([type="checkbox"]), select, [data-testid="machine-first-open"]),
   [data-charting-view="new"] .editor [data-focus-editor] :is([data-cell], [data-finding-row], [data-pulse]) button { min-height: 2.75rem; }
   [data-charting-view="new"] .editor [data-pulse] > div:nth-child(2) > :is(input, button) { height: 2.75rem; }
   [data-charting-view="new"] .editor [data-pulse] > div:nth-child(2) > button { min-width: 2.75rem; }
@@ -484,7 +486,7 @@
   [data-charting-view="new"] .page:has(.actions > [role="alert"]) [data-save-message]:has([role="alert"]) { bottom: calc(100% + max(0px, var(--chart-bar, 3.75rem) - 3.75rem)); }
 }
 @media (min-width: 640px) {
-  [data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has([data-testid="machine-select"], [data-testid="machine-single"]) { grid-column: span 4; }
+  [data-charting-view="new"] .editor :is([data-testid="machine-first-panel"], [data-testid="machine-first-trigger"]) > :has([data-testid="machine-select"], [data-testid="machine-single"], [data-testid="machine-loading"], [data-testid="machine-first-open"]) { grid-column: span 4; }
   [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="mode"] { grid-column: span 5; }
   [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="mode"]:has([data-testid="machine-mode-picker"]) { grid-column: span 8; }
   [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="mode"] [data-testid="machine-mode-picker"] button { font-size: .875rem; }
@@ -545,8 +547,8 @@
   [data-charting-view="new"] .editor [data-focus-editor] :is([data-finding-row], [data-cell="mode"], [data-cell="probe"]) button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { box-shadow: inset 0 0 0 1px var(--color-success-fg); background-image: none; }
   [data-charting-view="new"] .editor [data-focus-editor] [data-finding-row] button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)), [data-charting-view="new"] .editor [data-focus-editor] [data-cell="probe"] button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { padding-inline: .5rem; }
   [data-charting-view="new"] .editor [data-focus-editor] [data-cell="mode"] button[aria-pressed="true"]:is(:global(.bg-neutral-900), :global(.bg-accent)) { padding-inline: .75rem; }
-  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="modality"], [data-charting-view="new"] .editor [data-testid="machine-first-panel"] > :has([data-testid="machine-select"], [data-testid="machine-single"]) { display: flex; flex-direction: row; align-items: center; gap: .75rem; }
-  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="modality"] select, [data-charting-view="new"] .editor [data-testid="machine-first-panel"] [data-testid="machine-select"] { flex: 1 1 0; min-width: 0; }
+  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="modality"], [data-charting-view="new"] .editor :is([data-testid="machine-first-panel"], [data-testid="machine-first-trigger"]) > :has([data-testid="machine-select"], [data-testid="machine-single"], [data-testid="machine-loading"], [data-testid="machine-first-open"]) { display: flex; flex-direction: row; align-items: center; gap: .75rem; }
+  [data-charting-view="new"] .editor [data-focus-editor] > [data-cell="modality"] select, [data-charting-view="new"] .editor :is([data-testid="machine-first-panel"], [data-testid="machine-first-trigger"]) :is([data-testid="machine-select"], [data-testid="machine-single"], [data-testid="machine-loading"], [data-testid="machine-first-open"]) { flex: 1 1 0; min-width: 0; }
   [data-charting-view="new"] .editor [data-focus-editor]:has([data-testid="machine-mode-picker"]) [data-testid="machine-first-panel"] > :has([data-testid="machine-select"]) { flex-wrap: wrap; gap: .25rem; }
   [data-charting-view="new"] .editor [data-focus-editor]:has([data-testid="machine-mode-picker"]) [data-testid="machine-first-panel"] [data-testid="machine-select"] { flex: 1 1 100%; }
   [data-charting-view="new"] .editor [data-cell="probe"]:has(> [data-probe-confirm]) { grid-template-columns: minmax(0, 1fr) auto; }

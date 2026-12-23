@@ -1,7 +1,12 @@
 @font-face {
   font-family: "Inter";
   src: url("../../app/_fonts/inter-latin.woff2") format("woff2");
-  font-weight: 400 500;
+  font-weight: 400;
+}
+@font-face {
+  font-family: "Inter";
+  src: url("../../app/_fonts/inter-latin.woff2") format("woff2");
+  font-weight: 500;
 }
 :root {
   --font-inter: "Inter";

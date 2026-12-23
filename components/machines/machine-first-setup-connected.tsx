@@ -3,11 +3,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button } from "@/components/ui/button";
+import { FieldLabel } from "@/components/ui/field";
 import { SectionLabel } from "@/components/ui/section-label";
 import { MachineFirstSetupPanel } from "./machine-first-setup-panel";
 import { NO_PERSISTENCE } from "@/lib/machines/selection-store";
 import { selectableDevices } from "@/lib/machines/selection";
 import { newAreaPreselect, preselectOnlyChoice } from "@/lib/machines/preselect";
+import { useChartingView } from "@/components/charting-view-context";
 import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
 import type { ReusedMachineSetup } from "@/lib/machines/pending-setup";
 
@@ -43,6 +45,7 @@ export type MachineFirstSetupConnectedProps = {
   onIdentityWritePending?: (pending: boolean) => void;
   holdAutoSelect?: boolean;
   openOnMount?: boolean;
+  soleMachine?: string | null;
   onSettingDraft?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onSettingDraft"]
   >;
@@ -128,6 +131,7 @@ export function MachineFirstSetupConnected({
   onIdentityWritePending,
   holdAutoSelect = false,
   openOnMount = false,
+  soleMachine = null,
   savedIdentity: savedIdentityProp = null,
   reuse = null,
   reuseSeq = 0,
@@ -154,6 +158,7 @@ export function MachineFirstSetupConnected({
   const [refreshFailedAfterSave, setRefreshFailedAfterSave] = useState(false);
   const [refusedAfterSave, setRefusedAfterSave] = useState<"access" | "unavailable" | null>(null);
   const [state, setState] = useState<"idle" | "loading" | "failed">("idle");
+  const isNewView = useChartingView() === "new";
 
   type LoadResult = "ok" | "no_route" | "error";
   const inflightRef = useRef<Promise<LoadResult> | null>(null);
@@ -218,6 +223,31 @@ export function MachineFirstSetupConnected({
     if (openOnMount && !blockId && state === "idle" && ctx === null) void open();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [reuseSeq]);
+  const soleText = isNewView && !blockId ? soleMachine : null;
+  const loadFailure = state === "failed" && (
+    <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
+      Your machines could not be loaded. The treatment fields below are
+      unaffected and still save normally.
+    </p>
+  );
+  if (!ctx && isNewView) {
+    return (
+      <section className="flex flex-col gap-1.5" data-testid="machine-first-trigger">
+        <FieldLabel label="Machine">
+          {soleText !== null ? (
+            <p className="py-2 text-sm font-medium" data-testid="machine-single">{soleText}</p>
+          ) : state === "loading" ? (
+            <p className="py-2 text-sm text-fg-muted" role="status" data-testid="machine-loading">Loading…</p>
+          ) : (
+            <Button type="button" variant="secondary" size="sm" onClick={open} disabled={settingDraftFrozen} data-testid="machine-first-open">
+              Choose machine
+            </Button>
+          )}
+        </FieldLabel>
+        {loadFailure}
+      </section>
+    );
+  }
   if (!ctx) {
     return (
       <section
@@ -241,12 +271,7 @@ export function MachineFirstSetupConnected({
         >
           {state === "loading" ? "Loading…" : "Choose machine"}
         </Button>
-        {state === "failed" && (
-          <p className="text-xs text-neutral-600 dark:text-neutral-400" role="status">
-            Your machines could not be loaded. The treatment fields below are
-            unaffected and still save normally.
-          </p>
-        )}
+        {loadFailure}
       </section>
     );
   }
@@ -453,7 +478,7 @@ export function MachineFirstSetupConnected({
       }
       legacyMachine={ctx.legacyMachine}
       reuse={reuse}
-      singleMachineAsText={openOnMount && !blockId && !reuse}
+      singleMachineAsText={(openOnMount || soleText !== null) && !blockId && !reuse}
       multiplexRoute={ctx.multiplexRoute}
       multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}

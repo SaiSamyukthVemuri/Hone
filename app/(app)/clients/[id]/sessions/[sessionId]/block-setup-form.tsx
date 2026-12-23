@@ -207,6 +207,7 @@ type Props = {
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
   openMachineForNewArea?: boolean;
+  soleMachine?: string | null;
   multiplexConvertOffer?: { deviceId: string } | null;
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
@@ -332,6 +333,7 @@ export function BlockSetupForm({
   defaultMachineFrequency,
   multiplexOffer = null,
   openMachineForNewArea = false,
+  soleMachine = null,
   multiplexConvertOffer = null,
   priorProbe,
   probeLotSuggestions = { byKey: {}, byLabel: {} },
@@ -1444,6 +1446,7 @@ export function BlockSetupForm({
         onIdentityWritePending={setIdentityWritePending}
         holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
         openOnMount={!block && (openMachineForNewArea || Boolean(reuse?.machine.identity))}
+        soleMachine={soleMachine}
         reuse={reuse?.machine ?? null}
         reuseSeq={reuse?.seq ?? 0}
         savedIdentity={
@@ -2198,7 +2201,7 @@ export function BlockSetupForm({
 
       <div ref={saveRootRef} data-save-bar="" className="flex flex-wrap items-center gap-3 border-t border-neutral-200 pt-4 dark:border-neutral-800">
         {isNewView && (
-          <div data-save-message={saveState?.status === "unsaved" ? "short" : ""} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+          <div data-save-message={saveState?.status === "unsaved" || saveState?.status === "saved" ? "short" : ""} className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <span data-testid="new-view-hint-save-row" className="min-w-0 text-sm font-medium">{barName}</span>
             {saveStatus ?? (emptyBlock && pressedEmpty ? (
               <p role="alert" data-testid="empty-block-message" className="text-sm text-fg">{emptyMessage}</p>

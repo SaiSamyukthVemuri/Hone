@@ -71,6 +71,7 @@ import { recordedForReuse } from "@/lib/sessions/reuse-settings";
 import { SessionBlocksView } from "./session-blocks-view";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
+import { readSoleMachine } from "@/lib/machines/sole-machine";
 import { readStudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { readingsForBlock, machinesByIds, type MachineDb, type RecordedReading } from "@/lib/machines/machine-queries";
@@ -205,13 +206,16 @@ export default async function SessionDetailPage({
     Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
-      readStudioMachineSettings(studio.id, studioMachineRpc).catch(() => null),
+      readStudioMachineSettings(studio.id, studioMachineRpc).catch(() => null).then(async (switches) => ({
+        switches,
+        soleMachine: switches || session.chart_completed_at ? null : await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id),
+      })),
       getProbeLotSuggestions(studio.id),
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, machineSwitches, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, machineSwitches, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -779,6 +783,7 @@ export default async function SessionDetailPage({
           startAdding={revealed?.field === "treatment_area"}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={machineSwitches !== null}
+          soleMachine={electrolysisContext?.soleMachine ?? null}
           machineSwitches={machineSwitches}
         />
       ) : (
