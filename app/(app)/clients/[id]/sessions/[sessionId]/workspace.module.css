@@ -126,6 +126,7 @@
 @media (pointer: coarse) {
   [data-charting-view="new"] .editor [data-region] button,
   [data-charting-view="new"] .editor [data-side-options] button,
+  [data-charting-view="new"] .editor [data-testid$="-area-custom-add"],
   [data-charting-view="new"] .editor [data-area-side] > button { min-height: 2.75rem; }
 }
 @media (min-width: 640px) {
@@ -442,7 +443,7 @@
 [data-charting-view="new"] .page [data-recorded-card] ul { display: flex; flex-direction: column; gap: .375rem; }
 .passHead { display: flex; align-items: center; justify-content: space-between; gap: .75rem; font-weight: 500; }
 [data-charting-view="new"] .page [data-recorded-card] li > .passHead { color: var(--color-fg); }
-.passHead button { margin-right: -.5rem; }
+.passHead button { flex: none; margin-right: -.5rem; }
 @media (pointer: coarse) {
   .cardActions button, .cardMore > summary, .passHead button { min-height: 2.75rem; min-width: 2.75rem; }
 }

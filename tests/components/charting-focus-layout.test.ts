@@ -78,6 +78,11 @@ describe("Charting Focus layout: items 1-3", () => {
     expect(bars).toBeGreaterThan(0);
     expect(layer(/\.warnings \{ position: relative; z-index: (\d+);[^}]*background: var\(--color-canvas\)/g)).toBeGreaterThan(bars);
   });
+  it("3c: a long list of areas never squeezes Reuse, and Add area is as high as a finger needs", () => {
+    expect(CSS).toMatch(/\.passHead button \{[^}]*flex: none/);
+    const touch = [...CSS.matchAll(/@media \(pointer: coarse\) \{([\s\S]*?)\n\}/g)].map((m) => m[1]).join("\n");
+    expect(touch).toMatch(/\[data-testid\$="-area-custom-add"\][^{]*\{ min-height: 2\.75rem; \}/);
+  });
 });
 
 it("keeps laterality beside each selected region and retains custom and legacy areas", async () => {

@@ -113,8 +113,8 @@ export function TodayList({ rows: given, savedView, isToday, serverNow, placeKey
       window.clearTimeout(timer);
       timer = window.setTimeout(follow);
     };
-    const down = () => {
-      pressing.current = true;
+    const down = (event: PointerEvent) => {
+      if (event.button === 0) pressing.current = true;
     };
     const up = () => {
       pressing.current = false;

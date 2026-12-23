@@ -447,11 +447,18 @@ describe("a visit that ends while somebody is in it", () => {
   it("nothing moves between a finger going down and its press", async () => {
     await show(BACK_TO_BACK);
     await pass(49 * 60_000 + 59_000);
-    act(() => void document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    act(() => void document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 0 })));
     await pass(2_000);
     expect(opened()).toEqual(["now"]);
     act(() => void document.body.dispatchEvent(new Event("pointerup", { bubbles: true })));
     await pass(10);
+    expect(opened()).toEqual(["then"]);
+  });
+  it("a right click, which may never report its end, does not stop the list", async () => {
+    await show(BACK_TO_BACK);
+    await pass(49 * 60_000 + 59_000);
+    act(() => void document.body.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, button: 2 })));
+    await pass(2_000);
     expect(opened()).toEqual(["then"]);
   });
   it("what was opened or closed by hand stays that way", async () => {
