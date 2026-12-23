@@ -195,6 +195,14 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
       const units = [...one, unit("ph-1", PUR, { is_unspecified: true })];
       expect(await start({ units, switches: on(PUR, OWN), history: [...before, thisVisit(multiplex())] })).toBe("xCell");
     });
+    it.each([["a copied area without a machine", unnamed()], ["a copied area with a programme of the xCell", programme()]])("carries from %s, as copying the last visit saves it", async (_n, copied) => {
+      const visit = [...before, thisVisit(copied), thisVisit(copied)];
+      for (const switches of [on(PUR, OWN), on(OWN, OWN), null]) expect(await start({ units: one, switches, history: visit }), switches?.def ?? "settings off").toBe("xCell");
+      expect(await start({ units: one, switches: on(PUR, OWN), history: [thisVisit(copied)] }), "no other area in the studio").toBe("xCell");
+      expect(await start({ units: one, switches: on(PUR, OWN), history: [...visit, thisVisit(own(OWN))] }), "another machine was picked after it").toBe("own-1");
+      expect(await start({ units: one, switches: on(PUR, OWN), history: [...before, { ...copied, client: "new" }] }), "an earlier visit").toBe("own-1");
+      expect(await start({ units: one, switches: { enabled: [OWN], def: OWN }, history: visit }), "xCell off").toBe("own-1");
+    });
     it("does not carry to a later visit, past a newer area on its own machine, or to an xCell that is off", async () => {
       expect(await start({ units: one, switches: on(PUR, OWN), history: [...before, xcell("new")] }), "an earlier visit").toBe("own-1");
       expect(await start({ units: one, switches: on(PUR, OWN), history: [...history, thisVisit(own(OWN))] }), "a newer area").toBe("own-1");
