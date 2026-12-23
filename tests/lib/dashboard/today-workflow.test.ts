@@ -294,7 +294,7 @@ describe("dashboard wiring", () => {
   const safety = readFileSync("app/(app)/dashboard/row-safety-lines.tsx", "utf8");
   it("renders the appointment's one-visit plan once, keeping the clinical caution separate", () => {
     const reminder = readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8");
-    expect(reminder.match(/>From last visit, for today<\/h3>/g) ?? []).toHaveLength(1);
+    expect(reminder.match(/>From last visit, for this visit<\/h3>/g) ?? []).toHaveLength(1);
     expect(reminder).toMatch(/>\{note\}<\/p>/);
     expect(row.match(/<NextSessionReminder note=\{prepSummary\.remember\} \/>/g) ?? []).toHaveLength(1);
     expect(row).not.toMatch(/workflow\.remember|beforeToday\.rememberLine|beforeToday\.recordsLine/);

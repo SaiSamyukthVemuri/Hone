@@ -115,7 +115,7 @@ export function NoteForTodayMark() {
       }}
       className="relative z-10 inline-flex min-h-6 items-center rounded-full border border-blue-200 bg-blue-50 px-2 text-[11px] font-medium text-blue-950 after:absolute after:-inset-3 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100"
     >
-      Note for today
+      Note for this visit
     </button>
   );
 }

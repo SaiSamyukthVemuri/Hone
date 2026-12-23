@@ -179,10 +179,10 @@ test.describe("preparing a future day", () => {
       await expect(today.getByTestId("today-row-caution")).toBeVisible();
       await expect(today.getByTestId("today-row-caution")).toContainText("Avoid the jawline");
       await expect(today.getByText("Prefers the 2pm slot")).toBeVisible();
-      await expect(today.getByTestId("today-row-note-mark")).toHaveText("Note for today");
+      await expect(today.getByTestId("today-row-note-mark")).toHaveText("Note for this visit");
       await openVisit(today);
       await expect(today.getByTestId("dashboard-prep-remember")).toBeVisible();
-      await expect(today.getByTestId("dashboard-prep-remember")).toHaveText("From last visit, for today Lower the energy one step");
+      await expect(today.getByTestId("dashboard-prep-remember")).toHaveText("From last visit, for this visit Lower the energy one step");
       await expect(today.getByTestId("dashboard-memory-compact")).toBeVisible();
       await expect(page.getByText("Review Before Today").first()).toBeVisible();
     });
@@ -620,7 +620,7 @@ test.describe("the plan is limited to the immediate next appointment", () => {
       await page.goto("/dashboard");
       const client = row(page, "Memory Client");
       await openVisit(client);
-      await expect(client.getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for today ${PLAN}`);
+      await expect(client.getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for this visit ${PLAN}`);
       await ensureLastVisitDetailsOpen(client.getByRole("button", { name: /^Last visit details for / }));
       await expect(client.getByTestId("dashboard-memory-full")).toContainText("Synchro");
       await expect(client.getByTestId("dashboard-memory-full")).not.toContainText(PLAN);

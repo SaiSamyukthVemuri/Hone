@@ -58,7 +58,7 @@ function PendingLabel({
   );
 }
 
-function PendingScrim({ pendingLabel }: { pendingLabel: string }) {
+function PendingScrim({ pendingLabel, waitingMarkAt }: { pendingLabel: string; waitingMarkAt?: string }) {
   const { pending } = useLinkStatus();
   return (
     <>
@@ -67,9 +67,8 @@ function PendingScrim({ pendingLabel }: { pendingLabel: string }) {
           data-link-pending="true"
           aria-hidden="true"
           className={cx(
-            "pointer-events-none absolute inset-0 rounded-[inherit]",
-            "flex items-center justify-center",
-            "bg-white/60 dark:bg-neutral-950/60",
+            "pointer-events-none absolute flex items-center justify-center",
+            waitingMarkAt ?? "inset-0 rounded-[inherit] bg-white/60 dark:bg-neutral-950/60",
           )}
         >
           <span className={MARK} />
@@ -96,19 +95,26 @@ export function PendingLink({
   );
 }
 
+// Constraint: a link over clinical words sets waitingMarkAt, so nothing covers them while it opens.
 export function PendingContainerLink({
   children,
   className,
   pendingLabel = "Opening…",
+  waitingMarkAt,
+  onClick,
   ...rest
-}: PendingLinkProps) {
+}: PendingLinkProps & { waitingMarkAt?: string }) {
   return (
     <Link
       {...rest}
+      onClick={(event) => {
+        onClick?.(event);
+        if (waitingMarkAt && event.currentTarget.querySelector("[data-link-pending]")) event.preventDefault();
+      }}
       className={cx("relative", className)}
     >
       {children}
-      <PendingScrim pendingLabel={pendingLabel} />
+      <PendingScrim pendingLabel={pendingLabel} waitingMarkAt={waitingMarkAt} />
     </Link>
   );
 }

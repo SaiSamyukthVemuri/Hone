@@ -27,6 +27,8 @@ vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
 vi.mock("@/app/(app)/calendar/EditAppointmentDialog", () => ({ default: ({ open }: { open: boolean }) => (open ? createElement("input", { "data-testid": "edit-window" }) : null) }));
 const chosen = vi.hoisted(() => ({ views: [] as unknown[] }));
 vi.mock("@/app/(app)/dashboard/choice-actions", () => ({ chooseTodayViewAction: async (view: unknown) => void chosen.views.push(view) }));
+const link = vi.hoisted(() => ({ waiting: false }));
+vi.mock("next/link", async (original) => ({ ...(await original<typeof import("next/link")>()), useLinkStatus: () => ({ pending: link.waiting }) }));
 const { TodaySection } = await import("@/app/(app)/dashboard/today-section");
 
 const NOW = new Date("2026-11-04T12:10:00Z");
@@ -87,6 +89,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date", "setInterval", "clearInterval", "setTimeout", "clearTimeout"] });
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: () => undefined, removeEventListener: () => undefined }));
   jar.view = undefined;
+  link.waiting = false;
   quoted.price = null;
   window.history.replaceState(null, "", "/dashboard");
   chosen.views = [];
@@ -107,9 +110,15 @@ describe("a closed visit", () => {
     const closed = part("later", "today-row-summary")!.textContent!;
     for (const words of [
       "3:00 PM", "4:00 PM", "Client later", "Electrolysis", "60 min", "Robin Example", "Allergies: Latex, nickel",
-      "Caution: Stop at the first blanching", "Caution: Pacemaker", "Last visit, Oct 7", "Prefers the door open", "Uses the side entrance", "Note for today",
+      "Caution: Stop at the first blanching", "Caution: Pacemaker", "Last visit, Oct 7", "Prefers the door open", "Uses the side entrance", "Note for this visit",
     ]) expect(closed, words).toContain(words);
     expect(details("later").open).toBe(false);
+  });
+  it("lays nothing over its warnings while the appointment opens", async () => {
+    link.waiting = true;
+    await show();
+    const mark = part("later", "today-row-appointment-link")!.querySelector("[data-link-pending]")!;
+    for (const el of [mark, ...mark.querySelectorAll("*")]) expect(el.getAttribute("class")).not.toMatch(/inset-0|(^|[\s:])bg-/);
   });
   it("offers Chart and the one step that is due, then the opener", async () => {
     await show();
@@ -184,7 +193,7 @@ describe("opening and closing", () => {
     act(() => opener("later").click());
     expect([opener("later").getAttribute("aria-expanded"), details("later").open]).toEqual(["false", false]);
   });
-  it("Note for today opens the visit, gives focus to the opener and is not said twice", async () => {
+  it("Note for this visit opens the visit, gives focus to the opener and is not said twice", async () => {
     await show();
     act(() => part("later", "today-row-note-mark")!.click());
     expect(details("later").open).toBe(true);
@@ -283,6 +292,12 @@ describe("the order of the visits", () => {
     const element = await section(BUSY, false);
     act(() => root.render(element));
     expect(host.querySelector('[data-testid="today-next-pill"], [data-testid="today-jump-to-now"]')).toBeNull();
+  });
+  it("the note of another day's visit does not speak of today, closed or opened", async () => {
+    const element = await section([DAY[2]!], false);
+    act(() => root.render(element));
+    expect(part("later", "today-row-note-mark")!.textContent).toBe("Note for this visit");
+    expect(part("later", "dashboard-prep-remember")!.textContent).toBe("From last visit, for this visit Begin with the upper lip");
   });
   it("only a visit that is over in the records is quieter, and its warnings, note and button are not", async () => {
     await show([{ ...unpaid, appt: { ...unpaid.appt, client: { ...unpaid.appt.client!, allergies: "Latex" } }, pinnedNotes: [{ id: "x", text: "Pacemaker", created_by_practitioner_id: "robin" }] as never }, over, DAY[1]!, soon]);

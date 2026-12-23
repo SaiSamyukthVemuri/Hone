@@ -1,0 +1,73 @@
+// @vitest-environment jsdom
+import { act, createElement, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { createRoot, type Root } from "react-dom/client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const link = vi.hoisted(() => ({ waiting: false, opened: 0 }));
+// Like next/link: the caller's onClick runs first, and a prevented press opens nothing.
+vi.mock("next/link", () => ({
+  useLinkStatus: () => ({ pending: link.waiting }),
+  default: ({ onClick, ...rest }: AnchorHTMLAttributes<HTMLAnchorElement>) =>
+    createElement("a", { ...rest, onClick: (event: MouseEvent<HTMLAnchorElement>) => {
+      onClick?.(event);
+      if (event.defaultPrevented) return;
+      event.preventDefault();
+      link.opened += 1;
+    } }),
+}));
+const { PendingContainerLink } = await import("@/components/pending-link");
+
+let host: HTMLDivElement;
+let root: Root;
+(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+beforeEach(() => {
+  link.waiting = false;
+  link.opened = 0;
+  host = document.body.appendChild(document.createElement("div"));
+  root = createRoot(host);
+});
+afterEach(() => {
+  act(() => root.unmount());
+  host.remove();
+});
+const show = (props: { waitingMarkAt?: string; onClick?: () => void }) => act(() => root.render(createElement(PendingContainerLink, { href: "/calendar/1", ...props, children: "Allergies: Latex" })));
+const anchor = () => host.querySelector("a")!;
+const press = () => act(() => anchor().click());
+const mark = () => anchor().querySelector<HTMLElement>("[data-link-pending]");
+
+describe("a link that waits beside the words", () => {
+  it("lays nothing over them: a small mark stands where the caller put it", () => {
+    link.waiting = true;
+    show({ waitingMarkAt: "left-2 top-1" });
+    expect(mark()!.classList).toContain("left-2");
+    for (const el of [mark()!, ...mark()!.querySelectorAll("*")]) expect(el.getAttribute("class")).not.toMatch(/inset-0|(^|[\s:])bg-/);
+    expect(anchor().querySelector('[role="status"]')!.textContent).toBe("Opening…");
+  });
+  it("opens once, however often it is pressed while it waits, and again when the wait is over", () => {
+    show({ waitingMarkAt: "left-2 top-1" });
+    press();
+    link.waiting = true;
+    show({ waitingMarkAt: "left-2 top-1" });
+    press();
+    press();
+    expect(link.opened).toBe(1);
+    link.waiting = false;
+    show({ waitingMarkAt: "left-2 top-1" });
+    press();
+    expect(link.opened).toBe(2);
+  });
+  it("still tells the caller about each press", () => {
+    const onClick = vi.fn();
+    show({ waitingMarkAt: "left-2 top-1", onClick });
+    press();
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("every other container link", () => {
+  it("keeps its layer over the whole link", () => {
+    link.waiting = true;
+    show({});
+    expect(mark()!.className).toMatch(/inset-0.*bg-white\/60/);
+  });
+});

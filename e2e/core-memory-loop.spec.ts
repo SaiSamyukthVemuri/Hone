@@ -167,7 +167,7 @@ test("core memory loop: booking to next-appointment memory", async ({
       page.getByRole("heading", { name: "Today", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
     const remember = page.getByTestId("dashboard-prep-remember");
-    await expect(remember).toHaveText("From last visit, for today E2E caution: shorter intervals next visit");
+    await expect(remember).toHaveText("From last visit, for this visit E2E caution: shorter intervals next visit");
     await openVisit(visitRows(page).filter({ has: remember }));
     await expect(remember).toBeVisible();
     await expect(

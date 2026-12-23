@@ -81,7 +81,7 @@ test("visit card: one action row and one row of links, yellow pins, blue reminde
   });
   await test.step("2 + 3. pinned note is yellow, the reminder is its own blue box", async () => {
     const reminder = row.getByTestId("dashboard-prep-remember");
-    await expect(reminder).toContainText("From last visit, for today");
+    await expect(reminder).toContainText("From last visit, for this visit");
     await expect(reminder).toContainText("Lower the energy one step");
     await expect(reminder).toHaveClass(/bg-blue-50/);
     await expect(reminder).not.toHaveClass(/amber|yellow/);

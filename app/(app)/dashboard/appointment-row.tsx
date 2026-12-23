@@ -246,6 +246,7 @@ export function AppointmentRow(row: AppointmentRowProps) {
             href={`/calendar/${appt.id}`}
             pendingLabel="Opening appointment…"
             data-testid="today-row-appointment-link"
+            waitingMarkAt="left-[3.75rem] top-5"
             className="absolute! inset-0 rounded-sm"
           >
             <span className="sr-only">Open appointment for {clientLabel} at {time}</span>

@@ -92,7 +92,7 @@ for (const screen of SCREENS) {
       await test.step("1. Last visit details opens once and shows the settings and the notes", async () => {
         await openVisit(row(page));
         await expect(row(page).getByTestId("dashboard-prep-remember")).toBeVisible();
-        await expect(row(page).getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for today ${PLAN}`);
+        await expect(row(page).getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for this visit ${PLAN}`);
         const toggle = row(page).getByRole("button", { name: /^Last visit details for / });
         await ensureLastVisitDetailsOpen(toggle);
         const full = row(page).getByTestId("dashboard-memory-full");

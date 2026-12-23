@@ -46,8 +46,8 @@ test("closed row: pinned notes in full, allergies, caution, intake and the note 
   await test.step("the intake status pill is visible", async () => {
     await expect(page.getByText("Intake awaiting review").first()).toBeVisible();
   });
-  await test.step("the closed row says that a note for today waits, and offers Chart", async () => {
-    await expect(row.getByTestId("today-row-note-mark")).toHaveText("Note for today");
+  await test.step("the closed row says that a note for this visit waits, and offers Chart", async () => {
+    await expect(row.getByTestId("today-row-note-mark")).toHaveText("Note for this visit");
     await expect(row.getByTestId("dashboard-prep-remember")).toBeHidden();
     await expect(row.getByRole("link", { name: "Chart", exact: true })).toBeVisible();
   });

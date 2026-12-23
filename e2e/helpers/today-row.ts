@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 export const visitRows = (page: Page): Locator => page.locator('[id^="appointment-"]');
 
 // A visit on the dashboard always shows its safety lines, its status and the step that is due. Its "Details" button opens everything
-// else: the last treatment, the note for today, the card status and the other links.
+// else: the last treatment, the note for this visit, the card status and the other links.
 export async function openVisit(row: Locator, timeout = 20_000): Promise<void> {
   await setVisit(row, "true", timeout);
 }
