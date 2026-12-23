@@ -14,6 +14,7 @@ vi.mock("@/components/quick-checkout-modal", () => ({
   QuickCheckoutModal: ({ open }: { open: boolean }) => (open ? h("div", { "data-testid": "quick-checkout-modal" }) : null),
 }));
 
+import { pressGuardRest } from "./helpers/press-guard";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -45,6 +46,7 @@ async function openCheckout(cardOnFile: "card_on_file" | "no_card" = "card_on_fi
   })));
   await click(button("Checkout"));
   await act(async () => { await Promise.resolve(); await Promise.resolve(); });
+  await pressGuardRest();
 }
 
 describe("one checkout with one next action", () => {
@@ -89,6 +91,7 @@ describe("one checkout with one next action", () => {
     expect(host.textContent).toContain("Not yet started.");
 
     record.mockResolvedValueOnce({ ok: false, code: "error", message: "Could not record. Try again." });
+    await pressGuardRest();
     await click(button("Record $45.20 CAD"));
     await act(async () => { await Promise.resolve(); });
     expect(host.querySelector('[data-testid="quick-checkout-modal"]')).not.toBeNull();
