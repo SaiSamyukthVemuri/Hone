@@ -198,9 +198,43 @@ export type SeededStudio = {
 // suites can re-run against the same local database without
 // colliding; assertions must scope by these ids, never by global
 // counts.
+/**
+ * Switches the Front Desk on for a studio and grants it `seats` receptionist seats, the way the platform admin commands would (0390), written
+ * directly because a fixture needs no audit row. Since 0390 a receptionist cannot be invited, accepted, reactivated or act without this. seedStudio
+ * does it by default (`frontDesk: false` opts out, for a test that proves the OFF or no-seat behaviour); a studio built any other way calls it itself.
+ */
+export async function enableFrontDesk(studioId: string, seats = 5): Promise<void> {
+  await adminQuery(
+    `update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`,
+  );
+  await adminQuery(
+    `insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`,
+    [studioId],
+  );
+  await adminQuery(
+    `insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin)
+     values ($1, $2, 'pilot', 'fixture: synthetic test studio', 'fixture@harness.local')`,
+    [studioId, seats],
+  );
+}
+
+// 0535/0536: an account proves it owns its email by a confirmed email AND an auth identity for that email marked
+// email_verified, as GoTrue records after an email code, link or Google sign-in. Fixtures that link an invitation or
+// start a paid signup call this.
+export async function verifyAuthUser(userId: string, query: UserQuery = adminQuery): Promise<void> {
+  await query("update auth.users set email_confirmed_at = coalesce(email_confirmed_at, now()) where id = $1", [userId]);
+  await query(
+    `insert into auth.identities (provider_id, user_id, identity_data, provider)
+     select u.id::text, u.id, jsonb_build_object('sub', u.id::text, 'email', u.email, 'email_verified', true), 'email'
+     from auth.users u where u.id = $1
+     on conflict do nothing`,
+    [userId],
+  );
+}
+
 export async function seedStudio(
   label: string,
-  opts: { verifiedPaymentJurisdiction?: boolean } = {},
+  opts: { verifiedPaymentJurisdiction?: boolean; frontDesk?: boolean } = {},
 ): Promise<SeededStudio> {
   const studioId = randomUUID();
   const userId = randomUUID();
@@ -234,6 +268,7 @@ export async function seedStudio(
     `insert into public.clients (id, studio_id, name) values ($1, $2, $3)`,
     [clientId, studioId, `Client ${label}`],
   );
+  if (opts.frontDesk !== false) await enableFrontDesk(studioId);
   return { studioId, userId, practitionerId, clientId };
 }
 
