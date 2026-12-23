@@ -1,4 +1,5 @@
 import type { ComponentProps } from "react";
+import { BookingAttributionLine } from "@/components/appointment/booking-attribution";
 import { ClientAppointmentTimeline } from "@/components/client-appointment-timeline";
 import { ClinicalUnavailableNotice } from "@/components/clinical-unavailable-notice";
 import { FromLastVisitForToday, hasFromLastVisitContent } from "@/components/last-session-summary";
@@ -12,6 +13,7 @@ import { formatReceiptAmount } from "@/lib/billing/receipt-document";
 import { receiptViewHref, recordedPaymentReceiptViewHref } from "@/lib/billing/receipt-view-href";
 import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
 import { formatStudioDate } from "@/lib/clients/last-visit";
+import type { AppointmentAttribution } from "@/lib/appointments/booking-attribution";
 import { apilusModalityLabel } from "@/lib/constants";
 import { buildLastSessionSummary, type ClinicalSummaryBlock, type LastSessionSummary } from "@/lib/sessions/clinical-summary";
 import type { MachineSetupRead } from "@/lib/sessions/machine-setup-line";
@@ -34,6 +36,7 @@ type Props = {
   blocksBySession: ReadonlyMap<string, readonly ClinicalSummaryBlock[]>;
   machineSetups: ReadonlyMap<string, MachineSetupRead>;
   attributionRoster: ReadonlyArray<AttributionPractitioner>;
+  bookingAttribution?: ReadonlyMap<string, AppointmentAttribution> | null;
 };
 
 const SESSION_STATUS = {
@@ -153,6 +156,7 @@ function TreatmentRow({ row, props }: { row: TimelineRow; props: Props }) {
               {performer && <span>{performer}</span>}
               {recorder && <span>Recorded by {recorder}</span>}
             </p>
+            {appointmentId && <BookingAttributionLine attribution={props.bookingAttribution?.get(appointmentId)} className="mt-1" />}
             {session?.record_origin === "legacy" && (
               <p className="mt-1 text-xs text-fg-muted">
                 Legacy record{session.legacy_classification === "ambiguous" ? " · Completion unverified" : ""}
@@ -256,7 +260,7 @@ export function SessionsTab(props: Props) {
           </nav>
         )}
       </section>
-      {timeline.otherAppointments.length > 0 && <ClientAppointmentTimeline clientId={clientId} rows={timeline.otherAppointments} />}
+      {timeline.otherAppointments.length > 0 && <ClientAppointmentTimeline clientId={clientId} rows={timeline.otherAppointments} attribution={props.bookingAttribution} />}
     </div>
   );
 }
