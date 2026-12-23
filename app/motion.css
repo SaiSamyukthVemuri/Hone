@@ -1,0 +1,349 @@
+/* The shared motion layer.
+ *
+ * Three durations only (globals.css): press 120ms, ui 180ms, overlay 240ms. Under
+ * reduced motion those three tokens become 1ms, so everything here still changes
+ * state and nothing moves. Print output and the public website are left alone. */
+@theme {
+  /* Every existing `transition*` utility joins the scale through these two. */
+  --default-transition-duration: var(--hone-duration-ui);
+  --default-transition-timing-function: ease-out;
+
+  --shadow-lift: 0 1px 2px rgb(23 33 31 / 0.05), 0 4px 12px -2px rgb(23 33 31 / 0.1);
+}
+
+.marketing-surface {
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.4, 0, 0.2, 1);
+}
+
+/* CONTROLS. Resting rules sit at zero specificity in the base layer, so any
+ * utility on the element wins. Only real controls match. Left out: the public
+ * website, disabled controls, and anything dragged or positioned by hand (the
+ * calendar's drag surface and appointment blocks are absolutely positioned; the
+ * link over a dashboard row lies on top of the allergy and caution words). */
+@layer base {
+  @media not print {
+    :where(
+        a[href],
+        button,
+        summary,
+        [role="button"],
+        [role="tab"],
+        label:has(input[type="radio"], input[type="checkbox"])
+      ):where(
+        :not(
+          .marketing-surface *,
+          .absolute,
+          .absolute\!,
+          .fixed,
+          .fixed\!,
+          .touch-none,
+          [draggable="true"],
+          [style^="transform:"],
+          [style*=" transform:"],
+          [style*=";transform:"],
+          :disabled,
+          [aria-disabled="true"]
+        )
+      ) {
+      cursor: pointer;
+      transition-property: color, background-color, border-color,
+        text-decoration-color, box-shadow, opacity, scale;
+      transition-duration: var(--hone-duration-ui);
+      transition-timing-function: ease-out;
+
+      &:active {
+        transition-duration: var(--hone-duration-press);
+      }
+      /* A keyboard user's ring is there on the first frame. */
+      &:focus-visible {
+        transition-duration: 0s;
+      }
+
+      /* A choice can turn from dark words on light to light words on dark. Easing
+       * both colours goes through grey on grey, so a choice changes colour at once
+       * and only its edge, shadow and size ease. A menu's last choice has no
+       * attribute left, so it is found through the one that is current now. */
+      &:where(
+          [aria-pressed],
+          [aria-checked],
+          [aria-selected],
+          [aria-current],
+          :has(> [aria-current]) > *,
+          label
+        ) {
+        transition-property: border-color, box-shadow, opacity, scale;
+      }
+
+      /* The fills `Button` and the navigation rows already use. Touch has no
+       * hover, so the pressed fill is what answers a tap on a row or a link. */
+      @media (hover: hover) {
+        &:hover:where(.border):where(.rounded-md, .rounded-lg, .rounded-xl, .rounded-full) {
+          background-color: var(--color-surface-sunken);
+        }
+      }
+      &:active:where(:not(label), .border, .rounded-md, .rounded-lg, .rounded-xl) {
+        background-color: var(--color-line);
+      }
+
+      /* A leaf control drawn as a button also gives a little. Rows, tiles, tabs,
+       * switches and the current navigation item keep the tint only. */
+      &:active:where(
+          .rounded,
+          .rounded-md,
+          .rounded-lg,
+          .rounded-xl,
+          .rounded-2xl,
+          .rounded-full
+        ):where(
+          .border,
+          .justify-center,
+          [class^="bg-"],
+          [class*=" bg-"],
+          [style*="background"]
+        ):where(
+          :not(
+            label,
+            summary,
+            .text-left,
+            .justify-between,
+            .items-start,
+            .flex-col,
+            .grid,
+            .block,
+            [aria-current],
+            [role="tab"],
+            [role="switch"]
+          )
+        ) {
+        @media (prefers-reduced-motion: no-preference) {
+          scale: 0.98;
+        }
+        /* Without the movement a filled button would answer with nothing. */
+        @media (prefers-reduced-motion: reduce) {
+          &:where(:not(.hone-transition-press)) {
+            opacity: 0.8;
+          }
+        }
+      }
+    }
+
+    :where(summary) :where([class*="group-open"]) {
+      transition-property: rotate, transform;
+      transition-duration: var(--hone-duration-ui);
+      transition-timing-function: ease-out;
+    }
+  }
+}
+
+/* SECTIONS. A native disclosure opens and closes in 180ms. Height is the one
+ * layout property this layer animates, for native <details> only. There is no
+ * @starting-style, so a section that is open on first render just appears. The
+ * overflow is clipped while it moves and released at rest, so focus rings and
+ * menus inside an open section are never cut off. */
+@supports selector(::details-content) {
+  @media not print {
+    :where(details):where(:not(.marketing-surface *))::details-content {
+      opacity: 0;
+    }
+    :where(details[open]):where(:not(.marketing-surface *))::details-content {
+      opacity: 1;
+      transition: opacity var(--hone-duration-ui) ease-out;
+    }
+  }
+}
+@supports selector(::details-content) and (interpolate-size: allow-keywords) {
+  @media not print {
+    :where(details):where(:not(.marketing-surface *))::details-content {
+      interpolate-size: allow-keywords;
+      height: 0;
+      overflow: hidden;
+      transition:
+        height var(--hone-duration-ui) ease-out,
+        opacity var(--hone-duration-ui) ease-out,
+        content-visibility var(--hone-duration-ui) allow-discrete;
+    }
+    :where(details[open]):where(:not(.marketing-surface *))::details-content {
+      height: auto;
+      overflow: visible;
+      transition:
+        height var(--hone-duration-ui) ease-out,
+        opacity var(--hone-duration-ui) ease-out,
+        content-visibility var(--hone-duration-ui) allow-discrete,
+        overflow 0s linear var(--hone-duration-ui) allow-discrete;
+    }
+  }
+}
+
+/* OVERLAYS. `Presence` writes data-presence on a box that takes no space:
+ *   static   on screen since the page or component first rendered, never enters
+ *   open     opened after that, so it enters
+ *   closing  already inert, leaving
+ * Each moving part names itself with data-motion. A panel, menu or sheet holds
+ * controls, so it fades in at its final size and place: nothing in it is ever
+ * smaller or elsewhere while it can be pressed. A drawer travels a short way from
+ * its own edge. The rest of the movement is on the way out, when all is inert. */
+@media not print {
+  [data-presence] [data-motion] {
+    transition-property: opacity, scale, translate;
+    transition-duration: var(--hone-duration-overlay);
+    transition-timing-function: ease-out;
+  }
+  [data-presence] :is([data-motion="menu"], [data-motion="toast"]) {
+    transition-duration: var(--hone-duration-ui);
+  }
+  [data-presence="open"]
+    :is([data-motion="panel"], [data-motion="menu"], [data-motion="sheet"]) {
+    transition-property: opacity;
+  }
+  [data-motion="menu"] {
+    transform-origin: top;
+  }
+  [data-motion="menu"][data-motion-from="top-left"] {
+    transform-origin: top left;
+  }
+  [data-motion="menu"][data-motion-from="top-right"] {
+    transform-origin: top right;
+  }
+  [data-motion="menu"][data-motion-from="bottom"] {
+    transform-origin: bottom;
+  }
+
+  [data-presence="closing"] {
+    pointer-events: none;
+  }
+  [data-presence="closing"] [data-motion] {
+    opacity: 0;
+    transition-duration: var(--hone-duration-ui);
+  }
+  [data-presence="closing"] :is([data-motion="panel"], [data-motion="menu"]) {
+    scale: 0.98;
+  }
+  [data-presence="closing"] [data-motion="toast"] {
+    translate: 0 0.5rem;
+  }
+  [data-presence="closing"] [data-motion="sheet"] {
+    translate: 0 1.5rem;
+  }
+  [data-presence="closing"] [data-motion="drawer"] {
+    translate: 1.5rem 0;
+  }
+  [data-presence="closing"] [data-motion="drawer"][data-motion-from="left"] {
+    translate: -1.5rem 0;
+  }
+
+  @starting-style {
+    [data-presence="open"] [data-motion] {
+      opacity: 0;
+    }
+    [data-presence="open"] [data-motion="toast"] {
+      translate: 0 0.5rem;
+    }
+    [data-presence="open"] [data-motion="drawer"] {
+      translate: 1.5rem 0;
+    }
+    [data-presence="open"] [data-motion="drawer"][data-motion-from="left"] {
+      translate: -1.5rem 0;
+    }
+  }
+
+  /* A sheet is a bottom sheet on a phone and a centred panel from `sm` up. */
+  @media (width >= 40rem) {
+    [data-presence="closing"] [data-motion="sheet"] {
+      translate: none;
+      scale: 0.98;
+    }
+  }
+}
+
+/* A native <dialog> needs no component. Browsers without `overlay` drop a
+ * closing dialog out of the top layer at once, so there it closes instantly. */
+@media not print {
+  :where(dialog[open]):where(:not(.marketing-surface *)) {
+    transition-property: opacity;
+    transition-duration: var(--hone-duration-overlay);
+    transition-timing-function: ease-out;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  :where(dialog[open]):where(:not(.marketing-surface *))::backdrop {
+    transition: opacity var(--hone-duration-overlay) ease-out;
+    @starting-style {
+      opacity: 0;
+    }
+  }
+  @supports (overlay: auto) {
+    :where(dialog:not([open])):where(:not(.marketing-surface *)) {
+      opacity: 0;
+      scale: 0.98;
+      pointer-events: none;
+      transition:
+        opacity var(--hone-duration-ui) ease-out,
+        scale var(--hone-duration-ui) ease-out,
+        display var(--hone-duration-ui) allow-discrete,
+        overlay var(--hone-duration-ui) allow-discrete;
+    }
+    :where(dialog:not([open])):where(:not(.marketing-surface *))::backdrop {
+      opacity: 0;
+      transition:
+        opacity var(--hone-duration-ui) ease-out,
+        display var(--hone-duration-ui) allow-discrete,
+        overlay var(--hone-duration-ui) allow-discrete;
+    }
+  }
+}
+
+/* CONTENT THAT REPLACES OTHER CONTENT arrives on a tint that fades away behind it.
+ * The words are at full strength from the first frame: fading them took small text
+ * below 4.5:1 while people were already reading it. `ContentSwap` alternates the two
+ * names, which restarts the tint without remounting anything. */
+@media not print {
+  [data-swap="odd"] {
+    animation: hone-swap-odd var(--hone-duration-ui) ease-out;
+  }
+  [data-swap="even"] {
+    animation: hone-swap-even var(--hone-duration-ui) ease-out;
+  }
+}
+@keyframes hone-swap-odd {
+  from {
+    background-color: var(--color-surface-sunken);
+  }
+}
+@keyframes hone-swap-even {
+  from {
+    background-color: var(--color-surface-sunken);
+  }
+}
+
+/* SUCCESS. The tick is drawn once, and only its own keyframes carry a dash, so
+ * the finished tick is an ordinary solid stroke. */
+@media not print {
+  .hone-check-draw {
+    animation: hone-check-draw var(--hone-duration-overlay) ease-out;
+  }
+}
+@keyframes hone-check-draw {
+  from {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+  }
+  to {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .hone-check-draw {
+    animation: none;
+  }
+}
+
+/* CHART MARKS ease to a new value. All of these are paint-only. */
+.hone-chart-mark {
+  transition-property: clip-path, translate, background-color, opacity,
+    stroke-width, stroke-dasharray, stroke-dashoffset;
+  transition-duration: var(--hone-duration-ui);
+  transition-timing-function: ease-out;
+}

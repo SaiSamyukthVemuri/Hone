@@ -10,7 +10,7 @@ export type ClientLastMachine = {
   profileId: string | null;
   deviceId: string | null;
   modeKey: string | null;
-  modeOnly?: true;
+  thisVisit?: true;
 };
 
 export async function readClientLastMachine(clientId: string, scope: Scope = {}): Promise<ClientLastMachine | null> {
@@ -36,11 +36,12 @@ export async function readClientLastMachine(clientId: string, scope: Scope = {})
     mode: string | null;
   };
   if (r.machine_profile_id == null) return legacyLast();
-  return { profileId: r.machine_profile_id, deviceId: r.studio_machine_id, modeKey: r.machine_mode_key };
+  const saved = { profileId: r.machine_profile_id, deviceId: r.studio_machine_id, modeKey: r.machine_mode_key };
+  return scope.sessionId ? { ...saved, thisVisit: true } : saved;
 }
 
 function legacyLast(): ClientLastMachine {
-  return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null, modeOnly: true };
+  return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null };
 }
 
 type Scope = { sessionId?: string };

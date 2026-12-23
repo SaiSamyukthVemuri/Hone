@@ -34,7 +34,7 @@ import {
   type LegacyMachineOffer,
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
-import { readXcellStanding } from "@/lib/machines/xcell-standing";
+import { readMostlyOnXcell, readXcellStanding } from "@/lib/machines/xcell-standing";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
@@ -271,9 +271,15 @@ export async function loadMachineSetupContext(input: {
 
   const xcellStanding = hasLiveXcellUnit
     ? ("owned" as const)
-    : !input.blockId && (legacyMachine || rolloutUnavailable) && !hasRegisteredUnit(inventory.devices)
-      ? readXcellStanding(scope.studioId)
+    : !input.blockId && (legacyMachine || rolloutUnavailable)
+      ? readXcellStanding(scope.studioId, hasRegisteredUnit(inventory.devices))
       : ("none" as const);
+
+  const besideXcell = enabledUnits(inventory.devices, switches).filter((d) => d.profileId !== XCELL_PUR_PROFILE_ID);
+  const mostlyOnXcell =
+    !input.blockId && hasLiveXcellUnit && switches?.defaultModel === XCELL_PUR_PROFILE_ID && hasRegisteredUnit(besideXcell)
+      ? readMostlyOnXcell(scope.studioId)
+      : false;
 
   const purProfile = currentProfile(catalogue, XCELL_PUR_PROFILE_ID);
   let unspecifiedUnits: StudioDevice[] = [];
@@ -312,8 +318,6 @@ export async function loadMachineSetupContext(input: {
     multiplexRoute?.unspecified && purProfile ? unspecifiedDeviceFor(scope.studioId, purProfile.version, unspecifiedUnits) : null;
 
   const xcell = await xcellStanding;
-  // Constraint: an area saved in this visit that names xCell was charted on one today, so it needs no other proof.
-  const chartedToday = visitLastMachine !== null && !visitLastMachine.modeOnly;
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
     clientLastMachine = validateClientLastMachine({
@@ -322,7 +326,7 @@ export async function loadMachineSetupContext(input: {
       devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,
       legacyProfileId: legacyMachine?.profileId ?? null,
-      xcell: chartedToday ? "owned" : xcell,
+      xcell,
     });
   } catch {
     clientLastMachine = null;
@@ -351,6 +355,7 @@ export async function loadMachineSetupContext(input: {
     devices: offered.devices,
     legacyOffered: legacyMachine !== null,
     xcell,
+    mostlyOnXcell: await mostlyOnXcell,
     unreadable,
     remembered: offered.remembered,
     suggestedMachine: offered.suggestedMachine,
@@ -485,7 +490,7 @@ export async function recordBlockMachineIdentityAction(input: {
   }
 }
 
-const XCELL_ALREADY_REGISTERED = "This studio already has its xCell registered.";
+const XCELL_ALREADY_REGISTERED = "This studio already has its Apilus xCell Pur registered.";
 
 export async function registerMachineAction(input: {
   profileId: string;

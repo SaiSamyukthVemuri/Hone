@@ -8,8 +8,8 @@ export type RegisterResult = { ok: boolean; error?: string };
 
 type Props = {
   models: ReadonlyArray<RegisterableModel>;
+  fixedNames?: Readonly<Record<string, string>>;
   contractCheckFailed?: boolean;
-  fixedName?: string;
   register: (input: {
     profileId: string;
     displayName: string;
@@ -35,11 +35,12 @@ export function reconcileProfileId(chosen: string, models: ReadonlyArray<Registe
   return models.some((m) => m.profileId === chosen) ? chosen : (models[0]?.profileId ?? "");
 }
 
-export function MachineRegisterForm({ models, register, contractCheckFailed = false, fixedName }: Props) {
+export function MachineRegisterForm({ models, fixedNames = {}, register, contractCheckFailed = false }: Props) {
   const [chosen, setProfileId] = useState(models[0]?.profileId ?? "");
   const profileId = reconcileProfileId(chosen, models);
-  const [typedName, setDisplayName] = useState("");
-  const displayName = fixedName ?? typedName;
+  const [displayName, setDisplayName] = useState("");
+  const fixedName = fixedNames[profileId];
+  const name = fixedName ?? displayName.trim();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -68,13 +69,13 @@ export function MachineRegisterForm({ models, register, contractCheckFailed = fa
   }
 
   function submit() {
-    const problem = registrationProblem(profileId, displayName, models);
+    const problem = registrationProblem(profileId, name, models);
     if (problem) {
       setMessage({ ok: false, text: problem });
       return;
     }
     startTransition(async () => {
-      const res = await register({ profileId, displayName: displayName.trim() });
+      const res = await register({ profileId, displayName: name });
       if (res.ok) {
         setMessage({ ok: true, text: "Machine registered." });
         setDisplayName("");

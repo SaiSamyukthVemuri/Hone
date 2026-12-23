@@ -15,13 +15,14 @@ import {
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
 import { readStudioMachineSwitches, studioMachineChartable, STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "@/lib/machines/studio-machine-settings";
-import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { saveStudioMachinesAction } from "./switch-actions";
+import { XCELL_PUR_LABEL } from "@/lib/machines/legacy-machine";
+import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { isPublicationGated } from "@/lib/machines/published-offer";
 import { machineAvailability } from "@/lib/machines/studio-machines-draft";
 import type { StudioMachineRow } from "@/components/machines/studio-machines-form";
-import { StudioDefaultMachineForm } from "@/components/machines/studio-default-machine-form";
+import { StudioDefaultMachineForm, type DefaultMachineUnit } from "@/components/machines/studio-default-machine-form";
 import { readStudioDefaultUnit } from "@/lib/machines/studio-default-unit";
 import { saveStudioDefaultMachineAction } from "./default-machine-actions";
 
@@ -33,6 +34,7 @@ export default async function MachineSettingsPage() {
   }
 
   const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
+  const defaultUnit = await readDefaultMachine(studio.id, switches.kind === "on" ? switches.settings.enabled : null);
 
   return (
     <div className="space-y-6">
@@ -48,30 +50,35 @@ export default async function MachineSettingsPage() {
           models={await studioMachineRows(studio.id)}
           initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
           save={saveStudioMachinesAction}
+          defaultUnitName={defaultUnit?.units?.find((u) => u.deviceId === defaultUnit.unitId)?.displayName ?? null}
         />
       ) : switches.kind === "failed" ? (
         <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
       ) : null}
 
-      {switches.kind === "on" && switches.settings.enabled.includes(XCELL_PUR_PROFILE_ID) ? await xcellRegistration(studio.id) : null}
       {switches.kind === "off" && await legacyRegistration(studio.id)}
 
-      {await defaultMachineSection(studio.id, switches.kind === "on" ? switches.settings.enabled : null)}
+      {defaultUnit && <DefaultMachineSection {...defaultUnit} />}
     </div>
   );
 }
 
-async function defaultMachineSection(studioId: string, enabledModels: ReadonlyArray<string> | null) {
+type DefaultMachine = { units: DefaultMachineUnit[] | null; unitId: string | null; unitName: string | null };
+
+async function readDefaultMachine(studioId: string, enabledModels: ReadonlyArray<string> | null): Promise<DefaultMachine | null> {
   const read = await readStudioDefaultUnit(studioId, studioMachineRpc);
   if (read.kind === "absent") return null;
   const db = (await createClient()) as unknown as MachineDb;
   const listed = await listStudioMachines(db, studioId);
+  if (read.kind === "failed" || !listed.ok) return { units: null, unitId: null, unitName: null };
   const switched = new Set<string>(STUDIO_MACHINE_MODELS.map((m) => m.modelId));
-  const units = listed.ok
-    ? listed.value
-        .filter((m) => enabledModels === null || !switched.has(m.profileId) || enabledModels.includes(m.profileId))
-        .map((m) => ({ deviceId: m.deviceId, displayName: m.displayName }))
-    : [];
+  const units = listed.value
+    .filter((m) => enabledModels === null || !switched.has(m.profileId) || enabledModels.includes(m.profileId))
+    .map((m) => ({ deviceId: m.deviceId, displayName: m.displayName }));
+  return { units, unitId: read.unitId, unitName: listed.value.find((m) => m.deviceId === read.unitId)?.displayName ?? null };
+}
+
+function DefaultMachineSection({ units, unitId, unitName }: DefaultMachine) {
   return (
     <section aria-labelledby="default-machine-heading" data-testid="studio-default-machine">
       <h3 id="default-machine-heading" className="text-sm font-semibold">
@@ -80,15 +87,15 @@ async function defaultMachineSection(studioId: string, enabledModels: ReadonlyAr
       <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
         New treatments open on this machine unless you chose another in this visit. Treatments already charted keep their machine.
       </p>
-      {read.kind === "failed" || !listed.ok ? (
+      {units === null ? (
         <p className="mt-2 text-sm text-red-700 dark:text-red-400" data-testid="studio-default-machine-unavailable">
           Your default machine could not be loaded just now. Please reload the page.
         </p>
       ) : (
         <StudioDefaultMachineForm
           units={units}
-          initial={read.unitId}
-          initialName={listed.value.find((m) => m.deviceId === read.unitId)?.displayName ?? null}
+          initial={unitId}
+          initialName={unitName}
           save={saveStudioDefaultMachineAction}
         />
       )}
@@ -100,6 +107,8 @@ async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> 
   const db = (await createClient()) as unknown as MachineDb;
   const catalogue = catalogueForRuntime(process.env, studioId);
   const sandboxPro = sandboxXcellProEnabled(studioId);
+  const listed = await listStudioMachines(db, studioId);
+  const units = listed.ok ? listed.value : [];
   return Promise.all(STUDIO_MACHINE_MODELS.map(async (m) => {
     const chartable = studioMachineChartable(m, sandboxPro);
     const profile = chartable ? currentProfile(catalogue, m.modelId) : undefined;
@@ -112,81 +121,11 @@ async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> 
     const modes = gated ? activeModes(profile).map((mode) => ({ key: mode.key, label: mode.nativeLabel })) : [];
     const availability = machineAvailability({ chartable, gated, published, modes });
     const name = profile?.profileId === XCELL_PRO_PROFILE_ID ? machineModelLabel(profile) : m.name;
-    return { modelId: m.modelId, group: m.fields === "xcell" ? "XCell" : "3G", name, ...availability };
+    return { modelId: m.modelId, group: m.fields === "xcell" ? "xCell" : "3G", name, ...availability, several: units.filter((u) => u.profileId === m.modelId).length > 1 };
   }));
 }
 
 async function legacyRegistration(studioId: string) {
-  const { models, listed, checkFailed, register } = await registration(studioId);
-  return (
-    <>
-      <section aria-labelledby="register-heading">
-        <h3 id="register-heading" className="text-sm font-semibold">
-          Register a machine
-        </h3>
-        <div className="mt-3">
-          <MachineRegisterForm models={models} register={register} contractCheckFailed={checkFailed && models.length === 0} />
-        </div>
-      </section>
-
-      <section aria-labelledby="registered-heading">
-        <h3 id="registered-heading" className="text-sm font-semibold">
-          Registered machines
-        </h3>
-        {!listed.ok ? (
-          <p className="mt-2 text-sm text-red-700 dark:text-red-400">
-            {listed.error}
-          </p>
-        ) : listed.value.length === 0 ? (
-          <p
-            className="mt-2 text-sm text-neutral-600 dark:text-neutral-400"
-            data-testid="machine-registered-none"
-          >
-            No machines registered yet.
-          </p>
-        ) : (
-          <ul className="mt-2 space-y-1 text-sm" data-testid="machine-registered-list">
-            {listed.value.map((m) => (
-              <li key={m.deviceId}>{m.displayName}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
-  );
-}
-
-async function xcellRegistration(studioId: string) {
-  const { models, listed, register } = await registration(studioId);
-  const registered = listed.ok && listed.value.some((m) => m.profileId === XCELL_PUR_PROFILE_ID);
-  const xcell = models.filter((m) => m.profileId === XCELL_PUR_PROFILE_ID);
-  if (!registered && xcell.length === 0) return null;
-  return (
-    <section aria-labelledby="xcell-registration-heading" data-testid="xcell-registration">
-      <h3 id="xcell-registration-heading" className="text-sm font-semibold">
-        Your XCell
-      </h3>
-      {!listed.ok ? (
-        <p className="mt-2 text-sm text-red-700 dark:text-red-400">{listed.error}</p>
-      ) : registered ? (
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400" data-testid="xcell-registered">
-          Registered. New treatment areas can start on it.
-        </p>
-      ) : (
-        <>
-          <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
-            If your studio has an XCell, register it so new treatment areas can start on it.
-          </p>
-          <div className="mt-3">
-            <MachineRegisterForm models={xcell} register={register} fixedName={xcell[0]!.label} />
-          </div>
-        </>
-      )}
-    </section>
-  );
-}
-
-async function registration(studioId: string) {
   const db = (await createClient()) as unknown as MachineDb;
   const catalogue = catalogueForRuntime(process.env, studioId);
   const active = activeProfiles(catalogue);
@@ -220,5 +159,40 @@ async function registration(studioId: string) {
     return { ok: res.ok, error: res.ok ? undefined : res.error };
   }
 
-  return { models, listed, checkFailed, register };
+  return (
+    <>
+      <section aria-labelledby="register-heading">
+        <h3 id="register-heading" className="text-sm font-semibold">
+          Register a machine
+        </h3>
+        <div className="mt-3">
+          <MachineRegisterForm models={models} fixedNames={{ [XCELL_PUR_PROFILE_ID]: XCELL_PUR_LABEL }} register={register} contractCheckFailed={checkFailed && models.length === 0} />
+        </div>
+      </section>
+
+      <section aria-labelledby="registered-heading">
+        <h3 id="registered-heading" className="text-sm font-semibold">
+          Registered machines
+        </h3>
+        {!listed.ok ? (
+          <p className="mt-2 text-sm text-red-700 dark:text-red-400">
+            {listed.error}
+          </p>
+        ) : listed.value.length === 0 ? (
+          <p
+            className="mt-2 text-sm text-neutral-600 dark:text-neutral-400"
+            data-testid="machine-registered-none"
+          >
+            No machines registered yet.
+          </p>
+        ) : (
+          <ul className="mt-2 space-y-1 text-sm" data-testid="machine-registered-list">
+            {listed.value.map((m) => (
+              <li key={m.deviceId}>{m.displayName}</li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </>
+  );
 }

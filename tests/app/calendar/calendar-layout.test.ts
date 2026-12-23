@@ -32,7 +32,7 @@ describe("B. mobile — time rail stays visible while scrolling across days", ()
     expect(PAGE).toMatch(/className="sticky left-0 z-30 border-r border-neutral-200 bg-white/);
   });
   it("the header corner cell is sticky-left too (stays in the top-left corner)", () => {
-    expect(PAGE).toMatch(/<div className="sticky left-0 z-30 border-r[^"]*bg-neutral-50[^"]*" \/>/);
+    expect(PAGE).toMatch(/<div className="sticky left-0 z-30 border-r[^"]*bg-surface[^"]*" \/>/);
   });
   it("the sticky rail still establishes the positioning context for absolute hour labels", () => {
     // sticky (a positioned value) preserves the containing block; the hour-label

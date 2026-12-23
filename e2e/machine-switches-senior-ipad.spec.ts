@@ -104,10 +104,8 @@ test("owner enables Senior 3G, makes it the default, charts and reopens it, then
   await expect(page.getByTestId(`area-machine-disabled-${blockId}`), "the past treatment is marked, not hidden").toHaveText("Disabled in Settings");
   expect(await stored(), "nothing about the saved readings changed").toHaveLength(observations.length);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-  await expect(page.getByTestId("machine-select"), "no xCell unit and no saved xCell area: the practitioner chooses it").toHaveValue("", { timeout: T });
-  await page.getByTestId("machine-select").selectOption("legacy:xcell");
   await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
-  await expect(page.getByTestId("machine-single"), "one machine on: shown as plain text, and it is not the switched-off Senior").toHaveText("Dectro xCell", { timeout: T });
+  await expect(page.getByTestId("machine-single"), "one machine on: shown as plain text, and it is not the switched-off Senior").toHaveText("Apilus xCell Pur", { timeout: T });
   await expect(page.getByTestId("machine-select")).toHaveCount(0);
 });
 const CITATION = /Pending studio confirmation|Profile version|Confirmed against this studio|Manufacturer manual|Operating instructions|specification p\d|Screen p\d|\bp\d{2}\b/;

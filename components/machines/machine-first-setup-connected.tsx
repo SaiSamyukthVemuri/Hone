@@ -20,7 +20,7 @@ export const SAVED_MACHINE_CANNOT_BE_CLEARED =
   "Choose another machine to change this one. A saved machine cannot be cleared.";
 
 export const LEGACY_AREA_NATIVE_MACHINE_REFUSED =
-  "This area already has xCell Pur readings. Add a new area to chart another machine.";
+  "This area already has Apilus xCell Pur readings. Add a new area to chart another machine.";
 
 export type MachineFirstSetupConnectedProps = {
   readingsHost?: HTMLDivElement | null;
