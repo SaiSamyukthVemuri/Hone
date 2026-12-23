@@ -26,7 +26,6 @@ import { BookingMarketingConsent } from "@/components/booking/BookingMarketingCo
 import { CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark, StepBar, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FOCUS_RING, INTERACTIVE_CARD, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { Skeleton } from "@/components/ui/skeleton";
-import { SuccessCheck } from "@/components/ui/success-check";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,

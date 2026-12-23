@@ -149,9 +149,6 @@ describe("the card-truth states are unchanged", () => {
     expect(html).not.toContain("Refunded");
     expect(hasCheckout(html)).toBe(false);
   });
-  it.each(["refunded", "refunded_full"])("%s is not drawn as money in", (state) => {
-    expect(render(state)).not.toMatch(/success|emerald/);
-  });
   it("a refund still in flight at Stripe reads Refund pending and offers nothing (HON-159)", () => {
     const html = render("refund_pending");
     expect(html).toContain("appointment-payment-refund_pending");

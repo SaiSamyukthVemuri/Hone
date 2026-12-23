@@ -143,7 +143,7 @@ export function ConfirmDialog({
             onClick={onCancel}
             disabled={pending}
             data-testid="confirm-dialog-cancel"
-            className={buttonClasses({ className: "shrink-0 whitespace-nowrap" })}
+            className={buttonClasses({ className: "min-h-[44px] shrink-0 whitespace-nowrap" })}
           >
             {cancelLabel}
           </button>
@@ -154,7 +154,7 @@ export function ConfirmDialog({
             disabled={pending}
             data-testid="confirm-dialog-confirm"
             {...confirmProps}
-            className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary", className: "aria-disabled:cursor-not-allowed aria-disabled:opacity-50" })}
+            className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary", className: "min-h-[44px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50" })}
           >
             {pending ? busyLabel ?? "Working…" : confirmLabel}
           </button>

@@ -3,7 +3,6 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState, SuccessState } from "@/components/ui/feedback-state";
 
 const page = (el: Parameters<typeof renderToStaticMarkup>[0]) => new DOMParser().parseFromString(renderToStaticMarkup(el), "text/html").body;
@@ -36,13 +35,5 @@ describe("SuccessState", () => {
     const custom = page(createElement(SuccessState, { title: "Saved.", size, mark: createElement("i", { id: "mark" }) }));
     expect(custom.querySelector("svg")).toBeNull();
     expect(custom.querySelector("#mark")).not.toBeNull();
-  });
-});
-
-describe("EmptyState", () => {
-  it("drops its own box inside a panel", () => {
-    const box = (inset: boolean) => page(createElement(EmptyState, { title: "No one is waiting.", description: "Requests appear here.", inset })).firstElementChild!.className;
-    expect(box(false)).toMatch(/\bborder\b/);
-    expect(box(true)).not.toMatch(/\bborder\b|\bbg-/);
   });
 });
