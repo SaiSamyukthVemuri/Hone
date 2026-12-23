@@ -16,7 +16,7 @@ const PROBE_ACTION = cx(
   CONTROL_MIN_TOUCH,
   CONTROL_COMPACT_FINE_POINTER,
   TEXT_LINK_FEEDBACK,
-  "px-1 text-xs text-neutral-600 underline dark:text-neutral-400",
+  "min-w-11 px-1 text-xs text-neutral-600 underline pointer-fine:min-w-0 dark:text-neutral-400",
 );
 
 export function ProbePicker({
@@ -157,7 +157,7 @@ export function ProbePicker({
         <button
           type="button"
           onClick={() => setEditing(false)}
-          className="self-start text-xs text-neutral-500 underline hover:text-neutral-900 dark:hover:text-neutral-100"
+          className={`self-start ${PROBE_ACTION}`}
         >
           Done
         </button>
