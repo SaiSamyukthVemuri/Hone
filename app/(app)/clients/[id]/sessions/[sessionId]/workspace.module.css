@@ -359,8 +359,8 @@
 [data-charting-view="new"] .page:has(.actions):not(:has([data-save-bar])):has([data-recorded]:not(:empty)) [data-testid="add-settings-block-cta"] { position: fixed; z-index: 21; right: var(--chart-edge, 1rem); bottom: max(.5rem, env(safe-area-inset-bottom)); min-height: 2.75rem; padding: .375rem 1rem; border-style: solid; background: var(--color-surface); }
 [data-charting-view="new"] .page:has([data-new-editor="open"]):has([data-recorded]:empty) [data-while-saved] { display: none; }
 /* The header already shows these, and Checkout stays in the bar. */
-[data-charting-view="new"] .page .visitStates, [data-charting-view="new"] .page:has(.actions) :is(.status, .paymentDue) > button, [data-charting-view="new"] .page:has(.actions) .paymentDue p,
-[data-charting-view="new"] .page:has(.actions) .paymentDue:not(:has(dl)), [data-charting-view="new"] .page [data-chart-open] { display: none; }
+[data-charting-view="new"] .page .visitStates, [data-charting-view="new"] .page:has(.actions) :is(.status, .paymentDue) > button, [data-charting-view="new"] .page:has(.actions) .paymentDue:has(> button) p,
+[data-charting-view="new"] .page:has(.actions) .paymentDue:has(> button):not(:has(dl)), [data-charting-view="new"] .page [data-chart-open] { display: none; }
 [data-charting-view="new"] .page:has([data-save-bar]) .actions button { border: 1px solid var(--color-line-strong); background: var(--color-surface); color: var(--color-fg); font-weight: 500; }
 @media (max-width: 1023px) {
   [data-charting-view="new"] .page:has(.actions) [data-save-message]:not(:has([role="alert"])):not(:empty) { position: absolute; right: 0; bottom: 100%; border: 1px solid var(--color-line); border-bottom: 0; border-radius: .5rem .5rem 0 0; padding: .125rem .625rem; background: var(--color-canvas); font-size: .8125rem; }
