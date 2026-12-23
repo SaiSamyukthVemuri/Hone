@@ -2158,6 +2158,7 @@ export function BlockSetupForm({
                 key={opt.value || "not-recorded"}
                 type="button"
                 aria-pressed={selected}
+                data-unset={opt.value === "" ? "" : undefined}
                 onClick={() => update("numbingStatus", opt.value)}
                 className={
                   selected
