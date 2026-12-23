@@ -41,7 +41,8 @@ test.describe("Portal V6 booking steps", () => {
     test(`a returning client holds a time, confirms, and is booked (${vp.name})`, async ({ page }, testInfo) => {
       await page.setViewportSize({ width: vp.width, height: vp.height });
       const seed = await seedE2eStudio();
-      await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [seed.studioId]);
+      expect(await sql(`select booking_steps_v6_enabled from public.studios where id = $1`, [seed.studioId]))
+        .toEqual([{ booking_steps_v6_enabled: true }]);
       await sql(`update public.services set price_cents = 12500, sort_order = 10 where studio_id = $1`, [seed.studioId]);
       await sql(`insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active, sort_order)
                  values ($1, 'Second service', 'electrolysis', 30, 1234567, true, 20)`, [seed.studioId]);
@@ -137,7 +138,8 @@ test.describe("Portal V6 booking steps", () => {
 
   test("a client who still owes the intake sees it first, and Review & sign only after it", async ({ page }) => {
     const seed = await seedE2eStudio();
-    await sql(`update public.studios set booking_steps_v6_enabled = true where id = $1`, [seed.studioId]);
+    expect(await sql(`select booking_steps_v6_enabled from public.studios where id = $1`, [seed.studioId]))
+        .toEqual([{ booking_steps_v6_enabled: true }]);
     const clientId = randomUUID();
     await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,'E2E New Steps',$3)`, [clientId, seed.studioId, `steps-new-${clientId.slice(0, 8)}@harness.local`]);
     await signIn(page, seed.studioId, clientId);
@@ -182,7 +184,7 @@ test.describe("Portal V6 booking steps", () => {
   });
 
   test("with the flag off, the visit page sends the client back to the booking page", async ({ page }) => {
-    const seed = await seedE2eStudio();
+    const seed = await seedE2eStudio(undefined, { booking: "legacy" });
     const clientId = await seedReturningClient(seed.studioId);
     await signIn(page, seed.studioId, clientId);
     await page.goto(`/book/${seed.slug}/visit`);

@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, useTransition } from "react";
 import { usePathname, useRouter } from "next/navigation";
+import { Presence } from "@/components/motion/presence";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { dismissAll, settleArrivals, toastText, visibleToastIds } from "@/lib/notifications/toast";
@@ -15,29 +16,32 @@ export function NotificationToastView({ count, onDismiss }: { count: number; onD
       data-testid="notification-toast-region"
       className="pointer-events-none fixed bottom-[max(1rem,env(safe-area-inset-bottom))] left-[max(1rem,env(safe-area-inset-left))] right-24 z-45 flex justify-start md:left-auto md:right-[max(1rem,env(safe-area-inset-right))] md:justify-end print:hidden"
     >
-      {count > 0 && (
-        <div
-          data-testid="notification-toast"
-          className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-surface py-2 pl-4 pr-2 text-sm text-fg shadow-lg"
-        >
-          <p className="font-medium">{toastText(count)}</p>
-          <PendingLink
-            href="/notifications"
-            pendingLabel="Opening Notifications…"
-            className={buttonClasses({ variant: "secondary", size: "sm" })}
+      <Presence returnFocus={false}>
+        {count > 0 && (
+          <div
+            data-testid="notification-toast"
+            data-motion="toast"
+            className="pointer-events-auto flex flex-wrap items-center gap-2 rounded-lg border border-line-strong bg-surface py-2 pl-4 pr-2 text-sm text-fg shadow-lg"
           >
-            View
-          </PendingLink>
-          <button
-            type="button"
-            aria-label="Dismiss new notifications"
-            onClick={onDismiss}
-            className={buttonClasses({ variant: "quiet", size: "sm", className: "min-w-[44px]" })}
-          >
-            <span aria-hidden="true">×</span>
-          </button>
-        </div>
-      )}
+            <p className="font-medium">{toastText(count)}</p>
+            <PendingLink
+              href="/notifications"
+              pendingLabel="Opening Notifications…"
+              className={buttonClasses({ variant: "secondary", size: "sm" })}
+            >
+              View
+            </PendingLink>
+            <button
+              type="button"
+              aria-label="Dismiss new notifications"
+              onClick={onDismiss}
+              className={buttonClasses({ variant: "quiet", size: "sm", className: "min-w-[44px]" })}
+            >
+              <span aria-hidden="true">×</span>
+            </button>
+          </div>
+        )}
+      </Presence>
     </div>
   );
 }

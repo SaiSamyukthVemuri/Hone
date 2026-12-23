@@ -12,8 +12,8 @@ import {
   fetchEligiblePractitionersAction,
   type EligiblePractitioner,
 } from "./booking-actions";
+import { buttonClasses } from "@/components/ui/button";
 import { bookAppointmentForClientAction } from "../../calendar/actions";
-import { utcInstantFromLocal } from "@/lib/booking/tz";
 
 type Slot = { start: string; end: string; startLabel: string };
 
@@ -35,7 +35,6 @@ export function BookAppointment({
   clientId,
   services,
   defaultDate,
-  timezone,
   isOwner,
   practitionerCapacityEnabled,
   currentPractitionerId,
@@ -179,8 +178,8 @@ export function BookAppointment({
     fd.set("notes", notes);
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideActive) {
-      const utc = utcInstantFromLocal(date, overrideTime, timezone);
-      fd.set("starts_at", utc.toISOString());
+      fd.set("local_date", date);
+      fd.set("local_time", overrideTime);
       fd.set("allow_outside_availability", "true");
     } else {
       if (!pickedSlot) return;
@@ -209,7 +208,7 @@ export function BookAppointment({
       <button
         type="button"
         onClick={handleOpen}
-        className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+        className={buttonClasses({ variant: "secondary", className: "gap-1.5 whitespace-nowrap max-sm:px-2" })}
       >
         <svg aria-hidden="true" data-testid="book-appointment-icon" viewBox="0 0 24 24" className="size-3.5 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
           <rect x="3" y="5" width="18" height="16" rx="2" />

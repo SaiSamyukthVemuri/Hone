@@ -53,7 +53,7 @@ export function DeclinedSection({
       <h2 id="declined-people-heading" tabIndex={-1} className="text-xl font-medium outline-none">
         People who declined {total === null ? null : <span className="tabular-nums">({total})</span>}
       </h2>
-      <p className="text-sm text-neutral-500" data-testid="declined-outcome-note">
+      <p className="text-sm text-fg-muted" data-testid="declined-outcome-note">
         {DECLINE_OUTCOME_NOTE}{" "}
         <Link href={WAITLIST_RELEASED_PATH} className="underline">
           Released and expired history
@@ -64,7 +64,7 @@ export function DeclinedSection({
           We couldn’t load the people who declined just now. Reload to try again.
         </p>
       ) : total === 0 ? (
-        <p className="text-sm text-neutral-600" data-testid="declined-none">
+        <p className="text-sm text-fg-muted" data-testid="declined-none">
           Nobody has declined the times offered.
         </p>
       ) : (
@@ -75,10 +75,10 @@ export function DeclinedSection({
             </p>
           ) : null}
           {answersOn && followUps?.kind === "ok" && followUps.capped === true ? (
-            <p className="text-xs text-neutral-600">Some answers may not be shown: the response list is capped.</p>
+            <p className="text-xs text-fg-muted">Some answers may not be shown: the response list is capped.</p>
           ) : null}
           {total > DECLINED_SHOW_MAX ? (
-            <p className="text-sm text-neutral-600" data-testid="declined-showing">
+            <p className="text-sm text-fg-muted" data-testid="declined-showing">
               Showing {pageWindow.from + 1}–{pageWindow.to} of {total}, newest first. Page {pageWindow.page} of {pageWindow.pageCount}.
             </p>
           ) : null}
@@ -89,18 +89,18 @@ export function DeclinedSection({
               const entryPage = entryPages?.get(p.entryId);
               const canLink = inQueue && typeof entryPage === "number";
               return (
-                <li key={p.invitationId} data-entry-id={p.entryId} data-testid="declined-row" className="rounded-lg border border-line bg-surface p-4 text-sm">
+                <li key={p.invitationId} data-entry-id={p.entryId} data-testid="declined-row" className="rounded-xl border border-line bg-surface p-4 text-sm">
                   <p className="font-medium" data-testid="declined-name">{p.name || "A person on the waitlist"}</p>
-                  <p className="text-neutral-600" data-testid="declined-at">Declined {declinedAtLabel(p.declinedAt, timeZone)}</p>
+                  <p className="text-fg-muted" data-testid="declined-at">Declined {declinedAtLabel(p.declinedAt, timeZone)}</p>
                   {a.kind === "answers" ? (
                     <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1" data-testid="declined-answers">
-                      <dt className="text-neutral-600">{OWNER_ANSWER_LABELS.why}</dt>
+                      <dt className="text-fg-muted">{OWNER_ANSWER_LABELS.why}</dt>
                       <dd className="whitespace-pre-wrap break-words">{a.why}</dd>
-                      <dt className="text-neutral-600">{OWNER_ANSWER_LABELS.better}</dt>
+                      <dt className="text-fg-muted">{OWNER_ANSWER_LABELS.better}</dt>
                       <dd className="whitespace-pre-wrap break-words">{a.better}</dd>
                     </dl>
                   ) : (
-                    <p className="mt-1 text-neutral-600" data-testid="declined-answers-state" data-state={a.kind}>
+                    <p className="mt-1 text-fg-muted" data-testid="declined-answers-state" data-state={a.kind}>
                       {answerStateText(a)}
                     </p>
                   )}
@@ -116,7 +116,7 @@ export function DeclinedSection({
                         </Link>
                       </>
                     ) : (
-                      <span className="text-neutral-600" data-testid="declined-entry-state">
+                      <span className="text-fg-muted" data-testid="declined-entry-state">
                         {p.entryStatus === null
                           ? "Their entry could not be read."
                           : !inQueue
@@ -126,7 +126,7 @@ export function DeclinedSection({
                     )}
                   </p>
                   <details className="mt-2" data-testid="declined-contact">
-                    <summary className="cursor-pointer underline">Contact details</summary>
+                    <summary className="flex min-h-11 w-fit cursor-pointer items-center underline underline-offset-4">Contact details</summary>
                     <ReplyContactDetails entryId={p.entryId} contact={contacts?.get(p.entryId) ?? null} showEntryLink={false} />
                   </details>
                 </li>

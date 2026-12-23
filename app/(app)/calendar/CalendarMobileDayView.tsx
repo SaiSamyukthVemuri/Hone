@@ -15,7 +15,7 @@ import type {
   AppointmentWithPractitionerColor,
   RecurringBreakOccurrenceWithRule,
 } from "@/lib/booking/queries";
-import { addDays, minutesToHHMM, type TimeFormat } from "@/lib/booking/tz";
+import { addDays, minutesNowInTz, minutesToHHMM, type TimeFormat } from "@/lib/booking/tz";
 import { HOUR_END, HOUR_START } from "./calendar-constants";
 import { QuickBookDrawer, type QuickBookClient } from "./QuickBookDrawer";
 import { QuickBlockDrawer, type QuickBlockDraft } from "./QuickBlockDrawer";
@@ -25,6 +25,8 @@ import { reconcileEditingBlock } from "@/lib/calendar/reconcile-editing-block";
 import { MobileDayTimeline } from "./MobileDayTimeline";
 import { quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import type { DayAvailability } from "./DayColumn";
+
+const DAY_STEP = "h-11 w-11 pointer-fine:h-9 pointer-fine:w-9";
 
 export type MobileDayData = {
   date: string;
@@ -69,18 +71,6 @@ function StepLabel({ opening, children }: { opening: boolean; children: ReactNod
       )}
     </span>
   );
-}
-
-function minuteOfDayInTz(tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date());
-  const h = parseInt(parts.find((p) => p.type === "hour")?.value ?? "0", 10);
-  const m = parseInt(parts.find((p) => p.type === "minute")?.value ?? "0", 10);
-  return (Number.isFinite(h) ? h : 0) * 60 + (Number.isFinite(m) ? m : 0);
 }
 
 export function CalendarMobileDayView({
@@ -171,7 +161,7 @@ export function CalendarMobileDayView({
   function openPlusChooser() {
     let minutes = HOUR_START * 60;
     if (day.date === today) {
-      const now = minuteOfDayInTz(tz);
+      const now = minutesNowInTz(tz);
       const rounded = Math.ceil(now / 30) * 30;
       if (rounded >= HOUR_START * 60 && rounded < HOUR_END * 60) {
         minutes = rounded;
@@ -203,7 +193,7 @@ export function CalendarMobileDayView({
               type="button"
               aria-busy={openingBy === "today" || undefined}
               onClick={goToday}
-              className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className="min-h-11 pointer-fine:min-h-0 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
             >
               <StepLabel opening={openingBy === "today"}>Today</StepLabel>
             </button>
@@ -212,7 +202,7 @@ export function CalendarMobileDayView({
               aria-busy={openingBy === "prev" || undefined}
               aria-label="Previous day"
               onClick={goPrev}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className={`flex ${DAY_STEP} items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900`}
             >
               <StepLabel opening={openingBy === "prev"}>‹</StepLabel>
             </button>
@@ -221,7 +211,7 @@ export function CalendarMobileDayView({
               aria-busy={openingBy === "next" || undefined}
               aria-label="Next day"
               onClick={goNext}
-              className="flex h-9 w-9 items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+              className={`flex ${DAY_STEP} items-center justify-center rounded-md border border-neutral-300 text-lg hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900`}
             >
               <StepLabel opening={openingBy === "next"}>›</StepLabel>
             </button>

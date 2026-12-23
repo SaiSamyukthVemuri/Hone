@@ -3,12 +3,13 @@
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, type SaveOutcome } from "@/components/charting-visit-save";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { useStudioZone } from "@/components/studio-clock";
+import { localDateString, localTimeString } from "@/lib/booking/tz";
 import { editSessionStartedAtAction } from "./actions";
 
-function toDateTimeLocalString(iso: string): string {
+function studioDateTimeInput(iso: string, tz: string): string {
   const d = new Date(iso);
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  return `${localDateString(d, tz)}T${localTimeString(d, tz)}`;
 }
 
 type Props = {
@@ -23,7 +24,9 @@ export function EditSessionStartedAt({
   startedAtIso,
 }: Props) {
   const [open, setOpen] = useState(false);
-  const [value, setValue] = useState(() => toDateTimeLocalString(startedAtIso));
+  const tz = useStudioZone() ?? "UTC";
+  const opened = studioDateTimeInput(startedAtIso, tz);
+  const [value, setValue] = useState(opened);
   const [error, setError] = useState<string | null>(null);
   const [showSaved, setShowSaved] = useState(false);
   const [pending, startTransition] = useTransition();
@@ -31,13 +34,13 @@ export function EditSessionStartedAt({
 
   useEffect(() => {
     if (open) return;
-    setValue(toDateTimeLocalString(startedAtIso));
+    setValue(opened);
     setBase(startedAtIso);
-  }, [startedAtIso, open]);
+  }, [startedAtIso, opened, open]);
 
   const rootRef = useRef<HTMLDivElement>(null);
   useRegisterVisitSaver("session-started-at", "Session start time", rootRef, () => {
-    const edited = open && value !== toDateTimeLocalString(startedAtIso);
+    const edited = open && value !== opened;
     if (!edited && !pending) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     return Promise.resolve<SaveOutcome>({ status: "held", message: "The new start time is not saved yet. Save it or cancel it first." });
   });
@@ -45,7 +48,7 @@ export function EditSessionStartedAt({
   function handleCancel() {
     setOpen(false);
     setError(null);
-    setValue(toDateTimeLocalString(startedAtIso));
+    setValue(opened);
   }
 
   function handleSave() {
@@ -54,16 +57,15 @@ export function EditSessionStartedAt({
       setError("Pick a date and time.");
       return;
     }
-    const local = new Date(value);
-    if (Number.isNaN(local.getTime())) {
-      setError("That isn't a valid date or time.");
+    if (value === opened) {
+      setOpen(false);
       return;
     }
 
     const fd = new FormData();
     fd.set("session_id", sessionId);
     fd.set("client_id", clientId);
-    fd.set("new_started_at", local.toISOString());
+    fd.set("new_started_local", value);
     fd.set("expected_started_at", base);
 
     startTransition(async () => {
