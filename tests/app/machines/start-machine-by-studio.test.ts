@@ -139,11 +139,12 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
       for (const def of [PUR, OWN]) expect(await start({ units: one, switches: on(def, OWN), history, client: "stray" }), def).toBe("own-1");
     });
     it("a client's last xCell area carries over in a studio that charts on the xCell", async () => {
-      expect(await start({ units: one, switches: on(PUR, OWN), history: times(8, xcell), client: "x" })).toBe("xCell");
+      for (const def of [PUR, OWN]) expect(await start({ units: one, switches: on(def, OWN), history: times(8, xcell), client: "x" }), def).toBe("xCell");
     });
     it("the machine the owner made the default always wins", async () => {
-      for (const [name, history] of [...STRAY, ...XCELL]) {
-        for (const client of ["new", "x", "stray"]) expect(await start({ units: one, switches: on(OWN, OWN), history, client }), `${name}, ${client}`).toBe("own-1");
+      for (const [name, history] of [...STRAY, ...XCELL]) expect(await start({ units: one, switches: on(OWN, OWN), history }), name).toBe("own-1");
+      for (const [name, history] of STRAY) {
+        for (const client of ["x", "stray"]) expect(await start({ units: one, switches: on(OWN, OWN), history, client }), `${name}, ${client}`).toBe("own-1");
       }
     });
     it.each(two)("%s: the practitioner chooses, unless the studio charts on the xCell", async (_n, units, models) => {

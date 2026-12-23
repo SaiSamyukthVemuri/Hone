@@ -34,18 +34,14 @@ describe("validateClientLastMachine", () => {
     expect(validateClientLastMachine({ ...base, legacyProfileId: null, last: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null } })).toBeNull();
     expect(validateClientLastMachine({ ...base, last: null })).toBeNull();
   });
-  it("the client's last xCell area carries over as today, unless the studio retired its Pur", () => {
-    const named = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
-    const modeOnly = { ...named, modeOnly: true as const };
+  it("the client's last xCell area carries over only while the studio itself has an xCell", () => {
+    const last = { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null };
     const legacy = { deviceId: null, modeKey: null, legacy: true };
     const all = ["owned", "used", "none", "unknown", "removed"] as const;
-    const carried = (xcell: (typeof all)[number], last: typeof named, devices: StudioDevice[] = []) => validateClientLastMachine({ ...base, devices, xcell, last });
-    for (const devices of [[], [DEVICE]]) {
-      expect(all.map((x) => carried(x, named, devices)), "an area that names the xCell shows the studio has one").toEqual([legacy, legacy, legacy, legacy, null]);
-    }
-    expect(all.map((x) => carried(x, modeOnly)), "an older area that stored no machine, in a studio with no other machine").toEqual([legacy, legacy, legacy, legacy, null]);
-    expect(all.map((x) => carried(x, modeOnly, [DEVICE])), "the same area beside another machine").toEqual([legacy, legacy, null, null, null]);
-    expect(carried("none", modeOnly, [{ ...DEVICE, retiredAt: "2026-01-01" }]), "a retired unit is no longer registered").toEqual(legacy);
+    const carried = (devices: StudioDevice[]) => all.map((xcell) => validateClientLastMachine({ ...base, devices, xcell, last }));
+    expect(carried([]), "no other machine registered").toEqual([legacy, legacy, legacy, null, null]);
+    expect(carried([DEVICE]), "beside another machine one client's area is not enough").toEqual([legacy, legacy, null, null, null]);
+    expect(carried([{ ...DEVICE, retiredAt: "2026-01-01" }]), "a retired unit is no longer registered").toEqual([legacy, legacy, legacy, null, null]);
   });
 });
 const read = (rel: string) => readFileSync(path.resolve(__dirname, "../../..", rel), "utf8");

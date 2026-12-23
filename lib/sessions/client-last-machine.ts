@@ -10,7 +10,6 @@ export type ClientLastMachine = {
   profileId: string | null;
   deviceId: string | null;
   modeKey: string | null;
-  modeOnly?: true;
 };
 
 export async function readClientLastMachine(clientId: string): Promise<ClientLastMachine | null> {
@@ -38,7 +37,7 @@ export async function readClientLastMachine(clientId: string): Promise<ClientLas
 }
 
 function legacyLast(): ClientLastMachine {
-  return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null, modeOnly: true };
+  return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null };
 }
 
 async function readLegacyOnlyLastMachine(clientId: string): Promise<ClientLastMachine | null> {

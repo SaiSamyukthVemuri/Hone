@@ -63,12 +63,12 @@ describe("the owner's rule: every xCell entry is an Apilus xCell Pur, and a stud
   it("a Senior the picker cannot use just now: nothing is chosen in its place", () => {
     expect(chosen({ settings: seeded(SEN), devices: [senior], isSelectable: () => false })).toBeNull();
   });
-  it("a studio that retired its own Pur does not start on it", () => {
+  it("a studio that retired its own Pur, or its only machine without ever charting on an xCell, does not start on an xCell", () => {
     expect(chosen({ xcell: "removed" })).toBeNull();
     expect(chosen({ settings: seeded(SEN), devices: [senior], xcell: "removed" })).toEqual(unit("sen-1"));
   });
-  it("a failed read: a studio with no other machine still starts on xCell; beside a Senior the practitioner chooses", () => {
-    expect(chosen({ xcell: "unknown" })).toEqual(XCELL);
+  it("a failed read: the practitioner chooses", () => {
+    expect(chosen({ xcell: "unknown" })).toBeNull();
     expect(chosen({ settings: seeded(SEN), devices: [senior], xcell: "unknown" })).toBeNull();
   });
   it("two units of the default model: the practitioner chooses which", () => {

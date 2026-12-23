@@ -7,19 +7,20 @@ import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 const SWITCHED: ReadonlySet<string> = new Set(STUDIO_MACHINE_MODELS.map((m) => m.modelId));
 type Pointer = { deviceId: string | null } | null;
 
-// Constraint: there is no generic xCell, so "used" (a saved xCell area, no registered unit) is an Apilus xCell Pur. "removed" is a retired Pur unit.
+// Constraint: there is no generic xCell, so "used" (the studio charts on an xCell, no registered unit) is an Apilus xCell Pur.
+// Constraint: "removed" is a retired Pur, or a studio that retired its only machine and never charted on an xCell.
 export type XcellStanding = "owned" | "used" | "removed" | "none" | "unknown";
 
 export function hasRegisteredUnit(devices: readonly StudioDevice[]): boolean {
   return devices.some((d) => d.retiredAt === null && isRegisteredUnit(d));
 }
 
-// Constraint: every studio starts on xCell Pur unless it has only other machines or its own Pur was retired. Null means it could not be read.
+// Constraint: every studio starts on xCell Pur unless it has only other machines or its own machines were retired. Null means it could not be read.
 export function studioHasXcell(xcell: XcellStanding, devices: readonly StudioDevice[]): boolean | null {
   if (xcell === "owned" || xcell === "used") return true;
   if (xcell === "removed") return false;
-  if (!hasRegisteredUnit(devices)) return true;
-  return xcell === "none" ? false : null;
+  if (xcell === "unknown") return null;
+  return !hasRegisteredUnit(devices);
 }
 
 function newAreaMachine(input: {

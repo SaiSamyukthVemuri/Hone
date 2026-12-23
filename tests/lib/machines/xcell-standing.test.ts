@@ -6,16 +6,15 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (table: string) => {
       const chain: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "in", "is", "neq", "not", "or"]) {
+      for (const m of ["select", "eq", "in", "is", "neq", "not", "or", "order", "limit"]) {
         chain[m] = (...a: unknown[]) => {
-          db.calls.push(`${table}.${m}:${a.map(String).join(",")}`);
+          db.calls.push(`${table}.${m}:${a.map((x) => (typeof x === "object" && x ? JSON.stringify(x) : String(x))).join(",")}`);
           return chain;
         };
       }
-      chain.limit = async () => {
+      chain.then = (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => {
         const a = db.answers[table];
-        if (a instanceof Error) throw a;
-        return a;
+        return (a instanceof Error ? Promise.reject(a) : Promise.resolve(a)).then(ok, no);
       };
       return chain;
     },
@@ -23,42 +22,70 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 import { readXcellStanding, XCELL_ONLY_PROGRAMMES } from "@/lib/machines/xcell-standing";
 import { selectableApilusModalities } from "@/lib/machines/apilus-modality-options";
-const row: Answer = { data: [{ id: "1" }], error: null };
-const none: Answer = { data: [], error: null };
+const PUR = "dectro-apilus:xcell-pur";
+const XCELL = "dectro-apilus:xcell";
+const SENIOR = "dectro-apilus:senior-3g";
+let visit = 0;
+const areas = (n: number, machine: string | null) => Array.from({ length: n }, () => ({ id: `b${++visit}`, session_id: `s${visit}`, machine_profile_id: machine }));
+const found = (data: unknown[]): Answer => ({ data, error: null });
+const none = found([]);
 const failed: Answer = { data: null, error: { code: "57014" } };
-const read = (saved: Answer | Error, retired: Answer | Error) => {
+const read = (saved: Answer | Error, retired: Answer | Error, besideOthers = false) => {
   db.answers = { session_blocks: saved, studio_machines: retired };
-  return readXcellStanding("s1");
+  return readXcellStanding("s1", besideOthers);
 };
 beforeEach(() => { db.calls.length = 0; });
 describe("readXcellStanding (a studio with no live xCell unit)", () => {
-  it("a saved area that names the xCell is use; nothing saved is nothing", async () => {
-    expect(await read(row, none)).toBe("used");
+  it("nothing else registered: one saved xCell area is use; nothing saved is nothing", async () => {
+    expect(await read(found(areas(1, XCELL)), none)).toBe("used");
     expect(await read(none, none)).toBe("none");
+    expect(db.calls).toContain("session_blocks.limit:1");
+  });
+  it("beside another machine: more than half of the latest areas, from at least five visits", async () => {
+    const beside = (saved: unknown[]) => read(found(saved), none, true);
+    expect(await beside(areas(4, XCELL)), "four visits").toBe("none");
+    expect(await beside(areas(5, XCELL)), "five visits").toBe("used");
+    expect(await beside([...areas(2, XCELL), ...areas(2, PUR), ...areas(1, null)]), "a Pur, or a programme only the xCell has, is an xCell area").toBe("used");
+    expect(await beside(areas(9, XCELL).map((a) => ({ ...a, session_id: "one" }))), "one visit").toBe("none");
+    expect(await beside([...areas(10, XCELL), ...areas(10, SENIOR)]), "exactly half").toBe("none");
+    expect(await beside([...areas(11, XCELL), ...areas(9, SENIOR)]), "more than half").toBe("used");
+  });
+  it("beside another machine it looks at the latest twenty areas that name a machine", async () => {
+    await read(none, none, true);
+    expect(db.calls).toContain(`session_blocks.or:machine_profile_id.not.is.null,apilus_modality.in.(${XCELL_ONLY_PROGRAMMES.join(",")})`);
+    expect(db.calls).toContain('session_blocks.order:created_at,{"ascending":false}');
+    expect(db.calls).toContain("session_blocks.limit:20");
   });
   it("a retired xCell Pur unit means the studio removed it, whatever it charted before", async () => {
-    expect(await read(row, row)).toBe("removed");
-    expect(await read(none, row)).toBe("removed");
+    for (const besideOthers of [true, false]) for (const saved of [none, found(areas(9, XCELL)), failed]) {
+      expect(await read(saved, found([{ machine_profile_id: PUR }]), besideOthers)).toBe("removed");
+    }
   });
-  it("only a retired xCell Pur counts as removed: a retired Senior says nothing about the xCell", async () => {
-    await read(row, none);
-    expect(db.calls).toContain("studio_machines.not:retired_at,is,null");
-    expect(db.calls).toContain("studio_machines.eq:machine_profile_id,dectro-apilus:xcell-pur");
+  it("a studio that retired its only other machine has an xCell only if it ever charted on one", async () => {
+    const senior = found([{ machine_profile_id: SENIOR }]);
+    expect(await read(none, senior)).toBe("removed");
+    expect(await read(found(areas(1, XCELL)), senior)).toBe("used");
+    expect(await read(none, senior, true), "beside another live machine it changes nothing").toBe("none");
   });
-  it("either read failing is unknown, never a yes or a no", async () => {
-    expect(await read(failed, none)).toBe("unknown");
-    expect(await read(row, failed)).toBe("unknown");
-    expect(await read(new Error("network"), none)).toBe("unknown");
+  it("a failed read is never a yes or a no; the history matters only beside other machines, live or retired", async () => {
+    for (const besideOthers of [true, false]) {
+      expect(await read(none, failed, besideOthers)).toBe("unknown");
+      expect(await read(new Error("network"), none, besideOthers)).toBe("unknown");
+    }
+    expect(await read(failed, none, true)).toBe("unknown");
+    expect(await read(failed, found([{ machine_profile_id: SENIOR }]))).toBe("unknown");
+    expect(await read(failed, none)).toBe("none");
   });
   it("only this studio's live records count, and only those that name an xCell or one of its own programmes", async () => {
-    await read(row, none);
+    await read(none, none);
     expect(db.calls).toContain("session_blocks.eq:studio_id,s1");
     expect(db.calls).toContain("studio_machines.eq:studio_id,s1");
-    expect(db.calls).toContain(`session_blocks.or:machine_profile_id.in.(dectro-apilus:xcell,dectro-apilus:xcell-pur),apilus_modality.in.(${XCELL_ONLY_PROGRAMMES.join(",")})`);
+    expect(db.calls).toContain(`session_blocks.or:machine_profile_id.in.(${XCELL},${PUR}),apilus_modality.in.(${XCELL_ONLY_PROGRAMMES.join(",")})`);
     expect(db.calls).toContain("session_blocks.is:deleted_at,null");
     expect(db.calls).toContain("session_blocks.is:sessions.deleted_at,null");
     expect(db.calls).toContain("session_blocks.neq:sessions.record_status,void");
     expect(db.calls).toContain("studio_machines.eq:is_unspecified,false");
+    expect(db.calls).toContain("studio_machines.not:retired_at,is,null");
     expect(db.calls.join(" ")).not.toMatch(/session_blocks\.\w+:mode/);
   });
   it("no programme that a Senior or Junior also has is a sign of an xCell", () => {

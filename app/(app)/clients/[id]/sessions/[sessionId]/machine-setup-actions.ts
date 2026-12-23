@@ -38,7 +38,7 @@ import { readXcellStanding } from "@/lib/machines/xcell-standing";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
-import { applyEnabledMachines, enabledUnits } from "@/lib/machines/enabled-machines";
+import { applyEnabledMachines, enabledUnits, hasRegisteredUnit } from "@/lib/machines/enabled-machines";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
@@ -314,7 +314,7 @@ export async function loadMachineSetupContext(input: {
   const xcellStanding = hasLiveXcellUnit
     ? ("owned" as const)
     : !input.blockId && (legacyMachine || rolloutUnavailable)
-      ? readXcellStanding(scope.studioId)
+      ? readXcellStanding(scope.studioId, hasRegisteredUnit(inventory.devices))
       : ("none" as const);
 
   const purProfile = currentProfile(catalogue, XCELL_PUR_PROFILE_ID);
