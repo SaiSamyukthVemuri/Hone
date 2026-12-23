@@ -227,7 +227,7 @@ async function ChartedCard({ charting, label }: { charting: NonNullable<Practiti
   );
 }
 
-const UNFINISHED = { testId: "tile-unfinished", note: "Chart still open", noneNote: "Nothing to finish" };
+const UNFINISHED = { testId: "tile-unfinished", note: "From any day", noneNote: "Nothing to finish" };
 
 export function OwnerTiles({ mine, ownCalendars, clock, ahead, todayHref, calendarHref, openTime, findTimeHref, unfinished, attention, noNextBooking }: OwnerTilesProps) {
   const who = mine ? "?who=mine" : "";
@@ -237,7 +237,7 @@ export function OwnerTiles({ mine, ownCalendars, clock, ahead, todayHref, calend
     next: name("My next appointment", "Next appointment"),
     hours: name("My treatment hours, next 7 days", "Treatment hours, next 7 days"),
     open: ownCalendars ? name("My open time, next 7 days", "Open time, next 7 days") : "Open time, next 7 days",
-    unfinished: name("My unfinished charting", "Unfinished charting"),
+    unfinished: name("My visits not finished", "Visits not finished"),
     attention: name("My clients needing attention", "Clients needing attention"),
     noNext: name("My clients with no next booking", "Clients with no next booking"),
   };
@@ -261,7 +261,7 @@ export function PractitionerTiles({ clock, ahead, todayHref, calendarHref, chart
       <Slot label="My next appointment" tone="result" foot="history">{ahead && <NextCard ahead={ahead} label="My next appointment" clock={clock} calendarHref={calendarHref} />}</Slot>
       <Slot label="My treatment hours, next 7 days" tone="result" foot="history">{ahead && <HoursCard ahead={ahead} label="My treatment hours, next 7 days" href={calendarHref} />}</Slot>
       <Slot label="Charted within 24 hours" tone="positive" foot="note">{charting && <ChartedCard charting={charting} label="Charted within 24 hours" />}</Slot>
-      <Slot label="My unfinished charting" tone="attention" foot="note">{unfinished && <CountCard {...UNFINISHED} count={unfinished} label="My unfinished charting" href={UNFINISHED_VIEW_ALL_HREF} />}</Slot>
+      <Slot label="My visits not finished" tone="attention" foot="note">{unfinished && <CountCard {...UNFINISHED} count={unfinished} label="My visits not finished" href={UNFINISHED_VIEW_ALL_HREF} />}</Slot>
     </section>
   );
 }

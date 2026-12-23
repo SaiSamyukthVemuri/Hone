@@ -63,7 +63,7 @@ describe("owner tiles say how the day is going", () => {
       ["tile-next", "Next appointment 1:25 PM In 25 min 45 min Electrolysis", "/calendar/appt-9"],
       ["tile-hours", "Treatment hours, next 7 days 30 h 30 min Today 5 h 30 min", "/calendar?view=day&amp;day=2026-11-19"],
       ["tile-open-time", "Open time, next 7 days 12 h 30 min First today 3:30 PM", "/calendar?find=1"],
-      ["tile-unfinished", "Unfinished charting 2 Chart still open", "/dashboard/unfinished"],
+      ["tile-unfinished", "Visits not finished 2 From any day", "/dashboard/unfinished"],
       ["tile-attention", "Clients needing attention 3 5 items", "#needs-attention"],
       ["tile-no-next-booking", "Clients with no next booking 14 Nothing booked", "/dashboard/no-next-visit"],
     ];
@@ -105,7 +105,7 @@ describe("owner tiles say how the day is going", () => {
 
   it("a real zero is a zero with its own words", async () => {
     const page = await html(owner({ unfinished: Promise.resolve(0), attention: Promise.resolve({ clients: 0, items: 0 }), noNextBooking: Promise.resolve(0) }));
-    expect(words(tile(page, "tile-unfinished"))).toBe("Unfinished charting 0 Nothing to finish");
+    expect(words(tile(page, "tile-unfinished"))).toBe("Visits not finished 0 Nothing to finish");
     expect(words(tile(page, "tile-attention"))).toBe("Clients needing attention 0 Nothing right now");
     expect(words(tile(page, "tile-no-next-booking"))).toBe("Clients with no next booking 0 No one to rebook");
   });

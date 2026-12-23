@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, type AnchorHTMLAttributes, type MouseEvent } from "react";
+import { act, createElement, type AnchorHTMLAttributes, type ComponentProps, type MouseEvent } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -30,7 +30,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
-const show = (props: { waitingMarkAt?: string; onClick?: () => void }) => act(() => root.render(createElement(PendingContainerLink, { href: "/calendar/1", ...props, children: "Allergies: Latex" })));
+const show = (props: { waitingMarkAt?: string; onClick?: () => void }) => act(() => root.render(createElement(PendingContainerLink, { href: "/calendar/1", ...props } as ComponentProps<typeof PendingContainerLink>, "Allergies: Latex")));
 const anchor = () => host.querySelector("a")!;
 const press = () => act(() => anchor().click());
 const mark = () => anchor().querySelector<HTMLElement>("[data-link-pending]");
