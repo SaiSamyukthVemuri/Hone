@@ -82,7 +82,7 @@ export function ClientAppointmentTimeline({
         </p>
       </div>
       {nonEmpty.length === 0 ? (
-        <div className="rounded-[7px] border border-dashed border-line-strong bg-surface-sunken px-5 py-8 text-sm text-fg-muted">
+        <div className="rounded-[7px] border border-line bg-surface px-5 py-8 text-sm text-fg-muted">
           When this client books, their appointments will show up here. You can
           chart from each row.
         </div>
