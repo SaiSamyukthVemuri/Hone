@@ -333,7 +333,7 @@ export function CalendarSidebar({
             aria-expanded={expanded}
             aria-controls="calendar-sidebar"
             onClick={toggleSidebar}
-            className="inline-flex items-center gap-2 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className="inline-flex min-h-11 pointer-fine:min-h-0 items-center gap-2 rounded-md border border-neutral-300 px-3 py-1.5 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
           >
             <span aria-hidden="true">☰</span>
             {expanded ? "Hide calendars" : "Calendars"}

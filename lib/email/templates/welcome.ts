@@ -1,4 +1,3 @@
-const SIGN_IN_URL = "https://hone.care/login";
 const SUPPORT_EMAIL = "hello@hone.care";
 
 function escapeHtml(value: string): string {
@@ -23,7 +22,8 @@ export type WelcomeEmailParams = {
   bookingUrl: string;
 };
 
-export function buildWelcomeEmail(params: WelcomeEmailParams): WelcomeEmail {
+export function buildWelcomeEmail(params: WelcomeEmailParams & { signInUrl: string }): WelcomeEmail {
+  const safeSignInUrl = escapeHtml(params.signInUrl);
   const greetingName = params.ownerDisplayName?.trim() || params.ownerEmail;
 
   const subject = `You've been invited to ${params.studioName} on Hone`;
@@ -74,7 +74,7 @@ export function buildWelcomeEmail(params: WelcomeEmailParams): WelcomeEmail {
             </tr>
             <tr>
               <td style="padding-bottom:32px;">
-                <a href="${SIGN_IN_URL}" style="display:inline-block; padding:14px 28px; background-color:#0A0A0A; color:#FAFAF7; font-family:-apple-system, system-ui, sans-serif; font-size:13px; font-weight:500; letter-spacing:0.15em; text-transform:uppercase; text-decoration:none;">
+                <a href="${safeSignInUrl}" style="display:inline-block; padding:14px 28px; background-color:#0A0A0A; color:#FAFAF7; font-family:-apple-system, system-ui, sans-serif; font-size:13px; font-weight:500; letter-spacing:0.15em; text-transform:uppercase; text-decoration:none;">
                   Sign in to Hone
                 </a>
               </td>
@@ -113,7 +113,7 @@ export function buildWelcomeEmail(params: WelcomeEmailParams): WelcomeEmail {
 
 ${lede}
 
-Sign in: ${SIGN_IN_URL}
+Sign in: ${params.signInUrl}
 ${bookingLineText}
 ${helper}
 
