@@ -139,11 +139,14 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
     // feed the staff helper and a receptionist still cannot pass it.
     // The operator's Studios list also reads active receptionist memberships to
     // aggregate account sign-ins. That read is behind the platform-admin gate.
+    // HON-306 booking attribution reads receptionist display names on the user-session client, and only when the viewer is the owner
+    // (the owner-only read policy decides what comes back). It labels "Booked by" lines and never authorizes anyone.
     expect([...out].sort()).toEqual([
       "app/(app)/settings/team/actions.ts",
       "app/(app)/settings/team/page.tsx",
       "lib/admin/staff-sign-in.ts",
       "lib/admin/studio-list-sign-in.ts",
+      "lib/appointments/booking-attribution-load.ts",
       "lib/desk/entry.ts",
       "lib/desk/guard.ts",
       "lib/export/resource-registry.ts",

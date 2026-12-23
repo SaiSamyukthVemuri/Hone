@@ -33,7 +33,7 @@ export function QuickbooksExportForm({ studioId, startLocal, endLocalExclusive, 
         </button>
       </form>
       <p className="mt-3 text-sm text-fg-muted">
-        {quickbooksDateHint(dateFormat)} {QUICKBOOKS_EXPORT_HINT}
+        {quickbooksDateHint(dateFormat)} {QUICKBOOKS_EXPORT_HINT} Card disputes are not taken off. Check Stripe.
       </p>
     </details>
   );
