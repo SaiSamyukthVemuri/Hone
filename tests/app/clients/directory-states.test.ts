@@ -41,11 +41,18 @@ describe("the client list says what a state means", () => {
     expect(arrow("c1")).not.toContain("rotate-90");
   });
 
-  it("offers the way back from a search with no match and from a failed filter", () => {
+  it("offers the next step from an empty list, a search with no match, and a failed filter", () => {
+    expect(show({ directoryEmpty: true }).querySelector('a[href="/clients/new"]')).not.toBeNull();
+    expect(show({ directoryEmpty: true }, { view: "archived", sort: "archived" }).querySelector("a")).toBeNull();
     expect(show({ total: 0 }, { q: "zzz" }).querySelector("a")!.textContent).toContain("Clear search and filters");
+    expect(show({ total: 0 }, { q: "zzz" }).textContent).toContain("Check the spelling, or search by email or phone instead.");
+    const filteredOnly = show({ total: 0 }, { filters: ["no_upcoming"] });
+    expect(filteredOnly.textContent).toContain("No client fits the filters you set.");
+    expect(filteredOnly.textContent).not.toContain("spelling");
     const failed = show({ blockedFilters: ["no_upcoming"] }, { filters: ["no_upcoming"] });
     expect(failed.querySelector('[role="alert"]')!.textContent).toContain("We couldn't check upcoming appointments just now");
     expect(failed.querySelector('[role="alert"]')!.textContent).toContain("Remove the filter or try again.");
+    expect(failed.querySelector("a")!.getAttribute("href")).toBe("/clients?filter=no_upcoming");
   });
 });
 
