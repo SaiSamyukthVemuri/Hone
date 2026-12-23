@@ -17,8 +17,6 @@ const NEW_COMMANDS: Array<[string, string, string[]]> = [
   ["expire_pending_invitations", "uuid,text", ["service_role"]],
 ];
 
-const STALE_REVOKE = "update public.pending_invitations set status = 'revoked' where status = 'pending' and created_at < now() - interval '14 days';";
-
 const fnBody = (src: string, head: string) => {
   const i = src.indexOf(head);
   expect(i, head).toBeGreaterThan(-1);
@@ -63,15 +61,10 @@ describe("0447 pending invitations per studio, with expiry", () => {
     expect(c).not.toMatch(/update public\.pending_invitations set expires_at/);
   });
 
-  it("revokes every pending invitation older than 14 days, once, by a data-free rule, before expires_at is added", () => {
-    const c = normalizeSql(stripComments(UP));
-    const revoke = normalizeSql(STALE_REVOKE);
-    expect(c.split(revoke).length - 1).toBe(1);
-    expect(c.indexOf(revoke)).toBeLessThan(c.indexOf(normalizeSql("add column expires_at")));
-    expect(c.indexOf(revoke)).toBeGreaterThan(c.indexOf(normalizeSql("check (status in ('pending', 'accepted', 'revoked', 'expired'))")));
-    expect(c.match(/update public\.pending_invitations set status = '[a-z]+' where status = 'pending' and created_at/g)).toEqual([
-      "update public.pending_invitations set status = 'revoked' where status = 'pending' and created_at",
-    ]);
+  it("changes no existing invitation: a release ends none, whatever its age", () => {
+    const functions = /create (?:or replace )?function[\s\S]*?\$\$[\s\S]*?\$\$;/g;
+    expect(stripComments(UP).replace(functions, "")).not.toMatch(/\b(?:update|insert\s+into|delete\s+from|truncate)\s+(?:only\s+)?public\./i);
+    expect(stripComments(UP)).not.toMatch(/created_at\s*</);
     const code = stripComments(UP);
     expect(code).not.toMatch(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i);
     expect(code).not.toContain("@");

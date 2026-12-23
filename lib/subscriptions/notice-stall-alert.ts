@@ -1,0 +1,44 @@
+import "server-only";
+import { recordOpsAlertDurably } from "@/lib/ops/alerts";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+
+export const NOTICE_STALL_EVENT = "subscription_notice_needs_review";
+
+export const NOTICE_UNCLEAR_EVENT = "subscription_notice_may_have_arrived";
+
+export async function noticeMayHaveArrived(notice: string): Promise<boolean> {
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin.from("ops_alerts").select("id").eq("event", NOTICE_UNCLEAR_EVENT).eq("safe_details->>notice", notice).limit(1);
+    return !error && Array.isArray(data) && data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
+export async function alertNoticeMayHaveArrived(notice: string, kind: string): Promise<void> {
+  await recordOpsAlertDurably({
+    severity: "critical",
+    event: NOTICE_UNCLEAR_EVENT,
+    message: "A subscription email may have arrived, but Hone has no confirmation: the mail provider refused the second try because it already knows the first. Hone does not try again. Look for the email in the provider log before anyone writes to the owner.",
+    route: "app/api/cron/subscription-emails",
+    safeDetails: { notice, kind },
+    dedupeKey: notice,
+  });
+}
+
+export async function alertStalledNoticeDrain(mode: "owners" | "test_inbox"): Promise<void> {
+  try {
+    const admin = createAdminClient();
+    const { data, error } = await admin.from("ops_alerts").select("id").eq("event", NOTICE_STALL_EVENT).is("resolved_at", null).limit(1);
+    if (!error && Array.isArray(data) && data.length > 0) return;
+    await recordOpsAlertDurably({
+      severity: "critical",
+      event: NOTICE_STALL_EVENT,
+      message: "A subscription email was handed to the mail provider over 23 hours ago without a confirmed result, so no further subscription emails are sent until it is reconciled. Check the provider log before anyone retries.",
+      route: "app/api/cron/subscription-emails",
+      safeDetails: { mode },
+    });
+  } catch {
+  }
+}

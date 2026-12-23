@@ -9,6 +9,8 @@ export function auditOutcomeFor(status: WelcomeEmailResult): AdminActionOutcome 
       return "failed";
     case "not_configured":
     case "already_in_progress":
+    case "recently_tried":
+    case "not_checked":
       return "blocked";
   }
 }
