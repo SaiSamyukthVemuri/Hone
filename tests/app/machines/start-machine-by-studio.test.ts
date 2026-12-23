@@ -195,13 +195,39 @@ describe.each([["Senior", SEN, JUN], ["Junior", JUN, SEN]])("a studio with a %s"
       const units = [...one, unit("ph-1", PUR, { is_unspecified: true })];
       expect(await start({ units, switches: on(PUR, OWN), history: [...before, thisVisit(multiplex())] })).toBe("xCell");
     });
-    it.each([["a copied area without a machine", unnamed()], ["a copied area with a programme of the xCell", programme()]])("carries from %s, as copying the last visit saves it", async (_n, copied) => {
-      const visit = [...before, thisVisit(copied), thisVisit(copied)];
-      for (const switches of [on(PUR, OWN), on(OWN, OWN), null]) expect(await start({ units: one, switches, history: visit }), switches?.def ?? "settings off").toBe("xCell");
-      expect(await start({ units: one, switches: on(PUR, OWN), history: [thisVisit(copied)] }), "no other area in the studio").toBe("xCell");
-      expect(await start({ units: one, switches: on(PUR, OWN), history: [...visit, thisVisit(own(OWN))] }), "another machine was picked after it").toBe("own-1");
-      expect(await start({ units: one, switches: on(PUR, OWN), history: [...before, { ...copied, client: "new" }] }), "an earlier visit").toBe("own-1");
-      expect(await start({ units: one, switches: { enabled: [OWN], def: OWN }, history: visit }), "xCell off").toBe("own-1");
+    describe("the last visit was copied, which saves its areas without a machine", () => {
+      const copied = thisVisit(unnamed());
+      const all = [on(PUR, OWN), on(OWN, OWN), null];
+      it("a studio that never stored an xCell area starts on its own machine, also with the xCell left on", async () => {
+        for (const switches of all) for (const history of [[copied], [...before, copied, copied]]) {
+          expect(await start({ units: one, switches, history }), switches?.def ?? "settings off").toBe("own-1");
+        }
+      });
+      it("a studio that stored one xCell area, in any visit, goes on with the xCell", async () => {
+        for (const switches of all) for (const stored of [xcell("new"), xcell("stray"), multiplex()]) {
+          expect(await start({ units: one, switches, history: [stored, ...times(30, () => own(OWN)), copied] }), switches?.def ?? "settings off").toBe("xCell");
+        }
+      });
+      it("an area with a programme that only an xCell has is an xCell area", async () => {
+        for (const switches of all) expect(await start({ units: one, switches, history: [...before, thisVisit(programme())] }), switches?.def ?? "settings off").toBe("xCell");
+      });
+      it.each(two)("%s and nothing stored on an xCell: the practitioner chooses", async (_n, units, models) => {
+        for (const switches of [on(PUR, ...models), null]) expect(await start({ units, switches, history: [copied] }), switches?.def ?? "settings off").toBe("chooses");
+      });
+      it("a studio with only the xCell goes on with it", async () => {
+        for (const units of [[], [unit("pur-1", PUR)]]) for (const switches of [on(PUR), null]) expect(await start({ units, switches, history: [copied] })).toBe("xCell");
+      });
+      it("a picked machine after it, an earlier visit, an xCell that is off or retired: as before", async () => {
+        const history = [xcell("stray"), ...before, copied];
+        const settings = { units: one, switches: on(PUR, OWN) };
+        expect(await start({ ...settings, history: [...history, thisVisit(own(OWN))] }), "a picked machine after it").toBe("own-1");
+        expect(await start({ ...settings, history: [xcell("stray"), ...before, { ...unnamed(), client: "new" }] }), "an earlier visit").toBe("own-1");
+        expect(await start({ units: one, switches: { enabled: [OWN], def: OWN }, history }), "off").toBe("own-1");
+        expect(await start({ ...settings, units: [...one, unit("pur-old", PUR, GONE)], history }), "retired").toBe("own-1");
+      });
+      it("the studio's areas cannot be read: the practitioner chooses", async () => {
+        expect(await start({ units: one, switches: on(PUR, OWN), history: [xcell("stray"), copied], fail: "history" })).toBe("chooses");
+      });
     });
     it("does not carry to a later visit, past a newer area on its own machine, or to an xCell that is off", async () => {
       expect(await start({ units: one, switches: on(PUR, OWN), history: [...before, xcell("new")] }), "an earlier visit").toBe("own-1");

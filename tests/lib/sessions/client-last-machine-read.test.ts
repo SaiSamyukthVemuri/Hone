@@ -38,7 +38,7 @@ describe("readClientLastMachine", () => {
     expect(await read(saved, "s2")).toEqual({ profileId: "p", deviceId: null, modeKey: null });
     expect(await read(saved)).toEqual({ profileId: "p", deviceId: null, modeKey: null });
     const unnamed = { ...saved, machine_profile_id: null };
-    expect(await read(unnamed, "s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true });
+    expect(await read(unnamed, "s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true, unnamed: true });
     expect(await read(unnamed, "s2")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
   });
   it("no block at all is null (NEGATIVE CONTROL: nothing is invented)", async () => {
@@ -82,7 +82,7 @@ describe("readClientLastMachine", () => {
       results = [{ data: null, error: { code: "42703" } }, { data: [{ mode: "galv", session_id: "s1" }], error: null }];
       return readClientLastMachine("c1", sessionId);
     };
-    expect(await read("s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true });
+    expect(await read("s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true, unnamed: true });
     expect(await read("s2")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
     expect(calls.join(" ")).toContain("select:mode, session_id, sessions!inner(client_id)");
   });
