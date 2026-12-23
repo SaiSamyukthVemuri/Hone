@@ -11,6 +11,8 @@ import { BusinessMenu } from "./BusinessMenu";
 import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { SignOutFlightProvider } from "./signout-flight";
 import { PageStudioGuard } from "@/components/page-studio-guard";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
@@ -64,6 +66,7 @@ export default async function AppLayout({
   const showOutstanding = practitioner.role === "owner" && unpaidBalancesEnabled();
 
   return (
+    <StudioClockProvider clock={studioClockTable(studio.timezone)}>
     <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
       {canSwitchStudio && (
@@ -164,6 +167,7 @@ export default async function AppLayout({
       <AppFooter />
       <SafeAnalytics />
     </div>
+    </StudioClockProvider>
   );
 }
 
