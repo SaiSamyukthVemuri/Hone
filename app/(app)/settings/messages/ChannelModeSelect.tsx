@@ -2,10 +2,10 @@
 
 import { useState, useTransition } from "react";
 import { fieldControlClass } from "@/components/ui/field";
-import { CHANNEL_MODES, MODE_LABELS, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
+import { MODE_LABELS, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
 import { setMessageChannelModeAction } from "./actions";
 
-export function ChannelModeSelect({ notification, initial, label }: { notification: ModeNotification; initial: ChannelMode; label: string }) {
+export function ChannelModeSelect({ notification, initial, modes, label }: { notification: ModeNotification; initial: ChannelMode; modes: ChannelMode[]; label: string }) {
   const [mode, setMode] = useState<ChannelMode>(initial);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
@@ -38,7 +38,7 @@ export function ChannelModeSelect({ notification, initial, label }: { notificati
           onChange={(event) => change(event.target.value as ChannelMode)}
           className={fieldControlClass({ className: "max-w-xs" })}
         >
-          {CHANNEL_MODES.map((m) => (
+          {modes.map((m) => (
             <option key={m} value={m}>
               {MODE_LABELS[m]}
             </option>

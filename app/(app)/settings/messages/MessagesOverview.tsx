@@ -8,6 +8,7 @@ import type { ChannelStatus, MessageRow, MessagesOverview as Overview, TextChann
 import { ChannelModeSelect, TextTest } from "./ChannelModeSelect";
 import { EmailSwitch } from "./EmailSwitch";
 import type { ModeChoice } from "@/lib/messages/overview";
+import { TEXTS_BEING_PREPARED } from "@/lib/sms/new-studio-texts";
 
 const EDITOR = "/settings/messages/email-templates";
 
@@ -61,9 +62,17 @@ function TemplateActions({ templateKey, name, test }: { templateKey: TemplateKey
 }
 
 function ModeControls({ mode, label, manageHref }: { mode: ModeChoice; label: string; manageHref: string }) {
+  if (!mode.modes.includes("sms")) {
+    return (
+      <span className="flex w-full flex-col items-start gap-1">
+        <ChannelModeSelect notification={mode.notification} initial={mode.value} modes={mode.modes} label={label} />
+        <span className="text-xs text-fg-muted">{TEXTS_BEING_PREPARED}</span>
+      </span>
+    );
+  }
   return (
     <span className="flex w-full flex-col items-start gap-1">
-      <ChannelModeSelect notification={mode.notification} initial={mode.value} label={label} />
+      <ChannelModeSelect notification={mode.notification} initial={mode.value} modes={mode.modes} label={label} />
       <TextTest sample={mode.sampleText} />
       <PendingLink href={manageHref} pendingLabel="Opening text settings…" className="inline-flex min-h-11 items-center text-xs text-fg-muted underline underline-offset-4 pointer-fine:min-h-0">
         Text setup

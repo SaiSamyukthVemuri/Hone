@@ -27,6 +27,10 @@ const gap = (n: number, practitionerId: string) => ({
   clientName: `Client ${n}`,
   startedAt: `2026-11-0${n}T15:00:00.000Z`,
   practitionerId,
+  missingOnClient: [],
+  missingOnVisit: ["treatment_area" as const],
+  unread: [],
+  readOnly: false,
 });
 const GAPS = [gap(1, ME), gap(2, "p-sv1"), gap(3, "p-sv2")];
 function props(over: { practitionerId: string | null; isOwner?: boolean; supplies?: unknown[] }) {

@@ -6,6 +6,7 @@ import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { isEmailSwitchKey } from "@/lib/messages/overview";
 import { columnsForMode, fallbacksClearedBy, isChannelMode, isModeNotification } from "@/lib/messages/channel-mode";
+import { mayTurnOnTexts, TEXTS_BEING_PREPARED } from "@/lib/sms/new-studio-texts";
 
 export type MessageSwitchResult = { ok: true } | { ok: false; error: string };
 
@@ -53,8 +54,11 @@ export async function setMessageChannelModeAction(formData: FormData): Promise<M
     return { ok: false, error: "Could not save this change. Please try again." };
   }
 
+  const next = columnsForMode(notification, mode);
+  if (!mayTurnOnTexts(studio, next)) return { ok: false, error: TEXTS_BEING_PREPARED };
+
   const supabase = await createClient();
-  const { error } = await supabase.from("studios").update(columnsForMode(notification, mode)).eq("id", studio.id);
+  const { error } = await supabase.from("studios").update(next).eq("id", studio.id);
   if (error) {
     console.error(
       JSON.stringify({

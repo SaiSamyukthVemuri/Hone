@@ -1,6 +1,7 @@
 import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import type { Studio } from "@/lib/types/database";
-import { channelMode, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
+import { CHANNEL_MODES, channelMode, columnsForMode, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
+import { mayTurnOnTexts } from "@/lib/sms/new-studio-texts";
 import { build24hReminderSms, build2hReminderSms, buildBookingConfirmationSms } from "@/lib/sms/templates";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
@@ -31,9 +32,9 @@ export type OverviewStudio = Pick<
   | "confirmation_email_fallback"
   | "reminder_24h_email_fallback"
   | "reminder_2h_email_fallback"
-> & { name?: string | null; timezone?: string | null };
+> & { created_at: string; name?: string | null; timezone?: string | null };
 
-export type ModeChoice = { notification: ModeNotification; value: ChannelMode; sampleText: string };
+export type ModeChoice = { notification: ModeNotification; value: ChannelMode; modes: ChannelMode[]; sampleText: string };
 
 export function emailTemplatesActive(studio: Pick<Studio, "email_templates_activated_at">): boolean {
   return Boolean(studio.email_templates_activated_at);
@@ -131,6 +132,11 @@ export function sampleTexts(studioName: string, timezone: string, now: Date = ne
   };
 }
 
+function modeChoice(studio: OverviewStudio, notification: ModeNotification, sampleText: string): ModeChoice {
+  const modes = CHANNEL_MODES.filter((mode) => mayTurnOnTexts(studio, columnsForMode(notification, mode)));
+  return { notification, value: channelMode(studio, notification), modes, sampleText };
+}
+
 const TEAM_MOVES = "Sent when your team moves an appointment.";
 
 function movedEmail(confirmation: ChannelMode): Partial<MessageRow> {
@@ -161,7 +167,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(email24), switchKey: "send_24h_reminders" },
       text: { status: onOff(text24), manageHref: TEXT_PREFERENCES_HREF },
       outcome: reminderOutcome(mode24, intakeOn),
-      mode: { notification: "reminder_24h", value: mode24, sampleText: samples.reminder_24h },
+      mode: modeChoice(studio, "reminder_24h", samples.reminder_24h),
     },
     {
       id: "2h",
@@ -169,7 +175,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(email2), switchKey: "send_2h_reminders" },
       text: { status: onOff(text2), manageHref: TEXT_PREFERENCES_HREF },
       outcome: reminderOutcome(mode2, intakeOn),
-      mode: { notification: "reminder_2h", value: mode2, sampleText: samples.reminder_2h },
+      mode: modeChoice(studio, "reminder_2h", samples.reminder_2h),
     },
   ];
 
@@ -184,7 +190,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(confirmationOn), switchKey: "send_confirmation_emails" },
       text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXT_PREFERENCES_HREF },
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
-      mode: { notification: "confirmation", value: channelMode(studio, "confirmation"), sampleText: samples.confirmation },
+      mode: modeChoice(studio, "confirmation", samples.confirmation),
     }),
     templateRow("appointment_rescheduled", movedEmail(channelMode(studio, "confirmation"))),
     templateRow("appointment_cancelled"),

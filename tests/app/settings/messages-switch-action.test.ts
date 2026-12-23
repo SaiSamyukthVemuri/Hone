@@ -3,13 +3,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const st = vi.hoisted(() => ({
   role: "owner" as string,
+  studio: {} as Record<string, unknown>,
   updates: [] as Array<{ patch: Record<string, unknown>; id: unknown }>,
   error: null as { code?: string; message: string } | null,
   revalidated: [] as string[],
 }));
 vi.mock("next/cache", () => ({ revalidatePath: (p: string) => st.revalidated.push(p) }));
 vi.mock("@/lib/supabase/queries", () => ({
-  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: st.role }, studio: { id: "studio-A" } }),
+  getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: st.role }, studio: st.studio }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -28,7 +29,8 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 import { setMessageChannelModeAction, setMessageEmailSwitchAction } from "@/app/(app)/settings/messages/actions";
-import { CHANNEL_MODES, MODE_NOTIFICATIONS, columnsForMode } from "@/lib/messages/channel-mode";
+import { CHANNEL_MODES, MODE_COLUMNS, MODE_NOTIFICATIONS, columnsForMode } from "@/lib/messages/channel-mode";
+import { TEXTS_BEING_PREPARED } from "@/lib/sms/new-studio-texts";
 import { EMAIL_SWITCH_KEYS } from "@/lib/messages/overview";
 
 function form(key: string | null, value: string | null): FormData {
@@ -40,6 +42,7 @@ function form(key: string | null, value: string | null): FormData {
 
 beforeEach(() => {
   st.role = "owner";
+  st.studio = { id: "studio-A", created_at: "2026-05-01T00:00:00Z" };
   st.updates.length = 0;
   st.error = null;
   st.revalidated.length = 0;
@@ -116,6 +119,21 @@ describe("setMessageChannelModeAction", () => {
     expect(await setMessageChannelModeAction(modeForm(n, m))).toEqual({ ok: true });
     expect(st.updates).toEqual([{ patch: columnsForMode(n, m), id: "studio-A" }]);
     expect(Object.keys(st.updates[0]!.patch)).toHaveLength(3);
+  });
+  it.each(MODE_NOTIFICATIONS)("a studio that waits for the texting release cannot turn on texts for %s here either", async (n) => {
+    st.studio = { id: "studio-A", created_at: "2026-12-23T00:00:00Z", [MODE_COLUMNS[n].sms]: false };
+    for (const mode of ["sms", "both", "sms_email_fallback"]) {
+      expect(await setMessageChannelModeAction(modeForm(n, mode))).toEqual({ ok: false, error: TEXTS_BEING_PREPARED });
+    }
+    expect(st.updates).toEqual([]);
+    for (const mode of ["email", "off"]) expect(await setMessageChannelModeAction(modeForm(n, mode))).toEqual({ ok: true });
+    expect(st.updates).toHaveLength(2);
+  });
+  it("a text that is already on keeps its choices for a studio that waits", async () => {
+    st.studio = { id: "studio-A", created_at: "2026-12-23T00:00:00Z", send_24h_sms_reminders: true };
+    expect(await setMessageChannelModeAction(modeForm("reminder_24h", "sms_email_fallback"))).toEqual({ ok: true });
+    expect(await setMessageChannelModeAction(modeForm("reminder_2h", "sms"))).toEqual({ ok: false, error: TEXTS_BEING_PREPARED });
+    expect(st.updates).toHaveLength(1);
   });
   it("refuses unknown notifications and modes without writing", async () => {
     for (const [n, m] of [["intake", "email"], ["confirmation", "fax"], [null, "email"], ["reminder_2h", null]] as const) {

@@ -5,6 +5,7 @@ import { CHANNEL_MODES } from "@/lib/messages/channel-mode";
 import { STUDIO_SETTINGS } from "@/lib/studio/settings";
 
 const defaults: OverviewStudio = {
+  created_at: "2026-05-01T00:00:00Z",
   send_confirmation_emails: STUDIO_SETTINGS.send_confirmation_emails.default,
   send_24h_reminders: STUDIO_SETTINGS.send_24h_reminders.default,
   send_2h_reminders: STUDIO_SETTINGS.send_2h_reminders.default,
@@ -18,6 +19,23 @@ const defaults: OverviewStudio = {
   reminder_24h_email_fallback: false,
   reminder_2h_email_fallback: false,
 };
+
+describe("texts for a studio that waits for the texting release", () => {
+  const modesOf = (studio: OverviewStudio) => {
+    const o = buildMessagesOverview(studio);
+    return [...o.timings.map((t) => t.mode.modes), o.optional.find((r) => r.id === "booking_confirmation")!.mode!.modes];
+  };
+  const waiting = { ...defaults, created_at: "2026-12-23T00:00:00Z" };
+  it("offers only off and email, for every message", () => {
+    expect(modesOf(waiting)).toEqual([["off", "email"], ["off", "email"], ["off", "email"]]);
+  });
+  it("offers every choice to a studio that existed before", () => {
+    expect(modesOf(defaults)).toEqual([[...CHANNEL_MODES], [...CHANNEL_MODES], [...CHANNEL_MODES]]);
+  });
+  it("keeps every choice for a message whose text is already on", () => {
+    expect(modesOf({ ...waiting, send_24h_sms_reminders: true })).toEqual([[...CHANNEL_MODES], ["off", "email"], ["off", "email"]]);
+  });
+});
 
 describe("buildMessagesOverview", () => {
   it("shows a new studio's real defaults: email reminders on, texts off, postcare manual", () => {
