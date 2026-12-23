@@ -225,7 +225,9 @@ for (const w of WIDTHS) {
       const seed = await seedVisit(`r2-exempt-${w.name}`, { tax: "exempt", priceCents: 5000 });
       try {
         await openChart(page, seed);
-        await expect(page.getByTestId("chart-payment-due").getByRole("heading")).toHaveText("Payment due · $50.00 CAD", { timeout: T });
+        const due = page.getByTestId("header-state-payment");
+        await expect(due, "without a tax line the amount is shown once, in the header").toBeVisible({ timeout: T });
+        await expect(due).toContainText("Due · $50.00 CAD");
         await expect(page.getByTestId("chart-payment-breakdown")).toHaveCount(0);
         await checkoutButtons(page).first().click();
         const dialog = page.getByRole("alertdialog");
