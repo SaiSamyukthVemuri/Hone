@@ -154,7 +154,7 @@ const MULTIPLEX_MODALITY = "Multiplex";
 const EDIT_SAVE_UNCONFIRMED =
   "The connection failed, so whether your changes were saved is not known. Your edits are still here: press Save to try again, or reload the page to see what is saved.";
 
-const READINGS_NOT_SAVED = "This area has unsaved machine settings. Save or discard them first, then try again.";
+const READINGS_NOT_SAVED = "This area has typed machine settings that are not saved. Press Save these settings, or clear the fields, then save the block.";
 
 const PRIMARY_AREA_MAX = 60;
 const CUSTOM_AREA_DETAIL_MAX = 60;
@@ -729,7 +729,7 @@ export function BlockSetupForm({
     draftRegistry.view.anyDraft;
   const readingsTyped = Boolean(block) && draftRegistry.view.anyDraft;
   const [pressedReadings, setPressedReadings] = useState(false);
-  if (pressedReadings && !readingsTyped) setPressedReadings(false);
+  if (pressedReadings && (!readingsTyped || draftRegistry.view.anyUnresolved)) setPressedReadings(false);
   const readingsNotice = pressedReadings && readingsTyped ? READINGS_NOT_SAVED : null;
   const [chosenModel, setChosenModel] = useState<string | null>(null);
   useReportVisitDraft(`block:${block?.id ?? "new"}`, {

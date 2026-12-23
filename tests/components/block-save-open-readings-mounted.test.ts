@@ -27,10 +27,11 @@ const { ChartingVisitSaveProvider, VisitSaveControl } = await import("@/componen
 const { ChartingVisitDraftProvider } = await import("@/components/charting-visit-draft");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const REFUSED = "This area has unsaved machine settings. Save or discard them first, then try again.";
+const REFUSED = "This area has typed machine settings that are not saved. Press Save these settings, or clear the fields, then save the block.";
 const STUDIO = "studio-synthetic";
 const PUR = "dectro-apilus:xcell-pur";
 const SENIOR = "dectro-apilus:senior-3g";
+const JUNIOR = "dectro-apilus:junior-3g";
 const profileOf = (id: string) => MACHINE_CATALOGUE.filter((p) => p.profileId === id && p.availability === "active").at(-1)!;
 const savedBlock = (profileId: string, modeKey: string) => ({
   id: "b1", studio_id: STUDIO, session_id: "s1", sort_order: 1, mode: null, apilus_modality: null, energy_level: null, minutes_performed: null,
@@ -88,7 +89,7 @@ async function openSaved(profileId: string, modeKey: string) {
   expect(readings().length, "control: the reading form is open").toBeGreaterThan(0);
 }
 
-describe.each([["xCell Pur, MultiPlex", PUR, "multiplex"], ["Senior 3G, Flash", SENIOR, "flash"], ["Junior 3G, Flash", "dectro-apilus:junior-3g", "flash"]])("Save block on a saved area: %s", (_name, profileId, modeKey) => {
+describe.each([["xCell Pur, MultiPlex", PUR, "multiplex"], ["Senior 3G, Flash", SENIOR, "flash"], ["Junior 3G, Flash", JUNIOR, "flash"]])("Save block on a saved area: %s", (_name, profileId, modeKey) => {
   it("refuses while a typed reading is not saved: nothing is sent, the form stays open and the reading stays", async () => {
     await openSaved(profileId, modeKey);
     await set(typed(), "4");
@@ -113,6 +114,7 @@ describe("Save block once the readings are dealt with", () => {
     expect(el<HTMLButtonElement>("machine-reading-save")!.disabled, "control: the readings can be saved").toBe(false);
     await press("save-treatment-area");
     expect(alerts(), "refused first").toEqual([REFUSED]);
+    expect(el("machine-reading-save")!.textContent, "the button that the message names").toBe("Save these settings");
     await press("machine-reading-save");
     expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
     expect(alerts(), "the message goes away once it is no longer true").toEqual([]);
@@ -121,6 +123,32 @@ describe("Save block once the readings are dealt with", () => {
     await press("save-treatment-area");
     expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
     expect(closed).toHaveBeenCalledTimes(1);
+  });
+  it.each([PUR, SENIOR, JUNIOR].flatMap((id) => profileOf(id).modes.filter((m) => m.availability === "active").map((m) => [profileOf(id).model, m.key, id] as const)))("works after the typed field was cleared, for every field: %s, %s", async (_model, modeKey, profileId) => {
+    await openSaved(profileId, modeKey);
+    expect(readings().some((f) => f.type === "text"), "control: the 3G forms also have a text field").toBe(profileId !== PUR);
+    for (let i = 0; i < readings().length; i += 1) {
+      const field = () => readings()[i]!;
+      const f = field();
+      await set(f, f instanceof HTMLSelectElement ? f.options[1]!.value : "3");
+      await press("save-treatment-area");
+      expect(alerts(), `field ${i + 1}`).toEqual([REFUSED]);
+      await set(field(), "");
+      expect(alerts(), `field ${i + 1} cleared`).toEqual([]);
+    }
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+    await press("save-treatment-area");
+    expect(blockActions.updateTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+  });
+  it("the message never stands beside a button with another name: it goes away while the readings are being saved", async () => {
+    await openSaved(PUR, "multiplex");
+    await fillAll("machine-reading-entry");
+    await press("save-treatment-area");
+    actions.recordSetupSubmissionAction.mockRejectedValueOnce(new Error("connection lost"));
+    await press("machine-reading-save");
+    expect(el("machine-reading-save")!.textContent).toBe("Try saving again");
+    expect(alerts()).toEqual([]);
+    expect(el<HTMLButtonElement>("save-treatment-area")!.disabled, "Save block waits for the answer").toBe(true);
   });
   it("works after the typed reading was emptied again", async () => {
     await openSaved(PUR, "multiplex");
