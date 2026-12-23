@@ -104,7 +104,7 @@ export function DirectoryResults({
       <EmptyState
         className="rounded-xl"
         title="No clients match."
-        description="Check the spelling, or search by email or phone instead."
+        description={state.q ? "Check the spelling, or search by email or phone instead." : "No client fits the filters you set."}
         action={filtered ? <Link href={archived ? "/clients?view=archived" : "/clients"} className={buttonClasses()}>Clear search and filters</Link> : undefined}
       />
     );
