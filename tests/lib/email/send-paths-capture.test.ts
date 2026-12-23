@@ -179,7 +179,7 @@ describe("emails Hone owns stay off the resolver", () => {
 
   it("no locked or system email module imports the resolver", async () => {
     const { readFileSync } = await import("node:fs");
-    for (const file of ["lib/email/render/locked.ts", "lib/email/render/system.ts", "lib/email/templates/portal-magic-link.ts", "lib/email/templates/waitlist-recipient-proof.ts", "lib/email/templates/invitation.ts", "lib/email/templates/welcome.ts", "app/portal/login/actions.ts"]) {
+    for (const file of ["lib/email/render/locked.ts", "lib/email/render/system.ts", "lib/email/templates/portal-magic-link.ts", "lib/email/templates/waitlist-recipient-proof.ts", "lib/email/templates/invitation.ts", "lib/email/templates/studio-welcome.ts", "app/portal/login/actions.ts"]) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/send-resolver|send-paths/);
     }
   });
