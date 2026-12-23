@@ -88,14 +88,15 @@ vi.mock("@/lib/rollouts/charting-rollout", async (orig) => {
 // The client's last machine is its own query (a chain this fake does not model, which answered null before); here it is a controlled value.
 const CLIENT_LAST = vi.hoisted(() => ({ value: null as { profileId: string | null; deviceId: string | null; modeKey: string | null } | null, earlierVisit: false, namesNoMachine: false }));
 vi.mock("@/lib/sessions/client-last-machine", () => ({
-  readClientLastMachine: async (_clientId: string, scope: { sessionId?: string } = {}) => {
-    if (scope.sessionId && CLIENT_LAST.earlierVisit) return null;
-    return CLIENT_LAST.value && scope.sessionId && !CLIENT_LAST.namesNoMachine ? { ...CLIENT_LAST.value, thisVisit: true } : CLIENT_LAST.value;
+  readClientLastMachine: async (_clientId: string, sessionId?: string) => {
+    if (sessionId && CLIENT_LAST.earlierVisit) return null;
+    if (!CLIENT_LAST.value || !sessionId) return CLIENT_LAST.value;
+    return { ...CLIENT_LAST.value, thisVisit: true, ...(CLIENT_LAST.namesNoMachine ? { unnamed: true } : {}) };
   },
 }));
 // The evidence for an xCell with no registered unit is its own query; here it is a controlled value.
-const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[], mostly: false, mostlyReads: 0 }));
-vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; }, readMostlyOnXcell: async () => { XCELL.mostlyReads += 1; return XCELL.mostly; } }));
+const XCELL = vi.hoisted(() => ({ value: "none" as "used" | "removed" | "none" | "unknown", reads: 0, beside: [] as boolean[], mostly: false, mostlyReads: 0, stored: false }));
+vi.mock("@/lib/machines/xcell-standing", () => ({ readXcellStanding: async (_studioId: string, besideOthers: boolean) => { XCELL.reads += 1; XCELL.beside.push(besideOthers); return XCELL.value; }, readMostlyOnXcell: async () => { XCELL.mostlyReads += 1; return XCELL.mostly; }, hasStoredXcellArea: async () => XCELL.stored }));
 // The owner's machine switches (a database read as the signed-in user); here a controlled value for the xCell Pur switch, with Senior on and the
 // default an enabled model. The default is "unavailable" (no settings), which is the old behaviour.
 const SWITCH = vi.hoisted(() => ({ value: { available: false } as { available: false } | { available: true; enabled: boolean; seniorDefault?: true; seniorOff?: true } | { failed: true } }));
@@ -2894,6 +2895,9 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine).toEqual({ deviceId: null, modeKey: null, legacy: true });
       CLIENT_LAST.namesNoMachine = true;
       expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine, "an area that never named its machine is no proof").toBeNull();
+      XCELL.stored = true;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).clientLastMachine, "unless the studio stored an xCell area").toEqual({ deviceId: null, modeKey: null, legacy: true });
+      XCELL.stored = false;
     });
     it("the studio's units could not be read: nothing is chosen, not even an xCell it has charted on", async () => {
       arrange([]);

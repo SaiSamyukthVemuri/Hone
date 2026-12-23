@@ -32,20 +32,23 @@ describe("readClientLastMachine", () => {
     expect(await readClientLastMachine("c1")).toEqual({ profileId: "p", deviceId: "u1", modeKey: "flash" });
   });
   it("scoped to one session, both queries read only that session's areas (carry-forward, HON-129)", async () => {
-    results = [{ data: [{ machine_profile_id: "p", studio_machine_id: "u1", machine_mode_key: "flash", mode: null }], error: null }];
-    await readClientLastMachine("c1", { sessionId: "s1" });
+    results = [{ data: [{ machine_profile_id: "p", studio_machine_id: "u1", machine_mode_key: "flash", mode: null, session_id: "s1" }], error: null }];
+    await readClientLastMachine("c1", "s1");
     expect(calls).toContain("eq:session_id,s1");
     calls.length = 0;
     results = [{ data: null, error: { code: "42703" } }, { data: [], error: null }];
-    await readClientLastMachine("c1", { sessionId: "s1" });
+    await readClientLastMachine("c1", "s1");
     expect(calls.filter((c) => c === "eq:session_id,s1")).toHaveLength(2);
   });
-  it("says when the area was saved in the visit that is open, and only for an area that names its machine", async () => {
-    const saved = { machine_profile_id: "p", studio_machine_id: null, machine_mode_key: null, mode: "thermo" };
-    const read = (row: object, sessionId?: string) => { results = [{ data: [row], error: null }]; return readClientLastMachine("c1", { sessionId }); };
+  it("says when the area was saved in the visit that is open, also for an area that names no machine", async () => {
+    const saved = { machine_profile_id: "p", studio_machine_id: null, machine_mode_key: null, mode: "thermo", session_id: "s1" };
+    const read = (row: object, sessionId?: string) => { results = [{ data: [row], error: null }]; return readClientLastMachine("c1", sessionId); };
     expect(await read(saved, "s1")).toEqual({ profileId: "p", deviceId: null, modeKey: null, thisVisit: true });
+    expect(await read(saved, "s2")).toEqual({ profileId: "p", deviceId: null, modeKey: null });
     expect(await read(saved)).toEqual({ profileId: "p", deviceId: null, modeKey: null });
-    expect(await read({ ...saved, machine_profile_id: null }, "s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
+    const unnamed = { ...saved, machine_profile_id: null };
+    expect(await read(unnamed, "s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true, unnamed: true });
+    expect(await read(unnamed, "s2")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
   });
   it("no block at all is null (NEGATIVE CONTROL: nothing is invented)", async () => {
     results = [{ data: [], error: null }];
@@ -82,5 +85,14 @@ describe("readClientLastMachine", () => {
       { data: [], error: null },
     ];
     expect(await readClientLastMachine("c1")).toBeNull();
+  });
+  it("0301 unapplied: the fallback says too when the area is of the visit that is open", async () => {
+    const read = (sessionId: string) => {
+      results = [{ data: null, error: { code: "42703" } }, { data: [{ mode: "galv", session_id: "s1" }], error: null }];
+      return readClientLastMachine("c1", sessionId);
+    };
+    expect(await read("s1")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null, thisVisit: true, unnamed: true });
+    expect(await read("s2")).toEqual({ profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null });
+    expect(calls.join(" ")).toContain("select:mode, session_id, sessions!inner(client_id)");
   });
 });
