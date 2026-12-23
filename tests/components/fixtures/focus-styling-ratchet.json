@@ -163,10 +163,6 @@
     "outlineNone": 2,
     "bareFocus": 0
   },
-  "app/book/[slug]/PublicBookForm.tsx": {
-    "outlineNone": 2,
-    "bareFocus": 0
-  },
   "components/add-pricing-form.tsx": {
     "outlineNone": 3,
     "bareFocus": 6
@@ -186,10 +182,6 @@
   "components/client-budget-card.tsx": {
     "outlineNone": 1,
     "bareFocus": 2
-  },
-  "components/client-form.tsx": {
-    "outlineNone": 4,
-    "bareFocus": 8
   },
   "components/client-personal-notes-editor.tsx": {
     "outlineNone": 2,

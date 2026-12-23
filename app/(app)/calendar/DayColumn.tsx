@@ -45,6 +45,7 @@ import {
   ROW_MINUTES,
   VISIBLE_MINUTES,
 } from "./calendar-constants";
+import { AppointmentStatusMark } from "./AppointmentStatusMark";
 import { NowLine } from "./NowLine";
 import { calendarBlockScopeLabel, quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import { appointmentCardClasses } from "@/lib/calendar/service-colors";
@@ -693,15 +694,17 @@ export function DayColumn({
               "--appointment-lane-right": `calc(${100 * (lane.columns - lane.column - 1) / lane.columns}% + 4px)`,
             } as CSSProperties}
             title={[...titleParts, statusTag].filter(Boolean).join(" · ")}
-            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:brightness-[0.97] dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
+            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:shadow-lift hover:brightness-[0.97] active:shadow-none active:brightness-95 dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
           >
             {twoLine ? (
               <>
-                <div className="flex min-w-0 gap-1 font-semibold">
+                <div className="flex min-w-0 items-center gap-1 font-semibold">
+                  {noShow && <AppointmentStatusMark status={ds} />}
                   {noShow && <span className="shrink-0">No-show ·</span>}
                   <span className="truncate">{clientName}</span>
                 </div>
-                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-80">
+                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-90">
+                  {trailingTag && <AppointmentStatusMark status={ds} />}
                   <span className="truncate">
                     {timeRange}
                     {trailingTag ? ` · ${trailingTag}` : ""}
@@ -728,6 +731,7 @@ export function DayColumn({
               </>
             ) : (
               <div className="truncate font-semibold">
+                <AppointmentStatusMark status={ds} className="mr-1 align-[-2px]" />
                 {noShow && "No-show · "}
                 {practitionerIdentity && (
                   <span

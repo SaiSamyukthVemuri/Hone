@@ -7,6 +7,7 @@ import { useChartingViewPreference } from "@/components/use-charting-view-prefer
 import { ChartingViewContext } from "@/components/charting-view-context";
 import { ChartingVisitDraftProvider, useVisitDraftSummary } from "@/components/charting-visit-draft";
 import { ChartingVisitSaveProvider, VisitSaveControl } from "@/components/charting-visit-save";
+import { StatusPill } from "@/components/ui/status-pill";
 import type { ChartingView } from "@/lib/charting/view-preference";
 
 export function ChartingViewShell({
@@ -114,9 +115,10 @@ export function ChartingVisitSummary({
 }) {
   const laser = kind === "laser";
   const draft = useVisitDraftSummary();
-  const label = "text-xs uppercase tracking-wide text-neutral-500";
+  const label = "text-xs text-fg-muted";
+  const status = visitSaveStatus({ attention: draft.attention, unsaved: draft.unsaved, savedCount: count });
   return (
-    <section className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
+    <section className="rounded-xl border border-line bg-surface p-4 text-sm">
       <h2 className="text-base font-semibold">This visit</h2>
       <ol data-testid="visit-steps" className="mt-3 flex flex-col gap-1">
         {VISIT_STEPS.filter((st) => paymentStep || st.label !== "Session payment").map((st, i) => (
@@ -157,7 +159,9 @@ export function ChartingVisitSummary({
         {!laser ? (
           <div>
             <dt className={label}>Save status</dt>
-            <dd data-testid="visit-summary-status">{visitSaveStatus({ attention: draft.attention, unsaved: draft.unsaved, savedCount: count })}</dd>
+            <dd data-testid="visit-summary-status">
+              <StatusPill tone={status === "Saved" ? "success" : status === "Needs attention" ? "warning" : "neutral"} className="px-2.5! text-sm!">{status}</StatusPill>
+            </dd>
           </div>
         ) : null}
         <div>

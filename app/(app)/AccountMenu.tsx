@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
+import { Presence } from "@/components/motion/presence";
 import { signOut } from "./dashboard/actions";
 import { endIdentity } from "@/lib/note-drafts/draft-registry";
 import { SignOutMenuItem } from "./SignOutMenuItem";
@@ -111,56 +112,60 @@ export function AccountMenu({
           />
         </svg>
       </button>
-      {open && (
-        <nav
-          aria-label="Account menu"
-          className="absolute right-0 z-40 mt-2 flex w-64 flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-        >
-          <div className="border-b border-neutral-200 px-3 pb-2 pt-1 dark:border-neutral-800">
-            <p className="font-medium">{displayName}</p>
-            <p className="text-xs text-neutral-500">
-              {studioName} · {roleLabel}
-            </p>
-          </div>
-          {[
-            { href: "/settings", label: "Settings" },
-            ...(role === "owner" && !setupComplete
-              ? [{ href: "/getting-started", label: "Getting Started" }]
-              : []),
-            ...(canSwitchStudio
-              ? [{ href: "/no-access?reason=multiple-studios", label: "Switch studio" }]
-              : []),
-            ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
-          ].map((item) => (
-            isHeld() ? (
-              <span
-                key={item.href}
-                aria-disabled="true"
-                className="flex min-h-[40px] cursor-not-allowed items-center rounded-md px-3 py-2 opacity-50"
-              >
-                {item.label}
-              </span>
-            ) : (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={close}
-                className="flex min-h-[40px] items-center rounded-md px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-900"
-              >
-                {item.label}
-              </Link>
-            )
-          ))}
-          <div className="mt-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">
+      <Presence>
+        {open && (
+          <nav
+            aria-label="Account menu"
+            data-motion="menu"
+            data-motion-from="top-right"
+            className="absolute right-0 z-40 mt-2 flex w-64 flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          >
+            <div className="border-b border-neutral-200 px-3 pb-2 pt-1 dark:border-neutral-800">
+              <p className="font-medium">{displayName}</p>
+              <p className="text-xs text-neutral-500">
+                {studioName} · {roleLabel}
+              </p>
+            </div>
+            {[
+              { href: "/settings", label: "Settings" },
+              ...(role === "owner" && !setupComplete
+                ? [{ href: "/getting-started", label: "Getting Started" }]
+                : []),
+              ...(canSwitchStudio
+                ? [{ href: "/no-access?reason=multiple-studios", label: "Switch studio" }]
+                : []),
+              ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
+            ].map((item) => (
+              isHeld() ? (
+                <span
+                  key={item.href}
+                  aria-disabled="true"
+                  className="flex min-h-[40px] cursor-not-allowed items-center rounded-md px-3 py-2 opacity-50"
+                >
+                  {item.label}
+                </span>
+              ) : (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  onClick={close}
+                  className="flex min-h-[40px] items-center rounded-md px-3 py-2 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                >
+                  {item.label}
+                </Link>
+              )
+            ))}
+            <div className="mt-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">
 
-              <SignOutMenuItem
-                formId="signout-account"
-                minHeight="min-h-[40px]"
-                busy={signingOut}
-              />
-          </div>
-        </nav>
-      )}
+                <SignOutMenuItem
+                  formId="signout-account"
+                  minHeight="min-h-[40px]"
+                  busy={signingOut}
+                />
+            </div>
+          </nav>
+        )}
+      </Presence>
     </div>
   );
 }
