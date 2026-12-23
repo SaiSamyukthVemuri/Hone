@@ -34,7 +34,7 @@ import {
   type LegacyMachineOffer,
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
-import { readXcellStanding } from "@/lib/machines/xcell-standing";
+import { readMostlyOnXcell, readXcellStanding } from "@/lib/machines/xcell-standing";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
@@ -317,6 +317,12 @@ export async function loadMachineSetupContext(input: {
       ? readXcellStanding(scope.studioId, hasRegisteredUnit(inventory.devices))
       : ("none" as const);
 
+  const besideXcell = enabledUnits(inventory.devices, switches).filter((d) => d.profileId !== XCELL_PUR_PROFILE_ID);
+  const mostlyOnXcell =
+    !input.blockId && hasLiveXcellUnit && switches?.defaultModel === XCELL_PUR_PROFILE_ID && hasRegisteredUnit(besideXcell)
+      ? readMostlyOnXcell(scope.studioId)
+      : false;
+
   const purProfile = currentProfile(catalogue, XCELL_PUR_PROFILE_ID);
   let unspecifiedUnits: StudioDevice[] = [];
   try {
@@ -401,6 +407,7 @@ export async function loadMachineSetupContext(input: {
     devices: offered.devices,
     legacyOffered: legacyMachine !== null,
     xcell,
+    mostlyOnXcell: await mostlyOnXcell,
     unreadable: switchesUnreadable || inventory.source === "unreadable",
     remembered: offered.remembered,
     suggestedMachine: offered.suggestedMachine,

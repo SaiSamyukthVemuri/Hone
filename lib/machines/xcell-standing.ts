@@ -19,22 +19,36 @@ function chartsOnXcell(areas: readonly SavedArea[]): boolean {
   return xcell.length * 2 > areas.length && new Set(xcell.map((a) => a.session_id)).size >= ENOUGH_VISITS;
 }
 
+function latestAreas(supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, besideOthers: boolean) {
+  const named = besideOthers ? "machine_profile_id.not.is.null" : `machine_profile_id.in.(${LEGACY_MACHINE_PROFILE_ID},${XCELL_PUR_PROFILE_ID})`;
+  return supabase
+    .from("session_blocks")
+    .select("id, session_id, machine_profile_id, sessions!inner(id)")
+    .eq("studio_id", studioId)
+    .or(`${named},${PROGRAMMES}`)
+    .is("deleted_at", null)
+    .is("sessions.deleted_at", null)
+    .neq("sessions.record_status", "void")
+    .order("created_at", { ascending: false })
+    .limit(besideOthers ? RECENT_AREAS : 1);
+}
+
+// Constraint: a live Pur beside another machine. A failed read is a no, so the practitioner is asked.
+export async function readMostlyOnXcell(studioId: string): Promise<boolean> {
+  try {
+    const saved = await latestAreas(await createClient(), studioId, true);
+    return !saved.error && Array.isArray(saved.data) && chartsOnXcell(saved.data);
+  } catch {
+    return false;
+  }
+}
+
 // Constraint: call only when no xCell Pur unit is live. `besideOthers` says that another machine is registered.
 export async function readXcellStanding(studioId: string, besideOthers: boolean): Promise<XcellStanding> {
   try {
     const supabase = await createClient();
-    const named = besideOthers ? "machine_profile_id.not.is.null" : `machine_profile_id.in.(${LEGACY_MACHINE_PROFILE_ID},${XCELL_PUR_PROFILE_ID})`;
     const [saved, retired] = await Promise.all([
-      supabase
-        .from("session_blocks")
-        .select("id, session_id, machine_profile_id, sessions!inner(id)")
-        .eq("studio_id", studioId)
-        .or(`${named},${PROGRAMMES}`)
-        .is("deleted_at", null)
-        .is("sessions.deleted_at", null)
-        .neq("sessions.record_status", "void")
-        .order("created_at", { ascending: false })
-        .limit(besideOthers ? RECENT_AREAS : 1),
+      latestAreas(supabase, studioId, besideOthers),
       supabase
         .from("studio_machines")
         .select("machine_profile_id")

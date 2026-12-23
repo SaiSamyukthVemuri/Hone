@@ -28,6 +28,7 @@ function newAreaMachine(input: {
   devices: StudioDevice[];
   legacyOffered: boolean;
   xcell: XcellStanding;
+  mostlyOnXcell: boolean;
   xcellOn: boolean;
   isSelectable: (d: StudioDevice) => boolean;
 }): { machine: Preselect; manualOnly: boolean } {
@@ -40,7 +41,9 @@ function newAreaMachine(input: {
     const matching = units.filter((d) => d.profileId === defaultModel);
     if (matching.length === 1) return { machine: { kind: "native", deviceId: matching[0]!.deviceId }, manualOnly: false };
   }
-  if (defaultModel === XCELL_PUR_PROFILE_ID && legacyOffered && hasXcell) return { machine: { kind: "legacy" }, manualOnly: false };
+  // Constraint: every studio stores the xCell as default, so beside another machine that is no choice.
+  const xcellIsDefault = defaultModel === XCELL_PUR_PROFILE_ID && (xcell !== "owned" || units.length === 0 || input.mostlyOnXcell);
+  if (xcellIsDefault && legacyOffered && hasXcell) return { machine: { kind: "legacy" }, manualOnly: false };
   const xcellHidden = input.xcellOn && hasXcell !== false && !legacyOffered && !units.some((d) => d.profileId === XCELL_PUR_PROFILE_ID);
   if (xcellHidden || hasXcell === null) return { machine: null, manualOnly: xcellHidden };
   const eligible: Preselect[] = units.map((d) => ({ kind: "native", deviceId: d.deviceId }));
@@ -60,18 +63,19 @@ export function applyEnabledMachines<R extends Pointer, S extends Pointer, C ext
   devices: StudioDevice[];
   legacyOffered: boolean;
   xcell: XcellStanding;
+  mostlyOnXcell: boolean;
   unreadable: boolean;
   remembered: R;
   suggestedMachine: S;
   clientLastMachine: C;
   isSelectable: (d: StudioDevice) => boolean;
 }): { devices: StudioDevice[]; legacyOffered: boolean; remembered: R | null; suggestedMachine: S | null; clientLastMachine: C | null; defaultMachine: Preselect; manualOnly: boolean } {
-  const { settings, devices: allDevices, xcell, isSelectable } = input;
+  const { settings, devices: allDevices, xcell, mostlyOnXcell, isSelectable } = input;
   const unchanged = { devices: allDevices, legacyOffered: input.legacyOffered, remembered: input.remembered, suggestedMachine: input.suggestedMachine, clientLastMachine: input.clientLastMachine };
   if (!input.creating) return { ...unchanged, defaultMachine: null, manualOnly: false };
   if (input.unreadable) return { ...unchanged, remembered: null, clientLastMachine: null, defaultMachine: null, manualOnly: true };
   if (!settings) {
-    const start = newAreaMachine({ defaultModel: null, devices: allDevices, legacyOffered: input.legacyOffered, xcell, xcellOn: true, isSelectable });
+    const start = newAreaMachine({ defaultModel: null, devices: allDevices, legacyOffered: input.legacyOffered, xcell, mostlyOnXcell, xcellOn: true, isSelectable });
     return { ...unchanged, defaultMachine: start.machine, manualOnly: start.manualOnly };
   }
   const on = new Set<string>(settings.enabled);
@@ -79,7 +83,7 @@ export function applyEnabledMachines<R extends Pointer, S extends Pointer, C ext
   const off = new Set(allDevices.filter((d) => !devices.includes(d)).map((d) => d.deviceId));
   const legacyOffered = input.legacyOffered && on.has(XCELL_PUR_PROFILE_ID);
   const clear = <V extends Pointer>(v: V): V | null => (v !== null && v.deviceId !== null && off.has(v.deviceId) ? null : v);
-  const start = newAreaMachine({ defaultModel: settings.defaultModel, devices, legacyOffered, xcell, xcellOn: on.has(XCELL_PUR_PROFILE_ID), isSelectable });
+  const start = newAreaMachine({ defaultModel: settings.defaultModel, devices, legacyOffered, xcell, mostlyOnXcell, xcellOn: on.has(XCELL_PUR_PROFILE_ID), isSelectable });
   return { devices, legacyOffered, remembered: clear(input.remembered), suggestedMachine: clear(input.suggestedMachine), clientLastMachine: clear(input.clientLastMachine), defaultMachine: start.machine, manualOnly: start.manualOnly };
 }
 
