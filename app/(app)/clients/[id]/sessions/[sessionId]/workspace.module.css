@@ -96,6 +96,8 @@
 [data-charting-view="new"] .editor [data-region] button { min-height: 2rem; border-radius: .5rem; font-weight: 400; letter-spacing: -.008em; }
 [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed] { padding-inline: .625rem; }
 [data-charting-view="new"] .editor [data-region] [data-area-choice][aria-pressed="true"] { background: var(--color-accent) linear-gradient(currentColor, currentColor) center bottom / calc(100% - 1.125rem) 3px no-repeat; }
+/* The browser's own ring is one pixel and dark, so it cannot be seen around a dark choice. */
+[data-charting-view="new"] .editor [data-focus-editor] button[aria-pressed]:not([data-side-options] *):focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
 /* The side of a chosen area: one joined row, right under the line that holds the area. */
 [data-charting-view="new"] .editor [data-testid="selected-areas"] { container: chart-areas / inline-size; }
 [data-charting-view="new"] .editor [data-area-side] {
