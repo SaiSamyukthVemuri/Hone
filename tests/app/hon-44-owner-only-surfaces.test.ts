@@ -18,7 +18,7 @@ describe("dashboard roster", () => {
   });
   it("renders the checkout cell for the owner only, from a server-derived flag", () => {
     expect(src).toMatch(/const isOwner = practitioner\.role === "owner";/);
-    expect(src).toMatch(/const checkout = isOwner \? \(\s*<div data-testid="today-row-checkout"[^\n]*\n\s*<AppointmentCheckoutCell[\s\S]*?\n  \) : null;/);
+    expect(src).toMatch(/const checkoutFrom = \(startsAt: string\) => isOwner \? \(\s*<div data-testid="today-row-checkout"[^\n]*\n\s*<AppointmentCheckoutCell[\s\S]*?\n  \) : null;/);
     expect(src.match(/<AppointmentCheckoutCell/g)).toHaveLength(1);
     expect(src).toMatch(/rows=\{visibleAppointments\.map\(\(appt\) => \(\{[\s\S]*?\n\s+isOwner,\n/);
   });

@@ -171,13 +171,14 @@ describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted",
     // Still the INCOMPLETE branch only — see the CHLOE D3 block below.
     expect(PAGE.indexOf('<OverviewPart part="more"')).toBeGreaterThan(PAGE.indexOf(TODO));
     expect(PAGE.indexOf("<SetupReminders")).toBeGreaterThan(PAGE.indexOf('<OverviewPart part="more"'));
-    expect(REMINDERS).toMatch(/\{stepsLeft && \(\s*<Link\s+href="\/getting-started"/);
+    expect(REMINDERS).toMatch(/\{!setupGuide && stepsLeft && \(\s*<Link\s+href="\/getting-started"/);
   });
 
   it("booking that is unfinished, off or could not be checked is said below everything else, with the overview open or closed", () => {
-    expect(REMINDERS).toMatch(/const bookingNeedsWords = setupCard\.kind !== "hidden";\s*if \(!bookingNeedsWords && !stepsLeft\) return null;/);
+    expect(REMINDERS).toMatch(/const bookingNeedsWords = setupCard\.kind !== "hidden" && \(!setupGuide \|\| setupCard\.kind === "paused_by_owner"\);\s*if \(!setupGuide && !bookingNeedsWords && !stepsLeft\) return null;/);
+    expect(REMINDERS).toMatch(/\{setupGuide && <SetupGuideCard guide=\{setupGuide\} \/>\}/);
     expect(REMINDERS).toMatch(/\{bookingNeedsWords && <SetupStateNotice state=\{setupCard\}/);
-    expect(REMINDERS).toMatch(/\{\(setupCard\.kind === "incomplete" \|\| setupCard\.kind === "unknown"\) && readiness && <BookingSetupCard/);
+    expect(REMINDERS).toMatch(/\{!setupGuide && \(setupCard\.kind === "incomplete" \|\| setupCard\.kind === "unknown"\) && readiness && <BookingSetupCard/);
     const stack = DASH.slice(DASH.indexOf("export async function SecondaryStack("));
     expect(stack).not.toMatch(/setupCard|<SetupStateNotice|<BookingSetupCard/);
   });
@@ -204,7 +205,7 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
     // column of ticks, permanently. Complete readiness must render nothing.
     // The one place names the states that show it. "ready" and the owner's
     // choice to pause new-client booking are neither of them.
-    expect(REMINDERS).toMatch(/\{\(setupCard\.kind === "incomplete" \|\| setupCard\.kind === "unknown"\) && readiness && <BookingSetupCard/);
+    expect(REMINDERS).toMatch(/\{!setupGuide && \(setupCard\.kind === "incomplete" \|\| setupCard\.kind === "unknown"\) && readiness && <BookingSetupCard/);
     expect(DASH.match(/<BookingSetupCard/g)).toHaveLength(1);
     // The card itself refuses too, so the contract does not depend on a caller
     // remembering the guard.

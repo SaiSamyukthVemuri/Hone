@@ -25,6 +25,6 @@ describe("setup guidance is owner-only", () => {
     const code = read("app/(app)/dashboard/secondary-stack.tsx");
     expect(read("app/(app)/dashboard/page.tsx")).toMatch(/\{isOwner && \(\s*<Suspense fallback=\{null\}>\s*<SetupReminders\b/);
     expect(code.match(/steps complete/g)?.length).toBe(1);
-    expect(code.slice(code.indexOf("function SetupReminders("))).toMatch(/\{stepsLeft && \([\s\S]{0,400}steps complete/);
+    expect(code.slice(code.indexOf("function SetupReminders("))).toMatch(/\{!setupGuide && stepsLeft && \([\s\S]{0,400}steps complete/);
   });
 });
