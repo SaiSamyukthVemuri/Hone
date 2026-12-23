@@ -169,7 +169,12 @@
   [data-charting-view="new"] .status { grid-column: 4; grid-row: 2; flex-wrap: nowrap; justify-content: flex-end; }
 }
 @media (min-width: 640px) and (max-width: 899px) {
-  [data-charting-view="new"] .status { grid-column: 1 / -1; grid-row: 6; flex-wrap: wrap; justify-content: flex-start; }
+  [data-charting-view="new"] .status { grid-column: 1 / -1; grid-row: 7; flex-wrap: wrap; justify-content: flex-start; }
+  [data-charting-view="new"] .header .service { grid-column: 1 / -1; }
+  [data-charting-view="new"] .header .started { grid-column: 1; grid-row: 4; border-left: 0; padding-left: 0; }
+  [data-charting-view="new"] .header > :is(p, div):not(.headRow) { grid-column: 2 / -1; grid-row: 4; }
+  [data-charting-view="new"] .header .warnings { grid-row: 5; }
+  [data-charting-view="new"] .header .unreadNote { grid-row: 6; }
 }
 @media (max-width: 639px) {
   [data-charting-view="new"] .crumbTail { display: none; }
