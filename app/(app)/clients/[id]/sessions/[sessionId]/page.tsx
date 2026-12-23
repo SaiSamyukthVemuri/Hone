@@ -25,6 +25,8 @@ import {
 import { LogLaserEntryForm } from "@/components/log-laser-entry-form";
 import { LaserEntryRow } from "@/components/entry-row";
 import { SessionPerformerLine } from "@/components/session-performer-line";
+import { RevealOnOpen } from "@/components/reveal-on-open";
+import { visitDetailToReveal } from "@/lib/record-keeping/detail-gaps";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import { loadVisitLedger, visitIsBilled } from "@/lib/billing/visit-payments";
@@ -93,7 +95,7 @@ import { buildClinicalNoteSections } from "@/lib/clinical-notes/section-data";
 import { loadLastChartedTreatment } from "@/lib/sessions/last-treatment-loader";
 import { buildPointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
 import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
-import { LastTreatmentWatch } from "@/components/last-treatment-watch";
+import { ChartWarnings } from "./ChartWarnings";
 import {
   resolveFinishAppointmentState,
   chartingLabel,
@@ -224,7 +226,7 @@ export default async function SessionDetailPage({
     electrolysisContext,
     [activePlansForClient, attachedPlan],
     previousVisit,
-    lastTreatment,
+    lastTreatmentResult,
     copyDescriptorResult,
     checkoutSaleTax,
     chartEdited,
@@ -439,6 +441,7 @@ export default async function SessionDetailPage({
       : null);
 
   const fromLastVisit = previousVisit.note;
+  const lastTreatment = lastTreatmentResult.treatment;
 
   const noteHead = (kind: "consultation" | "skin_hair_analysis") => {
     const section = clinicalNoteSections.find((s) => s.kind === kind);
@@ -471,7 +474,7 @@ export default async function SessionDetailPage({
           ),
       })
     : null;
-  const previousCautions = pointOfCareMemory?.watchLines ?? [];
+  const lastVisitCautions = lastTreatmentResult.unavailable ? "unavailable" : pointOfCareMemory?.watchLines ?? [];
 
   const { data: copyDescriptor } = copyDescriptorResult;
   const canCopyFromPrevious = Boolean(
@@ -517,6 +520,13 @@ export default async function SessionDetailPage({
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
   const paymentBadge = chartPaymentBadge(chartPaymentState);
   const chartBlockCount = session.modality === "electrolysis" ? savedBlocks.length : session.laser_entries.length;
+  const revealed = visitDetailToReveal(query.focus, {
+    id: session.id,
+    modality: session.modality,
+    performerId: session.performed_by_practitioner_id ?? session.practitioner_id,
+    areaCount: chartBlockCount,
+    readOnly: isFinalized,
+  });
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
   const dueSummary = !dueCurrency ? null
     : visitBilled ? (billedStillToCollectCents != null ? paymentDueSummary({ billedOwedCents: billedStillToCollectCents, currency: dueCurrency }) : null)
@@ -583,6 +593,7 @@ export default async function SessionDetailPage({
             </h1>
             <ChartingViewToggle />
           </div>
+          <ChartWarnings allergies={clientData.client.allergies} lastVisitCautions={lastVisitCautions} />
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
             <VisitStateStrip states={states} placement="header" />
             <ChartCheckoutButton />
@@ -605,6 +616,7 @@ export default async function SessionDetailPage({
           storedPerformerId={session.performed_by_practitioner_id}
           performerName={sessionPerformerName(session, clientData.attributionRoster)}
           recordedByName={sessionRecordedByName(session, clientData.attributionRoster)}
+          startEditing={revealed?.field === "practitioner"}
           updatePerformerAction={updateSessionPerformerAction}
         />
         {runningTotal && !attachedPlan && (
@@ -654,6 +666,7 @@ export default async function SessionDetailPage({
         />
       </div>
 
+      <div className={styles.belowHeader}>
       {isFinalized && (
         <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
           <span className="inline-flex items-center rounded-full bg-stone-600 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white">
@@ -669,9 +682,8 @@ export default async function SessionDetailPage({
       )}
 
       <div className={styles.context}>
-        {(previousCautions.length > 0 || pinnedNotes || previousVisit.unavailable) && (
+        {(pinnedNotes || previousVisit.unavailable) && (
           <div className={styles.focusContext}>
-            <LastTreatmentWatch watchLines={previousCautions} showCautionsIn="new" />
             {pinnedNotes}
             {previousVisit.unavailable && unavailableNote}
           </div>
@@ -745,6 +757,7 @@ export default async function SessionDetailPage({
           defaultPrimaryArea={defaultPrimaryArea}
           defaultMachineFrequency={practitioner.default_machine_frequency ?? null}
           autoEditBlockId={autoEditBlockId}
+          startAdding={revealed?.field === "treatment_area"}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={machineSwitches !== null}
           machineSwitches={machineSwitches}
@@ -775,6 +788,7 @@ export default async function SessionDetailPage({
           </section>
         </>
       )}
+      {revealed && <RevealOnOpen targetId={revealed.targetId} />}
 
       </div>
       <div id="chart-photos" className={`${styles.photoCard} empty:hidden`}>
@@ -1028,6 +1042,7 @@ export default async function SessionDetailPage({
           <DeleteSessionForm sessionId={session.id} clientId={id} />
         </div>
       )}
+      </div>
       </div>
     </div>
   );

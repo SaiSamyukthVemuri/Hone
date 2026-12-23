@@ -235,8 +235,9 @@ describe("tracesSampleRate", () => {
 describe("a typed search term in the URL never reaches Sentry (K7-A)", () => {
   const URL_WITH_TERM = "/clients?q=jane%20smith";
   const TERM = /jane|smith/i;
-  it("control: the ordinary value redaction alone does NOT remove a typed name (why the strip exists)", () => {
-    expect(redactString(URL_WITH_TERM)).toMatch(TERM);
+  it("control: value redaction does NOT remove a typed name outside a url (why the url strips exist)", () => {
+    expect(redactString("searched for jane smith")).toMatch(TERM);
+    expect(redactString(URL_WITH_TERM)).toBe("/clients");
   });
   it("navigation breadcrumbs: from, to and url lose the query and fragment", () => {
     const crumb = scrubBreadcrumb({

@@ -1,5 +1,6 @@
 import "server-only";
 import { getResendTransport, FROM_ADDRESS } from "@/lib/email/client";
+import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { buildWelcomeEmail, type WelcomeEmailParams } from "@/lib/email/templates/welcome";
 import {
   claimWelcomeEmailAttempt,
@@ -41,7 +42,7 @@ export async function deliverWelcomeEmail(
   }
 
   let sendStatus: "sent" | "failed";
-  const { subject, html, text } = buildWelcomeEmail(emailParams);
+  const { subject, html, text } = buildWelcomeEmail({ ...emailParams, signInUrl: `${getRequiredAppOrigin()}/login` });
   try {
     const { error } = await transport.emails.send({
       from: FROM_ADDRESS,

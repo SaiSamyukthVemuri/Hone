@@ -75,7 +75,7 @@ describe("source pins: gate OFF never calls the three commands", () => {
       const body = actions.slice(actions.indexOf(`export async function ${name}`));
       const gate = body.indexOf("dashboardDismissalsEnabled()");
       expect(gate, name).toBeGreaterThan(-1);
-      expect(gate, name).toBeLessThan(body.indexOf("ownerStudioId()"));
+      expect(gate, name).toBeLessThan(body.indexOf("ownerStudio()"));
       expect(gate, name).toBeLessThan(body.indexOf("createClient()"));
       expect(gate, name).toBeLessThan(body.indexOf(".rpc("));
     }
