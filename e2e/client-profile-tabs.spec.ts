@@ -3,6 +3,7 @@ import { loginAsOwner } from "./helpers/flows";
 import {
   getOwnerPractitionerId,
   seedConfirmedAppointment,
+  seedE2eClient,
   seedE2eClientWithPreviousAreas,
   seedE2eIntake,
   seedE2eStudio,
@@ -169,4 +170,102 @@ test.describe("client profile tabs (lane B)", () => {
     await page.getByTestId("profile-tab-top").getByRole("link", { name: "View statement" }).click();
     await expect(page).toHaveURL(new RegExp(`/financials/statements/${clientId}\\?view=history`), { timeout: T });
   });
+});
+
+const PT = 30_000;
+
+async function magicLinks(studioId: string, clientId: string): Promise<number> {
+  const rows = await sql<{ n: string }>(
+    `select count(*)::text as n from public.client_portal_magic_links where studio_id = $1 and client_id = $2`,
+    [studioId, clientId],
+  );
+  return Number(rows[0]!.n);
+}
+
+async function noSideScroll(page: Page) {
+  const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(overflow).toBeLessThanOrEqual(0);
+}
+
+test("HON-303: Send portal link from the profile header, on any tab, at desktop, tablet and mobile", async ({ page }, testInfo) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClient(seed);
+  await sql(`update public.clients set email = $2 where id = $1`, [clientId, `success+hon303-${seed.runId}@harness.local`]);
+  await loginAsOwner(page, seed);
+
+  for (const [w, h, tab] of [[1440, 900, "sessions"], [810, 1080, "notes"], [390, 844, "overview"]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/clients/${clientId}?tab=${tab}`);
+    const header = page.getByTestId("client-profile-header");
+    const send = header.getByTestId("profile-send-portal-link");
+    await expect(send).toBeVisible({ timeout: PT });
+    await expect(send).toHaveText("Send portal link");
+    await noSideScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`hon303-header-${w}.png`), fullPage: false });
+  }
+
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.goto(`/clients/${clientId}?tab=sessions`);
+  const header = page.getByTestId("client-profile-header");
+  const send = header.getByTestId("profile-send-portal-link");
+  const before = await magicLinks(seed.studioId, clientId);
+  await send.dblclick();
+  await expect(header.getByTestId("profile-portal-link-sent")).toHaveText("Portal link sent.", { timeout: PT });
+  await expect.poll(() => magicLinks(seed.studioId, clientId), { timeout: PT }).toBe(before + 1);
+  await expect(send).toBeEnabled();
+  await page.screenshot({ path: testInfo.outputPath("hon303-header-sent-1440.png"), fullPage: false });
+  await page.waitForLoadState("networkidle");
+  expect(await magicLinks(seed.studioId, clientId)).toBe(before + 1);
+  await expect(header).not.toContainText("/portal/verify/");
+
+  await page.goto(`/clients/${clientId}?tab=messages`);
+  await expect(page.getByTestId("portal-access-card").getByRole("button", { name: "Send portal link" })).toBeVisible({ timeout: PT });
+  await expect(page.getByTestId("client-profile-header").getByTestId("profile-send-portal-link")).toBeVisible();
+});
+
+test("HON-303: a refused send is explained in place without resizing the header controls", async ({ page }, testInfo) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClient(seed);
+  await sql(`update public.clients set email = $2 where id = $1`, [clientId, `reject+hon303-${seed.runId}@harness.local`]);
+  await loginAsOwner(page, seed);
+
+  for (const [w, h] of [[1440, 900], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/clients/${clientId}?tab=sessions`);
+    const header = page.getByTestId("client-profile-header");
+    const send = header.getByTestId("profile-send-portal-link");
+    const statement = header.getByRole("link", { name: "View statement" });
+    await expect(send).toBeVisible({ timeout: PT });
+    const sendBefore = (await send.boundingBox())!;
+    const statementBefore = (await statement.boundingBox())!;
+    expect(sendBefore.height).toBeGreaterThanOrEqual(44);
+    await send.click();
+    await expect(header.getByTestId("profile-portal-link-error")).toHaveText("The portal link email could not be sent. Please try again.", { timeout: PT });
+    await expect(header.getByTestId("profile-portal-link-sent")).toHaveCount(0);
+    await expect(send).toBeEnabled();
+    expect(Math.abs((await send.boundingBox())!.width - sendBefore.width)).toBeLessThanOrEqual(1);
+    expect(Math.abs((await statement.boundingBox())!.height - statementBefore.height)).toBeLessThanOrEqual(1);
+    await noSideScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`hon303-refused-${w}.png`), fullPage: false });
+  }
+});
+
+test("HON-303: a client with no email is offered Add email instead of a send", async ({ page }, testInfo) => {
+  const seed = await seedE2eStudio();
+  const { clientId } = await seedE2eClient(seed);
+  await sql(`update public.clients set email = null where id = $1`, [clientId]);
+  await loginAsOwner(page, seed);
+  for (const [w, h] of [[1440, 900], [810, 1080], [390, 844]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.goto(`/clients/${clientId}?tab=photos`);
+    await expect(page.getByTestId("client-profile-header").getByTestId("profile-portal-link-add-email")).toBeVisible({ timeout: PT });
+    await noSideScroll(page);
+    await page.screenshot({ path: testInfo.outputPath(`hon303-no-email-${w}.png`), fullPage: false });
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const header = page.getByTestId("client-profile-header");
+  await expect(header.getByTestId("profile-send-portal-link")).toHaveCount(0);
+  await header.getByTestId("profile-portal-link-add-email").click();
+  await expect(page).toHaveURL(new RegExp(`/clients/${clientId}/edit`), { timeout: PT });
+  expect(await magicLinks(seed.studioId, clientId)).toBe(0);
 });
