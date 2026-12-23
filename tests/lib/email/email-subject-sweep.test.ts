@@ -206,11 +206,11 @@ const DECISIONS: Record<string, Decision[]> = {
   }],
   buildInvitationEmail: [{
     kind: "SUPERSEDES", why: "One per studio membership; a re-invite replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
-    build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner" }),
+    build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner", signInUrl: "https://hone.care/login" }),
   }],
   buildWelcomeEmail: [{
     kind: "SUPERSEDES", why: "One per new studio owner; a resend replaces the previous one. Staff-facing; takes no client data.",
-    build: (s) => buildWelcomeEmail({ ownerDisplayName: "Synthetic Owner", ownerEmail: "owner@synthetic.invalid", studioName: s, bookingUrl: "" }),
+    build: (s) => buildWelcomeEmail({ ownerDisplayName: "Synthetic Owner", ownerEmail: "owner@synthetic.invalid", studioName: s, bookingUrl: "", signInUrl: "https://hone.care/login" }),
   }],
   buildWaitlistRecipientProofEmail: [{
     kind: "SUPERSEDES", why: "A new code makes every earlier code stop working, and the body says so (template header, 'KNOWN LIMITATION').",

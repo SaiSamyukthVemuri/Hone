@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 340,
-    "last": "0573_laser_chart_completion.sql",
-    "sha256": "c275f375243aca5afaa8596ded175fa508047b7c61e002ca630bc55cf6f355d1"
+    "count": 341,
+    "last": "0574_portal_v6_default.sql",
+    "sha256": "f42e5e226a2a875ca85a1e394cdb5b0479991c8fa6007d1515c68238acdc2008"
   },
   "public": {
     "tables": [

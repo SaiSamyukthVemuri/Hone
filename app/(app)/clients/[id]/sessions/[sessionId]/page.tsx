@@ -94,7 +94,7 @@ import { buildClinicalNoteSections } from "@/lib/clinical-notes/section-data";
 import { loadLastChartedTreatment } from "@/lib/sessions/last-treatment-loader";
 import { buildPointOfCareMemory } from "@/lib/sessions/point-of-care-memory";
 import { LastTreatmentMemoryCard } from "@/components/last-treatment-memory-card";
-import { LastTreatmentWatch } from "@/components/last-treatment-watch";
+import { ChartWarnings } from "./ChartWarnings";
 import {
   resolveFinishAppointmentState,
   chartingLabel,
@@ -225,7 +225,7 @@ export default async function SessionDetailPage({
     electrolysisContext,
     [activePlansForClient, attachedPlan],
     previousVisit,
-    lastTreatment,
+    lastTreatmentResult,
     copyDescriptorResult,
     checkoutSaleTax,
     chartEdited,
@@ -442,6 +442,7 @@ export default async function SessionDetailPage({
       : null);
 
   const fromLastVisit = previousVisit.note;
+  const lastTreatment = lastTreatmentResult.treatment;
 
   const noteHead = (kind: "consultation" | "skin_hair_analysis") => {
     const section = clinicalNoteSections.find((s) => s.kind === kind);
@@ -474,7 +475,7 @@ export default async function SessionDetailPage({
           ),
       })
     : null;
-  const previousCautions = pointOfCareMemory?.watchLines ?? [];
+  const lastVisitCautions = lastTreatmentResult.unavailable ? "unavailable" : pointOfCareMemory?.watchLines ?? [];
 
   const { data: copyDescriptor } = copyDescriptorResult;
   const canCopyFromPrevious = Boolean(
@@ -586,6 +587,7 @@ export default async function SessionDetailPage({
             </h1>
             <ChartingViewToggle />
           </div>
+          <ChartWarnings allergies={clientData.client.allergies} lastVisitCautions={lastVisitCautions} />
           <div className={`${styles.status} flex flex-wrap items-center gap-3`}>
             <VisitStateStrip states={states} placement="header" />
             <ChartCheckoutButton />
@@ -657,6 +659,7 @@ export default async function SessionDetailPage({
         />
       </div>
 
+      <div className={styles.belowHeader}>
       {isFinalized && (
         <section className="rounded-lg border border-stone-300 bg-stone-50 p-4 text-sm dark:border-stone-700 dark:bg-stone-900/40">
           <span className="inline-flex items-center rounded-full bg-stone-600 px-2.5 py-0.5 text-xs font-semibold uppercase tracking-wider text-white">
@@ -672,9 +675,8 @@ export default async function SessionDetailPage({
       )}
 
       <div className={styles.context}>
-        {(previousCautions.length > 0 || pinnedNotes || previousVisit.unavailable) && (
+        {(pinnedNotes || previousVisit.unavailable) && (
           <div className={styles.focusContext}>
-            <LastTreatmentWatch watchLines={previousCautions} showCautionsIn="new" />
             {pinnedNotes}
             {previousVisit.unavailable && unavailableNote}
           </div>
@@ -1032,6 +1034,7 @@ export default async function SessionDetailPage({
           <DeleteSessionForm sessionId={session.id} clientId={id} />
         </div>
       )}
+      </div>
       </div>
     </div>
   );
