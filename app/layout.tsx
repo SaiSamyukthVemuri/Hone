@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { HOLD_EARLY_SENDS } from "@/lib/forms/early-send";
 import { fraunces, inter } from "./_fonts/app-fonts";
 import "./globals.css";
 
@@ -51,6 +52,9 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: HOLD_EARLY_SENDS }} />
+      </head>
       <body>{children}</body>
     </html>
   );

@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { createElement as h, type ReactNode } from "react";
+import { createElement as h, type FormHTMLAttributes, type ReactElement, type ReactNode } from "react";
 import { renderToString } from "react-dom/server";
 import { JSDOM } from "jsdom";
 import { expect, it, vi } from "vitest";
@@ -29,7 +29,7 @@ it("a form that needs the page's code sends nothing before that code has arrived
   expect(form.querySelector("input")!.value).toBe("1 Test Street");
 });
 
-it.each([
+it.each<[string, FormHTMLAttributes<HTMLFormElement>, ReactElement]>([
   ["a search", { method: "get" }, save],
   ["a search with its own page", { action: "/clients", method: "get" }, save],
   ["a server action", { action: "", method: "POST" }, save],
