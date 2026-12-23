@@ -123,7 +123,6 @@ async function persistAndNotify(
       safe_details: routed.safeDetails,
     });
     const { error } = await (signal ? insert.abortSignal(signal) : insert);
-    if (input.dedupeKey && error?.code === "23505") return true;
     persisted = !error;
     duplicate = error?.code === "23505";
     if (error) {

@@ -2,7 +2,6 @@
 
 import { verifyDeskBookingCard } from "@/lib/booking/verify-saved-card";
 import { BILLING_LOCK_STAFF_MESSAGE, isBillingLockError } from "@/lib/subscriptions/lock-message";
-import { verifyDeskBookingCard } from "@/lib/booking/verify-saved-card";
 import { revalidatePath } from "next/cache";
 import { daysBetween, isRealLocalDate } from "@/lib/business-analytics/period";
 import { bookingClient, deskText, instant, validDeskId, type DeskBookingClient, type DeskBookingOptions, type DeskOpening, type DeskResult } from "@/lib/desk/booking";

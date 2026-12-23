@@ -1298,7 +1298,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_owner_signup_alerts: "--sD",
   claim_studio_signup_alert: "--sD",
   claim_due_signup_alerts: "--sD",
-  complete_session_chart: "-u-D",
   complete_stripe_account_provisioning: "--sD",
   complete_stripe_customer_provisioning: "--sD",
   complete_waitlist_invitation_proof: "--sD",

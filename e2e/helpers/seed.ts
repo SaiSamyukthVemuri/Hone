@@ -83,12 +83,6 @@ export async function enableFrontDeskForE2e(studioId: string, seats = 5): Promis
   );
 }
 
-// Only fixtures exercising the saved Classic layout opt in. New practitioners
-// otherwise have no preference and must receive the application default.
-export function syntheticClassicView() {
-  return { user_metadata: { charting_view: "current" } };
-}
-
 export async function seedE2eStudio(
   studioId: string = randomUUID(),
   options: { chartingView?: "current" } = {},
