@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement } from "react";
-import { createRoot, type Root } from "react-dom/client";
+import { createRoot, hydrateRoot, type Root } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const save = vi.fn();
@@ -52,6 +53,20 @@ describe("client self-service switches", () => {
     expect(cancel.checked).toBe(true);
     expect(host.querySelector('[role="alert"]')?.textContent).toBeTruthy();
     expect(host.textContent).not.toContain("settings saved");
+  });
+  it("wait until the page works, look normal meanwhile, and then show what is saved", async () => {
+    save.mockResolvedValue({ ok: true });
+    const form = createElement(ClientSelfServiceForm, { initial: { cancellation: true, reschedule: false } });
+    host.innerHTML = renderToString(form);
+    const switches = [...host.querySelectorAll<HTMLInputElement>('input[role="switch"]')];
+    expect(switches.map((box) => [box.closest("[inert]") !== null, box.disabled])).toEqual([[true, false], [true, false]]);
+    for (const box of switches) box.checked = !box.checked;
+    await act(async () => { root = hydrateRoot(host, form); });
+    expect(switches.map((box) => [box.checked, box.closest("[inert]"), box.isConnected])).toEqual([[true, null, true], [false, null, true]]);
+    expect(save).not.toHaveBeenCalled();
+    await act(async () => switches[1]!.click());
+    expect(switches.map((box) => box.checked)).toEqual([true, true]);
+    expect(Object.fromEntries(save.mock.calls[0]![0].entries())).toEqual({ client_cancellation_enabled: "true", client_reschedule_enabled: "true" });
   });
   it("cannot be changed while the studio manages appointments, and says why", async () => {
     const { cancel, reschedule } = await mount(true);
