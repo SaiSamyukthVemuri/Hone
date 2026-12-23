@@ -11,6 +11,7 @@ export type ClientLastMachine = {
   deviceId: string | null;
   modeKey: string | null;
   thisVisit?: true;
+  unnamed?: true;
 };
 
 export async function readClientLastMachine(clientId: string, sessionId?: string): Promise<ClientLastMachine | null> {
@@ -41,7 +42,8 @@ export async function readClientLastMachine(clientId: string, sessionId?: string
 const LEGACY_LAST: ClientLastMachine = { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null };
 
 function markVisit(saved: ClientLastMachine, savedIn: string, sessionId?: string): ClientLastMachine {
-  return sessionId && savedIn === sessionId ? { ...saved, thisVisit: true } : saved;
+  if (!sessionId || savedIn !== sessionId) return saved;
+  return saved === LEGACY_LAST ? { ...saved, thisVisit: true, unnamed: true } : { ...saved, thisVisit: true };
 }
 
 async function readLegacyOnlyLastMachine(clientId: string, sessionId?: string): Promise<ClientLastMachine | null> {
