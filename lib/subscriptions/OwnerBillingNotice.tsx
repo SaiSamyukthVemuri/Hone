@@ -22,7 +22,7 @@ export async function OwnerBillingNotice({ studioId, timeZone }: { studioId: str
     return null;
   }
   return (
-    <aside role="status" className="mx-auto flex max-w-5xl items-center gap-3 px-4 py-2 text-sm">
+    <aside role="status" className="mx-auto flex max-w-[86rem] items-center gap-3 px-4 py-2 text-sm md:px-8">
       <span>{message}</span>
       <Link href="/settings/subscription" className="underline">
         {action}
