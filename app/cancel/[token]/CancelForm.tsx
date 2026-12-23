@@ -1,7 +1,9 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { CLIENT_PANEL, CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark } from "@/components/booking/client-visit";
+import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { publicCancelAppointmentAction } from "./actions";
 import {
   CANCELLATION_REASONS,
@@ -9,6 +11,8 @@ import {
   RESCHEDULE_NUDGE_REASONS,
   type CancellationReasonValue,
 } from "@/lib/booking/cancellation-reasons";
+
+const FIELD = cx("min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px]", FOCUS_RING, UI_TRANSITION);
 
 type Props = {
   token: string;
@@ -109,8 +113,8 @@ export function CancelForm({
 
         <label className="flex flex-col gap-2">
           <span
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Select a reason{" "}
             <span className="lowercase italic">optional</span>
@@ -124,8 +128,7 @@ export function CancelForm({
                   : (e.target.value as CancellationReasonValue),
               )
             }
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className={FIELD}
           >
             <option value="">Select a reason</option>
             {CANCELLATION_REASONS.map((r) => (
@@ -145,8 +148,8 @@ export function CancelForm({
 
         <label className="flex flex-col gap-2">
           <span
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Anything else you want the studio to know?{" "}
             <span className="lowercase italic">optional</span>
@@ -156,8 +159,7 @@ export function CancelForm({
             value={note}
             onChange={(e) => setNote(e.target.value)}
             maxLength={CANCELLATION_NOTE_MAX_LENGTH}
-            className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className={cx(FIELD, "resize-none")}
           />
           <span
             className="text-[12px] italic"
@@ -168,14 +170,14 @@ export function CancelForm({
         </label>
 
         <label
-          className="flex items-start gap-3 text-[14px] leading-[1.5]"
+          className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-[15px] leading-[1.5]"
           style={{ color: "#0A0A0A" }}
         >
           <input
             type="checkbox"
             checked={followUpAllowed}
             onChange={(e) => setFollowUpAllowed(e.target.checked)}
-            className="mt-1 h-4 w-4 flex-none"
+            className="mt-0.5 size-5 flex-none accent-[#0A0A0A]"
           />
           <span>The studio may contact me about this cancellation.</span>
         </label>
@@ -183,14 +185,14 @@ export function CancelForm({
 
       {requiresAcknowledgement && (
         <label
-          className="flex items-start gap-3 text-[14px] leading-[1.5]"
+          className="flex min-h-11 cursor-pointer items-start gap-3 py-2 text-[15px] leading-[1.5]"
           style={{ color: "#0A0A0A" }}
         >
           <input
             type="checkbox"
             checked={acknowledged}
             onChange={(e) => setAcknowledged(e.target.checked)}
-            className="mt-1 h-4 w-4 flex-none"
+            className="mt-0.5 size-5 flex-none accent-[#0A0A0A]"
           />
           <span>
             I have reviewed and understand the cancellation and no-show
@@ -199,20 +201,16 @@ export function CancelForm({
         </label>
       )}
 
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-4">
         <button
           type="submit"
           disabled={pending || (requiresAcknowledgement && !acknowledged)}
-          className="px-8 py-4 text-[14px] font-medium uppercase disabled:opacity-50"
-          style={{
-            backgroundColor: "#0A0A0A",
-            color: "#FAFAF7",
-            letterSpacing: "0.1em",
-          }}
+          aria-busy={pending || undefined}
+          className={CLIENT_PRIMARY}
         >
           {pending ? "Cancelling…" : "Cancel appointment"}
         </button>
-        {error && <span className="text-[13px] text-red-600">{error}</span>}
+        {error && <span role="alert" className="text-sm text-danger-fg">{error}</span>}
       </div>
     </form>
   );
@@ -237,8 +235,7 @@ export function CancellationNudge({
   if (freeConsultationWaitlistOnly) {
     return (
       <div
-        className="flex flex-col gap-3 p-5"
-        style={{ backgroundColor: "#FAFAF7", border: "1px solid #E5E2D9" }}
+        className={cx("flex flex-col gap-3", CLIENT_PANEL)}
       >
         <h3
           className="font-[var(--font-fraunces)] text-[16px] font-bold leading-tight"
@@ -258,8 +255,7 @@ export function CancellationNudge({
 
   return (
     <div
-      className="flex flex-col gap-3 p-5"
-      style={{ backgroundColor: "#FAFAF7", border: "1px solid #E5E2D9" }}
+      className={cx("flex flex-col gap-3", CLIENT_PANEL)}
     >
       <h3
         className="font-[var(--font-fraunces)] text-[16px] font-bold leading-tight"
@@ -273,12 +269,7 @@ export function CancellationNudge({
       <div className="flex flex-wrap items-center gap-3 pt-1">
         <a
           href={rescheduleHref}
-          className="px-5 py-2.5 text-[13px] font-medium uppercase"
-          style={{
-            backgroundColor: "#0A0A0A",
-            color: "#FAFAF7",
-            letterSpacing: "0.1em",
-          }}
+          className={CLIENT_SECONDARY}
         >
           Reschedule instead
         </a>
@@ -299,10 +290,15 @@ export function CancelledSuccess({
   portalHref: string | null;
   notificationUnconfirmed?: boolean;
 }) {
+  const heading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => heading.current?.focus(), []);
   return (
-    <div className="flex flex-col gap-4">
+    <div className={cx("flex flex-col gap-4", CLIENT_PANEL)}>
+      <DoneMark />
       <h2
-        className="font-[var(--font-fraunces)] text-[24px] font-bold leading-tight"
+        ref={heading}
+        tabIndex={-1}
+        className="scroll-mt-24 outline-hidden font-[var(--font-fraunces)] text-[24px] font-bold leading-tight"
         style={{ letterSpacing: "-0.02em" }}
       >
         Your appointment is cancelled.
@@ -319,12 +315,7 @@ export function CancelledSuccess({
           </p>
           <a
             href={`/book/${encodeURIComponent(waitlistBookingSlug)}`}
-            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-            style={{
-              backgroundColor: "#0A0A0A",
-              color: "#FAFAF7",
-              letterSpacing: "0.1em",
-            }}
+            className={cx("self-start", CLIENT_PRIMARY)}
           >
             Join the waitlist
           </a>
@@ -332,12 +323,7 @@ export function CancelledSuccess({
       ) : portalHref ? (
         <a
           href={portalHref}
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-          style={{
-            border: "1px solid #0A0A0A",
-            color: "#0A0A0A",
-            letterSpacing: "0.1em",
-          }}
+          className={cx("self-start", CLIENT_SECONDARY)}
         >
           Back to client portal
         </a>

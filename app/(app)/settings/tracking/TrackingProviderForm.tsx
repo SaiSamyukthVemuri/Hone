@@ -3,7 +3,9 @@
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { Button } from "@/components/ui/button";
+import { SuccessCheck } from "@/components/ui/success-check";
 
 type Result = { ok: true; last4?: string | null } | { ok: false; error: string };
 type Action = (formData: FormData) => Promise<Result>;
@@ -100,6 +102,7 @@ export function TrackingProviderForm({
         </span>
       </div>
 
+      <OnlyOnceStarted>
       <label className="flex flex-col gap-1 text-sm">
         <span className="font-medium">Pixel / Dataset ID</span>
         <input
@@ -137,31 +140,32 @@ export function TrackingProviderForm({
         />
       </label>
 
-      <label className="flex items-center gap-2 text-sm">
+      <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
         <input
           type="checkbox"
+          className="size-4 accent-accent"
           checked={enabled}
           onChange={(e) => setEnabled(e.target.checked)}
         />
         <span>Enable sending booking conversions to this provider</span>
       </label>
+      </OnlyOnceStarted>
 
       <div className="flex flex-wrap items-center gap-2">
-        <Button variant="primary" size="sm" onClick={save} pending={pending}>
+        <Button variant="primary" onClick={save} pending={pending}>
           Save
         </Button>
         {hasToken && (
           <Button
             variant="danger"
-            size="sm"
             onClick={removeToken}
             disabled={pending}
           >
             Remove token
           </Button>
         )}
-        {msg && <span className="text-xs text-emerald-700 dark:text-emerald-300">{msg}</span>}
-        {err && <span className="text-xs text-red-700 dark:text-red-300">{err}</span>}
+        {msg && <span role="status" className="flex items-center gap-1.5 text-sm text-success-fg"><SuccessCheck size="sm" />{msg}</span>}
+        {err && <span role="alert" className="text-sm text-danger-fg">{err}</span>}
       </div>
     </div>
   );

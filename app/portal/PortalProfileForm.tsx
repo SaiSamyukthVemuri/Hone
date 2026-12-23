@@ -1,5 +1,6 @@
 "use client";
 
+import { SuccessCheck } from "@/components/ui/success-check";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { useState, useTransition } from "react";
 import { editableFields, type Profile } from "@/lib/portal/profile";
@@ -10,6 +11,8 @@ import styles from "./portal-home.module.css";
 import { usePageRefreshAfterAction } from "./use-page-refresh-after-action";
 
 const control = "mt-1 min-h-11 w-full rounded-md border border-[#d9d6cd] bg-white px-3 py-2 text-base font-normal text-[#171711] read-only:bg-[#f7f6f2] read-only:text-[#65645f]";
+
+const SAVED = "Profile saved.";
 
 export function PortalProfileForm({ profile, revision }: { profile: Profile; revision: string }) {
   const [message, setMessage] = useState("");
@@ -37,7 +40,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
       try {
         const result = await saveProfile(baseline, form);
         if (result.revision) setBaseline(result.revision);
-        setMessage(result.error ?? "Profile saved.");
+        setMessage(result.error ?? SAVED);
         if (!result.error) requestPageRefresh();
       } catch { setMessage("We couldn’t confirm your update. Reload your profile to check."); }
     });
@@ -59,7 +62,7 @@ export function PortalProfileForm({ profile, revision }: { profile: Profile; rev
     <p className="text-sm text-[#605e57]">Your studio sees these changes. Some details can only be changed by the studio.</p>
     <div className="flex flex-wrap items-center gap-3">
       <button type="submit" className={styles.primaryLink} disabled={pending}>{pending ? "Saving…" : "Save profile"}</button>
-      <span role="status" className="text-sm">{message}</span>
+      <span role="status" className="flex items-center gap-2 text-sm">{message === SAVED && <SuccessCheck size="sm" className="text-success-fg" />}{message}</span>
     </div>
   </form>;
 }

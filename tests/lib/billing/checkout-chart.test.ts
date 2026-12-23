@@ -6,6 +6,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 import { createClient } from "@/lib/supabase/server";
 import { CHECKOUT_CHART_REFUSED, ensureCheckoutChart } from "@/lib/billing/checkout-chart";
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
+import { BILLING_LOCK_STAFF_MESSAGE } from "@/lib/subscriptions/lock-message";
 
 type Appt = { client_id: string | null; practitioner_id: string | null; status: string; service: { modality: string | null } | null };
 const owner = "practitioner-owner";
@@ -116,6 +117,13 @@ describe("HON-11: opening a chart so a visit can be charged before it is charted
     expect((await run()).ok).toBe(false);
     fake({ appt: base, rpc: { session_id: "chart", reused: true }, linkedAfter: "other-appointment" });
     await expect(run()).resolves.toEqual({ ok: false, reason: CHECKOUT_CHART_REFUSED });
+  });
+
+  it.each(["subscription_payment_required", "subscription_canceled"])("keeps the %s refusal private on checkout chart creation", async (lock) => {
+    const { charts, rpc } = fake({ appt: base, rpcError: { code: "P0001", message: `${lock}: internal detail` } });
+    await expect(run()).resolves.toEqual({ ok: false, reason: `${CHECKOUT_CHART_REFUSED} (${BILLING_LOCK_STAFF_MESSAGE})` });
+    expect(rpc).toHaveBeenCalledTimes(1);
+    expect(charts).toEqual([]);
   });
 
   it("only links a chart: it never writes a session, ends, signs or completes one, and never touches payments", () => {
