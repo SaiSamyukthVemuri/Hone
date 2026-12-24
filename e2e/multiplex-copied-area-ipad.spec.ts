@@ -18,12 +18,12 @@ async function expectInPlaceFields(page: Page) {
   await expect(page.locator("label", { hasText: "Thermolysis intensity" }), "no legacy thermolysis box under MultiPlex").toHaveCount(0);
 }
 async function fillMultiplex(page: Page) {
-  await inputs(page).nth(0).fill("12");
-  await inputs(page).nth(1).fill("1.85");
-  await inputs(page).nth(2).fill("30");
-  await inputs(page).nth(3).fill("0.033");
-  await inputs(page).nth(4).fill("60");
-  await inputs(page).nth(5).fill("3");
+  await page.getByTestId("reading-displayed_el").fill("12");
+  await page.getByTestId("reading-slow_thermolysis_duration").fill("1.85");
+  await page.getByTestId("reading-slow_thermolysis_intensity").fill("30");
+  await page.getByTestId("reading-snap_duration").fill("0.033");
+  await page.getByTestId("reading-snap_intensity").fill("60");
+  await page.getByTestId("reading-snap_count").fill("3");
 }
 const SAVE = "save-treatment-area";
 async function shot(page: Page, name: string) {
@@ -228,17 +228,18 @@ test("an area that is already structured MultiPlex reopens and edits as before",
   await modality(page).selectOption("Multiplex");
   await expect(inputs(page)).toHaveCount(7, { timeout: T });
   await expect(page.getByTestId("multiplex-convert-panel"), "a new area converts nothing").toHaveCount(0);
-  await inputs(page).nth(0).fill("12");
-  await inputs(page).nth(1).fill("1.85");
-  await inputs(page).nth(2).fill("30");
-  await inputs(page).nth(3).fill("0.033");
-  await inputs(page).nth(4).fill("60");
-  await inputs(page).nth(5).fill("3");
+  await page.getByTestId("reading-displayed_el").fill("12");
+  await page.getByTestId("reading-slow_thermolysis_duration").fill("1.85");
+  await page.getByTestId("reading-slow_thermolysis_intensity").fill("30");
+  await page.getByTestId("reading-snap_duration").fill("0.033");
+  await page.getByTestId("reading-snap_intensity").fill("60");
+  await page.getByTestId("reading-snap_count").fill("3");
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await page.getByTestId("laterality-Chin-left").click();
   await page.getByTestId("save-treatment-area").click({ timeout: T });
   let live: Row[] = [];
   await expect.poll(async () => (live = (await blocksOf(f.todaySessionId)).filter((b) => !b.deleted_at)).length, { timeout: T }).toBe(1);
+  await expect(page.getByTestId("save-treatment-area"), "the answer arrived, so nothing is kept as unsaved").toHaveCount(0, { timeout: T });
   await page.reload();
   await page.getByTestId(`edit-area-${live[0]!.id}`).click({ timeout: T });
   const editor = page.getByTestId(`area-section-${live[0]!.id}`);
@@ -662,8 +663,8 @@ test("FIRST-EVER MultiPlex save (no registered machine), retire refused, a READI
   expect(mid, "the create committed once").toHaveLength(1);
   const machinesAfterCreate = (await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [p.f.s.studioId]))[0]!.n;
   await expect(page.getByTestId(SAVE)).toBeEnabled({ timeout: T });
-  await inputs(page).nth(0).fill("14");
-  await expect(inputs(page).nth(0)).toHaveValue("14");
+  await page.getByTestId("reading-displayed_el").fill("14");
+  await expect(page.getByTestId("reading-displayed_el")).toHaveValue("14");
   await page.getByTestId(SAVE).click({ timeout: T });
   await expect.poll(async () => (await blocksOf(p.f.todaySessionId)).filter((b) => !b.deleted_at).map((b) => b.id), { timeout: T, message: "one live area, the new one" }).toEqual([mid[0]!.id]);
   await expect.poll(async () => (await readingsOf(mid[0]!.id))["displayed_el"], { timeout: T, message: "the corrected EL is the current reading" }).toBe("14");

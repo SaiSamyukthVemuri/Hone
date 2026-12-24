@@ -3,14 +3,17 @@ import { test, expect, type Page } from "@playwright/test";
 import { loginAsOwner } from "../e2e/helpers/flows";
 import { enrollStudioInChartingRollout, sql } from "../e2e/helpers/seed";
 import { publishMachineContractFixture } from "../e2e/helpers/machine-contracts";
+import { MACHINE_CATALOGUE } from "../lib/machines/catalogue";
 import { planContractPublication } from "../lib/machines/contract-publication";
 import { cleanupPaymentScenario, closePool, seedEligiblePaymentWithLogin, type PaymentSeed } from "./helpers/payment-fixture";
 
 // One whole visit, from the appointment to the payment history, at the three widths a practitioner uses. Synthetic rows, fake Stripe, paid in cash.
 const T = 30_000;
 const XCELL = "dectro-apilus:xcell-pur";
+const SENIOR = MACHINE_CATALOGUE.find((p) => p.profileId === "dectro-apilus:senior-3g" && p.availability === "active")!;
 const NOTE = "Synthetic note: settled quickly today";
 const LIP_NOTE = "Synthetic unsaved note: start lower next time";
+const READINGS = [["displayed_el", "12"], ["slow_thermolysis_duration", "1.85"], ["slow_thermolysis_intensity", "30"], ["snap_duration", "0.033"], ["snap_intensity", "60"], ["snap_count", "3"]] as const;
 const WIDTHS = [
   { name: "desktop", width: 1440, height: 900, touch: false },
   { name: "tablet", width: 810, height: 1080, touch: true },
@@ -40,8 +43,8 @@ async function shot(page: Page, name: string) {
 async function seedVisit(label: string) {
   const seed = await seedEligiblePaymentWithLogin({ label, appointmentStatus: "confirmed", bookedService: { name: `Synthetic ${label}`, priceCents: 9000 } });
   await enrollStudioInChartingRollout(seed.studioId);
-  for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === XCELL)) await publishMachineContractFixture(c);
-  await sql(`insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,1,'xCell (synthetic studio)')`, [seed.studioId, XCELL]);
+  for (const c of planContractPublication().publish.filter((p) => p.p_machine_profile_id === XCELL || p.p_machine_profile_id === SENIOR.profileId)) await publishMachineContractFixture(c);
+  await sql(`insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,1,'xCell (synthetic studio)'), ($1,$3,$4,'Senior (synthetic studio)')`, [seed.studioId, XCELL, SENIOR.profileId, SENIOR.version]);
   // The fixture's chart is put away: this visit starts from the appointment.
   await sql(`update public.sessions set deleted_at = now() where id = $1`, [seed.sessionId]);
   const before = randomUUID(), block = randomUUID();
@@ -73,9 +76,16 @@ async function visit(page: Page, seed: PaymentSeed) {
   });
 
   await test.step("5 to 7. copy the previous session, then enter today's note", async () => {
-    await page.getByTestId("copy-previous-fast-start").click({ timeout: T });
+    await page.getByTestId("copy-last-visit").click({ timeout: T });
     await expect(modality(page)).toHaveValue("Picoflash", { timeout: T });
-    expect(await areasOf(sessionId)).toMatchObject([{ primary_area: "Chin", apilus_modality: "Picoflash", comments: null }]);
+    await expect(intensity(page)).toHaveValue("40");
+    expect(await areasOf(sessionId), "a copy is not saved by itself").toEqual([]);
+    await page.getByRole("button", { name: "Chin", exact: true }).click();
+    await page.getByTestId("laterality-Chin-left").click();
+    await save(page).click();
+    await expect.poll(() => areasOf(sessionId), { timeout: T }).toMatchObject([{ primary_area: "Chin", apilus_modality: "Picoflash", comments: null }]);
+    const [copied] = await areasOf(sessionId);
+    await page.getByTestId(`edit-area-${copied.id}`).click({ timeout: T });
     await notes(page).fill(NOTE);
     await shot(page, "2-copied");
   });
@@ -83,14 +93,14 @@ async function visit(page: Page, seed: PaymentSeed) {
   await test.step("8 and 9. MultiPlex and back: its readings go, the note and the area's own settings stay", async () => {
     await modality(page).selectOption("Multiplex");
     await expect(readings(page)).toHaveCount(7, { timeout: T });
-    await readings(page).nth(0).fill("12");
+    await page.getByTestId("reading-displayed_el").fill("12");
     await modality(page).selectOption("Picoflash");
     await expect(page.getByTestId("machine-setting-draft")).toHaveCount(0);
     await expect(intensity(page)).toHaveValue("40");
     await expect(notes(page)).toHaveValue(NOTE);
     await modality(page).selectOption("Multiplex");
     await expect(readings(page)).toHaveCount(7, { timeout: T });
-    for (const [i, v] of ["12", "1.85", "30", "0.033", "60", "3"].entries()) await readings(page).nth(i).fill(v);
+    for (const [key, v] of READINGS) await page.getByTestId(`reading-${key}`).fill(v);
     await shot(page, "3-multiplex");
     expect(await areasOf(sessionId), "nothing is written before Save").toMatchObject([{ apilus_modality: "Picoflash", comments: null }]);
   });
@@ -104,7 +114,7 @@ async function visit(page: Page, seed: PaymentSeed) {
     await page.getByTestId("kept-block-draft-restore").click();
     await expect(kept(page)).toHaveCount(0);
     await expect(notes(page)).toHaveValue(NOTE);
-    await expect(readings(page).nth(1)).toHaveValue("1.85");
+    for (const [key, v] of READINGS) await expect(page.getByTestId(`reading-${key}`)).toHaveValue(v);
   });
 
   await test.step("10. save and reopen: one MultiPlex area with the readings and the note", async () => {
@@ -123,13 +133,14 @@ async function visit(page: Page, seed: PaymentSeed) {
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await page.getByRole("button", { name: "Upper lip", exact: true }).click();
     await page.getByTestId("machine-first-open").click({ timeout: T });
+    await expect(page.getByTestId("machine-select")).toContainText("Senior (synthetic studio)", { timeout: T });
     await page.getByTestId("machine-select").selectOption("legacy:xcell");
     await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Thermolysis", exact: true }).click();
     await intensity(page).fill("42");
     await notes(page).fill(LIP_NOTE);
     await page.locator(`a[href^="/clients/${seed.clientId}"]`).filter({ visible: true }).first().click();
     const ask = page.getByRole("alertdialog", { name: "Leave without saving?" }).or(page.getByRole("dialog", { name: "Leave without saving?" }));
-    await expect(ask).toContainText("This tab keeps them until you come back", { timeout: T });
+    await expect(ask).toContainText("You have unsaved changes", { timeout: T });
     await shot(page, "6-leaving-asks");
     await ask.getByRole("button", { name: "Stay" }).click();
     await expect(notes(page)).toHaveValue(LIP_NOTE);
@@ -148,8 +159,10 @@ async function visit(page: Page, seed: PaymentSeed) {
   await test.step("13. finish the chart", async () => {
     await page.reload();
     await page.getByRole("button", { name: "Finish chart", exact: true }).first().click({ timeout: T });
-    await expect(page.getByTestId("header-state-chart")).not.toContainText("Not charted yet", { timeout: T });
-    await expect(page.getByRole("button", { name: "Finish chart", exact: true })).toHaveCount(0, { timeout: T });
+    await page.getByRole("button", { name: "Mark aftercare explained" }).click({ timeout: T });
+    await page.waitForURL(new RegExp(`/clients/${seed.clientId}\\?tab=sessions`), { timeout: T });
+    await page.goto(`/clients/${seed.clientId}/sessions/${sessionId}`);
+    await expect(page.getByTestId("header-state-chart")).toContainText("Chart complete · 2 blocks", { timeout: T });
     await shot(page, "7-finished");
   });
 

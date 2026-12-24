@@ -37,12 +37,12 @@ test("a brand-new area: MultiPlex shows the structured readings and reopens as s
   await expect(page.getByTestId("reading-displayed_ul"), "no UL on new entry").toHaveCount(0);
   await expect(page.locator("label", { hasText: "Thermolysis intensity" }), "no legacy thermolysis box under MultiPlex").toHaveCount(0);
   await expect(page.getByTestId("multiplex-needs-new-area"), "a new area shows no notice").toHaveCount(0);
-  await inputs(page).nth(0).fill("12");
-  await inputs(page).nth(1).fill("1.85");
-  await inputs(page).nth(2).fill("30");
-  await inputs(page).nth(3).fill("0.033");
-  await inputs(page).nth(4).fill("60");
-  await inputs(page).nth(5).fill("3");
+  await page.getByTestId("reading-displayed_el").fill("12");
+  await page.getByTestId("reading-slow_thermolysis_duration").fill("1.85");
+  await page.getByTestId("reading-slow_thermolysis_intensity").fill("30");
+  await page.getByTestId("reading-snap_duration").fill("0.033");
+  await page.getByTestId("reading-snap_intensity").fill("60");
+  await page.getByTestId("reading-snap_count").fill("3");
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   await page.getByTestId("laterality-Chin-left").click();
   await page.getByTestId("save-treatment-area").click({ timeout: T });
