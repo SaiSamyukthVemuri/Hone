@@ -1001,7 +1001,7 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   },
   {
     route: "/admin/rollouts",
-    reason: "Platform rollout control, cross-studio.",
+    reason: "Retired rollout page redirects platform admins to the admin overview.",
   },
   {
     route: "/admin/studios/new",
