@@ -10,7 +10,7 @@ import {
   type PaymentSeed,
 } from "./helpers/payment-fixture";
 import { expectPreparedDurable, sessionPaymentRegion } from "./helpers/checkout-flow";
-import { enrollStudioInChartingRollout, seedE2eMember } from "../e2e/helpers/seed";
+import { chartingRolloutEnabledFor, seedE2eMember } from "../e2e/helpers/seed";
 import { loginByMagicLink } from "../e2e/helpers/flows";
 import {
   resetFakeStripeLedger,
@@ -53,7 +53,7 @@ test("success: prepare, the confirmation names the amount and the action, run, P
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const seed = await seedEligiblePaymentWithLogin({ label: "view-success", bookedService: { name: "View Success", priceCents: 22500 } });
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   try {
     await openInNewView(page, seed);
     const region = sessionPaymentRegion(page);
@@ -89,7 +89,7 @@ test("failure: a declined charge never shows Paid, and switching views changes n
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const seed = await seedEligiblePaymentWithLogin({ label: "view-decline", bookedService: { name: "View Decline", priceCents: 22500 } });
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   try {
     await openInNewView(page, seed);
     const region = sessionPaymentRegion(page);
@@ -133,7 +133,7 @@ test("roles: the owner sees the Session payment region in both views (control); 
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const seed = await seedEligiblePaymentWithLogin({ label: "view-roles", bookedService: { name: "View Roles", priceCents: 22500 } });
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   try {
     // Owner: the SAME locator the practitioner assertion uses, so a renamed region cannot make the practitioner case pass.
     await openInNewView(page, seed);

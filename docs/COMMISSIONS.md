@@ -2,8 +2,11 @@
 
 What each practitioner has earned, worked out from the payments Hone already records. Hone never pays anyone.
 
-**Off by default.** A studio sees it only when all three are true: the `commissions` rollout includes it (Admin > Rollouts), it isn't on
+**Off by default.** A studio sees it only when all three are true: the `commissions` rollout includes it, it isn't on
 the Solo plan, and its owner turned it on in Settings > Team > Commissions. It is part of the Studio plan. There is no separate price.
+
+The rollout has no admin page. An operator changes it with the audited commands `set_platform_rollout_mode` and `add_platform_rollout_studio`,
+which only the service role may call.
 
 ## Where things are
 

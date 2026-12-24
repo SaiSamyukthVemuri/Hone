@@ -9,7 +9,7 @@
 -- Use sign-ins made for testing: anyone who already belongs to a studio is asked which one to open at their next sign-in.
 -- owner_email signs in and sees everything. member_email (optional) signs in as Ava and sees only Ava's earnings.
 -- To take it away again: select pg_temp.remove_commission_test_studio(); It removes that one studio's rows and nothing else.
--- To only hide it: take the studio out of the commissions rollout in Admin.
+-- To only hide it: call remove_platform_rollout_studio('commissions', studio, actor, email).
 create or replace function pg_temp.commission_test_studio(p_owner_email text, p_member_email text default null, p_studio uuid default null) returns uuid
 language plpgsql as $seed$
 declare
