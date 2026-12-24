@@ -3494,6 +3494,10 @@ describe("NODE-HEAP-01: typecheck and the webServer build keep a 4 GB Node heap"
     expect(build).toMatch(/--require \.\/scripts\/block-google-fonts\.cjs/);
     expect(heap(build)).toBeGreaterThanOrEqual(4096);
   });
+  it("NODE-HEAP-02: the whole-tree type check has 8 GB, on pull requests and nightly", () => {
+    expect(heap(/- name: Typecheck\n[\s\S]*?\n\s+NODE_OPTIONS: (.*)\n/.exec(CI)?.[1] ?? "")).toBeGreaterThanOrEqual(8192);
+    expect(heap(/command: "(NODE_OPTIONS=\S+) npm run typecheck && /.exec(NIGHTLY)?.[1] ?? "")).toBeGreaterThanOrEqual(8192);
+  });
 });
 
 describe("runner image is explicit", () => {

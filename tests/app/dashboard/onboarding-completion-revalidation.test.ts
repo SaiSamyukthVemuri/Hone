@@ -63,6 +63,8 @@ function setSignals(requiredComplete: boolean): void {
     bookingReadiness: requiredComplete ? { state: "ready" } : { state: "blocked", next: null },
     paymentsReady: false,
     publicBookingUrl: requiredComplete ? "https://hone.care/book/rivera" : "",
+    studioTimezone: "America/Toronto",
+    timezoneChoices: ["America/Toronto"],
   };
   signals.mockResolvedValue(s);
 }
@@ -71,7 +73,7 @@ function setRow(completedAt: string | null): void {
   row.mockResolvedValue(
     completedAt
       ? { studio_id: "studio-1", completed_at: completedAt, status: "completed" }
-      : null,
+      : { studio_id: "studio-1", completed_at: null, completed_steps: ["welcome", "timezone"] },
   );
 }
 

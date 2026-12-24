@@ -2,6 +2,7 @@ import {
   FEE_REASON_COPY,
   NOT_COMPLETED_COPY,
   TOTAL_PAID_DEFINITION,
+  UNKNOWN_REASON_COPY,
   awaitingVisitLine,
   formatLocalDate,
   awaitingSummary,
@@ -31,6 +32,8 @@ export const PRINT_CSS = `
   thead { display: table-header-group; }
   a { color: inherit; text-decoration: none; }
 }`;
+
+const NO_PAYMENT = UNKNOWN_REASON_COPY.no_payment_record;
 
 export type StatementPrintViewProps = {
   document: StatementDocument;
@@ -129,7 +132,7 @@ export function StatementPrintView({ document: doc, offDocumentWithMoney, backHr
                     </td>
                     <td className="py-1 pr-3">
                       {v.state !== "paid" ? <span className="block font-medium">{visitStateLabel(v)}</span> : null}
-                      {lines.length === 0 ? <span className="block">No payment recorded</span> : lines.map((t, i) => <span key={i} className="block">{t}</span>)}
+                      {lines.length === 0 ? visitStateLabel(v) !== NO_PAYMENT && <span className="block">{NO_PAYMENT}</span> : lines.map((t, i) => <span key={i} className="block">{t}</span>)}
                       {visitTaxText(v, format) ? <span className="block text-fg-muted">{`Fee ${visitFeeText(v, format)}: ${visitTaxText(v, format)}`}</span> : null}
                       {visitOwedText(v, format) ? <span className="block font-medium">{visitOwedText(v, format)}</span> : null}
                     </td>

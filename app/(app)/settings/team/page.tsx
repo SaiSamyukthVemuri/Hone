@@ -8,6 +8,8 @@ import type {
   PendingInvitation,
   Practitioner,
 } from "@/lib/types/database";
+import { getOwnerTeamSeats } from "@/lib/subscriptions/owner-team-seats";
+import { PLANS } from "@/lib/subscriptions/plans";
 import { InviteForm } from "./InviteForm";
 import {
   removePractitionerAction,
@@ -34,6 +36,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { shouldShowReviewLink } from "@/lib/appointments/review-link";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
+import { hasLivePendingInvitation } from "@/lib/studios/owner-invite-conflict";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 function relativeTime(iso: string): string {
@@ -75,9 +78,10 @@ export default async function TeamSettingsPage() {
     return <OwnerOnlyNotice>Only studio owners can manage the team.</OwnerOnlyNotice>;
   }
 
-  const [practitioners, invitations, receptionists, receptionistInvites] = await Promise.all([
+  const [practitioners, invitations, seats, receptionists, receptionistInvites] = await Promise.all([
     getPractitionersForStudio(studio.id),
     getPendingInvitations(studio.id),
+    getOwnerTeamSeats(studio.id),
     getReceptionists(studio.id),
     readReceptionistInvites(studio.id),
   ]);
@@ -96,7 +100,7 @@ export default async function TeamSettingsPage() {
       <section className="flex flex-col gap-4">
         <div>
           <h2 id="invite-practitioner" className="scroll-mt-24 text-xl font-medium">
-            Invite a practitioner
+            {seats ? <>Invite a team member</> : <>Invite a practitioner</>}
           </h2>
           <p className="mt-1 text-sm text-neutral-500">
             We email your teammate a sign-in link, and give you a message you
@@ -104,7 +108,16 @@ export default async function TeamSettingsPage() {
             invitation to join your studio.
           </p>
         </div>
-        <InviteForm receptionistInvites={receptionistInvites} signInOrigin={getRequiredAppOrigin()} />
+        {seats && (
+          <div className="space-y-1 text-sm" aria-label="Plan seats">
+            <p className="font-medium">{PLANS[seats.plan].label} plan</p>
+            <p>Practitioners: {seats.practitioner_used} of {seats.practitioner_limit} seats used</p>
+            <p>{seats.receptionist_limit === 0 ? "Receptionists are not included in Solo." :
+              `Receptionists: ${seats.receptionist_used} of ${seats.receptionist_limit} seats used`}</p>
+            <p className="text-neutral-500">The owner counts as a practitioner. Pending invites reserve seats until accepted, revoked or expired.</p>
+          </div>
+        )}
+        <InviteForm seats={seats} receptionistInvites={receptionistInvites} signInOrigin={getRequiredAppOrigin()} />
       </section>
 
       <PendingInvitations invitations={invitations} />
@@ -261,6 +274,10 @@ function PendingInvitations({
 }: {
   invitations: PendingInvitation[];
 }) {
+  const now = new Date();
+  const rows = invitations.map((inv) => ({ inv, expired: !hasLivePendingInvitation([inv], now) }));
+  const expiredCount = rows.filter((row) => row.expired).length;
+  const waiting = invitations.length - expiredCount;
   return (
     <section className="flex flex-col gap-4">
       <div>
@@ -270,12 +287,12 @@ function PendingInvitations({
         <p className="mt-1 text-sm text-neutral-500">
           {invitations.length === 0
             ? "Nothing pending."
-            : `${invitations.length} waiting.`}
+            : `${waiting} waiting.${expiredCount > 0 ? ` ${expiredCount} expired.` : ""}`}
         </p>
       </div>
       {invitations.length > 0 && (
         <ul className="divide-y divide-neutral-200 overflow-hidden rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800">
-          {invitations.map((inv) => (
+          {rows.map(({ inv, expired }) => (
             <li
               key={inv.id}
               className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
@@ -294,17 +311,24 @@ function PendingInvitations({
                   {" · invited "}
                   {relativeTime(inv.created_at)}
                 </div>
+                {expired && (
+                  <div className="text-xs text-amber-700 dark:text-amber-300">
+                    Expired. Invite them again to send a new one.
+                  </div>
+                )}
               </div>
               <ConfirmActionForm
                 action={revokeInvitationAction}
                 fields={{ id: inv.id }}
-                triggerLabel="Revoke"
-                triggerAriaLabel={`Revoke the invitation for ${inv.email}`}
-                title="Revoke this invitation?"
-                description={`The invitation for ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
-                confirmLabel="Revoke invitation"
-                busyLabel="Revoking…"
-                afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was revoked.` }}
+                triggerLabel={expired ? "Remove" : "Revoke"}
+                triggerAriaLabel={`${expired ? "Remove" : "Revoke"} the invitation for ${inv.email}`}
+                title={expired ? "Remove this expired invitation?" : "Revoke this invitation?"}
+                description={expired
+                  ? `The invitation for ${inv.email} has expired and no longer works. You can invite them again later.`
+                  : `The invitation for ${inv.email} will stop working, so they can no longer join the studio with it. You can invite them again later.`}
+                confirmLabel={expired ? "Remove invitation" : "Revoke invitation"}
+                busyLabel={expired ? "Removing…" : "Revoking…"}
+                afterSuccess={{ focusId: "pending-invitations", announceId: "team-live", message: `The invitation for ${inv.email} was ${expired ? "removed" : "revoked"}.` }}
               />
             </li>
           ))}
@@ -314,7 +338,7 @@ function PendingInvitations({
   );
 }
 
-function RoleBadge({ role }: { role: "owner" | "practitioner" | "receptionist" }) {
+function RoleBadge({ role }: { role: PendingInvitation["role"] }) {
   return (
     <span
       className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${

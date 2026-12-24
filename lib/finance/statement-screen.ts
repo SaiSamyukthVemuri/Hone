@@ -1,6 +1,7 @@
 import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
-import { BALANCE_OWING_LABEL, balanceOwingText, PART_PAID_LABEL, partPaid, type PartPaid, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
-import { balanceBreakdown, feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type UnknownReason, type VisitState, UNKNOWN_REASON_COPY } from "@/lib/finance/statement-document";
+import { BALANCE_OWING_LABEL, balanceOwingText, PART_PAID_LABEL, partPaid, type PartPaid, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL, unconfirmedText } from "@/lib/billing/part-paid";
+import { STATEMENT_MONEY_LABELS } from "@/lib/billing/visit-money";
+import { balanceBreakdown, feeBasisLabel, formatLocalDate, keptCents, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type UnknownReason, type VisitState, UNKNOWN_REASON_COPY } from "@/lib/finance/statement-document";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { foldForSearch } from "@/lib/clients/name-search";
 import { AMOUNT_KINDS, type StatementKind, type StatementMoneyLine } from "@/lib/finance/statement";
@@ -85,6 +86,8 @@ export const VISIT_STATE_LABEL: Record<VisitState, string> = {
 
 const sumLines = (lines: DocumentVisit["lines"], kind: StatementKind, preBill = true) => lines.reduce((n, l) => n + (l.kind === kind && (preBill || l.preBill !== true) ? l.cents ?? 0 : 0), 0);
 
+const unconfirmedCents = (v: DocumentVisit) => v.lines.reduce((n, l) => n + (l.unconfirmedCents ?? 0), 0);
+
 export function visitPartPaid(v: DocumentVisit): PartPaid | null {
   if (v.state !== "confirmed_unpaid" || v.owedCents === null || v.fee.state !== "recorded") return null;
   const billed = v.lines.some((l) => l.kind === "bill_note");
@@ -95,7 +98,7 @@ export function visitPartPaid(v: DocumentVisit): PartPaid | null {
     owedCents: v.owedCents,
     waivedCents: v.waivedCents,
     returnedCents: Math.max(0, sumLines(v.lines, "refunded_partial") + refundedInBillCents - reducedCents),
-    unconfirmedCents: v.lines.reduce((n, l) => n + (l.unconfirmedCents ?? 0), 0),
+    unconfirmedCents: unconfirmedCents(v),
   });
 }
 
@@ -113,8 +116,17 @@ export function visitBalanceStatus(b: VisitBalanceState): { label: string; tone:
   return b.kind === "part" ? { label: PART_PAID_LABEL, tone: "warning" } : { label: PAYMENT_NOT_CONFIRMED_LABEL, tone: "warning", reason: UNKNOWN_REASON_COPY[b.reason] };
 }
 
+export const REFUNDED_LABEL = STATEMENT_MONEY_LABELS.refunded;
+
+export function unknownReasonLabel(reason: UnknownReason): string {
+  return reason === "no_payment_record" || reason === "refund_credit_unverified" ? UNKNOWN_REASON_COPY[reason] : PAYMENT_NOT_CONFIRMED_LABEL;
+}
+
 export function visitStateLabel(v: DocumentVisit): string {
-  return visitPartPaid(v) ? PART_PAID_LABEL : VISIT_STATE_LABEL[v.state];
+  if (visitPartPaid(v)) return PART_PAID_LABEL;
+  if (v.state !== "unknown" || visitBalanceState(v)) return VISIT_STATE_LABEL[v.state];
+  if (v.refundedCents > 0 && keptCents(v) === 0) return REFUNDED_LABEL;
+  return v.reasons[0] ? unknownReasonLabel(v.reasons[0]) : VISIT_STATE_LABEL.unknown;
 }
 
 export function visitFeeText(v: DocumentVisit | FeeItem, fmt: (cents: number) => string): string {
@@ -134,7 +146,9 @@ export function visitOwedText(v: DocumentVisit, fmt: (cents: number) => string):
   const amount = (c: number) => splitCurrency(fmt(c)).amount;
   const part = visitPartPaid(v);
   if (part) return partPaidText(part, amount);
-  return v.owedCents !== null && v.owedCents > 0 ? balanceOwingText(v.owedCents, amount) : null;
+  if (v.owedCents === null || v.owedCents <= 0) return null;
+  const waiting = unconfirmedCents(v);
+  return [balanceOwingText(v.owedCents, amount), ...(waiting > 0 ? [unconfirmedText(waiting, amount)] : [])].join(" · ");
 }
 
 export function balanceTaxText(doc: Pick<StatementDocument, "visits" | "balanceDue">, fmt: (cents: number) => string): string | null {

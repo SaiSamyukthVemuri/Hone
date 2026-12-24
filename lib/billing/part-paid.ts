@@ -29,6 +29,10 @@ export function balanceOwingText(cents: number, fmt: (cents: number) => string =
   return `${BALANCE_OWING_LABEL} ${fmt(cents)}`;
 }
 
+export function unconfirmedText(cents: number, fmt: (cents: number) => string = formatCadFromCents): string {
+  return `${PAYMENT_NOT_CONFIRMED_LABEL} ${fmt(cents)}`;
+}
+
 export function partPaidText(p: PartPaid, fmt: (cents: number) => string = formatCadFromCents): string {
   return [
     `Total ${fmt(p.totalCents)}`,
@@ -36,7 +40,7 @@ export function partPaidText(p: PartPaid, fmt: (cents: number) => string = forma
     ...(p.returnedCents > 0 ? [`Refunded ${fmt(p.returnedCents)}`] : []),
     ...(p.waivedCents > 0 ? [`Waived ${fmt(p.waivedCents)}`] : []),
     balanceOwingText(p.owedCents, fmt),
-    ...(p.unconfirmedCents > 0 ? [`${PAYMENT_NOT_CONFIRMED_LABEL} ${fmt(p.unconfirmedCents)}`] : []),
+    ...(p.unconfirmedCents > 0 ? [unconfirmedText(p.unconfirmedCents, fmt)] : []),
   ].join(" · ");
 }
 
