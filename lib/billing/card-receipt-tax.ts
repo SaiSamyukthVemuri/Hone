@@ -1,9 +1,9 @@
 import { printableRegistration, receiptRegistration, type TaxRegistrationSnapshot } from "./tax/receipt-registration";
+import type { ReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 import { formatReceiptAmount, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { isRealLocalDate } from "@/lib/business-analytics/period";
 import { receiptTaxLineRows, type ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
-import type { ReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 
 type TaxSnapshot = TaxRegistrationSnapshot & {
   tax_settings_id?: string | null;

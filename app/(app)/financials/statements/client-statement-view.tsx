@@ -1,6 +1,7 @@
 import { PendingLink } from "@/components/pending-link";
 import type { VisitReceiptLink, VisitReceiptLinks } from "@/lib/billing/owner-visit-receipt-links";
-import { MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
+import { balanceOwingText } from "@/lib/billing/part-paid";
+import { STATEMENT_MONEY_LABELS, moneyRows, refundStatusLabel, statementMoneySummary } from "@/lib/billing/visit-money";
 import { CONTROL_MIN_TOUCH, FOCUS_RING, cx } from "@/components/ui/control-base";
 import {
   FEE_REASON_COPY,
@@ -22,6 +23,7 @@ import {
   FINDER_TOO_MANY,
   STATEMENT_READ_UNAVAILABLE,
   visitStateLabel,
+  balanceTaxText,
   balanceText,
   clientStatementHref,
   clientsListHref,
@@ -30,6 +32,9 @@ import {
   statementExportHref,
   statementPrintHref,
   visitFeeWithBasis,
+  visitOwedText,
+  visitPartPaid,
+  visitTaxText,
   type ClientView,
 } from "@/lib/finance/statement-screen";
 
@@ -89,6 +94,7 @@ function ReceiptLinks({ links }: { links: readonly VisitReceiptLink[] }) {
 function VisitRow({ v, view, format, receipts }: { v: DocumentVisit; view: ClientView; format: (c: number) => string; receipts: readonly VisitReceiptLink[] }) {
   const lines = moneyLineTexts(v, format);
   const collected = visitCollectedCents(v.lines);
+  const part = visitPartPaid(v);
   const methods = v.lines.filter((l) => COLLECTED_KINDS.includes(l.kind) && l.cents !== null);
   return (
     <details className="group border-t border-line first:border-t-0">
@@ -102,8 +108,9 @@ function VisitRow({ v, view, format, receipts }: { v: DocumentVisit; view: Clien
           {v.serviceName && v.scheduledMinutes ? <small className="ml-1 text-xs text-fg-muted">· {v.scheduledMinutes} min</small> : null}
         </span>
         <span>
-          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v.state, collected)}</span>
+          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v)}</span>
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? l.kind}</span>)}
+          {part ? <span className="block text-xs tabular-nums text-fg">{balanceOwingText(part.owedCents, (c) => splitCurrency(format(c)).amount)}</span> : null}
         </span>
         <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">
           {collected === null ? <><span aria-hidden="true">N/A</span><span className="sr-only">No amount</span></> : splitCurrency(format(collected)).amount}
@@ -116,10 +123,13 @@ function VisitRow({ v, view, format, receipts }: { v: DocumentVisit; view: Clien
       <dl className="space-y-1 border-t border-line bg-surface-sunken px-[22px] py-3 text-sm text-fg">
         <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Duration</dt><dd>{v.scheduledMinutes ? `${v.scheduledMinutes} min` : "Duration not recorded"}</dd></div>
         <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Practitioner</dt><dd>{v.practitionerName ?? "Practitioner not recorded"}</dd></div>
-        <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Fee</dt><dd>{visitFeeWithBasis(v, format)}</dd></div>
+        <div className="flex gap-2"><dt className="w-24 shrink-0 text-fg-muted">Fee</dt><dd>{visitFeeWithBasis(v, format)}{visitTaxText(v, format) ? <span data-testid="statement-visit-tax" className="block text-fg-muted">{visitTaxText(v, format)}</span> : null}</dd></div>
         <div className="flex gap-2">
           <dt className="w-24 shrink-0 text-fg-muted">Payment</dt>
-          <dd>{lines.length === 0 ? "No payment recorded" : lines.map((t, i) => <div key={i}>{t}</div>)}</dd>
+          <dd>
+            {lines.length === 0 ? "No payment recorded" : lines.map((t, i) => <div key={i}>{t}</div>)}
+            {visitOwedText(v, format) ? <div data-testid="statement-visit-owed" className="font-medium">{visitOwedText(v, format)}</div> : null}
+          </dd>
         </div>
         <ReceiptLinks links={receipts} />
       </dl>
@@ -178,7 +188,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
         <h2 id="cs-summary" className="sr-only">Summary</h2>
         <div>
           <p className="font-semibold text-fg">{clientName}</p>
-          <p className="text-fg-muted">{scope} · {MONEY_LABELS.collected}</p>
+          <p className="text-fg-muted">{scope} · {STATEMENT_MONEY_LABELS.collected}</p>
           <p aria-hidden="true" data-testid="statement-money-collected" className="mt-1 text-[clamp(34px,5vw,54px)] font-semibold leading-[1.15] tracking-[-2.8px] tabular-nums text-fg max-[540px]:text-[38px]">
             {total.amount}
             {total.unit ? <small className="ml-2 text-base font-normal tracking-normal text-fg-muted">{total.unit}</small> : null}
@@ -215,7 +225,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
             <p className="text-fg-muted">
               {doc.totals.refundedCents > 0 ? `${format(doc.totals.refundedCents)} refunded` : ""}
               {doc.totals.refundedCents > 0 && doc.totals.waivedCents > 0 ? " · " : ""}
-              {doc.totals.waivedCents > 0 ? `${format(doc.totals.waivedCents)} waived` : ""}. Net is Collected less Refunded; waivers are not part of either.
+              {doc.totals.waivedCents > 0 ? `${format(doc.totals.waivedCents)} waived` : ""}. Net collected is Gross collected less Refunded; waivers are not part of either.
             </p>
           ) : null}
           {off ? <p role="status">{off}</p> : null}
@@ -231,6 +241,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
             </ul>
           ) : null}
           <p>{balance.text}{balance.hint ? ` ${balance.hint}` : ""}</p>
+          {balanceTaxText(doc, format) ? <p data-testid="statement-balance-tax" className="text-fg-muted">{balanceTaxText(doc, format)}</p> : null}
           <p className="text-xs text-fg-muted">{TOTAL_PAID_DEFINITION}</p>
         </div>
       </details>
@@ -245,6 +256,7 @@ export function ClientStatementView({ document: doc, month, monthLabel, maxMonth
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <a href={statementExportHref(clientId, month, view)} className={ACTION}>Export CSV</a>
+            <a href={statementExportHref(clientId, month, view, "v2")} className={ACTION}>Export CSV with gross and net</a>
             <PendingLink href={statementPrintHref(clientId, month, view)} className={PRIMARY}>Print / Save as PDF</PendingLink>
           </div>
         </div>

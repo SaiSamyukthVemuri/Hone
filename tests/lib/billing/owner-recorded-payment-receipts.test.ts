@@ -30,6 +30,7 @@ const identity = {
   studioContactEmail: "payments@willow.example",
   clientName: "Dana",
   documentClientName: "Dana Reed",
+  timezone: "America/Toronto",
 };
 const payment = {
   id: paymentId, studio_id: studioId, appointment_id: appointmentId,
@@ -88,7 +89,7 @@ describe("owner-only recorded payment receipt source", () => {
   it.each([
     ["paid_cash", "Cash", "usd", "$50.00 USD"],
     ["paid_e_transfer", "E-transfer", "cad", "$50.00 CAD"],
-    ["paid_other_external", "Other external", "usd", "$50.00 USD"],
+    ["paid_other_external", "Other", "usd", "$50.00 USD"],
   ] as const)("preserves the historical method and currency for %s", async (method, label, currency, amount) => {
     respond({ appointment_settlements: [{ ...settledPayment, method, currency }] });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
@@ -97,11 +98,12 @@ describe("owner-only recorded payment receipt source", () => {
     expect(result.payment).toMatchObject({ method, currency, confirmedAt: null, netCents: 5000, tax: null });
     const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity, "000042"));
     const preview = await extractPdfText(pdf);
-    expect(preview).toContain("Studio-recorded payment receipt");
+    expect(preview).toContain("Payment receipt");
+    expect(preview).toContain(`Thank you for your payment of ${amount}`);
     expect(preview).toContain("Dana Reed");
     expect(preview).toContain(label);
     expect(preview).toContain(amount);
-    expect(preview).toContain("outside Hone");
+    expect(preview).not.toMatch(/outside Hone|studio-recorded|external|UTC/i);
     expect(preview).not.toContain("Charged");
     expect(preview).not.toContain("Confirmed:");
   });
@@ -187,8 +189,8 @@ describe("owner-only recorded payment receipt source", () => {
     expect(tax?.get("sale_kind")).toBe("eq.settlement");
     expect(tax?.get("sale_id")).toBe(`eq.${paymentId}`);
     const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
-    expect(document.detailRows).toContainEqual({ label: "Tax", value: "$13.00 CAD", monospace: false });
-    expect(document.detailRows.some((row) => row.label === "Original visit total")).toBe(false);
+    expect(document.detailRows).toContainEqual({ label: "HST (13%)", value: "$13.00 CAD", monospace: false });
+    expect(document.detailRows.some((row) => row.label === "Visit total")).toBe(false);
   });
 
   it.each([
@@ -240,20 +242,20 @@ describe("owner-only recorded payment receipt source", () => {
   });
 
   it.each([
-    [1200, "$38.00 CAD", "partial refund"],
-    [5000, "$0.00 CAD", "full refund"],
+    [1200, "$38.00 CAD", "$12.00 CAD of this payment was refunded."],
+    [5000, "$0.00 CAD", "This payment was refunded in full."],
   ])("renders a truthful PDF including the original payment and %s cents returned", async (amount_cents, retained, wording) => {
     respond({ visit_external_payments: [splitPayment], sale_tax_lines: [saleTax], payment_refunds: [{ ...refund, amount_cents }] });
     const result = await loadOwnerRecordedPaymentReceipt(external);
     if (!result.ok) throw new Error(result.reason);
     const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
-    expect(document.detailRows).toContainEqual({ label: "Amount retained", value: retained, monospace: false });
-    expect(document.detailRows).toContainEqual({ label: "Visit tax", value: "$13.00 CAD", monospace: false });
-    expect(document.taxDisclaimer).toContain("original visit bill");
+    expect(document.detailRows).toContainEqual({ label: "Paid after refund", value: retained, monospace: false });
+    expect(document.detailRows).toContainEqual({ label: "HST (13%)", value: "$13.00 CAD", monospace: false });
+    expect(document.taxDisclaimer).toContain("whole visit");
     const bytes = await renderReceiptPdf(document);
     expect(await pdfPageCount(bytes)).toBe(1);
     const text = (await extractPdfText(bytes)).replace(/\s+/g, " ");
-    for (const value of [wording, "Confirmed:", "Refunds recorded:", "$50.00 CAD", retained, "$113.00 CAD", "$13.00 CAD", "$2.00 CAD", "HST"]) {
+    for (const value of [wording, "Date:", "Refunded:", "$50.00 CAD", retained, "$113.00 CAD", "$13.00 CAD", "$2.00 CAD", "HST"]) {
       expect(text).toContain(value);
     }
   });

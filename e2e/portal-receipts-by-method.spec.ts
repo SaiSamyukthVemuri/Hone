@@ -154,7 +154,7 @@ const link = (list: Locator, title: string) => list.getByRole("link", { name: ne
 
 async function receiptText(page: Page, list: Locator, title: string): Promise<{ href: string; text: string }> {
   const href = await link(list, title).getAttribute("href");
-  expect(href).toMatch(/^\/portal\/receipts\/(charge_attempt|settlement|visit_external_payment)\/[0-9a-f-]+\/download$/);
+  expect(href).toMatch(/^\/portal\/(documents\/receipt\/[0-9a-f-]+|receipts\/(settlement|visit_external_payment)\/[0-9a-f-]+\/download)$/);
   const response = await page.request.get(href!);
   expect(response.status(), title).toBe(200);
   const bytes = await response.body();

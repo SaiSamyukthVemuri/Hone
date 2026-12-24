@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
 import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
 import {
   commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
@@ -81,6 +82,7 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
     p_submission_id: submissionId, p_note: str(formData.get("note")) || null,
   });
+  if (row.result === "recorded" && method === "paid_cash" && row.id) freezeReceiptOnceRecorded(who.studioId, { source: "visit_external_payment", id: row.id });
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
@@ -91,6 +93,7 @@ export async function confirmTransferAction(formData: FormData): Promise<SplitAc
   const paymentId = str(formData.get("payment_id"));
   if (!UUID.test(appointmentId) || !UUID.test(paymentId)) return refuse("invalid_input");
   const row = await callCommand("confirm_visit_external_payment", { p_studio_id: who.studioId, p_payment_id: paymentId });
+  if (row.result === "confirmed") freezeReceiptOnceRecorded(who.studioId, { source: "visit_external_payment", id: paymentId });
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 397,
+    "count": 398,
     "last": "0605_admin_console_reads.sql",
-    "sha256": "17c52817720cc3b578009ef8e6accfaec478d60797f2eae41c3bad0ace0dc9c5"
+    "sha256": "85077d925b03f6a79374354c05a0cfab5fe269edfb03983a9d3faa0214756033"
   },
   "public": {
     "tables": [
@@ -379,6 +379,7 @@
       "client_budget_context_immutable_fields",
       "client_budget_context_server_timestamps",
       "client_budget_context_set_studio_id",
+      "client_card_receipt_refunds",
       "client_clinical_notes_before_insert",
       "client_clinical_notes_no_update",
       "client_consent_signatures_immutable",
@@ -637,6 +638,7 @@
       "link_first_visit_to_verified_client",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
+      "list_client_part_paid_visits",
       "list_client_payment_receipts",
       "list_dismissed_attention",
       "list_platform_rollout",
@@ -707,6 +709,7 @@
       "payment_receipt_current_state",
       "payment_receipt_eligible",
       "payment_receipt_issue_core",
+      "payment_receipt_legal_name",
       "payment_receipt_refunds",
       "payment_receipt_snapshot",
       "payment_receipts_guard",

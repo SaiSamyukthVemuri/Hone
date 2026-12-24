@@ -37,9 +37,9 @@ const cases: Array<[string, ReceiptDocument, string[]]> = [
   ["card no-show fee", card("No-show fee"), ["No-show fee", "$50.00 CAD"]],
   ["cash", recorded("settlement"), ["000042", "Cash", "HST (13%): $10.40 CAD", "$90.40 CAD", "123456789RT0001"]],
   ["e-transfer", recorded("settlement", { method: "paid_e_transfer" }), ["000042", "E-transfer", "$90.40 CAD"]],
-  ["other external", recorded("visit_external_payment", { method: "paid_other_external" }), ["000042", "Other external"]],
-  ["$0 waiver", recorded("settlement", { method: "waived", amount_paid_cents: 0, waived_cents: 8000, subtotal_cents: null, tax_cents: null,
-    tax_lines: [], tax_registration: null }), ["Waived: $80.00 CAD", "$0.00 CAD"]],
+  ["other external", recorded("visit_external_payment", { method: "paid_other_external" }), ["000042", "Other"]],
+  ["$0 waiver", recorded("settlement", { method: "waived", amount_paid_cents: 0, waived_cents: 8000, fee_cents: 8000, subtotal_cents: null, tax_cents: null,
+    tax_lines: [], tax_registration: null }), ["Amount waived: $80.00 CAD", "Remaining balance: $0.00 CAD"]],
   ["partial refund", recorded("visit_external_payment", {}, refund(2000)), ["$90.40 CAD", "$20.00 CAD"]],
   ["full refund", recorded("visit_external_payment", {}, refund(9040)), ["$90.40 CAD", "$0.00 CAD"]],
 ];
@@ -50,7 +50,7 @@ describe("the protected receipt body carries every fact and none of the owner-cu
     for (const fact of facts) expect(body.text).toContain(fact);
     for (const row of doc.detailRows) expect(body.text).toContain(`${row.label}: ${row.value}`);
     expect(body.text).toContain(doc.taxDisclaimer);
-    for (const frame of [doc.greeting, doc.lead, doc.footer, doc.supportLine].filter(Boolean)) expect(body.text).not.toContain(frame);
+    for (const frame of [doc.greeting, doc.lead, doc.footer, doc.supportLine].filter((line) => line && line !== doc.studioDisplayName)) expect(body.text).not.toContain(frame);
     expect(body.html).toContain('data-hone-receipt-body="protected"');
     expect(body.html).not.toMatch(/<html|<body|Hone<\/td>/);
   });
