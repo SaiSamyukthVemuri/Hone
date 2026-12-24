@@ -5,7 +5,10 @@ import { latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, type NoteDraftFields, type NoteDraftKey, type NoteDraftSaveResult, type StoredNoteDraft } from "@/lib/note-drafts/types";
+import { unstable_rethrow } from "next/navigation";
 import { useFormStatus } from "react-dom";
+import { actionFailureMessage } from "@/lib/actions/action-result";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { PROFILE_TEXT_ACTION, ProfileKeyValue } from "@/components/profile-panel";
 import {
   CLIENT_BUDGET_LEVELS,
@@ -49,6 +52,9 @@ export function ClientBudgetCardUnavailable({ draft = null }: { draft?: StoredNo
     </section>
   );
 }
+
+// Constraint: React resets the form after every action, and its own onReset does not run then.
+const keepTypedText = (form: HTMLFormElement | null) => form?.addEventListener("reset", (event) => event.preventDefault());
 
 export function ClientBudgetCard({
   clientId,
@@ -99,6 +105,7 @@ export function ClientBudgetCard({
     setLevel(committed.current.level);
   }
   const locked = busy || draft.opBusy;
+  const typed = level !== committed.current.level || budgetText !== committed.current.notes;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   const [yourVersion, setYourVersion] = useState<{ level: ClientBudgetLevel | null; notes: string } | null>(null);
   function chooseLevel(next: ClientBudgetLevel | null) {
@@ -128,6 +135,9 @@ export function ClientBudgetCard({
         resetBudgetText(savedNotes);
         setEditing(false);
         return { status: "saved", at: Date.now() };
+      } catch (error) {
+        unstable_rethrow(error);
+        return { status: "error", message: actionFailureMessage(error, "The budget did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
       } finally {
         draft.endOp();
         setBusy(false);
@@ -139,6 +149,7 @@ export function ClientBudgetCard({
   return (
     <form
       action={formAction}
+      ref={keepTypedText}
       onSubmit={() => {
         draft.beginOp();
         setBusy(true);
@@ -146,6 +157,7 @@ export function ClientBudgetCard({
       aria-labelledby="client-budget-heading"
       className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4"
     >
+      <ChartLeaveGuard dirty={typed && !draftActions} />
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="budget_level" value={level ?? ""} />
       <input type="hidden" name="draft_generation" value={draft.generation() ?? ""} />

@@ -125,9 +125,9 @@ describe("the dialog speaks for every dirty form", () => {
   it("the copy: the original wording for one form, a counted page-level wording for several", () => {
     expect(leaveDialogCopy(1).description).toBe("You have unsaved changes. If you leave, they will be lost.");
     const many = leaveDialogCopy(2);
-    expect(many.description).toContain("2 blocks");
+    expect(many.description).toContain("2 places");
     expect(many.description).toContain("on this page");
-    expect(leaveDialogCopy(3).description).toContain("3 blocks");
+    expect(leaveDialogCopy(3).description).toContain("3 places");
     expect(leaveDialogCopy(2).description).not.toBe(leaveDialogCopy(1).description);
   });
 });
