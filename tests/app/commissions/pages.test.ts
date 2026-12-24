@@ -87,7 +87,7 @@ describe("Settings > Commissions", () => {
   });
   it("edits a rate from the day after the last statement, with its history", async () => {
     const p = await page("@/app/(app)/settings/team/commissions/[who]/page", { params: Promise.resolve({ who: AVA }) });
-    expect(p.text).toContain("The earliest day is 2026-05-01");
+    expect(p.text).toContain("The earliest day is May 1, 2026");
     expect(p.querySelector('[data-testid="agreement-preview"]')?.textContent).toBe("40%$60.00");
     expect(p.querySelector('[data-testid="agreement-history"]')?.textContent).toContain("Version 1");
   });

@@ -7,6 +7,7 @@ import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { moneyText, parseMoney, parsePercent, percentText } from "@/lib/commissions/input";
+import { formatLocalDateLabel } from "@/lib/booking/tz";
 import type { Currency } from "@/lib/commissions/money";
 import { COMMISSION_MODALITIES, commissionOn, monthProblem, ruleProblems, type AppliesTo, type CommissionModality, type Pay, type Rule } from "@/lib/commissions/rules";
 import { describeFor, describePay, MODALITY_LABEL, money } from "@/lib/commissions/words";
@@ -140,7 +141,7 @@ export function AgreementEditor({ who, personName, version, initialRules, defaul
   return (
     <form data-testid="agreement-editor" className="flex flex-col gap-6" onSubmit={(e) => { e.preventDefault(); save(false); }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <FieldLabel label="Starts on" required hint={minFrom ? `The earliest day is ${minFrom}, after the last statement.` : "Visits from this day use these rates, in place of any version that starts then or later."}>
+        <FieldLabel label="Starts on" required hint={minFrom ? `The earliest day is ${formatLocalDateLabel(minFrom)}, after the last statement.` : "Visits from this day use these rates, in place of any version that starts then or later."}>
           <input type="date" required min={minFrom ?? undefined} value={from} onChange={(e) => { setFrom(e.target.value); setSaved(false); }} className={fieldControlClass()} />
         </FieldLabel>
         <FieldLabel label="Ends on" hint="Leave empty to keep going. After a temporary rate ends, the rate before it returns.">
