@@ -11,6 +11,8 @@ import {
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { closeLastVisitDetails } from "./helpers/last-visit-details";
+import { showOverview } from "./helpers/overview";
+import { openVisit } from "./helpers/today-row";
 
 // Chloe: "I want an option to go to the next day."
 //
@@ -187,6 +189,7 @@ test.describe("Dashboard day navigation", () => {
       // The regression this exists to stop: period links used to be hardcoded
       // to `/dashboard?period=…`, which silently snapped the roster back to
       // today while the pill appeared to do something unrelated.
+      await showOverview(page);
       await page.getByRole("link", { name: "This week", exact: true }).click();
       await landsOn(page, { day: localDay(tz, 1), period: "week" });
       await expect(heading(page, "Tomorrow")).toBeVisible({ timeout: T });
@@ -349,6 +352,9 @@ test.describe("Practice snapshot — the period filter updates IN PLACE", () => 
 
     await page.goto(`/dashboard?day=${day}`);
     await expect(heading(page, "Tomorrow")).toBeVisible({ timeout: T });
+    // The snapshot is part of the overview, which stays closed until it is asked for.
+    await expect(snapshot).toHaveCount(0);
+    await showOverview(page);
 
     await test.step("16. the snapshot sits below the fold — the precondition", async () => {
       await expect(snapshot).toBeVisible({ timeout: T });
@@ -457,6 +463,7 @@ test.describe("history is not asked, and therefore not answered, off Today", () 
     await test.step("16. TODAY is unchanged — the history is all still there", async () => {
       await page.goto("/dashboard");
       await expect(heading(page, "Today")).toBeVisible({ timeout: T });
+      await openVisit(row(page, "Memory Client"));
       await expect(
         row(page, "Memory Client").getByTestId("dashboard-memory-toggle"),
       ).toBeVisible();
@@ -494,6 +501,7 @@ test.describe("history is not asked, and therefore not answered, off Today", () 
       // prep-memory authority, which is a different loader with a three-state
       // contract and no clock in it.
       // Details are open by default, which hides the one-line summary; close them to see the closed row's compact line.
+      await openVisit(tomorrowRow);
       await closeLastVisitDetails(tomorrowRow.getByTestId("dashboard-memory-toggle"));
       await expect(tomorrowRow.getByTestId("dashboard-memory-compact")).toBeVisible();
       // Today was the first eligible treatment. The same note must not follow this client to tomorrow.
@@ -524,6 +532,7 @@ test.describe("history is not asked, and therefore not answered, off Today", () 
       // say. A returning client and a new one are indistinguishable here by
       // design — the alternative is a claim that was never established.
       await expect(page.getByText("New client · No charted history yet")).toHaveCount(0);
+      await openVisit(row(page, brandNew.name));
       await expect(page.getByRole("link", { name: "Open client" }).first()).toBeVisible();
     });
   });
@@ -543,6 +552,8 @@ test.describe("history is not asked, and therefore not answered, off Today", () 
       await page.getByTestId("dashboard-next-day").click();
       await expect(heading(page, "Tomorrow")).toBeVisible({ timeout: T });
       // Card status describes the client NOW, so it is true on any day.
+      await openVisit(row(page, withCard.name));
+      await openVisit(row(page, noCard.name));
       await expect(
         row(page, withCard.name).locator('[data-card-status="card_on_file"]'),
       ).toBeVisible({ timeout: T });
@@ -572,6 +583,7 @@ test.describe("history is not asked, and therefore not answered, off Today", () 
       await page.getByTestId("dashboard-prev-day").click();
       await expect(page.getByText(client.name).first()).toBeVisible({ timeout: T });
       await expect(page.getByText("Charting needed").first()).toBeVisible();
+      await openVisit(row(page, client.name));
       await expect(
         page.getByRole("link", { name: "Chart appointment" }).first(),
       ).toBeVisible();
