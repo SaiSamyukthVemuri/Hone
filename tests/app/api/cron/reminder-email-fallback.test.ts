@@ -811,7 +811,7 @@ describe("Codex finding: a failed handover to email is not lost once the databas
     h.state.client.phone = "+44 7700 900123";
     h.state.failOn = "handover_stamp";
     expect((await get()).status).toBe(500);
-    expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.rpcs).not.toContain("claim_appointment_reminder_v2");
     expect(h.state.emailSends).toEqual([]);
     h.state.failOn = null;
     expect((await get()).status).toBe(200);
@@ -837,7 +837,7 @@ describe("Codex finding: a failed handover to email is not lost once the databas
     delete process.env.TWILIO_ACCOUNT_SID;
     h.state.stampFailuresLeft = 1;
     await run();
-    expect(h.state.rpcs).toContain("claim_reminder_sms_send");
+    expect(h.state.rpcs).toContain("claim_appointment_reminder_v2");
     expect(h.state.markArgs).toHaveLength(2);
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(h.state.heartbeats).toBe(1);
