@@ -75,7 +75,7 @@ test.describe("iPhone profile", () => {
     });
 
     await test.step("it WRAPS instead of being clipped to one line", async () => {
-      const el = rememberLine(page);
+      const el = rememberLine(page).locator("p");
       const metrics = await el.evaluate((node) => {
         const cs = getComputedStyle(node);
         const rect = node.getBoundingClientRect();

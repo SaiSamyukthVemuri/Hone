@@ -387,7 +387,10 @@ test.describe("a full day beside Needs attention", () => {
         await expect(visitRow(page, due).getByRole("button", { name: "Checkout", exact: true })).toBeInViewport();
         await expect(visitRow(page, now).getByTestId("today-current-pill")).toBeInViewport();
         await expect(visitRow(page, next).getByTestId("today-next-pill")).toBeInViewport();
-        expect(await page.locator('[id^="appointment-"][data-open="true"]').count()).toBe(0);
+        // The visit going on now opens by itself for the person who gives it, and no other visit does.
+        const open = page.locator('[id^="appointment-"][data-open="true"]');
+        await expect(open).toHaveCount(1);
+        await expect(open).toHaveAttribute("id", `appointment-${now.appointmentId}`);
       });
 
       await test.step("scrolling up reaches the first visit of the day, and Jump to now brings the present client back", async () => {
