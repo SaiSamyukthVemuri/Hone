@@ -50,6 +50,7 @@ const HANDLERS = [
   "lib/finance/statement-money-read.ts",
   "lib/portal/receipts.ts",
   "lib/portal/part-paid.ts",
+  "lib/billing/refund-confirmation-email.ts",
   SESSION_TIMELINE_DATA,
 ];
 
