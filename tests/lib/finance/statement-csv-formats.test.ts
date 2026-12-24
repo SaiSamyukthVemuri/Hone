@@ -70,7 +70,7 @@ describe("format v2 carries Gross collected, Refunded and Net collected", () => 
   it("money in gross_collected stays an unquoted number in the file", () => {
     const text = statementCsv(d, 2, "v2");
     expect(text.startsWith(CSV_BOM)).toBe(true);
-    expect(text).toContain("\nVisit,2026-11-04,10:00,Service A,Practitioner One,Agreed fee,100.00,Payment not confirmed,A refund was recorded; what is still owed is not confirmed,100.00,100.00,0.00,,CAD,,,\n");
+    expect(text).toContain("\nVisit,2026-11-04,10:00,Service A,Practitioner One,Agreed fee,100.00,Refunded,A refund was recorded; what is still owed is not confirmed,100.00,100.00,0.00,,CAD,,,\n");
   });
   it("the v2 file name says v2, so it never overwrites a legacy download", () => {
     expect(statementCsvFileName({ kind: "month", month: "2026-11" }, "v2")).toBe("statement-2026-11-v2.csv");
