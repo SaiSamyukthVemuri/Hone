@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, createElement as h, type ReactElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
 import { CASES, freezeNow, instant, onServer, actAsBrowser, actAsServer } from "../../helpers/browser-clock";
 import { inStudio } from "../../helpers/studio-shell";
 import type { StudioTimedBlock } from "@/lib/types/database";
@@ -55,6 +55,8 @@ server.actions.chart = (await vi.importActual<{ editSessionStartedAtAction: Act 
 
 let host: HTMLDivElement;
 let root: Root;
+// The "Saved" mark goes away 1.5 real seconds after a save (freezeNow holds only the date). The test may be over by then, and its window gone.
+let timers: MockInstance<typeof window.setTimeout>;
 const button = (label: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === label)!;
 const click = (el: HTMLElement) => act(async () => el.click());
 async function type(selector: string, value: string) {
@@ -78,11 +80,14 @@ beforeEach(() => {
   Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   server.blockWrites = [];
   server.chartWrites = [];
+  timers = vi.spyOn(window, "setTimeout");
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
 });
 afterEach(() => {
   act(() => root.unmount());
+  for (const { value } of timers.mock.results) window.clearTimeout(value);
+  timers.mockRestore();
   host.remove();
   actAsServer();
   vi.useRealTimers();

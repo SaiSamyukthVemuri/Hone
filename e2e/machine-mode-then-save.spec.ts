@@ -225,9 +225,10 @@ for (const which of ["senior", "junior"] as const) {
 }
 test.describe("a new session starts on the client's own last machine, 1280", () => {
   test.use({ viewport: { width: 1280, height: 800 } });
-  test("client B on Junior, client X on xCell: X's next session is xCell, B's is Junior", async ({ page }) => {
+  test("client B on Junior, client X on the studio's registered xCell: X's next session is xCell, B's is Junior", async ({ page }) => {
     const s = await seedStudio();
     await loginByMagicLink(page, s.member.email);
+    await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,'dectro-apilus:xcell-pur',1,$3)`, [randomUUID(), s.seed.studioId, "xCell (synthetic studio)"]);
     const clientX = s.clientId;
     const clientB = randomUUID();
     await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientB, s.seed.studioId, "Synthetic Client B", `b-${clientB.slice(0, 6)}@harness.local`]);
@@ -246,7 +247,7 @@ test.describe("a new session starts on the client's own last machine, 1280", () 
     await startSession(page, clientX);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);
-    await expect(page.getByTestId("machine-select")).toHaveValue("legacy:xcell", { timeout: T });
+    await expect(page.getByTestId("machine-select"), "X's own last machine wins over the remembered Junior").toHaveValue("legacy:xcell", { timeout: T });
     await startSession(page, clientB);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await openPanel(page);

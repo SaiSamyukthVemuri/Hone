@@ -198,8 +198,8 @@ const DASHBOARD = "app/(app)/dashboard";
 const CHECKOUT = "components/appointment-checkout-cell.tsx";
 /** Server modules that compare amounts to decide "paid" or "not fully paid". They send words and keys only. */
 const DECIDES_ON_THE_SERVER = ["lib/dashboard/other-money-forms.ts", "lib/dashboard/unpaid-attention.ts", "lib/dashboard/unpaid-dismissal.ts"];
-/** What dashboard files may take from the billing code: words, a rule and an on/off switch. */
-const BILLING_ALLOWED = ["@/lib/billing/appointment-payment-state", "@/lib/billing/checkout-chart-rule"];
+/** What dashboard files may take from the billing code: words, a rule, and the studio's country for its timezone list. */
+const BILLING_ALLOWED = ["@/lib/billing/appointment-payment-state", "@/lib/billing/checkout-chart-rule", "@/lib/billing/payment-jurisdiction-server"];
 /** Labels of the Analytics tabs, shown on Practice capacity. */
 const FINANCE_ALLOWED = ["@/app/(app)/financials/analytics/analytics-tabs"];
 

@@ -4,6 +4,7 @@ import { useRef, useState, useTransition, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 
+import { Presence } from "@/components/motion/presence";
 import { Button } from "@/components/ui/button";
 import { useDialogKeyboard } from "@/components/use-dialog-keyboard";
 
@@ -32,6 +33,7 @@ export function DoneChartingButton({
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [asked, setAsked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const [notice, setNotice] = useState<string | null>(null);
@@ -91,6 +93,7 @@ export function DoneChartingButton({
         return;
       }
       setError(null);
+      setAsked(true);
       setOpen(true);
     });
   }
@@ -117,7 +120,8 @@ export function DoneChartingButton({
       </Button>
       {notice && <p role="alert" className="text-xs text-red-700 dark:text-red-400">{notice}</p>}
 
-      {open && createPortal(
+      {asked && createPortal(
+        <Presence open={open} returnFocus={false}>
         <div
           role="dialog"
           aria-modal="true"
@@ -128,12 +132,14 @@ export function DoneChartingButton({
             type="button"
             aria-label="Close"
             onClick={close}
-            className="absolute inset-0 bg-black/30 backdrop-blur-[1px]"
+            data-motion="backdrop"
+            className="absolute inset-0 bg-black/40"
           />
           <div
             ref={panelRef}
             tabIndex={-1}
-            className="relative z-10 flex w-full max-w-sm flex-col gap-4 rounded-lg bg-white p-6 shadow-xl dark:bg-neutral-950"
+            data-motion="panel"
+            className="relative z-10 flex w-full max-w-sm flex-col gap-4 rounded-2xl bg-surface p-6 shadow-xl outline-hidden"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex flex-col gap-1">
@@ -168,7 +174,8 @@ export function DoneChartingButton({
               </Button>
             </div>
           </div>
-        </div>,
+        </div>
+        </Presence>,
         document.body,
       )}
     </>
