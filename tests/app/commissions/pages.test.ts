@@ -44,6 +44,14 @@ describe("Business > Commissions", () => {
     expect(p.querySelector('a[aria-label="Set commission for Ben Test"]')?.getAttribute("href")).toBe(`/settings/team/commissions/${BEN}`);
     expect(p.text).toContain("1 visit needs an answer from you.");
   });
+  it("still asks about visits from before a person's rate started, or after it ended", async () => {
+    const s = source();
+    const visits = s.visits.map((v) => (v.id === "v3" ? { ...v, set: null, chart: [{ who: BEN, minutes: 60 }] } : v));
+    for (const dates of [{ effective_from: "2026-05-10" }, { effective_to: "2026-04-30" }]) {
+      S.source = { ...s, visits, agreements: s.agreements.map((a) => (a.practitioner_id === BEN ? { ...a, ...dates } : a)) };
+      expect((await page(`${B}/page`, q())).text).toContain("2 visits need an answer from you.");
+    }
+  });
   it("says when a commission set ahead of time starts", async () => {
     const s = source();
     S.source = { ...s, agreements: s.agreements.map((a) => (a.practitioner_id === BEN ? { ...a, effective_from: "2026-07-01" } : a)) };
