@@ -7,7 +7,7 @@ let shown: { id: string; read_at: string | null }[];
 let older: { id: string }[];
 let olderReads: unknown[][][];
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ studio: { id: STUDIO, name: "Synthetic", timezone: "UTC" }, practitioner: { id: STAFF, role: "practitioner" } }) }));
-vi.mock("@/lib/notifications/disinfectant-alerts", () => ({ checkOverdueDisinfectantAlerts: async () => ({ status: "ok", alerts: [] }) }));
+vi.mock("@/lib/notifications/disinfectant-alerts", () => ({ checkDisinfectantNotices: async () => ({ status: "ok", alerts: [] }) }));
 vi.mock("@/app/(app)/notifications/actions", () => ({ markAllNotificationsAsReadAction: async () => ({ ok: true, updated: 0 }) }));
 vi.mock("@/app/(app)/notifications/HistoryRow", () => ({ HistoryRow: () => null }));
 vi.mock("@/lib/supabase/server", () => ({
