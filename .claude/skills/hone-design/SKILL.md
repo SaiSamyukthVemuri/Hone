@@ -36,7 +36,7 @@ Allergies and cautions, treatment history, consent, legal text, amounts, fees, t
 | Words, labels, buttons, messages, emails | `references/copy.md` |
 | Page structure, forms, rows, dialogs, loading and empty states | `references/layout-and-behavior.md` |
 | Money, tables, charts | `references/money-and-charts.md` |
-| Phone, tablet, keyboard, screen reader | `references/mobile-and-access.md` |
+| Phone, tablet, keyboard, screen reader | `references/phone-and-access.md` |
 | Checking your own work or another's | `references/review.md` |
 | A major redesign | `references/redesign.md` |
 
