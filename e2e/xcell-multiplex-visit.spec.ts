@@ -1,6 +1,6 @@
 import { test, expect, type Page, type TestInfo } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { enrollStudioInChartingRollout, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
+import { chartingRolloutEnabledFor, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
@@ -8,7 +8,7 @@ const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 async function seedStudio() {
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const member = await seedE2eMember(seed, { chartingView: "current" });
   const clientId = randomUUID();
   await sql(`insert into public.clients (id, studio_id, name, email) values ($1,$2,$3,$4)`, [clientId, seed.studioId, `Synthetic Client ${seed.studioId.slice(0, 4)}`, `client-${seed.studioId.slice(0, 8)}@example.test`]);
@@ -66,8 +66,8 @@ test.describe("press Save right after the MultiPlex pick", () => {
     await loginByMagicLink(page, s.member.email);
     const sessionId = await startSession(page, s.clientId);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-    await page.getByTestId("machine-first-open").click({ timeout: T });
-    await page.getByTestId("machine-select").selectOption("legacy:xcell");
+    await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+    await expect(page.getByTestId("machine-single")).toHaveText("Apilus xCell Pur", { timeout: T });
     await pill(page, "Thermolysis").click();
     await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
     let asked = 0;
@@ -107,8 +107,8 @@ for (const device of DEVICES) {
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await page.getByTestId("machine-first-open").click({ timeout: T });
-      await page.getByTestId("machine-select").selectOption("legacy:xcell");
+      await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+      await expect(page.getByTestId("machine-single")).toHaveText("Apilus xCell Pur", { timeout: T });
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");
@@ -217,7 +217,7 @@ for (const device of DEVICES) {
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await page.getByTestId("machine-first-open").click({ timeout: T });
+      await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText("0.033");
       await expect(page.locator("body")).not.toContainText(/\b1 pulse\b/);

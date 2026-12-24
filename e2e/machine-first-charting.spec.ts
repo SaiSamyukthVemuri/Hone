@@ -1,3 +1,4 @@
+import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -206,12 +207,7 @@ async function openSettingsForm(page: Page, clientId: string, sessionId: string)
 
 /** Open the machine panel and report whether the gate is open. */
 async function openMachinePanel(page: Page): Promise<boolean> {
-  // It loads ON DEMAND. That is load-bearing: an on-mount request once broke
-  // repeat-client-fast-charting, which classifies any server-action POST
-  // without an idempotencyKey as a source re-read.
-  await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
-  await page.getByTestId("machine-first-open").click();
-  await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 
   // IS THE GATE OPEN? The panel has THREE states, and an earlier version of
   // this helper only recognised one of them:
@@ -247,13 +243,14 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
   page,
 }) => {
   const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
 
   let gateOpen = false;
 
-  await test.step("1: the panel makes no request until asked, then opens", async () => {
+  await test.step("1: the machine panel opens for a new area", async () => {
     await openSettingsForm(page, clientId, sessionId);
     gateOpen = await openMachinePanel(page);
     await noOverflow(page);
