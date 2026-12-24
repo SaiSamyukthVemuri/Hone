@@ -10,7 +10,7 @@ describe("refund confirmation wiring", () => {
   it("the Stripe webhook asks after refund.* and charge.refunded are handled (a thrown handler asks nothing)", () => {
     const src = read("app/api/stripe/webhook/route.ts");
     for (const handler of ["handleRefundStatusEvent", "handleChargeRefunded"]) {
-      const at = src.indexOf(`const handled = await ${handler}(event, ctx);`);
+      const at = src.indexOf(`const handled = await withPlatformFee(event, ctx, (ctx) => ${handler}(event, ctx));`);
       expect(at).toBeGreaterThan(0);
       const next = src.slice(at, at + 200);
       expect(next).toMatch(/\n\s*await confirmRefundToClient\(event, ctx\.studioId\);\n\s*return handled;/);

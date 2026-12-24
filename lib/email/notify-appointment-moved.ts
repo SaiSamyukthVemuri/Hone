@@ -1,5 +1,6 @@
 import "server-only";
-import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
+import { clientDeliveryEmail } from "@/lib/clients/delivery-email";
+import { CLIENT_FACING_PRACTITIONER_FALLBACK, clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { sendEmailSafely } from "./send-appointment";
 import { resolveReplyTo, studioClientContactEmail } from "@/lib/email/studio-identity";
@@ -142,11 +143,12 @@ export async function notifyAppointmentMoved(
     appOrigin: string;
     resultKind?: MoveNotificationKind;
     otherChanges?: boolean;
+    previousStartsAt?: string | null;
   },
 ): Promise<MoveNotificationStatus> {
   try {
     const { data, error } = await readWithOptionalColumn("address_visibility", (include) => {
-      const columns: string = `id, starts_at, ends_at, duration_minutes, client:clients(name, preferred_name, email), service:services(name), studio:studios(name, timezone, address, ${include ? "address_visibility, " : ""}owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)`;
+      const columns: string = `id, starts_at, ends_at, duration_minutes, client:clients(name, preferred_name, email, pending_email), service:services(name), studio:studios(name, timezone, address, ${include ? "address_visibility, " : ""}owner_email, postcare_contact_email), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name)`;
       return admin.from("appointments").select(columns).eq("id", input.appointmentId).eq("studio_id", input.studioId).maybeSingle();
     });
     if (error || !data) return "degraded";
@@ -155,7 +157,7 @@ export async function notifyAppointmentMoved(
       starts_at: string;
       ends_at?: string | null;
       duration_minutes?: number | null;
-      client: { name: string | null; preferred_name?: string | null; email: string | null } | null;
+      client: { name: string | null; preferred_name?: string | null; email: string | null; pending_email?: string | null } | null;
       service: { name: string | null } | null;
       studio: {
         name: string | null;
@@ -168,7 +170,7 @@ export async function notifyAppointmentMoved(
       practitioner: { display_name: string | null } | null;
     };
 
-    const email = row.client?.email ?? null;
+    const email = clientDeliveryEmail(row.client);
     if (!email) return "skipped";
 
     const tz = row.studio?.timezone ?? "America/Toronto";
@@ -184,9 +186,10 @@ export async function notifyAppointmentMoved(
       policy && clientManagePageAllowed(policy) ? `${input.appOrigin}/manage/${token}` : null;
     const rescheduleUrl = policy?.reschedule ? `${input.appOrigin}/reschedule/${token}` : null;
 
+    const kind = input.resultKind ?? "moved";
     const bookingReference = emailBookingReference(row.id);
     const fallbackEmail = buildAppointmentMovedEmail({
-      kind: input.resultKind ?? "moved",
+      kind,
       studioName,
       studioAddress: row.studio ? appointmentEmailAddress(row.studio) : null,
       serviceName,
@@ -200,7 +203,8 @@ export async function notifyAppointmentMoved(
       otherChanges: input.otherChanges === true,
     });
     const studioAddress = row.studio ? appointmentEmailAddress(row.studio) : null;
-    const { subject, html: htmlWithPreheader, text } = (input.resultKind ?? "moved") === "moved"
+    const namedPractitioner = practitionerName === CLIENT_FACING_PRACTITIONER_FALLBACK ? null : practitionerName;
+    const designed = kind === "moved" || (kind === "moved_and_reassigned" && namedPractitioner)
       ? await resolveClientEmail({
           studioId: input.studioId,
           templateKey: "appointment_rescheduled",
@@ -217,12 +221,15 @@ export async function notifyAppointmentMoved(
               practitionerName,
             },
             bookingReference,
-            change: { previousStartsAt: null, cancelledBy: null },
+            change: { previousStartsAt: input.previousStartsAt ? new Date(input.previousStartsAt) : null, cancelledBy: null },
             actions: { manage: manageUrl, reschedule: rescheduleUrl },
             addToCalendar: true,
           }),
         })
       : fallbackEmail;
+    // Constraint: a design that does not name the new practitioner cannot announce the change.
+    const { subject, html: htmlWithPreheader, text } =
+      kind === "moved" || designed.text.includes(`with ${namedPractitioner}`) ? designed : fallbackEmail;
 
     const res = await sendEmailSafely({
       studioIdentity: {

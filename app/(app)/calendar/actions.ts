@@ -451,7 +451,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<
   const supabase = await createClient();
   const { data: appt } = await supabase
     .from("appointments")
-    .select("client_id, starts_at, duration_minutes, service_id")
+    .select("client_id, starts_at, duration_minutes, service_id, practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, email)")
     .eq("id", appointmentId)
     .eq("studio_id", studio.id)
     .maybeSingle();
@@ -485,6 +485,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<
           startsAt: new Date(appt.starts_at),
           actorName: clientFacingPractitionerName(practitioner),
           actorRole: practitioner.role === "owner" ? "owner" : "practitioner",
+          practitionerName: clientFacingPractitionerName(Array.isArray(appt.practitioner) ? appt.practitioner[0] : appt.practitioner),
           reason,
           isClient: true,
           rebookUrl: `${getRequiredAppOrigin()}/book/${studio.slug}`,
@@ -1031,7 +1032,7 @@ export async function sendPostcareEmailAction(
   }
   const claimToken = claim.claimed_at;
 
-  const current = await loadAftercareOverrides(admin, appointmentId, studio.id);
+  const current = overrides.available ? await loadAftercareOverrides(admin, appointmentId, studio.id) : overrides;
   const currentText = current.ok
     ? resolveVisitAftercare(
         { aftercareText: studioRow.postcare_aftercare_text, deliveryMode: null },

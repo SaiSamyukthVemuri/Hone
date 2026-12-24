@@ -254,7 +254,8 @@ end;
 $$;
 
 -- Publishes the template draft (version 0 = none) and any branding draft in one transaction.
--- Returns the published template version, or NULL when only branding was published.
+-- Sending needs a published template version, so a first design-only publish also publishes Hone's default wording.
+-- Returns the published template version, or NULL when only branding was published over one that already exists.
 create function public.publish_email_template_draft(p_studio_id uuid, p_template_key text, p_expected_draft_version integer, p_expected_published_version integer, p_expected_branding_revision bigint)
 returns public.studio_email_template_versions
 language plpgsql security definer set search_path = pg_catalog, public, pg_temp as $$
@@ -271,6 +272,9 @@ begin
     if v_row.id is null then raise exception 'This template changed. Refresh and try again' using errcode = 'HN409'; end if;
   elsif not v_branding then
     raise exception 'There is nothing to publish' using errcode = 'HN409';
+  elsif not exists (select 1 from public.studio_email_template_versions
+                     where studio_id = p_studio_id and template_key = p_template_key and state = 'published') then
+    v_row := public.restore_email_template_default(p_studio_id, p_template_key, 0);
   end if;
   return v_row;
 end;

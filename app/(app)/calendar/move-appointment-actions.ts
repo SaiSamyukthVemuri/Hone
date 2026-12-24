@@ -411,6 +411,7 @@ export async function moveAppointmentAction(input: {
     studioId: studio.id,
     appOrigin,
     resultKind,
+    previousStartsAt: expectedStartsAt,
   });
 
   revalidatePath("/calendar");

@@ -39,7 +39,7 @@ describe("parseTemplateContent", () => {
     ["a bad section id", (c) => { c.sections.push({ id: "Bad Id", kind: "text", title: [], body: [] }); }],
     ["six text sections", (c) => { for (let i = 0; i < 6; i++) c.sections.push({ id: `t${i}`, kind: "text", title: [], body: [] }); }],
     ["a portal section on the reminder", (c) => { c.sections.push({ id: "portal", kind: "portal", body: [], label: [] }); }],
-    ["an over-long text run", (c) => { c.subject.push({ type: "text", text: "x".repeat(2001) }); }],
+    ["an over-long text run", (c) => { c.subject.push({ type: "text", text: "x".repeat(4001) }); }],
   ];
   it.each(refused)("refuses %s", (_label, mutate) => {
     const c = reminder() as TemplateContent & Record<string, unknown>;

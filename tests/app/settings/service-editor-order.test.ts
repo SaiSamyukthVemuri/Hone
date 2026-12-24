@@ -30,6 +30,7 @@ it("saving an older service form cannot undo a newer reorder", async () => {
   expect(db.update).toHaveBeenCalledOnce();
   expect(db.update.mock.calls[0][0]).toMatchObject({ name: "Consultation" });
   expect(db.update.mock.calls[0][0]).not.toHaveProperty("sort_order");
+  expect(Object.keys(db.update.mock.calls[0][0]).filter((k) => k.startsWith("postcare_")), "without the 0511 columns the form has no aftercare fields, so the save never names them").toEqual([]);
 });
 it("appends a new service after the last position even if a form submits an earlier one", async () => {
   const last = { data: { sort_order: 80 }, error: null };

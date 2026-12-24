@@ -123,6 +123,16 @@ describe("email template editor", () => {
     expect(calls.template).toHaveLength(2);
   });
 
+  it("says what to shorten while a message is too long to save", () => {
+    const host = mount();
+    const message = byLabel(host, "Message");
+    act(() => type(message, Array.from({ length: 51 }, (_, i) => `Line ${i}`).join("\n\n")));
+    expect(host.querySelector('[role="alert"]')?.textContent).toBe("This message has 51 paragraphs. Shorten it to 50 or fewer to save.");
+    expect(message.getAttribute("aria-invalid")).toBe("true");
+    act(() => type(message, "Short again"));
+    expect(message.getAttribute("aria-invalid")).toBeNull();
+  });
+
   it("sends the published version the tab saw with every wording save", async () => {
     const host = mount();
     act(() => type(byLabel(host, "Subject"), "My own subject"));

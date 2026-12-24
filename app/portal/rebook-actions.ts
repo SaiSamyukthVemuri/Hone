@@ -870,12 +870,15 @@ export async function bookAnotherAppointmentAction(
 
     return status;
   };
-  const confirmationEmailQueued = resolved.ctx.scopedFirstVisit && studio.send_confirmation_emails === true && clientEmail !== null;
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
+  const emailInBackground = resolved.ctx.scopedFirstVisit && studio.send_confirmation_emails === true && clientEmail !== null;
+  let confirmationEmailQueued = false as boolean;
+  let confirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
   const sendEmail = async () => {
     // Constraint: a first-visit booking confirms at once; its confirmation email follows after.
-    if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
-    else confirmationEmailStatus = await sendClientConfirmation();
+    if (emailInBackground) {
+      confirmationEmailQueued = true;
+      after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
+    } else confirmationEmailStatus = await sendClientConfirmation();
   };
 
   const firstVisitSmsConsentAt = (commandRow?.first_visit_sms_consent_at as string | null | undefined) ?? null;

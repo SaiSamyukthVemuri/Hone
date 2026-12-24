@@ -98,6 +98,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         eq: (c: string, v: unknown) => { f.eq.push([c, v]); return b; },
         is: (c: string, v: unknown) => { f.is.push([c, v]); return b; },
         lt: (c: string, v: number) => { f.lt.push([c, v]); return b; },
+        gt: () => b,
         gte: (c: string, v: string) => { f.gte.push([c, v]); return b; },
         lte: (c: string, v: string) => { f.lte.push([c, v]); return b; },
         order: () => b,
@@ -127,6 +128,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
         then: (resolve: (value: unknown) => unknown) => {
           if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve);
           if (table === "client_reminder_preferences") return Promise.resolve({ data: [], error: null }).then(resolve);
+          if (f.eq.some(([c]) => c.endsWith("_email_fallback"))) return Promise.resolve({ data: [], error: null }).then(resolve);
           if (table !== "appointments" || !selected.startsWith("*")) throw new Error(`Unexpected list read on ${table}`);
           h.candidateQueries.push(f);
           const t = (iso: string) => Date.parse(iso);

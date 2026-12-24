@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({
   studio: { id: "s", name: "S", postcare_contact_email: null, owner_email: null } as unknown,
-  deliveries: [] as { recipientEmail: string; expiresAt: Date; studio: { timezone?: string | null } }[],
+  deliveries: [] as { recipientEmail: string; recipientName?: string | null; expiresAt: Date; studio: { timezone?: string | null } }[],
   deliverState: "accepted" as string,
   readerCalls: [] as string[],
   retryDeliver: [] as unknown[],
@@ -23,7 +23,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   },
 }));
 vi.mock("@/lib/waitlist/invite-to-book-adapter", () => ({
-  deliverInvitation: async (a: { recipientEmail: string; expiresAt: Date; studio: { timezone?: string | null } }) => {
+  deliverInvitation: async (a: { recipientEmail: string; recipientName?: string | null; expiresAt: Date; studio: { timezone?: string | null } }) => {
     h.deliveries.push(a);
     return { state: h.deliverState };
   },
@@ -31,7 +31,7 @@ vi.mock("@/lib/waitlist/invite-to-book-adapter", () => ({
 }));
 const { invitationExpiryLabel } = await import("@/lib/waitlist/invitation-deadline");
 const { deliverIssued } = await import("@/lib/waitlist/over-invite-deliver");
-const issued = (deliveryEmail: string | null) => ({ invitationId: "inv", rawToken: "tok", issuedAt: new Date("2026-01-01T00:00:00Z"), expiresAt: new Date("2026-01-02T00:00:00Z"), deliveryEmail, deliveryName: null });
+const issued = (deliveryEmail: string | null, deliveryName: string | null = null) => ({ invitationId: "inv", rawToken: "tok", issuedAt: new Date("2026-01-01T00:00:00Z"), expiresAt: new Date("2026-01-02T00:00:00Z"), deliveryEmail, deliveryName });
 const reader = (answer: { data: unknown; error: unknown }) => {
   const q: Record<string, unknown> = {};
   for (const k of ["select", "eq"]) q[k] = () => q;
@@ -70,6 +70,17 @@ describe("deliverIssued: where the recipient address comes from", () => {
     h.studio = null;
     expect(await deliverIssued("s", issued("a@b.co"), "e")).toBe("unknown");
     expect(h.deliveries).toEqual([]);
+  });
+});
+describe("deliverIssued: the waitlist entry's name reaches the invitation email", () => {
+  it("passes the name the admit command returned", async () => {
+    expect(await deliverIssued("s", issued("a@b.co", "Jordan Sample"), "e")).toBe("accepted");
+    expect(h.deliveries[0]!.recipientName).toBe("Jordan Sample");
+  });
+  it("on a retry, reads the name with the stored address in one read", async () => {
+    expect(await deliverIssued("s", issued(null), "e", reader({ data: { email: "stored@b.co", name: "Jordan Sample" }, error: null }))).toBe("accepted");
+    expect(h.readerCalls).toEqual(["new_client_waitlist_entries"]);
+    expect(h.deliveries[0]!.recipientName).toBe("Jordan Sample");
   });
 });
 describe("deliverIssued: the studio's location reaches the invitation email", () => {
