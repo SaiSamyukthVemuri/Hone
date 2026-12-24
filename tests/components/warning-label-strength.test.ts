@@ -52,7 +52,6 @@ const LABELS: Label[] = [
   { label: "Pinned notes, chart", file: `${CHART}/page.tsx`, words: ">Pinned notes<", minPx: 14, levels: 2 },
   { label: "From last visit, for today", file: "app/(app)/dashboard/visit-actions.tsx", words: ">From last visit, for today<", minPx: 10 },
   { label: "Unassigned entries", file: `${CHART}/session-blocks-view.tsx`, words: "Unassigned entries", minPx: 14 },
-  { label: "Overdue", file: "app/(app)/notifications/page.tsx", words: "Overdue\n", minPx: 10 },
 ];
 
 describe("warning labels keep their strength", () => {
@@ -75,6 +74,10 @@ describe("warning labels keep their strength", () => {
     const badge = read("app/(app)/dashboard/needs-attention-panel.tsx").match(/const BADGE_CLASS =\s*"([^"]*)"/)?.[1].split(/\s+/) ?? [];
     expect(badge).toEqual(expect.arrayContaining(["border", "border-neutral-300", "font-medium", "text-neutral-700"]));
     expect(sizeOf(badge)).toBeGreaterThanOrEqual(11);
+  });
+
+  it("Overdue and Due today on the notifications page: the shared pill, semibold", () => {
+    expect(read("app/(app)/notifications/page.tsx")).toContain('<StatusPill tone={notice.tone} className="font-semibold">{overdue ? "Overdue" : "Due today"}</StatusPill>');
   });
 
   it("payment due and the visit state on the chart", () => {
