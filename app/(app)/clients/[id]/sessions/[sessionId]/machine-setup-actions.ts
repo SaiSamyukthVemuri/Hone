@@ -39,7 +39,7 @@ import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import { applyEnabledMachines, enabledUnits, hasRegisteredUnit } from "@/lib/machines/enabled-machines";
-import { readStudioDefaultUnit, resolveStudioDefault, type StudioDefaultUnitRead } from "@/lib/machines/studio-default-unit";
+import { readStudioDefaultUnit, resolveStudioDefault } from "@/lib/machines/studio-default-unit";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
@@ -174,7 +174,7 @@ export async function loadMachineSetupContext(input: {
   const inventory = await listStudioDevices(db, scope.studioId);
   const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
-  // Constraint: a practitioner's last pick is never a default (Sam, 17 Dec); only one she sets on purpose would be.
+  // Constraint: a practitioner's last pick is never a default; only one set on purpose would be (HON-129).
   const remembered: MachineSetupContext["remembered"] = null;
   const rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
   const persistence = DATABASE_PERSISTENCE;
@@ -216,6 +216,25 @@ export async function loadMachineSetupContext(input: {
     }
   } catch {
     legacyMachine = null;
+  }
+
+  let defaultUnitId: string | null = null;
+  let defaultUnreadable = false;
+  let visitLastMachine: Awaited<ReturnType<typeof readClientLastMachine>> = null;
+  if (!input.blockId) {
+    try {
+      const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
+      const read = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
+      defaultUnitId = read.kind === "ok" ? read.unitId : null;
+      defaultUnreadable = read.kind === "failed";
+    } catch {
+      defaultUnreadable = true;
+    }
+  }
+  try {
+    visitLastMachine = await readClientLastMachine(input.clientId, input.sessionId);
+  } catch {
+    visitLastMachine = null;
   }
 
   let multiplexRoute: XcellMultiplexRoute | null = null;
@@ -282,6 +301,7 @@ export async function loadMachineSetupContext(input: {
     multiplexRoute = resolveXcellMultiplexOffer({
       switchState: xcellSwitch,
       clientLastUnitId,
+      designatedUnitIds: input.blockId ? [] : [visitLastMachine?.deviceId ?? null, defaultUnitId],
       route: {
         savedUnitId,
         legacyOffered: legacyMachine !== null,
@@ -302,15 +322,14 @@ export async function loadMachineSetupContext(input: {
   const xcell = await xcellStanding;
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
-    const last = await readClientLastMachine(input.clientId, { sessionId: input.sessionId });
     clientLastMachine = validateClientLastMachine({
-      last,
+      last: visitLastMachine,
       scope,
       devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,
       legacyProfileId: legacyMachine?.profileId ?? null,
       xcell,
-      storedXcellArea: last?.unnamed === true && (await hasStoredXcellArea(scope.studioId)),
+      storedXcellArea: visitLastMachine?.unnamed === true && (await hasStoredXcellArea(scope.studioId)),
     });
   } catch {
     clientLastMachine = null;
@@ -332,17 +351,8 @@ export async function loadMachineSetupContext(input: {
   const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff || xcellOffForNewArea ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
 
   const selectableIds = new Set(selectableDevices(scope, offered.devices, catalogue).map((x) => x.device.deviceId));
-  // Constraint: the owner's default unit is used only when it, the switches and the inventory could all be read.
-  let unitDefault: StudioDefaultUnitRead = { kind: "absent" };
-  if (!input.blockId) {
-    try {
-      const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
-      unitDefault = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
-    } catch {
-      unitDefault = { kind: "failed" };
-    }
-  }
-  const unreadable = switchesUnreadable || inventory.source === "unreadable" || unitDefault.kind === "failed";
+  // Constraint: an owner's default that could not be read never gives way to another machine in silence.
+  const unreadable = switchesUnreadable || defaultUnreadable || inventory.source === "unreadable";
   const enabledOnly = applyEnabledMachines({
     settings: switches,
     creating: !input.blockId,
@@ -358,10 +368,10 @@ export async function loadMachineSetupContext(input: {
   });
   if (!enabledOnly.legacyOffered) legacyMachine = null;
   const defaultMachine = resolveStudioDefault({
-    creating: !input.blockId,
-    unitId: !unreadable && unitDefault.kind === "ok" ? unitDefault.unitId : null,
-    devices: enabledOnly.devices,
+    creating: !input.blockId && !unreadable,
+    unitId: defaultUnitId,
     legacyOffered: legacyMachine !== null,
+    devices: enabledOnly.devices,
     isSelectable: (d) => selectableIds.has(d.deviceId),
     modelDefault: enabledOnly.defaultMachine,
   });

@@ -797,7 +797,6 @@ function MachineFirstSetupPanelImpl({
       />
 
       <PersistenceStatus
-        hasScope={scope != null}
         persistence={persistence}
         identitySaved={
           Boolean(blockId) && (savedDeviceId !== null || (initialLegacyChosen && legacyMachine !== null))
@@ -812,7 +811,6 @@ function MachineFirstSetupPanelImpl({
           !(savedAgainst !== null && savedAgainst.list === recordedSetup)
         }
         savedThisVisit={savedCount > 0}
-        rememberedDeviceId={selection.persisted}
       />
     </section>
   );
@@ -830,7 +828,6 @@ export function MachineFirstSetupPanel(props: MachineFirstSetupPanelProps) {
 }
 
 function PersistenceStatus({
-  hasScope,
   persistence,
   identitySaved,
   modeSaved,
@@ -839,9 +836,7 @@ function PersistenceStatus({
   savedThisVisit,
   earlierVersions,
   absenceOnly,
-  rememberedDeviceId,
 }: {
-  hasScope: boolean;
   persistence: PersistenceCapability;
   identitySaved: boolean;
   modeSaved: boolean;
@@ -850,7 +845,6 @@ function PersistenceStatus({
   earlierVersions: boolean;
   absenceOnly: boolean;
   savedThisVisit: boolean;
-  rememberedDeviceId: string | null;
 }) {
   return (
     <dl
@@ -858,25 +852,6 @@ function PersistenceStatus({
       data-testid="machine-first-status"
       data-persistence={persistence.kind}
     >
-      <div className="flex gap-1.5">
-        <dt className="font-medium">Remembered:</dt>
-        {persistence.persisted ? (
-          <dd>
-            {persistence.kind === "test-store"
-              ? "test store only. Not a database, and never reported to a practitioner."
-              : rememberedDeviceId
-                ? "yes, for you in this studio."
-                : "nothing yet. The machine you choose will be kept for you in this studio."}
-          </dd>
-        ) : (
-          <dd>
-            no. {persistence.reason}{" "}
-            {hasScope
-              ? ""
-              : "This surface does not know which practitioner and studio is charting either."}
-          </dd>
-        )}
-      </div>
       {identitySaved && (
         <div className="flex gap-1.5" data-testid="machine-first-status-identity">
           <dt className="font-medium">Machine:</dt>

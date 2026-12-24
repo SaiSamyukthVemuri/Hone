@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
+import { Button } from "@/components/ui/button";
 
 export type DefaultMachineUnit = { deviceId: string; displayName: string };
 export type SaveDefaultMachine = (unitId: string | null) => Promise<{ ok: true } | { ok: false; error: string }>;
@@ -8,19 +9,22 @@ export type SaveDefaultMachine = (unitId: string | null) => Promise<{ ok: true }
 export function StudioDefaultMachineForm({
   units,
   initial,
+  initialName = null,
   save,
 }: {
   units: ReadonlyArray<DefaultMachineUnit>;
   initial: string | null;
+  initialName?: string | null;
   save: SaveDefaultMachine;
 }) {
   const selectId = useId();
-  const [saved, setSaved] = useState<string | null>(units.some((u) => u.deviceId === initial) ? initial : null);
+  const [saved, setSaved] = useState<string | null>(initial);
   const [choice, setChoice] = useState<string>(saved ?? "");
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [pending, start] = useTransition();
-  const savedName = units.find((u) => u.deviceId === saved)?.displayName ?? null;
+  const listed = units.find((u) => u.deviceId === saved);
+  const unavailableName = saved !== null && !listed ? (initialName ?? "A machine that is not available") : null;
 
   function submit() {
     const next = choice === "" ? null : choice;
@@ -37,10 +41,10 @@ export function StudioDefaultMachineForm({
     });
   }
 
-  if (units.length === 0) {
+  if (units.length === 0 && saved === null) {
     return (
       <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400" data-testid="studio-default-machine-none">
-        No machines are registered yet, so there is no default to choose.
+        No machines are available for new treatments, so there is no default to choose.
       </p>
     );
   }
@@ -55,7 +59,9 @@ export function StudioDefaultMachineForm({
       }}
     >
       <p className="text-sm" data-testid="studio-default-machine-current">
-        {savedName ? <>Default: <span className="font-medium">{savedName}</span></> : "No default machine chosen."}
+        {listed ? <>Default: <span className="font-medium">{listed.displayName}</span></>
+          : unavailableName ? <>Default: <span className="font-medium">{unavailableName}</span>. It is switched off, so new treatments do not open on it.</>
+          : "No default machine chosen."}
       </p>
       <div>
         <label htmlFor={selectId} className="block text-sm font-medium">
@@ -67,9 +73,10 @@ export function StudioDefaultMachineForm({
           value={choice}
           disabled={pending}
           onChange={(e) => setChoice(e.target.value)}
-          className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
+          className="mt-1 min-h-[44px] w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
         >
           <option value="">No default</option>
+          {unavailableName !== null && saved !== null ? <option value={saved}>{`${unavailableName} (default, switched off)`}</option> : null}
           {units.map((u) => (
             <option key={u.deviceId} value={u.deviceId}>
               {u.deviceId === saved ? `${u.displayName} (default)` : u.displayName}
@@ -77,13 +84,9 @@ export function StudioDefaultMachineForm({
           ))}
         </select>
       </div>
-      <button
-        type="submit"
-        disabled={pending || choice === (saved ?? "")}
-        className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
-      >
+      <Button type="submit" variant="primary" pending={pending} disabled={choice === (saved ?? "")}>
         Save default
-      </button>
+      </Button>
       {error ? <p role="alert" className="text-sm text-red-700 dark:text-red-400">{error}</p> : null}
       {notice ? <p role="status" className="text-sm text-neutral-600 dark:text-neutral-400">{notice}</p> : null}
     </form>

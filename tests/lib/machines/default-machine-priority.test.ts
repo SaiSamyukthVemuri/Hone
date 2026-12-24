@@ -26,6 +26,7 @@ describe("new treatment area: Sam's machine priority (HON-129, 17 Dec)", () => {
   });
 
   it("carry-forward reads this session's areas only; an earlier visit's machine no longer outranks the defaults", () => {
-    expect(ACTIONS).toContain("const last = await readClientLastMachine(input.clientId, { sessionId: input.sessionId });\n    clientLastMachine = validateClientLastMachine({\n      last,\n");
+    expect(ACTIONS).toContain("visitLastMachine = await readClientLastMachine(input.clientId, input.sessionId);");
+    expect(ACTIONS).toContain("last: visitLastMachine,");
   });
 });
