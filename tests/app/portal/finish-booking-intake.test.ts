@@ -22,6 +22,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
     async maybeSingle() { return { data: { id: state.intakeId, status: "in_progress" }, error: null }; },
   }),
 }) }));
+vi.mock("@/lib/booking/same-day", async (orig) => ({ ...(await orig<object>()), checkHeldSameDay: async () => ({ kind: "proceed" }) }));
 vi.mock("@/lib/booking/holds", () => ({ loadOpenHold: async () => ({ ok: true, hold: { id: "hold" } }) }));
 vi.mock("@/lib/booking/required-steps", () => ({ loadPendingBookingSteps: async () => ({
   ok: true, steps: { intake: !state.saved, consents: state.consents.filter((c) => !state.sign.mock.calls.some(([i]) => i.interaction.templateId === c.id)), card: false },

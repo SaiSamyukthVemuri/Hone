@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { fieldControlClass } from "@/components/ui/field";
 import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
@@ -15,6 +16,9 @@ import type { IntakeLoadResult } from "@/lib/intake/load-for-token";
 import { finishBookingAction } from "./actions";
 import { StepCard } from "../VisitShell";
 import { HoldSummary } from "./HoldSummary";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
+import { releasePortalHoldAction } from "@/app/portal/rebook-actions";
 
 type Consent = { id: string; title: string; body: string; templateHash: string };
 type IntakeReady = { expectedRevision: string | null; responses: Record<string, unknown> };
@@ -102,6 +106,8 @@ export function FinishSign({
   const [error, setError] = useState<string | null>(null);
   const [booked, setBooked] = useState<Extract<PortalRebookResult, { ok: true }> | null>(null);
   const [pending, startPending] = useTransition();
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  const router = useRouter();
 
   const accuracyFromIntake = intakeReady?.responses.ack_accurate === true;
   const signing = consents.length > 0;
@@ -139,7 +145,7 @@ export function FinishSign({
     requestAnimationFrame(() => revealField("finish-intake"));
   }
 
-  function confirm() {
+  function confirm(sameDayAck: string | null = null) {
     setError(null);
     if (needsIntake && !intakeReady) return editIntake();
     const problems = reviewErrors();
@@ -170,13 +176,31 @@ export function FinishSign({
       fd.append("template", `${c.id}:${c.templateHash}`);
       fd.set(`agree_${c.id}`, "true");
     }
+    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
     startPending(async () => {
       const r = await finishBookingAction(fd);
       if (!r.ok) {
+        if ("sameDay" in r) {
+          setSameDay(r.sameDay);
+          return;
+        }
+        setSameDay(null);
         setError(r.error);
         return;
       }
+      setSameDay(null);
       setBooked(r);
+    });
+  }
+
+  function chooseAnotherTime() {
+    setSameDay(null);
+    if (!hold) return;
+    const fd = new FormData();
+    fd.set("holdId", holdId);
+    startPending(async () => {
+      await releasePortalHoldAction(fd);
+      router.push(`/book/${hold.slug}/visit`);
     });
   }
 
@@ -309,13 +333,20 @@ export function FinishSign({
               </div>
             ) : null}
             <p className="text-sm font-semibold">{dueLine}</p>
-            <Button variant="primary" pending={pending} onClick={confirm}>
+            <Button variant="primary" pending={pending} onClick={() => confirm()}>
               {scopedFirstVisit ? "Confirm appointment" : signing ? <>Sign &amp; confirm booking</> : "Confirm booking"}
             </Button>
             <span role="alert" className="text-sm text-danger-fg">{error ?? ""}</span>
           </StepCard>
         </div>
       ) : null}
+      <SameDayWarningDialog
+        warning={sameDay}
+        audience="client"
+        pending={pending}
+        onKeepBoth={(ack) => confirm(ack)}
+        onChooseAnother={chooseAnotherTime}
+      />
     </>
   );
 }
