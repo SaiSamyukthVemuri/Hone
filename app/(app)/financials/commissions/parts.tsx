@@ -8,19 +8,30 @@ import type { Currency } from "@/lib/commissions/money";
 import { periodLabel, type Period } from "@/lib/commissions/periods";
 import { COMMISSIONS_PATH, entrySteps, entryTitle, money } from "@/lib/commissions/words";
 
-export type Fact = { label: string; value: string; note?: string; strong?: boolean };
+export type Fact = { label: string; value: string; strong?: boolean };
 
-export function Totals({ facts, label }: { facts: readonly Fact[]; label: string }) {
+export function Totals({ facts, label }: { facts: readonly (Fact | false)[]; label: string }) {
   return (
-    <dl aria-label={label} className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3 lg:grid-cols-6" data-testid="commission-totals">
-      {facts.map((f) => (
-        <div key={f.label} className="bg-surface p-4">
-          <dt className="text-sm text-fg-muted">{f.label}</dt>
-          <dd className={`mt-1 tabular-nums text-fg ${f.strong ? "text-2xl font-semibold" : "text-lg font-medium"}`}>{f.value}</dd>
-          {f.note && <dd className="mt-0.5 text-xs text-fg-muted">{f.note}</dd>}
+    <dl aria-label={label} className="flex max-w-md flex-col gap-2 text-sm" data-testid="commission-totals">
+      {facts.map((f) => f && (
+        <div key={f.label} className="flex items-baseline justify-between gap-4">
+          <dt className={f.strong ? "font-medium text-fg" : "text-fg-muted"}>{f.label}</dt>
+          <dd className={`tabular-nums text-fg ${f.strong ? "text-xl font-semibold" : ""}`}>{f.value}</dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+export function More({ label, open, children }: { label: string; open?: boolean; children: ReactNode }) {
+  return (
+    <details open={open} className="group">
+      <summary className="flex min-h-[44px] w-fit cursor-pointer list-none items-center gap-2 rounded-md text-sm font-medium text-fg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent [&::-webkit-details-marker]:hidden">
+        <span aria-hidden className="size-2 -rotate-45 border-r border-b border-current group-open:rotate-45" />
+        {label}
+      </summary>
+      <div className="flex flex-col gap-4 pt-2 pb-2">{children}</div>
+    </details>
   );
 }
 

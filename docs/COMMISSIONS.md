@@ -3,7 +3,7 @@
 What each practitioner has earned, worked out from the payments Hone already records. Hone never pays anyone.
 
 **Off by default.** A studio sees it only when all three are true: the `commissions` rollout includes it (Admin > Rollouts), it isn't on
-the Solo plan, and its owner turned it on in Settings > Team > Commissions. It is part of the Studio plan. There is no separate price.
+the Solo plan, and its owner set a first commission in Settings > Team > Commissions, which turns it on. It is part of the Studio plan. There is no separate price.
 
 ## Where things are
 
@@ -14,6 +14,15 @@ the Solo plan, and its owner turned it on in Settings > Team > Commissions. It i
 | The one reader and the owner's commands | `supabase/migrations/0621_commission_commands.sql` |
 | Screens | `app/(app)/settings/team/commissions`, `app/(app)/financials/commissions`, `app/(app)/earnings` |
 | Made-up test studio | `scripts/ops/commission-test-studio.sql` |
+
+## The screens
+
+- **Set commission:** one form with the practitioner, a percentage, the services and a start date. Set amounts, steps, special rates, an end date and
+  the preview are under More conditions, which opens by itself when a rate already uses them. The first commission saved turns tracking on from its start
+  date, with monthly periods and earnings kept private from practitioners.
+- **Business > Commissions:** one table with what was collected, earned and is still to pay. Dates, filters, services, statements and the download are below it.
+- **Mark as paid** on an open period first makes its statement final, then records the payment. If the second step fails, trying again pays the same statement.
+- The owner is asked before a new rate changes an amount already earned. A first rate changes none, so it asks nothing.
 
 ## Rules
 
