@@ -5,7 +5,7 @@ import { VisitMoneyBlock } from "@/components/visit-money-block";
 import type { VisitMoneySummary } from "@/lib/billing/visit-money";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
-import { createContext, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
@@ -165,6 +165,7 @@ export function SessionPaymentPrepareCard({
   canRecordSettlement = true,
   canFinishAndWaive = false,
   visitBilled = false,
+  collectBalance = null,
   billedMoney = null,
   billedStillToCollectCents = null,
   billedPaymentStatus = null,
@@ -200,6 +201,7 @@ export function SessionPaymentPrepareCard({
   canRecordSettlement?: boolean;
   canFinishAndWaive?: boolean;
   visitBilled?: boolean;
+  collectBalance?: ReactNode;
   billedMoney?: VisitMoneySummary | null;
   billedStillToCollectCents?: number | null;
   billedPaymentStatus?: VisitPaymentStatus | null;
@@ -476,6 +478,7 @@ export function SessionPaymentPrepareCard({
             settlementQuotedAmountCents
           }
           onRecorded={onSettlementRecorded}
+          collectBalance={collectBalance}
         />
       )}
 

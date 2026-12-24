@@ -110,6 +110,24 @@ describe("payments that are not the whole visit, or later changed, still read tr
     expect(doc.taxDisclaimer).toBe("The tax shown is for the whole visit, not only this payment.");
   });
 
+  it("calls a bill that follows an earlier payment the balance, never the visit total", () => {
+    const part = split(5000);
+    const doc = receipt({ ...part, bill: { ...part.bill, earlier_paid_cents: 5000 } });
+    expect(doc.lead).toContain("This payment is toward a balance of $113.00 CAD.");
+    expect(rows(doc)).toMatchObject({ "Amount paid": "$50.00 CAD", "Balance subtotal": "$100.00 CAD", "Balance after earlier payment": "$113.00 CAD" });
+    expect(labels(doc)).not.toContain("Visit total");
+    expect(doc.taxDisclaimer).toBe("The tax shown is for the whole balance, not only this payment.");
+  });
+
+  it("still calls it the balance when one payment covers all of it, and the visit total when nothing was paid earlier", () => {
+    const whole = split(11300);
+    const doc = receipt({ ...whole, bill: { ...whole.bill, earlier_paid_cents: 5000 } });
+    expect(rows(doc)).toMatchObject({ "Amount paid": "$113.00 CAD", "Balance subtotal": "$100.00 CAD", "Balance after earlier payment": "$113.00 CAD" });
+    expect(labels(doc)).not.toContain("Total");
+    const none = split(5000);
+    expect(labels(receipt({ ...none, bill: { ...none.bill, earlier_paid_cents: 0 } }))).toContain("Visit total");
+  });
+
   it("reads as a whole payment when it covers the visit's full bill", () => {
     const doc = receipt(split(11300));
     expect(doc.lead).toBe("Thank you for your payment of $113.00 CAD to Example Studio.");

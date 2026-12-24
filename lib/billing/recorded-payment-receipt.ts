@@ -33,7 +33,8 @@ export type RecordedPaymentDetails = RecordedPaymentSummary & {
   serviceName?: string | null;
   tax: RecordedPaymentTax | null;
   originalFeeCents?: number | null;
-  visitBill: { id: string; totalCents: number } | null;
+  // `balance`: the bill is what was left after an earlier recorded payment, not the whole visit.
+  visitBill: { id: string; totalCents: number; balance?: true } | null;
   refunds: ReadonlyArray<{
     id: string;
     amountCents: number;
@@ -138,15 +139,16 @@ function waiverFacts(payment: RecordedPaymentDetails, studio: string, money: (ce
 
 function paymentFacts(payment: RecordedPaymentDetails, studio: string, money: (cents: number) => string): ReceiptFactRows {
   const { tax, visitBill, refunds, refundedCents, amountCents } = payment;
-  const partOfVisit = visitBill !== null && visitBill.totalCents > amountCents;
+  const balance = visitBill?.balance === true;
+  const partOfVisit = visitBill !== null && (balance || visitBill.totalCents > amountCents);
   const rows: ReceiptDetailRow[] = [];
-  if (tax) rows.push(row(partOfVisit ? "Visit subtotal" : "Subtotal", money(tax.subtotalCents)), ...taxRows(tax, money));
-  if (partOfVisit) rows.push(row("Visit total", money(visitBill.totalCents)));
+  if (tax) rows.push(row(partOfVisit ? (balance ? "Balance subtotal" : "Visit subtotal") : "Subtotal", money(tax.subtotalCents)), ...taxRows(tax, money));
+  if (partOfVisit) rows.push(row(balance ? "Balance after earlier payment" : "Visit total", money(visitBill.totalCents)));
   else if (tax) rows.push(row("Total", money(tax.subtotalCents + tax.taxCents)));
   rows.push(row("Amount paid", money(amountCents)));
 
   let lead = `Thank you for your payment of ${money(amountCents)} to ${studio}.`;
-  if (partOfVisit) lead += ` This payment is toward a visit total of ${money(visitBill.totalCents)}.`;
+  if (partOfVisit) lead += ` This payment is toward a ${balance ? "balance" : "visit total"} of ${money(visitBill.totalCents)}.`;
   if (refundedCents > 0) {
     lead += payment.netCents === 0 ? " This payment was refunded in full." : ` ${money(refundedCents)} of this payment was refunded.`;
     rows.push(row("Refunded", money(refundedCents)));
@@ -158,5 +160,5 @@ function paymentFacts(payment: RecordedPaymentDetails, studio: string, money: (c
     rows.push(row("Paid after refund", money(payment.netCents)));
   }
   if (tax?.registration && tax.taxCents > 0) rows.push(row("Tax registration number", tax.registration));
-  return { lead, rows, taxNote: tax && partOfVisit ? "The tax shown is for the whole visit, not only this payment." : "" };
+  return { lead, rows, taxNote: tax && partOfVisit ? `The tax shown is for the whole ${balance ? "balance" : "visit"}, not only this payment.` : "" };
 }

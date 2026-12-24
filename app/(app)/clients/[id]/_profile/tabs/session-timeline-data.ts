@@ -1,5 +1,6 @@
 import "server-only";
 
+import { balanceBillsFollow } from "@/lib/billing/opening-payment";
 import { canViewClientBilling } from "@/lib/clients/profile-tabs";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 import type { RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
@@ -178,8 +179,9 @@ async function loadVisitPayments(supabase: SignedInClient, studioId: string, ids
   if (!legacy.ok || !split.ok) return null;
   const currentSettlements = legacy.rows.filter((row) => row.superseded_at === null);
   const confirmedSplitPayments = split.rows.filter((row) => row.state === "confirmed");
-  const legacyVisits = new Set(currentSettlements.map((row) => row.appointment_id));
-  if (confirmedSplitPayments.some((row) => legacyVisits.has(row.appointment_id))) return null;
+  const splitVisits = new Set(confirmedSplitPayments.map((row) => row.appointment_id));
+  const both = currentSettlements.filter((row) => splitVisits.has(row.appointment_id));
+  if (!(await balanceBillsFollow(supabase, studioId, new Map(both.map((row) => [row.appointment_id, row.id]))))) return null;
   const map = new Map<string, TimelinePayment[]>();
   const allowed = new Set(ids);
   const sourced = [

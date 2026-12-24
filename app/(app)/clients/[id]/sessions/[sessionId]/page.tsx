@@ -30,6 +30,8 @@ import { SessionPerformerLine } from "@/components/session-performer-line";
 import { RevealOnOpen } from "@/components/reveal-on-open";
 import { visitDetailToReveal } from "@/lib/record-keeping/detail-gaps";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
+import { CheckoutButton } from "@/components/checkout-button";
+import { COLLECT_BALANCE_LABEL } from "@/lib/billing/part-paid";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import { loadVisitLedger, visitIsBilled } from "@/lib/billing/visit-payments";
 import { historyLines, visitBalance, visitPaymentStatus } from "@/lib/billing/visit-payments-core";
@@ -1097,6 +1099,7 @@ export default async function SessionDetailPage({
             canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
             canFinishAndWaive={finishAppt?.status === "confirmed" && finishState.completion.kind === "ready" && !visitBilled}
             visitBilled={visitBilled}
+            collectBalance={linkedAppointmentId ? <CheckoutButton appointmentId={linkedAppointmentId} status="completed" label={COLLECT_BALANCE_LABEL} variant="compact" /> : null}
             billedMoney={billedMoney}
             billedCurrency={billedCurrency}
             billedStillToCollectCents={billedStillToCollectCents}

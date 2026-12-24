@@ -251,8 +251,6 @@ export function appointmentUnconfirmedCents(states: ReadonlyMap<string, Appointm
   return UNCONFIRMED.get(states)?.get(appointmentId) ?? 0;
 }
 
-export const SECOND_PAYMENT_BLOCKED: ReadonlySet<AppointmentPaymentState> = new Set(["settled_cash_part", "settled_e_transfer_part", "settled_other_part", "settled_collected_none"]);
-
 export async function getAppointmentPaymentStates(
   studioId: string,
   appointmentIds: ReadonlyArray<string>,

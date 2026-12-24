@@ -22,7 +22,7 @@ export type VisitMoneySummary = {
 export function visitMoneySummary(ledger: VisitLedger): VisitMoneySummary {
   const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
   const real = (x: { test?: boolean }) => x.test !== true;
-  const collectedCents = sum(ledger.externals.filter((e) => e.state === "confirmed").map((e) => e.amountCents))
+  const collectedCents = (ledger.bill?.opening?.amountCents ?? 0) + sum(ledger.externals.filter((e) => e.state === "confirmed").map((e) => e.amountCents))
     + sum(ledger.cards.filter((c) => c.status === "succeeded" && real(c)).map((c) => c.amountCents));
   const refundedCents = sum(ledger.refunds.filter((r) => r.status === "succeeded" && real(r)).map((r) => r.amountCents));
   const refundPendingCents = sum(ledger.refunds.filter((r) => r.status === "pending_stripe" && real(r)).map((r) => r.amountCents))

@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
+import { readBalancePreview } from "@/lib/billing/balance-preview";
+import { readOpeningPayments } from "@/lib/billing/opening-payment";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import type {
@@ -101,7 +103,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
   try {
     const supabase = await createClient();
     const [bills, externals, refunds, cards, position, openReviews, liveProbe, earlier] = await Promise.all([
-      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at, tax_settings_id, tax_cents")
+      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at, tax_settings_id, tax_cents, opening_settlement_id")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle(),
       supabase.from("visit_external_payments").select("id, method, amount_cents, state, recorded_at, note")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("recorded_at"),
@@ -134,6 +136,16 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         if (!tax) return { ok: false };
         bill.tax = tax;
       }
+      if (typeof b.opening_settlement_id === "string") {
+        const read = await readOpeningPayments(supabase, studioId, [b.opening_settlement_id]);
+        const opening = read.ok ? read.byId.get(b.opening_settlement_id) : undefined;
+        if (!opening) return { ok: false };
+        bill.opening = { id: opening.id, method: opening.method, amountCents: opening.amountCents, at: opening.recordedAt, taxCents: opening.tax?.taxCents ?? 0 };
+      }
+    } else if (earlier !== null) {
+      const preview = await readBalancePreview(studioId, appointmentId, earlier);
+      if (!preview.ok) return { ok: false };
+      bill = preview.bill;
     }
     const ext: LedgerExternal[] = [];
     for (const r of (externals.data ?? []) as Record<string, unknown>[]) {
@@ -169,7 +181,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       if (gap.pendingGapCents > 0) refs.push({ id: `${c.id}:stripe-pending`, amountCents: gap.pendingGapCents, kind: "payment_reversal", status: "pending_stripe", attemptId: c.id, externalPaymentId: null, reason: "", ...(testAttempts.has(c.id) ? { test: true } : {}), at, platformFeeReturnedCents: null });
     }
     const pos = (Array.isArray(position.data) ? position.data[0] : position.data) as Record<string, unknown> | null | undefined;
-    if (bill) {
+    if (bill && !bill.unsaved) {
       const returned = refs.filter((r) => r.status === "succeeded").reduce((a, r) => a + r.amountCents, 0);
       if (!pos || num(pos.refunded_cents) !== returned) return { ok: false };
     }
@@ -194,13 +206,14 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
 
 export type CommandRow = { result: string; id: string | null; state: string | null };
 
-export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed";
+export type CommandName = "ensure_visit_bill" | "ensure_visit_balance_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed";
 
 export async function callCommand(fn: CommandName, args: Record<string, unknown>): Promise<CommandRow> {
   try {
     const supabase = await createClient();
     const { data, error } =
       fn === "ensure_visit_bill" ? await supabase.rpc("ensure_visit_bill", args)
+      : fn === "ensure_visit_balance_bill" ? await supabase.rpc("ensure_visit_balance_bill", args)
       : fn === "record_visit_external_payment" ? await supabase.rpc("record_visit_external_payment", args)
       : fn === "confirm_visit_external_payment" ? await supabase.rpc("confirm_visit_external_payment", args)
       : fn === "void_visit_external_payment" ? await supabase.rpc("void_visit_external_payment", args)
