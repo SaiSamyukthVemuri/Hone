@@ -1,10 +1,12 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import {
   loadLatestAppointmentNotesAction,
   setAppointmentNotesAction,
+  type AppointmentNotesSaveResult,
 } from "./appointment-repair-actions";
 import { MAX_APPOINTMENT_NOTES_LENGTH } from "./appointment-repair-contract";
 
@@ -52,6 +54,9 @@ export function AppointmentNotesEditor({
         appointmentId,
         notes: edit.draft,
         expectedNotes: edit.expectedNotes,
+      }).catch((error: unknown): AppointmentNotesSaveResult => {
+        unstable_rethrow(error);
+        return { ok: false, error: actionFailureMessage(error, "The notes did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
       });
       if (!res.ok) {
         if (res.code === "notes_changed") {
@@ -69,7 +74,10 @@ export function AppointmentNotesEditor({
     if (!edit || pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await loadLatestAppointmentNotesAction(appointmentId);
+      const result = await loadLatestAppointmentNotesAction(appointmentId).catch((error: unknown) => {
+        unstable_rethrow(error);
+        return { ok: false as const, error: "Could not load the latest saved notes. Your text is still here. Check your connection and that you are signed in, then try again." };
+      });
       if (!result.ok) {
         setError(result.error);
         return;

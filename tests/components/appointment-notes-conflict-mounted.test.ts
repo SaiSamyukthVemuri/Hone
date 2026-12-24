@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 
-import { act, createElement } from 'react';
+import { Component, act, createElement, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
+import { redirect } from 'next/navigation';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppointmentNotesEditor } from '@/app/(app)/calendar/AppointmentNotesEditor';
 
@@ -12,7 +13,7 @@ vi.mock('@/app/(app)/calendar/appointment-repair-actions', () => ({
   setAppointmentNotesAction: save,
   loadLatestAppointmentNotesAction: load,
 }));
-vi.mock('next/navigation', () => ({ useRouter: () => ({ refresh }) }));
+vi.mock('next/navigation', async (orig) => ({ ...(await orig<object>()), useRouter: () => ({ refresh }) }));
 
 const appointmentId = 'c0d8c6b8-da6a-4a05-a756-6f138d8c1336';
 
@@ -129,5 +130,52 @@ describe('appointment note editing across a refresh or concurrent save', () => {
     await render('A later background refresh');
     await click('Save notes');
     expect(save).toHaveBeenCalledExactlyOnceWith({ appointmentId, notes: 'Reviewed draft', expectedNotes: 'Latest visible saved notes' });
+  });
+});
+
+class Boundary extends Component<{ children?: ReactNode }, { error: { digest?: string } | null }> {
+  state = { error: null as { digest?: string } | null };
+  static getDerivedStateFromError(error: { digest?: string }) { return { error }; }
+  render() { return this.state.error ? createElement('p', { 'data-boundary': this.state.error.digest ?? 'crash' }) : this.props.children; }
+}
+
+describe('an appointment note request that rejects', () => {
+  const open = async () => {
+    await act(async () => root.render(createElement(Boundary, null, createElement(AppointmentNotesEditor, { appointmentId, notes: 'Saved' }))));
+    await click('Edit');
+    await type('Typed note');
+  };
+  const lost = new TypeError('Failed to fetch');
+  const signedOut = new Error('An unexpected response was received from the server.');
+
+  it.each([['a lost connection', lost, /may not have saved/], ['a sign-in page instead of an answer', signedOut, /did not save.*signed in/]])('keeps the text when saving meets %s, and Save works again', async (_name, error, message) => {
+    save.mockRejectedValueOnce(error).mockResolvedValueOnce({ ok: true });
+    await open();
+    await click('Save notes');
+    expect(host.querySelector('[data-boundary]')).toBeNull();
+    expect(textarea().value).toBe('Typed note');
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(message);
+    await click('Save notes');
+    expect(save).toHaveBeenCalledTimes(2);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['a lost connection', lost], ['a sign-in page instead of an answer', signedOut]])('keeps the text when loading the latest notes meets %s', async (_name, error) => {
+    save.mockResolvedValueOnce({ ok: false, code: 'notes_changed', error: 'These notes changed.' });
+    load.mockRejectedValueOnce(error);
+    await open();
+    await click('Save notes');
+    await click('Load latest saved notes');
+    expect(host.querySelector('[data-boundary]')).toBeNull();
+    expect(textarea().value).toBe('Typed note');
+    expect(host.querySelector('[role="alert"]')?.textContent).toMatch(/Could not load the latest saved notes/);
+    expect(button('Load latest saved notes').disabled).toBe(false);
+  });
+
+  it('lets a Next.js redirect through', async () => {
+    save.mockImplementationOnce(async () => redirect('/login'));
+    await open();
+    await click('Save notes');
+    expect(host.querySelector<HTMLElement>('[data-boundary]')?.dataset.boundary).toMatch(/^NEXT_REDIRECT;.*\/login/);
   });
 });
