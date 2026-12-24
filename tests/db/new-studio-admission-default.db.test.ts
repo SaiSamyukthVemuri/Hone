@@ -282,6 +282,9 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "d857913bed26e5c61ec91162bf59d1a8680edd88605ba179861df3bcf0e0af56",
     practitioner_hours_enabled:
       "5072f67f7da1b173d33f0c1a0c133a940cc0e7eafdab97596e59c51622124ac4",
+    // HON-285 (0514): the operator-controlled switch for the declined fee-charge client email.
+    send_card_declined_email:
+      "27a864249f70cfe31aa8436896127531faba00c1b280eb17cc3c577d3e84951d",
     send_intake_reminders:
       "8b925c11f89dd93809b01711a25199fa3526ee61ac9ffeeb2c38d6fe5d616cf6",
     time_format_preference:

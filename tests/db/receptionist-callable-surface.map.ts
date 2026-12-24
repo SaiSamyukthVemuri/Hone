@@ -410,6 +410,7 @@ export const NO_ROW: Record<string, string> = {
   client_portal_messages: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_portal_sessions: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_pricing: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  client_email_sends: "No row on a fresh stack (a row is written only when a client email is claimed); closure is shown from the catalog (row-level security on, no policy, no grant to any client role). Claim and record behaviour is proven in tests/db/client-email-sends-0514.db.test.ts.",
   client_stripe_customers: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   client_tags: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   clinical_audit_events: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
