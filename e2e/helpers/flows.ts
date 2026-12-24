@@ -70,3 +70,8 @@ export async function loginByMagicLink(page: Page, email: string): Promise<void>
 export async function loginAsOwner(page: Page, s: E2eSeed): Promise<void> {
   await loginByMagicLink(page, s.ownerEmail);
 }
+export async function keepBothSameDay(page: Page): Promise<void> {
+  const dialog = page.getByRole("alertdialog").filter({ has: page.getByTestId("same-day-warning") });
+  await expect(dialog).toBeVisible({ timeout: 20_000 });
+  await dialog.getByRole("button", { name: "Keep both appointments" }).click();
+}

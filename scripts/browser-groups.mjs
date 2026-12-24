@@ -98,6 +98,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "ui01g-cluster-b-touch-floor.spec.ts",
       "client-booking-outside-hours.spec.ts",
+      "same-day-warning.spec.ts",
       "book-next-available-fast.spec.ts",
       "public-booking-after-staff-change.spec.ts",
       "public-reschedule-v2.spec.ts",

@@ -19,7 +19,7 @@ import {
   type ReservationExclusion,
   type Slot,
 } from "@/lib/booking/slots";
-import { addDays, localTimeString12h, todayInTz } from "@/lib/booking/tz";
+import { addDays, localDateString, localTimeString12h, todayInTz } from "@/lib/booking/tz";
 import { recordPractitionerNotification } from "@/lib/notifications/practitioner-notifications";
 import { buildRescheduledText } from "@/lib/notifications/notification-text";
 import {
@@ -48,6 +48,8 @@ import {
 } from "@/lib/booking/client-self-service-policy";
 import { loadClientSelfServicePolicy } from "@/lib/booking/client-self-service-policy-store";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
+import { checkSameDay, sameDayAckFrom, SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day";
+import { getCurrentPortalSessionState } from "@/lib/portal/session";
 
 const POLICY_ACK_REQUIRED_ERROR =
   "Please review and acknowledge the appointment policies before rescheduling.";
@@ -142,6 +144,7 @@ type ReschedulableOriginal = {
   rpc_token_hash: string;
   duration_minutes: number;
   practitioner_id: string | null;
+  starts_at: string;
   portal_enabled: boolean;
 };
 
@@ -234,6 +237,7 @@ async function assertReschedulableOriginal(
       rpc_token_hash: resolved.rpc_token_hash,
       duration_minutes: data.duration_minutes,
       practitioner_id: data.practitioner_id ?? null,
+      starts_at: data.starts_at,
       portal_enabled: selfService.policy.portal,
     },
   };
@@ -522,7 +526,22 @@ export type RescheduleResult =
       ok: false;
       error: string;
       code?: "slot_taken" | FreeConsultWaitlistOnlyCode | ClientRescheduleDisabledCode;
-    };
+    }
+  | { ok: false; error: string; code: "same_day"; sameDay: SameDayWarning };
+
+// Security: a forwarded link is not identity; only the signed-in portal client sees other visits.
+async function signedInAsAppointmentClient(original: ReschedulableOriginal): Promise<boolean> {
+  try {
+    const state = await getCurrentPortalSessionState({ recordVisit: false });
+    return (
+      state.kind === "active" &&
+      state.session.clientId === original.client_id &&
+      state.session.studioId === original.studio_id
+    );
+  } catch {
+    return false;
+  }
+}
 
 export async function rescheduleAppointmentViaTokenAction(formData: FormData): Promise<
   RescheduleResult
@@ -600,6 +619,27 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       errorName: err instanceof Error ? err.name : "unknown",
     });
     return { ok: false, error: PUBLIC_RESCHEDULE_GENERIC_ERROR };
+  }
+
+  const timezone = (studioRow as { timezone?: string | null }).timezone;
+  if (
+    timezone &&
+    localDateString(new Date(asserted.original.starts_at), timezone) !== localDateString(start, timezone) &&
+    (await signedInAsAppointmentClient(asserted.original))
+  ) {
+    const sameDay = await checkSameDay(admin, {
+      studioId: asserted.original.studio_id,
+      clientId: asserted.original.client_id,
+      timezone,
+      proposedStart: start,
+      durationMinutes: asserted.original.duration_minutes,
+      excludeAppointmentId: asserted.original.appointment_id,
+      ack: sameDayAckFrom(formData),
+      audience: "client",
+    });
+    if (sameDay.kind === "warn") {
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+    }
   }
 
   const newToken = generateAppointmentToken();

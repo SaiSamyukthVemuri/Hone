@@ -343,11 +343,12 @@ function bookForm(over: Record<string, string>): FormData {
 function viaPublicBook(over: Record<string, string>) {
   return publicBookAppointmentAction(bookForm(over));
 }
-function viaPortal(clientId: string, serviceId: string) {
+function viaPortal(clientId: string, serviceId: string, sameDayAck: string | null = null) {
   scenario.session = { id: "portal-session", studioId: STUDIO_ID, clientId, expiresAt: new Date(Date.now() + 86_400_000).toISOString() };
   const fd = new FormData();
   fd.set("serviceId", serviceId);
   fd.set("startsAt", START_ISO);
+  if (sameDayAck) fd.set("same_day_ack", sameDayAck);
   return bookAnotherAppointmentAction(fd);
 }
 async function portalMenu(clientId: string) {
@@ -459,7 +460,10 @@ for (const mode of ["closed", "waitlist"] as const) {
     });
     it("3. returning treatment client: the portal books an ordinary treatment and a paid consultation -> ALLOWED", async () => {
       expect((await viaPortal(REGULAR_CLIENT, TREATMENT)).ok).toBe(true);
-      expect((await viaPortal(REGULAR_CLIENT, PAID_CONSULT)).ok).toBe(true);
+      // HON-301: the second visit lands on the same day, so it is warned first and kept on purpose.
+      const warned = await viaPortal(REGULAR_CLIENT, PAID_CONSULT);
+      if (warned.ok || !("sameDay" in warned)) throw new Error(JSON.stringify(warned));
+      expect((await viaPortal(REGULAR_CLIENT, PAID_CONSULT, warned.sameDay.ack)).ok).toBe(true);
       expect(bookingCommands().map((r) => r.fn)).toEqual(["create_public_appointment", "create_public_appointment"]);
       expect(await portalMenu(REGULAR_CLIENT)).toEqual(expect.arrayContaining([TREATMENT, PAID_CONSULT]));
     });
