@@ -64,13 +64,13 @@ function Items({ list }: { list: Attention[] }) {
 }
 
 function Numbers({ studios }: { studios: StudioRecord[] }) {
-  const lost = { status: studios.filter((s) => s.lifecycle.key === "unknown").length, plan: studios.filter((s) => s.kind.key === "unreadable").length };
+  const lost = { status: studios.filter((s) => s.lifecycle.key === "unknown").length, plan: studios.filter((s) => planGroup(s) === "unknown").length };
   const cards: { label: string; value: number; unknown: number; query: Partial<DirectoryQuery> }[] = [
     { label: "All", value: studios.length, unknown: 0, query: {} },
     { label: "Active", value: studios.filter((s) => s.lifecycle.key === "active").length, unknown: lost.status, query: { status: "active" } },
     { label: "Invited", value: studios.filter((s) => s.lifecycle.key === "invited").length, unknown: lost.status, query: { status: "invited" } },
-    { label: "Paying", value: studios.filter((s) => planGroup(s.kind.key) === "paid").length, unknown: lost.plan, query: { plan: "paid" } },
-    { label: "Free access", value: studios.filter((s) => planGroup(s.kind.key) === "free").length, unknown: lost.plan, query: { plan: "free" } },
+    { label: "Paying", value: studios.filter((s) => planGroup(s) === "paid").length, unknown: lost.plan, query: { plan: "paid" } },
+    { label: "Free access", value: studios.filter((s) => planGroup(s) === "free").length, unknown: lost.plan, query: { plan: "free" } },
   ];
   return (
     <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-5">

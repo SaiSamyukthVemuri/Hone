@@ -20,6 +20,7 @@ export function NextDate({ subscription: s, renewsAt }: { subscription: StudioSu
   if (s.canceledAt) return <>Canceled <FormattedDateTime iso={s.canceledAt} format="date" /></>;
   if (s.unpaidSince) return <>Unpaid since <FormattedDateTime iso={s.unpaidSince} format="date" /></>;
   if (s.cancelAt) return <>Ends <FormattedDateTime iso={s.cancelAt} format="date" /></>;
+  if (s.pending === "cancel") return <>Asked to end, not confirmed by Stripe yet</>;
   return renewsAt ? <>Renews <FormattedDateTime iso={renewsAt} format="date" /></> : <>Renewal date unknown</>;
 }
 

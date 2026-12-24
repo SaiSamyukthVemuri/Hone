@@ -5,6 +5,8 @@
 --   2. hone_admin_held_purchases: payments that Hone holds, because it could not tell which studio they are for.
 --   3. hone_admin_studio_facts: for each studio one time of the last recorded work, and the moment from which the lock of
 --      0600 (check_hone_new_work_allowed) refuses new work. No client, no visit and no amount leaves this command.
+--      Appointments, sessions and session blocks have no index for the latest time, so each is read once and grouped,
+--      never once for each studio. With one studio asked, the first three reads are skipped and only its rows are looked up.
 -- No table, no row and no existing object changes. Until it is applied, the pages say Unknown.
 -- Rollback: supabase/rollbacks/0605_admin_console_reads.down.sql, at any time.
 -- Proved in tests/db/admin-console-reads-0605.db.test.ts.
@@ -44,14 +46,27 @@ $$;
 create function public.hone_admin_studio_facts(p_studio uuid default null)
 returns table (studio_id uuid, last_activity_at timestamptz, new_work_stops_at timestamptz)
 language sql stable security definer set search_path = '' as $$
-  select s.id, greatest(
-      (select max(x.updated_at) from public.appointments x where x.studio_id = s.id),
-      (select max(x.created_at) from public.sessions x where x.studio_id = s.id),
-      (select max(x.updated_at) from public.session_blocks x where x.studio_id = s.id),
+  with work as (
+    select x.studio_id, max(x.updated_at) as at from public.appointments x where p_studio is null group by x.studio_id
+    union all
+    select x.studio_id, max(x.created_at) from public.sessions x where p_studio is null group by x.studio_id
+    union all
+    select x.studio_id, max(x.updated_at) from public.session_blocks x where p_studio is null group by x.studio_id
+    union all
+    select x.studio_id, max(x.updated_at) from public.appointments x where x.studio_id = p_studio group by x.studio_id
+    union all
+    select x.studio_id, max(x.created_at) from public.sessions x where x.studio_id = p_studio group by x.studio_id
+    union all
+    select x.studio_id, max(x.updated_at) from public.session_blocks x where x.studio_id = p_studio group by x.studio_id
+  ), latest as (
+    select w.studio_id, max(w.at) as at from work w group by w.studio_id
+  )
+  select s.id, greatest(latest.at,
       (select max(x.recorded_at) from public.appointment_settlements x where x.studio_id = s.id)),
     case when subscription.lock_at is null or not public.hone_subscription_decides(s.id)
       then public.hone_free_access_stops_at(s.id) else subscription.lock_at end
   from public.studios s
+  left join latest on latest.studio_id = s.id
   cross join lateral (
     select min(q.at) as lock_at from (
       select a.canceled_at as at from public.hone_signup_attempts a where a.studio_id = s.id and a.canceled_at is not null

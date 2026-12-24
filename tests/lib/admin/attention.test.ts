@@ -4,7 +4,7 @@ import { inDays, NOW, record, subscription } from "./fixtures";
 
 const quiet: AttentionInput = {
   studios: [record()], held: [], invitationMail: new Map(), unsentEndings: [], alerts: { critical: 0, warning: 0 }, stuckPayments: 0,
-  scheduler: { status: "healthy", lastSuccessAt: inDays(0) }, demoRequests: 0, failedLeadAlerts: 0, textingRequests: 0,
+  scheduler: { status: "healthy", lastSuccessAt: inDays(0) }, demoRequests: 0, failedLeadAlerts: 0, leadEmailsOff: false, textingRequests: 0,
 };
 const list = (over: Partial<AttentionInput>) => attentionList({ ...quiet, ...over }, NOW);
 const told = (over: Partial<AttentionInput>) => list(over).map((a) => [a.tone, a.title, ...a.facts.map((f) => f.text)]);
@@ -50,6 +50,17 @@ describe("attentionList", () => {
     expect(told(ending(14))).toEqual([["warning", "Example studio", "Access ends"]]);
     expect(told(ending(60))).toEqual([]);
     expect(told({ unsentEndings: ["s1"] })).toEqual([["warning", "Example studio", "The notice that access ends was not sent"]]);
+  });
+
+  it("access that ended stays listed for two weeks", () => {
+    const ended = (days: number) => ({ studios: [record({ lifecycle: { key: "ended", stopsAt: inDays(-days) } })] });
+    expect(told(ended(1))).toEqual([["warning", "Example studio", "Access ended, new bookings stopped"]]);
+    expect(told(ended(14))).toHaveLength(1);
+    expect(told(ended(15))).toEqual([]);
+  });
+
+  it("emails about new leads that are not being sent", () => {
+    expect(list({ leadEmailsOff: true })).toMatchObject([{ tone: "warning", title: "Emails about new leads are not being sent", href: "/admin/leads#lead-alerts" }]);
   });
 
   it("studios that wait for texting", () => expect(told({ textingRequests: 2 })).toEqual([["info", "2 studios wait for texting"]]));

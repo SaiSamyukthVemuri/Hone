@@ -108,6 +108,17 @@ describe("0605: facts of each studio", () => {
     expect((await one("select count(*)::int as n from public.hone_admin_studio_facts() f")).n).toBe((await one("select count(*)::int as n from public.studios")).n);
   });
 
+  it("the answer for one studio is the one it has in the list of all", async () => {
+    const s = await seedStudio("admin-same");
+    await book(s);
+    const session = randomUUID();
+    await adminQuery("insert into public.sessions(id,studio_id,client_id,practitioner_id,modality,created_at) values($1,$2,$3,$4,'electrolysis',now()+interval '1 day')", [session, s.studioId, s.clientId, s.practitionerId]);
+    const both = async () => [await facts(s.studioId), await one("select * from public.hone_admin_studio_facts() where studio_id=$1", [s.studioId])];
+    const [alone, listed] = await both();
+    expect(alone).toEqual(listed);
+    expect(alone.last_activity_at.getTime()).toBeGreaterThan(Date.now() + 23 * 3_600_000);
+  });
+
   it("free time that ran out locks as the booking does, and free access after a cancellation opens again", async () => {
     const free = await accepted(details(), { terms: terms({ arrangement: "free_until", free_through: await day(30) }) });
     const s = await seat(free.studio, free.user);
