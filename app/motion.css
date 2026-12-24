@@ -153,6 +153,16 @@
   }
 }
 
+/* Switching how much the whole day shows, or coming back to it, opens many sections
+ * at once. That is a new page to read, not a movement. */
+@supports selector(::details-content) {
+  @media not print {
+    [data-still] details::details-content {
+      transition: none;
+    }
+  }
+}
+
 /* OVERLAYS. `Presence` writes data-presence on a box that takes no space:
  *   static   on screen since the page or component first rendered, never enters
  *   open     opened after that, so it enters

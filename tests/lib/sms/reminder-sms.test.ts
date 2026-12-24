@@ -645,6 +645,79 @@ describe("MSG006 production final-failure observer", () => {
     expect(h.attemptReads).toHaveLength(1); expect(alerts).toEqual([]); expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+describe("a booking confirmation whose claim gets no answer from the database", () => {
+  type Answer = boolean | "error" | "throw";
+  const confirm = async (answers: Answer[], over: Partial<Parameters<typeof sendBookingConfirmationSmsToClient>[0]> = {}) => {
+    const base = admin();
+    const rpc = base.rpc.bind(base) as unknown as (fn: string, args: Record<string, unknown>) => Promise<unknown>;
+    let claims = 0;
+    const client = Object.assign(base, {
+      rpc: (fn: string, args: Record<string, unknown>) => {
+        if (fn !== "claim_sms_send") return rpc(fn, args);
+        const answer = answers[claims++];
+        if (answer === undefined) throw new Error("unexpected extra claim");
+        if (answer === "throw") return Promise.reject(new Error("SYNTHETIC_PRIVATE connection reset"));
+        return Promise.resolve(answer === "error" ? { data: null, error: { message: "SYNTHETIC_PRIVATE" } } : { data: answer, error: null });
+      },
+    }) as unknown as SupabaseClient;
+    const result = await sendBookingConfirmationSmsToClient({
+      admin: client,
+      appointmentId: "appt-1",
+      startsAt: new Date(START),
+      timezone: "America/Vancouver",
+      studio: { id: "studio-1", name: "Willow", send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: true },
+      client: { phone: "604-555-0199", sms_consent_at: "2026-09-01T00:00:00Z", sms_opted_out_at: null },
+      intakeUrl: null,
+      manageUrl: null,
+      ...over,
+    });
+    return { result, claims };
+  };
+  const notSentAlert = (reason: string) =>
+    expect.objectContaining({
+      severity: "warning", event: "sms_send_failed", studioId: "studio-1", appointmentId: "appt-1",
+      safeDetails: { sms_type: "confirmation", reason },
+    });
+  it.each(["error", "throw"] as const)("a momentary %s is asked once more, and the text goes out once", async (failure) => {
+    const { result, claims } = await confirm([failure, true]);
+    expect(result).toEqual({ ok: true, messageSid: SID });
+    expect(claims).toBe(2);
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(recorded()).toEqual([true]);
+    expect(alerts).toEqual([]);
+  });
+  it.each([
+    ["the database stays unreachable", "error"],
+    ["the first claim was written and only its answer was lost", false],
+  ] as const)("%s: no text, no release of a claim that may be another run's, and one operator alert", async (_label, second) => {
+    const { result, claims } = await confirm(["error", second]);
+    expect(result).toEqual({ ok: false, skipped: true, reason: "claim_unavailable" });
+    expect(claims).toBe(2);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(recorded()).toEqual([]);
+    expect(alerts).toEqual([notSentAlert("claim_unavailable")]);
+    expect(JSON.stringify([alerts, vi.mocked(console.error).mock.calls])).not.toMatch(/SYNTHETIC_PRIVATE|6045550199/);
+  });
+  it("control: a claim another run holds is asked once and stays a quiet not_claimed", async () => {
+    const { result, claims } = await confirm([false]);
+    expect(result).toEqual({ ok: false, skipped: true, reason: "not_claimed" });
+    expect(claims).toBe(1);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(alerts).toEqual([]);
+  });
+  it("a STOP list that cannot be read still sends nothing, and now tells the operator", async () => {
+    const { result, claims } = await confirm([], { phoneSuppression: async () => ({ ok: false }) });
+    expect(result).toEqual({ ok: false, skipped: true, reason: "suppression_check_failed" });
+    expect(claims).toBe(0);
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(alerts).toEqual([notSentAlert("suppression_check_failed")]);
+  });
+  it("control: a phone that said STOP raises no alert", async () => {
+    const { result } = await confirm([], { phoneSuppression: async () => ({ ok: true, suppressed: true }) });
+    expect(result).toEqual({ ok: false, skipped: true, reason: "phone_opted_out" });
+    expect(alerts).toEqual([]);
+  });
+});
 describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
   const APPOINTMENT_ID = "11111111-1111-4111-8111-111111111111";
   const PRIVATE = "PRIVATE patient@example.invalid +16045550199 https://example.invalid/manage/SECRET_TOKEN clinical note";
@@ -653,7 +726,7 @@ describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
     const rpc = vi.fn(async () => ({ data: null, error: new Error(PRIVATE) }));
     const a = { rpc } as unknown as SupabaseClient;
     const result = operation === "claim" ? await claimSmsSend(a, APPOINTMENT_ID, "reminder_24h") : await recordSmsResult(a, APPOINTMENT_ID, "reminder_24h", false);
-    expect(result).toBe(operation === "claim" ? false : undefined);
+    expect(result).toBe(operation === "claim" ? "unavailable" : undefined);
     expect(rpc).toHaveBeenCalledWith(operation === "claim" ? "claim_sms_send" : "record_sms_result", {
       p_appointment_id: APPOINTMENT_ID, p_sms_type: "reminder_24h", ...(operation === "claim" ? {} : { p_success: false }),
     });
@@ -679,7 +752,7 @@ describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
     const a = { rpc: vi.fn(async () => ({ data: null, error: new Error(PRIVATE) })) } as unknown as SupabaseClient;
     vi.mocked(console.error).mockImplementation(() => { throw new Error("SYNTHETIC_PRIVATE sink"); });
     const result = operation === "claim" ? await claimSmsSend(a, APPOINTMENT_ID, "reminder_24h") : await recordSmsResult(a, APPOINTMENT_ID, "reminder_24h", false);
-    expect(result).toBe(operation === "claim" ? false : undefined);
+    expect(result).toBe(operation === "claim" ? "unavailable" : undefined);
   });
   it("throwing diagnostic sink cannot suppress an existing final-attempt alert", async () => {
     vi.mocked(console.error).mockImplementation(() => { throw new Error("SYNTHETIC_PRIVATE sink"); });
@@ -691,7 +764,7 @@ describe("MSG-007 SMS diagnostics carry only closed metadata", () => {
   it.each(["claim", "record"] as const)("successful %s RPC keeps its return and emits no diagnostic", async (operation) => {
     const a = { rpc: vi.fn(async () => ({ data: true, error: null })) } as unknown as SupabaseClient;
     const result = operation === "claim" ? await claimSmsSend(a, APPOINTMENT_ID, "reminder_24h") : await recordSmsResult(a, APPOINTMENT_ID, "reminder_24h", true);
-    expect(result).toBe(operation === "claim" ? true : undefined);
+    expect(result).toBe(operation === "claim" ? "claimed" : undefined);
     expect(output()).toBe("[[],[]]");
   });
   it("lower retryable attempt stays log-only with its existing predicate", async () => {

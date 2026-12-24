@@ -123,9 +123,12 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
   });
 
   it("limits relationship claims, caution and record reminders to an actual Today workflow", () => {
-    expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<p[^>]*>New client · No charted history yet/);
-    expect(CODE).toMatch(/caution=\{workflow && !workflow\.unavailable && workflow\.hasHistory \? workflow\.caution : null\}/);
-    expect(CODE).toMatch(/\{workflow && workflow\.missingRecords\.length > 0 && \(/);
+    expect(CODE).toMatch(/\{workflow && !workflow\.unavailable && !workflow\.hasHistory && !prepSummary\.hasTreatment && !prepSummary\.unavailable && \(\s*<span[^>]*>New client · No charted history yet/);
+    expect(CODE).toContain("const readableHistory = ({ workflow }: AppointmentRowProps) => (workflow && !workflow.unavailable && workflow.hasHistory ? workflow : null);");
+    expect(CODE).toContain("const history = readableHistory(row);");
+    expect(CODE).toContain("caution={history?.caution ?? null}");
+    expect(CODE).toContain("moreCautions={history?.cautions.slice(1)}");
+    expect(CODE).toMatch(/\{workflow\?\.missingRecords\.map\(/);
   });
 
   it("uses the verified immediate target for the selected appointment, independent of the Today workflow", () => {
@@ -140,7 +143,9 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
 
   it("renders the same one-use plan on its target row on any day, with no older workflow fallback", () => {
     expect(CODE).toContain("{prepSummary.remember && <NextSessionReminder note={prepSummary.remember} />}");
-    expect(CODE.match(/\{prepSummary\.remember && /g) ?? []).toHaveLength(1);
+    // The closed row says only that there is a note. The words themselves are in the opened row, once.
+    expect(CODE).toContain("{prepSummary.remember && <NoteForTodayMark />}");
+    expect(CODE.match(/<NextSessionReminder\b/g) ?? []).toHaveLength(1);
     // The reminder component renders the text once as a JSX child; its title only repeats it for accessibility.
     expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8").match(/\{note\}<\/p>/g) ?? []).toHaveLength(1);
     expect(CODE).not.toMatch(/\{workflow\.remember\}/);
@@ -186,7 +191,7 @@ describe("OFF TODAY THE PAGE ASKS NO HISTORY QUESTION — the load-bearing rule"
     expect(actionCall).toMatch(
       /hasHistory:\s*\(workflow\?\.hasHistory \?\? false\) \|\| prepSummary\.hasTreatment/,
     );
-    expect(CODE).toMatch(/historyAsked=\{viewingToday\}/);
+    expect(CODE).toMatch(/historyAsked: viewingToday,/);
   });
 });
 
@@ -276,12 +281,14 @@ describe("#598 survives on every day", () => {
     expect(row).toContain("href: `/clients/${appt.client_id}?tab=notes`");
     expect(readFileSync("app/(app)/dashboard/visit-actions.tsx", "utf8")).toMatch(/<PendingLink href=\{consultation\.href\} data-testid="today-consultation-notes"/);
     const historyStart = row.indexOf("{workflow && !workflow.unavailable && !workflow.hasHistory");
-    const historyEnd = row.indexOf("</p>", historyStart);
+    const historyEnd = row.indexOf("</span>", historyStart);
     expect(row.indexOf("<CardOnFilePill")).toBeLessThan(historyStart);
-    // practitioner feedback (26 Nov): it now sits in the ONE action row, which comes before the details block (and so the history line).
-    expect(row.indexOf("tab=notes")).toBeLessThan(historyStart);
-    expect(row.indexOf("tab=notes")).toBeGreaterThan(row.indexOf("<VisitActionRow"));
     expect(historyEnd).toBeGreaterThan(historyStart);
+    // Owner, 22 Dec 2026: it is one of the links in the opened row, after the history line has closed and behind no condition.
+    const links = row.slice(row.indexOf("<VisitLinks"));
+    expect(row.indexOf("<VisitLinks")).toBeGreaterThan(historyEnd);
+    expect(links).toMatch(/^<VisitLinks[\s\S]*?consultation=\{\{/);
+    expect(row.slice(0, row.indexOf("<VisitLinks")).trimEnd()).not.toMatch(/&& \($|\? \($/);
   });
 
   it("the card load is still ONE bounded, studio-scoped batch for the day's clients", () => {
