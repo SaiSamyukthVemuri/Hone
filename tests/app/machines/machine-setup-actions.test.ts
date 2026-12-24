@@ -2834,8 +2834,8 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       const xcellDefault = await actions.loadMachineSetupContext(NEW_SETUP);
       expect([xcellDefault.defaultMachine, xcellDefault.manualMachineOnly], "with the xCell default, nothing is chosen in its place").toEqual([null, true]);
       UNIT_DEFAULT.value = SENIOR_ID;
-      const unitDefault = await actions.loadMachineSetupContext(NEW_SETUP);
-      expect([unitDefault.defaultMachine, unitDefault.manualMachineOnly], "a unit the owner chose still starts").toEqual([SENIOR, false]);
+      const stored = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([stored.defaultMachine, stored.manualMachineOnly], "a stored Senior never outranks the xCell default").toEqual([null, true]);
     });
     it("no registered unit: new areas start on xCell Pur, for a new studio, one with xCell areas and one whose older areas stored only a mode", async () => {
       for (const [standing, last] of [["none", null], ["used", null], ["none", { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }]] as const) {
@@ -2884,7 +2884,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     });
     it("settings that could not be read: the studio's default Senior stays listed but nothing is chosen; an existing area is unaffected", async () => {
       arrange([seniorRow()]);
-      UNIT_DEFAULT.value = SENIOR_ID;
       expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "control").toEqual(SENIOR);
       SWITCH.value = { failed: true };
       const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
@@ -2892,14 +2891,24 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, null, true]);
       expect((await actions.loadMachineSetupContext(EXISTING)).manualMachineOnly).toBe(false);
     });
-    it("the owner's default could not be read: no other machine takes its place in silence", async () => {
-      arrange([seniorRow()]);
-      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "control: the only machine starts").toEqual(SENIOR);
+    it("two Seniors of the default model: the stored unit decides, and without a readable one the practitioner chooses", async () => {
+      const ROOM_1 = "11111111-1111-4111-8111-111111111111";
+      arrange([seniorRow({ id: ROOM_1, display_name: "Room 1 Senior" }), seniorRow()]);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "nothing stored").toBeNull();
+      UNIT_DEFAULT.value = SENIOR_ID;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual(SENIOR);
+      expect((await actions.loadMachineSetupContext(EXISTING)).defaultMachine, "an existing area takes no default").toBeNull();
       UNIT_DEFAULT.failed = true;
-      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
-      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, true]);
-      expect(ctx.devices.map((d) => d.deviceId)).toContain(SENIOR_ID);
-      expect((await actions.loadMachineSetupContext(EXISTING)).manualMachineOnly, "an existing area is unaffected").toBe(false);
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toBeNull();
+      UNIT_DEFAULT.failed = false;
+      arrange([purRow(), seniorRow({ id: ROOM_1, display_name: "Room 1 Senior" }), seniorRow()]);
+      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
+      UNIT_DEFAULT.value = PUR_UNIT_ID;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "a stored unit of another model decides nothing").toBeNull();
+      SWITCH.value = { available: false };
+      UNIT_DEFAULT.value = SENIOR_ID;
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "without the switches there is no default model").toBeNull();
     });
     it("an xCell area charted earlier in this visit carries to the next area, also beside a registered Senior", async () => {
       arrange([seniorRow()]);
@@ -2921,19 +2930,19 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     });
   });
 
-  it("an owner's default xCell Pur unit opens the ordinary xCell choice and MultiPlex binds that same unit, not the lower id (HON-129)", async () => {
+  it("two xCell Pur units with the xCell as default: the ordinary xCell choice opens and MultiPlex binds the stored unit, not the lower id (HON-129)", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true; ROLLOUT.value = "on";
     const ROOM_2 = "33333333-3333-4333-8333-333333333333";
     DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
     DB.rowsFor.studio_machines = [purRow(), purRow({ id: ROOM_2, display_name: "Room 2 xCell" })];
     UNIT_DEFAULT.value = ROOM_2;
-    for (const sw of [{ available: false }, { available: true, enabled: true }] as const) {
+    for (const [sw, bound] of [[{ available: false }, PUR_UNIT_ID], [{ available: true, enabled: true }, ROOM_2]] as const) {
       SWITCH.value = sw;
       const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
       expect(ctx.legacyMachine).not.toBeNull();
       expect(ctx.defaultMachine, "a native xCell pick is hidden from the picker and has no mode controls").toEqual({ kind: "legacy" });
-      expect(ctx.multiplexRoute).toEqual({ deviceId: ROOM_2, modeKey: "multiplex", unspecified: false });
+      expect(ctx.multiplexRoute).toEqual({ deviceId: bound, modeKey: "multiplex", unspecified: false });
     }
     CLIENT_LAST.value = { profileId: "dectro-apilus:xcell-pur", deviceId: PUR_UNIT_ID, modeKey: "multiplex" };
     expect((await actions.loadMachineSetupContext(NEW_SETUP)).multiplexRoute?.deviceId, "a unit already used in this visit stays the visit's unit").toBe(PUR_UNIT_ID);
@@ -2941,7 +2950,7 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     HISTORY.value = false; SWITCH.value = { available: false };
     const native = await actions.loadMachineSetupContext(NEW_SETUP);
     expect(native.legacyMachine).toBeNull();
-    expect(native.defaultMachine, "without the xCell choice the unit is an ordinary native machine").toEqual({ kind: "native", deviceId: ROOM_2 });
+    expect(native.defaultMachine, "without the switches there is no default model, so nothing is stored for it").toBeNull();
   });
 
   it("a FAILED rollout read for a studio with legacy history gives no route, withholds the legacy offer and returns the retryable message", async () => {

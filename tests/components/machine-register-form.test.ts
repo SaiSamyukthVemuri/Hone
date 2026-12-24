@@ -20,23 +20,17 @@ describe("the registration form", () => {
     expect(registrationProblem("model-a", " Room 1 ", MODELS)).toBeNull();
   });
 });
-describe("the owner route stays reviewed-only and owner-only", () => {
+describe("the owner route is owner-only and registers nothing", () => {
   const page = read("app/(app)/settings/machines/page.tsx");
-  it("lists only active runtime profiles for the signed-in studio", () => {
-    expect(page).toMatch(/switches\.kind === "off" && await legacyRegistration\(studio\.id\)/);
-    const legacy = page.slice(page.indexOf("async function legacyRegistration"));
-    expect(legacy).toMatch(/const catalogue = catalogueForRuntime\(process\.env, studioId\);\s*const active = activeProfiles\(catalogue\);/);
-    expect(legacy).toMatch(/listableProfiles\(active,/);
-  });
   it("refuses a non-owner before reading or rendering anything", () => {
     const gate = page.indexOf('practitioner.role !== "owner"');
     expect(gate).toBeGreaterThan(-1);
     expect(gate).toBeLessThan(page.indexOf("listStudioMachines("));
-    expect(gate).toBeLessThan(page.indexOf("<MachineRegisterForm"));
+    expect(gate).toBeLessThan(page.indexOf("<StudioMachinesForm"));
   });
-  it("registers through the existing action, which re-checks the model and the contract", () => {
-    expect(page).toMatch(/registerMachineAction\(\{\s*profileId: input\.profileId,\s*displayName: input\.displayName,?\s*\}\)/);
-    expect(page).not.toMatch(/register_studio_machine|\.rpc\(/);
+  it("neither registers a machine nor lists the registered ones", () => {
+    expect(page).not.toMatch(/registerMachineAction|MachineRegisterForm|register_studio_machine|\.rpc\(/);
+    expect(page).not.toMatch(/Register a machine|Registered machines/);
   });
   it("the tab is an owner-only entry in the settings nav registry", () => {
     const registry = read("lib/settings/nav-registry.ts");
@@ -136,20 +130,10 @@ describe("owner page state: reviewed-active models without a published contract 
     expect(html).not.toContain("Registered machines");
     expect(html).not.toContain(OWNER_INPUT_REQUEST);
   });
-  it("a failed contract read says 'could not check, try again', not 'not available'", async () => {
-    const html = await load(null);
-    expect(html).toContain("machine-register-check-failed");
-    expect(html).toContain("couldn&#x27;t check");
-    expect(html).not.toContain("machine-register-none");
-    expect(html).not.toContain("Senior 3G");
-  });
-  it("a partly published 3G model is still offered: the publication gate withholds only its unpublished modes when charting (lib/machines/published-offer.ts)", async () => {
-    expect(await load(SENIOR_MODES.slice(1))).toContain("Senior 3G");
-  });
-  it("fully published: only that model is offered (Junior stays absent)", async () => {
-    const html = await load(SENIOR_MODES);
-    expect(html).toContain("Senior 3G");
-    expect(html).not.toContain("Junior 3G");
-    expect(html).not.toContain("machine-register-none");
+  it("a partly published 3G model can still be switched on, and one with nothing published cannot", async () => {
+    const html = await load(SENIOR_MODES.slice(1), true);
+    expect(html).not.toMatch(/studio-machine-lock-dectro-apilus:senior-3g"[^>]*>Not published yet\./);
+    expect(html).toContain("Not published yet: ");
+    expect(await load([], true)).toMatch(/studio-machine-lock-dectro-apilus:senior-3g"[^>]*>Not published yet\./);
   });
 });

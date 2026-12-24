@@ -1,30 +1,17 @@
-import { machineModelLabel, registrableProfiles } from "@/lib/machines/display-name";
-import { xcellRegistrationAllowed } from "@/lib/machines/xcell-registration-gate";
-import { revalidatePath } from "next/cache";
+import { machineModelLabel } from "@/lib/machines/display-name";
 import { createClient } from "@/lib/supabase/server";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { listStudioMachines, publishedModesFor, type MachineDb } from "@/lib/machines/machine-queries";
-import { listableProfiles } from "@/lib/machines/listable-profiles";
-import { activeModes, activeProfiles, currentProfile } from "@/lib/machines/profile-contract";
+import { activeModes, currentProfile } from "@/lib/machines/profile-contract";
 import { catalogueForRuntime, sandboxXcellProEnabled } from "@/lib/machines/synthetic-profile";
-import { registerMachineAction } from "../../clients/[id]/sessions/[sessionId]/machine-setup-actions";
-import {
-  MachineRegisterForm,
-  type RegisterResult,
-} from "@/components/machines/machine-register-form";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { StudioMachinesForm } from "@/components/machines/studio-machines-form";
 import { readStudioMachineSwitches, studioMachineChartable, STUDIO_MACHINE_MODELS, XCELL_PRO_PROFILE_ID } from "@/lib/machines/studio-machine-settings";
 import { studioMachineRpc } from "@/lib/machines/studio-machine-rpc";
 import { saveStudioMachinesAction } from "./switch-actions";
-import { XCELL_PUR_LABEL } from "@/lib/machines/legacy-machine";
-import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { isPublicationGated } from "@/lib/machines/published-offer";
 import { machineAvailability } from "@/lib/machines/studio-machines-draft";
 import type { StudioMachineRow } from "@/components/machines/studio-machines-form";
-import { StudioDefaultMachineForm, type DefaultMachineUnit } from "@/components/machines/studio-default-machine-form";
-import { readStudioDefaultUnit } from "@/lib/machines/studio-default-unit";
-import { saveStudioDefaultMachineAction } from "./default-machine-actions";
 
 export default async function MachineSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -34,7 +21,6 @@ export default async function MachineSettingsPage() {
   }
 
   const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
-  const defaultUnit = await readDefaultMachine(studio.id, switches.kind === "on" ? switches.settings.enabled : null);
 
   return (
     <div className="space-y-6">
@@ -50,56 +36,13 @@ export default async function MachineSettingsPage() {
           models={await studioMachineRows(studio.id)}
           initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
           save={saveStudioMachinesAction}
-          defaultUnitName={defaultUnit?.units?.find((u) => u.deviceId === defaultUnit.unitId)?.displayName ?? null}
         />
       ) : switches.kind === "failed" ? (
         <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
-      ) : null}
-
-      {switches.kind === "off" && await legacyRegistration(studio.id)}
-
-      {defaultUnit && <DefaultMachineSection {...defaultUnit} />}
-    </div>
-  );
-}
-
-type DefaultMachine = { units: DefaultMachineUnit[] | null; unitId: string | null; unitName: string | null };
-
-async function readDefaultMachine(studioId: string, enabledModels: ReadonlyArray<string> | null): Promise<DefaultMachine | null> {
-  const read = await readStudioDefaultUnit(studioId, studioMachineRpc);
-  if (read.kind === "absent") return null;
-  const db = (await createClient()) as unknown as MachineDb;
-  const listed = await listStudioMachines(db, studioId);
-  if (read.kind === "failed" || !listed.ok) return { units: null, unitId: null, unitName: null };
-  const switched = new Set<string>(STUDIO_MACHINE_MODELS.map((m) => m.modelId));
-  const units = listed.value
-    .filter((m) => enabledModels === null || !switched.has(m.profileId) || enabledModels.includes(m.profileId))
-    .map((m) => ({ deviceId: m.deviceId, displayName: m.displayName }));
-  return { units, unitId: read.unitId, unitName: listed.value.find((m) => m.deviceId === read.unitId)?.displayName ?? null };
-}
-
-function DefaultMachineSection({ units, unitId, unitName }: DefaultMachine) {
-  return (
-    <section aria-labelledby="default-machine-heading" data-testid="studio-default-machine">
-      <h3 id="default-machine-heading" className="text-sm font-semibold">
-        Default machine
-      </h3>
-      <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
-        New treatments open on this machine unless you chose another in this visit. Treatments already charted keep their machine.
-      </p>
-      {units === null ? (
-        <p className="mt-2 text-sm text-red-700 dark:text-red-400" data-testid="studio-default-machine-unavailable">
-          Your default machine could not be loaded just now. Please reload the page.
-        </p>
       ) : (
-        <StudioDefaultMachineForm
-          units={units}
-          initial={unitId}
-          initialName={unitName}
-          save={saveStudioDefaultMachineAction}
-        />
+        <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="studio-machines-off">Machine settings are not available for this studio yet.</p>
       )}
-    </section>
+    </div>
   );
 }
 
@@ -123,76 +66,4 @@ async function studioMachineRows(studioId: string): Promise<StudioMachineRow[]> 
     const name = profile?.profileId === XCELL_PRO_PROFILE_ID ? machineModelLabel(profile) : m.name;
     return { modelId: m.modelId, group: m.fields === "xcell" ? "xCell" : "3G", name, ...availability, several: units.filter((u) => u.profileId === m.modelId).length > 1 };
   }));
-}
-
-async function legacyRegistration(studioId: string) {
-  const db = (await createClient()) as unknown as MachineDb;
-  const catalogue = catalogueForRuntime(process.env, studioId);
-  const active = activeProfiles(catalogue);
-  const published = new Map<string, readonly string[] | null>();
-  let checkFailed = false;
-  for (const p of active) {
-    const res = await publishedModesFor(db, p.profileId, p.version);
-    if (!res.ok) checkFailed = true;
-    published.set(`${p.profileId}@${p.version}`, res.ok ? res.value : null);
-  }
-  const listed = await listStudioMachines(db, studioId);
-  const models = registrableProfiles(
-    listableProfiles(active, (p) => published.get(`${p.profileId}@${p.version}`) ?? null),
-    listed.ok ? listed.value : [],
-    await xcellRegistrationAllowed(studioId),
-  ).map((p) => ({
-    profileId: p.profileId,
-    label: machineModelLabel(p),
-  }));
-
-  async function register(input: {
-    profileId: string;
-    displayName: string;
-  }): Promise<RegisterResult> {
-    "use server";
-    const res = await registerMachineAction({
-      profileId: input.profileId,
-      displayName: input.displayName,
-    });
-    if (res.ok) revalidatePath("/settings/machines");
-    return { ok: res.ok, error: res.ok ? undefined : res.error };
-  }
-
-  return (
-    <>
-      <section aria-labelledby="register-heading">
-        <h3 id="register-heading" className="text-sm font-semibold">
-          Register a machine
-        </h3>
-        <div className="mt-3">
-          <MachineRegisterForm models={models} fixedNames={{ [XCELL_PUR_PROFILE_ID]: XCELL_PUR_LABEL }} register={register} contractCheckFailed={checkFailed && models.length === 0} />
-        </div>
-      </section>
-
-      <section aria-labelledby="registered-heading">
-        <h3 id="registered-heading" className="text-sm font-semibold">
-          Registered machines
-        </h3>
-        {!listed.ok ? (
-          <p className="mt-2 text-sm text-red-700 dark:text-red-400">
-            {listed.error}
-          </p>
-        ) : listed.value.length === 0 ? (
-          <p
-            className="mt-2 text-sm text-neutral-600 dark:text-neutral-400"
-            data-testid="machine-registered-none"
-          >
-            No machines registered yet.
-          </p>
-        ) : (
-          <ul className="mt-2 space-y-1 text-sm" data-testid="machine-registered-list">
-            {listed.value.map((m) => (
-              <li key={m.deviceId}>{m.displayName}</li>
-            ))}
-          </ul>
-        )}
-      </section>
-    </>
-  );
 }

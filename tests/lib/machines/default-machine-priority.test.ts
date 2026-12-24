@@ -20,7 +20,7 @@ describe("new treatment area: Sam's machine priority (HON-129, 17 Dec)", () => {
     expect(CONNECTED).not.toMatch(/isNewView \? preselectOnlyChoice/);
   });
 
-  it("the studio default is the owner's unit first, then the 0435 model default", () => {
+  it("the studio default is the 0435 model default; a stored unit only breaks a tie inside it", () => {
     expect(ACTIONS).toMatch(/resolveStudioDefault\(\{[\s\S]*?modelDefault: enabledOnly\.defaultMachine,/);
     expect(ACTIONS).toContain("    defaultMachine,\n  };");
   });

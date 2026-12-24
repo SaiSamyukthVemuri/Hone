@@ -1,59 +1,54 @@
-import { describe, expect, it, vi } from "vitest";
-vi.mock("server-only", () => ({}));
-import { readStudioDefaultUnit, resolveStudioDefault, setStudioDefaultUnit } from "@/lib/machines/studio-default-unit";
+import { describe, expect, it } from "vitest";
+import { readStudioDefaultUnit, resolveStudioDefault, severalOfDefaultModel } from "@/lib/machines/studio-default-unit";
 import type { StudioDevice } from "@/lib/machines/selection";
 
+const SEN = "dectro-apilus:senior-3g";
+const PUR = "dectro-apilus:xcell-pur";
 const unit = (deviceId: string, over: Partial<StudioDevice> = {}): StudioDevice => ({
-  deviceId, studioId: "s1", profileId: "dectro-apilus:senior-3g", profileVersion: 1, displayName: deviceId, installedOptions: [], retiredAt: null, ...over,
+  deviceId, studioId: "s1", profileId: SEN, profileVersion: 1, displayName: deviceId, installedOptions: [], retiredAt: null, ...over,
 });
-const all = () => true;
+const base = { creating: true, unitId: "b-room-2" as string | null, defaultModel: SEN as string | null, isSelectable: () => true, legacyOffered: false, modelDefault: null };
+const two = [unit("a-room-1"), unit("b-room-2")];
+const ROOM_2 = { kind: "native", deviceId: "b-room-2" };
 
-describe("the studio's default physical machine (0520, HON-129)", () => {
-  it("names the owner's unit, not the lowest id of its model", () => {
-    const devices = [unit("a-room-1"), unit("b-room-2")];
-    expect(resolveStudioDefault({ creating: true, unitId: "b-room-2", devices, isSelectable: all, legacyOffered: false, modelDefault: { kind: "native", deviceId: "a-room-1" } }))
-      .toEqual({ kind: "native", deviceId: "b-room-2" });
+describe("the stored unit only breaks a tie inside the default model (HON-129)", () => {
+  it("names the stored unit, not the lowest id, among several of the default model", () => {
+    expect(resolveStudioDefault({ ...base, devices: two })).toEqual(ROOM_2);
+    expect(resolveStudioDefault({ ...base, devices: two, unitId: null }), "nothing stored: the practitioner chooses").toBeNull();
   });
 
-  it("a retired, unspecified, withheld or unselectable unit is never chosen: the model default, then nothing", () => {
-    const modelDefault = { kind: "native" as const, deviceId: "a-room-1" };
-    const base = { creating: true, unitId: "b-room-2", isSelectable: all, legacyOffered: false, modelDefault };
-    expect(resolveStudioDefault({ ...base, devices: [unit("a-room-1"), unit("b-room-2", { retiredAt: "2026-12-01T00:00:00Z" })] })).toEqual(modelDefault);
-    expect(resolveStudioDefault({ ...base, devices: [unit("a-room-1"), unit("b-room-2", { isUnspecified: true })] })).toEqual(modelDefault);
-    expect(resolveStudioDefault({ ...base, devices: [unit("a-room-1")] })).toEqual(modelDefault);
-    expect(resolveStudioDefault({ ...base, devices: [unit("a-room-1"), unit("b-room-2")], isSelectable: (d) => d.deviceId !== "b-room-2" })).toEqual(modelDefault);
-    expect(resolveStudioDefault({ ...base, modelDefault: null, devices: [unit("b-room-2", { retiredAt: "2026-12-01T00:00:00Z" })] })).toBeNull();
+  it("never outranks the model default, and never brings in another model", () => {
+    for (const modelDefault of [{ kind: "legacy" as const }, { kind: "native" as const, deviceId: "a-room-1" }])
+      expect(resolveStudioDefault({ ...base, devices: two, modelDefault })).toEqual(modelDefault);
+    expect(resolveStudioDefault({ ...base, devices: two, defaultModel: PUR })).toBeNull();
+    expect(resolveStudioDefault({ ...base, devices: two, defaultModel: null }), "no switches, no default model").toBeNull();
+    expect(resolveStudioDefault({ ...base, devices: [...two, unit("jun", { profileId: "dectro-apilus:junior-3g" })], unitId: "jun" })).toBeNull();
   });
 
-  it("an xCell Pur unit opens the xCell choice where that is offered, and itself where it is not", () => {
-    const base = { creating: true, unitId: "x", devices: [unit("x", { profileId: "dectro-apilus:xcell-pur" })], isSelectable: all, modelDefault: null };
-    expect(resolveStudioDefault({ ...base, legacyOffered: true })).toEqual({ kind: "legacy" });
-    expect(resolveStudioDefault({ ...base, legacyOffered: false })).toEqual({ kind: "native", deviceId: "x" });
-    expect(resolveStudioDefault({ ...base, devices: [unit("x")], legacyOffered: true }), "a Senior default is untouched").toEqual({ kind: "native", deviceId: "x" });
+  it("does not count or choose a retired, unspecified or unselectable unit", () => {
+    for (const over of [{ retiredAt: "2026-12-01T00:00:00Z" }, { isUnspecified: true }]) {
+      expect(severalOfDefaultModel([unit("a-room-1"), unit("b-room-2", over)], SEN)).toBe(false);
+      expect(resolveStudioDefault({ ...base, devices: [...two.slice(0, 1), unit("c"), unit("b-room-2", over)] })).toBeNull();
+    }
+    expect(severalOfDefaultModel(two, SEN)).toBe(true);
+    expect(resolveStudioDefault({ ...base, devices: two, isSelectable: (d) => d.deviceId !== "b-room-2" })).toBeNull();
+  });
+
+  it("does not pick an xCell unit the picker hides beside the xCell choice", () => {
+    const purs = [unit("a-room-1", { profileId: PUR }), unit("b-room-2", { profileId: PUR })];
+    expect(resolveStudioDefault({ ...base, defaultModel: PUR, devices: purs, legacyOffered: true })).toBeNull();
+    expect(resolveStudioDefault({ ...base, defaultModel: PUR, devices: purs })).toEqual(ROOM_2);
   });
 
   it("an existing area never takes a default", () => {
-    expect(resolveStudioDefault({ creating: false, unitId: "a", devices: [unit("a")], isSelectable: all, legacyOffered: false, modelDefault: null })).toBeNull();
+    expect(resolveStudioDefault({ ...base, creating: false, devices: two })).toBeNull();
   });
 
-  it("without 0520 applied the read says 'absent' and charting keeps the model default", async () => {
-    const missing = async () => ({ data: null, error: { code: "PGRST202" } });
-    expect(await readStudioDefaultUnit("s1", missing)).toEqual({ kind: "absent" });
-    const failed = async () => ({ data: null, error: { code: "57014" } });
-    expect(await readStudioDefaultUnit("s1", failed)).toEqual({ kind: "failed" });
-    const rows = async () => ({ data: [{ studio_id: "other", studio_machine_id: "x" }, { studio_id: "s1", studio_machine_id: "u1" }], error: null });
-    expect(await readStudioDefaultUnit("s1", rows)).toEqual({ kind: "ok", unitId: "u1" });
-    const none = async () => ({ data: [], error: null });
-    expect(await readStudioDefaultUnit("s1", none)).toEqual({ kind: "ok", unitId: null });
-  });
-
-  it("setting and clearing go through the owner commands and explain a refusal", async () => {
-    const calls: unknown[] = [];
-    const ok = async (fn: string, args?: Record<string, unknown>) => { calls.push([fn, args]); return { data: "changed", error: null }; };
-    expect(await setStudioDefaultUnit("s1", "u1", ok)).toEqual({ ok: true });
-    expect(await setStudioDefaultUnit("s1", null, ok)).toEqual({ ok: true });
-    expect(calls).toEqual([["set_studio_default_machine", { p_studio: "s1", p_machine: "u1" }], ["clear_studio_default_machine", { p_studio: "s1" }]]);
-    const refused = async () => ({ data: "not_found", error: null });
-    expect(await setStudioDefaultUnit("s1", "u1", refused)).toEqual({ ok: false, error: "That machine is retired or no longer registered. Nothing was changed." });
+  it("reads this studio's stored unit, and says absent or failed apart", async () => {
+    const read = (data: unknown, code?: string) => readStudioDefaultUnit("s1", async () => ({ data, error: code ? { code } : null }));
+    expect(await read(null, "PGRST202")).toEqual({ kind: "absent" });
+    expect(await read(null, "57014")).toEqual({ kind: "failed" });
+    expect(await read([{ studio_id: "other", studio_machine_id: "x" }, { studio_id: "s1", studio_machine_id: "u1" }])).toEqual({ kind: "ok", unitId: "u1" });
+    expect(await read([])).toEqual({ kind: "ok", unitId: null });
   });
 });

@@ -359,18 +359,10 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
   },
   {
     page: "/settings/machines",
-    label: "Register a machine",
+    label: "Machines",
     role: "owner",
     decision: "searchable",
     entryId: "settings-machines",
-  },
-  {
-    page: "/settings/machines",
-    label: "Registered machines",
-    role: "owner",
-    decision: "excluded",
-    reason:
-      "A read-only list of units already registered, with nothing to configure. Reached through the Machines entry, so a second destination would only duplicate it.",
   },
   {
     page: "/settings/team",
