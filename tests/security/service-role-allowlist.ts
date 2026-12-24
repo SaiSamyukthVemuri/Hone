@@ -504,6 +504,24 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_studio: studioId",
   },
   {
+    path: "lib/billing/platform-fee-settlement.ts",
+    purpose: "Compares the platform fee of a payment in Canada or the US with Stripe and returns the part that belongs to a refund (HON-90).",
+    why: "Runs from the signed Stripe webhook, the daily cron and an owner's refund, where no session can read or write the fee columns. The payment is found by studio, connected account, charge and mode together; only record_platform_fee_state (service_role only) writes what Stripe returned. The daily check for lost disputes reads the accounts that have a payment with the fee (platform_fee_accounts) and asks only those.",
+    scopeGuard: '.eq("studio_id"',
+  },
+  {
+    path: "lib/billing/platform-fee-acceptance.ts",
+    purpose: "Whether a studio owner in Canada or the US accepted the platform fee, and whether it is on (HON-90).",
+    why: "The acceptance and setting tables grant SELECT to service_role only. Three single-row reads (acceptance, setting, exemption) and one yes or no (studio_took_card_payment), all for the studio the server resolved for an owner; it writes nothing.",
+    scopeGuard: '.eq("studio_id", studioId)',
+  },
+  {
+    path: "app/(app)/settings/payments/platform-fee-actions.ts",
+    purpose: "Saves the studio owner's acceptance of the platform fee (HON-90).",
+    why: "accept_studio_platform_fee is service_role only. The studio and person come from the signed-in owner, never from the form, and the database checks again that this person is an active owner of a studio whose fee was prepared. It switches nothing on.",
+    scopeGuard: "p_studio_id: studio.id",
+  },
+  {
     path: "lib/billing/payment-partial-refund.ts",
     purpose: "Partial card refund runner (HON-122).",
     why: "Service-role reads the refunded attempt and records Stripe's outcome through finish_payment_refund (service_role only); the refund row is read by the owner action under RLS first and every query is scoped to that row's studio_id.",
@@ -574,6 +592,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
     scopeGuard: "isAdmin",
+  },
+  {
+    path: "app/admin/revenue/page.tsx",
+    purpose: "Admin: the Hone transaction fee taken and returned, by currency, studio and month.",
+    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It selects the fee, never the treatment amount, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/rollouts/page.tsx",
@@ -771,6 +795,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Public booking page robots: is this self-serve studio's page still awaiting an operator review (0437, AUD1878-07)?",
     why: "Session-less public page with no RLS identity; studio_booking_page_reviews is service-role only (0437). It reads one boolean-like column for the studio named by the page's own slug and returns only noindex or nothing.",
     scopeGuard: ".eq(\"studios.slug\", slug)",
+  },
+  {
+    path: "app/admin/studios/[id]/platform-fee-section.tsx",
+    purpose: "Operator-only admin console surface (exemption from the platform fee and its totals, 0597).",
+    why: "No practitioner session; gated by requirePlatformAdmin in the component itself and on the page. The fee tables and platform_fee_totals are service-role only (0597); amounts are totals of the studio, never a client's payment.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/platform-fee-exemption-actions.ts",
+    purpose: "Operator-only admin console surface (record or end an exemption from the platform fee, 0597).",
+    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. set_studio_platform_fee_exemption is service_role only; the actor is the signed-in operator, never form input, and ending an exemption starts no fee.",
+    scopeGuard: "isAdmin",
   },
   {
     path: "app/admin/studios/[id]/booking-page-review.tsx",
@@ -1400,5 +1436,17 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Portal reads the client's own recent visits.",
     why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. Callers pass the session's studio and client; every read filters on both.",
     scopeGuard: ".eq(\"client_id\", clientId)",
+  },
+  {
+    path: "lib/practice-finance/stripe-records.ts",
+    purpose: "Books: stores Stripe's own balance records of one studio's connected account, and how far they were read.",
+    why: "record_practice_stripe_records is service-role only, so a browser can never write a fee. The studio id comes from the signed-in owner's own studio or from the daily check, never from browser input. The account and mode are read from that studio's payment settings, and the command refuses an account that is not this studio's. It only reads from Stripe.",
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
+  },
+  {
+    path: "lib/practice-finance/stripe-fee-check.ts",
+    purpose: "Books: the daily check that reads Stripe's fee records for the studios whose owner chose to use them.",
+    why: "Runs only from the bearer-authenticated cron, behind HONE_BOOKS_STRIPE_FEES. It lists studios with a start date, then reads and stores one studio at a time. It writes Stripe's records and ops alerts only, and returns counts only.",
+    scopeGuard: "stripe_fees_from",
   },
 ];

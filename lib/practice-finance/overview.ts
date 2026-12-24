@@ -5,6 +5,7 @@ import { monthEnd, monthStart, previousPeriod, sameLastYear, type Comparison, ty
 import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
 import { practitionerKey } from "./profitability";
 import type { RevenueBook } from "./revenue";
+import { FEE_TAX_KEY, FEE_TAX_LABEL, HONE_FEE_KEY, HONE_FEE_LABEL, RECORDED_FEE_KEY, RECORDED_FEE_LABEL, STRIPE_FEE_KEY, STRIPE_FEE_LABEL, type StripeFeeBook } from "./stripe-fees";
 
 export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null };
 
@@ -30,7 +31,7 @@ export type Overview =
       readonly unresolvedPayments: number;
     };
 
-export type OverviewInput = { currency: string; period: Period; comparison?: Comparison; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
+export type OverviewInput = { currency: string; period: Period; comparison?: Comparison; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[]; stripeFees?: StripeFeeBook | null };
 
 // Constraint: a comparison is shown only when both periods have the same bottom-line basis (tax separated or not).
 export function buildOverview(input: OverviewInput): Overview {
@@ -71,7 +72,10 @@ export function buildOverview(input: OverviewInput): Overview {
       ? { month: m, taxSeparated: r.total.taxCollectedCents !== null, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null }
       : { month: m, taxSeparated: false, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null };
   });
-  const spending = [...c.operating, ...(c.processingFeesCents !== 0 ? [{ key: "processing_fees", label: c.feeLabel ?? "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents !== 0).sort((a, b) => b.cents - a.cents);
+  const feeSlices = c.paymentFees
+    ? [{ key: STRIPE_FEE_KEY, label: STRIPE_FEE_LABEL, cents: c.paymentFees.stripeCents }, { key: HONE_FEE_KEY, label: HONE_FEE_LABEL, cents: c.paymentFees.honeCents }, { key: FEE_TAX_KEY, label: FEE_TAX_LABEL, cents: c.paymentFees.taxCents }, { key: RECORDED_FEE_KEY, label: RECORDED_FEE_LABEL, cents: c.recordedFeesCents }]
+    : [{ key: "processing_fees", label: c.feeLabel ?? "Payment processing fees", cents: c.processingFeesCents }];
+  const spending = [...c.operating, ...feeSlices].filter((x) => x.cents !== 0).sort((a, b) => b.cents - a.cents);
   const income = [
     ...(!cur.entriesComplete ? [{ key: "hone_statements", label: "Hone Statements (combined)", cents: statementNetExTax }] : treatmentNet !== 0 || c.externalIncomeCents === 0 ? [{ key: "hone_statements", label: `${c.treatmentLabel ?? "Electrolysis"} (Hone Statements)`, cents: treatmentNet }] : []),
     ...(cur.entriesComplete && feesNet !== 0 ? [{ key: "hone_fees", label: "Cancellation and no-show fees (Hone Statements)", cents: feesNet }] : []),

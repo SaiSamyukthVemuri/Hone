@@ -228,6 +228,10 @@ beforeAll(async () => {
     await q("insert into public.practice_budgets(studio_id,category_key,monthly_cents) values ($1,'rent',100)", [A.studioId]);
     await q("insert into public.practice_finance_settings(studio_id,budget_currency) values ($1,'CAD')", [A.studioId]);
   });
+  await adminQuery(
+    `insert into public.practice_stripe_records(studio_id,stripe_account_id,id,livemode,type,stripe_created_at,currency,amount_cents,fee_cents,net_cents,stripe_fee_cents,fee_tax_cents,application_fee_cents,other_fee_cents)
+     values ($1,$2,$3,true,'charge',now(),'cad',100,33,67,33,0,0,0)`, [A.studioId, `acct_${A.studioId.replace(/-/g, "")}`, `txn_${A.studioId.replace(/-/g, "")}`]);
+  await adminQuery("insert into public.practice_stripe_reads(studio_id,stripe_account_id,livemode,checked_at) values ($1,$2,true,now())", [A.studioId, `acct_${A.studioId.replace(/-/g, "")}`]);
   // Use the owner's normal save path so table probes have a private draft and the publish probe has a valid revision.
   await asUser(A.userId, (q) => q(
     "select public.edit_studio_portal_presentation($1, 0, 'save', $2::jsonb)",

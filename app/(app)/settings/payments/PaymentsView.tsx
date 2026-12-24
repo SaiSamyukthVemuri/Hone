@@ -13,6 +13,9 @@ import {
   portalCardCopy,
 } from "@/lib/payments/payment-status-presenter";
 import { PaymentsSettings, type StripeStatusView } from "./PaymentsSettings";
+import { PlatformFeeCard } from "./PlatformFeeCard";
+import { readPlatformFeeStatus } from "@/lib/billing/platform-fee-acceptance";
+import { formatLocalDateLabel, localDateString } from "@/lib/booking/tz";
 import { CancellationFeeRulesCard } from "./CancellationFeeRulesCard";
 import { buildPolicySnapshot } from "@/lib/booking/policy-acknowledgement";
 import { cancellationFeeState, isCancellationFeeRules } from "@/lib/billing/cancellation-fee-rules";
@@ -183,6 +186,7 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
   const banner = connectBannerCopy(runtimeMode, connect);
   const setupJurisdiction = view === "setup" ? await getStudioPaymentJurisdiction(studio.id) : null;
   const countryMissing = setupJurisdiction?.ok === false && setupJurisdiction.reason === "missing";
+  const platformFee = view === "setup" ? await readPlatformFeeStatus(studio.id) : { kind: "hidden" as const };
 
   return (
     <section className="flex flex-col gap-8">
@@ -199,6 +203,13 @@ export async function PaymentsView({ view }: { view: PaymentsViewKind }) {
       )}
       {countryMissing && (
         <CountryCurrencyPrompt>Set your studio&apos;s country and currency before you connect Stripe.</CountryCurrencyPrompt>
+      )}
+      {platformFee.kind === "hidden" ? null : (
+        <PlatformFeeCard
+          state={platformFee.kind === "accepted"
+            ? { kind: "accepted", currency: platformFee.currency, required: platformFee.required, enabled: platformFee.enabled, acceptedOn: formatLocalDateLabel(localDateString(new Date(platformFee.acceptedAt), studio.timezone)) }
+            : platformFee}
+        />
       )}
       <PaymentsSettings
         bookingCollection={studio.booking_all_card_mode != null || (studio.booking_steps_v6_enabled === true && (studio.booking_card_policy === "required" || studio.booking_card_policy === "optional"))}

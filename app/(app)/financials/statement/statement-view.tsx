@@ -17,6 +17,7 @@ import {
   AMOUNT_KINDS,
   COLLECTED_KINDS,
   type StatementBucket,
+  type StatementPlatformFee,
   type StatementKind,
 } from "@/lib/finance/statement";
 import {
@@ -29,6 +30,9 @@ import {
   STATEMENT_UNNAMED_PRACTITIONER,
   STATEMENT_OUTSIDE_SCOPE,
   STATEMENT_PARTIAL_REFUND_NOTE,
+  STATEMENT_PLATFORM_FEE_DISPUTE_NOTE,
+  STATEMENT_PLATFORM_FEE_LABEL,
+  STATEMENT_PLATFORM_FEE_NOTE,
   STATEMENT_PRACTITIONER_RULE,
   STATEMENT_UNRESOLVED_NOTE,
   STATEMENT_WRITE_OFFS_NOTE,
@@ -135,6 +139,20 @@ function SummaryCard({ bucket, visitCount, monthLabel, studioName, format }: { b
 const LINE_GRID = "grid grid-cols-[52px_1fr_1fr_74px_24px] items-center gap-1.5 px-2 py-3 text-xs min-[781px]:grid-cols-[83px_minmax(145px,1.4fr)_minmax(110px,1fr)_minmax(140px,1.1fr)_105px_26px] min-[781px]:gap-3 min-[781px]:px-[18px] min-[781px]:py-[14px] min-[781px]:text-sm";
 const TAG = "inline-block rounded-[20px] px-[9px] py-0.5 text-xs max-[540px]:px-[5px] max-[540px]:text-[11px]";
 
+function feeReturnedText({ returnedCents, returnedForDisputesCents }: StatementPlatformFee, format: (c: number) => string): string {
+  if (returnedCents === null || returnedForDisputesCents === null) return ". What was returned to you is not known yet";
+  if (returnedCents <= 0) return "";
+  const all = `, ${format(returnedCents)} returned to you`;
+  if (returnedForDisputesCents <= 0) return all;
+  return returnedForDisputesCents >= returnedCents ? `${all} after a lost payment dispute` : `${all}, ${format(returnedForDisputesCents)} of it after a lost payment dispute`;
+}
+
+function monthFeeText(fees: StatementPlatformFee[], format: (c: number) => string): string {
+  const unknown = fees.filter((f) => f.returnedCents === null).length;
+  if (unknown === 0) return `${STATEMENT_PLATFORM_FEE_LABEL}, less what was returned: ${format(fees.reduce((n, f) => n + f.cents - (f.returnedCents ?? 0), 0))}.`;
+  return `${STATEMENT_PLATFORM_FEE_LABEL}, before anything returned: ${format(fees.reduce((n, f) => n + f.cents, 0))}. What was returned is not known yet for ${unknown} payment${unknown === 1 ? "" : "s"}.`;
+}
+
 function shortDate(ymd: string): string {
   return formatLocalDateLabel(ymd).replace(/,\s*\d{4}$/, "");
 }
@@ -182,7 +200,14 @@ function VisitRow({ v, view, format }: { v: Row; view: OkView; format: (c: numbe
         {v.noPayment ? <p>No payment recorded for this visit.</p> : null}
         <ul className="space-y-1">
           {v.lines.map((l, i) => (
-            <li key={i}>{STATEMENT_METHOD_LABELS[l.kind]}: {AMOUNT_KINDS.includes(l.kind) && l.cents !== null ? format(l.cents) : STATEMENT_NO_TOTAL}</li>
+            <li key={i}>
+              {STATEMENT_METHOD_LABELS[l.kind]}: {AMOUNT_KINDS.includes(l.kind) && l.cents !== null ? format(l.cents) : STATEMENT_NO_TOTAL}
+              {l.platformFee ? (
+                <span className="block text-fg-muted">
+                  {STATEMENT_PLATFORM_FEE_LABEL}: {format(l.platformFee.cents)}{feeReturnedText(l.platformFee, format)}
+                </span>
+              ) : null}
+            </li>
           ))}
         </ul>
         <div className="mt-3 border-t border-line pt-2">
@@ -246,6 +271,7 @@ export function StatementView({
   ];
   const ordered = rows.sort(latestFirst);
   const pg = slicePage(ordered, page);
+  const platformFees = statement.visits.flatMap((v) => v.lines.flatMap((l) => (l.platformFee ? [l.platformFee] : [])));
   const pageHref = (n: number) => `/financials/statement?month=${view.month}${n > 1 ? `&page=${n}` : ""}`;
   return (
     <div className="space-y-6">
@@ -283,6 +309,12 @@ export function StatementView({
             <Section bucket={statement.all} format={format} />
             <p className="text-sm text-fg-muted">{STATEMENT_ADJUSTMENTS_NOTE} {STATEMENT_WRITE_OFFS_NOTE}</p>
             <p className="text-sm text-fg-muted">{STATEMENT_UNRESOLVED_NOTE} {STATEMENT_PARTIAL_REFUND_NOTE}</p>
+            {platformFees.length > 0 ? (
+              <p className="text-sm text-fg">
+                {monthFeeText(platformFees, format)}{" "}
+                <span className="text-fg-muted">{STATEMENT_PLATFORM_FEE_NOTE}{platformFees.some((f) => (f.returnedForDisputesCents ?? 0) > 0) ? ` ${STATEMENT_PLATFORM_FEE_DISPUTE_NOTE}` : ""}</span>
+              </p>
+            ) : null}
           </section>
 
           <section className="space-y-3" aria-labelledby="stmt-prac">

@@ -69,6 +69,9 @@ function privilegedRow(table: string): Record<string, unknown> {
     source: PRIVILEGED,
     route: PRIVILEGED,
     studio_id: null,
+    currency: "cad",
+    platform_fee_cents: 50,
+    payment_country: "CA",
     safe_details: {},
     metadata: {},
     resolved_at: null,
@@ -201,6 +204,12 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/ops-alerts",
     load: () => import("@/app/admin/ops-alerts/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/revenue",
+    load: () => import("@/app/admin/revenue/page") as never,
     props: () => ({}),
     refusal: "not-found",
   },

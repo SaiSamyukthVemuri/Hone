@@ -9,12 +9,15 @@ const S = vi.hoisted(() => ({
   usCreate: vi.fn(),
   usList: vi.fn(),
   usRetrieve: vi.fn(),
+  settled: vi.fn(),
+  payment: { currency: "cad" } as Record<string, unknown>,
 }));
+vi.mock("@/lib/billing/platform-fee-settlement", () => ({ settlePlatformFeeAfterRefund: async (p: unknown) => S.settled(p) }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
 vi.mock("@/lib/stripe/session-payment-stripe", () => ({ getSessionPaymentStripe: (...a: unknown[]) => S.getStripe(...a) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
-    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "att-1", studio_id: "st-1", client_id: "c-1", status: "succeeded", stripe_charge_id: "ch_1", stripe_account_id: "acct_1", stripe_livemode: false, charge_reason: "session_payment" } }) }) }) }) }),
+    from: () => ({ select: () => ({ eq: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: "att-1", studio_id: "st-1", client_id: "c-1", status: "succeeded", stripe_charge_id: "ch_1", stripe_account_id: "acct_1", stripe_livemode: false, charge_reason: "session_payment", ...S.payment } }) }) }) }) }),
     rpc: (name: string, args: unknown) => { S.finish(name, args); return Promise.resolve({ data: [{ result: "x" }], error: null }); },
   }),
 }));
@@ -88,6 +91,23 @@ describe("the Stripe client is resolved for THIS studio, for the existing connec
     for (const fn of [S.create, S.list, S.retrieve, S.usCreate, S.usList, S.usRetrieve]) expect(fn).not.toHaveBeenCalled();
     expect(finishCalls()).toHaveLength(0);
     expect(sentCalls()).toHaveLength(0);
+  });
+});
+describe("HON-90: a partial refund returns the matching part of Hone's fee when the payment carries one", () => {
+  it.each([
+    ["US with a fee", { currency: "usd", platform_fee_cents: 50 }, true],
+    ["Canada with a fee", { currency: "cad", platform_fee_cents: 50 }, true],
+    ["fee not enabled", { currency: "cad", platform_fee_cents: null }, false],
+    ["migration 0597 not applied", { currency: "cad" }, false],
+  ])("%s", async (_name, payment, sent) => {
+    S.payment = payment; S.settled.mockReset();
+    S.create.mockResolvedValue({ ...made });
+    expect((await refundCardPaymentPartial({ row: row(1000), feeReturnedCents: null })).outcome).toBe("succeeded");
+    expect(S.create.mock.calls[0][0].amount).toBe(4000);
+    expect(S.create.mock.calls[0][0].refund_application_fee).toBe(sent ? true : undefined);
+    if (sent) expect(S.settled).toHaveBeenCalledWith({ id: "att-1", studioId: "st-1", clientId: "c-1" });
+    else expect(S.settled).not.toHaveBeenCalled();
+    S.payment = { currency: "cad" };
   });
 });
 describe("refundCardPaymentPartial", () => {

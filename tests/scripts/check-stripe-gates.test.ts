@@ -146,6 +146,20 @@ describe("check-stripe-gates: unknown Stripe writes hard-fail (PR #309)", () => 
     expect(r.stdout ?? "").toMatch(/^FAIL no-unclassified-stripe-writes:/m);
     expect(r.stdout ?? "").toContain("terminal.readers.create");
   });
+  it("a platform fee, or its return, can be sent from one place each; only the test fakes may also answer with one (HON-90)", () => {
+    const real = spawnSync("node", [SCRIPT_PATH], { cwd: REPO_ROOT, encoding: "utf8" }).stdout ?? "";
+    expect(real).toMatch(/^PASS applicationFees\.createRefund: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/billing\/platform-fee-settlement\.ts:1$/m);
+    expect(real).toMatch(/^PASS application fee on a charge: 3 occurrence\(s\), all in allowlisted file\(s\): .*lib\/billing\/session-payment-charge\.ts:1/m);
+    for (const [file, code, rule] of [
+      ["lib/subscriptions/x.ts", "const p = { application_fee_percent: 1 };\n", "application fee on a charge"],
+      ["lib/billing/x.ts", "const p = { application_fee_amount: 50 };\n", "application fee on a charge"],
+      ["lib/billing/x.ts", "await stripe.applicationFees.createRefund(id, {});\n", "applicationFees.createRefund"],
+    ]) {
+      const r = runAgainst(file, code);
+      expect(r.status).not.toBe(0);
+      expect(r.stdout ?? "").toContain(`FAIL ${rule}: `);
+    }
+  });
   it("hard-fails on an unclassified browser Stripe write (confirmPayment)", () => {
     const r = runAgainst("app/z.tsx", "const { error } = await stripe.confirmPayment({});\n");
     expect(r.status).not.toBe(0);
