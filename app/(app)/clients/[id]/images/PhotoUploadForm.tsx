@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 import { runUploadBatch, selectUploads, type SelectedUpload, type UploadFileResult } from "@/lib/images/upload-batch";
@@ -58,6 +59,8 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const [retryPending, setRetryPending] = useState(false);
   const [firstDraft, setFirstDraft] = useState(() => photoDetailsFromRow({}));
   const [detailsByUpload, setDetailsByUpload] = useState<Record<string, UploadPhotoDetails>>({});
+  // Constraint: a retry names the details a failed attempt may have stored, so it never replaces someone else's edit.
+  const sentBefore = useRef<Record<string, PhotoDetails>>({});
 
   const hasSessions = sessionOptions.length > 0;
   const [contextKind, setContextKind] = useState<PhotoContextKind>("client");
@@ -124,10 +127,19 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
           fd.set("photoSide", details.side);
           fd.set("photoTakenOn", details.takenOn);
           if (details.kind !== undefined || batchStage) fd.set("photoKind", details.kind ?? batchStage);
+          const before = sentBefore.current[file.uploadId];
+          if (before) fd.set("photoSentBefore", JSON.stringify(before));
         }
         fd.set("uploadId", file.uploadId);
         fd.set("file", file.file);
-        return uploadTreatmentImageAction(fd);
+        const sent = { ...(details ?? photoDetailsFromRow({})), kind: details?.kind ?? batchStage };
+        return uploadTreatmentImageAction(fd).then((result) => {
+          if (!result.ok) sentBefore.current[file.uploadId] ??= sent;
+          return result;
+        }, (error: unknown) => {
+          sentBefore.current[file.uploadId] = sent;
+          throw error;
+        });
       },
       onProgress: setFileResults,
     });
@@ -148,6 +160,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   return (
     <>
         <form onSubmit={onUpload} className="mt-3 flex flex-col gap-3">
+          <OnlyOnceStarted>
           {hasSessions ? (
             <fieldset disabled={uploading} className="flex flex-col gap-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
               <legend className="px-1 text-xs font-medium text-neutral-500">
@@ -372,6 +385,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
                 : "Attach image"}
           </Button>
           </div>
+          </OnlyOnceStarted>
           {fileResults.length > 0 && (
             <ul className="mt-3 flex flex-col gap-1">
               {fileResults.map((f, i) => (
