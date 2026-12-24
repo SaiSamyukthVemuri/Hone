@@ -150,7 +150,6 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "app/admin/studios/[id]/access-ending-actions.ts",
       "app/admin/studios/[id]/agreement-section.tsx",
       "app/admin/studios/[id]/end-access/page.tsx",
-      "app/admin/studios/[id]/offer/page.tsx",
       "app/admin/studios/[id]/subscription-section.tsx",
       "app/admin/studios/offer-wizard.tsx",
       "app/admin/subscriptions/page.tsx",
