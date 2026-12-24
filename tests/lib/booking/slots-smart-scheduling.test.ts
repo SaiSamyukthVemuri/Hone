@@ -315,12 +315,14 @@ describe("smart scheduling: shared generator / source pins", () => {
 
   it("public booking + re-verify use the SAME getAvailableSlots generator", () => {
     // fetchPublicSlotsAction (display) and publicBookAppointmentAction (re-verify)
-    // both call getAvailableSlots, so a shown slot is generated identically to
-    // the bookable check.
-    expect(ACTIONS).toMatch(/getAvailableSlots/);
+    // both call getPublicSlots (HON-48), whose one generator is getAvailableSlots,
+    // so a shown slot is generated identically to the bookable check.
+    const HELPER = readFileSync(path.resolve(__dirname, "../../../lib/booking/public-slots.ts"), "utf8");
     expect(ACTIONS).toMatch(/publicBookAppointmentAction/);
-    const calls = (ACTIONS.match(/getAvailableSlots\(/g) ?? []).length;
+    expect(ACTIONS).not.toMatch(/await getAvailableSlots\(/);
+    const calls = (ACTIONS.match(/getPublicSlots\(/g) ?? []).length;
     expect(calls).toBeGreaterThanOrEqual(2);
+    expect((HELPER.match(/getAvailableSlots\(/g) ?? []).length).toBe(1);
   });
 
   it("the generator no longer uses a fixed 15-minute grid step", () => {

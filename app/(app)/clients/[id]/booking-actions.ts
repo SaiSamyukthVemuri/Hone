@@ -1,5 +1,6 @@
 "use server";
 
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import {
@@ -87,11 +88,12 @@ export async function fetchSlotsForClientBookingAction(params: {
           studio.default_appointment_duration_minutes,
         buffer_minutes: studio.buffer_minutes,
         practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+        practitioner_hours_enabled: studio.practitioner_hours_enabled,
       },
       params.date,
       service.default_duration_minutes,
       undefined,
-      capacityOn ? target : null,
+      practitionerHoursOn(studio) ? target : null,
       INTERNAL_SLOT_PACKING,
     );
     return { ok: true, slots };

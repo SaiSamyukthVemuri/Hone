@@ -1,0 +1,13 @@
+{
+  "pr": 2432,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0563_set_service_practitioners_locked.sql",
+    "supabase/migrations/0564_practitioner_self_availability.sql",
+    "supabase/migrations/0565_practitioner_hours_switch.sql",
+    "supabase/migrations/0566_no_preference_eligible_availability.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Booking offers Any available times under the 0565 switch and the 0566 rules, and the settings screens call the 0563 and 0564 commands; apply 0563 to 0566 in order before this application change ships.",
+  "release_receipt": "01-ops/2432-release-receipt.json"
+}
