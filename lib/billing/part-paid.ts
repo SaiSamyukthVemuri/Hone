@@ -6,6 +6,7 @@ import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 export const PART_PAID_LABEL = "Part paid";
 export const PAYMENT_NOT_CONFIRMED_LABEL = "Payment not confirmed";
 export const BALANCE_OWING_LABEL = "Balance owing";
+export const NO_SECOND_PAYMENT_NOTE = "Hone cannot record another payment for this visit yet.";
 
 export type PartPaid = {
   totalCents: number;

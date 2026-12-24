@@ -434,12 +434,15 @@ export function billedOutstanding(
   return { kind: "owed", outstandingCents: owed, currency: cur, quoteCents: bill.totalCents, cardKeptCents: cardKept, collectedCents: collected };
 }
 
+export const billedUnconfirmedCents = (bill: BilledVisitRows): number =>
+  bill.externals.filter((e) => e.state === "pending_confirmation").reduce((n, e) => n + e.amountCents, 0);
+
 export function billedPartPaid(bill: BilledVisitRows, owedCents: number): PartPaid | null {
   return partPaid({
     totalCents: bill.totalCents,
     owedCents,
     returnedCents: bill.refunds.filter((r) => r.status === "succeeded" && r.kind !== "price_reduction" && !r.uncounted).reduce((n, r) => n + r.amountCents, 0),
-    unconfirmedCents: bill.externals.filter((e) => e.state === "pending_confirmation").reduce((n, e) => n + e.amountCents, 0),
+    unconfirmedCents: billedUnconfirmedCents(bill),
   });
 }
 

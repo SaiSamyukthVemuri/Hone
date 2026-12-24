@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { AmountUnavailableReason } from "@/lib/billing/outstanding-balance";
 import type { PartPaid } from "@/lib/billing/part-paid";
 import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { createClient } from "@/lib/supabase/server";
@@ -14,7 +15,7 @@ export const OUTSTANDING_SCAN_BATCH = 600;
 export const OUTSTANDING_SCAN_LIMIT = 6000;
 export const OUTSTANDING_PAGE_SIZE = 50;
 
-export type OutstandingVisit = { appointmentId: string; endsAt: string; outstandingCents: number; currency: string; atCurrentPrice: boolean; tax: RecordedTax | null; settledCents: number; partPaid: PartPaid | null };
+export type OutstandingVisit = { appointmentId: string; endsAt: string; outstandingCents: number; currency: string; atCurrentPrice: boolean; tax: RecordedTax | null; settledCents: number; partPaid: PartPaid | null; unconfirmedCents: number; secondPaymentBlocked: boolean };
 
 export type OutstandingClient = {
   clientId: string;
@@ -24,7 +25,7 @@ export type OutstandingClient = {
   visits: OutstandingVisit[];
 };
 
-export type UnverifiableVisit = { appointmentId: string; clientId: string; clientName: string; endsAt: string };
+export type UnverifiableVisit = { appointmentId: string; clientId: string; clientName: string; endsAt: string; reason: AmountUnavailableReason };
 
 export type OutstandingLoad =
   | { ok: false }
@@ -89,12 +90,12 @@ export function groupOutstanding(outcomes: ReadonlyArray<FinishedVisitOutcome>):
   const unverifiable: UnverifiableVisit[] = [];
   for (const o of outcomes) {
     if (o.balance.kind === "unverifiable") {
-      unverifiable.push({ appointmentId: o.visit.id, clientId: o.clientId, clientName: o.clientName, endsAt: o.visit.ends_at });
+      unverifiable.push({ appointmentId: o.visit.id, clientId: o.clientId, clientName: o.clientName, endsAt: o.visit.ends_at, reason: o.balance.reason });
       continue;
     }
     const owed = o.balance;
     const row = byClient.get(o.clientId) ?? { clientId: o.clientId, clientName: o.clientName, totals: [], oldestEndsAt: o.visit.ends_at, visits: [] };
-    row.visits.push({ appointmentId: o.visit.id, endsAt: o.visit.ends_at, outstandingCents: owed.outstandingCents, currency: owed.currency, atCurrentPrice: o.atCurrentPrice, tax: o.tax, settledCents: o.settledCents, partPaid: o.partPaid });
+    row.visits.push({ appointmentId: o.visit.id, endsAt: o.visit.ends_at, outstandingCents: owed.outstandingCents, currency: owed.currency, atCurrentPrice: o.atCurrentPrice, tax: o.tax, settledCents: o.settledCents, partPaid: o.partPaid, unconfirmedCents: o.unconfirmedCents, secondPaymentBlocked: o.secondPaymentBlocked });
     const total = row.totals.find((t) => t.currency === owed.currency);
     if (total) total.cents += owed.outstandingCents;
     else row.totals.push({ currency: owed.currency, cents: owed.outstandingCents });

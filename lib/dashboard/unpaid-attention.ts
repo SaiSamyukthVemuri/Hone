@@ -6,13 +6,14 @@ import { todayInTz } from "@/lib/booking/tz";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
-import { outstandingForAppointment } from "@/lib/billing/outstanding-balance";
+import { amountUnavailableReason, outstandingForAppointment, type AmountUnavailableReason } from "@/lib/billing/outstanding-balance";
 import { partPaid, type PartPaid } from "@/lib/billing/part-paid";
 import { readRecordedTaxLines, taxOnRecordedFee, type RecordedTax, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
 import type { UnpaidVisit } from "./needs-attention-model";
 import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
-import { billedOutstanding, billedPartPaid } from "@/lib/billing/visit-payments-core";
+import { billedOutstanding, billedPartPaid, billedUnconfirmedCents } from "@/lib/billing/visit-payments-core";
+import { isExternallyCollected } from "@/lib/billing/settlement-types";
 import { readBilledVisits } from "@/lib/billing/billed-visits";
 
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
@@ -23,7 +24,7 @@ export type UnpaidAttention = Omit<UnpaidVisit, "balance"> & {
 };
 
 export type UnpaidLoad =
-  | { ok: true; items: Array<UnpaidAttention & { partPaid: PartPaid | null }>; notReturned: number; windowDays: number | null; unlisted: number }
+  | { ok: true; items: Array<UnpaidAttention & { partPaid: PartPaid | null; secondPaymentBlocked: boolean }>; notReturned: number; windowDays: number | null; unlisted: number }
   | { ok: false };
 
 export type FinishedVisitRow = {
@@ -42,11 +43,13 @@ export type FinishedVisitOutcome = {
   visit: FinishedVisitRow;
   clientId: string;
   clientName: string;
-  balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unverifiable" };
+  balance: { kind: "owed"; outstandingCents: number; currency: string } | { kind: "unverifiable"; reason: AmountUnavailableReason };
   atCurrentPrice: boolean;
   tax: RecordedTax | null;
   settledCents: number;
   partPaid: PartPaid | null;
+  unconfirmedCents: number;
+  secondPaymentBlocked: boolean;
 };
 
 export async function loadUnpaidAttention(opts: {
@@ -100,6 +103,7 @@ export async function loadUnpaidAttention(opts: {
       endsAt: o.visit.ends_at,
       balance: o.balance,
       partPaid: o.partPaid,
+      secondPaymentBlocked: o.secondPaymentBlocked,
     });
   }
   const examinedCapped = appts.length >= UNPAID_ROW_CAP * 3;
@@ -232,8 +236,9 @@ export async function evaluateFinishedVisits(
     const bill = billed.get(a.id);
     if (bill && a.status === "completed" && Date.parse(a.ends_at) <= Date.parse(nowIso)) {
       const unprovenForms = [...(unproven.get(a.id) ?? [])].filter((f) => !(bill.cards && f === "deleted_session_charge"));
-      if (unprovenForms.length > 0) return { kind: "amount_unavailable" as const };
-      return billedOutstanding(bill, bill.cards ?? cardsByAppt.get(a.id) ?? []);
+      if (unprovenForms.length > 0) return { kind: "amount_unavailable" as const, reason: "payment_unresolved" as const };
+      const owed = billedOutstanding(bill, bill.cards ?? cardsByAppt.get(a.id) ?? []);
+      return owed.kind === "amount_unavailable" ? { ...owed, reason: "payment_unresolved" as const } : owed;
     }
     let quoteCents: number | null = null;
     const recorded = settledQuote.get(a.id);
@@ -249,7 +254,7 @@ export async function evaluateFinishedVisits(
       });
       quoteCents = r.kind === "resolved" ? r.amountCents : r.kind === "free" ? 0 : null;
     }
-    return outstandingForAppointment({
+    const input = {
       status: a.status,
       endsAt: a.ends_at,
       now: nowIso,
@@ -259,7 +264,9 @@ export async function evaluateFinishedVisits(
       cards: cardsByAppt.get(a.id) ?? [],
       settlements: settlements.get(a.id) ?? [],
       unprovenMoney: [...(unproven.get(a.id) ?? [])],
-    });
+    };
+    const owed = outstandingForAppointment(input);
+    return owed.kind === "amount_unavailable" ? { ...owed, reason: amountUnavailableReason(input) } : owed;
   };
 
   const owedIds = appts.filter((a) => evaluate(a).kind === "owed").map((a) => a.id);
@@ -289,11 +296,13 @@ export async function evaluateFinishedVisits(
       balance:
         result.kind === "owed"
           ? { kind: "owed", outstandingCents: result.outstandingCents, currency: result.currency.toLowerCase() }
-          : { kind: "unverifiable" },
+          : { kind: "unverifiable", reason: result.reason },
       atCurrentPrice: !billed.has(a.id) && !settledQuote.has(a.id),
       tax,
       settledCents: result.kind === "owed" ? totalCents - result.outstandingCents : 0,
       partPaid: result.kind !== "owed" ? null : bill ? billedPartPaid(bill, result.outstandingCents) : partPaid({ totalCents, owedCents: result.outstandingCents }),
+      unconfirmedCents: bill ? billedUnconfirmedCents(bill) : 0,
+      secondPaymentBlocked: !bill && (settlements.get(a.id) ?? []).some((s) => isExternallyCollected(s.method)),
     });
   }
   return { ok: true, outcomes };

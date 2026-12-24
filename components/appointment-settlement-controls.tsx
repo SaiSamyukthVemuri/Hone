@@ -22,7 +22,7 @@ import {
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { formatCadFromCents } from "@/lib/billing/cad-amount";
-import { balanceOwingText, PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL, settledPayment } from "@/lib/billing/part-paid";
+import { balanceOwingText, NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL, settledPayment } from "@/lib/billing/part-paid";
 import { formatRecordedTax, type RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
@@ -140,6 +140,7 @@ export function AppointmentSettlementControls({
         {part && <p data-testid="settled-part-paid" className="mt-1 font-medium tabular-nums">{partPaidText(part)}</p>}
         {payment?.kind === "nothing_paid" && <p className="mt-1 font-medium tabular-nums">{balanceOwingText(payment.totalCents)}</p>}
         {taxText && <p data-testid="settled-fee-tax" className="mt-1">{taxText}</p>}
+        {(part || payment?.kind === "nothing_paid") && <p data-testid="settled-no-second-payment" className="mt-1">{NO_SECOND_PAYMENT_NOTE}</p>}
         <p className="mt-1 text-neutral-500 dark:text-neutral-400">
           Recorded by the studio, not verified by Hone.
           {isOwner

@@ -2,10 +2,13 @@ import Link from "next/link";
 import { CheckoutButton } from "@/components/checkout-button";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { loadOutstandingBalances, pageOf, type OutstandingClient, type OutstandingVisit } from "@/lib/billing/outstanding-list";
-import { PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
+import type { AmountUnavailableReason } from "@/lib/billing/outstanding-balance";
+import { NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, unconfirmedText } from "@/lib/billing/part-paid";
 import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
+import { FEE_NOT_RECORDED_COPY, UNKNOWN_REASON_COPY } from "@/lib/finance/statement-document";
 import { splitCurrency } from "@/lib/finance/statement-money";
+import { REFUNDED_LABEL, unknownReasonLabel } from "@/lib/finance/statement-screen";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export const dynamic = "force-dynamic";
@@ -24,6 +27,13 @@ function money(cents: number, currency: string): string {
 
 function taxLine(v: OutstandingVisit): string | null {
   return formatRecordedTax(v.tax, (c) => splitCurrency(money(c, v.currency)).amount, v.settledCents);
+}
+
+function whyNotCounted(reason: AmountUnavailableReason): string {
+  if (reason === "refunded") return REFUNDED_LABEL;
+  if (reason === "fee_not_recorded") return FEE_NOT_RECORDED_COPY;
+  if (reason === "no_payment_record") return `${UNKNOWN_REASON_COPY.no_payment_record} · ${FEE_NOT_RECORDED_COPY}`;
+  return unknownReasonLabel(reason);
 }
 
 function totalLine(c: OutstandingClient): string {
@@ -117,9 +127,17 @@ function OutstandingBody({
                             {PART_PAID_LABEL} · {partPaidText(v.partPaid)}
                           </span>
                         )}
+                        {!v.partPaid && v.unconfirmedCents > 0 && (
+                          <span data-testid="outstanding-visit-unconfirmed" className="block tabular-nums">{unconfirmedText(v.unconfirmedCents)}</span>
+                        )}
+                        {v.secondPaymentBlocked && <span data-testid="outstanding-visit-no-second-payment" className="block">{NO_SECOND_PAYMENT_NOTE}</span>}
                         {v.tax && <span data-testid="outstanding-visit-tax" className="block text-xs text-fg-muted">{taxLine(v)}</span>}
                       </span>
-                      <CheckoutButton appointmentId={v.appointmentId} status="completed" label="Collect" variant="compact" />
+                      {v.secondPaymentBlocked ? (
+                        <Link href={`/calendar/${v.appointmentId}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">Open visit</Link>
+                      ) : (
+                        <CheckoutButton appointmentId={v.appointmentId} status="completed" label="Collect" variant="compact" />
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -151,7 +169,7 @@ function OutstandingBody({
           <ul className="flex flex-col gap-1 text-sm">
             {load.unverifiable.map((u) => (
               <li key={u.appointmentId} className="flex flex-wrap items-center justify-between gap-2">
-                <span>{u.clientName} · ended {fmtDate(u.endsAt, timezone)} · {PAYMENT_NOT_CONFIRMED_LABEL}</span>
+                <span>{u.clientName} · ended {fmtDate(u.endsAt, timezone)} · {whyNotCounted(u.reason)}</span>
                 <Link href={`/calendar/${u.appointmentId}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">Open visit</Link>
               </li>
             ))}
