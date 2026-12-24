@@ -672,6 +672,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/subscriptions/page.tsx",
+    purpose: "Operator-only list of Hone's own subscriptions, with studio names, and of payments on hold.",
+    why: "No practitioner session, and the billing tables have no client grant: the rows come from service-role-only read commands. Gated by the platform admin check before any read; it writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/subscription-section.tsx",
+    purpose: "Operator-only section with one studio's Hone subscription.",
+    why: "No practitioner session; it calls the platform admin check itself before the read, passes the studio of the page to a service-role-only read command and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "lib/admin/studios.ts",
     purpose: "Operator-only facts of every studio for the directory and the Overview: name, owner, invitation, plan, state and last work.",
     why: "Cross-studio by design. It calls the platform admin check before the service client exists, reads counts and times only, never a client or a visit, and writes nothing.",

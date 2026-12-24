@@ -1068,6 +1068,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform directory of all studios, cross-studio.",
   },
   {
+    route: "/admin/subscriptions",
+    reason: "Platform list of Hone's own subscriptions, cross-studio.",
+  },
+  {
     route: "/admin/studios/new",
     reason: "Platform studio provisioning, cross-studio.",
   },

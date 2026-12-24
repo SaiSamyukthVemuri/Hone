@@ -9,6 +9,7 @@ const PAGES = [
   { href: "/admin", label: "Overview" },
   { href: "/admin/studios", label: "Studios" },
   { href: "/admin/onboarding", label: "Onboarding" },
+  { href: "/admin/subscriptions", label: "Subscriptions" },
   { href: "/admin/revenue", label: "Revenue" },
   { href: "/admin/taxes", label: "Taxes" },
   { href: "/admin/ops-alerts", label: "Operations" },

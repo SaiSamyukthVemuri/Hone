@@ -12,6 +12,7 @@ import { PageHeader } from "@/components/ui/page-header";
 import { loadStudioCommercial } from "@/lib/commercial/server";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 import { AgreementSection } from "./agreement-section";
+import { SubscriptionSection } from "./subscription-section";
 import { AdminModeBadge } from "@/app/admin/mode-badge";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ResendWelcomeButton } from "./ResendWelcomeButton";
@@ -197,6 +198,10 @@ export default async function AdminStudioPage({
       </section>
 
       <AgreementSection studioId={studio.id} commercial={commercial} frontDesk={frontDesk} />
+
+      <Suspense fallback={<p role="status">Loading the subscription…</p>}>
+        <SubscriptionSection studioId={studio.id} />
+      </Suspense>
 
       <section>
         <h2 className="mb-3 text-lg font-semibold tracking-tight">Counts</h2>
