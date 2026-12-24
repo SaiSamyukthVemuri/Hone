@@ -17,7 +17,7 @@ export const REASON_MIN = 10;
 export const REASON_MAX = 500;
 
 export const SUPPORT_STATES = {
-  waiting: { label: "Waiting for the owner", tone: "warning" },
+  waiting: { label: "Waiting for an answer", tone: "warning" },
   open: { label: "Open", tone: "success" },
   refused: { label: "Refused", tone: "neutral" },
   withdrawn: { label: "Taken back by Hone", tone: "neutral" },

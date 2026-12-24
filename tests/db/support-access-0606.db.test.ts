@@ -9,7 +9,8 @@ afterAll(closePool);
 const op = [OPERATOR.id, OPERATOR.email];
 const OTHER = ["00000000-0000-4000-8000-00000000a0b2", "second@harness.local"];
 const ALL = ["schedule", "settings", "messages"];
-const server = async (sql: string, p: unknown[]) => (await asRole("service_role", (q) => q(sql, p))).rows[0].r;
+/** The app's server role, kept on success: asRole always rolls back. */
+const server = (sql: string, p: unknown[]) => adminTx(async (q) => { await q("set local role service_role"); return (await q(sql, p)).rows[0].r; });
 const ask = (s: SeededStudio, parts = ALL, minutes = 30, reason = "The booking page shows no free times") =>
   server("select public.request_support_access($1,$2,$3,$4,$5,$6) as r", [s.studioId, reason, parts, minutes, ...op]);
 const look = (studio: string, session: string, part: string, who = op) => server("select public.open_support_part($1,$2,$3,$4,$5) as r", [studio, session, part, ...who]);
@@ -246,7 +247,7 @@ describe("0606: the way back", () => {
       await q("alter table public.hone_support_views disable trigger user; alter table public.hone_support_sessions disable trigger user; delete from public.hone_support_views; delete from public.hone_support_sessions; alter table public.hone_support_views enable trigger user; alter table public.hone_support_sessions enable trigger user;");
       const before = await objects(q);
       await q(inTransaction(DOWN));
-      expect(await objects(q)).toEqual(before.filter((o) => !/support/.test(o.name)));
+      expect(await objects(q)).toEqual(before.filter((o) => !/hone_support|my_support|open_support_part|support_(access|request)/.test(o.name)));
       await q(inTransaction(UP));
       expect(await objects(q)).toEqual(before);
       throw undone;

@@ -33,7 +33,7 @@ export default async function SupportAccessPage({ searchParams }: { searchParams
           ) : null}
           <section>
             <h3 className="mb-3 text-base font-semibold">History</h3>
-            {past.length === 0 ? <p className="text-sm text-fg-muted">{before ? "Nothing older." : "Hone support has not looked at your studio."}</p>
+            {past.length === 0 ? <p className="text-sm text-fg-muted">{before ? "Nothing older." : live.length > 0 ? "Nothing earlier." : "Hone support has not looked at your studio."}</p>
               : <ul className={LIST}>{past.map((session) => <SupportRecord key={session.id} session={session} timeZone={studio.timezone} />)}</ul>}
             {history.more ? <Link href={`/settings/support-access?before=${encodeURIComponent(history.sessions.at(-1)!.askedAt)}`} className={buttonClasses({ className: "mt-3" })}>Show older</Link> : null}
           </section>
