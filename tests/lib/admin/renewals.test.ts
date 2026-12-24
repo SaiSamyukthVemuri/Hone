@@ -20,8 +20,8 @@ describe("renewals from Stripe", () => {
     expect(read.live).toBe(false);
     expect(read.answer!.of.get("sub_1")).toEqual({ renewsAt: new Date(1_800_000_000_000).toISOString(), monthlyCents: 4900, currency: "usd" });
     expect(read.answer!.of.get("sub_2")!.renewsAt).toBeNull();
-    const list = [subscription(), subscription({ subscription: "sub_2", status: "canceling" }), subscription({ subscription: "sub_3", status: "canceled" }), subscription({ subscription: "sub_4", status: "paused" })];
-    expect(monthlyTotal(list, read.answer)).toBe(9800);
+    const list = [subscription(), subscription({ subscription: "sub_2", status: "canceling" }), subscription({ subscription: "sub_3", status: "canceled" }), subscription({ subscription: "sub_1", status: "paused" })];
+    expect(monthlyTotal(list, read.answer)).toBe(14700);
     expect(monthlyTotal([], read.answer)).toBe(0);
   });
 

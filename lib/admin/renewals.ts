@@ -54,7 +54,7 @@ export function monthlyTotal(subscriptions: readonly StudioSubscription[], renew
   if (!renewals) return null;
   let total = 0;
   for (const sub of subscriptions) {
-    if (sub.status === "canceled" || sub.status === "paused") continue;
+    if (sub.status === "canceled") continue;
     const renewal = renewals.of.get(sub.subscription);
     if (!renewal || renewal.monthlyCents === null || renewal.currency !== "usd") return null;
     total += renewal.monthlyCents;
