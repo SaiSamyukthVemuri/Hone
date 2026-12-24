@@ -10,8 +10,8 @@ import { adminQuery, asRole, asUser, closePool, seedMember, seedSession, seedStu
 const LIVE: LiveAccess = {
   deskOpen: true,
   gates: {
-    owner: { clientBilling: true, moneyReports: true, blockTime: true, studioSettings: true, team: true, studioDownload: true },
-    practitioner: { clientBilling: false, moneyReports: false, blockTime: false, studioSettings: false, team: false, studioDownload: false },
+    owner: { clientBilling: true, moneyReports: true, blockTime: true, ownHours: true, studioSettings: true, team: true, studioDownload: true },
+    practitioner: { clientBilling: false, moneyReports: false, blockTime: false, ownHours: false, studioSettings: false, team: false, studioDownload: false },
   },
   settingsPages: { owner: [], practitioner: [] },
 };

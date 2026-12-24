@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect } from "react";
 import type { AppointmentWithPractitionerColor } from "@/lib/booking/queries";
-import { formatTimeForStudio, localDateString, type TimeFormat } from "@/lib/booking/tz";
+import { formatTimeForStudio, type TimeFormat } from "@/lib/booking/tz";
 import { appointmentDisplayStatus } from "./appointment-display-status";
 import { timeRangeLabel, weekdayLabel, monthDayLabel } from "./calendar-format";
 import { MoveAppointmentButton } from "./MoveAppointmentButton";
@@ -20,7 +20,13 @@ type Props = {
 };
 
 function dayLabel(iso: string, tz: string): string {
-  const local = localDateString(new Date(iso), tz);
+  const local = new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: undefined,
+  }).format(new Date(iso));
   const dow = new Date(`${local}T12:00:00Z`).getUTCDay();
   return `${weekdayLabel(dow)}, ${monthDayLabel(local)}`;
 }

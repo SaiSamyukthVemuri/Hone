@@ -16,6 +16,7 @@ import {
 } from "./booking-actions";
 import { buttonClasses } from "@/components/ui/button";
 import { bookAppointmentForClientAction } from "../../calendar/actions";
+import { utcInstantFromLocal } from "@/lib/booking/tz";
 
 type Slot = { start: string; end: string; startLabel: string };
 
@@ -37,6 +38,7 @@ export function BookAppointment({
   clientId,
   services,
   defaultDate,
+  timezone,
   isOwner,
   practitionerCapacityEnabled,
   currentPractitionerId,
@@ -74,7 +76,6 @@ export function BookAppointment({
   const [loadingPractitioners, startLoadingPractitioners] = useTransition();
   const eligibleReq = useRef(0);
   const slotReq = useRef(0);
-  const latestDate = useRef(defaultDate);
 
   function resolveDefaultTarget(
     list: EligiblePractitioner[],
@@ -89,7 +90,6 @@ export function BookAppointment({
     setError(null);
     setPickedSlot(null);
     const req = ++slotReq.current;
-    if (!nextDate) return setSlots([]);
     startLoading(async () => {
       const r = await fetchSlotsForClientBookingAction({
         serviceId: nextServiceId,
@@ -133,7 +133,7 @@ export function BookAppointment({
         setPickedSlot(null);
         return;
       }
-      loadSlots(nextServiceId, latestDate.current, nextTarget);
+      loadSlots(nextServiceId, nextDate, nextTarget);
     });
   }
 
@@ -165,8 +165,7 @@ export function BookAppointment({
   }
   function handleDate(v: string) {
     setDate(v);
-    latestDate.current = v;
-    if (serviceId) loadSlots(serviceId, v, target);
+    if (serviceId && v) loadSlots(serviceId, v, target);
   }
   function handleTarget(v: string) {
     setTarget(v);
@@ -192,8 +191,8 @@ export function BookAppointment({
     fd.set("notes", notes);
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideActive) {
-      fd.set("local_date", date);
-      fd.set("local_time", overrideTime);
+      const utc = utcInstantFromLocal(date, overrideTime, timezone);
+      fd.set("starts_at", utc.toISOString());
       fd.set("allow_outside_availability", "true");
     } else {
       if (!pickedSlot) return;
@@ -437,7 +436,7 @@ export function BookAppointment({
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => handleConfirm()}
+            onClick={handleConfirm}
             disabled={!canConfirm || booking}
             className="rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >

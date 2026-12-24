@@ -3,7 +3,6 @@
 import { useEffect, useState, useTransition } from "react";
 import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
 import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
-import { todayInTz } from "@/lib/booking/tz";
 import {
   fetchNextAvailableDateForRescheduleAction,
   fetchRescheduleSlotsAction,
@@ -49,13 +48,22 @@ type Props = {
   presentedPolicyHash: string | null;
 };
 
+function todayInStudio(tz: string): string {
+  return new Intl.DateTimeFormat("en-CA", {
+    timeZone: tz,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).format(new Date());
+}
+
 function horizonInStudio(
   tz: string,
   months: number,
 ): { min: string; max: string } {
   const safeMonths =
     Number.isInteger(months) && months >= 1 && months <= 12 ? months : 3;
-  const min = todayInTz(tz);
+  const min = todayInStudio(tz);
   const [y, m, d] = min.split("-").map(Number);
   const noon = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
   noon.setUTCDate(noon.getUTCDate() + safeMonths * 31);
@@ -372,6 +380,16 @@ export function RescheduleForm({
           {blockedReason}
         </p>
       )}
+      <SameDayWarningDialog
+        warning={sameDay?.warning ?? null}
+        audience="client"
+        pending={submitting}
+        onKeepBoth={(ack) => sameDay && send(sameDay.slot, ack)}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPicked(null);
+        }}
+      />
       <p className="text-sm text-neutral-600">
         Your current appointment stays booked until the new time is confirmed.
       </p>

@@ -1463,7 +1463,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   dismiss_attention_item: "-u-D",
   edit_appointment: "--sD",
   edit_session_started_at: "-u-D,-u-D",
-  edit_appointment: "--sD",
   ensure_unspecified_machine: "-u-D",
   ensure_visit_bill: "-u-D",
   expire_hone_checkout: "--sD",

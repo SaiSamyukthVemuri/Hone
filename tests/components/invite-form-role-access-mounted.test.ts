@@ -9,7 +9,7 @@ const { roleAccessByRole } = await import("@/lib/team/role-access");
 const { invitePractitionerAction } = await import("@/app/(app)/settings/team/actions");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const gates = (on: boolean) => ({ clientBilling: on, moneyReports: on, blockTime: on, studioSettings: on, team: on, studioDownload: on });
+const gates = (on: boolean) => ({ clientBilling: on, moneyReports: on, blockTime: on, ownHours: on, studioSettings: on, team: on, studioDownload: on });
 const roleAccess = roleAccessByRole({ deskOpen: true, gates: { owner: gates(true), practitioner: gates(false) }, settingsPages: { owner: ["Team"], practitioner: ["Profile"] } });
 
 let root: ReturnType<typeof createRoot> | null = null;

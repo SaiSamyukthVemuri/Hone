@@ -146,7 +146,6 @@ type ReschedulableOriginal = {
   rpc_token_hash: string;
   duration_minutes: number;
   practitioner_id: string | null;
-  starts_at: string;
   portal_enabled: boolean;
   starts_at: string;
 };
@@ -240,7 +239,6 @@ async function assertReschedulableOriginal(
       rpc_token_hash: resolved.rpc_token_hash,
       duration_minutes: data.duration_minutes,
       practitioner_id: data.practitioner_id ?? null,
-      starts_at: data.starts_at,
       portal_enabled: selfService.policy.portal,
       starts_at: data.starts_at,
     },

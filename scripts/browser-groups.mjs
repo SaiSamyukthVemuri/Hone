@@ -210,7 +210,6 @@ export const BROWSER_GROUPS = {
       "resp-client-intake-01-nav-ack.spec.ts",
       "ui-r01-interaction-foundations.spec.ts",
       "ui-r02-danger-press.spec.ts",
-      "section-press.spec.ts",
       "ux01-quick-wins.spec.ts",
       "ui02-status-text-equivalent.spec.ts",
       "ui04-unarchive-pending.spec.ts",

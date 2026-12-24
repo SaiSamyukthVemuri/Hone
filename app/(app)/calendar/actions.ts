@@ -234,19 +234,6 @@ export async function bookAppointmentForClientAction(
     }
   }
 
-  const sameDay = await checkSameDay(supabase, {
-    studioId: studio.id,
-    clientId,
-    timezone: studio.timezone,
-    proposedStart: start,
-    durationMinutes: effectiveDurationMinutes,
-    ack: sameDayAckFrom(formData),
-    audience: "staff",
-  });
-  if (sameDay.kind === "warn") {
-    return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
-  }
-
   if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
     return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
   }

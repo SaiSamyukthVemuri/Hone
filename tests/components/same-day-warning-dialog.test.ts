@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { describeSameDay, type SameDayWarning } from "@/lib/booking/same-day-shared";
-import { adoptStudioClock } from "@/lib/booking/studio-clock";
 
 const { act, createElement } = await import("react");
 const { createRoot } = await import("react-dom/client");
@@ -24,20 +23,6 @@ describe("same-day copy", () => {
       { label: "New appointment", time: "11:30 PM", duration: "1 hr 30 min", detail: null },
       { label: "Already booked", time: "9:00 AM", duration: "30 min", detail: null },
     ]);
-  });
-
-  it("shows the studio's time, not the hour an out-of-date browser would work out", () => {
-    // The server says Chicago stays on UTC-5 all winter; the rules built into this runtime say UTC-6.
-    const timezone = "America/Chicago";
-    adoptStudioClock({ timeZone: timezone, until: Date.UTC(2031, 0, 1), offsets: [[0, -300]] });
-    const winter: SameDayWarning = {
-      ...warning,
-      localDate: "2030-01-15",
-      timezone,
-      proposed: { startsAt: "2030-01-15T22:00:00.000Z", durationMinutes: 60 },
-      existing: [{ startsAt: "2030-01-15T17:30:00.000Z", durationMinutes: 30 }],
-    };
-    expect(describeSameDay(winter, "client").lines.map((line) => line.time)).toEqual(["5:00 PM", "12:30 PM"]);
   });
 
   it("addresses staff about the client, and has no em dashes or internal codes", () => {
