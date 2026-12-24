@@ -2,9 +2,11 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { Presence } from "@/components/motion/presence";
 import { PendingLink } from "@/components/pending-link";
 import { cx, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS } from "@/components/ui/control-base";
 import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/nav/business-menu";
+import { isCurrentSection } from "./PrimaryNavLink";
 
 export function BusinessMenu() {
   const pathname = usePathname();
@@ -56,7 +58,7 @@ export function BusinessMenu() {
         aria-current={current ? "page" : undefined}
         onClick={() => setOpen(!open)}
         className={cx(
-          "flex items-center gap-1 rounded-md px-3 py-2",
+          "flex min-h-11 items-center gap-1 rounded-md px-3 py-2 pointer-fine:min-h-0",
           current
             ? `bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100 ${NAV_ROW_FOCUS}`
             : NAV_ROW_FEEDBACK,
@@ -76,34 +78,38 @@ export function BusinessMenu() {
           />
         </svg>
       </button>
-      {open && (
-        <div
-          id="business-menu-panel"
-          role="group"
-          aria-label="Business"
-          className="absolute left-0 z-40 mt-2 flex w-56 flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-        >
-          {BUSINESS_MENU_ITEMS.map((item) => {
-            const here = pathname === item.href || (pathname?.startsWith(`${item.href}/`) ?? false);
-            return (
-              <PendingLink
-                key={item.href}
-                href={item.href}
-                data-testid={item.testId}
-                pendingLabel={`Opening ${item.label}…`}
-                aria-current={here ? "page" : undefined}
-                onClick={here ? () => setOpen(false) : undefined}
-                className={cx(
-                  "flex min-h-[40px] items-center rounded-md px-3 py-2",
-                  here ? `bg-neutral-100 dark:bg-neutral-800 ${NAV_ROW_FOCUS}` : NAV_ROW_FEEDBACK,
-                )}
-              >
-                {item.label}
-              </PendingLink>
-            );
-          })}
-        </div>
-      )}
+      <Presence>
+        {open && (
+          <div
+            id="business-menu-panel"
+            role="group"
+            aria-label="Business"
+            data-motion="menu"
+            data-motion-from="top-left"
+            className="absolute left-0 z-40 mt-2 flex w-56 flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          >
+            {BUSINESS_MENU_ITEMS.map((item) => {
+              const here = isCurrentSection(pathname, item.href, item.match);
+              return (
+                <PendingLink
+                  key={item.href}
+                  href={item.href}
+                  data-testid={item.testId}
+                  pendingLabel={`Opening ${item.label}…`}
+                  aria-current={here ? "page" : undefined}
+                  onClick={here ? () => setOpen(false) : undefined}
+                  className={cx(
+                    "flex min-h-11 items-center rounded-md px-3 py-2 pointer-fine:min-h-10",
+                    here ? `bg-neutral-100 dark:bg-neutral-800 ${NAV_ROW_FOCUS}` : NAV_ROW_FEEDBACK,
+                  )}
+                >
+                  {item.label}
+                </PendingLink>
+              );
+            })}
+          </div>
+        )}
+      </Presence>
     </div>
   );
 }

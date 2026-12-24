@@ -1,0 +1,8 @@
+{
+  "pr": 1955,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0413_studio_signup_alerts.sql"
+  ],
+  "release_receipt": "01-ops/1955-release-receipt.json"
+}

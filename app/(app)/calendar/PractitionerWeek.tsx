@@ -9,6 +9,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { appointmentCardClasses } from "@/lib/calendar/service-colors";
 import { AppointmentPreviewDrawer } from "./AppointmentPreviewDrawer";
+import { AppointmentStatusMark } from "./AppointmentStatusMark";
 import type { MobileDayData } from "./CalendarMobileDayView";
 import { appointmentDisplayStatus, appointmentStatusTag, NO_SHOW_CARD_CLASS } from "./appointment-display-status";
 import { displayBlockoutLabel, displayRecurringBreakLabel, TIMED_BLOCK_LABEL, timeRangeLabel } from "./calendar-format";
@@ -63,13 +64,13 @@ export function PractitionerWeek({ days, initialDate, practitioners, hours, tz, 
         </PendingLink>;
       })}
     </div>
-    <div data-testid="practitioner-week" className="max-h-[75dvh] overflow-auto rounded-xl border border-neutral-200">
+    <div data-testid="practitioner-week" className="max-h-[75dvh] overflow-auto rounded-xl border border-line">
       <table aria-label="Weekly appointments by practitioner" className="w-full table-fixed border-separate border-spacing-0 text-left text-xs md:min-w-[56rem]">
-        <thead className="sticky top-0 z-20 bg-neutral-50">
+        <thead className="sticky top-0 z-20 bg-surface">
           <tr>
-            <th scope="col" className="sticky left-0 w-24 border-b border-r border-neutral-200 bg-neutral-50 px-2 py-3 text-neutral-700 md:w-28">Practitioner</th>
+            <th scope="col" className="sticky left-0 w-24 border-b border-r border-neutral-200 bg-surface px-2 py-3 font-medium text-fg-muted md:w-28">Practitioner</th>
             {days.map(d => <th key={d.date} scope="col" className={`border-b border-neutral-200 px-2 py-2 ${d.date === initialDate ? "" : "hidden md:table-cell"} ${d.isToday ? "bg-sky-100 text-sky-900" : ""}`}>
-              <span className="block text-[10px] font-medium uppercase">{d.weekdayShort}</span>{d.monthDayLabel}
+              <span className="block text-[11px] font-medium">{d.weekdayShort}</span>{d.monthDayLabel}
               <span className="block text-[10px] font-normal text-neutral-600">{countLabel(d.appts.length)}</span>
             </th>)}
           </tr>
@@ -101,10 +102,10 @@ export function PractitionerWeek({ days, initialDate, practitioners, hours, tz, 
                   const label = [person.name, name, range, a.service?.name, status].filter(Boolean).join(" · ");
                   const detail = [(!compact || showServiceDetails) && a.service?.name, a.status !== "no_show" && status].filter(Boolean).join(" · ");
                   return <button key={a.id} type="button" data-week-appointment={a.id} aria-label={label} title={label} onClick={() => setPreviewId(a.id)}
-                    className={`block w-full min-h-11 rounded-md border-l-2 px-1.5 py-1 text-left leading-tight hover:brightness-95 focus-visible:outline-2 ${appointmentCardClasses(a.service)} ${a.status === "no_show" ? NO_SHOW_CARD_CLASS : ""}`}>
+                    className={`block w-full min-h-11 rounded-md border-l-2 px-1.5 py-1 text-left leading-tight hover:shadow-lift hover:brightness-[0.97] active:brightness-95 focus-visible:outline-2 ${appointmentCardClasses(a.service)} ${a.status === "no_show" ? NO_SHOW_CARD_CLASS : ""}`}>
                     <span className="flex items-center gap-1 text-[10px] font-medium tabular-nums"><span aria-hidden data-week-practitioner-dot="" className={`h-2 w-2 shrink-0 rounded-full ${person.swatchClass}`}/>{compact ? start : range}</span>
-                    <span className="block break-words font-semibold">{a.status === "no_show" && "No-show · "}{name}</span>
-                    {detail && <span className="block break-words text-[10px]">{detail}</span>}
+                    <span className="block break-words font-semibold">{a.status === "no_show" && <AppointmentStatusMark status="no_show" className="mr-1 align-[-2px]" />}{a.status === "no_show" && "No-show · "}{name}</span>
+                    {detail && <span className="block break-words text-[10px]">{a.status !== "no_show" && <AppointmentStatusMark status={appointmentDisplayStatus(a.status, a.ends_at)} className="mr-1 align-[-2px]" />}{detail}</span>}
                   </button>;
                 })}
                 {!visits.length && !blocks.length && !day.blocked && !off && <span className="sr-only">No appointments</span>}

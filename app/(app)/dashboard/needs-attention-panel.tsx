@@ -12,7 +12,6 @@ import type {
 import { cardHasReaction } from "@/lib/dashboard/attention-card";
 import type { DashboardTodoItem } from "@/lib/dashboard/todo-model";
 import { itemIdentity, studioIdentity, type DismissedRow } from "@/lib/dashboard/needs-attention-visibility";
-import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { dismissAttentionAction, restoreAttentionAction } from "./attention-actions";
 
 export const NEEDS_ATTENTION_COMPACT_COUNT = 6;
@@ -23,7 +22,7 @@ function joinChecks(checks: ReadonlyArray<string>): string {
 }
 
 const ACTION_CLASS =
-  "shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-100 dark:hover:bg-neutral-900";
+  "shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-100 dark:hover:bg-neutral-900";
 
 const BADGE: Record<AttentionItemKind, string> = {
   intake_review: "Intake",
@@ -66,12 +65,6 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
   );
 }
 
-function unpaidLine(item: AttentionClient["items"][number]): string {
-  if (item.balance?.kind !== "owed") return "Amount unavailable";
-  const currency = parsePaymentCurrency(item.balance.currency.toLowerCase());
-  return `Hone can see ${formatMoney(item.balance.outstandingCents, currency)} still owed`;
-}
-
 function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
   return (
     <li
@@ -108,11 +101,6 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
                   {item.label}
                 </span>
               </span>
-              {item.kind === "unpaid" && (
-                <span data-testid="attention-unpaid-amount" className="break-words text-sm font-medium text-neutral-900 dark:text-neutral-100">
-                  {unpaidLine(item)}
-                </span>
-              )}
               {item.detail && (
                 <span className="break-words text-xs text-neutral-500">{item.detail}</span>
               )}
@@ -256,7 +244,6 @@ export function NeedsAttentionPanel({
         {unpaid.windowDays === null
           ? "Unpaid appointments: all finished appointments with a balance."
           : `Unpaid appointments: finished in the last ${unpaid.windowDays} days.`}{" "}
-        Amounts are what Hone can see from recorded payments.{" "}
         {unpaid.unlisted > 0 && (
           <span data-testid="needs-attention-unpaid-unlisted">
             {unpaid.unlisted === 1 ? "1 finished visit has" : `${unpaid.unlisted} finished visits have`} no price or payment detail Hone can verify, so {unpaid.unlisted === 1 ? "it is" : "they are"} not listed.{" "}
@@ -283,7 +270,7 @@ export function NeedsAttentionPanel({
     needs.detailsWindow !== null ? (
       <p data-testid="needs-attention-window" className="text-xs text-neutral-500">
         Checks the studio&apos;s most recent {needs.detailsWindow} charted
-        sessions for missing client or operator details.
+        sessions for missing client details, practitioner or treatment area.
       </p>
     ) : null;
 
@@ -332,7 +319,7 @@ export function NeedsAttentionPanel({
     }
     return (
       <div className="flex flex-col gap-2">
-        <p className="rounded-lg border border-dashed border-neutral-300 px-4 py-6 text-sm text-neutral-500 dark:border-neutral-700">
+        <p className="rounded-lg bg-surface-sunken px-4 py-6 text-sm text-neutral-500 dark:bg-neutral-900">
           Nothing needs attention right now. Finished work drops off this list
           automatically.
         </p>
@@ -358,7 +345,7 @@ export function NeedsAttentionPanel({
         id="needs-attention-list"
         tabIndex={hasOverflow ? 0 : undefined}
         aria-label="Clients needing attention"
-        className={`flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
+        className={`-mx-3 flex flex-col divide-y divide-neutral-200 border-y border-neutral-200 sm:-mx-4 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
       >
         {shownClients.map((card) => (
           <ClientCard key={card.clientId} card={card} api={api} />

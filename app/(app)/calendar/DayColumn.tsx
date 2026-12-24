@@ -45,6 +45,7 @@ import {
   ROW_MINUTES,
   VISIBLE_MINUTES,
 } from "./calendar-constants";
+import { AppointmentStatusMark } from "./AppointmentStatusMark";
 import { NowLine } from "./NowLine";
 import { calendarBlockScopeLabel, quickBlockScopeFor, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import { appointmentCardClasses } from "@/lib/calendar/service-colors";
@@ -494,7 +495,7 @@ export function DayColumn({
         type="button"
         aria-label={teamColumn ? `Book ${teamColumn.name} on ${date}` : `Book on ${date}`}
         onClick={() => openDraftAtY(0)}
-        className="absolute left-1 top-1 z-[7] hidden h-7 min-w-7 items-center justify-center rounded-md border border-neutral-300 bg-white/95 px-1.5 text-xs font-semibold text-neutral-700 shadow-sm [@media(pointer:coarse)]:flex dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-200"
+        className="absolute left-1 top-1 z-[7] hidden h-11 min-w-11 items-center justify-center rounded-md border border-neutral-300 bg-white/95 px-1.5 text-xs font-semibold text-neutral-700 shadow-sm [@media(pointer:coarse)]:flex dark:border-neutral-700 dark:bg-neutral-900/95 dark:text-neutral-200"
       >
         +
       </button>
@@ -693,15 +694,17 @@ export function DayColumn({
               "--appointment-lane-right": `calc(${100 * (lane.columns - lane.column - 1) / lane.columns}% + 4px)`,
             } as CSSProperties}
             title={[...titleParts, statusTag].filter(Boolean).join(" · ")}
-            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:brightness-[0.97] dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
+            className={`hidden pointer-fine:block absolute left-1 right-1 pointer-fine:left-[var(--appointment-lane-left)] pointer-fine:right-[var(--appointment-lane-right)] z-10 overflow-hidden rounded-lg text-left border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[11px] leading-tight shadow-sm transition hover:shadow-lift hover:brightness-[0.97] active:shadow-none active:brightness-95 dark:hover:brightness-110 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
           >
             {twoLine ? (
               <>
-                <div className="flex min-w-0 gap-1 font-semibold">
+                <div className="flex min-w-0 items-center gap-1 font-semibold">
+                  {noShow && <AppointmentStatusMark status={ds} />}
                   {noShow && <span className="shrink-0">No-show ·</span>}
                   <span className="truncate">{clientName}</span>
                 </div>
-                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-80">
+                <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-90">
+                  {trailingTag && <AppointmentStatusMark status={ds} />}
                   <span className="truncate">
                     {timeRange}
                     {trailingTag ? ` · ${trailingTag}` : ""}
@@ -721,13 +724,14 @@ export function DayColumn({
                   />
                 )}
                 {serviceName && (
-                  <div className="truncate text-[10px] opacity-70">
+                  <div className="truncate text-[10px] opacity-90">
                     {serviceName}
                   </div>
                 )}
               </>
             ) : (
               <div className="truncate font-semibold">
+                <AppointmentStatusMark status={ds} className="mr-1 align-[-2px]" />
                 {noShow && "No-show · "}
                 {practitionerIdentity && (
                   <span
@@ -736,7 +740,7 @@ export function DayColumn({
                   />
                 )}
                 {clientName}{" "}
-                <span className="font-normal tabular-nums opacity-70">
+                <span className="font-normal tabular-nums opacity-90">
                   {timeRange}
                   {trailingTag ? ` · ${trailingTag}` : ""}
                 </span>
@@ -926,7 +930,7 @@ function BlockoutCard({
           <div className="truncate font-medium">
             {purpose && <span aria-hidden="true" className="mr-1">{purpose.glyph}</span>}{label}
             {scope && <span data-block-scope="" className="font-normal"> · {scope}</span>}{" "}
-            <span className="opacity-70">· {startLocal}–{endLocal}</span>
+            <span className="opacity-90">· {startLocal}–{endLocal}</span>
           </div>
         )}
       </div>
