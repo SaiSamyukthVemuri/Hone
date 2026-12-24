@@ -68,7 +68,9 @@ async function waitlistHref(db: Db, viewer: DestinationViewer, target: Extract<N
   }
   const reply = replies.rows.find((r) => (target.followUpId ? r.followupId === target.followUpId : r.invitationId === target.invitationId && r.kind === "decline"));
   if (!reply) return GONE;
-  if (waitlistDeclineAnswersEnabled()) return open(`${WAITLIST_PATH}?followup=1#${FOLLOW_UP_ANCHOR_PREFIX}${reply.followupId}`);
+  // Constraint: the page lists open replies, and closed ones only while their answers are kept (0327).
+  const listed = reply.status === "open" || reply.eraseBy !== null;
+  if (listed && waitlistDeclineAnswersEnabled()) return open(`${WAITLIST_PATH}?followup=1#${FOLLOW_UP_ANCHOR_PREFIX}${reply.followupId}`);
   const entry = read<{ id: string; status: string; joined_at: string }>(
     await db.from("new_client_waitlist_entries").select("id, status, joined_at").eq("studio_id", viewer.studioId).eq("id", reply.entryId).maybeSingle(),
   );

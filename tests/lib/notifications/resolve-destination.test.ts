@@ -37,7 +37,7 @@ const open = (n: StoredNotification, as: Partial<DestinationViewer> = {}) => res
 beforeEach(() => {
   failing = false;
   h.answers = true;
-  h.followUps.mockReset().mockResolvedValue({ kind: "ok", rows: [{ followupId: F, kind: "decline", invitationId: I, entryId: E }] });
+  h.followUps.mockReset().mockResolvedValue({ kind: "ok", rows: [{ followupId: F, kind: "decline", invitationId: I, entryId: E, status: "open", eraseBy: null }] });
   tables = {
     appointments: [
       { id: A, studio_id: STUDIO, starts_at: "2027-01-02T03:00:00Z", rescheduled_to_appointment_id: B },
@@ -91,6 +91,23 @@ describe("the exact record", () => {
     h.followUps.mockClear();
     expect(await open(declined, { isOwner: false })).toEqual({ kind: "gone" });
     expect(h.followUps, "a practitioner starts no owner read").not.toHaveBeenCalled();
+  });
+});
+
+describe("a waitlist reply the page no longer lists", () => {
+  const declined = note("waitlist_offer_declined", { dedupe_key: `waitlist-decline:${I}` });
+  const reply = (status: string, eraseBy: string | null) => h.followUps.mockResolvedValue({ kind: "ok", rows: [{ followupId: F, kind: "decline", invitationId: I, entryId: E, status, eraseBy }] });
+
+  it("a closed reply still opens while its answers are kept", async () => {
+    reply("handled", "2027-03-01T00:00:00Z");
+    expect(await open(declined)).toEqual({ kind: "open", href: `/waitlist?followup=1#follow-up-${F}` });
+  });
+
+  it("a closed reply without answers opens the person's entry, or says it is gone", async () => {
+    reply("kept", null);
+    expect(await open(declined)).toEqual({ kind: "open", href: `/waitlist?section=waiting&page=2#entry-${E}` });
+    tables.new_client_waitlist_entries = [];
+    expect(await open(declined)).toEqual({ kind: "gone" });
   });
 });
 
