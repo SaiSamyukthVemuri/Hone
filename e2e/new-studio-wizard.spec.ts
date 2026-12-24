@@ -151,19 +151,24 @@ test.describe("Admin Console V1 (PR #255)", () => {
     await expect(
       page.getByRole("heading", { name: "Overview", level: 1 }),
     ).toBeVisible();
-    await expect(page.getByText(/Stripe runtime:/)).toBeVisible();
     await expect(
-      page.getByText(/test mode: no real charges/),
+      page.getByRole("heading", { name: /Needs attention/, level: 2 }),
     ).toBeVisible();
-    await expect(
-      page.getByRole("heading", { name: "Studios", level: 2 }),
-    ).toBeVisible();
+    await expect(page.getByText(/Could not read/)).toHaveCount(0);
     const overflow = await page.evaluate(
       () =>
         document.documentElement.scrollWidth -
         document.documentElement.clientWidth,
     );
     expect(overflow).toBeLessThanOrEqual(1);
+    for (const [path, heading] of [["studios", "Studios"], ["subscriptions", "Subscriptions"], ["leads", "Leads"], ["ops-alerts", "Operations"]] as const) {
+      await page.goto("/admin/" + path);
+      await expect(page.getByRole("heading", { name: heading, level: 1 })).toBeVisible();
+      await expect(page.getByText(/could not be read|Could not read/)).toHaveCount(0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), path).toBeLessThanOrEqual(1);
+    }
+    await expect(page.getByText(/Stripe runtime:/)).toBeVisible();
+    await expect(page.getByText(/test mode: no real charges/)).toBeVisible();
     await page
       .getByRole("link", { name: "New studio", exact: true })
       .first()
@@ -175,7 +180,7 @@ test.describe("Admin Console V1 (PR #255)", () => {
   });
 });
 test.describe("Admin studio detail privacy (PR #256)", () => {
-  test("operator sees the last sign-in beside Created and can open the redacted studio detail", async ({
+  test("operator finds a studio in the directory, sees the last sign-in and can open the redacted studio detail", async ({
     page,
   }) => {
     const seed = await seedE2eStudio();
@@ -185,17 +190,15 @@ test.describe("Admin studio detail privacy (PR #256)", () => {
     ]);
     const { email: operatorEmail } = await seedOperatorAuthUser();
     await loginViaMagicLink(page, operatorEmail);
-    await page.goto("/admin");
+    await page.goto("/admin/studios");
+    await page.getByRole("searchbox", { name: "Search" }).fill(seed.ownerEmail);
+    await page.getByRole("button", { name: "Search" }).click();
     const studioLink = page.getByRole("link", { name: seed.studioName, exact: true });
-    const studioTable = page.getByRole("table").filter({ has: studioLink });
-    const signInHeader = studioTable.locator('th:has-text("Created") + th');
-    await expect(signInHeader).toContainText("Last sign-in");
-    const index = await signInHeader.evaluate((cell: HTMLTableCellElement) => cell.cellIndex);
-    const row = studioTable.getByRole("row").filter({ has: studioLink });
-    const expected = await page.evaluate((iso) => new Date(iso).toLocaleString([], {
-      month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit",
-    }), lastSignIn);
-    await expect(row.getByRole("cell").nth(index)).toHaveText(expected);
+    const row = page.getByRole("listitem").filter({ has: studioLink });
+    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
+    const expected = await page.evaluate((iso) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }), lastSignIn);
+    await expect(row).toContainText("Signed in " + expected);
+    await expect(row).toContainText("Active");
     await studioLink.click();
     await expect(
       page.getByRole("heading", { name: seed.studioName, level: 1 }),
