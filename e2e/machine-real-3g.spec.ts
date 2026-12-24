@@ -62,6 +62,8 @@ for (const device of [
           const machineName = `${profile.model} (synthetic studio)`;
           let machineId = "";
           if (REAL_PATH) {
+            await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
+            await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [seed.studioId]);
             const published = await sql<{ mode_key: string }>(`select mode_key from public.machine_profile_mode_contract where machine_profile_id=$1 and machine_profile_version=3`, [profile.profileId]);
             expect(published.map((r) => r.mode_key).sort(), "run publish-machine-contracts.mjs --apply-local first").toEqual(mine.map((c) => c.p_mode_key).sort());
           } else {
@@ -80,21 +82,14 @@ for (const device of [
           const tag = `${profile.profileId.split(":")[1]}-${mode.key}-${device.isMobile ? "390" : "1280"}`;
           await loginAsOwner(page, seed);
           await page.goto("/settings/machines");
-          await expect(page.locator("#machine-model")).toBeVisible({ timeout: T });
-          const options = page.locator("#machine-model option");
-          await expect(options).not.toHaveCount(0, { timeout: T });
-          const values = await options.evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
-          expect(values.some((v) => v.startsWith("synthetic:")), "the app server must not offer a synthetic profile").toBe(false);
-          expect([...values].filter((v) => v.endsWith("-3g")).sort()).toEqual(["dectro-apilus:junior-3g", "dectro-apilus:senior-3g"]);
-          expect([...values].filter((v) => !v.endsWith("-3g"))).toEqual([]);
+          await expect(page.getByTestId(REAL_PATH ? "studio-machines" : "studio-machines-off")).toBeVisible({ timeout: T });
+          await expect(page.getByRole("main")).not.toContainText(/regist|synthetic/i);
           if (REAL_PATH) {
-            await page.locator("#machine-model").selectOption(profile.profileId);
-            await page.locator("#machine-name").fill(machineName);
-            await shot(page, `${profile.profileId.split(":")[1]}-0-owner-registers`);
-            await page.getByTestId("machine-register-submit").click();
-            await expect(page.getByTestId("machine-register-message")).toContainText(/regist/i, { timeout: T });
-            await expect(page.getByTestId("machine-registered-list")).toContainText(machineName, { timeout: T });
-            machineId = (await sql<{ id: string }>(`select id from public.studio_machines where studio_id=$1 and machine_profile_id=$2 and display_name=$3`, [seed.studioId, profile.profileId, machineName]))[0]!.id;
+            await page.locator("label").filter({ has: page.getByTestId(`studio-machine-switch-${profile.profileId}`) }).click();
+            await page.getByTestId("studio-machines-save").click();
+            await expect(page.getByTestId("studio-machines-status")).toHaveText("Settings saved", { timeout: T });
+            await shot(page, `${profile.profileId.split(":")[1]}-0-owner-turns-on`);
+            machineId = (await sql<{ id: string }>(`select id from public.studio_machines where studio_id=$1 and machine_profile_id=$2 and retired_at is null`, [seed.studioId, profile.profileId]))[0]!.id;
           }
           await openCreateForm(page, clientId, sessionId);
           await openMachinePanel(page);

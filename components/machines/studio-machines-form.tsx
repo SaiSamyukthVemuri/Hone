@@ -12,7 +12,6 @@ type Props = {
   models: ReadonlyArray<StudioMachineRow>;
   initial: StudioMachinesState;
   save: (draft: StudioMachinesState) => Promise<StudioMachinesResult>;
-  defaultUnitName?: string | null;
 };
 
 const GROUP_NOTE: Record<StudioMachineRow["group"], string | null> = {
@@ -20,7 +19,7 @@ const GROUP_NOTE: Record<StudioMachineRow["group"], string | null> = {
   "3G": null,
 };
 
-export function StudioMachinesForm({ models, initial, save, defaultUnitName = null }: Props) {
+export function StudioMachinesForm({ models, initial, save }: Props) {
   const [saved, setSaved] = useState<StudioMachinesState>(initial);
   const [draft, setDraft] = useState<StudioMachinesState>(initial);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
@@ -79,13 +78,11 @@ export function StudioMachinesForm({ models, initial, save, defaultUnitName = nu
 
   const groups = [...new Set(models.map((m) => m.group))];
   const enabledModels = models.filter((m) => draft.enabled.includes(m.modelId));
-  const defaultNote = defaultUnitName
-    ? `New treatment areas start on ${defaultUnitName}, the default machine chosen below.`
-    : draft.defaultModel === XCELL_PUR_PROFILE_ID && draft.enabled.length > 1
-      ? "With a second machine on, new treatment areas start on the xCell only once the studio mostly charts on it."
-      : models.some((m) => m.modelId === draft.defaultModel && m.several)
-        ? "You have more than one of this machine, so the practitioner chooses for new treatment areas."
-        : "Used for new treatment areas when no earlier machine applies.";
+  const defaultNote = draft.defaultModel === XCELL_PUR_PROFILE_ID && draft.enabled.length > 1
+    ? "With a second machine on, new treatment areas start on the xCell only once the studio mostly charts on it."
+    : models.some((m) => m.modelId === draft.defaultModel && m.several)
+      ? "You have more than one of this machine, so the practitioner may need to choose which one for new treatment areas."
+      : "Used for new treatment areas when no earlier machine applies.";
   const failed = message !== null && !message.ok;
   const statusText = failed ? message.text : dirty ? "Unsaved changes" : (message?.text ?? "");
   const statusTone = failed ? "text-red-700 dark:text-red-400" : "text-neutral-600 dark:text-neutral-400";

@@ -331,10 +331,13 @@ for (const device of [
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect.poll(async () => (await blocksOf(first)).length, { timeout: T }).toBe(1);
       await sql("update public.sessions set started_at=now()-interval '2 hours' where id=$1", [first]);
-      await sql("insert into public.studio_default_machine (studio_id, studio_machine_id) values ($1,$2)", [s.seed.studioId, s.senior]);
+      await sql("update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'");
+      await sql("insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing", [s.seed.studioId]);
+      await sql("update public.studio_machine_models set enabled = true where studio_id=$1 and model_id in ('dectro-apilus:senior-3g','dectro-apilus:junior-3g')", [s.seed.studioId]);
+      await sql("insert into public.studio_machine_default (studio_id, model_id) values ($1,'dectro-apilus:senior-3g') on conflict (studio_id) do update set model_id = excluded.model_id", [s.seed.studioId]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await openPanel(page);
+      await expect(page.getByTestId("machine-first-panel"), "with the switches on it opens by itself").toBeVisible({ timeout: T });
       await expect(page.getByTestId("machine-select"), "the studio default, not the Junior of the earlier visit").toHaveValue(s.senior, { timeout: T });
       await expect(page.getByText("Machine frequency")).toHaveCount(0);
       await expect(page.getByTestId("save-status"), "an untouched form has nothing to lose").toHaveCount(0);

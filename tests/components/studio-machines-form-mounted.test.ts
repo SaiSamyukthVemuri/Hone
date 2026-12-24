@@ -47,7 +47,7 @@ describe("the Dectro machines card", () => {
   });
   const USUAL = "Used for new treatment areas when no earlier machine applies.";
   const BESIDE = "With a second machine on, new treatment areas start on the xCell only once the studio mostly charts on it.";
-  const SEVERAL = "You have more than one of this machine, so the practitioner chooses for new treatment areas.";
+  const SEVERAL = "You have more than one of this machine, so the practitioner may need to choose which one for new treatment areas.";
   const twoOf = (id: string) => models.map((m) => ({ ...m, several: m.modelId === id }));
   it.each([
     ["only the xCell is on", { enabled: [PUR], defaultModel: PUR }, models, USUAL],
