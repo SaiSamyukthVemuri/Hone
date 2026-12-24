@@ -635,6 +635,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/admin/texting-requests/actions.ts": {
     decideTextingRequestAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/subscriptions/actions.ts": {
+    settleHeldAction: "not_staff(platform_admin)",
+    recordHeldAgainAction: "not_staff(platform_admin)",
+  },
   "app/admin/taxes/actions.ts": {
     startTaxAction: "not_staff(platform_admin)",
     endTaxAction: "not_staff(platform_admin)",
@@ -1268,6 +1272,7 @@ export const RPC_NAMES: readonly string[] = [
   "finish_hone_cancel_change",
   "finish_studio_welcome_email",
   "record_hone_cancel_schedule",
+  "resolve_held_hone_signup",
   "claim_hone_another_studio",
   "claim_hone_studio_plan",
   // 0601: a first purchase that now pays for another studio, and why a payment is held. Service-role only.
@@ -1655,6 +1660,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   finish_hone_cancel_change: "--sD",
   finish_studio_welcome_email: "--sD",
   record_hone_cancel_schedule: "--sD",
+  resolve_held_hone_signup: "--sD",
   read_hone_renewal_invoices_to_reconcile: "--sD",
   record_hone_renewal_invoice_voided: "--sD",
   record_hone_renewal_invoice_written_off: "--sD",

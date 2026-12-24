@@ -173,6 +173,7 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
       "components/billing/charge-consent.tsx",
       "components/billing/plan-choice.tsx",
       "lib/admin/console-reads.ts",
+      "lib/admin/held.ts",
       "lib/admin/renewals.ts",
       "lib/commercial/access-ending.ts",
       "lib/commercial/agreement.ts",

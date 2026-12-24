@@ -4,6 +4,7 @@ import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
 import { readBillingInvoices, readBillingProfile, readPaymentRecovery } from "./billing-overview";
 import { isBillingLive } from "./billing-mode";
+import { readReleasePayments, type HeldBinding } from "./held-purchase.mjs";
 import type { BillingInvoice } from "./invoice-check";
 import { TAX_RATES, taxLines, type InvoiceTaxLine } from "./invoice-taxes";
 import { addTaxRegistration, endTaxRegistration, readTaxRegistrations, readTaxSettings, type NewTaxRegistration, type TaxEnd } from "./tax-registrations";
@@ -415,6 +416,13 @@ export function createBillingStripeClient(
     async customerSubscriptions(customer: string) {
       return (await stripe.subscriptions.list({ customer, limit: 100 })).data.map(billingSubscription);
     },
+
+    // Constraint: two answers are enough to see that a purchase has more than one subscription.
+    async subscriptionsOfAttempt(attempt: string) {
+      return (await stripe.subscriptions.search({ query: `metadata['hone_attempt_id']:'${attempt}'`, limit: 2 })).data.map(billingSubscription);
+    },
+
+    releasePayments: (binding: HeldBinding) => readReleasePayments(stripe, binding),
 
     async turnTaxOn(subscription: string): Promise<"on" | "no_place"> {
       try {
