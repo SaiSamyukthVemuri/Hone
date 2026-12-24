@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CheckoutButton } from "@/components/checkout-button";
 import { resolveQuickCheckoutContext } from "@/lib/billing/quick-checkout";
 import { createClient } from "@/lib/supabase/server";
 vi.mock("server-only", () => ({}));
@@ -104,7 +107,11 @@ describe("entry point is completed-appointment only", () => {
   it("the button renders only for completed appointments", () => {
     expect(BUTTON).toMatch(/if \(status !== "completed"\) return null/);
     expect(BUTTON).toMatch(/data-testid="checkout-button"/);
-    expect(BUTTON).toMatch(/min-h-\[44px\]/);
+    for (const variant of ["primary", "compact"] as const) {
+      const html = renderToStaticMarkup(createElement(CheckoutButton, { appointmentId: "a", status: "completed", variant }));
+      expect(html).toMatch(/<button[^>]*data-testid="checkout-button"[^>]*class="[^"]*min-h-\[44px\]/);
+    }
+    expect(renderToStaticMarkup(createElement(CheckoutButton, { appointmentId: "a", status: "confirmed" }))).toBe("");
   });
   it("there is a single checkout flow (calendar reuses the shared component)", () => {
     expect(CAL).not.toMatch(/prepareSessionPaymentChargeAction|executeSessionPaymentChargeAction/);

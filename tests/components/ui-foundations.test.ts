@@ -343,3 +343,26 @@ describe("Button: a disabled or pending button does not react to a hover or a pr
     expect(classAttr(html)).toContain("disabled:hover:bg-surface");
   });
 });
+
+describe("faked bold is off, except where emphasis is patient safety", () => {
+  const css = GLOBALS_CSS.replace(/\/\*[\s\S]*?\*\//g, "");
+  const CAUTION_SOURCES = [
+    "app/(app)/clients/[id]/page.tsx",
+    "app/(app)/clients/[id]/intake/page.tsx",
+    "app/(app)/clients/[id]/_profile/tabs/HealthTab.tsx",
+    "app/(app)/calendar/[id]/page.tsx",
+    "app/(app)/dashboard/page.tsx",
+    "app/(app)/dashboard/row-safety-lines.tsx",
+  ];
+  it("every light-theme rose tone a caution is painted in keeps its full weight", () => {
+    expect(css).toMatch(/:where\(html\)\s*\{\s*font-synthesis-weight: none;/);
+    const kept = css.match(/:where\(([^)]*)\)\s*\{\s*font-synthesis-weight: auto;/)?.[1] ?? "";
+    const used = new Set(
+      CAUTION_SOURCES.flatMap((f) =>
+        [...readFileSync(path.resolve(__dirname, "../..", f), "utf8").matchAll(/(?<![\w:-])(?:text-rose-\d+|bg-rose-(?:50|100))(?![\w/])/g)].map((m) => m[0]),
+      ),
+    );
+    expect(used.size).toBeGreaterThan(3);
+    expect([...used].filter((c) => !kept.includes(`.${c}`))).toEqual([]);
+  });
+});

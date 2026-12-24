@@ -100,7 +100,7 @@ function VisitPhotoQueue({ clientId, sessionId }: { clientId: string; sessionId:
           <strong>Add treatment photos</strong>
           <p>Choose images from your device. JPG, PNG, WebP, up to 15 MB each.</p>
         </div>
-        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg bg-neutral-900 px-4 text-sm font-medium text-white has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 dark:bg-white dark:text-neutral-900">
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-md bg-neutral-900 px-4 text-sm font-medium text-white has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-60 dark:bg-white dark:text-neutral-900">
           <span aria-hidden="true">+</span>
           {busy ? "Uploading…" : "Upload photos"}
           <input

@@ -638,7 +638,7 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 7,
-      platform: 12,
+      platform: 18,
       derived: 12, // 0501 payment_receipt_counters: the last issued receipt number, always the max in payment_receipts
       deliberate_privacy: 3,
     });

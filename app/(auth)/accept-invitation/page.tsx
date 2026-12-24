@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { loadInvitationChoices, type InvitationChoices } from "@/lib/auth/invitation-choices";
 import { AcceptForm } from "./AcceptForm";
 import { ChooseInvitationForm } from "./ChooseInvitationForm";
@@ -10,7 +11,13 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function AcceptInvitationPage() {
+export default async function AcceptInvitationPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ studio?: string | string[] }>;
+}) {
+  const sp = (await searchParams) ?? {};
+  const studio = typeof sp.studio === "string" && STUDIO_ID_SHAPE.test(sp.studio) ? sp.studio : undefined;
   const supabase = await createClient();
   const {
     data: { user },
@@ -52,6 +59,7 @@ export default async function AcceptInvitationPage() {
               studioName={singleChoice?.studioName ?? single?.studio_name ?? ""}
               role={singleChoice?.role ?? single?.role ?? "practitioner"}
               invitationId={singleChoice?.id}
+              studio={studio}
             />
           </>
         ) : chooser?.status === "ok" && chooser.choices.length > 0 ? (

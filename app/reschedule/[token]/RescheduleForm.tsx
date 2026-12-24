@@ -211,11 +211,10 @@ export function RescheduleForm({
 
         <a
           href={done.manageUrl}
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+          className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FFFFFF",
-            letterSpacing: "0.1em",
           }}
         >
           Manage new appointment
@@ -224,11 +223,10 @@ export function RescheduleForm({
         {done.portalUrl ? (
           <a
             href={done.portalUrl}
-            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
+            className="self-start inline-flex min-h-12 items-center justify-center rounded-full px-6 py-3 text-[14px] font-medium"
             style={{
-              border: "1px solid #0A0A0A",
+              border: "1px solid #cfd0c8",
               color: "#0A0A0A",
-              letterSpacing: "0.1em",
             }}
           >
             View my appointments
@@ -242,8 +240,8 @@ export function RescheduleForm({
     <form onSubmit={submit} className="flex flex-col gap-6">
       <label className="flex flex-col gap-2">
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Pick a new date
         </span>
@@ -253,15 +251,14 @@ export function RescheduleForm({
           min={horizon.min}
           max={horizon.max}
           onChange={(e) => setDate(e.target.value)}
-          className="w-full max-w-[16rem] bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+          className="min-h-12 w-full max-w-[16rem] rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
         />
       </label>
 
       <div className="flex flex-col gap-3">
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           {`Available times for ${formatLocalDate(date)}`}
         </span>
@@ -283,12 +280,11 @@ export function RescheduleForm({
                   type="button"
                   onClick={onFindNext}
                   disabled={findingNext}
-                  className="px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
+                  className="inline-flex min-h-11 items-center justify-center rounded-full bg-white px-4 py-1.5 text-sm font-medium disabled:opacity-50"
                   style={{
-                    border: "1px solid #0A0A0A",
+                    border: "1px solid #cfd0c8",
                     backgroundColor: "transparent",
                     color: "#0A0A0A",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   {findingNext ? "Finding…" : "Next available"}
