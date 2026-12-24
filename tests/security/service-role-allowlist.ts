@@ -243,7 +243,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/calendar/appointment-repair-actions.ts",
     purpose:
-      "APPOINTMENT BOUNDARY B4 — governed appointment repair: revert_appointment_outcome (owner-only terminal -> confirmed) and set_appointment_notes (member notes correction).",
+      "APPOINTMENT BOUNDARY B4 — governed appointment repair: revert_appointment_outcome (owner-only terminal -> confirmed) and set_appointment_notes_if_current (member notes correction with an exact expected snapshot).",
     // The scopeGuard is the RPC NAME rather than the generic
     // `getCurrentPractitionerWithStudio` that appears in nearly every
     // authenticated action, following the PR B1 tightening applied to
@@ -251,7 +251,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     // governed command — for example by reintroducing a direct appointments
     // UPDATE — the allowlist test fails rather than silently continuing to
     // vouch for a justification that is no longer true.
-    why: "Both actions resolve the studio + active practitioner server-side via getCurrentPractitionerWithStudio() and pass the server-derived studio.id + practitioner.user_id; the browser never supplies a studio_id, practitioner_id, user_id or role. All writes go through revert_appointment_outcome / set_appointment_notes (service_role-only; EXECUTE revoked from public/anon/authenticated in 0173), which independently re-derive the actor's membership and role from (studio_id, user_id), scope the appointment lookup by BOTH id and studio_id, and own every lifecycle decision — terminality, the 72h audit-anchored repair window, the five blocking-dependent classes and the 23P01 slot collision. This file performs no appointment DML of its own.",
+    why: "Both write actions derive the studio and active practitioner server-side and call service-role-only commands. The commands recheck membership and scope appointments by id and studio id. The notes command compares the original saved text under the appointment lock before delegating the write and audit to 0173. The conflict reload uses the signed-in client and appointment RLS. This file performs no appointment DML of its own.",
     scopeGuard: "revert_appointment_outcome",
   },
   {

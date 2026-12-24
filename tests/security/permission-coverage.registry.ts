@@ -70,6 +70,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/(app)/calendar/appointment-repair-actions.ts": {
     loadAppointmentRepairStateAction: "staff+admin",
+    loadLatestAppointmentNotesAction: "staff",
     revertAppointmentOutcomeAction: "staff+admin",
     setAppointmentNotesAction: "staff+admin",
   },
@@ -1016,7 +1017,7 @@ export const RPC_NAMES: readonly string[] = [
   "replace_practice_budget",
   "sweep_client_note_drafts",
   "save_weekly_availability",
-  "set_appointment_notes",
+  "set_appointment_notes_if_current",
   "set_client_portrait",
   "set_new_client_admission_mode",
   "set_next_session_note",
@@ -1326,7 +1327,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   run_waitlist_retention_cleanup: "--sD",
   save_client_card_on_file_ordered: "--sD",
   save_weekly_availability: "--sD",
-  set_appointment_notes: "--sD",
+  set_appointment_notes_if_current: "--sD",
   // Retired by 0375: EXECUTE is revoked from every API role (public, anon, authenticated, service_role), so nobody can call it through the
   // Data API any more ("---D": security definer, no role may run it). It stays in this census because the app still NAMES it in
   // setClientPortraitAction, which is gated off (clientPortraitEnabled) and refuses before any RPC; if that action is ever enabled it would

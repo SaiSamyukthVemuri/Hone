@@ -148,6 +148,7 @@ export const BROWSER_GROUPS = {
       "calendar-feed-feedback.spec.ts",
       "quick-book-feedback.spec.ts",
       "appointment-detail-feedback.spec.ts",
+      "appointment-notes-conflict.spec.ts",
       "calendar-day-layout-single.spec.ts",
       "team-day-view.spec.ts",
       "notifications-live-bell.spec.ts",
