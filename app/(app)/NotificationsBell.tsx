@@ -81,7 +81,7 @@ export function NotificationsBell({ unread: serverUnread }: { unread: number }) 
           </span>
         )}
       </button>
-      <Presence>{open && <NotificationsPanel live={live} />}</Presence>
+      <Presence>{open && <NotificationsPanel live={live} onOpenHere={() => setOpenedOn(null)} />}</Presence>
     </div>
   );
 }

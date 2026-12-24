@@ -1,8 +1,15 @@
-export const RECENT_MAX = 8;
+export const UNREAD_MAX = 100;
 
-export type RecentNotification = { id: string; title: string; body: string | null; href: string | null; created_at: string; unread: boolean };
+export type UnreadNotification = { id: string; title: string; body: string | null; created_at: string };
+export type SafetyAlert = { id: string; text: string; href: string };
+export type BellFeed = { items: UnreadNotification[]; alerts: SafetyAlert[] | null };
 
-export function parseRecent(body: unknown): RecentNotification[] | null {
-  const items = (body as { items?: unknown } | null)?.items;
-  return Array.isArray(items) && items.every((n) => typeof n?.id === "string" && typeof n.title === "string") ? (items as RecentNotification[]) : null;
+const hasStrings = (value: unknown, ...keys: string[]) =>
+  typeof value === "object" && value !== null && keys.every((key) => typeof (value as Record<string, unknown>)[key] === "string");
+
+export function parseBellFeed(body: unknown): BellFeed | null {
+  const { items, alerts } = (body ?? {}) as { items?: unknown; alerts?: unknown };
+  if (!Array.isArray(items) || !items.every((n) => hasStrings(n, "id", "title", "created_at"))) return null;
+  const readable = Array.isArray(alerts) && alerts.every((a) => hasStrings(a, "id", "text", "href"));
+  return { items: items as UnreadNotification[], alerts: readable ? (alerts as SafetyAlert[]) : null };
 }

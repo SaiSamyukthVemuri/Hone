@@ -28,9 +28,10 @@ describe("safeInAppHref", () => {
   it.each(["/calendar", "/clients/abc?tab=notes#top", "/"])("keeps %s", (h) => {
     expect(safeInAppHref(h)).toBe(h);
   });
-  it("the notifications page routes the row href through it", () => {
-    const src = readFileSync("app/(app)/notifications/page.tsx", "utf8");
-    expect(src).toContain("safeInAppHref(notification.href)");
-    expect(src).not.toMatch(/href=\{notification\.href\}/);
+  it("a stored link reaches the browser only through it", () => {
+    expect(readFileSync("lib/notifications/destination.ts", "utf8")).toContain("safeInAppHref(n.href)");
+    for (const file of ["app/(app)/notifications/page.tsx", "app/(app)/notifications/[id]/page.tsx", "app/(app)/notifications/HistoryRow.tsx", "app/(app)/NotificationsPanel.tsx"]) {
+      expect(readFileSync(file, "utf8"), file).not.toMatch(/\b(n|notification)\.href\b/);
+    }
   });
 });

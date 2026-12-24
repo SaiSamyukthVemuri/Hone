@@ -1,6 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
-import { seedE2eStudio, seedE2eMember, getOwnerPractitionerId, seedNoStudioAuthUser, sql, type E2eSeed } from "./helpers/seed";
+import { seedConfirmedAppointment, seedE2eClient, seedE2eIntake, seedE2eOverdueDisinfectant, seedE2eStudio, seedE2eMember, getOwnerPractitionerId, seedNoStudioAuthUser, sql, type E2eSeed } from "./helpers/seed";
+import { expectPathRefused, signInAsDesk } from "./helpers/desk";
 import { loginByMagicLink } from "./helpers/flows";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
@@ -81,11 +82,11 @@ async function pollNow(t: Tracked) {
   await t.page.waitForTimeout(150); // let React apply the answer
 }
 
-async function insertRow(opts: { studioId: string; practitionerId: string | null; type: string; dedupe?: string; title?: string }): Promise<string> {
+async function insertRow(opts: { studioId: string; practitionerId: string | null; type: string; dedupe?: string; title?: string; href?: string | null; appointmentId?: string; clientId?: string }): Promise<string> {
   const [row] = await sql<{ id: string }>(
-    `insert into public.practitioner_notifications (studio_id, practitioner_id, event_type, title, body, href, dedupe_key)
-     values ($1, $2, $3, $4, 'synthetic', '/dashboard', $5) returning id`,
-    [opts.studioId, opts.practitionerId, opts.type, opts.title ?? `Synthetic ${opts.type}`, opts.dedupe ?? null],
+    `insert into public.practitioner_notifications (studio_id, practitioner_id, event_type, title, body, href, dedupe_key, appointment_id, client_id)
+     values ($1, $2, $3, $4, 'synthetic', $6, $5, $7, $8) returning id`,
+    [opts.studioId, opts.practitionerId, opts.type, opts.title ?? `Synthetic ${opts.type}`, opts.dedupe ?? null, opts.href === undefined ? "/dashboard" : opts.href, opts.appointmentId ?? null, opts.clientId ?? null],
   );
   return row.id;
 }
@@ -381,10 +382,11 @@ test("10. the SERVER number wins: a mark-all-read that LOWERS the count after a 
   await openNotifications(t.page);
   await t.page.waitForURL(/\/notifications/, { timeout: 20_000 });
   await expectBoth(t.page, 3);
+  await t.page.route(`**${SUMMARY}`, (route) => route.abort());
   await t.page.getByRole("button", { name: "Mark all as read" }).click();
-  // the action re-renders the shell with the server's number (0): that wins, with no poll needed
   await expectBoth(t.page, 0);
-  expect(t.responses(), "the lower number came from the server render, not a poll").toBe(polls);
+  expect(t.responses(), "the lower number did not need a poll").toBe(polls);
+  await t.page.unroute(`**${SUMMARY}`);
   await pollNow(t);
   await expectBoth(t.page, 0);
   const left = await sql<{ n: string }>("select count(*)::text as n from public.practitioner_notifications where studio_id=$1 and read_at is null", [own.studioId]);
@@ -403,6 +405,8 @@ test("12. a render that repeats the SAME number is still authoritative, and a re
   await t.page.waitForURL(/\/notifications/, { timeout: 20_000 });
   await t.page.getByRole("button", { name: "Mark all as read" }).click();
   await expectBoth(t.page, 0); // 0 -> 5 (poll) -> 0 (server render, same number as the first render)
+
+  await pollNow(t); // the question that follows every save is answered before the next step counts answers
 
   // A PROBE IN FLIGHT ACROSS the mark-read: the request reads the database BEFORE the mark-read, and its answer arrives AFTER the fresh render.
   for (let i = 0; i < 3; i++) await studioWide(w, `Synthetic later booking ${i}`);
@@ -443,7 +447,9 @@ test("15. opening ONE notification marks only that one read, for the whole studi
 
   await owner.page.goto("/notifications");
   await owner.page.getByRole("link", { name: new RegExp(`Unread\\. Synthetic opened ${tag}`) }).click();
-  await expect(owner.page).toHaveURL(/\/dashboard$/);
+  await expect(owner.page, "it has no record, so it opens its own details").toHaveURL(new RegExp(`/notifications/${opened}$`));
+  await expect(owner.page.getByRole("heading", { name: `Synthetic opened ${tag}` })).toBeVisible();
+  await expect(owner.page.getByRole("article")).toContainText("synthetic");
   await expectBoth(owner.page, 1);
 
   const rows = await sql<{ id: string; read: boolean }>(
@@ -553,4 +559,211 @@ test("14. at 390 px a showing toast leaves the mobile calendar's add button clea
   await expect(owner.page.getByRole("dialog", { name: "Choose action for selected time" })).toBeVisible();
   await expect(toast).toBeVisible();
   expect(owner.errors).toEqual([]);
+});
+
+const panelOf = (page: Page) => page.getByRole("dialog", { name: "Notifications" });
+const rowLink = (scope: Page | ReturnType<typeof panelOf>, id: string) => scope.locator(`a[href="/notifications/${id}"]`);
+const isRead = async (id: string) => (await sql<{ read: boolean }>("select read_at is not null as read from public.practitioner_notifications where id=$1", [id]))[0].read;
+const day = 86_400_000;
+
+async function visitOf(w: World, clientId: string, inDays: number): Promise<string> {
+  const start = Date.now() + inDays * day;
+  return seedConfirmedAppointment(w.seed.studioId, w.ownerId, clientId, new Date(start).toISOString(), new Date(start + 3_600_000).toISOString());
+}
+async function calendarUrl(appointmentId: string): Promise<string> {
+  const [r] = await sql<{ d: string }>("select to_char(a.starts_at at time zone s.timezone, 'YYYY-MM-DD') as d from public.appointments a join public.studios s on s.id=a.studio_id where a.id=$1", [appointmentId]);
+  return `/calendar/${appointmentId}?view=day&day=${r.d}`;
+}
+async function openPanel(page: Page) {
+  await page.locator('[data-testid="nav-notifications"]:visible').click();
+  await expect(panelOf(page)).toBeVisible();
+}
+
+type Case = { name: string; id: string; url: string; sees?: string };
+
+async function everyType(w: World): Promise<Case[]> {
+  const studioId = w.seed.studioId;
+  const { clientId } = await seedE2eClient(w.seed);
+  const [client] = await sql<{ name: string }>("select name from public.clients where id=$1", [clientId]);
+  const booked = await visitOf(w, clientId, 5);
+  const cancelled = await visitOf(w, clientId, 6);
+  const before = await visitOf(w, clientId, 7);
+  const after = await visitOf(w, clientId, 12);
+  await sql("update public.appointments set status='cancelled', cancelled_at=now() where id=any($1::uuid[])", [[cancelled, before]]);
+  await sql("update public.appointments set rescheduled_to_appointment_id=$2 where id=$1", [before, after]);
+  const intakeId = await seedE2eIntake(studioId, clientId, "submitted");
+  const entry = async (name: string) =>
+    (await sql<{ id: string }>("insert into public.new_client_waitlist_entries (studio_id, name, email) values ($1,$2,$3) returning id", [studioId, name, `waiting-${randomUUID().slice(0, 8)}@harness.local`]))[0].id;
+  const declined = await entry("Synthetic Declined");
+  const leaving = await entry("Synthetic Leaving");
+  const [invitation] = await sql<{ id: string }>(
+    "insert into public.new_client_waitlist_invitations (studio_id, entry_id, token_hash, expires_at, issued_by_practitioner_id) values ($1,$2,$3, now() + interval '1 day', $4) returning id",
+    [studioId, declined, (randomUUID() + randomUUID()).replace(/-/g, ""), w.ownerId],
+  );
+  await sql("insert into public.waitlist_followups (studio_id, entry_id, invitation_id, kind) values ($1,$2,$3,'decline')", [studioId, declined, invitation.id]);
+  const [withdrawal] = await sql<{ id: string }>("insert into public.waitlist_followups (studio_id, entry_id, kind) values ($1,$2,'withdrawal') returning id", [studioId, leaving]);
+
+  const row = (type: string, more: Partial<Parameters<typeof insertRow>[0]> = {}) => insertRow({ studioId, practitionerId: null, type, ...more });
+  const billing = `/clients/${clientId}?tab=billing`;
+  return [
+    { name: "new booking", id: await row("new_booking", { appointmentId: booked, clientId, href: `/calendar/${booked}` }), url: await calendarUrl(booked), sees: client.name },
+    { name: "new booking stored with the old client link", id: await row("new_booking", { appointmentId: booked, clientId, href: `/clients/${clientId}` }), url: await calendarUrl(booked), sees: client.name },
+    { name: "cancelled", id: await row("appointment_cancelled", { practitionerId: w.ownerId, appointmentId: cancelled, clientId }), url: await calendarUrl(cancelled), sees: client.name },
+    { name: "rescheduled, to where the visit is now", id: await row("appointment_rescheduled", { appointmentId: before, clientId }), url: await calendarUrl(after), sees: client.name },
+    { name: "intake", id: await row("intake_submitted", { clientId, href: `/clients/${clientId}/intake` }), url: `/clients/${clientId}/intake?intake=${intakeId}` },
+    { name: "card added", id: await row("card_added", { practitionerId: w.ownerId, clientId }), url: billing },
+    { name: "card replaced", id: await row("card_replaced", { practitionerId: w.ownerId, clientId }), url: billing },
+    { name: "waitlist offer declined", id: await row("waitlist_offer_declined", { dedupe: `waitlist-decline:${invitation.id}`, href: "/waitlist" }), url: `/waitlist?section=waiting#entry-${declined}`, sees: "Synthetic Declined" },
+    { name: "waitlist withdrawal", id: await row("waitlist_withdrawal_requested", { dedupe: `waitlist-withdrawal:${withdrawal.id}`, href: "/waitlist" }), url: `/waitlist?section=waiting#entry-${leaving}`, sees: "Synthetic Leaving" },
+    { name: "a type this page does not know", id: await row("synthetic_future_type", { href: "/calendar" }), url: "/calendar" },
+  ];
+}
+
+for (const [device, width, height, touch] of [["desktop", 1440, 900, false], ["iPad", 820, 1180, true], ["iPhone", 390, 844, true]] as const) {
+  test(`16. every notification type opens its own record from the bell: ${device}`, async ({ browser }) => {
+    test.setTimeout(240_000);
+    const w = await world();
+    const cases = await everyType(w);
+    const ctx = await browser.newContext({ viewport: { width, height }, hasTouch: touch, isMobile: touch });
+    ctxs.push(ctx);
+    const page = await ctx.newPage();
+    const { errors } = track(page);
+    await loginByMagicLink(page, w.seed.ownerEmail);
+    let left = cases.length;
+    await expectBoth(page, left);
+    for (const c of cases) {
+      await openPanel(page);
+      const link = rowLink(panelOf(page), c.id);
+      await expect(link).toBeVisible();
+      if (left === cases.length) {
+        const tick = (await panelOf(page).getByRole("button", { name: /^Mark as read: / }).first().boundingBox())!;
+        expect(Math.min(tick.width, tick.height), "a comfortable target").toBeGreaterThanOrEqual(44);
+        await page.screenshot({ path: test.info().outputPath(`unread-${width}.png`) });
+      }
+      if (touch) await link.tap();
+      else await link.click();
+      await expect(page, c.name).toHaveURL(new RegExp(`${c.url.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`), { timeout: 30_000 });
+      await expect(panelOf(page), "the panel closed").toHaveCount(0);
+      if (c.sees) await expect(page.locator("main").getByText(c.sees).filter({ visible: true }).first(), c.name).toBeVisible({ timeout: 20_000 });
+      await expectBoth(page, --left);
+      expect(await isRead(c.id), c.name).toBe(true);
+    }
+    await openPanel(page);
+    await expect(panelOf(page).getByText("You're all caught up.")).toBeVisible();
+    await panelOf(page).getByRole("link", { name: "View all notifications" }).click();
+    await expect(page).toHaveURL(/\/notifications$/);
+    await expect(page.locator('li a[href^="/notifications/"]'), "history keeps every one").toHaveCount(cases.length);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath(`history-${width}.png`), fullPage: true });
+    expect(errors).toEqual([]);
+  });
+}
+
+test("17. gone, another studio's and owner-only notifications explain themselves and show nothing they should not", async ({ browser }) => {
+  const w = await world();
+  const { clientId } = await seedE2eClient(w.seed);
+  const visit = await visitOf(w, clientId, 5);
+  const gone = await insertRow({ studioId: w.seed.studioId, practitionerId: null, type: "new_booking", title: "Synthetic gone", appointmentId: visit, clientId, href: `/calendar/${visit}` });
+  await sql("delete from public.appointments where id=$1", [visit]);
+  const card = await insertRow({ studioId: w.seed.studioId, practitionerId: w.ownerId, type: "card_added", title: "Synthetic card", clientId });
+  const b = await seedE2eStudio();
+  const { clientId: clientB } = await seedE2eClient(b);
+  const visitB = await seedConfirmedAppointment(b.studioId, await getOwnerPractitionerId(b.studioId), clientB, new Date(Date.now() + 5 * day).toISOString(), new Date(Date.now() + 5 * day + 3_600_000).toISOString());
+  const foreign = await insertRow({ studioId: b.studioId, practitionerId: null, type: "new_booking", title: "Synthetic foreign" });
+  const crossed = await insertRow({ studioId: w.seed.studioId, practitionerId: null, type: "new_booking", title: "Synthetic crossed", href: "https://example.test/away" });
+  await sql("update public.practitioner_notifications set href=$2, event_type='synthetic_future_type' where id=$1", [crossed, `/calendar/${visitB}`]);
+
+  const owner = await signedIn(browser, w.seed.ownerEmail);
+  await openPanel(owner.page);
+  await rowLink(panelOf(owner.page), gone).click();
+  await expect(owner.page).toHaveURL(new RegExp(`/notifications/${gone}$`));
+  await expect(owner.page.getByRole("heading", { name: "Synthetic gone" })).toBeVisible();
+  await expect(owner.page.getByText("The record this was about is not available any more.")).toBeVisible();
+  await owner.page.goto(`/notifications/${crossed}`);
+  await expect(owner.page.getByText("The record this was about is not available any more.")).toBeVisible();
+
+  const refused = async (page: Page, id: string, title: string) => {
+    await page.goto(`/notifications/${id}`);
+    await expect(page.getByRole("heading", { name: "This notification is not available" })).toBeVisible();
+    await expect(page.getByText(title)).toHaveCount(0);
+  };
+  await refused(owner.page, foreign, "Synthetic foreign");
+  await refused(owner.page, randomUUID(), "Synthetic");
+  expect(await isRead(foreign)).toBe(false);
+
+  const member = await signedIn(browser, w.memberEmail);
+  await refused(member.page, card, "Synthetic card");
+  await openPanel(member.page);
+  await expect(rowLink(panelOf(member.page), card)).toHaveCount(0);
+
+  const deskPage = await (await openContext(browser, { width: 1440, height: 900 })).newPage();
+  await signInAsDesk(deskPage, w.seed);
+  await expectPathRefused(deskPage, `/notifications/${crossed}`);
+  for (const t of [owner, member]) expect(t.errors).toEqual([]);
+});
+
+test("18. marking one read: no navigation, both tabs, a failed save, a dropped connection, a refresh and a new sign-in; a safety alert stays", async ({ browser }) => {
+  test.setTimeout(180_000);
+  const w = await world();
+  await seedE2eOverdueDisinfectant(w.seed, { name: "Synthetic jar" });
+  const { clientId } = await seedE2eClient(w.seed);
+  const visit = await visitOf(w, clientId, 5);
+  const ids: string[] = [];
+  for (const n of [1, 2, 3, 4]) ids.push(await insertRow({ studioId: w.seed.studioId, practitionerId: null, type: "new_booking", title: `Synthetic item ${n}`, appointmentId: visit, clientId }));
+  const a = await signedIn(browser, w.seed.ownerEmail);
+  const other = track(await a.page.context().newPage());
+  await a.page.goto("/clients");
+  await other.page.goto("/notifications");
+  await expectBoth(a.page, 5); // four unread and one overdue alert
+  await expectBoth(other.page, 5);
+  const tick = (page: Page, n: number) => page.getByRole("button", { name: `Mark as read: Synthetic item ${n}` });
+
+  await openPanel(a.page);
+  await expect(panelOf(a.page).locator('li a[href^="/notifications/"]').first(), "newest first").toContainText("Synthetic item 4");
+  expect((await Promise.all(ids.map(isRead))).filter(Boolean), "opening the panel reads nothing").toHaveLength(0);
+  await tick(a.page, 1).focus();
+  await a.page.keyboard.press("Enter");
+  await expect(rowLink(panelOf(a.page), ids[0])).toHaveCount(0);
+  await expectBoth(a.page, 4);
+  await expect(a.page).toHaveURL(/\/clients$/);
+  await expectBoth(other.page, 4);
+  await expect(other.page.locator("li").filter({ hasText: "Synthetic item 1" }), "history keeps it, as read").toBeVisible();
+  await expect(tick(other.page, 1)).toHaveCount(0);
+
+  await a.page.route("**/clients", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await tick(a.page, 2).click();
+  await expect(panelOf(a.page).getByRole("alert")).toHaveText("Not marked as read. Try again.");
+  await expect(rowLink(panelOf(a.page), ids[1])).toBeVisible();
+  await expectBoth(a.page, 4);
+  expect(await isRead(ids[1])).toBe(false);
+  await a.page.unroute("**/clients");
+  await tick(a.page, 2).click();
+  await expectBoth(a.page, 3);
+  await expect(panelOf(a.page).getByRole("alert")).toHaveCount(0);
+
+  await a.page.context().setOffline(true);
+  await sql("update public.practitioner_notifications set read_at=now() where id=$1", [ids[2]]);
+  await a.page.context().setOffline(false);
+  await expectBoth(a.page, 2);
+  await expect(rowLink(panelOf(a.page), ids[2]), "the open panel follows what was read elsewhere").toHaveCount(0);
+
+  await panelOf(a.page).getByRole("button", { name: "Mark all as read" }).click();
+  await expect(panelOf(a.page).getByText("You're all caught up.")).toBeVisible();
+  const alerts = panelOf(a.page).getByRole("region", { name: "Safety alerts" });
+  await expect(alerts.getByRole("link", { name: /Synthetic jar/ })).toBeVisible();
+  await expectBoth(a.page, 1);
+  await a.page.screenshot({ path: test.info().outputPath("only-safety.png") });
+  await a.page.reload();
+  await expectBoth(a.page, 1);
+
+  await a.page.context().clearCookies();
+  await loginByMagicLink(a.page, w.seed.ownerEmail);
+  await expectBoth(a.page, 1);
+  await openPanel(a.page);
+  await expect(panelOf(a.page).getByText("You're all caught up.")).toBeVisible();
+  await alerts.getByRole("link", { name: /Synthetic jar/ }).click();
+  await expect(a.page).toHaveURL(/\/records\?/);
+  await expectBoth(a.page, 1);
+  expect(a.errors).toEqual([]);
+  expect(other.errors).toEqual([]);
 });

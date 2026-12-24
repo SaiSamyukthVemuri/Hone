@@ -10,6 +10,7 @@ const KNOWN: Record<string, number> = {
   "app/(app)/settings/waitlist/over-invite/page.tsx": 1,
   "app/(app)/settings/waitlist/page.tsx": 1,
   "lib/business-analytics/server/waitlist-read.ts": 1,
+  "lib/notifications/resolve-destination.ts": 1,
   "lib/waitlist/cancellation-opening-read.ts": 1,
   "lib/waitlist/decline-visibility-read.ts": 2,
   "lib/waitlist/declined-attention.ts": 1,
@@ -39,9 +40,9 @@ const found = (): Record<string, number> => {
   return r;
 };
 describe("readers of the waitlist entry table", () => {
-  it("are exactly the known ones, with their counts (18 reads in 15 files today)", () => {
+  it("are exactly the known ones, with their counts (19 reads in 16 files today)", () => {
     expect(found()).toEqual(KNOWN);
-    expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(18);
+    expect(Object.values(KNOWN).reduce((a, b) => a + b, 0)).toBe(19);
   });
   it("the scan is not vacuous: its pattern matches the spellings in use and refuses other tables", () => {
     const m = (s: string) => (s.match(TABLE_READ) ?? []).length;
