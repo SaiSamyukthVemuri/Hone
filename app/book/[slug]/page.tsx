@@ -1,6 +1,7 @@
 import { getCurrentPortalSessionState } from "@/lib/portal/session";
 import { PortalLoginForm } from "@/app/portal/login/LoginForm";
 import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getStudioBySlug } from "@/lib/booking/queries";
 import { clientSelfServicePolicyFromStudio, studioManagesAppointments, clientOnlineBookingDisabledMessage } from "@/lib/booking/client-self-service-policy";
@@ -25,6 +26,16 @@ import { countOpenWeeklyDays, readOpenStudioWideWeeklyDays } from "@/lib/booking
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { loadFirstVisitCardConfig } from "@/lib/booking/first-visit-card";
 import { loadFirstVisitSetup } from "@/lib/booking/first-visit-setup";
+import { AWAITING_REVIEW_ROBOTS, bookingPageAwaitingReview } from "@/lib/booking/page-review";
+
+export async function generateMetadata({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}): Promise<Metadata> {
+  const { slug } = await params;
+  return (await bookingPageAwaitingReview(slug)) ? { robots: AWAITING_REVIEW_ROBOTS } : {};
+}
 
 export default async function PublicBookingPage({
   params,

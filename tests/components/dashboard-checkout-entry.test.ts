@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
@@ -31,6 +32,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
+clearWindowTimersAfterEach();
 async function render(
   status: string,
   startsAt?: string,

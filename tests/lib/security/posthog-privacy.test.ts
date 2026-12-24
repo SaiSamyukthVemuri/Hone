@@ -23,6 +23,10 @@ describe("PostHog init posture (explicit, not default-reliant)", () => {
     expect(POSTHOG).toMatch(/capture_performance:\s*false/);
   });
 
+  it("persistence is memory only: no cookie or web storage (Privacy Policy section 7)", () => {
+    expect(POSTHOG).toMatch(/persistence:\s*"memory"/);
+  });
+
   it("pageview/pageleave are set explicitly (not left to SDK defaults)", () => {
     expect(POSTHOG).toMatch(/capture_pageview:\s*(true|false)/);
     expect(POSTHOG).toMatch(/capture_pageleave:\s*(true|false)/);

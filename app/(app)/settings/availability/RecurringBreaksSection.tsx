@@ -268,6 +268,7 @@ export function RecurringBreaksSection({
                 <button
                   key={preset}
                   type="button"
+                  aria-pressed={selected}
                   onClick={() => setLabel(preset)}
                   className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
                     selected
@@ -324,7 +325,7 @@ export function RecurringBreaksSection({
                   aria-pressed={checked}
                   className={`flex min-w-[60px] items-center justify-center gap-1 rounded-md border px-3 py-1.5 text-xs font-medium transition ${
                     checked
-                      ? "border-emerald-600 bg-emerald-600 text-white shadow-sm dark:border-emerald-500 dark:bg-emerald-600 dark:text-white"
+                      ? "border-emerald-700 bg-emerald-700 text-white shadow-sm dark:border-emerald-500 dark:bg-emerald-600 dark:text-white"
                       : "border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-200 dark:hover:border-neutral-500 dark:hover:bg-neutral-900"
                   }`}
                 >
@@ -396,7 +397,7 @@ export function RecurringBreaksSection({
               >
                 <span className="flex items-baseline gap-3">
                   <span
-                    className={`rounded px-1.5 py-0.5 text-[10px] uppercase tracking-wider ${
+                    className={`rounded px-1.5 py-0.5 text-[11px] ${
                       r.active
                         ? "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400"
                         : "bg-neutral-200 text-neutral-500 line-through dark:bg-neutral-800 dark:text-neutral-500"

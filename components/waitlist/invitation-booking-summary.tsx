@@ -8,7 +8,7 @@ import {
 export function InvitationBookingSummary({ summary, timeZone }: { summary: Summary; timeZone: string }) {
   const sent = summary.invitationsSent;
   return (
-    <section aria-labelledby="invitation-booking-summary-heading" className="flex flex-col gap-2 rounded-lg border border-line p-4" data-testid="invitation-booking-summary">
+    <section aria-labelledby="invitation-booking-summary-heading" className="flex flex-col gap-2 border-t border-line pt-4" data-testid="invitation-booking-summary">
       <h3 id="invitation-booking-summary-heading" className="text-base font-medium">
         What happened to the invitations
       </h3>
@@ -32,7 +32,7 @@ export function InvitationBookingSummary({ summary, timeZone }: { summary: Summa
         <thead>
           <tr className="border-b border-line text-left text-fg-muted">
             <th scope="col" className="py-1 pr-3 font-medium">Outcome</th>
-            <th scope="col" className="py-1 text-right font-medium">{sent === null ? "Count" : `Invitations (of ${sent})`}</th>
+            <th scope="col" className="py-1 text-right font-medium whitespace-nowrap">{sent === null ? "Count" : `Invitations (of ${sent})`}</th>
           </tr>
         </thead>
         <tbody>

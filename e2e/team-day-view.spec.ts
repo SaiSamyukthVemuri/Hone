@@ -55,6 +55,16 @@ function column(page: Page, practitionerId: string): Locator {
 function header(page: Page, practitionerId: string): Locator {
   return page.locator(`[data-testid="team-day-column-header"][data-practitioner-id="${practitionerId}"]`);
 }
+// The header carries the practitioner's colour as a strip along its top and behind the initials, not as a fill.
+async function headerColour(h: Locator): Promise<string> {
+  const bg = (el: Element) => getComputedStyle(el).backgroundColor;
+  const strip = h.getByTestId("team-day-column-color");
+  await expect(strip).toBeVisible();
+  const colour = await strip.evaluate(bg);
+  expect(colour, "the strip is painted").not.toBe("rgba(0, 0, 0, 0)");
+  expect(await h.getByTestId("team-day-column-avatar").evaluate(bg), "the initials have the strip's colour").toBe(colour);
+  return colour;
+}
 function card(scope: Locator, name: string): Locator {
   return scope.getByRole("button").filter({ hasText: name });
 }
@@ -146,7 +156,7 @@ test.describe("desktop", () => {
       const h = header(page, p.id);
       await expect(h).toContainText(p.name);
       await expect(h).toHaveAttribute("data-color", new RegExp(p.color, "i"));
-      backgrounds.add(await h.evaluate((el) => getComputedStyle(el).backgroundColor));
+      backgrounds.add(await h.getByTestId("team-day-column-color").evaluate((el) => getComputedStyle(el).backgroundColor));
     }
     expect(backgrounds.size).toBe(5);
     await expect(header(page, byKey("bo").id)).toContainText("12:00 PM – 10:00 PM");
@@ -605,7 +615,7 @@ test.describe("Day option on a capacity-off studio with several practitioners", 
       await expect(h).toContainText(p.name);
       await expect(h).toHaveAttribute("data-color", new RegExp(p.color, "i"));
       await expect(h).toContainText("9:00 AM – 5:00 PM");
-      const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+      const headerBg = await headerColour(h);
       colours.add(headerBg);
       const workingBand = column(page, p.id).getByTestId("team-day-working-band");
       await expect(workingBand).toHaveCount(1);
@@ -748,7 +758,7 @@ test.describe("capacity-off Day: studio hours while individual hours are off, ea
           await expect(band).toHaveCount(1);
           const span = await band.evaluate((el) => `${(el as HTMLElement).style.top}+${(el as HTMLElement).style.height}`);
           expect(span).toBe(`${offset(open)}px+${offset(close) - offset(open)}px`);
-          const headerBg = await h.evaluate((el) => getComputedStyle(el).backgroundColor);
+          const headerBg = await headerColour(h);
           expect(await band.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(headerBg);
           expect(await tints(column(page, p.id))).toEqual([
             `0px+${offset(open)}px`,
