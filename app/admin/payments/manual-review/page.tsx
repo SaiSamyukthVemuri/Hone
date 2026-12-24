@@ -158,7 +158,7 @@ function IdLine({ label, value }: { label: string; value: string | null }) {
 
 function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
   return (
-    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4">
+    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-warning-surface px-2 py-0.5 text-[11px] font-medium uppercase text-warning-fg">
           {attempt.status ?? "unknown"}
@@ -197,7 +197,7 @@ function StuckAttemptCard({ attempt }: { attempt: StuckAttemptView }) {
 
 function ReviewAlertCard({ alert }: { alert: ReviewAlertView }) {
   return (
-    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4">
+    <li className="flex flex-col gap-1.5 rounded-lg border border-line bg-surface p-4 wrap-anywhere">
       <div className="flex flex-wrap items-center gap-2">
         <span className="rounded-full bg-danger-surface px-2 py-0.5 text-[11px] font-medium uppercase text-danger-fg">
           {alert.severity}
