@@ -40,6 +40,7 @@ const TESTS_MAY_NAME_IT = new Set([
   "playwright.charting.config.ts",
   "playwright.charting-payment.config.ts",
   "tests/ci/charting-device-config.test.ts",
+  "tests/db/studio-general-availability.db.test.ts",
 ]);
 function namedOutsideTheAllowedFiles(files: string[]): string[] {
   return files.filter((f) => !ALLOWED.has(f) && !TESTS_MAY_NAME_IT.has(f));
