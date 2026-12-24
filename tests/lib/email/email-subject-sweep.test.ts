@@ -256,6 +256,9 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "app/portal/portal-message-actions.ts": ["buildPortalReplyNotificationEmail"],
   "app/(app)/clients/[id]/portal-messages-actions.ts": ["buildPortalMessageNotificationEmail"],
   "app/(app)/settings/team/actions.ts": ["buildInvitationEmail"],
+  "app/(app)/settings/messages/email-templates/actions.ts": {
+    inline: "owner test send of a template preview: sample booking only, to the HONE_EMAIL_TEST_RECIPIENTS allowlist, subject prefixed [TEST]; rendered by lib/email/render, whose subject and preview rules tests/lib/email/render/render.test.ts pins",
+  },
   "lib/billing/payment-receipt.ts": ["buildPaymentReceiptEmail"],
   "app/api/cron/subscription-emails/route.ts": {
     inline: "sandbox owner billing notices, restricted to the configured acceptance inbox; production subject/threading review belongs to HON-89 before activation",

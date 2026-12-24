@@ -40,6 +40,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_client_id: session.clientId",
   },
   {
+    path: "app/(app)/settings/messages/email-templates/logo-actions.ts",
+    purpose: "Store or remove a studio's email logo in the public studio-email-assets bucket.",
+    why: "The bucket has no client object policy, so only the server writes it. Each action refuses a non-owner before any storage call, writes only under studio/<the server-derived studio id>/ with a random name, and records the path through the owner's own session command (save_studio_email_branding), which re-checks ownership. Removal deletes only a path under that same prefix.",
+    scopeGuard: "studio/${studio.id}/",
+  },
+  {
+    path: "lib/email/render/published-snapshot.ts",
+    purpose: "Read whether a studio turned on its own email templates, and its published wording and branding, when a client email is sent.",
+    why: "Read-only. Sends run from crons, public booking and server actions with no owner session. Each read is scoped by the server-derived studio id of the email being sent and the fixed template key; only the published row is read, never a draft, and any failure sends the code email unchanged.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
     path: "lib/supabase/invitation-destination.ts",
     purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
     why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",

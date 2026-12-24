@@ -13,6 +13,7 @@ import {
   type ClaimableEmailType,
   type EmailSendResult,
 } from "@/lib/email/send-appointment";
+import { sendStudioContact } from "@/lib/email/render/send-data";
 import {
   generateIntakeLinkUrl,
   stampIntakeLinkIssued,
@@ -422,6 +423,7 @@ async function sendReminderPass(opts: {
     const sendFn =
       opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
     dispatch = () => sendFn({
+      nameReader: admin,
       appointment: appt,
       service: appt.service,
       studio,
@@ -436,12 +438,19 @@ async function sendReminderPass(opts: {
   } else {
     dispatch = () => sendIntakeReminderToClient({
       kind: opts.kind,
+      studioId: appt.studio_id,
       appointmentId: appt.id,
-      clientEmail,
+      clientEmail: clientEmail,
       studioName: studio.name,
+      studioContact: sendStudioContact(studio),
       startsAt: new Date(appt.starts_at),
+      endsAt: new Date(appt.ends_at),
+      durationMinutes: appt.duration_minutes,
+      serviceName: appt.service?.name ?? null,
+      practitionerName: clientFacingPractitionerName(appt.practitioner),
       timezone: studio.timezone,
       intakeUrl: intakeUrl as string,
+      recipient: { clientId: appt.client_id, storedName: appt.client.name, nameReader: admin },
     });
   }
 

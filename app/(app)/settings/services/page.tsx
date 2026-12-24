@@ -9,11 +9,14 @@ import { resolveTimeFormat, type TimeFormat } from "@/lib/booking/tz";
 import { isServiceColorKey } from "@/lib/calendar/service-colors";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { KNOWN_MODALITIES, type Service } from "@/lib/types/database";
+
+type ServiceRow = Service & { postcare_aftercare_text?: string | null; postcare_auto_send?: boolean | null };
 import { createServiceAction, toggleServiceActiveAction, updateServiceAction } from "./actions";
 import { setServicePractitionersAction } from "./practitioner-actions";
 import { ServicePractitionersForm } from "./ServicePractitionersForm";
 import { loadServicePractitionerChoices } from "./service-practitioner-choices";
 import { CalendarColorField, DurationField, ServiceVisibilityForm } from "./ServiceFormControls";
+import { AFTERCARE_TEXT_MAX, serviceAftercareChoice } from "@/lib/postcare/visit-aftercare";
 import { ServiceOrderList, ServiceSaveForm } from "./ServiceOrderList";
 
 export default async function ServicesSettingsPage() {
@@ -27,6 +30,7 @@ export default async function ServicesSettingsPage() {
   ]);
   const timeFormat = resolveTimeFormat(studio);
   const orderedServices = sortServicesForSettings(services);
+  const studioAutoSend = studio.postcare_delivery_mode === "auto_on_complete";
   return (
     <section className="min-w-0 space-y-4">
       <div>
@@ -44,7 +48,7 @@ export default async function ServicesSettingsPage() {
           duration: service.default_duration_minutes,
           price: service.price_cents === null ? "Price not set" : `$${(service.price_cents / 100).toFixed(2)}`,
           colorKey: calendarColorAvailable && isServiceColorKey(service.calendar_color) ? service.calendar_color : null,
-          editor: <ServiceForm service={service} calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} />,
+          editor: <ServiceForm service={service} calendarColorAvailable={calendarColorAvailable} timeFormat={timeFormat} studioAutoSend={studioAutoSend} />,
           visibility: (
             <ServiceVisibilityForm action={toggleServiceActiveAction} serviceId={service.id} serviceName={service.name} active={service.active} />
           ),
@@ -68,10 +72,11 @@ export default async function ServicesSettingsPage() {
   );
 }
 
-function ServiceForm({ service, calendarColorAvailable, timeFormat }: {
-  service?: Service;
+function ServiceForm({ service, calendarColorAvailable, timeFormat, studioAutoSend = false }: {
+  service?: ServiceRow;
   calendarColorAvailable: boolean;
   timeFormat: TimeFormat;
+  studioAutoSend?: boolean;
 }) {
   const name = service?.name ?? "";
   const duration = service?.default_duration_minutes ?? 60;
@@ -141,11 +146,38 @@ function ServiceForm({ service, calendarColorAvailable, timeFormat }: {
               <FieldLabel label="Pre-appointment instructions" hint="Shown in confirmation and reminder emails and under Care instructions in the client portal.">
                 <textarea name="pre_care_instructions" defaultValue={service?.pre_care_instructions ?? ""} rows={3} className={fieldControlClass()} />
               </FieldLabel>
+              {service && "postcare_auto_send" in service && (
+                <ServiceAftercareFields service={service} studioAutoSend={studioAutoSend} />
+              )}
             </div>
           </details>
           {!service && <p className="text-sm text-fg-muted">Adding this service makes it available in your booking menu.</p>}
         </div>
       </div>
     </ServiceSaveForm>
+  );
+}
+
+function ServiceAftercareFields({ service, studioAutoSend }: { service: ServiceRow; studioAutoSend: boolean }) {
+  return (
+    <fieldset className="min-w-0 space-y-4 border-t border-line pt-4">
+      <legend><SectionLabel size="caption">Aftercare email</SectionLabel></legend>
+      <FieldLabel label="Send aftercare automatically" hint="Sent when a visit for this service is marked complete.">
+        <select name="postcare_auto_send" defaultValue={serviceAftercareChoice(service.postcare_auto_send)} className={fieldControlClass()}>
+          <option value="studio">Use the studio setting ({studioAutoSend ? "on" : "off"})</option>
+          <option value="on">On for this service</option>
+          <option value="off">Off for this service</option>
+        </select>
+      </FieldLabel>
+      <FieldLabel label="Aftercare for this service" hint="Leave empty to use your studio aftercare. Warning signs and product tips stay studio-wide.">
+        <textarea
+          name="postcare_aftercare_text"
+          defaultValue={service.postcare_aftercare_text ?? ""}
+          rows={4}
+          maxLength={AFTERCARE_TEXT_MAX}
+          className={fieldControlClass()}
+        />
+      </FieldLabel>
+    </fieldset>
   );
 }

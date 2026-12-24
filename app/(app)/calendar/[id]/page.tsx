@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
 import { createClient } from "@/lib/supabase/server";
@@ -324,6 +325,7 @@ export default async function AppointmentDetailPage({
   const activePlans = treatmentPlans.filter((p) => p.status === "active");
   const fitzpatrick = fitzpatrickLabel(data.client?.fitzpatrick_type ?? null);
 
+  const visitAftercare = await loadVisitAftercareView(supabase, id, studio);
   return (
     <div className="flex flex-col gap-6">
       <Link
@@ -503,7 +505,8 @@ export default async function AppointmentDetailPage({
             null
           }
           studioTimezone={studio.timezone}
-          aftercareText={studio.postcare_aftercare_text}
+          aftercareText={visitAftercare.aftercareText}
+          visit={visitAftercare}
           warningSignsText={studio.postcare_warning_signs_text}
           productRecommendationsText={
             studio.postcare_product_recommendations_text

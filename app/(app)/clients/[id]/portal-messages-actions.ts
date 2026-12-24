@@ -1,5 +1,6 @@
 "use server";
 
+import { portalMessageEmail } from "@/lib/email/render/send-paths";
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -9,7 +10,6 @@ import {
   resolveReplyTo,
   studioClientContactEmail,
 } from "@/lib/email/studio-identity";
-import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -140,10 +140,7 @@ export async function createPortalMessageAction(
   } else {
     const portalLoginUrl =
       `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`;
-    const tmpl = buildPortalMessageNotificationEmail({
-      studioName: studio.name,
-      portalLoginUrl,
-    });
+    const tmpl = await portalMessageEmail(studio, portalLoginUrl, undefined, { clientId, storedName: client.name, nameReader: admin });
     const sendResult = await sendEmailSafely({
       studioIdentity: {
         displayName: studio.name,
