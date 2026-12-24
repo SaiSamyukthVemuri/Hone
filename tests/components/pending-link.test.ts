@@ -117,8 +117,10 @@ describe("the dashboard is wired to it, and nothing else was swept up", () => {
 
   it("uses PendingLink for each dashboard navigation control and the upcoming appointment", () => {
     expect(dash).toContain('href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…"');
+    // One more: "Finish visit" stands on the closed row, every other next step among the links of the opened row.
+    expect(dashboard.match(/data-testid="today-next-action"/g) ?? []).toHaveLength(2);
     expect(dash.match(/<PendingLink\b/g) ?? []).toHaveLength(
-      QUERY_NAV.length + SEGMENT_NAV.length + 1,
+      QUERY_NAV.length + SEGMENT_NAV.length + 2,
     );
     for (const testid of [...QUERY_NAV, ...SEGMENT_NAV]) {
       expect(dashboard).toMatch(

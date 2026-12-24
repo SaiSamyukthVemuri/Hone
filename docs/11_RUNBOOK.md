@@ -372,7 +372,7 @@ Warning alerts (the operator dashboard surface, not paging):
 | Event | Surface | Most likely cause |
 |---|---|---|
 | `email_send_gave_up` | `lib/email/send-appointment.ts:logEmailFailure` | 3 failed Resend attempts on the same appointment + email type |
-| `sms_send_failed` | `lib/sms/send-appointment.ts:logSmsFailure` | Final-attempt SMS failure (non-retryable Twilio code or 3-strike) |
+| `sms_send_failed` | `lib/sms/send-appointment.ts:logSmsFailure` | Final-attempt SMS failure (non-retryable Twilio code or 3-strike). With `safe_details.reason` `claim_unavailable` or `suppression_check_failed`: a database request failed before a booking confirmation text, this run did not send it and nothing retries it; check the appointment and tell the client another way |
 | `recurring_break_materialization_failures` | `/api/cron/materialize-recurring-breaks` | At least one recurring-break rule failed; usually 23P01 collisions with manually-scheduled appointments |
 
 Resolving an alert (operator workflow):
