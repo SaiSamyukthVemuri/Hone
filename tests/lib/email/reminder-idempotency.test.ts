@@ -31,6 +31,10 @@ vi.mock("@/lib/email/client", () => ({
   }),
 }));
 
+vi.mock("@/lib/email/render/published-snapshot", () => ({
+  readPublishedSnapshot: async () => ({ activated: false, version: null, content: null, branding: null, override: null, logoUrl: null }),
+}));
+
 import {
   send24hReminderToClient,
   send2hReminderToClient,

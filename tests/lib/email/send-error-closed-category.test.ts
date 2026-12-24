@@ -47,7 +47,7 @@ describe("MSG-LOG-RAW-ERROR: sendEmailSafely never returns the destination or th
   it("every category is in the closed set", async () => {
     const closed: readonly string[] = sendModule.EMAIL_SEND_FAILURES;
     expect([...closed].sort()).toEqual(
-      ["invalid_recipient", "no_recipient", "not_configured", "provider_rejected", "provider_unavailable", "timeout", "unknown"],
+      ["invalid_recipient", "no_recipient", "not_configured", "provider_rejected", "provider_unavailable", "reminder_superseded", "timeout", "unknown"],
     );
     for (const [, arrange, category] of CASES) {
       arrange();

@@ -445,8 +445,8 @@ async function sendReminderPass(opts: {
     });
   } else {
     dispatch = () => sendIntakeReminderToClient({
-      stillCurrent,
       kind: opts.kind,
+      stillCurrent,
       studioId: appt.studio_id,
       appointmentId: appt.id,
       clientEmail,
@@ -463,12 +463,14 @@ async function sendReminderPass(opts: {
     });
   }
 
-  const result = (await stillCurrent()) ? await dispatch() : null;
-  if (!result || claim.state !== "current") {
+  const skipMoved = async () => {
     await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
-    return claim.state === "unavailable" ? "claim_unavailable" : undefined;
-  }
+    return claim.state === "unavailable" ? "claim_unavailable" as const : undefined;
+  };
+  if (!(await stillCurrent())) return skipMoved();
+  const result = await dispatch();
+  if (claim.state !== "current") return skipMoved();
   await recordAppointmentReminder(admin, held, result.ok);
   if (result.ok) {
     // Constraint: stamp intake-link metadata only when the sent email actually carried the link.
