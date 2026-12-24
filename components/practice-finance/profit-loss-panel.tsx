@@ -4,7 +4,7 @@ import { useState } from "react";
 
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
-import { columnLabel, money, percentFromBp, rangeText } from "@/lib/practice-finance/format";
+import { columnLabel, money, monthLabel, percentFromBp, rangeText } from "@/lib/practice-finance/format";
 import { sameLastYear } from "@/lib/practice-finance/period";
 import { BOTTOM_LINE_LABEL, type PnlColumn, type ProfitAndLossResult } from "@/lib/practice-finance/profit-and-loss";
 
@@ -13,7 +13,7 @@ import { PeriodRefused } from "./period-refused";
 
 type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean; drill?: (c: PnlColumn) => { q: DrillQuery; total: number } };
 
-export function ProfitLossPanel({ result, elapsed, lastYear: ly, taxLabel, onDrill }: { result: ProfitAndLossResult; elapsed: PnlColumn | null; lastYear: PnlColumn | null; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
+export function ProfitLossPanel({ result, elapsed, lastYear: ly, knownWholeOnly = [], taxLabel, onDrill }: { result: ProfitAndLossResult; elapsed: PnlColumn | null; lastYear: PnlColumn | null; knownWholeOnly?: readonly string[]; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
   const [monthly, setMonthly] = useState(true);
   if (!result.ok) return <PeriodRefused reason={result.reason} months={result.months} />;
   const pnl = result;
@@ -78,6 +78,7 @@ export function ProfitLossPanel({ result, elapsed, lastYear: ly, taxLabel, onDri
           </tbody>
         </table>
       </div>
+      {knownWholeOnly.length ? <p className="text-xs text-fg-muted">Last year isn&apos;t shown here, because revenue for {knownWholeOnly.map(monthLabel).join(", ")} is only known for the whole month.</p> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-lg border border-line bg-surface-sunken px-4 py-3 text-sm">
           <p className="font-medium">Equipment bought: {money(pnl.total.equipmentCents, cur)}</p>

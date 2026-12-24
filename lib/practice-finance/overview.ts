@@ -6,7 +6,7 @@ import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type Profi
 import { practitionerKey } from "./profitability";
 import type { RevenueBook } from "./revenue";
 
-export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null; readonly lastYear: Period; readonly later: { readonly after: string; readonly cents: number } | null };
+export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null; readonly lastYear: Period; readonly later: { readonly after: string; readonly cents: number | null } | null };
 
 export type Overview =
   | { readonly ok: false; readonly reason: "revenue_unavailable" | "partial_month_unsupported"; readonly months: readonly string[] }
@@ -17,6 +17,7 @@ export type Overview =
       readonly elapsed: PnlColumn | null;
       readonly previous: PnlColumn | null;
       readonly lastYear: PnlColumn | null;
+      readonly knownWholeOnly: readonly string[];
       readonly revenueChangeBp: number | null;
       readonly expensesChangeBp: number | null;
       readonly bottomLineChangeBp: number | null;
@@ -41,9 +42,12 @@ export function buildOverview(input: OverviewInput): Overview {
   const c = cur.total;
   const same = (r: ProfitAndLossResult) => (r.ok && r.total.bottomLineKind === c.bottomLineKind ? r.total : null);
   const compared = input.asOf ? comparisonFor(input.asOf.preset, input.period, input.asOf.todayLocal) : finishedComparison(input.period);
-  const elapsed = compared && same(pnl(compared.current));
+  const now = compared && pnl(compared.current);
+  const yearAgo = compared && pnl(compared.lastYear);
+  const elapsed = now && same(now);
   const prev = elapsed && same(pnl(compared.previous));
-  const ly = elapsed && same(pnl(compared.lastYear));
+  const ly = elapsed && yearAgo && same(yearAgo);
+  const knownWholeOnly = [now, yearAgo].flatMap((r) => (r && !r.ok && r.reason === "partial_month_unsupported" ? r.months : []));
   const visits = cur.revenue.visits;
   const minutes = cur.entriesComplete ? cur.revenue.treatmentMinutes : null;
   const statementNetExTax = c.statementNetCents - (cur.revenue.taxCollectedCents ?? 0);
@@ -66,7 +70,7 @@ export function buildOverview(input: OverviewInput): Overview {
     const l = pnl(lastYear);
     const rest = r.ok && current.end < month.end ? pnl({ start: addDaysIso(current.end, 1), end: month.end }) : null;
     // Constraint: money dated after today is counted on the month's own tax basis, as its bar is.
-    const cents = !r.ok || !rest?.ok ? 0 : r.total.taxCollectedCents === null ? rest.total.statementNetCents + rest.total.externalIncomeCents : rest.total.netRevenueCents;
+    const cents = !r.ok || !rest ? 0 : !rest.ok ? null : r.total.taxCollectedCents === null ? rest.total.statementNetCents + rest.total.externalIncomeCents : rest.total.netRevenueCents;
     const later = cents === 0 ? null : { after: current.end, cents };
     return r.ok
       ? { month: m, taxSeparated: r.total.taxCollectedCents !== null, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null, lastYear, later }
@@ -85,6 +89,7 @@ export function buildOverview(input: OverviewInput): Overview {
     elapsed,
     previous: prev,
     lastYear: ly,
+    knownWholeOnly,
     revenueChangeBp: elapsed && prev ? changeBp(elapsed.netRevenueCents, prev.netRevenueCents) : null,
     expensesChangeBp: elapsed && prev ? changeBp(spendingCents(elapsed), spendingCents(prev)) : null,
     bottomLineChangeBp: elapsed && prev ? changeBp(elapsed.bottomLineCents, prev.bottomLineCents) : null,

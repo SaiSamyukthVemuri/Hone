@@ -65,7 +65,12 @@ export function OverviewPanel({
     b: view === "inout" ? (t.revenueCents === null ? null : t.expensesCents) : view === "yoy" ? t.lastYearRevenueCents : null,
   }));
   const series = view === "inout" ? [{ name: "Money in", color: COLOR.green }, { name: "Spending", color: COLOR.yellow }] : view === "net" ? [{ name: bottomLabel, color: COLOR.blue, negativeColor: COLOR.red }] : [{ name: "This year", color: COLOR.green }, { name: "Last year", color: COLOR.purple }];
-  const cut = o.trend.find((t) => t.lastYearRevenueCents !== null && t.lastYear.end !== monthEnd(t.lastYear.end.slice(0, 7)));
+  const running = o.trend.find((t) => t.lastYearRevenueCents !== null && (t.later || t.lastYear.end !== monthEnd(t.lastYear.end.slice(0, 7))));
+  const later = running?.later;
+  const runningNotes = running ? [
+    running.lastYear.end !== monthEnd(running.lastYear.end.slice(0, 7)) ? `The ${monthLabel(running.lastYear.end.slice(0, 7))} bar covers ${rangeText(running.lastYear)}.` : "",
+    !later ? "" : later.cents === null ? `${monthLabel(running.month)} is only known for the whole month, so its bar can include money dated after ${shortDate(later.after)}.` : `The ${monthLabel(running.month)} bar includes ${m(later.cents)} dated after ${shortDate(later.after)}.`,
+  ].filter(Boolean).join(" ") : "";
   const p = profitability;
   const cat = (key: string) => o.spending.find((x) => x.key === key);
 
@@ -105,7 +110,7 @@ export function OverviewPanel({
           {view === "yoy" ? (
             <>
               <p className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">{o.compared ? `${rangeText(o.compared.current)} against ${rangeText(o.compared.lastYear)}` : "This period against the same period last year"}: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p>
-              {cut ? <p className="text-xs text-fg-muted">The {monthLabel(cut.lastYear.end.slice(0, 7))} bar covers {rangeText(cut.lastYear)}.{cut.later ? ` The ${monthLabel(cut.month)} bar includes ${m(cut.later.cents)} dated after ${shortDate(cut.later.after)}.` : ""}</p> : null}
+              {runningNotes ? <p className="text-xs text-fg-muted">{runningNotes}</p> : null}
             </>
           ) : null}
         </Panel>
