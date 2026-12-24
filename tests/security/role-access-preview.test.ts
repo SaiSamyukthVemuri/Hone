@@ -82,6 +82,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   moveAppointmentAction: () => [[move()]],
   createCalendarTimedBlockAction: () => [[timeBlock()]],
   setChartingViewAction: () => [["new"]],
+  markAllNotificationsAsReadAction: () => [["2030-01-01T00:00:00Z"]],
   saveSoundPreferencesAction: () => [[notificationsViewer(IDS.studio, IDS.practitioner), defaultSoundPreferences()]],
   addClientPricingAction: () => [[form({ price: "85.50" })]],
   updateClientBudgetContextAction: () => [[form({ budget_level: "" })]],
