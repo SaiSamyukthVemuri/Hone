@@ -227,6 +227,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 200,
   },
   {
+    id: "settings-sounds",
+    title: "Sounds",
+    category: "Settings",
+    href: "/settings/sounds",
+    description: "Choose which sounds Hone plays for you",
+    keywords: ["sounds", "sound", "play sounds", "mute sounds", "audio", "volume", "mute", "chime", "notification sound"],
+    visibility: "practitioner",
+    priority: 206,
+  },
+  {
     id: "settings-calendar-feed",
     title: "Calendar feed",
     category: "Settings",

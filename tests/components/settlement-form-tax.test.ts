@@ -13,6 +13,7 @@ const { createElement, act } = await import("react");
 const { pressGuardRest } = await import("./helpers/press-guard");
 const { createRoot } = await import("react-dom/client");
 const { AppointmentSettlementControls } = await import("@/components/appointment-settlement-controls");
+const { onCheckoutComplete } = await import("@/lib/sounds/checkout");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const TEN_PERCENT = { kind: "taxed", label: "HST", rateMilliPct: 10000 } as const;
@@ -170,5 +171,40 @@ describe("a taxed visit whose tax rate cannot be read", () => {
     await setInput("settlement-amount", "80.00");
     await confirm("paid_cash");
     expect(sent.forms).toEqual([]);
+  });
+});
+
+describe("the checkout sound follows money received, from every way to record it", () => {
+  const heard = vi.fn();
+  let off = () => {};
+  beforeEach(() => { heard.mockClear(); off = onCheckoutComplete(heard); });
+  afterEach(() => off());
+
+  it.each([["paid_cash", 1], ["paid_e_transfer", 1], ["still_owes", 0]] as const)("%s announces %i", async (method, times) => {
+    await mount({});
+    await open(method);
+    await confirm(method);
+    expect(sent.forms).toHaveLength(1);
+    expect(heard).toHaveBeenCalledTimes(times);
+  });
+
+  it("a waived fee is silent", async () => {
+    await mount({});
+    await open("waived");
+    await setInput("checkout-fee-reason", "Goodwill");
+    await confirm("waived");
+    expect(sent.forms).toHaveLength(1);
+    expect(heard).not.toHaveBeenCalled();
+  });
+
+  it("money received later for an amount owed announces once", async () => {
+    await mount({ settledMethod: "still_owes", settledId: "settlement-1", settledAmountCents: 8800 });
+    await act(async () => byTestId("settlement-received-open")!.click());
+    await act(async () => byTestId("settlement-received-method-paid_cash")!.click());
+    await setInput("settlement-received-reason", "Paid at the next visit");
+    await pressGuardRest();
+    await act(async () => byTestId("settlement-received-confirm")!.click());
+    expect(sent.forms).toHaveLength(1);
+    expect(heard).toHaveBeenCalledTimes(1);
   });
 });

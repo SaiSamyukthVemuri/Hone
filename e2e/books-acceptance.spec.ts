@@ -3,8 +3,11 @@ import { randomUUID } from "node:crypto";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { localDateString, utcInstantFromLocal } from "../lib/booking/tz";
+import { monthLabel, rangeText, shortDate } from "../lib/practice-finance/format";
+import { monthEnd } from "../lib/practice-finance/period";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-import { seedE2eMember, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
+import { seedE2eDashboardClient, seedE2eMember, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 
 const FIXTURE = path.join(__dirname, "../tests/lib/practice-finance/fixtures/willow-notion-columns-synthetic.csv");
 const RECEIPT = path.join(__dirname, "../tests/lib/practice-finance/fixtures/receipt-synthetic.png");
@@ -215,4 +218,63 @@ test("custom income labels persist for one owner and stay out of the other studi
   await section("Income outside Hone");
   await expect(picker.locator('option[value="retail"]')).toHaveText("Retail");
   await expect(picker.locator('option[value="custom_studio_training"]')).toHaveCount(0);
+});
+
+test("the business figures agree: equal days beside last year, waived visits out of the average, and visits with no price named", async ({ page }) => {
+  const today = localDateString(new Date(), "America/Toronto");
+  const first = `${today.slice(0, 8)}01`;
+  const last = monthEnd(today.slice(0, 7));
+  // Constraint: on the last day of a month nothing can be dated later in it, so those checks are left out.
+  const laterDays = today !== last;
+  const lastYear = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace(/-02-29$/, "-02-28");
+  const s = await studio("CA", "cad", false);
+  const { clientId } = await seedE2eDashboardClient(s, { label: "Business figures", withEmail: false });
+  const [service] = await sql<{ id: string }>("insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active) values ($1, 'Synthetic priced visit', 'electrolysis', 60, 50000, true) returning id", [s.studioId]);
+  const visit = async (date: string, time: string, serviceId: string | null, method: string, cents: number) => {
+    const starts = utcInstantFromLocal(date, time, "America/Toronto").toISOString();
+    const [a] = await sql<{ id: string }>(
+      `insert into public.appointments (studio_id, client_id, practitioner_id, service_id, starts_at, ends_at, duration_minutes, status)
+       values ($1, $2, $3, $4, $5::timestamptz, $5::timestamptz + interval '60 minutes', 60, 'completed') returning id`,
+      [s.studioId, clientId, s.ownerPractitionerId, serviceId, starts]);
+    await sql("insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id) values ($1, $2, $3, $4, 'cad', $4, $5)", [s.studioId, a!.id, method, cents, s.ownerPractitionerId]);
+  };
+  await visit(first, "09:00", service!.id, "paid_cash", 50000);
+  await visit(first, "11:00", null, "waived", 8000);
+  if (laterDays) await visit(last, "09:00", service!.id, "paid_cash", 40000);
+  await visit(lastYear(first), "09:00", service!.id, "paid_cash", 50000);
+  const lastYearEnd = monthEnd(lastYear(first).slice(0, 7));
+  // Constraint: on 28 February of a leap year, last year's month has no later day to leave out.
+  const sameWholeMonth = lastYear(today) === lastYearEnd;
+  if (!sameWholeMonth) await visit(lastYearEnd, "09:00", service!.id, "paid_cash", 30000);
+  const days = rangeText({ start: first, end: today });
+  const daysLastYear = rangeText({ start: lastYear(first), end: lastYear(today) });
+  const main = page.locator("main");
+
+  await loginAsOwner(page, s);
+  await books(page);
+  await expect(main).toContainText(`Changes compare ${days} with`);
+  await expect(page.getByRole("button", { name: /^Money in/ }).first()).toContainText(laterDays ? "$900.00" : "$500.00");
+  const activity = (label: string) => main.locator("dl > div").filter({ hasText: label }).locator("dd");
+  await expect(activity("Paid visits")).toHaveText(laterDays ? "2" : "1");
+  await expect(activity("Average visit")).toHaveText(laterDays ? "$450.00" : "$500.00");
+  await page.getByRole("button", { name: "Year over year" }).click();
+  await expect(main).toContainText(`${days} against ${daysLastYear}: No change`);
+  if (laterDays) await expect(main).toContainText(`The ${monthLabel(today.slice(0, 7))} bar includes $400.00 dated after ${shortDate(today)}.`);
+  else await expect(main).not.toContainText("dated after");
+  await noHorizontalScroll(page, "Year over year");
+
+  await tab(page, "Profit and loss");
+  await expect(page.locator("thead th")).toHaveText(["Line", "Total", ...(laterDays ? [`Up to today${days}`] : []), `${sameWholeMonth ? "Same period last year" : "Same days last year"}${daysLastYear}`]);
+  await expect(page.locator("tbody tr").filter({ hasText: /^Net revenue/ }).locator("td")).toHaveText(laterDays ? ["$900.00", "$500.00", "$500.00"] : ["$500.00", "$500.00"]);
+  await noHorizontalScroll(page, "Profit and loss");
+  await axe(page, "Profit and loss with equal days");
+  await page.locator("#pf-period").selectOption("last-month");
+  await expect(page.locator("thead")).not.toContainText("Up to today");
+
+  await page.goto(`/financials/analytics?period=custom&from=${first}&to=${today}`);
+  await expect(page.locator('[data-figure="ov-avgpaid"]')).toContainText("$500.00");
+  await expect(page.locator('[data-figure="ov-avgpaid"]')).toContainText("Waived and fully refunded visits are left out.");
+
+  await page.goto("/financials?period=month");
+  await expect(main.getByText("1 visit has no price and is left out.", { exact: true })).toHaveCount(2);
 });

@@ -1106,7 +1106,7 @@ describe("0187 — A REFUSED SETTLEMENT MUTATES ZERO ATTEMPT ROWS", () => {
     // services.price_cents is bounded only by >= 0.
     const svc = randomUUID();
     await adminQuery(
-      `insert into public.services (id, studio_id, name, price_cents) values ($1,$2,$3,250000)`,
+      `insert into public.services (id, studio_id, name, price_cents) values ($1,$2,$3,100000000)`,
       [svc, s.studioId, `Expensive ${svc.slice(0, 8)}`],
     );
     await adminQuery(`update public.appointments set service_id=$2 where id=$1`, [

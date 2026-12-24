@@ -1,5 +1,6 @@
 "use client";
 
+import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import type { HistoryLine, VisitPaymentStatus } from "@/lib/billing/visit-payments-core";
 import { VisitMoneyBlock } from "@/components/visit-money-block";
 import type { VisitMoneySummary } from "@/lib/billing/visit-money";
@@ -924,6 +925,7 @@ function ReadyPanel({
                       return;
                     }
                     if (r.ok) {
+                      emitCheckoutComplete();
                       setExecuteSuccess({
                         paymentIntentId: r.stripePaymentIntentId,
                         chargeId: r.stripeChargeId,

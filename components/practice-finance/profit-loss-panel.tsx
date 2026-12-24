@@ -4,7 +4,8 @@ import { useState } from "react";
 
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
-import { columnLabel, money, percentFromBp } from "@/lib/practice-finance/format";
+import { columnLabel, money, monthLabel, percentFromBp, rangeText } from "@/lib/practice-finance/format";
+import { sameLastYear } from "@/lib/practice-finance/period";
 import { BOTTOM_LINE_LABEL, type PnlColumn, type ProfitAndLossResult } from "@/lib/practice-finance/profit-and-loss";
 
 import { Notice } from "./bits";
@@ -12,7 +13,7 @@ import { PeriodRefused } from "./period-refused";
 
 type Row = { label: string; pick: (c: PnlColumn) => string; strong?: boolean; indent?: boolean; drill?: (c: PnlColumn) => { q: DrillQuery; total: number } };
 
-export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { result: ProfitAndLossResult; lastYear: ProfitAndLossResult | null; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
+export function ProfitLossPanel({ result, elapsed, lastYear: ly, knownWholeOnly = [], taxLabel, onDrill }: { result: ProfitAndLossResult; elapsed: PnlColumn | null; lastYear: PnlColumn | null; knownWholeOnly?: readonly string[]; taxLabel: string; onDrill?: (q: DrillQuery, title: string, total: number) => void }) {
   const [monthly, setMonthly] = useState(true);
   if (!result.ok) return <PeriodRefused reason={result.reason} months={result.months} />;
   const pnl = result;
@@ -35,7 +36,7 @@ export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { resul
     { label: "Profit margin", pick: (c) => percentFromBp(c.marginBp) || "None" },
   ];
   const cols = monthly && pnl.columns.length > 1 ? [...pnl.columns, pnl.total] : [pnl.total];
-  const ly = lastYear && lastYear.ok && lastYear.total.bottomLineKind === pnl.total.bottomLineKind ? lastYear.total : null;
+  const upToToday = ly && elapsed && rows.some((r) => r.pick(elapsed) !== r.pick(pnl.total)) ? elapsed : null;
   return (
     <div className="flex flex-col gap-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -55,7 +56,8 @@ export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { resul
               {cols.map((c) => (
                 <th key={c.key} scope="col" className="px-3 py-2 text-right font-medium">{columnLabel(c)}</th>
               ))}
-              {ly ? <th scope="col" className="px-3 py-2 text-right font-medium text-fg-muted">Same period last year</th> : null}
+              {upToToday ? <th scope="col" className="px-3 py-2 text-right font-medium text-fg-muted">Up to today<span className="block text-xs font-normal">{rangeText(upToToday)}</span></th> : null}
+              {ly ? <th scope="col" className="px-3 py-2 text-right font-medium text-fg-muted">{ly.end === sameLastYear(pnl.period).end ? "Same period last year" : "Same days last year"}<span className="block text-xs font-normal">{rangeText(ly)}</span></th> : null}
             </tr>
           </thead>
           <tbody>
@@ -69,12 +71,14 @@ export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { resul
                     ) : r.pick(c)}
                   </td>
                 ))}
+                {upToToday ? <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{r.pick(upToToday)}</td> : null}
                 {ly ? <td className="px-3 py-2 text-right tabular-nums text-fg-muted">{r.pick(ly)}</td> : null}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
+      {knownWholeOnly.length ? <p className="text-xs text-fg-muted">Last year isn&apos;t shown here, because revenue for {knownWholeOnly.map(monthLabel).join(", ")} is only known for the whole month.</p> : null}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-lg border border-line bg-surface-sunken px-4 py-3 text-sm">
           <p className="font-medium">Equipment bought: {money(pnl.total.equipmentCents, cur)}</p>

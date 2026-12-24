@@ -33,7 +33,7 @@ const screen = async (searchParams: Record<string, string> = {}) =>
   renderToStaticMarkup((await resolve(await FinancialsPage({ searchParams: Promise.resolve(searchParams) }))) as ReactElement);
 const figure = (html: string, label: string) => new RegExp(`>${label}</span><span[^>]*>([^<]*)<`).exec(html)?.[1];
 
-const MONEY = { period: "today", periodLabel: "today", livemode: true, bookedValueCents: 30000, completedValueCents: 18000, charged: 2, refunds: 3 };
+const MONEY = { period: "today", periodLabel: "today", livemode: true, bookedValueCents: 30000, completedValueCents: 18000, bookedWithoutPrice: 0, completedWithoutPrice: 0, charged: 2, refunds: 3 };
 const visit = (id: string, clientName: string, balance: unknown) => ({ appointmentId: id, clientId: `c-${id}`, clientName, endsAt: "2026-11-01T15:00:00Z", balance });
 const OWED = {
   ok: true, windowDays: 90, notReturned: 0, unlisted: 0,
@@ -119,6 +119,23 @@ describe("every figure taken off the dashboard has a home on the owner's Financi
 });
 
 describe("a figure that could not be read is never shown as zero", () => {
+  it("says how many visits have no price, beside the value that leaves them out", async () => {
+    h.money.mockResolvedValue({ ...MONEY, bookedWithoutPrice: 2, completedWithoutPrice: 1 });
+    const html = await screen();
+    expect(figure(html, "Booked service value")).toBe("$300.00");
+    expect(html).toContain("2 visits have no price and are left out.");
+    expect(html).toContain("1 visit has no price and is left out.");
+    h.money.mockResolvedValue(MONEY);
+    expect(await screen()).not.toContain("no price");
+  });
+
+  it("shows no amount when no visit has a price", async () => {
+    h.money.mockResolvedValue({ ...MONEY, bookedValueCents: null, completedValueCents: null, bookedWithoutPrice: 1, completedWithoutPrice: 1 });
+    const html = await screen();
+    expect(figure(html, "Booked service value")).toBe("Not available");
+    expect(figure(html, "Completed service value")).toBe("Not available");
+  });
+
   it("says so, and the rest of the page still shows", async () => {
     h.money.mockRejectedValue(new Error("Failed to load practice money figures"));
     h.unpaid.mockRejectedValue(new Error("42501"));

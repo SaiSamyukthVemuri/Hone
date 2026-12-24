@@ -251,7 +251,7 @@ describe("0446 the owner's adjusted price is the pre-tax subtotal", () => {
     expect(b.lines.map((l: Row) => [l.taxable_cents, l.tax_cents])).toEqual([[7000, 700]]);
   });
   it("a taxed total over the bill cap is refused with a closed result, never a raised check", async () => {
-    const s = await visit({ price: 195000 });
+    const s = await visit({ price: 95000000 });
     await collecting(s, { from: "2020-01-01" });
     expect((await ensure(s)).result).toBe("invalid_input");
     expect((await adminQuery(`select 1 from public.visit_bills where studio_id = $1`, [s.studioId])).rowCount).toBe(0);
@@ -461,10 +461,10 @@ describe("0446 settlements take the same tax from the same function", () => {
     expect(taxCols(await settlement(waived.settlement_id))).toEqual(UNTAXED);
     expect(await lines("settlement", waived.settlement_id)).toEqual([]);
   });
-  it("the stored amount is what was collected even near the cap: $1,950.00 collected is $1,772.73 + $177.27", async () => {
+  it("the stored amount is what was collected exactly: $1,950.00 collected is $1,772.73 + $177.27", async () => {
     const s = await visit({ split: false, price: 195000 });
     await collecting(s, { from: "2020-01-01" });
-    expect((await settle(s, "paid_cash", 200001)).result).toBe("invalid_input");
+    expect((await settle(s, "paid_cash", 100000000)).result).toBe("invalid_input");
     const r = await settle(s, "paid_cash", 195000);
     expect(r.result).toBe("recorded");
     const row = await settlement(r.settlement_id);

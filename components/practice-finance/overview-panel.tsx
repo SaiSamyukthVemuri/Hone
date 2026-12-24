@@ -6,7 +6,7 @@ import { cx, CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base"
 import { StatusPill } from "@/components/ui/status-pill";
 import { BUDGET_STATUS_TEXT, type BudgetView } from "@/lib/practice-finance/budgets";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
-import { money, monthLabel, percentFromBp } from "@/lib/practice-finance/format";
+import { money, monthLabel, percentFromBp, rangeText, shortDate } from "@/lib/practice-finance/format";
 import type { Overview } from "@/lib/practice-finance/overview";
 import { monthEnd } from "@/lib/practice-finance/period";
 import type { Profitability } from "@/lib/practice-finance/profitability";
@@ -65,6 +65,12 @@ export function OverviewPanel({
     b: view === "inout" ? (t.revenueCents === null ? null : t.expensesCents) : view === "yoy" ? t.lastYearRevenueCents : null,
   }));
   const series = view === "inout" ? [{ name: "Money in", color: COLOR.green }, { name: "Spending", color: COLOR.yellow }] : view === "net" ? [{ name: bottomLabel, color: COLOR.blue, negativeColor: COLOR.red }] : [{ name: "This year", color: COLOR.green }, { name: "Last year", color: COLOR.purple }];
+  const running = o.trend.find((t) => t.lastYearRevenueCents !== null && (t.later || t.lastYear.end !== monthEnd(t.lastYear.end.slice(0, 7))));
+  const later = running?.later;
+  const runningNotes = running ? [
+    running.lastYear.end !== monthEnd(running.lastYear.end.slice(0, 7)) ? `The ${monthLabel(running.lastYear.end.slice(0, 7))} bar covers ${rangeText(running.lastYear)}.` : "",
+    !later ? "" : later.cents === null ? `${monthLabel(running.month)} is only known for the whole month, so its bar can include money dated after ${shortDate(later.after)}.` : `The ${monthLabel(running.month)} bar includes ${m(later.cents)} dated after ${shortDate(later.after)}.`,
+  ].filter(Boolean).join(" ") : "";
   const p = profitability;
   const cat = (key: string) => o.spending.find((x) => x.key === key);
 
@@ -75,7 +81,7 @@ export function OverviewPanel({
         <Tile label="Spending" value={m(spend)} bp={o.expensesChangeBp} goodWhenUp={false} series={o.trend.map((t) => (t.revenueCents === null ? null : t.expensesCents))} color={COLOR.yellow} onOpen={() => onDrill({ kind: "spending", ...period }, "Spending", spend)} />
         <Tile label={bottomLabel} value={m(c.bottomLineCents)} bp={o.bottomLineChangeBp} goodWhenUp series={o.trend.map((t) => t.bottomLineCents)} color={c.bottomLineCents < 0 ? COLOR.red : COLOR.blue} />
       </div>
-      <p className="text-xs text-fg-muted">Changes compare with the period just before. Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
+      <p className="text-xs text-fg-muted">{o.compared && o.previous ? `Changes compare ${rangeText(o.compared.current)} with ${rangeText(o.compared.previous)}. ` : ""}Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
       {inclusive ? <Notice tone="warning">Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so money in and the cash surplus include any {taxLabel} collected. Nothing is estimated.</Notice> : null}
       {o.unresolvedPayments > 0 ? <Notice tone="warning">{o.unresolvedPayments} payment{o.unresolvedPayments === 1 ? " is" : "s are"} still settling and not counted yet.</Notice> : null}
 
@@ -101,7 +107,12 @@ export function OverviewPanel({
             if (!point || point.revenueCents === null) return;
             onDrill({ kind: "income", start: `${month}-01`, end: monthEnd(month), taxSeparated: point.taxSeparated }, `Money in, ${monthLabel(month)}`, point.revenueCents);
           }} />
-          {view === "yoy" ? <p className="flex items-center gap-2 text-xs text-fg-muted">This period against the same period last year: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p> : null}
+          {view === "yoy" ? (
+            <>
+              <p className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">{o.compared ? `${rangeText(o.compared.current)} against ${rangeText(o.compared.lastYear)}` : "This period against the same period last year"}: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p>
+              {runningNotes ? <p className="text-xs text-fg-muted">{runningNotes}</p> : null}
+            </>
+          ) : null}
         </Panel>
         <Panel title="Spending by category" aside={m(spend)}>
           {hasRefund && <p className="text-xs text-fg-muted">The ring shows positive categories only. The total includes net refunds.</p>}

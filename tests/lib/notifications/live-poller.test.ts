@@ -19,7 +19,7 @@ const OFFLINE: PollerEnv = { ...VISIBLE, online: false };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ME = "aaaaaaaaaaaaaaaa";
 const OTHER = "bbbbbbbbbbbbbbbb";
-const ok = (unread: number, ids: string[] = [], viewer = ME): ProbeResult => ({ kind: "ok", summary: { unread, ids, viewer } });
+const ok = (unread: number, ids: string[] = [], viewer = ME, fresh: { id: string; type: string }[] = []): ProbeResult => ({ kind: "ok", summary: { unread, ids, viewer, fresh } });
 function inFlight(persisted = 0, seen: string[] = [], viewer: string | null = seen.length ? ME : null) {
   const s = initialLivePollerState(persisted, 0, seen, viewer);
   const out = stepLivePoller(s, { type: "tick", nowMs: 0, env: VISIBLE });
@@ -27,6 +27,39 @@ function inFlight(persisted = 0, seen: string[] = [], viewer: string | null = se
   return out.state;
 }
 const answer = (s: LivePollerState, result: ProbeResult, nowMs = 1_000, env = VISIBLE) => stepLivePoller(s, { type: "probed", nowMs, env, result, jitter: 0.5, generation: s.generation });
+describe("fresh notifications, for sounds", () => {
+  const kinds = (...ns: number[]) => ns.map((n) => ({ id: id(n), type: "new_booking" }));
+  const arrived = (out: ReturnType<typeof stepLivePoller>) => out.effects.filter((e) => e.type === "arrived");
+  const again = (s: LivePollerState) => stepLivePoller(s, { type: "returned", nowMs: 2_000, env: VISIBLE }).state;
+  it("the first answer after a load, a login or a reload announces nothing", () => {
+    expect(arrived(answer(inFlight(), ok(1, [id(1)], ME, kinds(1))))).toEqual([]);
+    expect(arrived(answer(inFlight(1, [id(1)]), ok(2, [id(2), id(1)], ME, kinds(2, 1))))).toEqual([]);
+  });
+  it("a later new one is announced once, and an old one that turns up is not", () => {
+    const first = answer(inFlight(), ok(1, [id(1)], ME, kinds(1))).state;
+    const second = answer(again(first), ok(3, [id(3), id(2), id(1)], ME, kinds(2, 1)));
+    expect(arrived(second)).toEqual([{ type: "arrived", viewer: ME, notifications: kinds(2) }]);
+    expect(arrived(answer(again(second.state), ok(3, [id(3), id(2), id(1)], ME, kinds(2, 1))))).toEqual([]);
+  });
+  it("what was missed while the connection was gone, the tab slept or answers failed is caught up in silence", () => {
+    const first = answer(inFlight(), ok(1, [id(1)], ME, kinds(1))).state;
+    const at = (s: LivePollerState, nowMs: number, reconnected = false) => stepLivePoller(s, { type: "returned", nowMs, env: VISIBLE, reconnected }).state;
+    const missed = ok(2, [id(2), id(1)], ME, kinds(2, 1));
+    const online = answer(at(first, 5_000, true), missed, 6_000);
+    const woken = answer(at(first, 60_000), missed, 61_000);
+    const failed = answer(at(answer(at(first, 5_000), { kind: "transient" }, 6_000).state, 7_000), missed, 8_000);
+    for (const out of [online, woken, failed]) {
+      expect(arrived(out)).toEqual([]);
+      expect(out.state.persistedUnread).toBe(2);
+      expect(out.state.arrivals).toEqual([id(2)]);
+    }
+    expect(arrived(answer(at(online.state, 30_000), ok(3, [id(3), id(2), id(1)], ME, kinds(3)), 31_000))).toHaveLength(1);
+  });
+  it("another person's answer in the same tab announces nothing", () => {
+    const mine = answer(inFlight(), ok(0)).state;
+    expect(arrived(answer(again(mine), ok(1, [id(4)], OTHER, kinds(4))))).toEqual([]);
+  });
+});
 describe("when the machine probes", () => {
   it("probes at once on a visible online tab, and never two at a time", () => {
     const s = inFlight();
@@ -181,10 +214,10 @@ describe("the count and dedupe by event id", () => {
   });
   it("ids remembered from an earlier load of the same tab are not arrivals again (a reload does not repeat)", () => {
     const first = answer(inFlight(0, [id(5)]), ok(1, [id(5)])).state;
-    let s = answer(stepLivePoller(first, { type: "returned", nowMs: 2_000, env: VISIBLE }).state, ok(2, [id(5), id(6)]), 2_000).state;
+    let s = answer(stepLivePoller(first, { type: "returned", nowMs: 2_000, env: VISIBLE }).state, ok(2, [id(6), id(5)]), 2_000).state;
     expect(s.arrivals).toEqual([id(6)]);
     s = answer(stepLivePoller(s, { type: "returned", nowMs: 3_000, env: VISIBLE }).state, { kind: "transient" }, 3_000).state;
-    s = answer(stepLivePoller(s, { type: "returned", nowMs: 3_001, env: VISIBLE }).state, ok(2, [id(5), id(6)]), 3_001).state;
+    s = answer(stepLivePoller(s, { type: "returned", nowMs: 3_001, env: VISIBLE }).state, ok(2, [id(6), id(5)]), 3_001).state;
     expect(s.arrivals).toEqual([id(6)]);
   });
   it("dedupe is by id, never by text: two arrivals with the same wording are two arrivals", () => {
@@ -233,6 +266,56 @@ describe("parseSummary refuses anything that is not the contract", () => {
     [{ unread: 1, ids: [] }], [{ unread: 1, ids: [], viewer: "not-opaque" }], [{ unread: 1, ids: [], viewer: 5 }],
   ])("%j is not a summary", (body) => expect(parseSummary(body)).toBeNull());
   it("accepts the contract and drops duplicate ids", () => {
-    expect(parseSummary({ unread: 2, ids: [id(1), id(1), id(2)], viewer: ME })).toEqual({ unread: 2, ids: [id(1), id(2)], viewer: ME });
+    expect(parseSummary({ unread: 2, ids: [id(1), id(1), id(2)], viewer: ME })).toEqual({ unread: 2, ids: [id(1), id(2)], viewer: ME, fresh: [] });
+  });
+});
+describe("reading a notification", () => {
+  const start = (s: LivePollerState, count = 1) => stepLivePoller(s, { type: "read_started", count });
+  const settle = (s: LivePollerState, restore = 0) => stepLivePoller(s, { type: "read_settled", restore, nowMs: 2_000, env: VISIBLE });
+  it("lowers the count at once, drops an answer read before it, and asks again when it is saved", () => {
+    const asking = inFlight(3);
+    const started = start(asking);
+    expect(started.state.persistedUnread).toBe(2);
+    expect(started.effects).toEqual([{ type: "abort" }]);
+    expect(stepLivePoller(started.state, { type: "probed", nowMs: 1_500, env: VISIBLE, result: ok(3), jitter: 0.5, generation: asking.generation }).state.persistedUnread).toBe(2);
+    expect(stepLivePoller(started.state, { type: "returned", nowMs: 1_500, env: VISIBLE }).effects, "no question while saving").toEqual([]);
+    expect(nextLiveWakeDelayMs(started.state, 1_500, VISIBLE)).toBeNull();
+    const saved = settle(started.state);
+    expect(saved.state.persistedUnread).toBe(2);
+    expect(saved.effects).toEqual([{ type: "probe", generation: started.state.generation }]);
+  });
+  it("a failed save puts the count back, then asks for the saved number", () => {
+    const failed = settle(start(inFlight(3), 3).state, 3);
+    expect(failed.state.persistedUnread).toBe(3);
+    expect(failed.effects).toHaveLength(1);
+  });
+  it("two at the same time: a render of the first never shows a middle number, and one question follows both", () => {
+    const both = start(start(initialLivePollerState(5, 0)).state).state;
+    const rendered = stepLivePoller(both, { type: "baseline", persistedUnread: 4, revision: 1 }).state;
+    expect(rendered.persistedUnread).toBe(3);
+    const one = settle(rendered);
+    expect(one.effects).toEqual([]);
+    expect(settle(one.state).effects).toHaveLength(1);
+  });
+  it("tells a read made elsewhere from its own, also when the number stays the same", () => {
+    const ask = (s: LivePollerState) => stepLivePoller(s, { type: "returned", nowMs: 2_000, env: VISIBLE }).state;
+    const shown = answer(inFlight(2), ok(2, [id(2), id(1)])).state;
+    expect(shown.readElsewhere).toBe(0);
+    const same = answer(ask(shown), ok(2, [id(2), id(1)])).state;
+    expect([same.newest === shown.newest, same.readElsewhere]).toEqual([true, 0]);
+    const swapped = answer(ask(shown), ok(2, [id(3), id(2)])).state;
+    expect([swapped.newest, swapped.readElsewhere]).toEqual([[id(3), id(2)], 1]);
+    expect(answer(ask(shown), ok(3, [id(3), id(2), id(1)])).state.readElsewhere, "only an arrival").toBe(0);
+    const many = answer(inFlight(25), ok(25, [id(2), id(1)])).state;
+    expect(answer(ask(many), ok(24, [id(2), id(1)])).state.readElsewhere, "one below the listed ids").toBe(1);
+    const own = settle(stepLivePoller(shown, { type: "read_started", count: 1, ids: [id(1)] }).state).state;
+    expect(answer(own, ok(1, [id(2)])).state.readElsewhere).toBe(0);
+  });
+  it("never below zero", () => expect(start(initialLivePollerState(0, 0)).state.persistedUnread).toBe(0));
+  it("an older unread one that moves up into the capped list is not an arrival, one just created is", () => {
+    const known = { primed: true, seen: [id(3), id(2)], arrivals: [] };
+    expect(applyIds(known, [id(2), id(1)])).toMatchObject({ fresh: [], arrivals: [] });
+    expect(applyIds(known, [id(4), id(3), id(2), id(1)]).fresh).toEqual([id(4)]);
+    expect(applyIds(known, [id(3), id(5)], [id(5)]).fresh).toEqual([id(5)]);
   });
 });

@@ -554,7 +554,7 @@ describe("the balance of a part payment, with split payments off", () => {
     await fix({ never_happened: "true", amount_dollars: "" });
     expect(S.commandCalls.at(-1)![1]).toMatchObject({ p_amount_cents: 0 });
     const sent = S.commandCalls.length;
-    for (const bad of [{ amount_dollars: "0" }, { amount_dollars: "-5" }, { reason: " " }, { method: "card" }, { payment_id: "x" }]) expect((await fix(bad as Record<string, string>)).code).toBe("invalid_input");
+    for (const [name, value] of [["amount_dollars", "0"], ["amount_dollars", "-5"], ["reason", " "], ["method", "card"], ["payment_id", "x"]]) expect((await fix({ [name]: value })).code).toBe("invalid_input");
     expect(S.commandCalls).toHaveLength(sent);
     results({ correct_visit_payment: "exceeds_visit_total" });
     expect((await fix()).note.message).toMatch(/more than this visit costs/);

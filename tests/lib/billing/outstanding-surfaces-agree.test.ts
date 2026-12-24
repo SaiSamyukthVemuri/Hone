@@ -214,7 +214,7 @@ describe("a part payment recorded without a split bill", () => {
   it.each(ALL.filter((s) => typeof s.owed === "number" && s.owed > 0))("Collect takes the rest: $name", async (s) => {
     db.rows = scenarioRows(s);
     const page = await outstandingPage();
-    expect(page).toContain(">Collect<");
+    expect(page).toContain(s.part ? ">Collect balance<" : ">Collect<");
     expect(page).not.toContain(NOTE);
     expect(page).not.toContain('href="/calendar/a1"');
     if (s.part) expect(page).toContain(`Remaining balance ${dollars(s.owed as number)}`);
@@ -226,7 +226,7 @@ describe("a part payment recorded without a split bill", () => {
     const page = await outstandingPage();
     expect(page).toContain(NOTE);
     expect(page).toContain('href="/calendar/a1"');
-    expect(page).not.toContain(">Collect<");
+    expect(page).not.toContain(">Collect");
   });
   it("$0 recorded as collected can be collected too", async () => {
     db.rows = rowsOf({ appointment_settlements: [{ id: "st1", studio_id: "s1", appointment_id: "a1", method: "paid_cash", amount_cents: 0, quoted_amount_cents: 10000, currency: "cad", superseded_at: null }] });

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 362,
     "last": "0622_part_paid_balance.sql",
-    "sha256": "e4170e379f662ad37554075889bbc402228b6b476f174496e8786d2fe95cd7b4"
+    "sha256": "53ddb35147e73e6cfd4817fa6a2d87c88846a8f8e15c6668c9ab8cad587aa058"
   },
   "public": {
     "tables": [
@@ -374,6 +374,7 @@
       "consume_portal_signup_link",
       "copy_session_setup",
       "correct_finalized_session",
+      "correct_visit_payment",
       "count_competing_waitlist_invitations",
       "count_waitlist_competing_invitations_internal",
       "count_waitlist_times_feedback",

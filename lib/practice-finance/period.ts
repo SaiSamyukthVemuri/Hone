@@ -65,10 +65,32 @@ export function previousPeriod(p: Period): Period {
   return { start: addDaysIso(end, -(days - 1)), end };
 }
 
-export function sameLastYear(p: Period): Period {
+const datesLastYear = (p: Period): Period => {
   const back = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace(/-02-29$/, "-02-28");
-  const shifted = { start: back(p.start), end: back(p.end) };
+  return { start: back(p.start), end: back(p.end) };
+};
+
+export function sameLastYear(p: Period): Period {
+  const shifted = datesLastYear(p);
   return isWholeMonths(p) ? { start: shifted.start, end: monthEnd(shifted.end.slice(0, 7)) } : shifted;
+}
+
+export type Comparison = { readonly current: Period; readonly previous: Period; readonly lastYear: Period };
+
+export const finishedComparison = (p: Period): Comparison => ({ current: p, previous: previousPeriod(p), lastYear: sameLastYear(p) });
+
+// Constraint: a running period is compared only up to today, on the same dates Analytics uses.
+export function comparisonFor(preset: PeriodPreset, period: Period, todayLocal: string): Comparison | null {
+  if (todayLocal < period.start) return null;
+  if (todayLocal > period.end) return finishedComparison(period);
+  const current = { start: period.start, end: todayLocal };
+  const lastYear = datesLastYear(current);
+  if (preset === "this-year") return { current, previous: lastYear, lastYear };
+  const days = Math.round((Date.parse(`${todayLocal}T00:00:00Z`) - Date.parse(`${period.start}T00:00:00Z`)) / 86_400_000) + 1;
+  const dayBefore = addDaysIso(period.start, -1);
+  const start = preset === "this-quarter" ? periodFor("last-quarter", todayLocal).start : isWholeMonths(period) ? previousPeriod(period).start : addDaysIso(period.start, -days);
+  const end = addDaysIso(start, days - 1);
+  return { current, previous: { start, end: end < dayBefore ? end : dayBefore }, lastYear };
 }
 
 export const monthOfDate = (d: string) => d.slice(0, 7);

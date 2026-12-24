@@ -8,7 +8,7 @@ import { readBillTaxLines } from "@/lib/billing/billed-visits";
 import { readRecordedTaxLines, recordedBillTax, taxOnRecordedFee } from "@/lib/billing/tax/recorded-sale-tax";
 import { aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
 
-import type { MoneyVia, StatementCardRow, StatementLegacyFeeRow } from "./statement";
+import type { MoneyVia, RefundOf, StatementCardRow, StatementLegacyFeeRow } from "./statement";
 import type { AssembleAppointment, AssembleSettlementRow } from "./statement-document-assemble";
 
 const PAGE = 500;
@@ -186,13 +186,16 @@ export async function readMoneyForAppointments(
     const tax = b.tax_settings_id != null ? recordedBillTax(b, billTax.bySale.get(b.appointment_id) ?? []) : undefined;
     ledgerRows.push({ appointmentId: b.appointment_id, method: "bill_total", amountCents: null, currency: b.currency, quotedAmountCents: b.total_cents === null ? null : b.total_cents + (opening?.amountCents ?? 0), reducedCents: reducedOf(b.appointment_id), ...(tax !== undefined ? { quotedTax: opening ? visitTaxWithOpening(opening, tax) : tax } : {}) });
   }
+  const reasonOf = new Map([...feeCards.rows, ...sessionCards.rows].map((c) => [c.id, c.charge_reason] as const));
+  const chargeKind = (reason: string | null | undefined): RefundOf | undefined => (reason === "session_payment" ? "treatment" : FEE_REASONS.includes(reason ?? "") ? "fee" : undefined);
+  const placed = (of: RefundOf | undefined) => (of ? { refundOf: of } : {});
   const splitRefundedAttempts = new Set<string>();
   for (const r of refunds.rows) if (!r.legacy && r.attempt_id && r.status !== "failed") splitRefundedAttempts.add(r.attempt_id);
   for (const r of refunds.rows) {
     if (r.attempt_id && !liveAttempt.has(r.attempt_id)) continue;
     if (r.legacy || r.status === "failed" || !r.appointment_id) continue;
     const refundVia: MoneyVia = r.attempt_id ? "card" : EXTERNAL_VIA[(r.external_payment_id ? externals.rows.find((e) => e.id === r.external_payment_id)?.method : undefined) ?? ""] ?? "other";
-    ledgerRows.push({ appointmentId: r.appointment_id, method: r.status === "succeeded" ? "partial_refund" : "refund_in_flight", amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: null, ...(r.status === "succeeded" ? {} : { pendingCents: r.amount_cents ?? 0 }), ...ref(r.stripe_refund_id ?? r.id, refundVia) });
+    ledgerRows.push({ appointmentId: r.appointment_id, method: r.status === "succeeded" ? "partial_refund" : "refund_in_flight", amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: null, ...(r.status === "succeeded" ? {} : { pendingCents: r.amount_cents ?? 0 }), ...placed(r.attempt_id ? chargeKind(reasonOf.get(r.attempt_id)) : r.external_payment_id ? "treatment" : undefined), ...ref(r.stripe_refund_id ?? r.id, refundVia) });
   }
 
   for (const rv of reviews.rows) {
@@ -209,7 +212,7 @@ export async function readMoneyForAppointments(
         { id: r.id, amountCents: r.amount_cents, refundStatus: r.refund_status, refundAmountCents: r.refund_amount_cents },
         mine.filter((x) => x.status === "succeeded").reduce((n, x) => n + (x.amount_cents ?? 0), 0), mine.filter((x) => x.status === "pending_stripe").reduce((n, x) => n + (x.amount_cents ?? 0), 0),
       );
-      if (gap.succeededGapCents > 0) ledgerRows.push({ appointmentId, method: "partial_refund", amountCents: gap.succeededGapCents, currency: r.currency, quotedAmountCents: null, ...ref(r.stripe_refund_id ?? r.stripe_payment_intent_id ?? r.id, "card") });
+      if (gap.succeededGapCents > 0) ledgerRows.push({ appointmentId, method: "partial_refund", amountCents: gap.succeededGapCents, currency: r.currency, quotedAmountCents: null, ...placed(chargeKind(r.charge_reason)), ...ref(r.stripe_refund_id ?? r.stripe_payment_intent_id ?? r.id, "card") });
       if (gap.pendingGapCents > 0) ledgerRows.push({ appointmentId, method: "refund_in_flight", amountCents: gap.pendingGapCents, currency: r.currency, quotedAmountCents: null, pendingCents: gap.pendingGapCents });
     }
     cardRows.push({

@@ -1,6 +1,7 @@
 "use client";
 
 import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
+import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
@@ -206,6 +207,7 @@ export function AppointmentSettlementControls({
     startTransition(async () => {
       const r: SettlementActionResult = await recordAppointmentSettlementAction(fd);
       if (r.ok) {
+        if (isReceivedMethod(method)) emitCheckoutComplete();
         setOpen(null);
         router.refresh();
         if (onRecorded) {
@@ -376,6 +378,7 @@ function ReceivedPaymentCorrection({
     startTransition(async () => {
       const r = await supersedeAppointmentSettlementAction(fd);
       if (r.ok) {
+        emitCheckoutComplete();
         setOpen(false);
         router.refresh();
         if (onRecorded) {

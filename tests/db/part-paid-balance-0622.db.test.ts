@@ -200,6 +200,29 @@ describe("0622 the tax recorded with the first payment", () => {
     expect(live.subtotal_cents + live.tax_cents).toBe(5170);
   });
 
+  it("a corrected first payment keeps the visit's tax to the cent, at the recorded rate, before and after a later payment", async () => {
+    for (const [rate, collected, really] of [[13000, 5000, 4000], [9975, 3333, 6667], [13000, 1, 0], [5000, 10499, 1], [13000, 5000, 5001]] as const) {
+      const { s, first, tax } = await taxedVisit(rate, collected);
+      const whole = FEE + Math.round((FEE * rate) / 100000);
+      await owner(s, (q) => q(`select * from public.end_studio_tax($1,$2,'2027-01-31'::date)`, [s.studioId, tax]));
+      await ensure(s, whole - collected);
+      expect((await pay(s, "paid_cash", 1)).result).toBe("recorded");
+      const fixed = await correct(s, first, really);
+      if (really > collected && whole - collected - 1 < really - collected) { expect(fixed.result).toBe("exceeds_visit_total"); continue; }
+      expect(fixed.result, `${rate} ${collected} ${really}`).toBe("corrected");
+      const now_ = await settlementRow(fixed.payment_id);
+      const b = await liveBill(s);
+      expect(now_.subtotal_cents + now_.tax_cents).toBe(really);
+      expect(b.tax_cents + now_.tax_cents).toBe(whole - FEE);
+      expect(b.total_cents + really).toBe(whole);
+      for (const [kind, id, total] of [["settlement", fixed.payment_id, now_.tax_cents], ["visit_bill", b.id, b.tax_cents]] as const)
+        expect((await adminQuery(`select coalesce(sum(tax_cents),0)::int n, min(rate_milli_pct) r from public.sale_tax_lines where sale_kind = $1 and sale_id = $2`, [kind, id])).rows[0]).toEqual({ n: total, r: rate });
+      const back = await correct(s, fixed.payment_id, collected, { reason: "It was right" });
+      expect(back.result).toBe("corrected");
+      expect((await liveBill(s)).tax_cents).toBe((await bills(s))[0].tax_cents);
+    }
+  });
+
   it("recorded tax with no lines is not guessed", async () => {
     const { s, first } = await taxedVisit(13000, 5000);
     const db = new Client({ connectionString: resolveLocalDbUrl() });
@@ -416,14 +439,10 @@ describe("0622 correcting an earlier payment after a later one", () => {
 
   it("waits for a card payment, a refund and a pending transfer, and never corrects a card payment", async () => {
     const { s, opening, later } = await twoPayments();
-    const ready = await adminQuery(
-      `insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode)
-       values ($1,'session_payment',$2,$3,$4,$5,5000,'cad','ready',false) returning id`, [s.studioId, s.clientId, s.sessionId, s.appointmentId, s.practitionerId]).then((r) => r.rows[0].id as string).catch(() => null);
-    if (ready) {
-      expect((await correct(s, opening, 8000)).result).toBe("payment_in_progress");
-      expect((await correct(s, ready, 4000)).result).toBe("card_payment_not_corrected");
-      await adminQuery(`update public.payment_charge_attempts set status = 'cancelled' where id = $1`, [ready]);
-    }
+    const ready = (await card(s, 5000, "ready")).id as string;
+    expect((await correct(s, opening, 8000)).result).toBe("payment_in_progress");
+    expect((await correct(s, ready, 4000)).result).toBe("card_payment_not_corrected");
+    await adminQuery(`update public.payment_charge_attempts set status = 'cancelled' where id = $1`, [ready]);
     expect((await refund(s, later, 1000, "payment_reversal")).result).toBe("requested");
     expect((await correct(s, later, 9000)).result).toBe("payment_refunded");
     const t = await pay(s, "paid_e_transfer", 2000);
@@ -459,6 +478,26 @@ describe("0622 correcting an earlier payment after a later one", () => {
     await correct(s, opening, 8000);
     expect((await refund(s, later, 2000, "price_reduction")).result).toBe("requested");
     expect(await position(s)).toMatchObject({ total_cents: 20000, outstanding_cents: 12000 });
+  });
+});
+
+describe("0622 one visit paid over several dates", () => {
+  // Sam, 24 Dec 2026: $500 paid as $200 cash, $150 by transfer and $150 by card ends at $0.
+  it("adds $200 cash, a $150 transfer and $150 by card to exactly $500, and a correction beside the card leaves the card alone", async () => {
+    const s = await visit();
+    const opening = await settle(s, 20000, { quoted: 50000 });
+    await ensure(s, 30000);
+    const t = await pay(s, "paid_e_transfer", 15000);
+    await owner(s, (q) => q(`select * from public.confirm_visit_external_payment($1,$2)`, [s.studioId, t.payment_id]));
+    expect((await position(s)).outstanding_cents).toBe(15000);
+    const charged = await card(s, 15000, "succeeded");
+    expect((await position(s)).outstanding_cents).toBe(0);
+    expect(await portal(s)).toEqual([]);
+    expect((await correct(s, opening, 20001)).result).toBe("exceeds_visit_total");
+    expect((await correct(s, charged.id as string, 10000)).result).toBe("card_payment_not_corrected");
+    expect((await correct(s, opening, 18000, { reason: "It was $180" })).result).toBe("corrected");
+    expect(await portal(s)).toMatchObject([{ total_cents: 50000, owed_cents: 2000 }]);
+    expect((await adminQuery(`select amount_cents, status from public.payment_charge_attempts where id = $1`, [charged.id])).rows[0]).toEqual({ amount_cents: 15000, status: "succeeded" });
   });
 });
 
