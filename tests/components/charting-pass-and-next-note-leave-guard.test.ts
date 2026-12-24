@@ -95,6 +95,56 @@ describe("unsaved charting entries ask before leaving (PERF-02)", () => {
     expect((host!.querySelector("textarea") as HTMLTextAreaElement).value).toBe("Mine");
     expect(registeredGuardCount()).toBe(1);
   });
+
+  describe("a next-visit note typed back to what is saved", () => {
+    const note = () => host!.querySelector("textarea") as HTMLTextAreaElement;
+    const save = () => act(async () => [...host!.querySelectorAll("button")].find((b) => /Save note|Saving/.test(b.textContent ?? ""))!.click());
+    const open = (action: () => Promise<unknown>) =>
+      mount(createElement(NextVisitNoteForm, { sessionId: "s1", clientId: "c1", initialNote: "start lower", action: action as never }));
+
+    it("no longer asks, and asks again on the next change", async () => {
+      await open(vi.fn());
+      await type(note(), "start lowerx");
+      expect(registeredGuardCount()).toBe(1);
+      await type(note(), "start lower");
+      expect(registeredGuardCount()).toBe(0);
+      expect(host!.textContent).not.toContain("Unsaved changes");
+      await type(note(), "start higher");
+      expect(registeredGuardCount()).toBe(1);
+      expect(host!.textContent).toContain("Unsaved changes");
+    });
+
+    it("compares with the last saved text, not the text the page opened with", async () => {
+      await open(vi.fn(async () => ({ ok: true, cleared: false })));
+      await type(note(), "start higher");
+      await save();
+      expect(registeredGuardCount()).toBe(0);
+      await type(note(), "start lower");
+      expect(registeredGuardCount()).toBe(1);
+      await type(note(), "start higher");
+      expect(registeredGuardCount()).toBe(0);
+    });
+
+    it("keeps asking when an earlier save got no answer, because the chart may hold that text", async () => {
+      await open(vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
+      await type(note(), "start higher");
+      await save();
+      await type(note(), "start lower");
+      expect(registeredGuardCount()).toBe(1);
+    });
+
+    it("keeps asking when it is typed back while the other text is being saved", async () => {
+      let answer!: (r: unknown) => void;
+      await open(vi.fn(() => new Promise((r) => { answer = r; })));
+      await type(note(), "start higher");
+      await save();
+      await type(note(), "start lower");
+      expect(registeredGuardCount()).toBe(1);
+      await act(async () => answer({ ok: true, cleared: false }));
+      expect(registeredGuardCount()).toBe(1);
+      expect(host!.textContent).toContain("Unsaved changes");
+    });
+  });
 });
 
 const SECTIONS = [{ kind: "consultation", label: "Consultation", description: "d", placeholder: "p", notes: [], total: 0 }];
