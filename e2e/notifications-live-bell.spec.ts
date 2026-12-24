@@ -452,11 +452,8 @@ test("15. opening ONE notification marks only that one read, for the whole studi
   await expect(owner.page.getByRole("article")).toContainText("synthetic");
   await expectBoth(owner.page, 1);
 
-  const rows = await sql<{ id: string; read: boolean }>(
-    "select id, read_at is not null as read from public.practitioner_notifications where id = any($1::uuid[])",
-    [[opened, other]],
-  );
-  expect(Object.fromEntries(rows.map((r) => [r.id, r.read]))).toEqual({ [opened]: true, [other]: false });
+  await expect.poll(() => isRead(opened)).toBe(true);
+  expect(await isRead(other)).toBe(false);
 
   await pollNow(member);
   await expectBoth(member.page, 1);

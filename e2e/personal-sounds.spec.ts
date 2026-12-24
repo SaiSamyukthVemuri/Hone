@@ -258,7 +258,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
   await openPanel(page);
   await panel(page).getByRole("button", { name: "Mark all as read" }).click();
   await expect(bell(page)).toHaveAccessibleName("Notifications");
-  expect(await unreadRows()).toBe(0);
+  await expect.poll(unreadRows, "the badge falls at once, the save follows").toBe(0);
   await expect(panel(page).getByText("You're all caught up.")).toBeVisible();
   await panel(page).getByRole("link", { name: "View all notifications" }).click();
   await expect(page).toHaveURL(/\/notifications$/);
