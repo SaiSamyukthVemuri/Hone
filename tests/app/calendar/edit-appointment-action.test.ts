@@ -12,12 +12,13 @@ const OPEN_DAY: Window = { is_open: true, open_time: "06:00:00", close_time: "22
 
 const state: {
   role: string;
-  apptPractitioner: string;
+  apptPractitioner: string | null;
   apptStartsAt: string;
   apptDuration: number;
   apptServiceId: string | null;
   notice: boolean;
   capacity: boolean;
+  hours: boolean;
   blockouts: Array<{ starts_on: string; ends_on: string }>;
   window: Window | null;
   rpcResult: { data: unknown; error: unknown };
@@ -30,6 +31,7 @@ const state: {
   apptServiceId: SVC15,
   notice: false,
   capacity: false,
+  hours: false,
   blockouts: [],
   window: OPEN_DAY,
   rpcResult: { data: null, error: null },
@@ -45,6 +47,8 @@ const adminRpc = vi.fn(async (fn: string, _args?: unknown) => {
 const notify = vi.fn(async () => "sent" as const);
 const sessionReads: string[] = [];
 
+const slots = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/booking/slots", async (original) => ({ ...(await original<object>()), getAvailableSlots: slots }));
 vi.mock("next/cache", () => ({ revalidatePath: () => {} }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://app.example.test" }));
 vi.mock("@/lib/email/notify-appointment-moved", () => ({ notifyAppointmentMoved: (...a: unknown[]) => notify(...(a as [])) }));
@@ -67,6 +71,9 @@ vi.mock("@/lib/supabase/queries", () => ({
       id: "studio-1",
       timezone: "America/Toronto",
       practitioner_capacity_enabled: state.capacity,
+      practitioner_hours_enabled: state.hours,
+      default_appointment_duration_minutes: 30,
+      buffer_minutes: 0,
       appointment_edit_notice_enabled: state.notice,
     },
   }),
@@ -123,7 +130,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 
-import { editAppointmentAction, loadEditAppointmentAction } from "@/app/(app)/calendar/edit-appointment-actions";
+import { editAppointmentAction, loadEditAppointmentAction, loadEditSlotsAction } from "@/app/(app)/calendar/edit-appointment-actions";
 
 const input = {
   appointmentId: APPT,
@@ -161,6 +168,7 @@ beforeEach(() => {
   state.apptServiceId = SVC15;
   state.notice = false;
   state.capacity = false;
+  state.hours = false;
   state.blockouts = [];
   state.window = OPEN_DAY;
   state.clientVisits = [];
@@ -360,6 +368,45 @@ describe("editAppointmentAction studio-wide availability when capacity mode is o
     state.rpcResult = edited(["time"]);
     expect(await editAppointmentAction(timeOnly)).toMatchObject({ ok: true });
     expect(tableReads).not.toContain("studio_availability_default");
+  });
+});
+
+describe("editing with individual practitioner hours on and capacity mode off", () => {
+  const CLOSED: Window = { is_open: false, open_time: null, close_time: null };
+  const timeOnly = { ...input, serviceId: SVC15, durationMinutes: 15, localTime: "14:00" };
+  const closed = { data: [{ result: "practitioner_closed" }], error: null };
+  beforeEach(() => {
+    state.hours = true;
+    state.window = CLOSED;
+    state.rpcResult = edited(["time"]);
+  });
+
+  it("lets the command decide on the practitioner's own day, even when the studio is closed", async () => {
+    state.role = "practitioner";
+    expect(await editAppointmentAction(timeOnly)).toMatchObject({ ok: true });
+    expect(tableReads).not.toContain("studio_availability_default");
+  });
+  it("uses the appointment's practitioner when the edit names none", async () => {
+    expect(await editAppointmentAction({ ...timeOnly, practitionerId: null })).toMatchObject({ ok: true });
+  });
+  it("still checks studio hours when nobody is assigned", async () => {
+    state.apptPractitioner = null;
+    const r = await editAppointmentAction({ ...timeOnly, practitionerId: null, expected: { ...input.expected, practitionerId: null } });
+    expect(r).toMatchObject({ ok: false, code: "outside_availability" });
+    expect(editCalls()).toHaveLength(0);
+  });
+  it("offers the owner the override on the practitioner's day off, but not on a blockout", async () => {
+    state.rpcResult = closed;
+    expect(await editAppointmentAction(timeOnly)).toMatchObject({ ok: false, code: "outside_availability", error: "The practitioner isn't working on that day." });
+    state.blockouts = [{ starts_on: "2099-01-01", ends_on: "2099-01-01" }];
+    expect(await editAppointmentAction(timeOnly)).toMatchObject({ ok: false, code: "conflict" });
+  });
+  it("suggests times from the practitioner's own hours", async () => {
+    slots.mockResolvedValue([]);
+    await loadEditSlotsAction({ appointmentId: APPT, localDate: "2099-01-02", durationMinutes: 15, practitionerId: ME });
+    expect(slots).toHaveBeenCalledTimes(1);
+    expect(slots.mock.calls[0]![1]).toMatchObject({ practitioner_hours_enabled: true });
+    expect(slots.mock.calls[0]![5]).toBe(ME);
   });
 });
 

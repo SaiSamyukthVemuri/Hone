@@ -84,6 +84,22 @@ describe("0565 — the owner's practitioner-hours switch", () => {
     expect(p2Offered.some((t) => t >= "14:00")).toBe(true);
     expect(await internal(p2(), "09:00")).toBe("ok");
   });
+  it("editing an appointment follows the practitioner's own hours, not the studio's", async () => {
+    expect(await setSwitch(owner(), true)).toBe("ok");
+    expect(await myHours(p1(), p1(), "10:00", "14:00")).toBe("ok");
+    await adminQuery(`update public.studio_availability_default set is_open = false where studio_id = $1 and practitioner_id is null and day_of_week = $2`, [B.studioId, DOW]);
+    expect(await book(p1(), "10:00")).toBe("created");
+    const edit = async (target: string, hhmm: string) => {
+      const a = (await adminQuery(`select id, starts_at, ends_at, practitioner_id from public.appointments where studio_id = $1 and practitioner_id = $2`, [B.studioId, p1()])).rows[0];
+      return one(
+        `select result r from public.edit_appointment($1,$2,$3,$4,$5,$6,$7,md5(''),$8::timestamptz,$6,30,$9,false,null,false)`,
+        [a.id, B.studioId, owner(), a.starts_at, a.ends_at, serviceId, a.practitioner_id, T(hhmm), target],
+      );
+    };
+    expect(await edit(p1(), "15:00")).toBe("outside_availability");
+    expect(await edit(p2(), "11:00")).toBe("practitioner_closed");
+    expect(await edit(p1(), "11:00")).toBe("edited");
+  });
   it("bookings stay studio-wide: no parallel bookings while capacity is off", async () => {
     expect(await setSwitch(owner(), true)).toBe("ok");
     expect(await book(p1(), "10:00")).toBe("created");
