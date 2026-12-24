@@ -27,6 +27,7 @@ export type SettingsNavEntry = {
   children?: ReadonlyArray<SettingsNavChild>;
   roles: ReadonlyArray<SettingsRole>;
   visibleWhen?: (ctx: SettingsNavContext) => boolean | Promise<boolean>;
+  reachableWhenHidden?: boolean;
   order: number;
 };
 
@@ -74,7 +75,7 @@ export async function resolveSettingsNavWithReachable(
         ok = false;
       }
       if (!ok) {
-        if (!entry.children) hiddenFlat.push(entry);
+        if (!entry.children && entry.reachableWhenHidden !== false) hiddenFlat.push(entry);
         continue;
       }
     }

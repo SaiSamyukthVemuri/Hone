@@ -1,5 +1,7 @@
 "use client";
 
+import type { InvitationRole } from "@/lib/types/database";
+import { hasTeamSeat, type TeamSeats } from "@/lib/subscriptions/team-seats";
 import { useState, useTransition } from "react";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { invitePractitionerAction } from "./actions";
@@ -11,25 +13,38 @@ type Status =
   | { kind: "idle" }
   | { kind: "sending" }
   | { kind: "error"; message: string }
-  | { kind: "success"; email: string };
+  | { kind: "success"; email: string; emailed: boolean };
 
-function buildShareMessage(email: string): string {
-  return `Tell ${email}: visit hone.care, click Sign in, use ${email}. They will be added to your team automatically.`;
+function buildShareMessage(email: string, origin: string): string {
+  return `I've invited you to join our studio on Hone. Go to ${origin}/login and sign in with ${email}. Then accept the invitation to join the team.`;
 }
 
 export type ReceptionistInvites = "available" | "off" | "full" | "unknown";
 
-export function InviteForm({ receptionistInvites = "unknown" }: { receptionistInvites?: ReceptionistInvites }) {
+export function InviteForm({
+  seats = null,
+  receptionistInvites = "unknown",
+  signInOrigin,
+}: {
+  seats?: TeamSeats | null;
+  receptionistInvites?: ReceptionistInvites;
+  signInOrigin: string;
+}) {
   const deskRefuses = receptionistInvites === "off" || receptionistInvites === "full";
+  const canInvitePractitioner = !seats || hasTeamSeat(seats, "practitioner");
+  const showReceptionist = !seats || seats.receptionist_limit > 0;
+  const canInviteReceptionist = showReceptionist && !deskRefuses && (!seats || hasTeamSeat(seats, "receptionist"));
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [role, setRole] = useState<"practitioner" | "owner" | "receptionist">("practitioner");
+  const defaultRole = canInvitePractitioner ? "practitioner" : "receptionist";
+  const [chosenRole, setRole] = useState<InvitationRole | null>(null);
+  const role = chosenRole ?? defaultRole;
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [, startTransition] = useTransition();
   useUnsavedChangesGuard(
     "team-invite",
     status.kind !== "success" &&
-      (email !== "" || displayName !== "" || role !== "practitioner"),
+      (email !== "" || displayName !== "" || (chosenRole !== null && chosenRole !== defaultRole)),
   );
 
   function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
@@ -47,18 +62,25 @@ export function InviteForm({ receptionistInvites = "unknown" }: { receptionistIn
         setStatus({ kind: "error", message: result.error });
         return;
       }
-      setStatus({ kind: "success", email: result.email });
+      setStatus({ kind: "success", email: result.email, emailed: result.emailed });
       setEmail("");
       setDisplayName("");
-      setRole("practitioner");
+      setRole(null);
     });
   }
 
   if (status.kind === "success") {
-    const message = buildShareMessage(status.email);
+    const message = buildShareMessage(status.email, signInOrigin);
     return (
       <div className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
-        <p className="text-sm font-medium">Invite created for {status.email}.</p>
+        <div role="status" className="flex flex-col gap-1">
+          <p className="text-sm font-medium">Invite created for {status.email}.</p>
+          <p className="text-sm text-neutral-600 dark:text-neutral-300">
+            {status.emailed
+              ? "We emailed them a sign-in link. You can also send them the message below."
+              : "We could not confirm that the invitation email was sent. Send them the message below yourself."}
+          </p>
+        </div>
         <pre id="invite-share-message" className="whitespace-pre-wrap break-words rounded-md border border-neutral-200 bg-white p-3 text-sm leading-[1.55] text-neutral-800 dark:border-neutral-800 dark:bg-neutral-950 dark:text-neutral-200">
 {message}
         </pre>
@@ -80,7 +102,11 @@ export function InviteForm({ receptionistInvites = "unknown" }: { receptionistIn
     );
   }
 
+  if (!canInvitePractitioner && !canInviteReceptionist) {
+    return <p className="text-sm">No team seats are available to invite. Review active members and pending invitations.</p>;
+  }
   const sending = status.kind === "sending";
+  const selectedRoleAvailable = role === "receptionist" ? canInviteReceptionist : canInvitePractitioner;
 
   return (
     <form onSubmit={handleSubmit} className="flex max-w-xl flex-col gap-4">
@@ -113,23 +139,19 @@ export function InviteForm({ receptionistInvites = "unknown" }: { receptionistIn
         <select
           value={role}
           onChange={(e) =>
-            setRole(
-              e.target.value === "owner"
-                ? "owner"
-                : e.target.value === "receptionist"
-                  ? "receptionist"
-                  : "practitioner",
-            )
+            setRole(e.target.value as InvitationRole)
           }
           className={fieldControlClass({ fullWidth: false, className: "max-w-xs" })}
         >
-          <option value="practitioner">Practitioner</option>
-          <option value="owner">Owner</option>
-          <option value="receptionist" disabled={deskRefuses}>
-            Receptionist (front desk){receptionistInvites === "off" ? " - not switched on" : receptionistInvites === "full" ? " - no free seat" : ""}
-          </option>
+          <option value="practitioner" disabled={!canInvitePractitioner}>Practitioner</option>
+          <option value="owner" disabled={!canInvitePractitioner}>Owner</option>
+          {showReceptionist && (
+            <option value="receptionist" disabled={!canInviteReceptionist}>
+              Receptionist (front desk){receptionistInvites === "off" ? " - not switched on" : receptionistInvites === "full" ? " - no free seat" : ""}
+            </option>
+          )}
         </select>
-        {deskRefuses && (
+        {showReceptionist && deskRefuses && (
           <span id="invite-role-desk-note" className="text-sm text-neutral-600 dark:text-neutral-400">
             {receptionistInvites === "off" ? FRONT_DESK_OFF_MESSAGE : FRONT_DESK_FULL_MESSAGE}
           </span>
@@ -138,13 +160,13 @@ export function InviteForm({ receptionistInvites = "unknown" }: { receptionistIn
       <div className="flex items-center gap-3">
         <button
           type="submit"
-          disabled={sending}
+          disabled={sending || !selectedRoleAvailable}
           className="rounded-md bg-neutral-900 px-5 py-3 text-base font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
         >
-          {sending ? "Sending" : "Create invite"}
+          {sending ? "Creating invite…" : "Create invite"}
         </button>
         {status.kind === "error" && (
-          <span className="text-sm text-red-600 dark:text-red-400">
+          <span role="alert" className="text-sm text-red-600 dark:text-red-400">
             {status.message}
           </span>
         )}

@@ -170,7 +170,7 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
       </div>
     </div>
   ) : (
-    <button type="button" ref={trigger} className={buttonClasses({ size: "sm", variant: "quiet" })} data-add-pin onClick={open}
+    <button type="button" ref={trigger} className={buttonClasses({ size: "sm", variant: "quiet", className: "-ml-3" })} data-add-pin onClick={open}
       aria-label={`Add pinned note for ${clientName}`}>
       + Add pinned note
     </button>

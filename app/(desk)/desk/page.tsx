@@ -1,9 +1,12 @@
+import { StaffWelcome } from "@/components/onboarding/staff-welcome";
 import { createClient } from "@/lib/supabase/server";
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { DeskScheduleIncompleteError, readDeskSchedule, type DeskRpc } from "@/lib/desk/read";
 import { addDays, todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
 import { isRealLocalDate } from "@/lib/business-analytics/period";
 import { getDeskBookingOptionsAction } from "./booking-actions";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { DeskCalendar } from "./DeskCalendar";
 import { DeskBooking } from "./DeskBooking";
 import { ClockFallbackNotice } from "./ClockFallbackNotice";
@@ -30,20 +33,21 @@ export default async function DeskSchedulePage({ searchParams }: { searchParams:
       utcInstantFromLocal(days[0], "00:00", timezone).toISOString(),
       utcInstantFromLocal(addDays(days[days.length - 1], 1), "00:00", timezone).toISOString());
     return (
-      <>
+      <StudioClockProvider clock={studioClockTable(timezone)}>
+        <StaffWelcome role="receptionist" membershipId={identity.receptionistId} booking={Boolean(booking)} />
         {!booking && <ClockFallbackNotice timezones={[null]} />}
         <DeskCalendar key={identity.receptionistId + identity.studioId} studioId={identity.studioId}
           today={today} date={date} view={view} timezone={timezone} rows={rows} booking={booking} />
-      </>
+      </StudioClockProvider>
     );
   } catch (e) {
-    return <section className="space-y-4">
+    return <StudioClockProvider clock={studioClockTable(timezone)}><section className="space-y-4">
       <h1 className="text-2xl font-semibold">Schedule</h1>
       <p role="alert">{e instanceof DeskScheduleIncompleteError
         ? "Schedule incomplete. Too many appointments for this period."
         : "The schedule is unavailable right now. Try again in a moment."}</p>
       <a href={`/desk?date=${date}&view=day`} className="underline">Open day calendar</a>
       <DeskBooking studioId={identity.studioId} initialDate={date} options={booking ?? undefined} />
-    </section>;
+    </section></StudioClockProvider>;
   }
 }

@@ -1,60 +1,64 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { formatClockLabel, minutesNowInTz, type TimeFormat } from "@/lib/booking/tz";
 import { HOUR_END, HOUR_START, VISIBLE_MINUTES } from "./calendar-constants";
 
-type Props = {
-  tz: string;
-};
-
-function minuteOfDayInTz(tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date());
-  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
-  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
-  const hNum = parseInt(h, 10);
-  const mNum = parseInt(m, 10);
-  if (!Number.isFinite(hNum) || !Number.isFinite(mNum)) return 0;
-  return hNum * 60 + mNum;
-}
-
-export function NowLine({ tz }: Props) {
+function useGridMinute(tz: string): number | null {
   const [minute, setMinute] = useState<number | null>(null);
 
   useEffect(() => {
     function tick() {
-      setMinute(minuteOfDayInTz(tz));
+      setMinute(minutesNowInTz(tz));
     }
     tick();
     const id = window.setInterval(tick, 60_000);
     return () => window.clearInterval(id);
   }, [tz]);
 
-  if (minute == null) return null;
+  if (minute === null || minute < HOUR_START * 60 || minute >= HOUR_END * 60) return null;
+  return minute;
+}
 
-  const gridTopMinutes = HOUR_START * 60;
-  const gridBottomMinutes = HOUR_END * 60;
-  if (minute < gridTopMinutes || minute >= gridBottomMinutes) return null;
+function topFor(minute: number): string {
+  return `${Math.max(0, Math.min(VISIBLE_MINUTES - 2, minute - HOUR_START * 60))}px`;
+}
 
-  const topPx = minute - gridTopMinutes;
-  const safeTop = Math.max(0, Math.min(VISIBLE_MINUTES - 2, topPx));
+export function NowLine({ tz }: { tz: string }) {
+  const minute = useGridMinute(tz);
+  if (minute === null) return null;
 
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none absolute left-0 right-0 z-20"
-      style={{ top: `${safeTop}px` }}
-    >
-      <div className="flex items-center gap-1">
-        <span className="rounded-sm bg-neutral-900 px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wider text-white shadow-sm dark:bg-neutral-100 dark:text-neutral-900">
-          Now
-        </span>
-        <div className="h-px flex-1 bg-neutral-900 dark:bg-neutral-100" />
+    <>
+      <div aria-hidden data-now-line="" className="pointer-events-none absolute inset-x-0 z-[8] h-0.5 -translate-y-1/2 bg-fg" style={{ top: topFor(minute) }} />
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 z-[12]" style={{ top: topFor(minute) }}>
+        <div className="h-0.5 -translate-y-1/2 bg-fg/20" />
+        <span data-now-dot="" className="absolute left-0 top-0 size-2 -translate-y-1/2 rounded-full bg-fg ring-1 ring-surface" />
       </div>
-    </div>
+    </>
+  );
+}
+
+export function NowTime({ tz, timeFormat }: { tz: string; timeFormat: TimeFormat }) {
+  const minute = useGridMinute(tz);
+  if (minute === null) return null;
+  const clock = `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
+  const hour = Math.floor((minute + 4) / 60);
+  const cutsHour = hour < HOUR_END && minute + 4 - hour * 60 < 32;
+
+  return (
+    <>
+      {cutsHour && (
+        <span aria-hidden data-covered-hour="" className="pointer-events-none absolute inset-x-0 z-[1] h-5 bg-surface" style={{ top: `${(hour - HOUR_START) * 60 + 2}px` }} />
+      )}
+      <span
+        aria-hidden
+        data-now-time=""
+        className="pointer-events-none absolute right-2 z-[1] -translate-y-1/2 whitespace-nowrap rounded-full bg-fg px-1.5 py-0.5 text-[11px] font-semibold leading-tight tabular-nums text-on-accent"
+        style={{ top: topFor(minute) }}
+      >
+        {formatClockLabel(clock, timeFormat).replace(/ [AP]M$/, "")}
+      </span>
+    </>
   );
 }

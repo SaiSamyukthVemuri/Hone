@@ -2,7 +2,9 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { PendingGetForm, PendingSubmit } from "@/components/pending-get-form";
-import { ACK_PRESS } from "@/components/ui/control-base";
+import { buttonClasses } from "@/components/ui/button";
+import { ACK_PRESS, NAV_ROW_FOCUS, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { fieldControlClass } from "@/components/ui/field";
 import { WaitlistNavLink } from "@/components/waitlist/waitlist-nav-link";
 import { useInviteOutcomePending } from "@/components/waitlist/invite-pending-context";
 import { WAITLIST_PATH, WAITLIST_SEARCH_PATH } from "@/lib/waitlist/paths";
@@ -54,7 +56,7 @@ export function WorkspaceQueue({ initialView, waiting, invited, responses, respo
 
   return (
     <div className={styles.workspace + " flex min-w-0 flex-col gap-4"} data-view={view}>
-      <nav aria-label="Waitlist views" className="grid grid-cols-2 gap-1 rounded-xl border border-line bg-neutral-50 p-1 sm:grid-cols-4 dark:bg-neutral-900">
+      <nav aria-label="Waitlist views" className="grid grid-cols-2 gap-1 rounded-xl bg-surface-sunken p-1 sm:grid-cols-4">
         {tabs.map(({ id, label, href }) => {
           const count = counts[id];
           return (
@@ -62,12 +64,12 @@ export function WorkspaceQueue({ initialView, waiting, invited, responses, respo
               key={id}
               href={href}
               aria-current={view === id ? "page" : undefined}
-              className={"flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-medium " +
-                (view === id ? "bg-surface text-fg shadow-sm ring-1 ring-line" : "text-fg-muted hover:text-fg")}
+              className={cx("flex min-h-11 items-center justify-center gap-2 rounded-lg px-2 text-sm font-medium", NAV_ROW_FOCUS, UI_TRANSITION,
+                view === id ? "bg-surface text-fg shadow-[0_1px_3px_rgb(23_33_31/0.16)] forced-colors:underline" : "text-fg-muted hover:text-fg active:bg-line")}
             >
               {label}
               {count !== null && (
-                <span title={id === "responses" ? responseLabel : undefined} className="rounded-md bg-neutral-100 px-1.5 text-xs tabular-nums dark:bg-neutral-800">
+                <span title={id === "responses" ? responseLabel : undefined} className={cx("rounded-full px-2 text-xs leading-5 tabular-nums", id === "responses" && count !== "0" ? "bg-warning-surface text-warning-fg" : "bg-status-neutral-surface text-status-neutral-fg")}>
                   {count}{id === "responses" && <span className="sr-only"> {responseLabel}</span>}
                 </span>
               )}
@@ -79,9 +81,9 @@ export function WorkspaceQueue({ initialView, waiting, invited, responses, respo
         <label className="min-w-0 flex-1">
           <span className="sr-only">Search the waitlist by name</span>
           <input name="q" type="search" required minLength={searchMin} maxLength={searchMax} disabled={pending}
-            placeholder="Search waitlist by name" className="h-11 w-full rounded-lg border border-line bg-surface px-3 text-sm" />
+            placeholder="Search waitlist by name" className={fieldControlClass()} />
         </label>
-        <PendingSubmit disabled={pending} pendingLabel="Searching…" className={"min-h-11 rounded-lg border border-line px-4 text-sm font-medium hover:bg-neutral-50 disabled:opacity-50 dark:hover:bg-neutral-900 " + ACK_PRESS}>Search</PendingSubmit>
+        <PendingSubmit disabled={pending} pendingLabel="Searching…" className={buttonClasses({ className: ACK_PRESS })}>Search</PendingSubmit>
       </PendingGetForm>
       {children}
     </div>

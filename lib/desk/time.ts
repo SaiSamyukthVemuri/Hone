@@ -1,3 +1,5 @@
+import { formatInZone, type ZonedFormat } from "@/lib/booking/tz";
+
 export function isUsableTimeZone(tz: string | null | undefined): boolean {
   if (typeof tz !== "string" || tz.length === 0) return false;
   try {
@@ -11,13 +13,13 @@ export function isUsableTimeZone(tz: string | null | undefined): boolean {
 export const CLOCK_FALLBACK_NOTICE =
   "This studio's clock could not be read, so times on this page are shown in UTC. Check them with the studio before relying on them.";
 
-function format(iso: string, tz: string, opts: Intl.DateTimeFormatOptions): string {
+function format(iso: string, tz: string, opts: ZonedFormat): string {
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
   try {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: tz }).format(new Date(ms));
+    return formatInZone(new Date(ms), tz, "en-US", opts);
   } catch {
-    return new Intl.DateTimeFormat("en-US", { ...opts, timeZone: "UTC" }).format(new Date(ms));
+    return formatInZone(new Date(ms), "UTC", "en-US", opts);
   }
 }
 
