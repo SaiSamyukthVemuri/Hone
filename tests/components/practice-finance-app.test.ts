@@ -75,6 +75,27 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("Changes compare Nov 1 to 30, 2026 with Oct 1 to 31, 2026.");
   });
 
+  it("money dated later this month: the total keeps it, and an equal-days column stands beside last year", async () => {
+    const day = (date: string, cents: number) => ({ date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null });
+    mount(false, false, (d) => Object.assign(d, { income: [], revenue: { ...d.revenue, entries: [...d.revenue.entries.filter((e) => !/^202[56]-12/.test(e.date)), day("2025-12-10", 50000), day("2026-12-10", 50000), day("2026-12-28", 40000)] } }));
+    await click(button("Year over year"));
+    expect(text()).toContain("The Dec 2026 bar includes $400.00 dated after Dec 18, 2026.");
+    await tab("Profit and loss");
+    expect([...host!.querySelectorAll("thead th")].map((x) => x.textContent)).toEqual(["Line", "Total", "Up to todayDec 1 to 18, 2026", "Same days last yearDec 1 to 18, 2025"]);
+    const net = [...host!.querySelectorAll("tbody tr")].find((r) => r.querySelector("th")!.textContent!.startsWith("Net revenue"))!;
+    expect([...net.querySelectorAll("td")].map((x) => x.textContent)).toEqual(["$900.00", "$500.00", "$500.00"]);
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "last-month");
+    expect(host!.querySelector("thead")!.textContent).not.toContain("Up to today");
+  });
+
+  it("keeps the total and last year alone when nothing is dated later this month", async () => {
+    mount();
+    await click(button("Year over year"));
+    expect(text()).not.toContain("dated after");
+    await tab("Profit and loss");
+    expect(host!.querySelector("thead")!.textContent).not.toContain("Up to today");
+  });
+
   it("keeps Add expense and Add receipt on every tab", async () => {
     mount();
     for (const t of ["Profitability", "Expenses", "Profit and loss", "Budgets", "Export for accountant"]) {

@@ -75,6 +75,21 @@ describe("the Books overview on 24 December", () => {
     expect(o.revenueChangeBp).toBe(2300);
   });
 
+  it("gives the same-day figures beside last year's, and says how much the running month's bar holds beyond them", () => {
+    const o = ok({ revenue: { ...revenue, entries: [...revenue.entries, paid("2026-12-29", 100000)] } });
+    expect(o.elapsed).toMatchObject({ start: "2026-12-01", end: today, netRevenueCents: 747000 });
+    expect(o.lastYear).toMatchObject({ end: "2025-12-24", netRevenueCents: 500000 });
+    expect(o.trend.map((t) => [t.revenueCents, t.later])).toEqual([[800600, null], [847000, { after: today, cents: 100000 }]]);
+    expect(ok().trend.map((t) => t.later)).toEqual([null, null]);
+  });
+
+  it("counts later money on the bar's own basis: tax included when a payment has no recorded tax, taken off when all have it", () => {
+    const later = { ...paid("2026-12-29", 113000), taxCollectedCents: 13000 };
+    expect(ok({ revenue: { ...revenue, entries: [...revenue.entries, later] } }).trend[1]).toMatchObject({ revenueCents: 860000, later: { cents: 113000 } });
+    const taxed = revenue.entries.map((e) => ({ ...e, taxCollectedCents: 0 }));
+    expect(ok({ revenue: { ...revenue, entries: [...taxed, later] } }).trend[1]).toMatchObject({ revenueCents: 847000, later: { cents: 100000 } });
+  });
+
   it("the year-over-year chart holds the running month to the same days and leaves finished months whole", () => {
     expect(ok().trend.map((t) => t.lastYearRevenueCents)).toEqual([null, 500000]);
     const later = ok({ asOf: { preset: "last-month", todayLocal: "2027-01-05" }, period: periodFor("last-month", "2027-01-05") });
