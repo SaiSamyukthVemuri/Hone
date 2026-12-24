@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 const add = vi.hoisted(() => ({ fn: vi.fn(), load: vi.fn() }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions", () => ({ loadMachineSetupContext: add.load }));
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ addElectrolysisEntryAction: add.fn }));
@@ -23,6 +24,7 @@ afterEach(() => {
   root = host = null;
   vi.clearAllMocks();
 });
+clearWindowTimersAfterEach();
 async function mount(block: Record<string, unknown> = BLOCK, view: "current" | "new" = "new") {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);

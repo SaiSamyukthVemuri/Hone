@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { globalSearchAction } from "./global-search-actions";
+import { Presence } from "@/components/motion/presence";
 import { cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
 import {
@@ -155,102 +156,108 @@ export function GlobalSearch({
       ? results.filter((r) => r.href !== "/getting-started")
       : results,
   );
-  const panel = open && (
-    <div
-      className={
-        variant === "desktop"
-          ? "absolute left-0 right-0 top-full z-40 mt-2 max-h-[70vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-          :
-            "fixed inset-x-3 top-16 z-40 max-h-[75vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
-      }
-    >
-      {variant === "mobile" && (
-        <div className="mb-2 flex items-center gap-2">
-          <input
-            ref={inputRef}
-            type="search"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search clients, appointments, settings..."
-            aria-label="Search Hone"
-            className="min-h-[44px] w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:focus:border-neutral-100"
-          />
-          <button
-            type="button"
-            onClick={close}
-            className="min-h-[44px] rounded-md px-2 text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
-          >
-            Close
-          </button>
-        </div>
-      )}
-      {loading && results.length === 0 ? (
-        <p className="px-3 py-3 text-neutral-500">Searching…</p>
-      ) : failed ? (
-        <div role="alert" className="px-3 py-3 text-neutral-500">
-          <p>Search could not be loaded.</p>
-          <p className="mt-1 text-xs">Try again in a moment.</p>
-        </div>
-      ) : groups.length === 0 && !clientsTruncated && !referenceTruncated ? (
-        <div className="px-3 py-3 text-neutral-500">
-          <p>No results found.</p>
-          <p className="mt-1 text-xs">
-            Try a client name, phone, appointment, an emailed appointment reference, treatment area, lot number,
-            or a setting like &ldquo;reminders&rdquo; or &ldquo;hours&rdquo;.
-          </p>
-        </div>
-      ) : (
-        <>
-          {referenceTruncated && (
-            <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
-              This appointment reference was not searched in full. Try the client&apos;s name.
-            </p>
+  const panel = (
+    <Presence returnFocus={variant === "mobile"}>
+      {open && (
+        <div
+          data-motion="menu"
+          data-motion-from={variant === "mobile" ? "top-right" : undefined}
+          className={
+            variant === "desktop"
+              ? "absolute left-0 right-0 top-full z-40 mt-2 max-h-[70vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+              :
+                "fixed inset-x-3 top-16 z-40 max-h-[75vh] overflow-y-auto rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
+          }
+        >
+          {variant === "mobile" && (
+            <div className="mb-2 flex items-center gap-2">
+              <input
+                ref={inputRef}
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search clients, appointments, settings..."
+                aria-label="Search Hone"
+                className="min-h-[44px] w-full rounded-md border border-neutral-300 bg-transparent px-3 py-2 text-base outline-none focus:border-neutral-900 dark:border-neutral-700 dark:focus:border-neutral-100"
+              />
+              <button
+                type="button"
+                onClick={close}
+                className="min-h-[44px] rounded-md px-2 text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
+              >
+                Close
+              </button>
+            </div>
           )}
-          {clientsTruncated && (
-            <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
-              Showing the first client matches. Refine your search to find more.
-            </p>
-          )}
-          {groups.map((group) => (
-            <div key={group.label} className="mb-1">
-              <p className="px-3 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
-                {group.label}
+          {loading && results.length === 0 ? (
+            <p className="px-3 py-3 text-neutral-500">Searching…</p>
+          ) : failed ? (
+            <div role="alert" className="px-3 py-3 text-neutral-500">
+              <p>Search could not be loaded.</p>
+              <p className="mt-1 text-xs">Try again in a moment.</p>
+            </div>
+          ) : groups.length === 0 && !clientsTruncated && !referenceTruncated ? (
+            <div className="px-3 py-3 text-neutral-500">
+              <p>No results found.</p>
+              <p className="mt-1 text-xs">
+                Try a client name, phone, appointment, an emailed appointment reference, treatment area, lot number,
+                or a setting like &ldquo;reminders&rdquo; or &ldquo;hours&rdquo;.
               </p>
-              {group.results.map((result) => (
-                <Link
-                  key={result.id}
-                  href={result.href}
-                  onClick={(e) => navigate(e, result.href, result.title)}
-                  className="flex min-h-[44px] flex-col justify-center rounded-md px-3 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900"
-                >
-                  <span className="flex items-baseline justify-between gap-2">
-                    <span className="truncate font-medium">{result.title}</span>
-                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500">
-                      {result.badge && (
-                        <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 capitalize dark:bg-neutral-900">
-                          {result.badge.replace("_", " ")}
+            </div>
+          ) : (
+            <>
+              {referenceTruncated && (
+                <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
+                  This appointment reference was not searched in full. Try the client&apos;s name.
+                </p>
+              )}
+              {clientsTruncated && (
+                <p role="status" className="px-3 py-1.5 text-xs text-neutral-500">
+                  Showing the first client matches. Refine your search to find more.
+                </p>
+              )}
+              {groups.map((group) => (
+                <div key={group.label} className="mb-1">
+                  <p className="px-3 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wider text-neutral-500">
+                    {group.label}
+                  </p>
+                  {group.results.map((result) => (
+                    <Link
+                      key={result.id}
+                      href={result.href}
+                      onClick={(e) => navigate(e, result.href, result.title)}
+                      className="flex min-h-[44px] flex-col justify-center rounded-md px-3 py-1.5 hover:bg-neutral-100 dark:hover:bg-neutral-900"
+                    >
+                      <span className="flex items-baseline justify-between gap-2">
+                        <span className="truncate font-medium">{result.title}</span>
+                        <span className="flex shrink-0 items-center gap-1.5 text-xs text-neutral-500">
+                          {result.badge && (
+                            <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 capitalize dark:bg-neutral-900">
+                              {result.badge.replace("_", " ")}
+                            </span>
+                          )}
+                          {result.date}
+                        </span>
+                      </span>
+                      {result.subtitle && (
+                        <span className="truncate text-xs text-neutral-500">
+                          {result.subtitle}
                         </span>
                       )}
-                      {result.date}
-                    </span>
-                  </span>
-                  {result.subtitle && (
-                    <span className="truncate text-xs text-neutral-500">
-                      {result.subtitle}
-                    </span>
-                  )}
-                </Link>
+                    </Link>
+                  ))}
+                </div>
               ))}
-            </div>
-          ))}
-        </>
+            </>
+          )}
+          {query.length > 0 && query.length < SEARCH_MIN_CHARS && (
+            <p className="px-3 pb-1 text-xs text-neutral-400">
+              Keep typing to search…
+            </p>
+          )}
+        </div>
       )}
-      {query.length > 0 && query.length < SEARCH_MIN_CHARS && (
-        <p className="px-3 pb-1 text-xs text-neutral-400">
-          Keep typing to search…
-        </p>
-      )}
-    </div>
+    </Presence>
   );
 
   if (variant === "desktop") {

@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedOperatorAuthUser } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { settled } from "./helpers/settled";
 const NAMES = ["Overview", "New studio", "Rollouts", "Ops alerts", "Exit to app", "Sign out"] as const;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
@@ -20,11 +21,14 @@ function control(page: Page, name: (typeof NAMES)[number]): Locator {
 }
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
+  await settled(row);
   const rest = await bg(row);
   await row.hover();
+  await settled(row);
   const hover = await bg(row);
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
+  await settled(row);
   const pressed = await bg(row);
   await page.mouse.move(1, 1);
   await page.mouse.up();

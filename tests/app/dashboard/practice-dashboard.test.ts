@@ -42,6 +42,7 @@ function record(over: Partial<ClientProcedureRecord>): ClientProcedureRecord {
   return {
     sessionId: "s",
     clientId: "c",
+    clientRead: true,
     startedAt: "2026-06-10T10:00:00Z",
     modality: "electrolysis",
     clientName: "Chloe Testing",
@@ -50,8 +51,10 @@ function record(over: Partial<ClientProcedureRecord>): ClientProcedureRecord {
     phone: "555",
     email: "c@example.com",
     address: "1 Main St",
+    operatorId: "p-me",
     operatorName: "Chloe Vemuri LE",
     aftercareExplainedAt: "2026-06-10T11:00:00Z",
+    readOnly: false,
     areas: [
       { name: "Chin", probeLabel: "F3", probeLotNumber: "460941", minutesPerformed: 15, machineFrequency: null },
     ],
@@ -71,14 +74,14 @@ describe("summarizeProcedureCompleteness", () => {
     });
   });
   it("detailGaps itemizes exactly the records recordsMissingDetails counts", () => {
-    const m = summarizeProcedureCompleteness([record({}), record({ operatorName: null })]);
+    const m = summarizeProcedureCompleteness([record({}), record({ operatorId: null, operatorName: null })]);
     expect(m.recordsMissingDetails).toBe(1);
     expect(m.detailGaps).toHaveLength(m.recordsMissingDetails);
   });
   it("HON-48 B1: each detail gap carries its session's practitioner, so Mine can keep the viewer's own", () => {
     const m = summarizeProcedureCompleteness([
-      record({ sessionId: "s1", operatorName: null, practitionerId: "p-me" }),
-      record({ sessionId: "s2", operatorName: null, practitionerId: "p-other" }),
+      record({ sessionId: "s1", operatorId: null, operatorName: null, practitionerId: "p-me" }),
+      record({ sessionId: "s2", operatorId: null, operatorName: null, practitionerId: "p-other" }),
     ]);
     expect(m.detailGaps?.map((g) => [g.sessionId, g.practitionerId])).toEqual([["s1", "p-me"], ["s2", "p-other"]]);
   });

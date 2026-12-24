@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/server";
 import { captureServerEvent } from "@/lib/analytics/server";
 import {
   setCurrentStep,
@@ -15,6 +16,8 @@ import {
   toPersisted,
 } from "@/lib/onboarding/state";
 import { getOnboardingSignals } from "@/lib/onboarding/signals";
+import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { parseStudioTimezone, studioTimezoneChoices } from "@/lib/studios/studio-timezone";
 import {
   ONBOARDING_STEP_ORDER,
   buildOnboardingModel,
@@ -74,15 +77,68 @@ export async function setOnboardingStepAction(
   return res;
 }
 
+export async function saveStudioDetailsAction(
+  studioName: string,
+  ownerName: string,
+): Promise<OnboardingActionResult> {
+  const ctx = await requireOnboardingOwner();
+  if (!ctx) return NOT_ALLOWED;
+  const name = typeof studioName === "string" ? studioName.trim() : "";
+  const owner = typeof ownerName === "string" ? ownerName.trim() : "";
+  if (!name || name.length > 100 || !owner || owner.length > 100) return { ok: false, error: "invalid" };
+  const supabase = await createClient();
+  const { error } = await supabase.from("studios").update({ name }).eq("id", ctx.studioId);
+  if (error) return { ok: false, error: "save_failed" };
+  const profile = await supabase.rpc("update_own_practitioner_profile", {
+    p_studio_id: ctx.studioId,
+    p_display_name: owner,
+    p_color: null,
+  });
+  if (profile.error || !profile.data) return { ok: false, error: "save_failed" };
+  revalidatePath("/dashboard");
+  return { ok: true };
+}
+
 export async function acknowledgeWelcomeAction(): Promise<OnboardingActionResult> {
   const ctx = await requireOnboardingOwner();
   if (!ctx) return NOT_ALLOWED;
-  const res = await markStepAdvanced(ctx.studioId, "welcome", "service");
+  const res = await markStepAdvanced(ctx.studioId, "welcome", "timezone");
   captureServerEvent({
     actor: { kind: "user", id: ctx.practitionerId },
     event: "onboarding_wizard_started",
     properties: { studio_id: ctx.studioId },
   });
+  return res;
+}
+
+// Security: session studio's owner only, before onboarding completes, zone within the payment country.
+export async function confirmStudioTimezoneAction(
+  timezone: string,
+): Promise<OnboardingActionResult> {
+  const ctx = await requireOnboardingOwner();
+  if (!ctx) return NOT_ALLOWED;
+  const row = await getOnboardingRow(ctx.studioId);
+  if (row?.completed_at) return NOT_ALLOWED;
+
+  const current = ctx.studio.timezone;
+  const tz = parseStudioTimezone(timezone, current);
+  if (!tz.ok) return { ok: false, error: tz.reason === "required" ? "timezone_required" : "timezone_invalid" };
+  const jurisdiction = await getStudioPaymentJurisdiction(ctx.studioId);
+  if (!jurisdiction.ok && jurisdiction.reason === "read_failed") return { ok: false, error: "save_failed" };
+  const country = jurisdiction.ok ? jurisdiction.jurisdiction.country : null;
+  if (!studioTimezoneChoices(country).includes(tz.value)) return { ok: false, error: "timezone_invalid" };
+
+  if (tz.value !== current) {
+    const supabase = await createClient();
+    const { error } = await supabase.from("studios").update({ timezone: tz.value }).eq("id", ctx.studioId);
+    if (error) return { ok: false, error: error.code === "23P01" ? "timezone_conflict" : "save_failed" };
+    revalidatePath("/settings/booking", "layout");
+    revalidatePath("/settings/availability");
+    revalidatePath("/settings/studio", "layout");
+    revalidatePath("/calendar");
+  }
+  const res = await markStepAdvanced(ctx.studioId, "timezone", "service");
+  revalidatePath("/dashboard");
   return res;
 }
 

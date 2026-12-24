@@ -38,3 +38,22 @@ describe("the form acts on the model the menu shows", () => {
     expect(register).toHaveBeenCalledWith({ profileId: "model-a", displayName: "Room 2" });
   });
 });
+describe("a model that has its own fixed name", () => {
+  it("asks for no name and registers under the fixed one; another model still needs a name", async () => {
+    const register = vi.fn(async () => ({ ok: true }));
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const pur = { profileId: "model-pur", label: "Apilus xCell Pur" };
+    act(() => root!.render(createElement(MachineRegisterForm, { models: [pur, A], fixedNames: { "model-pur": "Apilus xCell Pur" }, register } as never)));
+    const submit = () => act(async () => { host!.querySelector("form")!.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true })); await Promise.resolve(); });
+    expect(host!.querySelector("#machine-name")).toBeNull();
+    await submit();
+    expect(register.mock.calls).toEqual([[{ profileId: "model-pur", displayName: "Apilus xCell Pur" }]]);
+    setValue(host!.querySelector<HTMLSelectElement>("#machine-model")!, "model-a");
+    expect(host!.querySelector("#machine-name")).not.toBeNull();
+    await submit();
+    expect(register).toHaveBeenCalledTimes(1);
+    expect(host!.textContent).toContain("Give the machine a name between 1 and 80 characters.");
+  });
+});

@@ -12,7 +12,7 @@ export function SummaryStrip({
   bookedTime: string;
 }) {
   return (
-    <dl aria-label="Day summary" data-testid="dashboard-summary-strip" className="flex flex-wrap gap-x-6 gap-y-1 border-y border-neutral-200 bg-neutral-50 px-4 py-2 dark:border-neutral-800 dark:bg-neutral-900">
+    <dl aria-label="Day summary" data-testid="dashboard-summary-strip" className="flex flex-wrap gap-x-6 gap-y-1 border-y border-neutral-200 px-4 py-2.5 dark:border-neutral-800 dark:bg-neutral-900">
       <div className={CELL}>
         <dt className={LABEL}>Appointments</dt>
         <dd className={VALUE} data-testid="summary-appointments-value">

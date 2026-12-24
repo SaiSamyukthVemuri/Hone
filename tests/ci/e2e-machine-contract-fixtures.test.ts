@@ -25,7 +25,7 @@ function fixtureFields(): FixtureField[] {
   for (const name of readdirSync(E2E_DIR)) {
     if (!name.endsWith(".spec.ts")) continue;
     const src = readFileSync(path.join(E2E_DIR, name), "utf8");
-    if (!src.includes("sync_machine_profile_contract")) continue;
+    if (!/sync_machine_profile_contract|publishMachineContractFixture/.test(src)) continue;
     for (const m of src.matchAll(/\{[^{}]*?field_key:\s*"([^"]+)"[^{}]*?\}/gs)) {
       out.push({
         file: name,
@@ -46,6 +46,10 @@ describe("e2e machine contract fixtures agree with the catalogue", () => {
       "fixtures were found in only one spec, so no cross-spec rule is being tested",
     ).toBeGreaterThan(1);
     expect(catalogue.size).toBeGreaterThan(0);
+  });
+  it("every spec publishes through the helper, so two specs that start together do not collide", () => {
+    const direct = readdirSync(E2E_DIR).filter((name) => name.endsWith(".spec.ts") && /select\s+public\.sync_machine_profile_contract/i.test(readFileSync(path.join(E2E_DIR, name), "utf8")));
+    expect(direct).toEqual([]);
   });
   it("no fixture publishes a field as REQUIRED that the catalogue calls optional", () => {
     const wrong = fields
