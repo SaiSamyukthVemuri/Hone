@@ -10,7 +10,7 @@ import type { BillingStripeClient, createBillingStripeClient } from "./billing-c
 import { checkInvoice, type InvoiceRefusal } from "./invoice-check";
 import { invoiceRefusalAlert, taxConcernAlert, type BillingOperatorAlert, type UnappliedInvoiceReason } from "./paid-studio-alert";
 import type { RenewalVoidScope } from "./renewal-voids";
-import { acceptTaxEvent, checkFirstTaxWasAnnounced, isTaxEvent, keepTaxOn, type TaxWatch } from "./tax-watch";
+import { acceptSubscriptionChange, acceptTaxEvent, checkFirstTaxWasAnnounced, isTaxEvent, keepTaxOn, type TaxWatch } from "./tax-watch";
 
 type Client = ReturnType<typeof createBillingStripeClient>;
 export type PaidInvoiceCommand = {
@@ -103,7 +103,7 @@ export async function acceptBillingInvoice(
       });
       if (recorded === false) unmatched("billing_cancel_schedule_unmatched", attempt, sub.id);
     }
-    if (tax && sub.id === event.object.id && sub.automatic_tax.disabled_reason) await keepTaxOn(sub, event.id, tax);
+    if (tax && sub.id === event.object.id) await acceptSubscriptionChange(sub, event.id, tax);
     return 200;
   }
   if (tax && isTaxEvent(event)) {

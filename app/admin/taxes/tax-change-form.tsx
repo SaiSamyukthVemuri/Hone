@@ -22,6 +22,7 @@ const ANSWER: Record<Exclude<TaxFormResult["status"], "done" | "unannounced" | "
   unsaved: "Hone could not write this to the history, so nothing changed. Try again.",
   unread: "Stripe did not tell Hone everything it needs for this, so nothing changed. Try again.",
   unknown: "No answer from Stripe. Go back to Taxes to see whether it changed.",
+  draft: "A studio there has an invoice that Stripe did not finish, and this tax could be added to it later. Finish or delete that draft in Stripe first.",
   off: BILLING_IS_OFF,
 };
 const KIND = {

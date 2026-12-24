@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 387,
-    "last": "0602_subscription_tax_and_consent.sql",
-    "sha256": "8c8f72115b0fcb12cc1b516d713a6bbd1fc3f79d1ceb158a4b8789e4a05c4f38"
+    "count": 388,
+    "last": "0604_tax_start_names_its_taxes.sql",
+    "sha256": "fd318ff0aea17d7c4e0bd9e985cb314bd6ab6fb3aa2af69a4be17d8f767e03ad"
   },
   "public": {
     "tables": [
@@ -570,6 +570,7 @@
       "hone_sync_included_desk",
       "hone_sync_included_desk_trg",
       "hone_tax_start_was_sent",
+      "hone_taxes_announced",
       "hone_team_seat_counts",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
@@ -644,6 +645,7 @@
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
       "owe_hone_tax_notice",
+      "owe_hone_tax_start",
       "owe_studio_welcome_email",
       "own_practitioner_in_studio",
       "owner_delivery_concerns",

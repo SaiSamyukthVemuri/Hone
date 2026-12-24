@@ -41,7 +41,7 @@ export function price(over: Partial<BillingPrice> = {}): BillingPrice {
 /** What Stripe puts on an invoice with one price, no discount and no credit, in a place without sales tax. */
 export function untaxed(subtotal = 4900) {
   return {
-    subtotal, discount: 0, taxes: [{ amount: 0, behavior: "exclusive", reason: "not_subject_to_tax" }] as BillingInvoice["taxes"],
+    subtotal, discount: 0, taxes: [{ amount: 0, behavior: "exclusive", reason: "not_subject_to_tax", tax: "US-OR/tax" }] as BillingInvoice["taxes"],
     total: subtotal,
     automaticTax: { enabled: true, status: "complete" } as BillingInvoice["automaticTax"],
     place: { country: "US", state: "OR" } as BillingInvoice["place"],
@@ -54,12 +54,12 @@ export function taxOff(subtotal = 4900) {
   return { ...untaxed(subtotal), taxes: [], automaticTax: { enabled: false, status: null } };
 }
 
-/** The same invoice with tax on top: one exclusive tax line per amount, paid in full. */
-export function taxed(subtotal: number, amounts: number[], reason = "standard_rated") {
+/** The same invoice with tax on top: one exclusive tax line per amount, paid in full. One amount is Ontario's, two are British Columbia's. */
+export function taxed(subtotal: number, amounts: number[], reason = "standard_rated", taxes = amounts.length > 1 ? ["CA/gst", "CA-BC/pst"] : ["CA/hst"]) {
   const total = subtotal + amounts.reduce((sum, part) => sum + part, 0);
   return {
     ...untaxed(subtotal), total, amountPaid: total, collected: total,
-    taxes: amounts.map((amount) => ({ amount, behavior: "exclusive", reason })),
+    taxes: amounts.map((amount, i) => ({ amount, behavior: "exclusive", reason, tax: taxes[i] })),
     place: { country: "CA", state: "ON" },
   };
 }

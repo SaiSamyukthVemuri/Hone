@@ -7,6 +7,7 @@ import { isBillingLive } from "./billing-mode";
 import { formatBillingDeadline } from "./billing-deadline";
 import { RECORDS_KEPT } from "./lock-message";
 import { hostedInvoiceUrl, withoutReadTime } from "./hosted-invoice-url";
+import { announcedIn, chargedTaxes, taxName, type TaxAmount } from "./invoice-taxes";
 import { parsePlanKey, planForPriceId, PLANS, subscriptionMoney, type SubscriptionEnv } from "./plans";
 
 export type Notice = {
@@ -31,7 +32,7 @@ export function noticeBillingUrl(origin: string, studioId: unknown): string {
 }
 type BillingClient = ReturnType<typeof createBillingStripeClient>;
 type Invoice = Awaited<ReturnType<BillingClient["readNoticeInvoice"]>>;
-type NextInvoice = Awaited<ReturnType<BillingClient["readRenewalPreview"]>>;
+type NextInvoice = Omit<Awaited<ReturnType<BillingClient["readRenewalPreview"]>>, "taxes"> & { taxes: TaxAmount[] };
 type Mail = {
   from: string;
   to: string;
@@ -160,19 +161,24 @@ export function firstTaxEmail(notice: Notice, next: NextInvoice, env: Subscripti
   if (next.live !== live || next.customer !== notice.customer_id || next.subscription !== notice.subscription_id || !notice.deadline) {
     throw new Error("Unexpected next invoice");
   }
-  if (next.tax <= 0) return null;
+  const announced = announcedIn(notice.invoice_id);
+  const taxes = chargedTaxes(next.taxes);
+  const names = taxes.filter((tax) => announced.includes(tax)).map(taxName);
+  if (names.length === 0) return null;
+  const added = new Intl.ListFormat("en").format(names);
+  const amountOf = (tax: string) => next.taxes.reduce((sum, line) => (line.tax === tax ? sum + line.amount : sum), 0);
   const day = date(new Date(notice.deadline), notice.timezone || "UTC");
   const plan = parsePlanKey(notice.plan);
   const money = (cents: number) => subscriptionMoney(cents, next.currency);
-  const intro = "From your next payment on " + day + ", tax is added to your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription.";
+  const intro = "From your next payment on " + day + ", " + added + (names.length > 1 ? " are" : " is") + " added to your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription.";
   const details = [
     "The price of your plan stays the same. The tax comes from the billing address on your account.",
     "Subtotal: " + money(next.subtotal),
-    "Expected tax: " + money(next.tax),
+    ...taxes.map((tax) => "Expected " + taxName(tax) + ": " + money(amountOf(tax))),
     "Expected total: " + money(next.total),
     "Your receipt will show the final amounts. If your billing address is wrong or you have a tax ID, please correct it before " + day + ".",
   ];
-  return render(notice.recipient, "Your next Hone payment will include tax", intro, details, "Check billing details", billingUrl, billingUrl, from, live);
+  return render(notice.recipient, "Your next Hone payment will include " + added, intro, details, "Check billing details", billingUrl, billingUrl, from, live);
 }
 
 function taxAddressEmail(notice: Notice, billingUrl: string, from: string, live: boolean): Mail {
@@ -261,7 +267,7 @@ export async function deliverSubscriptionNotice(
     const email = (value: NextInvoice) => firstTaxEmail(notice, value, input.env, input.billingUrl, input.from);
     mail = email(next);
     // Constraint: Stripe works the amounts out again for a second try, so the hash leaves them out as well.
-    compared = email({ ...next, subtotal: 0, tax: 1, total: 1 });
+    compared = email({ ...next, subtotal: 0, total: 1, taxes: announcedIn(notice.invoice_id).map((tax) => ({ amount: 1, tax })) });
   } else {
     const invoice = WITHOUT_INVOICE.has(notice.kind) ? null : await input.readInvoice(notice.invoice_id);
     const email = (value: Invoice | null) => subscriptionEmail(notice, value, input.env, input.billingUrl, input.from);

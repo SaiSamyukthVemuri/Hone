@@ -16,7 +16,7 @@ const plain = (over: Partial<BillingInvoice> = {}): BillingInvoice => ({ ...head
 const withTax = (amounts: number[], over: Partial<BillingInvoice> = {}, reason?: string): BillingInvoice =>
   ({ ...head, ...taxed(4900, amounts, reason), ...over });
 const zero = (reason: string | null, place = { country: "US", state: "TX" }) =>
-  withTax([0], { place, taxes: [{ amount: 0, behavior: "exclusive", reason }] });
+  withTax([0], { place, taxes: [{ amount: 0, behavior: "exclusive", reason, tax: null }] });
 
 describe("checkInvoice accepts what the plan and Stripe Tax add up to", () => {
   it.each([
@@ -53,10 +53,10 @@ describe("checkInvoice refuses each wrong part by name, with everything else rig
     ["two lines, so no single price", { price: null }, "unrecognized_price"],
     ["another currency", { currency: "cad" }, "unrecognized_currency"],
     ["a base amount above the plan", { subtotal: 5000, total: 5637, amountPaid: 5637, collected: 5637 }, "unrecognized_amount"],
-    ["a base amount below the plan, topped up to the same total", { subtotal: 4800, taxes: [{ amount: 737, behavior: "exclusive", reason: "standard_rated" }] }, "unrecognized_amount"],
+    ["a base amount below the plan, topped up to the same total", { subtotal: 4800, taxes: [{ amount: 737, behavior: "exclusive", reason: "standard_rated", tax: null }] }, "unrecognized_amount"],
     ["a discount nobody authorised", { discount: 100, total: 5437, amountPaid: 5437, collected: 5437 }, "unrecognized_discount"],
-    ["tax inside the price", { taxes: [{ amount: 637, behavior: "inclusive", reason: "standard_rated" }] }, "unrecognized_tax"],
-    ["a negative tax line", { taxes: [{ amount: 700, behavior: "exclusive", reason: "standard_rated" }, { amount: -63, behavior: "exclusive", reason: "standard_rated" }] }, "unrecognized_tax"],
+    ["tax inside the price", { taxes: [{ amount: 637, behavior: "inclusive", reason: "standard_rated", tax: null }] }, "unrecognized_tax"],
+    ["a negative tax line", { taxes: [{ amount: 700, behavior: "exclusive", reason: "standard_rated", tax: null }, { amount: -63, behavior: "exclusive", reason: "standard_rated", tax: null }] }, "unrecognized_tax"],
     ["a tax line that Stripe Tax did not make", { automaticTax: { enabled: false, status: null } }, "unrecognized_tax"],
     ["a total its parts do not reach", { total: 5538, amountPaid: 5538, collected: 5538 }, "unrecognized_total"],
     ["a total without the tax", { total: 4900, amountPaid: 4900, collected: 4900 }, "unrecognized_total"],
@@ -101,7 +101,7 @@ describe("checkInvoice keeps Stripe's reason when no tax was added", () => {
 
   it("one province's tax collected and the other not registered is reported too", () => {
     const invoice = withTax([245, 0], { taxes: [
-      { amount: 245, behavior: "exclusive", reason: "standard_rated" }, { amount: 0, behavior: "exclusive", reason: "not_collecting" },
+      { amount: 245, behavior: "exclusive", reason: "standard_rated", tax: null }, { amount: 0, behavior: "exclusive", reason: "not_collecting", tax: null },
     ], place: { country: "CA", state: "BC" } });
     expect(checkInvoice(invoice, EXPECTED)).toMatchObject({ ok: true, concern: { reason: "not_collecting", country: "CA", state: "BC" } });
   });

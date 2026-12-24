@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax, migrationFiles } from "./helpers/migration-state";
+import { fileForVersion, migrationFiles } from "./helpers/migration-state";
 
 // 0602: source contract. Behaviour is proved in tests/db/checkout-consents-0602.db.test.ts and subscription-tax-notices-0602.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
@@ -21,8 +21,6 @@ const viewOf = (sql: string, name = "public.hone_due_subscription_notices") =>
 const claimBody = (path: string) => CLAIM.exec(readFileSync(path, "utf8"))?.[1];
 
 describe("0602 subscription tax and consent", () => {
-  it("is the newest migration", () => expect(isRepoMax("0602")).toBe(true));
-
   it("both files run in their own transaction with a lock timeout", () => {
     for (const sql of [UP, DOWN]) {
       expect(sql.trimStart().startsWith(n("begin; set local lock_timeout = '5s';"))).toBe(true);

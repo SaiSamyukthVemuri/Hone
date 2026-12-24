@@ -1,4 +1,4 @@
-export type InvoiceTaxLine = { amount: number; behavior: string; reason: string | null };
+import type { InvoiceTaxLine } from "./invoice-taxes";
 
 export type BillingInvoice = {
   id: string;

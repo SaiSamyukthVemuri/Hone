@@ -115,7 +115,7 @@ export type BillingOperatorAlert =
   | {
       event: "first_tax_without_email_for_operator";
       stripeEventId: string;
-      details: { attempt_id: string; subscription_id: string; invoice_id: string };
+      details: { attempt_id: string; subscription_id: string; invoice_id: string; taxes: string };
     }
   | {
       event: "paid_signup_held_for_operator";

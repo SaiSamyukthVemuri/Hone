@@ -323,7 +323,10 @@ export class FakeStripe {
       id, object: "invoice", livemode: false, number: invoice.number, customer: invoice.customer, billing_reason: invoice.reason,
       parent: { subscription_details: { subscription: invoice.subscription } }, status: invoice.status, created: invoice.created,
       currency: "usd", subtotal: invoice.amount, total, total_discount_amounts: [],
-      total_taxes: automatic ? [{ amount: invoice.tax, tax_behavior: "exclusive", taxability_reason: invoice.tax > 0 ? "standard_rated" : "not_subject_to_tax" }] : [],
+      total_taxes: automatic ? [{
+        amount: invoice.tax, tax_behavior: "exclusive", taxability_reason: invoice.tax > 0 ? "standard_rated" : "not_subject_to_tax",
+        tax_rate_details: { tax_rate: { object: "tax_rate", country, state: country === "US" ? state : null, tax_type: country === "US" ? "sales_tax" : "hst" } },
+      }] : [],
       automatic_tax: { enabled: automatic, status: automatic ? "complete" : null, disabled_reason: null }, customer_address: { country, state },
       starting_balance: -invoice.credit, ending_balance: 0, pre_payment_credit_notes_amount: 0,
       amount_paid: paid ? total - invoice.credit : 0, amount_remaining: paid ? 0 : total,

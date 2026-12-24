@@ -25,6 +25,7 @@ const PROBLEM: Record<TaxProblem, string> = {
   no_place: "Stripe turned tax off because the billing address gives no place.",
   tax_off: "Tax is off for this subscription.",
 };
+const STILL_STARTS = "Stripe still begins a planned start on its day, and no owner is emailed. To stop it, switch billing on and cancel it here.";
 const FIRST_SHOWN = 5;
 const aboutAnInvoice = ({ problems }: TaxStudio) => problems.includes("unfinished") || problems.includes("charged_without_tax");
 const OTHER_REGIONS: Record<string, string> = {
@@ -52,7 +53,7 @@ export default async function TaxesPage() {
         description={description}
         action={on && taxes.registrations && taxes.studios ? <Link href="/admin/taxes/new" className={buttonClasses({ variant: "primary" })}>Start collecting</Link> : null}
       />
-      {on ? null : <p role="status" className="text-sm">{BILLING_IS_OFF}</p>}
+      {on ? null : <p role="status" className="max-w-[65ch] text-sm">{BILLING_IS_OFF}{startsLater(taxes) ? ` ${STILL_STARTS}` : ""}</p>}
       {waitingIn(taxes).map((emails) => <EmailsWaiting key={emails.place} {...emails} on={on} />)}
       {taxes.settings && !taxes.settings.ready ? <ErrorState title="Stripe Tax is not ready" description="Set the head office in Stripe under Tax, Settings. Until then Hone cannot open a payment page." /> : null}
       {taxes.settings && (taxes.settings.code !== SAAS_BUSINESS_TAX_CODE || !["exclusive", "inferred_by_currency"].includes(taxes.settings.behavior ?? ""))
@@ -78,6 +79,8 @@ export default async function TaxesPage() {
 
 const waitingIn = ({ history, registrations }: TaxOverview) =>
   history?.emailsWaiting.filter((emails) => registrations?.some((r) => r.place?.key === emails.place && !isOver(r))) ?? [];
+
+const startsLater = ({ registrations }: TaxOverview) => Boolean(registrations?.some((r) => r.state === "coming" && !isOver(r)));
 
 const noGstFromHere = ({ settings, registrations }: TaxOverview) =>
   settings?.office?.country === "CA" && Boolean(registrations?.some((r) => r.kind === "simplified" && !isOver(r)));

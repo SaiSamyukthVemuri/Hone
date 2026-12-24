@@ -49,7 +49,8 @@ const unpaid = {
   amountRemaining: 4900,
   amountPaid: 0,
 };
-const next = { live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, tax: 588, total: 5488 };
+const taxLine = (amount: number, tax: string) => ({ amount, behavior: "exclusive", reason: "standard_rated", tax });
+const next = { live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, taxes: [taxLine(245, "CA/gst"), taxLine(343, "CA-BC/pst")], total: 5488 };
 const inputs = () => ({
   env: ENV_ON,
   readInvoice: vi.fn(async () => invoice),
@@ -463,7 +464,7 @@ describe("a receipt for an invoice that a credit paid", () => {
 });
 
 describe("the emails about tax", () => {
-  const start: Notice = { ...notice, kind: "tax_start", invoice_id: "renewal:1", deadline: "2027-01-24T03:00:00.000Z", plan: "solo" };
+  const start: Notice = { ...notice, kind: "tax_start", invoice_id: "renewal:1:CA-BC/pst,CA/gst", deadline: "2027-01-24T03:00:00.000Z", plan: "solo" };
   const address: Notice = { ...start, kind: "tax_address" };
 
   it("says before the first charge with tax what it will be, in the studio's date, with Stripe's own amounts", async () => {
@@ -472,22 +473,42 @@ describe("the emails about tax", () => {
     expect(ports.readNext).toHaveBeenCalledWith("sub_1");
     expect(ports.readInvoice).not.toHaveBeenCalled();
     const [mail, key] = ports.send.mock.calls[0] as unknown as [{ to: string; subject: string; text: string; html: string }, string];
-    expect([mail.to, mail.subject, key]).toEqual([notice.recipient, "[Test] Your next Hone payment will include tax", "hone-subscription/test"]);
+    expect([mail.to, mail.subject, key]).toEqual([notice.recipient, "[Test] Your next Hone payment will include GST and PST", "hone-subscription/test"]);
     const lines = mail.text.split("\n");
     expect(lines).toEqual(expect.arrayContaining([
-      "From your next payment on Jan 23, 2027, tax is added to your Hone Solo subscription.",
+      "From your next payment on Jan 23, 2027, GST and PST are added to your Hone Solo subscription.",
       "The price of your plan stays the same. The tax comes from the billing address on your account.",
       "Subtotal: $49.00 USD",
-      "Expected tax: $5.88 USD",
+      "Expected GST: $2.45 USD",
+      "Expected PST: $3.43 USD",
       "Expected total: $54.88 USD",
       "Your receipt will show the final amounts. If your billing address is wrong or you have a tax ID, please correct it before Jan 23, 2027.",
       "Check billing details: " + billingUrl,
     ]));
   });
 
-  it("is not sent once Stripe expects no tax any more", async () => {
-    const ports = { ...inputs(), readNext: vi.fn(async () => ({ ...next, tax: 0, total: 4900 })) };
-    expect(await deliverSubscriptionNotice(start, ports)).toBe("skipped");
+  const sentFor = async (invoice_id: string, taxes = next.taxes) => {
+    const ports = { ...inputs(), readNext: vi.fn(async () => ({ ...next, taxes })) };
+    expect(await deliverSubscriptionNotice({ ...start, invoice_id }, ports)).toBe("accepted");
+    return (ports.send.mock.calls[0] as unknown as [{ subject: string; text: string }])[0];
+  };
+
+  it("names only the tax that is new, and shows what both will be", async () => {
+    const mail = await sentFor("renewal:1:CA-BC/pst");
+    expect(mail.subject).toBe("[Test] Your next Hone payment will include PST");
+    expect(mail.text).toContain("From your next payment on Jan 23, 2027, PST is added to your Hone Solo subscription.");
+    expect(mail.text).toContain("Expected GST: $2.45 USD\nExpected PST: $3.43 USD\nExpected total: $54.88 USD");
+  });
+
+  it("adds up the parts of one sales tax and writes it as a word", async () => {
+    const mail = await sentFor("renewal:1:US-NY/sales_tax", [taxLine(196, "US-NY/sales_tax"), taxLine(239, "US-NY/sales_tax"), taxLine(0, "US-NY/service_tax")]);
+    expect(mail.subject).toBe("[Test] Your next Hone payment will include sales tax");
+    expect(mail.text.match(/Expected .*/g)).toEqual(["Expected sales tax: $4.35 USD", "Expected total: $54.88 USD"]);
+  });
+
+  it.each([["no tax", []], ["only the tax the owner pays already", [taxLine(245, "CA/gst"), taxLine(0, "CA-BC/pst")]]])("is not sent once Stripe expects %s", async (_what, taxes) => {
+    const ports = { ...inputs(), readNext: vi.fn(async () => ({ ...next, taxes })) };
+    expect(await deliverSubscriptionNotice({ ...start, invoice_id: "renewal:1:CA-BC/pst" }, ports)).toBe("skipped");
     expect([ports.authorize.mock.calls, ports.send.mock.calls]).toEqual([[], []]);
   });
 
@@ -502,7 +523,7 @@ describe("the emails about tax", () => {
     const ports = inputs();
     const send = vi.fn(async (_mail: { text: string }): Promise<{ data: { id: string } | null; error: unknown }> => ({ data: { id: "email_1" }, error: null }))
       .mockImplementationOnce(async () => ({ data: null, error: { name: "application_error", statusCode: 500 } }));
-    const readNext = vi.fn(async () => ({ ...next, tax: 637, total: 5537 })).mockResolvedValueOnce(next);
+    const readNext = vi.fn(async () => ({ ...next, taxes: [...next.taxes, taxLine(49, "CA-BC/levy")], total: 5537 })).mockResolvedValueOnce(next);
     const input = { ...ports, authorize: database(), send, readNext };
     await expect(deliverSubscriptionNotice(start, input)).rejects.toThrow();
     expect(await deliverSubscriptionNotice(start, input)).toBe("accepted");

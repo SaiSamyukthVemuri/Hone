@@ -32,7 +32,7 @@ const OPERATOR_ALERT_MESSAGES: Record<BillingOperatorAlert["event"], string> = {
   subscription_invoice_unfinished_for_operator:
     "Stripe could not finish a Hone subscription invoice, so nobody was charged. This is not a failed payment and nothing is locked. The code in the details says why. Put that right in Stripe, then finalize the draft invoice there. If the billing address is the reason, the owner gets an email to correct it.",
   first_tax_without_email_for_operator:
-    "A Hone subscription was charged tax for the first time and the owner got no email about it before. The payment was accepted. Write to the owner. Then check in Stripe that the webhook sends invoice.upcoming, and look for a failed subscription email.",
+    "A Hone subscription was charged a tax it did not have before, and the owner got no email about it. The details name the tax. The payment was accepted. Write to the owner. Then check in Stripe that the webhook sends invoice.upcoming, and look for a failed subscription email.",
   paid_signup_held_for_operator:
     "A paid Hone signup is on hold: the buyer has paid and has no studio. Resolve it within three days by linking a studio, creating a new one, or releasing the purchase after a refund.",
 };
@@ -138,15 +138,20 @@ export async function POST(request: Request): Promise<Response> {
           client: billing,
           env: process.env,
           report: recordBillingOperatorAlert,
-          owe: async (command) => {
+          oweStart: async (command) => {
+            const { data, error } = await createAdminClient().rpc("owe_hone_tax_start", command);
+            if (error) throw new Error("billing_store_unavailable");
+            return data === true;
+          },
+          oweAddress: async (command) => {
             const { data, error } = await createAdminClient().rpc("owe_hone_tax_notice", command);
             if (error) throw new Error("billing_store_unavailable");
             return data === true;
           },
-          startWasSent: async (attempt, renewsAt) => {
-            const { data, error } = await createAdminClient().rpc("hone_tax_start_was_sent", { p_attempt: attempt, p_renews_at: renewsAt });
-            if (error) throw new Error("billing_store_unavailable");
-            return data === true;
+          taxesAnnounced: async (attempt, renewsAt) => {
+            const { data, error } = await createAdminClient().rpc("hone_taxes_announced", { p_attempt: attempt, p_renews_at: renewsAt });
+            if (error || !Array.isArray(data)) throw new Error("billing_store_unavailable");
+            return data;
           },
         },
       },

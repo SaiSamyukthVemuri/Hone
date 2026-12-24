@@ -10,10 +10,11 @@ const USER = "11111111-1111-4111-8111-111111111111";
 const RENEWS = 1_802_592_000;
 const RENEWS_AT = new Date(RENEWS * 1000).toISOString();
 
+type Tax = { amount: number; tax: string | null };
 type Row = { id: string; event: string; severity: string; message: string; safe_details: Record<string, unknown> };
 const S = vi.hoisted(() => ({
   rows: [] as Row[], calls: [] as [string, Record<string, unknown>][], turned: [] as string[], type: "", object: {} as Record<string, unknown>,
-  sub: {} as Record<string, unknown>, invoice: {} as Record<string, unknown>, place: true, next: 0, before: 0 as number | null, sent: false,
+  sub: {} as Record<string, unknown>, invoice: {} as Record<string, unknown>, place: true, next: [] as Tax[], before: [] as Tax[] | null, sent: [] as string[],
   owed: true as unknown, insertFails: false, stripeDown: false,
   renewals: [] as unknown[], older: null as Record<string, unknown> | null,
 }));
@@ -24,9 +25,9 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       S.calls.push([fn, args]);
       const answers: Record<string, unknown> = {
         apply_hone_billing_invoice: "recorded", read_hone_renewal_invoices_to_reconcile: S.renewals, record_hone_renewal_invoice_voided: "voided", owe_hone_tax_notice: S.owed,
-        hone_tax_start_was_sent: S.sent, record_hone_cancel_schedule: true,
+        owe_hone_tax_start: S.owed, hone_taxes_announced: S.sent, record_hone_cancel_schedule: true,
       };
-      return S.owed === "error" && fn === "owe_hone_tax_notice" ? { data: null, error: { message: "x" } } : { data: answers[fn] ?? null, error: null };
+      return S.owed === "error" && fn.startsWith("owe_") ? { data: null, error: { message: "x" } } : { data: answers[fn] ?? null, error: null };
     },
     from: () => ({
       insert: async (row: Row) => {
@@ -52,8 +53,8 @@ vi.mock("@/lib/subscriptions/billing-client", () => ({
       S.turned.push(id);
       return S.place ? "on" : "no_place";
     },
-    readRenewalPreview: async () => ({ tax: S.next }),
-    taxOfInvoiceBefore: async () => S.before,
+    readRenewalPreview: async () => ({ taxes: S.next }),
+    taxesOfInvoiceBefore: async () => S.before,
   }),
 }));
 
@@ -70,15 +71,19 @@ const invoice = (over: Record<string, unknown> = {}) => ({
   id: "in_a", subscription: "sub_a", customer: "cus_a", reason: "subscription_cycle", status: "paid", currency: "usd", live: false, price: SOLO_PRICE,
   created: RENEWS + 3600, periodStart: RENEWS, finalizationError: null, ...taxed(4900, [637]), ...over,
 });
-const notices = () => S.calls.filter(([fn]) => fn === "owe_hone_tax_notice").map(([, args]) => args);
-const notice = (kind: string) => ({ p_attempt: ATTEMPT, p_subscription: "sub_a", p_kind: kind, p_renews_at: RENEWS_AT });
+const notices = () => S.calls.filter(([fn]) => fn.startsWith("owe_")).map(([, args]) => args);
+const renewal = { p_attempt: ATTEMPT, p_subscription: "sub_a", p_renews_at: RENEWS_AT };
+const notice = (kind: string) => ({ ...renewal, p_kind: kind });
+const start = (...p_taxes: string[]) => ({ ...renewal, p_taxes });
+const [HST, GST, PST] = ["CA/hst", "CA/gst", "CA-BC/pst"];
+const line = (amount: number, tax: string | null) => ({ amount, tax });
 const applied = () => S.calls.filter(([fn]) => fn === "apply_hone_billing_invoice").map(([, args]) => args.p_kind);
 const locked = () => S.calls.filter(([fn]) => /canceled|ended|apply_/.test(fn));
 
 let logs: ReturnType<typeof vi.spyOn>;
 beforeEach(() => {
   for (const list of [S.rows, S.calls, S.turned]) list.length = 0;
-  Object.assign(S, { sub: sub(), invoice: invoice(untaxed()), place: true, next: 0, before: 0, sent: false, owed: true, insertFails: false, stripeDown: false, renewals: [], older: null });
+  Object.assign(S, { sub: sub(), invoice: invoice(untaxed()), place: true, next: [], before: [], sent: [], owed: true, insertFails: false, stripeDown: false, renewals: [], older: null });
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
   vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
   logs = vi.spyOn(console, "error").mockImplementation(() => undefined);
@@ -170,31 +175,56 @@ describe("the email before the first charge with tax", () => {
   const upcoming = () => deliver("invoice.upcoming", { subscription: "sub_a" });
 
   it("is owed when the next invoice has tax and the last one had none", async () => {
-    S.next = 637;
+    S.next = [line(637, HST)];
     expect(await upcoming()).toBe(200);
-    expect(notices()).toEqual([notice("tax_start")]);
+    expect(notices()).toEqual([start(HST)]);
     expect(S.turned).toEqual([]);
   });
 
+  it.each([["British Columbia", PST, 343], ["Quebec", "CA-QC/qst", 489], ["Manitoba", "CA-MB/rst", 343], ["Saskatchewan", "CA-SK/pst", 294]])(
+    "is owed for the second tax in %s, by its own name, when the studio already pays GST", async (_place, second, amount) => {
+      Object.assign(S, { invoice: invoice(taxed(4900, [245, 0], "standard_rated", [GST, second])), next: [line(245, GST), line(amount, second)] });
+      expect(await upcoming()).toBe(200);
+      expect(notices()).toEqual([start(second)]);
+    });
+
+  it("names every new tax after a move, and is not owed for a new rate of the same tax or for a tax that ends", async () => {
+    Object.assign(S, { invoice: invoice(), next: [line(245, GST), line(343, PST)] });
+    expect(await upcoming()).toBe(200);
+    expect(notices()).toEqual([start(GST, PST)]);
+    S.invoice = invoice(taxed(4900, [245, 343]));
+    for (const next of [[line(294, GST), line(392, PST)], [line(245, GST)], [line(245, GST), line(0, HST)]]) {
+      S.next = next;
+      expect(await upcoming()).toBe(200);
+    }
+    expect(notices()).toHaveLength(1);
+  });
+
+  it("is asked for again when Stripe gives a tax without its name, instead of passing it over", async () => {
+    S.next = [line(637, null)];
+    expect(await upcoming()).toBe(503);
+    expect(notices()).toEqual([]);
+  });
+
   it("is owed too when tax had to be turned on first", async () => {
-    Object.assign(S, { sub: sub(off(null)), next: 637 });
+    Object.assign(S, { sub: sub(off(null)), next: [line(637, HST)] });
     expect(await upcoming()).toBe(200);
     expect(S.turned).toEqual(["sub_a"]);
-    expect(notices()).toEqual([notice("tax_start")]);
+    expect(notices()).toEqual([start(HST)]);
   });
 
   it("is not owed when the last payment already had tax, or when the next one has none", async () => {
-    Object.assign(S, { next: 637, invoice: invoice() });
+    Object.assign(S, { next: [line(637, HST)], invoice: invoice() });
     expect(await upcoming()).toBe(200);
-    Object.assign(S, { next: 0, invoice: invoice(untaxed()) });
+    Object.assign(S, { next: [line(0, HST)], invoice: invoice(untaxed()) });
     expect(await upcoming()).toBe(200);
     expect(notices()).toEqual([]);
   });
 
-  it.each([[7, [notice("tax_start")]], [9, []]])("a move to a taxed place %i days before the renewal: looked at once when Stripe's own notice is already past", async (days, owed) => {
+  it.each([[7, [start(HST)]], [9, []]])("a move to a taxed place %i days before the renewal: looked at once when Stripe's own notice is already past", async (days, owed) => {
     vi.useFakeTimers({ now: (RENEWS - days * 86_400) * 1000, toFake: ["Date"] });
     try {
-      S.next = 637;
+      S.next = [line(637, HST)];
       expect(await deliver("customer.updated", { id: "cus_a" })).toBe(200);
       expect(await deliver("customer.updated", { id: "cus_a" }, "evt_b")).toBe(200);
       expect(notices()).toEqual(owed.flatMap((one) => [one, one]));
@@ -204,18 +234,48 @@ describe("the email before the first charge with tax", () => {
     }
   });
 
+  const inDays = async (days: number, run: () => Promise<unknown>) => {
+    vi.useFakeTimers({ now: (RENEWS - days * 86_400) * 1000, toFake: ["Date"] });
+    try { await run(); } finally { vi.useRealTimers(); }
+  };
+  const changed = () => deliver("customer.subscription.updated", { id: "sub_a" });
+
+  it("is owed when an owner takes back the end two days before the renewal, after that end is cleared", () => inDays(2, async () => {
+    Object.assign(S, { sub: sub({ cancel_at: RENEWS }), next: [line(637, HST)] });
+    expect(await changed()).toBe(200);
+    expect(notices()).toEqual([]);
+    S.sub = sub();
+    expect(await changed()).toBe(200);
+    expect(S.calls.slice(-2)).toEqual([["record_hone_cancel_schedule", expect.objectContaining({ p_cancel_at: null })], ["owe_hone_tax_start", start(HST)]]);
+  }));
+
+  it("is left to Stripe's own notice when that end is taken back nine days before", () => inDays(9, async () => {
+    S.next = [line(637, HST)];
+    expect(await changed()).toBe(200);
+    expect(notices()).toEqual([]);
+  }));
+
   const paid = () => deliver("invoice.paid", { id: "in_a", subscription: "sub_a" });
   it("a first charge with tax that nobody announced is told to the operator, once", async () => {
     S.invoice = invoice();
     expect(await paid()).toBe(200);
     expect(await paid()).toBe(200);
-    expect(S.calls).toContainEqual(["hone_tax_start_was_sent", { p_attempt: ATTEMPT, p_renews_at: RENEWS_AT }]);
-    expect(S.rows.map((r) => [r.event, r.severity])).toEqual([["first_tax_without_email_for_operator", "critical"]]);
+    expect(S.calls).toContainEqual(["hone_taxes_announced", { p_attempt: ATTEMPT, p_renews_at: RENEWS_AT }]);
+    expect(S.rows.map((r) => [r.event, r.severity, r.safe_details])).toEqual([["first_tax_without_email_for_operator", "critical", {
+      attempt_id: ATTEMPT, subscription_id: "sub_a", invoice_id: "in_a", taxes: HST,
+    }]]);
+  });
+
+  it.each([["no email was sent", []], ["the email only spoke of the first tax", [GST]]])("a second tax that was charged is told to the operator by its name when %s", async (_when, sent) => {
+    Object.assign(S, { invoice: invoice(taxed(4900, [245, 343])), before: [line(245, GST), line(0, PST)], sent });
+    expect(await paid()).toBe(200);
+    expect(S.rows.map((r) => [r.event, r.safe_details.taxes])).toEqual([["first_tax_without_email_for_operator", PST]]);
   });
 
   it.each([
-    ["the email was sent", { sent: true }], ["the payment before had tax too", { before: 637 }], ["there was no payment before", { before: null }],
-    ["there is no tax", { invoice: invoice(untaxed()) }],
+    ["the email was sent", { sent: [HST] }], ["the payment before had the same tax", { before: [line(637, HST)] }], ["only the rate is new", { before: [line(588, HST)] }],
+    ["there was no payment before", { before: null }], ["there is no tax", { invoice: invoice(untaxed()) }],
+    ["both taxes were announced, in two emails", { invoice: invoice(taxed(4900, [245, 343])), sent: [PST, GST] }],
   ])("no such alert when %s", async (_when, state) => {
     Object.assign(S, { invoice: invoice() }, state);
     expect(await paid()).toBe(200);
