@@ -9,7 +9,7 @@ function logFailed(error: unknown): void {
   console.error(JSON.stringify({ event: "receipt_freeze_failed", code: thrownErrorClass(error) }));
 }
 
-// Constraint: runs after the payment is stored and never fails it; a receipt missed here is issued when first opened.
+// Constraint: runs after the payment is stored and never fails it; the first opening issues a receipt missed here.
 export function freezeReceiptOnceRecorded(studioId: string, reference: ReceiptReference): void {
   try {
     after(() => issueReceipts(studioId, [reference]).then(() => undefined, logFailed));
