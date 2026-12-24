@@ -139,6 +139,7 @@ vi.mock("@/lib/sms/send-appointment", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => { if (race.setupThrown !== undefined) throw race.setupThrown; return ({
+    rpc: async () => ({ data: [], error: null }),
     from: (table: string) => {
       let candidateColumn = "";
       let fallbackRead = false;

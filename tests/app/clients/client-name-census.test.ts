@@ -56,6 +56,7 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["lib/clients/name-search.ts", 2, "fine"],
   ["lib/clinical-records/insurer-field-gaps.ts", 1, "fine"],
   ["lib/email/send-appointment.ts", 4, "fine"],
+  ["lib/messages/refused-confirmation.ts", 1, "fine"],
   ["lib/finance/statement-document.ts", 2, "helper"],
   ["lib/record-keeping/queries.ts", 2, "unreviewed"],
 ];
@@ -75,6 +76,7 @@ const FINE_REASON: Record<string, string> = {
   "app/(app)/financials/statements/statement-print-view.tsx": "renders document.client.name, which the statement document model has already resolved to the display name; the view reads no stored name field itself. The page title is the fixed words \"Client statement\", so the name now appears only through that one resolved value",
   "lib/finance/statement-csv.ts": "writes document.client.name (the model's resolved display name) into the header block only; the file reads no stored name field itself",
   "app/api/cron/appointment-reminders/route.ts": "the treatment-time line now names the client through the shared loader (communication name); the stored-name reads left are the loader's fallback arguments (the treatment-time line and the intake reminder) and a template parameter the client reminder does not render",
+  "lib/messages/refused-confirmation.ts": "a template parameter: the confirmation names the client through the shared loader and only falls back to it",
   "lib/email/send-appointment.ts": "the client-facing sites (the treatment-time line, the trusted-render path) take the loader's communication name and fall back to the stored name; the stored-name reads left are those fallbacks, plus the operation intake reminder, which names the client with clientCommunicationName. The practitioner and cancellation emails it sends take the same loader's name (pinned by their rendered output in tests/lib/email/client-email-names.test.ts)",
   "app/(app)/clients/[id]/sessions/[sessionId]/page.tsx": "the one remaining read feeds the postcare PREVIEW, which is pinned to the stored name so it matches the send; the page's screen wording uses clientDisplayName",
   "lib/clinical-records/insurer-field-gaps.ts": "the insurer packet prints the stored name under the clients.name label; the legal identity is listed in the same file as a field the packet does not include yet",

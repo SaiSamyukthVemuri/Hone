@@ -77,6 +77,7 @@ vi.mock("@/lib/sms/send-appointment", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
+    rpc: async () => ({ data: [], error: null }),
     from: (table: string) => {
       const f: Filters = { eq: [], is: [], lt: [], gte: [], lte: [] };
       let selected = "";

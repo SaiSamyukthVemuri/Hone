@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 362,
-    "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "0a4e7e7af12ec5d32f29834ba66c6cf430bdbc656342751fca648cf72f6c9ca0"
+    "count": 363,
+    "last": "0623_refused_text_email_fallback.sql",
+    "sha256": "854945bbff0186132d289164689d1f0f35dda23f7e6eb531071b0fc14e85e9b7"
   },
   "public": {
     "tables": [
@@ -900,6 +900,7 @@
       "sync_scoped_calendar_reservation",
       "sync_studio_account_status",
       "sync_timed_block_to_calendar_reservation",
+      "take_refused_text_fallbacks",
       "tg_client_payment_methods_set_updated_at",
       "tg_client_portal_message_replies_set_updated_at",
       "tg_client_portal_messages_set_updated_at",
