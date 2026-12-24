@@ -1,5 +1,8 @@
 import { TEMPLATES, templateDesignIsUsed, type TemplateKey } from "@/lib/email/render/registry";
 import type { Studio } from "@/lib/types/database";
+import { CHANNEL_MODES, channelMode, columnsForMode, type ChannelMode, type ModeNotification } from "@/lib/messages/channel-mode";
+import { mayTurnOnTexts } from "@/lib/sms/new-studio-texts";
+import { build24hReminderSms, build2hReminderSms, buildBookingConfirmationSms } from "@/lib/sms/templates";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
 export const EMAIL_SWITCH_KEYS = [
@@ -26,7 +29,12 @@ export type OverviewStudio = Pick<
   | "send_waitlist_invitation_sms"
   | "postcare_delivery_mode"
   | "email_templates_activated_at"
->;
+  | "confirmation_email_fallback"
+  | "reminder_24h_email_fallback"
+  | "reminder_2h_email_fallback"
+> & { created_at: string; name?: string | null; timezone?: string | null };
+
+export type ModeChoice = { notification: ModeNotification; value: ChannelMode; modes: ChannelMode[]; sampleText: string };
 
 export function emailTemplatesActive(studio: Pick<Studio, "email_templates_activated_at">): boolean {
   return Boolean(studio.email_templates_activated_at);
@@ -49,6 +57,7 @@ export type MessageRow = {
   templateKey: TemplateKey | null;
   note: string | null;
   manage: { href: string; label: string } | null;
+  mode?: ModeChoice;
 };
 
 export type ReminderTiming = {
@@ -57,6 +66,7 @@ export type ReminderTiming = {
   email: EmailChannel;
   text: TextChannel;
   outcome: string;
+  mode: ModeChoice;
 };
 
 export type MessagesOverview = {
@@ -95,12 +105,47 @@ function templateRow(
 
 const INTAKE_STILL_SENT = " Clients with an unfinished intake form still get the intake reminder email.";
 
-export function reminderOutcome(emailOn: boolean, textOn: boolean, intakeOn = false): string {
-  if (emailOn && textOn) return "Clients who agreed to texts get an email and a text. Everyone else gets the email.";
-  if (emailOn) return "Every client with an email address gets the email.";
+export function reminderOutcome(mode: ChannelMode, intakeOn = false): string {
   const intake = intakeOn ? INTAKE_STILL_SENT : "";
-  if (textOn) return `Only clients who agreed to texts are reminded, by text.${intake}`;
-  return intakeOn ? `No appointment reminder is sent at this time.${intake}` : "No reminder is sent at this time.";
+  switch (mode) {
+    case "both":
+      return "Clients who agreed to texts get an email and a text. Everyone else gets the email.";
+    case "sms_email_fallback":
+      return "Clients who agreed to texts get a text. Everyone else, and anyone the text can't reach, gets the email.";
+    case "email":
+      return "Every client with an email address gets the email.";
+    case "sms":
+      return `Only clients who agreed to texts are reminded, by text.${intake}`;
+    case "off":
+      return intakeOn ? `No appointment reminder is sent at this time.${intake}` : "No reminder is sent at this time.";
+  }
+}
+
+// Constraint: the text test is simulated. It shows the message a client would get and never calls the provider.
+export function sampleTexts(studioName: string, timezone: string, now: Date = new Date()): Record<ModeNotification, string> {
+  const startsAt = new Date(now.getTime() + 2 * 24 * 60 * 60 * 1000);
+  const base = { studioName, startsAt, timezone, manageUrl: "https://example.com/manage", intakeUrl: null };
+  return {
+    confirmation: buildBookingConfirmationSms(base),
+    reminder_24h: build24hReminderSms(base),
+    reminder_2h: build2hReminderSms(base),
+  };
+}
+
+function modeChoice(studio: OverviewStudio, notification: ModeNotification, sampleText: string): ModeChoice {
+  const modes = CHANNEL_MODES.filter((mode) => mayTurnOnTexts(studio, columnsForMode(notification, mode)));
+  return { notification, value: channelMode(studio, notification), modes, sampleText };
+}
+
+const TEAM_MOVES = "Sent when your team moves an appointment.";
+
+function movedEmail(confirmation: ChannelMode): Partial<MessageRow> {
+  if (confirmation === "email" || confirmation === "both") return {};
+  const self =
+    confirmation === "sms_email_fallback"
+      ? "A client who moves their own appointment gets a text, or this email if the text can't be sent."
+      : "A client who moves their own appointment gets no email while the booking confirmation is off.";
+  return { email: { status: "on" }, note: `${TEAM_MOVES} ${self}` };
 }
 
 export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview {
@@ -108,6 +153,9 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
   const email2 = studio.send_2h_reminders === true;
   const text24 = studio.send_24h_sms_reminders === true;
   const text2 = studio.send_2h_sms_reminders === true;
+  const mode24 = channelMode(studio, "reminder_24h");
+  const mode2 = channelMode(studio, "reminder_2h");
+  const samples = sampleTexts(studio.name?.trim() || "Your studio", studio.timezone || "America/New_York");
   const intakeOn = studio.send_intake_reminders !== false;
   const templatesActive = emailTemplatesActive(studio);
   const waitlistTexts: TextChannel = { status: onOff(studio.send_waitlist_invitation_sms), manageHref: WAITLIST_PATH };
@@ -118,14 +166,16 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       label: "About 24 hours before",
       email: { status: onOff(email24), switchKey: "send_24h_reminders" },
       text: { status: onOff(text24), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(email24, text24, intakeOn),
+      outcome: reminderOutcome(mode24, intakeOn),
+      mode: modeChoice(studio, "reminder_24h", samples.reminder_24h),
     },
     {
       id: "2h",
       label: "About 2 hours before",
       email: { status: onOff(email2), switchKey: "send_2h_reminders" },
       text: { status: onOff(text2), manageHref: TEXT_PREFERENCES_HREF },
-      outcome: reminderOutcome(email2, text2, intakeOn),
+      outcome: reminderOutcome(mode2, intakeOn),
+      mode: modeChoice(studio, "reminder_2h", samples.reminder_2h),
     },
   ];
 
@@ -140,16 +190,9 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
       email: { status: onOff(confirmationOn), switchKey: "send_confirmation_emails" },
       text: { status: onOff(studio.send_confirmation_sms), manageHref: TEXT_PREFERENCES_HREF },
       note: confirmationOn ? null : "Turned off for your studio, so clients get no confirmation email.",
+      mode: modeChoice(studio, "confirmation", samples.confirmation),
     }),
-    templateRow(
-      "appointment_rescheduled",
-      confirmationOn
-        ? {}
-        : {
-            email: { status: "on" },
-            note: "Sent when your team moves an appointment. A client who moves their own appointment gets no email while the booking confirmation is off.",
-          },
-    ),
+    templateRow("appointment_rescheduled", movedEmail(channelMode(studio, "confirmation"))),
     templateRow("appointment_cancelled"),
     templateRow("intake_request"),
     templateRow("portal_message"),

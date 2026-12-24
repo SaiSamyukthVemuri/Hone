@@ -64,7 +64,8 @@ const PAYMENT_STATE_ERROR =
 const PRACTITIONER_UNAVAILABLE_ERROR =
   "This appointment can't be changed online right now. Please contact the studio and they'll help you reschedule.";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { deliverConfirmation } from "@/lib/messages/channel-mode";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   buildTreatmentTimeLine,
   getTreatmentTimeContextForEmail,
@@ -788,7 +789,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
-  const intake = await attempt<{ url: string } | null>(
+  const fallback = studioRow.confirmation_email_fallback === true;
+  const intake = await attempt<{ id: string; url: string } | null>(
     "public_reschedule_intake_failed",
     null,
     async () =>
@@ -796,7 +798,8 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
         studioId: asserted.original.studio_id,
         clientId: asserted.original.client_id,
         appOrigin,
-      })) as { url: string } | null,
+        emailed: !fallback,
+      })) as { id: string; url: string } | null,
   );
 
   const treatmentTimeLine = studioRow.show_treatment_time_to_clients
@@ -815,44 +818,50 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       )
     : null;
 
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
-  if (studioRow.send_confirmation_emails) {
-    const result = await attempt<{ ok: boolean; error?: string; retryable?: boolean }>(
-      "public_reschedule_confirmation_email_threw",
-      { ok: false, error: "confirmation sender threw", retryable: false },
-      async () =>
-        sendBookingConfirmationToClient({
-      nameReader: admin,
-          appointment: created,
-          service: serviceRow,
-          studio: studioRow,
-          practitionerDisplayName,
-          clientName: clientRow.name,
-          clientEmail: deliveryEmail,
-          cancellationUrl,
-          rescheduleUrl,
-          intakeUrl: intake?.url ?? null,
-          treatmentTimeLine,
-          appBaseUrl: appOrigin,
-        }),
-    );
-    confirmationEmailStatus = result.ok ? "sent" : "failed";
+  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
+  const sendEmail = async () => {
+    if (studioRow.send_confirmation_emails) {
+      const result = await attempt<{ ok: boolean; error?: string; retryable?: boolean }>(
+        "public_reschedule_confirmation_email_threw",
+        { ok: false, error: "confirmation sender threw", retryable: false },
+        async () =>
+          sendBookingConfirmationToClient({
+        nameReader: admin,
+            appointment: created,
+            service: serviceRow,
+            studio: studioRow,
+            practitionerDisplayName,
+            clientName: clientRow.name,
+            clientEmail: deliveryEmail,
+            cancellationUrl,
+            rescheduleUrl,
+            intakeUrl: intake?.url ?? null,
+            treatmentTimeLine,
+            appBaseUrl: appOrigin,
+          }),
+      );
+      confirmationEmailStatus = result.ok ? "sent" : "failed";
 
-    await attempt("public_reschedule_email_attempt_write_failed", undefined, () =>
-      recordEmailAttempt(admin, created.id, "confirmation", result.ok),
-    );
-    if (!result.ok) {
-      logEmailFailure({
-        appointmentId: created.id,
-        emailType: "confirmation",
-        error: result.error ?? "unknown",
-        retryable: result.retryable ?? false,
-        attemptNumber: 1,
-      });
+      await attempt("public_reschedule_email_attempt_write_failed", undefined, () =>
+        recordEmailAttempt(admin, created.id, "confirmation", result.ok),
+      );
+      if (result.ok && fallback && intake) {
+        await attempt("public_reschedule_intake_emailed_stamp_failed", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
+      if (!result.ok) {
+        logEmailFailure({
+          appointmentId: created.id,
+          emailType: "confirmation",
+          error: result.error ?? "unknown",
+          retryable: result.retryable ?? false,
+          attemptNumber: 1,
+        });
+      }
     }
-  }
 
-  await attempt("public_reschedule_sms_failed", undefined, () =>
+  };
+
+  const sendSms = () => attempt("public_reschedule_sms_failed", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: created.id,
@@ -868,6 +877,7 @@ export async function rescheduleAppointmentViaTokenAction(formData: FormData): P
       manageUrl,
     }),
   );
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   const notificationName = notificationClientName(clientRow);
   await attempt("public_reschedule_notification_failed", undefined, () => {

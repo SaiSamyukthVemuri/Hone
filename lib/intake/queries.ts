@@ -218,6 +218,16 @@ export function generateIntakeLinkUrl(
   return `${appOrigin}/intake/${token}`;
 }
 
+export async function stampIntakeLinkEmailed(admin: SupabaseClient, intakeId: string): Promise<void> {
+  const { error } = await admin
+    .from("client_intake_forms")
+    .update({ intake_link_last_sent_at: new Date().toISOString() })
+    .eq("id", intakeId);
+  if (error) {
+    console.error("Failed to stamp intake link email time:", dbErrorCode(error));
+  }
+}
+
 export async function stampIntakeLinkIssued(
   admin: SupabaseClient,
   intakeId: string,

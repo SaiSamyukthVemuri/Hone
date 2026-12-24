@@ -20,6 +20,7 @@ import {
   type PortalBookableService,
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
+import { deliverConfirmation } from "@/lib/messages/channel-mode";
 import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
 import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
@@ -35,7 +36,7 @@ import {
 import type { ConfirmationEmailStatus } from "@/lib/booking/confirmation-presentation";
 import { clientOnlineBookingDisabledMessage, clientSelfServicePolicyFromStudio, studioManagesAppointments } from "@/lib/booking/client-self-service-policy";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { ensureIntakeForClient } from "@/lib/intake/queries";
+import { ensureIntakeForClient, stampIntakeLinkEmailed } from "@/lib/intake/queries";
 import {
   logEmailFailure,
   recordEmailAttempt,
@@ -762,13 +763,14 @@ export async function bookAnotherAppointmentAction(
     });
   }
 
+  const fallback = studio.confirmation_email_fallback === true;
   // Constraint: a studio that does not ask for the intake online gets no intake link or request.
   const intake = parseBookingIntakePolicy(studio.booking_intake_policy) === "not_requested"
     ? null
     : await postCommit<{ id: string; url: string } | null>(
         "portal_rebook_intake_threw",
         null,
-        () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin }),
+        () => ensureIntakeForClient({ studioId: studio.id, clientId, appOrigin, emailed: !fallback }),
       );
 
   const sendClientConfirmation = async (): Promise<ConfirmationEmailStatus> => {
@@ -820,6 +822,9 @@ export async function bookAnotherAppointmentAction(
       await postCommit("portal_rebook_email_attempt_write_threw", undefined, () =>
         recordEmailAttempt(admin, createdId, "confirmation", result.ok),
       );
+      if (result.ok && fallback && intake) {
+        await postCommit("portal_rebook_intake_emailed_stamp_threw", undefined, () => stampIntakeLinkEmailed(admin, intake.id));
+      }
       if (!result.ok) {
         await postCommit("portal_rebook_email_failure_log_threw", undefined, () =>
           logEmailFailure({
@@ -835,13 +840,18 @@ export async function bookAnotherAppointmentAction(
 
     return status;
   };
-  const confirmationEmailQueued = resolved.ctx.scopedFirstVisit && studio.send_confirmation_emails === true && clientEmail !== null;
-  let confirmationEmailStatus: ConfirmationEmailStatus = "disabled";
+  const emailInBackground = resolved.ctx.scopedFirstVisit && studio.send_confirmation_emails === true && clientEmail !== null;
+  let confirmationEmailQueued = false as boolean;
+  let confirmationEmailStatus = "disabled" as ConfirmationEmailStatus;
   // Constraint: a first-visit booking confirms at once; its confirmation email follows after.
-  if (confirmationEmailQueued) after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
-  else confirmationEmailStatus = await sendClientConfirmation();
+  const sendEmail = async () => {
+    if (emailInBackground) {
+      confirmationEmailQueued = true;
+      after(() => postCommit("portal_rebook_background_email_threw", undefined, sendClientConfirmation));
+    } else confirmationEmailStatus = await sendClientConfirmation();
+  };
 
-  await postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
+  const sendSms = () => postCommit("portal_rebook_confirmation_sms_threw", undefined, () =>
     sendBookingConfirmationSmsToClient({
       admin,
       appointmentId: createdId,
@@ -857,6 +867,7 @@ export async function bookAnotherAppointmentAction(
       manageUrl,
     }),
   );
+  await deliverConfirmation({ fallback, sendEmail, sendSms });
 
   if (
     assignedPractitioner?.email &&

@@ -4,6 +4,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { fallbacksClearedBy } from "@/lib/messages/channel-mode";
 import { mayTurnOnTexts, TEXTS_BEING_PREPARED } from "@/lib/sms/new-studio-texts";
 
 export type SmsSettingsResult = { ok: true } | { ok: false; error: string };
@@ -37,7 +38,7 @@ export async function setStudioSmsSettingsAction(
   if (!mayTurnOnTexts(studio, next)) return { ok: false, error: TEXTS_BEING_PREPARED };
 
   const supabase = await createClient();
-  const { error } = await supabase.from("studios").update(next).eq("id", studio.id);
+  const { error } = await supabase.from("studios").update({ ...next, ...fallbacksClearedBy(next) }).eq("id", studio.id);
   if (error) {
     console.error(
       JSON.stringify({
