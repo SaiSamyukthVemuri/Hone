@@ -62,7 +62,10 @@ async function intakeHref(db: Db, viewer: DestinationViewer, target: Extract<Not
 async function waitlistHref(db: Db, viewer: DestinationViewer, target: Extract<NotificationTarget, { kind: "waitlist_reply" }>): Promise<Destination> {
   if (!viewer.isOwner) return GONE;
   const replies = await readFollowUps(viewer.studioId, viewer.userId, target.invitationId ?? undefined);
-  if (replies.kind !== "ok") return { kind: "failed" };
+  if (replies.kind !== "ok") {
+    safeLog.warn("[notification-destination]", { event: "notification_waitlist_read_failed" });
+    return { kind: "failed" };
+  }
   const reply = replies.rows.find((r) => (target.followUpId ? r.followupId === target.followUpId : r.invitationId === target.invitationId && r.kind === "decline"));
   if (!reply) return GONE;
   if (waitlistDeclineAnswersEnabled()) return open(`${WAITLIST_PATH}?followup=1#${FOLLOW_UP_ANCHOR_PREFIX}${reply.followupId}`);

@@ -112,6 +112,9 @@ describe("a record that cannot be opened", () => {
     failing = true;
     expect(await open(note("new_booking", { appointment_id: A }))).toEqual({ kind: "failed" });
     h.followUps.mockResolvedValue({ kind: "unknown" });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     expect(await open(note("waitlist_offer_declined", { dedupe_key: `waitlist-decline:${I}` }))).toEqual({ kind: "failed" });
+    expect(warn.mock.calls).toEqual([["[notification-destination]", { event: "notification_waitlist_read_failed" }]]);
+    warn.mockRestore();
   });
 });
