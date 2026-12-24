@@ -171,6 +171,8 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 900]] as const) {
     await expectOneFormAtATime(page, width, height);
   });
 }
+test.describe("on a touch screen, where every control is at least 44px tall", () => {
+test.use({ hasTouch: true, isMobile: true });
 test("an owner outside the machine rollout can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
@@ -362,6 +364,7 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     expect(await getSessionBlockCount(sessionId)).toBe(2);
   });
 });
+});
 test("Focus reuses native settings for another area and the exact machine and readings survive reopening", async ({ page }, testInfo) => {
   test.skip(!["chromium", "desktop-chromium"].includes(testInfo.project.name), "database persistence is covered once on the desktop project");
   const seed = await seedE2eStudio();
@@ -446,6 +449,8 @@ test("Focus reuses native settings for another area and the exact machine and re
   await expect(record).toContainText("007");
 });
 
+test.describe("history, notes and other people on a touch screen, where every control is at least 44px tall", () => {
+test.use({ hasTouch: true, isMobile: true });
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
   await enrollStudioInChartingRollout(seed.studioId);

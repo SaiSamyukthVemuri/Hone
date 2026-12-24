@@ -4,10 +4,11 @@ import { machineModelLabel, machineUnitLabel, shownUnitName } from "@/lib/machin
 import { recordedSummary } from "@/lib/machines/recorded-count";
 import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
+import Link from "next/link";
 import type { Preselect } from "@/lib/machines/preselect";
 import { pickerUnits } from "@/lib/machines/picker-entries";
 import { LEGACY_MACHINE_OPTION_VALUE } from "@/lib/machines/legacy-machine";
-import { machinePickerHint, singleMachineText } from "@/lib/machines/enabled-machines";
+import { machinePickerHint, NO_MACHINE_READY, singleMachineText } from "@/lib/machines/enabled-machines";
 
 import { unsupportedModes } from "@/lib/machines/unsupported-modes";
 import { Button } from "@/components/ui/button";
@@ -46,7 +47,6 @@ import type { PendingSetupIdentity, ReusedMachineSetup } from "@/lib/machines/pe
 import type { MachineProfile } from "@/lib/machines/profile-contract";
 import { profileById } from "@/lib/machines/catalogue";
 import { nativeFieldGroups } from "@/lib/machines/charting";
-import { NO_MACHINE_REGISTERED, OWNER_INPUT_REQUEST } from "@/lib/machines/owner-input-copy";
 import { useChartingView } from "@/components/charting-view-context";
 import { MachineHelp } from "./machine-help";
 import {
@@ -434,7 +434,7 @@ function MachineFirstSetupPanelImpl({
     ? { value: LEGACY_MACHINE_OPTION_VALUE, label: legacyMachine.label }
     : null;
   const pickerOptions = scope ? [...unitOptions, ...(legacyOption ? [legacyOption] : [])] : [];
-  const readFailed = inventoryReason !== null && inventoryReason !== NO_MACHINE_REGISTERED;
+  const readFailed = inventoryReason !== null && inventoryReason !== NO_MACHINE_READY;
   const helpInstead = isNewView && scope !== null && selectable.length === 0 && !chosen;
   const singleText = singleMachineText({ switchesOn: singleMachineAsText, creating: !blockId, options: pickerOptions, value: selectValue });
   const [putBackCount, setPutBackCount] = useState(0);
@@ -442,6 +442,7 @@ function MachineFirstSetupPanelImpl({
     const editor = <Fragment key={putBackCount}>{content}</Fragment>;
     return readingsHost && chosen && mode ? createPortal(editor, readingsHost) : editor;
   };
+  const noMachineReady = scope !== null && selectable.length === 0 && !legacyMachine && (inventoryReason ?? NO_MACHINE_READY) === NO_MACHINE_READY;
   const placeModes = (picker: ReactNode) => (modeHost && chosen ? createPortal(picker, modeHost) : picker);
 
   const settingIdentity = chosen && mode ? {
@@ -629,8 +630,7 @@ function MachineFirstSetupPanelImpl({
           No verified machine is available to select yet.{" "}
           {!scope
             ? "This surface does not yet know which practitioner and studio is charting, so no machine list can be scoped to it."
-            : (inventoryReason ??
-              "This studio has no registered machine on a reviewed profile.")}
+            : (inventoryReason ?? NO_MACHINE_READY)}
         </p>
       ) : !chosen ? (
         isNewView ? null : <p className="text-sm text-neutral-600 dark:text-neutral-400" hidden={legacyChosen}>
@@ -772,13 +772,19 @@ function MachineFirstSetupPanelImpl({
         </div>
       )}
 
-      {!isNewView && canManageMachines && selectable.length === 0 && !legacyMachine && scope && (
+      {!isNewView && noMachineReady && (
         <p
           className="text-xs text-neutral-600 dark:text-neutral-400"
-          data-testid="machine-owner-hint"
+          data-testid="machine-turn-on-hint"
         >
-          You own this studio, so you can register its machines.{" "}
-          {OWNER_INPUT_REQUEST}
+          {canManageMachines ? (
+            <>
+              Turn on a machine in{" "}
+              <Link href="/settings/machines" className="font-medium underline underline-offset-2">Settings, Machines</Link>.
+            </>
+          ) : (
+            "Ask the studio owner to turn on a machine in Settings, Machines."
+          )}
         </p>
       )}
 

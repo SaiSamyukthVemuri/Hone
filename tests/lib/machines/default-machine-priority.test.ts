@@ -20,9 +20,9 @@ describe("new treatment area: Sam's machine priority (HON-129, 17 Dec)", () => {
     expect(CONNECTED).not.toMatch(/isNewView \? preselectOnlyChoice/);
   });
 
-  it("the studio default is the 0435 model default; a stored unit only breaks a tie inside it", () => {
-    expect(ACTIONS).toMatch(/resolveStudioDefault\(\{[\s\S]*?modelDefault: enabledOnly\.defaultMachine,/);
-    expect(ACTIONS).toContain("    defaultMachine,\n  };");
+  it("the studio default is the one on the Machines card; no stored unit default outranks it (owner decision, 24 Dec)", () => {
+    expect(ACTIONS).toContain("    defaultMachine: enabledOnly.defaultMachine,\n  };");
+    expect(ACTIONS).not.toMatch(/studio_default_machine|resolveStudioDefault/);
   });
 
   it("carry-forward reads this session's areas only; an earlier visit's machine no longer outranks the defaults", () => {

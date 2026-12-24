@@ -140,7 +140,7 @@ async function visit(page: Page, seed: PaymentSeed) {
     await notes(page).fill(LIP_NOTE);
     await page.locator(`a[href^="/clients/${seed.clientId}"]`).filter({ visible: true }).first().click();
     const ask = page.getByRole("alertdialog", { name: "Leave without saving?" }).or(page.getByRole("dialog", { name: "Leave without saving?" }));
-    await expect(ask).toContainText("You have unsaved changes", { timeout: T });
+    await expect(ask).toContainText(/This tab keeps them until you come back.*choose the machine again/, { timeout: T });
     await shot(page, "6-leaving-asks");
     await ask.getByRole("button", { name: "Stay" }).click();
     await expect(notes(page)).toHaveValue(LIP_NOTE);

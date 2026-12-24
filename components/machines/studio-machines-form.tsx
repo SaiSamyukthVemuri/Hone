@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { chooseDefault, draftsEqual, toggleMachine } from "@/lib/machines/studio-machines-draft";
+import { chooseDefault, draftsEqual, NO_DEFAULT, toggleMachine } from "@/lib/machines/studio-machines-draft";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 
 export type StudioMachineRow = { modelId: string; group: "xCell" | "3G"; name: string; lock: string | null; unavailableModes: readonly string[]; several?: boolean };
@@ -23,7 +23,6 @@ export function StudioMachinesForm({ models, initial, save }: Props) {
   const [saved, setSaved] = useState<StudioMachinesState>(initial);
   const [draft, setDraft] = useState<StudioMachinesState>(initial);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [refusal, setRefusal] = useState<string | null>(null);
   const initialSig = `${initial.enabled.join(",")}|${initial.defaultModel}`;
   const [seenSig, setSeenSig] = useState(initialSig);
   if (seenSig !== initialSig) {
@@ -35,23 +34,15 @@ export function StudioMachinesForm({ models, initial, save }: Props) {
   const dirty = !draftsEqual(saved, draft);
 
   function edit(next: StudioMachinesState) {
-    setRefusal(null);
     setMessage(null);
     setDraft(next);
   }
 
   function toggle(modelId: string, on: boolean) {
-    const r = toggleMachine(draft, modelId, on);
-    if (r.refused) {
-      setMessage(null);
-      setRefusal(r.refused);
-      return;
-    }
-    edit({ enabled: [...r.draft.enabled], defaultModel: r.draft.defaultModel });
+    edit(toggleMachine(draft, modelId, on, saved.defaultModel) as StudioMachinesState);
   }
 
   function onSave() {
-    setRefusal(null);
     setMessage(null);
     const sent = { enabled: models.map((m) => m.modelId).filter((id) => draft.enabled.includes(id)), defaultModel: draft.defaultModel };
     startTransition(async () => {
@@ -71,20 +62,22 @@ export function StudioMachinesForm({ models, initial, save }: Props) {
   }
 
   function onDiscard() {
-    setRefusal(null);
     setDraft(saved);
     setMessage({ ok: true, text: "Changes discarded" });
   }
 
   const groups = [...new Set(models.map((m) => m.group))];
   const enabledModels = models.filter((m) => draft.enabled.includes(m.modelId));
-  const defaultNote = draft.defaultModel === XCELL_PUR_PROFILE_ID && draft.enabled.length > 1
-    ? "With a second machine on, new treatment areas start on the xCell only once the studio mostly charts on it."
-    : models.some((m) => m.modelId === draft.defaultModel && m.several)
-      ? "You have more than one of this machine, so the practitioner may need to choose which one for new treatment areas."
-      : "Used for new treatment areas when no earlier machine applies.";
+  const defaultNote =
+    draft.defaultModel === XCELL_PUR_PROFILE_ID && draft.enabled.length > 1
+      ? "With a second machine on, new treatment areas start on the xCell only once the studio mostly charts on it."
+      : models.some((m) => m.modelId === draft.defaultModel && m.several)
+        ? "You have more than one of this machine, so the practitioner chooses for new treatment areas."
+        : "Used for new treatment areas when no earlier machine applies.";
+  const defaultNeeded =
+    draft.defaultModel !== NO_DEFAULT ? null : draft.enabled.length > 0 ? "Choose another default machine before saving." : "Turn on a machine, then choose it as the default.";
   const failed = message !== null && !message.ok;
-  const statusText = failed ? message.text : dirty ? "Unsaved changes" : (message?.text ?? "");
+  const statusText = failed ? message.text : defaultNeeded ? "Default machine needed" : dirty ? "Unsaved changes" : (message?.text ?? "");
   const statusTone = failed ? "text-red-700 dark:text-red-400" : "text-neutral-600 dark:text-neutral-400";
 
   return (
@@ -114,13 +107,14 @@ export function StudioMachinesForm({ models, initial, save }: Props) {
           onChange={(e) => edit(chooseDefault(draft, e.target.value) as StudioMachinesState)}
           className="min-h-[44px] w-full max-w-sm rounded-lg border border-neutral-300 bg-white px-3 text-sm dark:border-neutral-700 dark:bg-neutral-900"
         >
+          {defaultNeeded ? <option value={NO_DEFAULT} disabled>Choose a machine</option> : null}
           {enabledModels.map((m) => (
             <option key={m.modelId} value={m.modelId}>{m.name}</option>
           ))}
         </select>
-        {refusal ? (
-          <p role="alert" data-testid="studio-machines-default-refusal" className="rounded-lg bg-blue-50 p-2.5 text-xs text-blue-800 dark:bg-blue-950 dark:text-blue-200">
-            {refusal}
+        {defaultNeeded ? (
+          <p role="alert" data-testid="studio-machines-default-needed" className="rounded-lg bg-blue-50 p-2.5 text-xs text-blue-800 dark:bg-blue-950 dark:text-blue-200">
+            {defaultNeeded}
           </p>
         ) : null}
       </div>
@@ -192,7 +186,7 @@ export function StudioMachinesForm({ models, initial, save }: Props) {
         <button
           type="button"
           data-testid="studio-machines-save"
-          disabled={!dirty || pending}
+          disabled={!dirty || pending || defaultNeeded !== null}
           onClick={onSave}
           className="min-h-[44px] rounded-lg border border-neutral-900 bg-neutral-900 px-3 text-sm font-semibold text-white disabled:cursor-default disabled:opacity-45 dark:border-neutral-100 dark:bg-neutral-100 dark:text-neutral-900"
         >

@@ -1,8 +1,9 @@
-export function leaveDialogCopy(dirtyCount: number, keptCount = 0): { title: string; description: string } {
+export function leaveDialogCopy(dirtyCount: number, keptCount = 0, machineAgain = false): { title: string; description: string } {
   if (keptCount > 0 && keptCount >= dirtyCount) {
     return {
       title: "Leave without saving?",
-      description: "Your changes are not saved to the chart. This tab keeps them until you come back. They are lost if you close the tab or sign out.",
+      description: "Your changes are not saved to the chart. This tab keeps them until you come back. They are lost if you close the tab or sign out."
+        + (machineAgain ? " When you come back, choose the machine again." : ""),
     };
   }
   if (keptCount > 0) {

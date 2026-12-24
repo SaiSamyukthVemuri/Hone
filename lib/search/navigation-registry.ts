@@ -414,7 +414,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/machines",
     description: "Choose the machines your studio charts with",
-    keywords: ["machines", "machine", "register a machine", "register machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
+    keywords: ["machines", "machine", "default machine", "turn on a machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
     visibility: "owner",
     priority: 365,
   },
@@ -567,6 +567,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["data", "my data", "your data", "portable", "privacy"],
     visibility: "owner",
     priority: 460,
+  },
+  {
+    id: "settings-support-access",
+    title: "Support access",
+    category: "Settings",
+    href: "/settings/support-access",
+    description: "Allow, refuse or stop Hone support looking at your studio",
+    keywords: ["support access", "hone support", "help", "allow support", "stop support", "who looked"],
+    visibility: "owner",
+    priority: 465,
   },
 
   {
@@ -1086,6 +1096,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/admin/taxes/new",
     reason: "Starts tax collection on Hone's own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/terms-notice",
+    reason: "Hone's own email to studio owners about new Terms, cross-studio.",
   },
 ];
 

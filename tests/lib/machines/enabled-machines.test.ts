@@ -125,7 +125,7 @@ describe("the picker's no-machine hint (Sam, 8 Dec)", async () => {
     expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: "Dectro xCell", inventoryReason: "Some reason." })).toBeUndefined();
   });
   it("still shows, with its reason when there is one, when there is a dropdown and nothing selectable or chosen", () => {
-    expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: null, inventoryReason: null })).toBe("No verified machine is available for this studio yet.");
+    expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: null, inventoryReason: null })).toBe("This studio has no machine ready for charting yet.");
     expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: false, singleText: null, inventoryReason: "Some reason." })).toBe("Some reason.");
     expect(machinePickerHint({ legacyOffered: false, selectableCount: 1, chosen: false, singleText: null, inventoryReason: null })).toBeUndefined();
     expect(machinePickerHint({ legacyOffered: false, selectableCount: 0, chosen: true, singleText: null, inventoryReason: null })).toBeUndefined();

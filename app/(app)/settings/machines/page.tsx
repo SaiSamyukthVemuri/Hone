@@ -17,7 +17,7 @@ export default async function MachineSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
 
   if (practitioner.role !== "owner") {
-    return <OwnerOnlyNotice>Only studio owners can register machines.</OwnerOnlyNotice>;
+    return <OwnerOnlyNotice>Only studio owners can change machines.</OwnerOnlyNotice>;
   }
 
   const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
@@ -26,9 +26,7 @@ export default async function MachineSettingsPage() {
     <div className="space-y-6">
       <section>
         <h2 tabIndex={-1} data-settings-heading className="text-lg font-semibold outline-none">Machines</h2>
-        {switches.kind !== "off" ? (
-          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">Turn machines on or off for new treatments and choose your studio default. Treatments already charted keep the machine they were charted with.</p>
-        ) : null}
+        <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">Turn machines on or off for new treatments and choose your studio default. Treatments already charted keep the machine they were charted with.</p>
       </section>
 
       {switches.kind === "on" ? (
@@ -37,10 +35,8 @@ export default async function MachineSettingsPage() {
           initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
           save={saveStudioMachinesAction}
         />
-      ) : switches.kind === "failed" ? (
-        <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
       ) : (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="studio-machines-off">Machine settings are not available for this studio yet.</p>
+        <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
       )}
     </div>
   );

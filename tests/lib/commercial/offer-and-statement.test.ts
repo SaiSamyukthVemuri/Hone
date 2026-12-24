@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { agreementFromRow, messageLabel, studioClass, type MessageState } from "@/lib/commercial/agreement";
-import { ARRANGEMENT_KEYS, EMPTY_FORM, parseStudioForm, readForm, STEPS, stepOf, suggestSlug, type Offer, type StudioForm } from "@/lib/commercial/offer";
+import { ARRANGEMENT_KEYS, EMPTY_FORM, lastFreeDay, offerFields, parseStudioForm, readForm, STEPS, stepOf, suggestSlug, type Offer, type StudioForm } from "@/lib/commercial/offer";
 import { REGIONS } from "@/lib/commercial/regions";
 import { agreementTerms, buildStatement, readStatement } from "@/lib/commercial/statement";
+import { PLANS } from "@/lib/subscriptions/plans";
 import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 
 const NOW = new Date("2027-01-10T06:30:00Z"); // 9 January, 22:30 in Vancouver
@@ -179,5 +180,20 @@ describe("what a studio is to Hone", () => {
     expect(agreementFromRow(row)).toMatchObject({ plan: "studio", freeThrough: null });
     expect(agreementFromRow({ ...row, arrangement: "founding" })).toBeNull();
     expect(agreementFromRow({ ...row, statement: {} })).toBeNull();
+  });
+});
+
+describe("reusing an offer", () => {
+  it("copies plan, team and arrangement, and marks a team that differs from the plan", () => {
+    expect(offerFields({ plan: "solo", practitioners: 1, receptionists: PLANS.solo.receptionistLimit, arrangement: "complimentary", freeThrough: null }))
+      .toEqual({ plan: "solo", customSeats: PLANS.solo.practitionerLimit !== 1, practitioners: "1", receptionists: String(PLANS.solo.receptionistLimit), arrangement: "complimentary", freeThrough: "" });
+    expect(offerFields({ plan: "solo", practitioners: 9, receptionists: 0, arrangement: "free_until", freeThrough: "2027-01-31" })).toMatchObject({ customSeats: true, freeThrough: "2027-01-31" });
+  });
+  it("turns a number of days into the last free day, in the studio's own timezone", () => {
+    const late = new Date("2026-12-24T03:00:00Z");
+    expect(lastFreeDay("30", "America/Toronto", late)).toBe("2027-01-22");
+    expect(lastFreeDay("30", "UTC", late)).toBe("2027-01-23");
+    for (const bad of ["", "0", "-3", "1.5", "9999"]) expect(lastFreeDay(bad, "UTC", late)).toBeNull();
+    expect(lastFreeDay("30", "", late)).toBeNull();
   });
 });

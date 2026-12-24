@@ -797,12 +797,13 @@ export function BlockSetupForm({
     attention: error !== null || readingsNotice !== null || kept.offer !== null,
     activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
   });
-  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number; keptCount?: number; discard?: boolean } | null>(null);
+  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number; keptCount?: number; machineAgain?: boolean; discard?: boolean } | null>(null);
   const [saveConfirmed, setSaveConfirmed] = useState(false);
+  const onlyMachinePicked = identityDirty && !createAttemptOpen && !machineDraftHasEntries(machineDraft) && (!block || convertEligible);
   useUnsavedGuard(
     leaveGuardArmed(dirty, saveConfirmed),
-    (proceed, dirtyCount, keptCount) => setLeaveAttempt({ proceed, dirtyCount, keptCount }),
-    () => kept.isKept() && (!draftRegistry.view.anyDraft || openReadings !== null),
+    (proceed, dirtyCount, keptCount, machineAgain) => setLeaveAttempt({ proceed, dirtyCount, keptCount, machineAgain }),
+    () => kept.isKept() && (!draftRegistry.view.anyDraft || onlyMachinePicked || openReadings !== null) && (identityDirty ? "without machine" : true),
   );
   const discardPress = usePressGuard(leaveAttempt?.discard ? "Discard" : "", false);
   const cancelForm = () => {
@@ -1898,7 +1899,7 @@ export function BlockSetupForm({
       <ConfirmDialog
         open={leaveAttempt !== null}
         title={leaveAttempt?.discard ? "Discard this block?" : leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).title}
-        description={leaveAttempt?.discard ? "What you changed here is not saved and will be lost." : leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).description}
+        description={leaveAttempt?.discard ? "What you changed here is not saved and will be lost." : leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount, leaveAttempt?.machineAgain).description}
         confirmLabel={leaveAttempt?.discard ? "Discard" : "Leave"}
         cancelLabel={leaveAttempt?.discard ? "Keep editing" : "Stay"}
         confirmProps={leaveAttempt?.discard ? discardPress.buttonProps : undefined}
