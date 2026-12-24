@@ -47,11 +47,12 @@ begin
   if v_def is null then raise exception '0620: platform_rollouts_key_check is missing' using errcode = 'check_violation'; end if;
   select array_agg(m[1]) into v_keys from regexp_matches(v_def, '''([a-z0-9_]+)''', 'g') m;
   if 'commissions' = any (v_keys) then raise exception '0620: the commissions rollout already exists' using errcode = 'check_violation'; end if;
-  if exists (select 1 from public.platform_rollouts r where r.key <> all (v_keys)) then
+  if v_keys is null or exists (select 1 from public.platform_rollouts r where r.key <> all (v_keys)) then
     raise exception '0620: could not read the rollout keys' using errcode = 'check_violation';
   end if;
   alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-  execute format('alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key = any (%L::text[]))', v_keys || 'commissions'::text);
+  execute format('alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (%s))',
+    (select string_agg(quote_literal(k), ', ') from unnest(v_keys || 'commissions'::text) k));
 end;
 $$;
 insert into public.platform_rollouts (key, mode) values ('commissions', 'off');

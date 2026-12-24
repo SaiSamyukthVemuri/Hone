@@ -21,8 +21,10 @@ begin
   delete from public.platform_rollouts where key = 'commissions';
   select array_agg(m[1]) into v_keys from pg_constraint c, regexp_matches(pg_get_constraintdef(c.oid), '''([a-z0-9_]+)''', 'g') m
    where c.conrelid = 'public.platform_rollouts'::regclass and c.conname = 'platform_rollouts_key_check';
+  if v_keys is null then raise exception 'commission rollback: could not read the rollout keys' using errcode = 'check_violation'; end if;
   alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
-  execute format('alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key = any (%L::text[]))', array_remove(v_keys, 'commissions'));
+  execute format('alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (%s))',
+    (select string_agg(quote_literal(k), ', ') from unnest(array_remove(v_keys, 'commissions')) k));
 end;
 $$;
 commit;
