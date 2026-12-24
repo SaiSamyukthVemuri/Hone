@@ -36,9 +36,9 @@ import { supportHistory } from "@/lib/support-access/support";
 
 const row = (over: Args = {}) => ({
   id: SESSION, operator: "operator@example.test", reason: "The booking page shows no free times", parts: ["schedule", "messages"], minutes: 30, state: "waiting", asked_at: "2026-12-24T10:00:00.123456+00:00",
-  answer_by: "2026-12-31T10:00:00+00:00", answered_at: null, ends_at: null, stopped_at: null, stopped_side: null, views: [], ...over,
+  answer_by: "2026-12-31T10:00:00+00:00", answered_at: null, ends_at: null, stopped_at: null, stopped_side: null, answered_by: null, stopped_by: null, views: [], ...over,
 });
-const open = (over: Args = {}) => row({ state: "open", answered_at: "2026-12-24T10:05:00+00:00", ends_at: "2026-12-24T10:35:00+00:00", views: [{ part: "schedule", at: "2026-12-24T10:06:00+00:00" }], ...over });
+const open = (over: Args = {}) => row({ state: "open", answered_by: "owner@example.test", answered_at: "2026-12-24T10:05:00+00:00", ends_at: "2026-12-24T10:35:00+00:00", views: [{ part: "schedule", at: "2026-12-24T10:06:00+00:00" }], ...over });
 const html = async (node: Promise<React.ReactNode> | React.ReactNode) => (await new Response(await renderToReadableStream(await node)).text()).replaceAll("<!-- -->", "");
 const adminPage = (before?: string) => html(SupportPage({ params: Promise.resolve({ id: STUDIO }), searchParams: Promise.resolve({ before }) }));
 const partPage = (part = "schedule") => html(SupportPartPage({ params: Promise.resolve({ id: STUDIO, session: SESSION, part }) }));
@@ -101,16 +101,16 @@ describe("the operator", () => {
   });
 
   it("a part shows what the database answers and nothing when it refuses", async () => {
-    h.answers.open_support_part = { data: { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-12-24T10:00:00Z", ends_at: "2026-12-24T10:30:00Z", status: "no_show", practitioner: "Example Person", service: "Example service" }] } } };
+    h.answers.open_support_part = { data: { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-12-24T10:00:00Z", ends_at: "2026-12-24T10:30:00Z", status: "no_show", practitioner: "Example Person" }] } } };
     const page = await partPage();
-    expect(page).toContain("Example service, Example Person");
+    expect(page).toContain("Example Person");
     expect(page).toContain("30 min");
     expect(h.calls.at(-1)).toMatchObject({ by: "server", args: { p_studio: STUDIO, p_session: SESSION, p_part: "schedule", p_actor: "operator-1" } });
     for (const [status, text] of [["stopped", "This access was stopped."], ["ended", "The time is over."], ["part_not_allowed", "The owner did not allow this part."], ["waiting", "The owner has not answered yet."]]) {
       h.answers.open_support_part = { data: { status } };
       const closed = await partPage();
       expect(closed).toContain(text);
-      expect(closed).not.toContain("Example service");
+      expect(closed).not.toContain("Example Person");
     }
     await expect(partPage("clients")).rejects.toThrow("NOT_FOUND");
   });
@@ -124,6 +124,36 @@ describe("the owner", () => {
     h.answers.answer_support_request = { data: { status: "refused" } };
     expect(await answerSupportRequestAction({ studioId: STUDIO, sessionId: SESSION, allow: false })).toEqual({ ok: true });
     expect(h.calls.map(({ by, args }) => [by, args.p_studio, args.p_allow])).toEqual([["person", STUDIO, true], ["person", STUDIO, undefined], ["person", STUDIO, false]]);
+  });
+
+  it("cannot answer a request that they made themselves, and is told who can", async () => {
+    h.answers.answer_support_request = { data: { status: "own_request" } };
+    expect(await answerSupportRequestAction({ studioId: STUDIO, sessionId: SESSION, allow: true })).toEqual({ ok: false, error: "You made this request yourself. Another owner of the studio has to answer it." });
+  });
+
+  it("the owner and Hone both read who allowed, refused, stopped or took back, and when", async () => {
+    const past = [
+      open({ id: "s1", state: "stopped", stopped_at: "2026-12-24T10:20:00+00:00", stopped_side: "studio", stopped_by: "second-owner@example.test" }),
+      open({ id: "s2", state: "stopped", stopped_at: "2026-12-24T10:21:00+00:00", stopped_side: "hone", stopped_by: "second@example.test" }),
+      row({ id: "s3", state: "refused", answered_at: "2026-12-24T10:05:00+00:00", answered_by: "refuser@example.test" }),
+      row({ id: "s4", state: "withdrawn", stopped_at: "2026-12-24T10:06:00+00:00", stopped_side: "hone", stopped_by: "third@example.test" }),
+    ];
+    h.answers = { my_support_sessions: { data: past }, hone_support_history: { data: past } };
+    for (const page of [await ownerPage(), await adminPage()]) {
+      const words = page.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replaceAll(" ,", ",");
+      for (const text of [/Allowed [^A-Z]*Dec 24[^@]*, by owner@example\.test, for 30 minutes/, /Stopped [^A-Z]*Dec 24[^@]*, by second-owner@example\.test for the studio/, /Stopped [^A-Z]*Dec 24[^@]*, by second@example\.test for Hone/,
+        /Refused [^A-Z]*Dec 24[^@]*, by refuser@example\.test/, /Taken back [^A-Z]*Dec 24[^@]*, by third@example\.test for Hone/]) expect(words).toMatch(text);
+    }
+    expect(() => supportHistory([open({ answered_by: null })])).toThrow();
+  });
+
+  it("both sides read that typed names appear as written, and no page promises a view without names", async () => {
+    h.answers = { my_support_sessions: { data: [row()] }, hone_support_history: { data: [] } };
+    for (const page of [await ownerPage(), await adminPage()]) {
+      expect(page).toContain("no client records");
+      expect(page).toContain("such as service names, appear as written");
+      expect(page).not.toMatch(/no client names/i);
+    }
   });
 
   it("a colleague, a tab of another studio and a stale answer change nothing", async () => {

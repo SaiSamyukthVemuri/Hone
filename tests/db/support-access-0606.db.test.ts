@@ -31,6 +31,16 @@ async function pass(session: string, minutes: number) {
     await adminQuery("alter table public.hone_support_sessions enable trigger hone_support_sessions_guard");
   }
 }
+const audit = async (studio: string) => (await adminQuery("select actor_email, actor_role, source, action, outcome, target_id, metadata from public.admin_action_events where studio_id=$1 and target_type='support_access' order by created_at, id", [studio])).rows;
+const address = async (user: string) => (await adminQuery("select email from auth.users where id=$1", [user])).rows[0].email as string;
+/** Waits until another connection hangs on a lock with this command. */
+async function hangs(command: string) {
+  for (let i = 0; i < 100; i++) {
+    if ((await adminQuery("select 1 from pg_stat_activity where wait_event_type='Lock' and query like $1 and pid<>pg_backend_pid()", ["%" + command + "%"])).rowCount) return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw new Error(command + " did not wait");
+}
 async function allowed(tag: string, parts = ALL, minutes = 30) {
   const s = await seedStudio(tag);
   const { id } = await ask(s, parts, minutes);
@@ -46,10 +56,10 @@ describe("0606: before the owner's yes", () => {
     for (const part of ALL) expect(await look(s.studioId, asked.id, part)).toEqual({ status: "waiting" });
     expect(await views(asked.id)).toEqual([]);
     expect(await notice(s.userId, s.studioId)).toEqual({ state: "waiting", ends_at: null });
+    expect((await history(s.userId, s.studioId))[0]).toMatchObject({ answered_by: null, stopped_by: null });
     expect(await history(s.userId, s.studioId)).toMatchObject([{ id: asked.id, state: "waiting", operator: OPERATOR.email, parts: ["schedule"], minutes: 30, ends_at: null, views: [] }]);
     expect(await ask(s)).toEqual({ status: "already" });
-    const audit = (await adminQuery("select actor_email, action, metadata from public.admin_action_events where studio_id=$1 and target_type='support_access'", [s.studioId])).rows;
-    expect(audit).toEqual([{ actor_email: OPERATOR.email, action: "support_access_requested", metadata: { parts: ["schedule"], minutes: 30 } }]);
+    expect(await audit(s.studioId)).toEqual([{ actor_email: OPERATOR.email, actor_role: "admin", source: "admin", action: "support_access_requested", outcome: "succeeded", target_id: asked.id, metadata: { parts: ["schedule"], minutes: 30 } }]);
   });
 
   it("a refused request stays closed and cannot be allowed afterwards", async () => {
@@ -89,6 +99,88 @@ describe("0606: before the owner's yes", () => {
   });
 });
 
+describe("0606: who answered", () => {
+  it("allow, refuse, stop and take back each name the person, in the history and in the audit list", async () => {
+    const s = await seedStudio("support-who");
+    const owner = await address(s.userId);
+    const first = (await ask(s)).id;
+    await answer(s.userId, s.studioId, first, false);
+    const second = (await ask(s)).id;
+    await answer(s.userId, s.studioId, second, true);
+    await stop(s.userId, s.studioId, second);
+    const third = (await ask(s)).id;
+    await answer(s.userId, s.studioId, third, true);
+    await end(s.studioId, third);
+    const fourth = (await ask(s)).id;
+    await end(s.studioId, fourth);
+    const rows = await history(s.userId, s.studioId);
+    expect(rows.map((r: Record<string, unknown>) => [r.id, r.state, r.answered_by, r.stopped_by, r.stopped_side])).toEqual([
+      [fourth, "withdrawn", null, OPERATOR.email, "hone"], [third, "stopped", owner, OPERATOR.email, "hone"],
+      [second, "stopped", owner, owner, "studio"], [first, "refused", owner, null, null],
+    ]);
+    expect(await server("select public.hone_support_history($1) as r", [s.studioId])).toEqual(rows);
+    const events = (await audit(s.studioId)).filter((e) => e.action !== "support_access_requested");
+    expect(events.map((e) => [e.target_id, e.action, e.actor_email, e.actor_role, e.source, e.outcome])).toEqual([
+      [first, "support_access_refused", owner, "owner", "studio", "succeeded"], [second, "support_access_allowed", owner, "owner", "studio", "succeeded"],
+      [second, "support_access_stopped", owner, "owner", "studio", "succeeded"], [third, "support_access_allowed", owner, "owner", "studio", "succeeded"],
+      [third, "support_access_stopped", OPERATOR.email, "admin", "admin", "succeeded"], [fourth, "support_access_withdrawn", OPERATOR.email, "admin", "admin", "succeeded"],
+    ]);
+  });
+
+  it("an answer that changes nothing leaves no trace in the audit list", async () => {
+    const { s, id } = await allowed("support-quiet");
+    const before = await audit(s.studioId);
+    expect(await answer(s.userId, s.studioId, id, false)).toEqual({ status: "changed" });
+    expect(await answer((await seedStudio("support-quiet-other")).userId, s.studioId, id, true)).toEqual({ status: "not_owner" });
+    expect(await audit(s.studioId)).toEqual(before);
+  });
+
+  it("an operator who owns the studio cannot answer their own request; another owner can", async () => {
+    const s = await seedStudio("support-self");
+    const second = await seedMember(s, "support-self-second");
+    await adminQuery("update public.practitioners set role='owner' where id=$1", [second.practitionerId]);
+    const self = [s.userId, await address(s.userId)];
+    const asked = await server("select public.request_support_access($1,'A long enough reason',array['schedule'],30,$2,$3) as r", [s.studioId, ...self]);
+    expect(asked.status).toBe("asked");
+    for (const yes of [true, false]) expect(await answer(s.userId, s.studioId, asked.id, yes)).toEqual({ status: "own_request" });
+    expect(await look(s.studioId, asked.id, "schedule", self)).toEqual({ status: "waiting" });
+    expect(await answer(second.userId, s.studioId, asked.id, true)).toEqual({ status: "allowed" });
+    expect((await look(s.studioId, asked.id, "schedule", self)).status).toBe("open");
+  });
+
+  it("an operator who is the only owner cannot ask at all, because nobody else could answer", async () => {
+    const s = await seedStudio("support-alone");
+    expect(await server("select public.request_support_access($1,'A long enough reason',array['schedule'],30,$2,$3) as r", [s.studioId, s.userId, await address(s.userId)])).toEqual({ status: "no_owner" });
+  });
+});
+
+describe("0606: Stop and a read at the same time", () => {
+  it("Stop waits for a read that has begun, and nothing opens after it", async () => {
+    const { s, id } = await allowed("support-race-read");
+    let stopping: Promise<unknown> = Promise.resolve();
+    await adminTx(async (q) => {
+      expect((await q("select public.open_support_part($1,$2,'schedule',$3,$4) as r", [s.studioId, id, ...op])).rows[0].r.status).toBe("open");
+      stopping = stop(s.userId, s.studioId, id);
+      await hangs("stop_my_support_access");
+    });
+    expect(await stopping).toEqual({ status: "stopped" });
+    expect(await look(s.studioId, id, "schedule")).toEqual({ status: "stopped" });
+    expect(await views(id)).toEqual(["schedule"]);
+  });
+
+  it("a read that comes during Stop waits and then gets nothing", async () => {
+    const { s, id } = await allowed("support-race-stop");
+    let reading: Promise<unknown> = Promise.resolve();
+    await adminTx(async (q) => {
+      expect((await q("select public.stop_support_access($1,$2,$3,$4) as r", [s.studioId, id, ...op])).rows[0].r).toEqual({ status: "stopped" });
+      reading = look(s.studioId, id, "schedule");
+      await hangs("open_support_part");
+    });
+    expect(await reading).toEqual({ status: "stopped" });
+    expect(await views(id)).toEqual([]);
+  });
+});
+
 describe("0606: while it is open", () => {
   it("shows the allowed parts, writes down each look, and no other part opens", async () => {
     const { s, id } = await allowed("support-open", ["schedule", "messages"]);
@@ -112,8 +204,9 @@ describe("0606: while it is open", () => {
       values($1,$2,$3,$4,now()+interval '1 day',now()+interval '1 day 30 minutes',30,'confirmed',$5) returning id`, [s.studioId, s.clientId, s.practitionerId, service, note])).rows[0].id;
     await adminQuery("insert into public.email_outbound_messages(studio_id,purpose,appointment_id,status,skip_reason) values($1,'appointment_confirmation',$2,'skipped','no_email_address')", [s.studioId, visit]);
     const parts = { schedule: await look(s.studioId, id, "schedule"), settings: await look(s.studioId, id, "settings"), messages: await look(s.studioId, id, "messages") };
-    expect(parts.schedule.data.rows.map((r: object) => Object.keys(r).sort())).toEqual([["ends_at", "practitioner", "service", "starts_at", "status"]]);
-    expect(parts.schedule.data.rows[0]).toMatchObject({ service: "Example service", status: "confirmed" });
+    expect(parts.schedule.data.rows.map((r: object) => Object.keys(r).sort())).toEqual([["ends_at", "practitioner", "starts_at", "status"]]);
+    expect(parts.schedule.data.rows[0]).toMatchObject({ status: "confirmed" });
+    expect(JSON.stringify(parts.schedule)).not.toContain("Example service");
     expect(parts.messages.data.rows.map((r: object) => Object.keys(r).sort())).toEqual([["channel", "created_at", "purpose", "skip_reason", "status"]]);
     expect(parts.settings.data.services).toMatchObject([{ name: "Example service", price_cents: 8000 }]);
     for (const hidden of [secret, note, "secret@example.test", s.clientId, visit, service, s.practitionerId, s.userId]) expect(JSON.stringify(parts)).not.toContain(hidden);
@@ -220,6 +313,8 @@ describe("0606: who may do what", () => {
     await expect(adminQuery("delete from public.hone_support_sessions where id=$1", [id])).rejects.toMatchObject({ code: "23514" });
     await expect(adminQuery("update public.hone_support_views set part='settings' where session_id=$1", [id])).rejects.toMatchObject({ code: "23514" });
     await expect(adminQuery("delete from public.hone_support_views where session_id=$1", [id])).rejects.toMatchObject({ code: "23514" });
+    for (const table of ["hone_support_views", "hone_support_views, public.hone_support_sessions"]) await expect(adminQuery("truncate public." + table)).rejects.toMatchObject({ code: "23514" });
+    expect((await adminQuery("select bool_and(relrowsecurity) as on from pg_class where oid in ('public.hone_support_sessions'::regclass,'public.hone_support_views'::regclass)")).rows[0].on).toBe(true);
   });
 
   it("the history has every request, 20 at a time and one more as the sign that there is more", async () => {
@@ -242,6 +337,17 @@ describe("0606: the way back", () => {
   it("refuses while a request exists", async () => {
     await ask(await seedStudio("support-down"));
     await expect(adminTx((q) => q(inTransaction(DOWN)))).rejects.toMatchObject({ code: "23514" });
+  });
+
+  it("waits for a request that is being written, then refuses", async () => {
+    const s = await seedStudio("support-down-race");
+    let down: Promise<unknown> = Promise.resolve();
+    await adminTx(async (q) => {
+      await q("select public.request_support_access($1,'A long enough reason',array['schedule'],30,$2,$3)", [s.studioId, ...op]);
+      down = adminTx((d) => d(inTransaction(DOWN))).then(() => "gone", (error: { code: string }) => error.code);
+      await hangs("0606 down");
+    });
+    expect(await down).toBe("23514");
   });
 
   it("removes only its own objects, and up again gives the same", async () => {

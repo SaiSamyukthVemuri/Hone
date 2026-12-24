@@ -30,9 +30,22 @@ describe("0606 support access", () => {
     for (const f of [...SERVER, ...OWNER]) expect(DOWN).toContain(n(`drop function public.${f};`));
   });
 
-  it("writes only its own two tables", () => {
+  it("nothing empties the two tables, and the rollback locks them before it looks", () => {
+    for (const t of ["sessions", "views"]) expect(UP).toContain(n(`before truncate on public.hone_support_${t} for each statement execute function public.hone_support_${t}_guard();`));
+    const lock = DOWN.indexOf(n("lock table public.hone_support_sessions, public.hone_support_views in access exclusive mode;"));
+    expect(lock).toBeGreaterThan(0);
+    expect(lock).toBeLessThan(DOWN.indexOf("if exists"));
+  });
+
+  it("nobody answers a request that they made, and each answer reaches the audit list", () => {
+    const body = (from: string, to: string) => UP.slice(UP.indexOf("create function public." + from), UP.indexOf("create function public." + to));
+    expect(body("answer_support_request", "stop_my_support_access")).toMatch(/s\.operator_id = auth\.uid\(\)/);
+    for (const [from, to] of [["answer_support_request", "stop_my_support_access"], ["stop_my_support_access", "open_support_part"]]) expect(body(from, to)).toContain("public.hone_support_owner_audit(");
+  });
+
+  it("writes only its own two tables and the audit list", () => {
     const written = [...UP.matchAll(/\b(?:insert into|update|delete from) public\.(\w+)/g)].map((m) => m[1]);
-    expect(new Set(written)).toEqual(new Set(["hone_support_sessions", "hone_support_views"]));
+    expect(new Set(written)).toEqual(new Set(["hone_support_sessions", "hone_support_views", "admin_action_events"]));
     expect(UP).not.toMatch(/\bor replace\b|alter table public\.(?!%i)/i);
   });
 
