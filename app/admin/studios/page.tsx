@@ -6,7 +6,7 @@ import { COVER_LINK, INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
 import { EmptyState } from "@/components/ui/empty-state";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { PageHeader } from "@/components/ui/page-header";
-import { LIFECYCLES } from "@/lib/admin/lifecycle";
+import { LIFECYCLES, type LifecycleKey } from "@/lib/admin/lifecycle";
 import { directoryHref, directoryQuery, findStudios, PLAN_GROUPS, SORTS, type DirectoryQuery } from "@/lib/admin/studio-directory";
 import { loadStudioListSignIns, type StudioListSignIn } from "@/lib/admin/studio-list-sign-in";
 import { loadStudios, type StudioRecord } from "@/lib/admin/studios";
@@ -97,8 +97,9 @@ function Row({ studio: s, signIns }: { studio: StudioRecord; signIns: Promise<Ma
   );
 }
 
+const STOPS: Partial<Record<LifecycleKey, string>> = { ended: "New bookings stopped", paused: "Unpaid, new bookings stopped" };
 function StatusNote({ studio: { lifecycle, joined, invite, invitedUntil, missing } }: { studio: StudioRecord }) {
-  const note = lifecycle.stopsAt ? <>{lifecycle.key === "ended" ? "New bookings stopped" : "New bookings stop"} <FormattedDateTime iso={lifecycle.stopsAt} format="date" /></>
+  const note = lifecycle.stopsAt ? <>{STOPS[lifecycle.key] ?? "New bookings stop"} <FormattedDateTime iso={lifecycle.stopsAt} format="date" /></>
     : !joined ? (invitedUntil ? <>Until <FormattedDateTime iso={invitedUntil} format="date" /></> : invite === "none" ? "Not invited" : `Invitation ${OWNER_INVITE_LABELS[invite].toLowerCase()}`)
     : missing.length > 0 ? `No ${missing.join(", no ")}` : null;
   return note ? <span className="text-fg-muted">{note}</span> : null;

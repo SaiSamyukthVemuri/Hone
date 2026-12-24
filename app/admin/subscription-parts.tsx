@@ -8,7 +8,7 @@ const STATUS: Record<StudioSubscription["status"], { label: string; tone: Status
   active: { label: "Active", tone: "success" },
   canceling: { label: "Ending", tone: "warning" },
   past_due: { label: "Payment failed", tone: "warning" },
-  paused: { label: "Unpaid, new work stopped", tone: "danger" },
+  paused: { label: "Paused", tone: "danger" },
   canceled: { label: "Canceled", tone: "neutral" },
 };
 

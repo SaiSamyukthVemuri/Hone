@@ -7,6 +7,7 @@ export const LIFECYCLES = {
   invited: { label: "Invited", tone: "info" },
   active: { label: "Active", tone: "success" },
   ending: { label: "Ending", tone: "warning" },
+  paused: { label: "Paused", tone: "danger" },
   ended: { label: "Ended", tone: "neutral" },
   unknown: { label: "Unknown", tone: "warning" },
 } as const satisfies Record<string, { label: string; tone: StatusTone }>;
@@ -28,7 +29,7 @@ export type LifecycleInput = {
 export function studioLifecycle({ ownerJoined, invited, kind, facts, subscription }: LifecycleInput, now: number): Lifecycle {
   if (!facts || subscription === "unknown" || kind === "unreadable") return { key: "unknown", stopsAt: null };
   const stopsAt = facts.newWorkStopsAt;
-  if (stopsAt && Date.parse(stopsAt) <= now) return { key: "ended", stopsAt };
+  if (stopsAt && Date.parse(stopsAt) <= now) return { key: subscription?.decides && subscription.status === "paused" ? "paused" : "ended", stopsAt };
   if (!ownerJoined) return { key: invited ? "invited" : "created", stopsAt: null };
   if (subscription?.decides && subscription.cancelAt) return { key: "ending", stopsAt: subscription.cancelAt };
   if (stopsAt && (kind === "ending" || (kind === "free_until" && Date.parse(stopsAt) - now <= SOON_DAYS * DAY))) return { key: "ending", stopsAt };

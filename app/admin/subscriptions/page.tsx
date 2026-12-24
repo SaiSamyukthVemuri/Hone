@@ -66,7 +66,7 @@ function Row({ subscription: s, name, renewal, live, linked }: { subscription: S
       <span className="w-40">{PLANS[s.plan].label}{renewal?.monthlyCents != null ? `, ${subscriptionMoney(renewal.monthlyCents, renewal.currency)}` : ""}</span>
       <span className="flex flex-wrap items-center gap-2 lg:w-44"><SubscriptionStatus status={s.status} /></span>
       <span className="text-fg-muted lg:w-48"><NextDate subscription={s} renewsAt={renewal?.renewsAt} /></span>
-      {linked ? <StripeLink live={live} kind="subscriptions" id={s.subscription}>Stripe</StripeLink> : null}
+      {linked ? <span className="ml-auto"><StripeLink live={live} kind="subscriptions" id={s.subscription}>Stripe</StripeLink></span> : null}
     </li>
   );
 }

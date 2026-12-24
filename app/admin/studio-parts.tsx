@@ -11,9 +11,7 @@ export function LifecycleLabel({ lifecycle }: { lifecycle: Lifecycle }) {
 }
 
 export function PaymentProblem({ subscription }: { subscription: Pick<StudioSubscription, "status" | "decides"> | null | "unknown" }) {
-  if (!subscription || subscription === "unknown" || !subscription.decides) return null;
-  if (subscription.status === "past_due") return <StatusPill tone="warning">Payment failed</StatusPill>;
-  return subscription.status === "paused" ? <StatusPill tone="danger">Unpaid, new work stopped</StatusPill> : null;
+  return subscription && subscription !== "unknown" && subscription.decides && subscription.status === "past_due" ? <StatusPill tone="warning">Payment failed</StatusPill> : null;
 }
 
 export function Unread({ what }: { what: string[] }) {

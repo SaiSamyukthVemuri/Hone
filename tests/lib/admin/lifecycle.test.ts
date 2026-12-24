@@ -12,6 +12,7 @@ describe("studioLifecycle", () => {
     ["the invitation is open", { ownerJoined: false, invited: true }, "invited", null],
     ["the owner works", {}, "active", null],
     ["a late payment is not an end", { kind: "paid", facts: facts(inDays(4)), subscription: { status: "past_due", cancelAt: null, decides: true } }, "active", null],
+    ["an unpaid renewal stopped new work, and paying brings it back", { kind: "paid", facts: facts(inDays(-2)), subscription: { status: "paused", cancelAt: null, decides: true } }, "paused", inDays(-2)],
     ["the subscription is set to end", { kind: "paid", subscription: { status: "canceling", cancelAt: inDays(9), decides: true } }, "ending", inDays(9)],
     ["free access has a planned end", { kind: "ending", facts: facts(inDays(80)) }, "ending", inDays(80)],
     ["free time runs out soon", { kind: "free_until", facts: facts(inDays(14)) }, "ending", inDays(14)],
