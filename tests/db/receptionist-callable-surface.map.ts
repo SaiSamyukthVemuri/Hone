@@ -57,6 +57,10 @@ export const CLASSIFICATION: Record<string, { cls: Cls; anon?: boolean; reason: 
   "public.my_pending_invitation/0": { cls: "invite", reason: "Identity-only by design (F1): acts on the caller's own verified email and pending invitation; ruled leave-as-is by Privacy." },
   "public.my_hone_agreement/1": { cls: "gated", reason: "Requires an active owner row of the named studio in the same statement that reads the agreement; returns null for a receptionist, a practitioner who is not the owner and any other actor." },
   "public.my_access_ending/1": { cls: "gated", reason: "Requires an active owner row of the named studio in the same statement that reads the notice; returns null for a receptionist, a practitioner who is not the owner and any other actor." },
+  "public.my_support_sessions/2": { cls: "gated", reason: "Gated on is_studio_owner (an active owner) in the statement that reads the support requests; returns null for a receptionist, a practitioner who is not the owner and any other actor." },
+  "public.my_support_notice/1": { cls: "gated", reason: "Gated on is_studio_owner (an active owner) in the statement that reads the support requests; returns null for a receptionist, a practitioner who is not the owner and any other actor." },
+  "public.answer_support_request/3": { cls: "gated", reason: "Answers not_owner unless the caller is an ACTIVE OWNER of the studio, checked before any data access; a receptionist can neither allow nor refuse support access." },
+  "public.stop_my_support_access/2": { cls: "gated", reason: "Answers not_owner unless the caller is an ACTIVE OWNER of the studio, checked before any data access." },
   "public.my_studio_offers/0": { cls: "invite", reason: "Identity-only: lists only studios whose OWNER invitation names the caller's own confirmed email, and the terms only while that invitation is open." },
   "public.my_pending_invitations/0": { cls: "invite", reason: "Identity-only (F1, as my_pending_invitation): lists only the caller's own unexpired pending invitations, matched on the caller's verified email." },
   "public.owner_delivery_concerns/1": { cls: "gated", reason: "Gated on an active practitioner row or ownership of the studio the data belongs to, before any data access; refuses a receptionist." },
@@ -213,6 +217,10 @@ export const PINS: Record<string, string> = {
   "public.my_hone_team_seats/1": "null",
   "public.my_hone_agreement/1": "null",
   "public.my_access_ending/1": "null",
+  "public.my_support_sessions/2": "null",
+  "public.my_support_notice/1": "null",
+  "public.answer_support_request/3": "status:not_owner",
+  "public.stop_my_support_access/2": "status:not_owner",
   "public.my_studio_offers/0": "emptyish",
   "public.request_hone_subscription_change/4": "null",
   "public.my_pending_invitation/0": "status:no_invitation",
@@ -313,6 +321,7 @@ export const PINS: Record<string, string> = {
   "public.withdraw_client_id_photo_consent/1": "error:23514|ID photos are not available for this client."
 };
 export const UNPROVEN: Record<string, string> = {
+  "public.my_support_notice/1": "No studio on a fresh stack has a support request, so the owner also gets null. The owner's own notice, and null for a colleague and a stranger, are proved with a real request in tests/db/support-access-0606.db.test.ts.",
   "public.my_access_ending/1": "No studio on a fresh stack has a notice, so the owner also gets null. The owner's own notice, and null for a colleague and a stranger, are proved with a real one in tests/db/access-ending-0599.db.test.ts.",
   "public.my_hone_agreement/1": "No studio on a fresh stack has an agreement, so the owner also gets null. The owner's own agreement, and null for a colleague and a stranger, are proved with a real one in tests/db/studio-agreements-0599.db.test.ts.",
   "public.request_hone_subscription_change/4": "The probe sends placeholder text for the target, so the owner is also stopped by argument validation (null). The owner-only gate is proved against real paid records in subscription-team-seats.db.test.ts: a stranger and staff get null while the owner gets a decision.",
@@ -359,6 +368,8 @@ export const NO_ROW: Record<string, string> = {
   studio_email_template_counters: "No row on a fresh stack (a row is written only when an owner saves a template draft); closure is shown from the catalog (row-level security on, no policy, no grant to any API role).",
   studio_email_template_versions: "No row on a fresh stack (no studio has a saved email template until its owner saves one); closure is shown from the catalog (row-level security on, owner-only SELECT policy, no write grant to any client role). Owner-only reads and refused direct writes are proven with real rows in tests/db/studio-email-templates.db.test.ts.",
   hone_checkout_consents: "No row on a fresh stack (written only before an owner's Checkout with Hone); closure is shown from the catalog (row-level security on, no policy, no grant to any client role). A client role's refused read is proven in tests/db/checkout-consents-0602.db.test.ts.",
+  hone_support_sessions: "No row on a fresh stack (written only when a Hone operator asks for support access); closure is shown from the catalog (row-level security on, no policy, no grant to any role). Refused reads by an owner and the server are proven with real rows in tests/db/support-access-0606.db.test.ts.",
+  hone_support_views: "No row on a fresh stack (written only when an operator opens a part the owner allowed); closure is shown from the catalog (row-level security on, no policy, no grant to any role). Refused reads by an owner and the server are proven with real rows in tests/db/support-access-0606.db.test.ts.",
   hone_access_endings: "No row on a fresh stack (written only when a Hone operator ends one studio's complimentary access); closure is shown from the catalog (row-level security on, no policy, no grant to any client role). A signed-in owner's refused read is proven with real rows in tests/db/access-ending-0599.db.test.ts.",
   hone_studio_drafts: "No row on a fresh stack (only a Hone operator saves one); closure is shown from the catalog (row-level security on, no policy, no grant to any client role). A signed-in owner's refused read is proven with real rows in tests/db/studio-agreements-0599.db.test.ts.",
   hone_studio_accounts: "No row on a fresh stack (written only when a Hone operator creates a studio); closure is shown from the catalog (row-level security on, no policy, no grant to any client role). A signed-in owner's refused read is proven with real rows in tests/db/studio-agreements-0599.db.test.ts.",

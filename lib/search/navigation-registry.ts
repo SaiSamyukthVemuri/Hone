@@ -568,6 +568,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     visibility: "owner",
     priority: 460,
   },
+  {
+    id: "settings-support-access",
+    title: "Support access",
+    category: "Settings",
+    href: "/settings/support-access",
+    description: "Allow, refuse or stop Hone support looking at your studio",
+    keywords: ["support access", "hone support", "help", "allow support", "stop support", "who looked"],
+    visibility: "owner",
+    priority: 465,
+  },
 
   {
     id: "settings-your-name",
