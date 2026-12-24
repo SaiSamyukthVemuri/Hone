@@ -16,7 +16,7 @@ export const WAITLIST_WITHDRAWN_TEMPLATE_KEY = "waitlist_invitation_withdrawn";
 export const REMINDER_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const REMINDER_MIN_LEFT_MS = 60 * 60 * 1000;
 export const REMINDER_MIN_AGE_MS = 6 * 60 * 60 * 1000;
-// Constraint: a release then a removal of one person within this window sends one notice, not two.
+// Constraint: withdrawing an invitation, then removing that person in this window, sends one notice.
 export const WITHDRAWN_SUPPRESS_SECONDS = 30 * 24 * 60 * 60;
 
 // Constraint: ships off; owners can save their choice, but only an explicit "true" here sends anything.
@@ -222,8 +222,11 @@ export async function sendWaitlistWithdrawnNotice(
     });
     const stamp = Number.isFinite(ms(at)) ? ms(at) : "once";
     const dedupeKey = `entry:${entryId}:${action}:${stamp}`;
+    const suppressKey = typeof entry.withdrawn_invitation_id === "string"
+      ? `waitlist_invitation:${entry.withdrawn_invitation_id}`
+      : `waitlist_entry:${entryId}`;
     return await claimSendRecord(deps, {
-      studioId, templateKey: WAITLIST_WITHDRAWN_TEMPLATE_KEY, dedupeKey, suppressKey: `waitlist_entry:${entryId}`, suppressSeconds: WITHDRAWN_SUPPRESS_SECONDS,
+      studioId, templateKey: WAITLIST_WITHDRAWN_TEMPLATE_KEY, dedupeKey, suppressKey, suppressSeconds: WITHDRAWN_SUPPRESS_SECONDS,
     }, async () => {
       const r = await deps.send({ studioId, eventScope: `${WAITLIST_WITHDRAWN_TEMPLATE_KEY}/${dedupeKey}`, to, ...email, studioIdentity: studioEmailIdentity(studio as never) });
       return r.ok === true;
@@ -251,13 +254,34 @@ async function defaultDeps(): Promise<WaitlistNoticeDeps> {
   };
 }
 
-export async function sendWaitlistWithdrawnNoticeSafely(args: { studioId: string; entryId: string; action: "release" | "remove" }): Promise<WaitlistNoticeOutcome | "error"> {
-  if (!waitlistClientEmailsActivated()) return "disabled";
+const NOT_CONFIRMED: ReadonlySet<string> = new Set(["read_failed", "claim_failed", "send_failed", "send_unrecorded", "error"]);
+
+export async function sendWaitlistWithdrawnNoticeSafely(
+  args: { studioId: string; entryId: string; action: "release" | "remove" },
+  deps?: WaitlistNoticeDeps,
+): Promise<WaitlistNoticeOutcome | "error"> {
+  if (!waitlistClientEmailsActivated(deps?.env)) return "disabled";
+  let outcome: WaitlistNoticeOutcome | "error";
   try {
-    return await sendWaitlistWithdrawnNotice(args, await defaultDeps());
+    outcome = await sendWaitlistWithdrawnNotice(args, deps ?? (await defaultDeps()));
   } catch {
-    return "error";
+    outcome = "error";
   }
+  if (NOT_CONFIRMED.has(outcome)) {
+    try {
+      const { recordOpsAlert } = await import("@/lib/ops/alerts");
+      await recordOpsAlert({
+        severity: "warning",
+        event: "waitlist_withdrawn_email_unconfirmed",
+        message: "A studio withdrew a waitlist invitation or removed someone, but the email telling them was not confirmed.",
+        studioId: args.studioId,
+        route: "/settings/waitlist",
+        safeDetails: { email_template: WAITLIST_WITHDRAWN_TEMPLATE_KEY, waitlist_entry: args.entryId, action: args.action, outcome },
+      });
+    } catch {
+    }
+  }
+  return outcome;
 }
 
 export const REMINDER_SWEEP_PAGE = 200;

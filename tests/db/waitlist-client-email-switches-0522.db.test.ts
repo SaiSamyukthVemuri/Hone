@@ -208,4 +208,25 @@ describe("the withdrawn notice on a migrated database, as the service role", () 
     expect(sent.map((m) => m.to)).toEqual([email]);
     expect(sent[0].subject).toContain("was withdrawn");
   });
+
+  it("withdrawing a second invitation of the same person sends its own notice", async () => {
+    await switches(A, true);
+    const { entryId, email } = await seedInvited(A);
+    const { sent, d } = deps(new Date());
+    const release = async () => {
+      expect((await adminQuery(`select public.release_new_client_waitlist_entry($1,$2,$3) as r`, [A.studioId, entryId, A.userId])).rows[0].r).toBe("released");
+      return sendWaitlistWithdrawnNotice({ studioId: A.studioId, entryId, action: "release" }, d);
+    };
+    expect(await release()).toBe("sent");
+    for (const [fn, result] of [["requeue_new_client_waitlist_entry", "requeued"], ["claim_new_client_waitlist_entry", "claimed"]]) {
+      expect((await adminQuery(`select public.${fn}($1,$2,$3) as r`, [A.studioId, entryId, A.userId])).rows[0].r).toBe(result);
+    }
+    await adminQuery(`update public.new_client_waitlist_entries set status = 'invited', invited_at = now() where id = $1`, [entryId]);
+    await adminQuery(
+      `insert into public.new_client_waitlist_invitations (id, studio_id, entry_id, token_hash, issued_at, expires_at, issued_by_practitioner_id)
+       values ($1,$2,$3,$4, now(), now() + interval '72 hours', $5)`,
+      [randomUUID(), A.studioId, entryId, randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, ""), A.practitionerId]);
+    expect(await release()).toBe("sent");
+    expect(sent.map((m) => m.to)).toEqual([email, email]);
+  });
 });
