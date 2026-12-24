@@ -59,9 +59,9 @@ async function chooseMultiplex(page: Page) {
   await modality(page).selectOption("Multiplex");
 }
 const V = { el: "12", slowDur: "1.85", slowInt: "30", flashDur: "0.033", flashInt: "60", pulses: "3" };
-test.describe("press Save while the MultiPlex pick is still settling", () => {
+test.describe("press Save right after the MultiPlex pick", () => {
   test.beforeEach(({}, info: TestInfo) => { test.skip(info.project.name !== "chromium", "chromium project only"); });
-  test("a held pick, then Blend, then Save: the saved area has no legacy mode and no legacy readings", async ({ page }) => {
+  test("MultiPlex, Blend, MultiPlex again, then Save: the saved area has no legacy mode and no legacy readings", async ({ page }) => {
     const s = await seedStudio();
     await loginByMagicLink(page, s.member.email);
     const sessionId = await startSession(page, s.clientId);
@@ -70,28 +70,17 @@ test.describe("press Save while the MultiPlex pick is still settling", () => {
     await page.getByTestId("machine-select").selectOption("legacy:xcell");
     await pill(page, "Thermolysis").click();
     await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
-    let release: () => void = () => undefined;
-    const gate = new Promise<void>((r) => { release = r; });
-    let armed = false;
-    let held = 0;
-    await page.route("**/*", async (route) => {
-      const req = route.request();
-      if (armed && held === 0 && req.method() === "POST" && req.headers()["next-action"]) {
-        held += 1;
-        await gate;
-      }
-      await route.continue().catch(() => undefined);
-    });
-    armed = true;
+    let asked = 0;
+    page.on("request", (req) => { if (req.method() === "POST" && req.headers()["next-action"]) asked += 1; });
     await chooseMultiplex(page);
-    await expect.poll(() => held, { timeout: T }).toBe(1);
+    await expect(page.getByTestId("machine-setting-draft")).toBeVisible({ timeout: T });
+    expect(asked, "a pick on a new area asks the server for nothing, so Save has no pending pick to wait for").toBe(0);
     await pill(page, "Blend").click();
+    await chooseMultiplex(page);
     await page.getByRole("button", { name: "Chin", exact: true }).click();
     await page.getByTestId("laterality-Chin-left").click();
+    expect((await blocksOf(sessionId)).length, "nothing is written before Save").toBe(0);
     await page.getByTestId("save-treatment-area").click({ timeout: T });
-    await page.waitForTimeout(1500);
-    expect((await blocksOf(sessionId)).length, "Save does not run ahead of the pending pick").toBe(0);
-    release();
     let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
     await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T * 2 }).toBe(1);
     const saved = blocks[0]!;
