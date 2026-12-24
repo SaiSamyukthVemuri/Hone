@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 359,
+    "count": 360,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "7383510f1905206c1e16a30c705d10ed467dc12e0d3ffab1885fe4dc0226ec42"
+    "sha256": "abe56235bb2a343b22f0aea8735c84dce1058193b6e1ae06688f389007f66e2e"
   },
   "public": {
     "tables": [
