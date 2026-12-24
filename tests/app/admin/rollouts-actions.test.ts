@@ -97,19 +97,20 @@ describe("the rollout key comes from the allow-list, never free text", () => {
       ["remove", "charting_new_view_xcell", STUDIO, { userId: ADMIN.id, email: ADMIN.email }],
     ]);
   });
-  it("the Machines rollout is sent under its own key", async () => {
-    expect((await setRolloutModeAction(form({ key: MS, mode: "pilot" }))).ok).toBe(true);
-    expect((await addPilotStudioAction(form({ key: MS, studioId: STUDIO }))).ok).toBe(true);
-    expect((await removePilotStudioAction(form({ key: MS, studioId: STUDIO }))).ok).toBe(true);
-    expect(S.calls.map((c) => c[1])).toEqual([MS, MS, MS]);
+  it.each([MS, "front_desk"])("the %s rollout is sent under its own key, with the session's actor", async (key) => {
+    expect((await setRolloutModeAction(form({ key, mode: "pilot" }))).ok).toBe(true);
+    expect((await addPilotStudioAction(form({ key, studioId: STUDIO }))).ok).toBe(true);
+    expect((await removePilotStudioAction(form({ key, studioId: STUDIO }))).ok).toBe(true);
+    const actor = { userId: ADMIN.id, email: ADMIN.email };
+    expect(S.calls).toEqual([["set", key, "pilot", actor], ["add", key, STUDIO, actor], ["remove", key, STUDIO, actor]]);
   });
-  it("All is refused for the Machines rollout, even with the confirm phrase, and no command runs", async () => {
-    const r = await setRolloutModeAction(form({ key: MS, mode: "all", confirm: "ALL STUDIOS" }));
+  it.each([MS, "front_desk"])("All is refused for the %s rollout, even with the confirm phrase, and no command runs", async (key) => {
+    const r = await setRolloutModeAction(form({ key, mode: "all", confirm: "ALL STUDIOS" }));
     expect(r).toEqual({ ok: false, message: "This rollout can only be Off or Pilot." });
     expect(S.calls).toEqual([]);
   });
   it("a key outside the allow-list is refused before any command", async () => {
-    for (const key of ["", "front_desk", "MACHINE_SWITCHES", "machine_switches ", "studio_taxes "]) {
+    for (const key of ["", "split_payments", "MACHINE_SWITCHES", "machine_switches ", "studio_taxes "]) {
       expect(await setRolloutModeAction(form({ key, mode: "pilot" })), key).toEqual({ ok: false, message: "Choose a rollout from the list." });
       expect((await addPilotStudioAction(form({ key, studioId: STUDIO }))).ok, key).toBe(false);
       expect((await removePilotStudioAction(form({ key, studioId: STUDIO }))).ok, key).toBe(false);

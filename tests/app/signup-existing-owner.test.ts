@@ -92,7 +92,7 @@ describe("/signup for a signed-in account", () => {
     S.billing.s1 = { plan: "solo", status: "active" };
     const html = await render({ plan: "studio" });
     expect(html).toContain("You already have a Hone studio");
-    expect(html.replace(/<!-- -->/g, "")).toContain("You chose the Studio plan · $99 USD/month.");
+    expect(html.replace(/<!-- -->/g, "")).toContain("You chose the Studio plan, $99 USD/month.");
     expect(html).toContain("Open Twin Solo Studio");
     expect(html).toContain("Change Twin Solo Studio to Studio");
     // Both choices name the studio and carry the selected plan to the action.
@@ -111,11 +111,12 @@ describe("/signup for a signed-in account", () => {
     expect(html).toContain("Open Twin Studio");
   });
 
-  it("a studio whose plan Hone arranged (no self-serve subscription) points the owner to support instead", async () => {
+  it("a studio without a subscription can take the plan itself, and its owner reads that nothing is lost", async () => {
     S.memberships = [{ studioId: "s1", studioName: "Twin Pilot Studio", role: "owner" }];
     const html = await render({ plan: "studio" });
-    expect(html).toContain("hello@hone.care");
-    expect(html).not.toMatch(/name="next" value="plan"/);
+    expect(html).toContain("Choose the Studio plan for Twin Pilot Studio");
+    expect(html).toContain("Its clients, team and records stay.");
+    expect(html).toMatch(/name="next" value="plan"/);
   });
 
   it("a subscription that is not active sends the owner to manage it rather than to a tier change", async () => {

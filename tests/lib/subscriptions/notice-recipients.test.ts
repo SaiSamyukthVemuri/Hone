@@ -12,6 +12,7 @@ const { rpc, readInvoice, send, welcome, alert, openAlerts } = vi.hoisted(() => 
 }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlertDurably: alert }));
 vi.mock("@/lib/email/send-studio-welcome", () => ({ drainStudioWelcomes: welcome, studioWelcomeDeps: () => ({}) }));
+vi.mock("@/lib/email/send-studio-invitation", () => ({ drainStudioMessages: async () => 0, studioMailDeps: () => ({}) }));
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ sendStudioSignupAlert: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({

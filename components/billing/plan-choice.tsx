@@ -27,7 +27,7 @@ export function PlanChoice({ plan, children }: { plan: PlanKey | null; children:
             />
             <span>
               <strong>
-                {PLANS[key].label} · {planPriceLabel(key)}
+                {PLANS[key].label}, {planPriceLabel(key)}
               </strong>
               <span className="block text-sm">{teamAllowance(key)}</span>
             </span>

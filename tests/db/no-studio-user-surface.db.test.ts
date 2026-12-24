@@ -869,6 +869,10 @@ const PINNED: string[] = [
   "fn public.my_hone_billing_status(p_studio uuid)",
   "fn public.my_hone_solo_impact(p_studio uuid)",
   "fn public.my_hone_team_seats(p_studio uuid)",
+  // 0599: null for anyone who is not an active owner of the studio; and only offers whose owner invitation names the caller's own confirmed email.
+  "fn public.my_access_ending(p_studio uuid)",
+  "fn public.my_hone_agreement(p_studio uuid)",
+  "fn public.my_studio_offers()",
   "fn public.request_hone_subscription_change(p_studio uuid, p_target text, p_version uuid, p_team_version text)",
   "fn public.my_pending_invitation()",
   "fn public.my_pending_invitations()",

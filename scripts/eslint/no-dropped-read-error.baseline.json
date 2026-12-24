@@ -73,10 +73,6 @@
   "app/(auth)/no-access/actions.ts": [
     "switchStudioAction { data: membership } from(\"practitioners\")"
   ],
-  "app/admin/studios/new/page.tsx": [
-    "loadCreated { data: invitation } from(\"pending_invitations\")",
-    "loadCreated { data: studio } from(\"studios\")"
-  ],
   "app/api/cron/appointment-reminders/route.ts": [
     "sendSmsReminderPass { data: freshSms } from(\"appointments\")"
   ],

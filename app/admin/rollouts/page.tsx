@@ -50,9 +50,9 @@ function RolloutSection({ rollout, read, studios, actions }: { rollout: AdminRol
   return (
     <section data-rollout-key={rollout.key} className="mt-8 border-t pt-6">
       <h2 className="text-xl font-semibold">{rollout.title}</h2>
-      <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">{rollout.description}</p>
+      <p className="mt-2 text-sm text-fg-muted">{rollout.description}</p>
       {read.kind === "failed" ? (
-        <p role="alert" className="mt-4 rounded border border-red-600 px-3 py-2 text-sm">The current setting could not be read. Nothing is shown as on. Reload to try again.</p>
+        <p role="alert" className="mt-4 rounded border border-danger-fg px-3 py-2 text-sm">The current setting could not be read. Nothing is shown as on. Reload to try again.</p>
       ) : read.kind === "missing" ? (
         <p className="mt-4 rounded border px-3 py-2 text-sm">Not available yet (migration pending).</p>
       ) : (
@@ -73,7 +73,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
     <>
       <div className="mt-4">
         <h3 className="text-lg font-medium">Current: <span data-testid="rollout-mode">{mode}</span></h3>
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">Last changed by {lastBy}{rows[0]?.updated_at ? ` on ${rows[0].updated_at.slice(0, 10)}` : ""}.</p>
+        <p className="text-sm text-fg-muted">Last changed by {lastBy}{rows[0]?.updated_at ? ` on ${rows[0].updated_at.slice(0, 10)}` : ""}.</p>
         <form action={actions.setMode} className="mt-3 flex flex-wrap items-end gap-3">
           {keyInput}
           <label className="text-sm">Set to
@@ -86,7 +86,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
               <input name="confirm" autoComplete="off" className="ml-2 rounded border px-2 py-1" />
             </label>
           ) : null}
-          <button className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">Save</button>
+          <button className="rounded bg-accent px-3 py-1.5 text-sm text-on-accent">Save</button>
         </form>
       </div>
       {rollout.key !== "studio_taxes" && <div className="mt-6">
@@ -95,7 +95,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
           <ul className="mt-2 divide-y">
             {pilots.map((p) => (
               <li key={p.studio_id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                <span>{p.studio_name} <span className="text-neutral-500">added by {p.added_by ? addedBy.get(p.added_by) ?? "unknown" : "unknown"}{p.added_at ? ` on ${p.added_at.slice(0, 10)}` : ""}</span></span>
+                <span>{p.studio_name} <span className="text-fg-muted">added by {p.added_by ? addedBy.get(p.added_by) ?? "unknown" : "unknown"}{p.added_at ? ` on ${p.added_at.slice(0, 10)}` : ""}</span></span>
                 <form action={actions.remove}>{keyInput}<input type="hidden" name="studioId" value={p.studio_id ?? ""} /><button className="rounded border px-2 py-1">Remove</button></form>
               </li>
             ))}
@@ -109,7 +109,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
               {choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
-          <button className="rounded bg-neutral-900 px-3 py-1.5 text-sm text-white">Add</button>
+          <button className="rounded bg-accent px-3 py-1.5 text-sm text-on-accent">Add</button>
         </form>
       </div>}
     </>
@@ -143,8 +143,8 @@ export default async function RolloutsPage({ searchParams }: { searchParams: Pro
   return (
     <main className="mx-auto max-w-3xl px-5 py-8 md:px-8">
       <h1 className="text-2xl font-semibold">Rollouts</h1>
-      {sp.notice ? <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${sp.ok === "1" ? "border-green-600" : "border-red-600"}`}>{sp.notice.slice(0, 200)}</p> : null}
-      {studiosFailed ? <p role="alert" data-testid="rollout-studios-error" className="mt-4 rounded border border-red-600 px-3 py-2 text-sm">The studio list could not be read, so no studio can be added right now. Reload to try again.</p> : null}
+      {sp.notice ? <p role="status" className={`mt-4 rounded border px-3 py-2 text-sm ${sp.ok === "1" ? "border-success-fg" : "border-danger-fg"}`}>{sp.notice.slice(0, 200)}</p> : null}
+      {studiosFailed ? <p role="alert" data-testid="rollout-studios-error" className="mt-4 rounded border border-danger-fg px-3 py-2 text-sm">The studio list could not be read, so no studio can be added right now. Reload to try again.</p> : null}
       {ADMIN_ROLLOUTS.map((rollout, i) => (
         <RolloutSection key={rollout.key} rollout={rollout} read={reads[i]!} studios={studios} actions={{ setMode, add, remove }} />
       ))}

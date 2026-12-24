@@ -126,6 +126,9 @@ const RULES: Record<string, Rule> = {
   "waitlist-decline-owner.ts": { kind: "no-name", mentions: 0, note: "" },
   "waitlist-invitation.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-recipient-proof.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
+  "access-ending.ts": { kind: "staff-or-prospect", mentions: 0, note: "the studio owner, not a client (the end of complimentary access)" },
+  "frame.ts": { kind: "no-name", mentions: 0, note: "the shared page of the two emails to a studio owner" },
+  "studio-invitation.ts": { kind: "staff-or-prospect", mentions: 3, note: "the studio owner, not a client (the invitation with the agreement)" },
   "studio-welcome.ts": { kind: "staff-or-prospect", mentions: 3, note: "the studio owner, not a client (Welcome to Hone, #1878)" },
 };
 const DIR = "lib/email/templates";

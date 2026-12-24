@@ -230,11 +230,10 @@ describe("the browser suggestion is opt-in", () => {
   });
 
   it("neither admin creation nor studio settings turns it on", () => {
-    for (const file of ["app/admin/studios/new/page.tsx", "app/(app)/settings/booking/BookingView.tsx"]) {
-      const src = readFileSync(file, "utf8");
-      expect(src).toContain("StudioTimezoneSelect");
-      expect(src).toMatch(/options=\{timezoneOptions\(/);
-      expect(src).not.toMatch(/suggestBrowserTimezone(?!=\{false\})/);
-    }
+    const settings = readFileSync("app/(app)/settings/booking/BookingView.tsx", "utf8");
+    expect(settings).toContain("StudioTimezoneSelect");
+    expect(settings).toMatch(/options=\{timezoneOptions\(/);
+    expect(settings).not.toMatch(/suggestBrowserTimezone(?!=\{false\})/);
+    expect(readFileSync("app/admin/studios/offer-wizard.tsx", "utf8")).not.toMatch(/suggestBrowserTimezone|resolvedOptions/);
   });
 });

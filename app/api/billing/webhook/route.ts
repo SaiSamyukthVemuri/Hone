@@ -3,7 +3,7 @@ import Stripe from "stripe";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { acceptBillingInvoice, type PaidInvoiceCommand } from "@/lib/subscriptions/paid-signup";
-import { alertAfterBillingApply, type BillingOperatorAlert } from "@/lib/subscriptions/paid-studio-alert";
+import { alertAfterBillingApply, type BillingOperatorAlert, type HeldPurchase } from "@/lib/subscriptions/paid-studio-alert";
 import { recordOpsAlertDurably } from "@/lib/ops/alerts";
 import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
 import { isBillingLive } from "@/lib/subscriptions/billing-mode";
@@ -14,7 +14,7 @@ import { getRequiredAppOrigin } from "@/lib/app-origin";
 
 export const dynamic = "force-dynamic";
 
-const OPERATOR_ALERT_MESSAGES: Record<BillingOperatorAlert["event"], string> = {
+const OPERATOR_ALERT_MESSAGES: Record<Exclude<BillingOperatorAlert["event"], "paid_signup_held_for_operator">, string> = {
   paid_invoice_refused_for_operator:
     "A paid Hone subscription invoice was refused. Look at the customer in Stripe first: if this invoice belongs to an ended subscription and a newer one is active, Stripe sent an old event again and nothing is wrong, so do not refund it. Otherwise review the subscription; cancel and refund it if it is not wanted.",
   paid_invoice_unrecognized_for_operator:
@@ -33,8 +33,6 @@ const OPERATOR_ALERT_MESSAGES: Record<BillingOperatorAlert["event"], string> = {
     "Stripe could not finish a Hone subscription invoice, so nobody was charged. This is not a failed payment and nothing is locked. The code in the details says why. Put that right in Stripe, then finalize the draft invoice there. If the billing address is the reason, the owner gets an email to correct it.",
   first_tax_without_email_for_operator:
     "A Hone subscription was charged tax for the first time and the owner got no email about it before. The payment was accepted. Write to the owner. Then check in Stripe that the webhook sends invoice.upcoming, and look for a failed subscription email.",
-  paid_signup_held_for_operator:
-    "A paid Hone signup is on hold: the buyer has paid and has no studio. Resolve it within three days by linking a studio, creating a new one, or releasing the purchase after a refund.",
 };
 
 function alertKey(alert: BillingOperatorAlert): string {
@@ -48,7 +46,7 @@ function recordBillingOperatorAlert(alert: BillingOperatorAlert): Promise<boolea
   return recordOpsAlertDurably({
     severity: alert.event === "subscription_tax_not_collected_for_operator" ? "warning" : "critical",
     event: alert.event,
-    message: OPERATOR_ALERT_MESSAGES[alert.event],
+    message: alert.event === "paid_signup_held_for_operator" ? alert.message : OPERATOR_ALERT_MESSAGES[alert.event],
     stripeEventId: alert.stripeEventId,
     route: "/api/billing/webhook",
     safeDetails: alert.details,
@@ -112,7 +110,11 @@ export async function POST(request: Request): Promise<Response> {
         const data = await apply(command);
         // Constraint: no table read is granted (0387); 0481 never re-decides, so a new event id only reports state.
         await alertAfterBillingApply(command, data, (attempt) => drainPaidSignupAlertWith(admin)(attempt), recordBillingOperatorAlert,
-          () => apply({ ...command, p_event: `${command.p_event}:held-check:${randomUUID()}` }));
+          () => apply({ ...command, p_event: `${command.p_event}:held-check:${randomUUID()}` }),
+          async () => {
+            const { data: held, error } = await admin.rpc("hone_held_purchase", { p_attempt: command.p_attempt });
+            return error ? null : (held as HeldPurchase | null);
+          });
         if (command.p_kind === "initial_paid" && !command.p_restart && data === "provisioned") {
           try {
             await drainStudioWelcomes(studioWelcomeDeps(admin, getRequiredAppOrigin()), 3);

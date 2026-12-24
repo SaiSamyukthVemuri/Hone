@@ -137,6 +137,38 @@ describe("create another studio: intentional only", () => {
     expect(stripe.calls.createCheckoutSession).toHaveLength(0);
   });
 
+  describe("an ordinary purchase that is already open", () => {
+    const first = (over: Record<string, unknown> = {}) => attempt({ intent: "first", request: null, session: "cs_test", url: checkoutUrl, ...over });
+    const changed = () => hooks.rpc.mock.calls.filter(([fn]) => fn === "use_hone_checkout_for_another_studio");
+    const answer = (a: Record<string, unknown>, change: unknown = { data: true, error: null }) =>
+      hooks.rpc.mockImplementation(async (fn: string) => (fn === "claim_hone_another_studio" ? { data: a } : fn === "use_hone_checkout_for_another_studio" ? change : { data: 1 }));
+
+    it("pays for the other studio from the moment the owner is sent to it", async () => {
+      hooks.billing.mockReturnValue(openCheckout());
+      answer(first());
+      await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
+      expect(changed()).toEqual([["use_hone_checkout_for_another_studio", { p_attempt: attempt().id, p_user: user.id, p_request: TOKEN }]]);
+    });
+
+    it.each([
+      ["another plan", () => openCheckout(), first({ plan: "studio" }), "checkout-open"],
+      ["another country", () => openCheckout(), first({ country: "CA" }), "checkout-open"],
+      ["a finished payment", () => fakeBilling({ prior: { id: "cs_test", status: "complete", url: null, expires_at: 0 } }), first(), "confirming-payment"],
+    ])("%s: the owner is not sent to pay, and the purchase stays what it was", async (_label, stripe, a, reason) => {
+      hooks.billing.mockReturnValue(stripe());
+      answer(a);
+      await expect(submit()).rejects.toThrow("redirect /signup?plan=solo&reason=" + reason);
+      expect(changed()).toEqual([]);
+    });
+
+    it.each([["refuses", { data: false, error: null }], ["fails", { data: null, error: { message: "down" } }]])(
+      "when the change %s, the owner is not sent to pay for the wrong studio", async (_label, change) => {
+        hooks.billing.mockReturnValue(openCheckout());
+        answer(first(), change);
+        await expect(submit()).rejects.toThrow("redirect /signup?plan=solo&reason=checkout-unavailable");
+      });
+  });
+
   it("a paid purchase is never paid again; the owner waits for the new studio on the signup choice", async () => {
     hooks.billing.mockReturnValue(fakeBilling());
     hooks.rpc.mockResolvedValue({ data: attempt({ state: "paid" }) });

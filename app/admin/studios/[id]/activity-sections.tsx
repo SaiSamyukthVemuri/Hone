@@ -11,22 +11,22 @@ export function StudioActivitySection({ activity }: { activity: StudioActivity }
       <h2 id="studio-activity-heading" className="mb-3 text-xl font-medium">
         Studio activity
       </h2>
-      <div className="rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800" data-testid="studio-activity">
+      <div className="rounded-lg border border-line p-4 text-sm" data-testid="studio-activity">
         {activity.state === "active" ? (
           <p>
-            <span className="rounded bg-emerald-100 px-2 py-0.5 font-medium text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300">
+            <span className="rounded bg-success-surface px-2 py-0.5 font-medium text-success-fg">
               Active recently
             </span>{" "}
-            <span className="text-neutral-500">
+            <span className="text-fg-muted">
               Last recorded work <FormattedDateTime iso={activity.at} />
             </span>
           </p>
         ) : activity.state === "inactive" ? (
           <p>
-            <span className="rounded bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+            <span className="rounded bg-status-neutral-surface px-2 py-0.5 font-medium text-fg">
               No recent activity
             </span>{" "}
-            <span className="text-neutral-500">
+            <span className="text-fg-muted">
               {activity.at ? (
                 <>
                   Last recorded work <FormattedDateTime iso={activity.at} />
@@ -38,13 +38,13 @@ export function StudioActivitySection({ activity }: { activity: StudioActivity }
           </p>
         ) : (
           <p>
-            <span className="rounded bg-neutral-100 px-2 py-0.5 font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+            <span className="rounded bg-status-neutral-surface px-2 py-0.5 font-medium text-fg">
               Unknown
             </span>{" "}
-            <span className="text-neutral-500">The activity could not be read just now.</span>
+            <span className="text-fg-muted">The activity could not be read just now.</span>
           </p>
         )}
-        <p className="mt-2 text-xs text-neutral-500">
+        <p className="mt-2 text-xs text-fg-muted">
           Recent means recorded work in the last {HOURS} hours (appointments, sessions, treatment blocks, settlements). Only a time is shown, no
           client or clinical content. This is separate from billing and subscription status.
         </p>
@@ -58,11 +58,11 @@ function SignInCell({ s }: { s: StaffSignInState }) {
     case "signed_in":
       return <FormattedDateTime iso={s.at} />;
     case "never_signed_in":
-      return <span className="text-neutral-500">Never signed in</span>;
+      return <span className="text-fg-muted">Never signed in</span>;
     case "account_removed":
-      return <span className="text-neutral-500">Account removed</span>;
+      return <span className="text-fg-muted">Account removed</span>;
     default:
-      return <span className="text-neutral-500">Unknown</span>;
+      return <span className="text-fg-muted">Unknown</span>;
   }
 }
 
@@ -70,12 +70,12 @@ const ROLE_LABEL = { owner: "Owner", practitioner: "Practitioner", receptionist:
 
 function PendingInvites({ counts }: { counts: StaffSignInReport["pendingInvites"] }) {
   if (counts === null) {
-    return <p className="mt-2 text-sm text-neutral-500">Pending invitations: unknown, they could not be read just now.</p>;
+    return <p className="mt-2 text-sm text-fg-muted">Pending invitations: unknown, they could not be read just now.</p>;
   }
   if (counts.total === 0) return null;
   if (counts.truncated) {
     return (
-      <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300" data-testid="pending-invitations">
+      <p className="mt-2 text-sm text-fg" data-testid="pending-invitations">
         More than {counts.total} invitations pending. Not yet accepted, so no sign-in to show.
       </p>
     );
@@ -86,7 +86,7 @@ function PendingInvites({ counts }: { counts: StaffSignInReport["pendingInvites"
     counts.receptionist ? `${counts.receptionist} receptionist` : null,
   ].filter(Boolean);
   return (
-    <p className="mt-2 text-sm text-neutral-700 dark:text-neutral-300" data-testid="pending-invitations">
+    <p className="mt-2 text-sm text-fg" data-testid="pending-invitations">
       {counts.total} {counts.total === 1 ? "invitation" : "invitations"} pending: {parts.join(", ")}. Not yet accepted, so no sign-in to show.
     </p>
   );
@@ -99,22 +99,22 @@ export function StaffSignInSection({ report }: { report: StaffSignInReport }) {
         Staff last sign-in
       </h2>
       {report.unavailable ? (
-        <p className="text-sm text-neutral-500" data-testid="staff-sign-in-unavailable">
+        <p className="text-sm text-fg-muted" data-testid="staff-sign-in-unavailable">
           Unknown: the staff list could not be read just now.
         </p>
       ) : report.staff.length === 0 ? (
-        <p className="text-sm text-neutral-500" data-testid="staff-none-accepted">
+        <p className="text-sm text-fg-muted" data-testid="staff-none-accepted">
           No accepted staff yet.
         </p>
       ) : (
-        <ul className="divide-y divide-neutral-200 rounded-lg border border-neutral-200 text-sm dark:divide-neutral-800 dark:border-neutral-800" data-testid="staff-sign-in">
+        <ul className="divide-y divide-line rounded-lg border border-line text-sm" data-testid="staff-sign-in">
           {report.staff.map((m) => (
             <li key={m.key} className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 px-4 py-2">
               <span>
                 <span className="font-medium">{m.displayName}</span>{" "}
-                <span className="text-neutral-500">{ROLE_LABEL[m.role]}</span>
+                <span className="text-fg-muted">{ROLE_LABEL[m.role]}</span>
                 {m.active ? null : (
-                  <span className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs font-medium text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
+                  <span className="ml-2 rounded bg-status-neutral-surface px-1.5 py-0.5 text-xs font-medium text-fg">
                     Revoked
                   </span>
                 )}
@@ -128,9 +128,9 @@ export function StaffSignInSection({ report }: { report: StaffSignInReport }) {
       )}
       {report.unavailable ? null : <PendingInvites counts={report.pendingInvites} />}
       {report.truncated ? (
-        <p className="mt-2 text-xs text-neutral-500">Only the first 50 staff are listed.</p>
+        <p className="mt-2 text-xs text-fg-muted">Only the first 50 staff are listed.</p>
       ) : null}
-      <p className="mt-2 text-xs text-neutral-500">
+      <p className="mt-2 text-xs text-fg-muted">
         Last successful sign-in for the person&rsquo;s account, the same time on every studio they belong to. It is not presence: it does not
         say anyone is online now, and a long-lived session can look stale. Separate from studio activity and from billing status.
       </p>

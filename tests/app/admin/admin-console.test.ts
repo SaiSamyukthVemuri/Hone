@@ -30,7 +30,6 @@ describe("operator-only access (reuses the /admin layout isAdmin gate)", () => {
 });
 describe("Admin Console V1 surface", () => {
   it("renders the console header and a STATE-DRIVEN payment banner (PR B)", () => {
-    expect(PAGE).toMatch(/Internal operator tools for invite-only studio setup\./);
     expect(PAGE).not.toMatch(/Live payments are disabled\./);
     expect(PAGE).toMatch(/Stripe runtime:/);
     expect(PAGE).toMatch(/LIVE mode: real charges possible/);
@@ -39,11 +38,6 @@ describe("Admin Console V1 surface", () => {
     expect(PAGE).toMatch(/not\s*\n?\s*connected/);
     expect(PAGE).toMatch(/summary could not be loaded/);
     expect(PAGE).toMatch(/loadPlatformPaymentSummary/);
-  });
-  it("has a Studio setup card linking to the New Studio Wizard", () => {
-    expect(PAGE).toMatch(/Studio setup/);
-    expect(PAGE).toMatch(/Create new studio/);
-    expect(PAGE).toMatch(/href="\/admin\/studios\/new"/);
   });
   it("shows the overview counts (cheap, from existing tables)", () => {
     expect(PAGE).toMatch(/Pending owner invites/);

@@ -120,8 +120,27 @@ export type BillingOperatorAlert =
   | {
       event: "paid_signup_held_for_operator";
       stripeEventId: string;
-      details: { attempt_id: string; subscription_id: string; invoice_id: string };
+      details: { attempt_id: string; subscription_id: string; invoice_id: string; reason: string; studio_id?: string };
+      message: string;
     };
+
+export type HeldPurchase = { reason: string | null; intent: string; studio: string | null };
+
+const GIVE_BACK = "cancel the subscription and refund every payment in Stripe, then release the purchase";
+const HELD_ACTIONS: Record<string, (ownStudio: boolean) => string> = {
+  ambiguous_studio: () => `Hone cannot tell which studio it is for. Ask the buyer, then link that studio or create a new one. If they want neither, ${GIVE_BACK}.`,
+  owner_works_elsewhere: () => `The buyer works in a studio they do not own, or was invited to one. Ask what they want. Create a new studio if they want their own. Otherwise ${GIVE_BACK}.`,
+  seat_limit: () => `The studio's team and open invitations do not fit the plan that was paid. Link the studio once they fit. Otherwise ${GIVE_BACK}. The owner can then choose a plan that fits.`,
+  studio_currency: (own) => `The studio's country or currency does not match the payment, so the studio cannot be linked. ${own ? "Do this: " : "Create a new studio if the buyer wants a separate one. Otherwise "}${GIVE_BACK}.`,
+  studio_unavailable: () => `The studio already has a plan, or the buyer is no longer its active owner, so it cannot be linked. Do this: ${GIVE_BACK}.`,
+  studio_has_agreement: () => `The studio has free access agreed with Hone, so it cannot be linked while that lasts. Create a new studio if the buyer wants a separate one. Otherwise ${GIVE_BACK}. The owner can then choose a plan for this studio in Hone.`,
+};
+
+export function heldPurchaseMessage(held: HeldPurchase | null): string {
+  const action = held?.reason ? HELD_ACTIONS[held.reason] : undefined;
+  return "A Hone subscription was paid, but the purchase is on hold and opened nothing. Resolve it within three days. " +
+    (action ? action(held!.intent === "existing") : `Hone could not read why. Ask the buyer which studio it is for before you link one, create a new one or give the money back. To give it back, ${GIVE_BACK}.`);
+}
 
 const UNAPPLIED: ReadonlySet<string> = new Set<UnappliedInvoiceReason>([
   "subscription_not_recognized", "restart_not_recognized", "subscription_status", "not_fully_collected",
@@ -160,6 +179,7 @@ export async function alertAfterBillingApply(
   drain: (attempt: string | null) => Promise<PaidSignupAlertDrain>,
   record: (alert: BillingOperatorAlert) => Promise<boolean>,
   askAgain: () => Promise<string>,
+  readHold: () => Promise<HeldPurchase | null> = async () => null,
 ): Promise<void> {
   if (result === "refused") {
     const stored = await record(command.p_kind === "renewal_failed" ? {
@@ -182,10 +202,15 @@ export async function alertAfterBillingApply(
   }
   if (command.p_kind !== "initial_paid" || command.p_restart) return;
   if (result === "held" || (result === "duplicate" && (await askAgain()) === "held")) {
+    const held = await readHold().catch(() => null);
     const stored = await record({
       event: "paid_signup_held_for_operator",
       stripeEventId: command.p_event,
-      details: { attempt_id: command.p_attempt, subscription_id: command.p_subscription, invoice_id: command.p_invoice },
+      message: heldPurchaseMessage(held),
+      details: {
+        attempt_id: command.p_attempt, subscription_id: command.p_subscription, invoice_id: command.p_invoice,
+        reason: held?.reason ?? "not_read", ...(held?.studio ? { studio_id: held.studio } : {}),
+      },
     });
     if (!stored) throw new Error("billing_alert_unavailable");
     return;

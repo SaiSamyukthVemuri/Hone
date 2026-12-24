@@ -34,10 +34,10 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
     studios.map(async (s) => ({ ...s, billing: (await readOwnerBilling(s.studioId)).billing })),
   );
   return (
-    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-6">
+    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-6 py-10">
       <h1 className="text-3xl font-semibold">You already have a Hone studio</h1>
       <p>
-        You chose the {label} plan · {planPriceLabel(plan)}. Choose what to do next. Nothing changes
+        You chose the {label} plan, {planPriceLabel(plan)}. Choose what to do next. Nothing changes
         until you confirm.
       </p>
       {notice && <p role="status">{notice}</p>}
@@ -51,9 +51,13 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
             <Button type="submit">Open {studioName}</Button>
           </form>
           {!billing ? (
-            <p className="text-sm">
-              {studioName}&rsquo;s plan was arranged with Hone. Email hello@hone.care to change it.
-            </p>
+            <form action={openOwnedStudio}>
+              <input type="hidden" name="studio_id" value={studioId} />
+              <input type="hidden" name="plan" value={plan} />
+              <input type="hidden" name="next" value="plan" />
+              <Button type="submit">Choose the {label} plan for {studioName}</Button>
+              <p className="mt-1 text-sm">It has no subscription. Its clients, team and records stay. You confirm in Settings, Subscription.</p>
+            </form>
           ) : billing.plan === plan && billing.status === "active" ? (
             <p className="text-sm">
               {studioName} is already on the {label} plan.

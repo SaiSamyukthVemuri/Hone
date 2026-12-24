@@ -92,6 +92,7 @@ const KNOWN: ReadonlyArray<{ raised: string; safe: string }> = [
 
   { raised: "subscription_payment_required", safe: BILLING_LOCK_STAFF_MESSAGE },
   { raised: "subscription_canceled", safe: BILLING_LOCK_STAFF_MESSAGE },
+  { raised: "free_access_ended", safe: BILLING_LOCK_STAFF_MESSAGE },
 
   {
     raised: "finalized",

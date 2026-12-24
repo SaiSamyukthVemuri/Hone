@@ -13,6 +13,7 @@ import { billingRuntimeEnabled, subscriptionTestInboxAllowed } from "@/lib/subsc
 import { subscriptionNoticeMode } from "@/lib/subscriptions/notice-mode";
 import { drainPaidSignupAlertWith } from "@/lib/subscriptions/paid-studio-alert-server";
 import { drainStudioWelcomes, studioWelcomeDeps } from "@/lib/email/send-studio-welcome";
+import { drainStudioMessages, studioMailDeps } from "@/lib/email/send-studio-invitation";
 
 export const dynamic = "force-dynamic";
 
@@ -21,6 +22,10 @@ export async function GET(req: Request) {
   let welcomes = 0;
   try {
     welcomes = await drainStudioWelcomes(studioWelcomeDeps(createAdminClient(), getRequiredAppOrigin()));
+  } catch {
+  }
+  try {
+    await drainStudioMessages(studioMailDeps(createAdminClient(), getRequiredAppOrigin()));
   } catch {
   }
   if (!billingRuntimeEnabled(process.env)) return Response.json({ enabled: false, welcomes });

@@ -20,6 +20,9 @@ import { buildConsentRequestEmail } from "@/lib/email/templates/consent-request"
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
+import { buildStatement } from "@/lib/commercial/statement";
+import { buildAccessEndingEmail } from "@/lib/email/templates/access-ending";
+import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
 import { buildWaitlistRecipientProofEmail } from "@/lib/email/templates/waitlist-recipient-proof";
 import { buildWaitlistInvitationEmail } from "@/lib/email/templates/waitlist-invitation";
@@ -157,6 +160,14 @@ const DECISIONS: Record<string, Decision[]> = {
     kind: "SUPERSEDES", why: "One per studio membership; a re-invite replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
     build: (s) => buildInvitationEmail({ inviteeEmail: "staff@synthetic.invalid", inviteeDisplayName: "Synthetic Practitioner", studioName: s, inviterName: "Synthetic Owner" }),
   }],
+  buildAccessEndingEmail: [{
+    kind: "SUPERSEDES", why: "One open end per studio; sending again repeats the same day, and another day needs the first one taken back. Staff-facing; takes no client data.",
+    build: (s) => buildAccessEndingEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, lastDay: "2031-03-06", origin: "https://hone.care" }),
+  }],
+  buildStudioInvitationEmail: [{
+    kind: "SUPERSEDES", why: "One open offer per studio; a changed offer closes the older one, and every copy opens the same activation page, which shows the newest agreement. The subject is the owner of Hone's own wording. Staff-facing; takes no client data.",
+    build: (s) => buildStudioInvitationEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerFirstName: "Synthetic", statement: buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "complimentary", freeThrough: null }, true), origin: "https://hone.care" }),
+  }],
   buildStudioWelcomeEmail: [{
     kind: "SUPERSEDES", why: "One per new studio (0430's durable claim); an operator's resend replaces the previous one, and the studio name already separates different studios. Staff-facing; takes no client data.",
     build: (s) => buildStudioWelcomeEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerName: "Synthetic Owner", plan: "studio", invited: true, paid: false, origin: "https://hone.care" }),
@@ -204,6 +215,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
   "app/(app)/clients/[id]/sms-consent-request-actions.ts": {
     inline: "HON-93 text-consent request: built by lib/sms/consent-request.ts smsConsentRequestEmail, which names the studio as the one asking",
   },
+  "lib/email/send-studio-invitation.ts": ["buildStudioInvitationEmail"],
   "lib/email/new-client-waitlist-send.ts": { inline: "transport wrapper: sends what its callers built" },
   "lib/waitlist/delivery/send.ts": ["buildWaitlistInvitationEmail", "buildWaitlistRecipientProofEmail"],
   "lib/waitlist/decline-owner-email.ts": ["buildWaitlistDeclineOwnerEmail"],

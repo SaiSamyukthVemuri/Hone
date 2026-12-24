@@ -51,7 +51,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
             {PLAN_KEYS.map(key => {
               return <label key={key} className={'flex items-start gap-3 rounded-lg border p-3 ' + (selected === key ? 'border-fg bg-surface-sunken' : 'border-line')}>
                 <input className="mt-1" name="target" value={key} type="radio" checked={selected === key} onChange={() => setSelected(key)}/>
-                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && " · Current"}</strong><span>{planPriceLabel(key)}</span></span>
+                <span className="min-w-0 flex-1 text-sm"><span className="flex flex-wrap items-baseline justify-between gap-x-3"><strong>{PLANS[key].label}{key === current && ", current"}</strong><span>{planPriceLabel(key)}</span></span>
                 <span className="mt-1 block text-fg-muted">{teamAllowance(key)}</span>
                 </span>
               </label>;
@@ -62,7 +62,7 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
             <input type="hidden" name="teamVersion" value={soloImpact.version}/>
             <p><strong>{soloImpact.owner}</strong> keeps the owner seat and full studio access.</p>
             {soloImpact.members.length > 0 && <div><p className="font-medium">Will lose access to this studio</p>
-              <ul className="list-disc pl-5">{soloImpact.members.map((member, i) => <li key={i}>{member.name} · {member.role}</li>)}</ul></div>}
+              <ul className="list-disc pl-5">{soloImpact.members.map((member, i) => <li key={i}>{member.name}, {member.role}</li>)}</ul></div>}
             {soloImpact.invitations.length > 0 && <div><p className="font-medium">Invitations Hone will revoke</p>
               <ul className="list-disc break-all pl-5">{soloImpact.invitations.map(email => <li key={email}>{email}</li>)}</ul></div>}
             {soloImpact.members.length + soloImpact.invitations.length === 0 ? <p>There are no other active members or pending invitations.</p> :

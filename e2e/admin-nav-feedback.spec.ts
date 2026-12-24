@@ -3,7 +3,7 @@ import { seedOperatorAuthUser } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 import { settled } from "./helpers/settled";
-const NAMES = ["Overview", "New studio", "Rollouts", "Ops alerts", "Job health", "Exit to app", "Sign out"] as const;
+const NAMES = ["Overview", "Onboarding", "Operations", "Texting requests", "Taxes", "Feature rollouts", "Audit log", "Exit to app", "Sign out"] as const;
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
 async function loginOperator(page: Page): Promise<void> {
@@ -89,21 +89,23 @@ async function focusRing(page: Page, row: Locator, label: string) {
 async function checkAll(page: Page) {
   await loginOperator(page);
   await page.goto("/admin");
+  const menu = page.getByRole("button", { name: "Menu" });
+  if (await menu.isVisible()) await menu.click();
   await expect(page.getByTestId("admin-nav")).toBeVisible();
   for (const name of NAMES) {
     const row = control(page, name);
     await expect(row, `${name} is present`).toBeVisible();
     const box = await row.boundingBox();
-    expect(box?.height ?? 0, `${name}: at least 44px tall`).toBeGreaterThanOrEqual(44);
+    expect(box?.height ?? 0, `${name}: at least 36px tall with a mouse`).toBeGreaterThanOrEqual(36);
     await threeStates(page, row, name);
     await focusRing(page, row, name);
   }
 }
-test("desktop: the seven admin header controls show hover, pressed and focus and are 44px tall", async ({ page }) => {
+test("desktop: every admin navigation row shows hover, pressed and focus", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await checkAll(page);
 });
-test("390 px: the seven admin header controls show hover, pressed and focus, and the header does not scroll sideways", async ({ page }) => {
+test("390 px: every admin navigation row shows hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await checkAll(page);
   const { overflow, culprits } = await page.evaluate(() => {
@@ -116,4 +118,16 @@ test("390 px: the seven admin header controls show hover, pressed and focus, and
     return { overflow: document.documentElement.scrollWidth - width, culprits: outermost.slice(0, 5).map(name) };
   });
   expect(overflow, `no horizontal scroll at 390 px; widest offenders: ${culprits.join(" | ") || "none found"}`).toBeLessThanOrEqual(0);
+});
+test.describe("on a touch screen", () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("every admin navigation row is 44px tall, and the menu closes on the next page", async ({ page }) => {
+    await loginOperator(page);
+    await page.goto("/admin");
+    await page.getByRole("button", { name: "Menu" }).tap();
+    for (const name of NAMES) expect((await control(page, name).boundingBox())?.height ?? 0, name).toBeGreaterThanOrEqual(44);
+    await control(page, "Onboarding").tap();
+    await expect(page.getByRole("heading", { name: "Onboarding", level: 1 })).toBeVisible();
+    await expect(page.getByTestId("admin-nav")).toBeHidden();
+  });
 });

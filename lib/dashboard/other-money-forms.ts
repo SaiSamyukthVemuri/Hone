@@ -11,6 +11,7 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "practice_external_income", form: "Books external income", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_budgets", form: "Books budgets", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_finance_settings", form: "Books finance settings", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
+  { table: "hone_studio_agreements", form: "what a studio owes Hone for its plan (0599)", handling: "not_money", note: "Between Hone and the studio. Never a client's money and never on a visit." },
   { table: "payment_charge_attempts", form: "session card payment (succeeded)", handling: "counted", note: "amount minus a readable succeeded refund" },
   { table: "payment_charge_attempts", form: "card payment in flight (pending_stripe)", handling: "unavailable", note: "money may or may not have moved" },
   { table: "payment_charge_attempts", form: "refund succeeded, amount unreadable", handling: "unavailable", note: "AO1: not 'no refund'" },

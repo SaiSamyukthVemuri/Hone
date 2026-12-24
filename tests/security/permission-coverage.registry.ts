@@ -578,6 +578,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(auth)/accept-invitation/actions.ts": {
     acceptInvitationAction: "not_staff(auth)+admin",
     acceptChosenInvitationAction: "not_staff(auth)+admin",
+    acceptOfferAction: "not_staff(auth)+admin",
   },
   "app/(auth)/auth/callback/route.ts": {
     GET: "not_staff(auth)",
@@ -599,6 +600,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     // #1878: an existing owner's explicitly confirmed additional studio; the same gates (verified account, never a
     // receptionist), then 0430's claim_hone_another_studio rechecks ownership and receptionist state in the database.
     beginAnotherStudioCheckout: "not_staff(auth)+admin",
+    // 0601: a plan for the studio the owner has; claim_hone_studio_plan rechecks the active owner of that studio.
+    beginStudioPlanCheckout: "not_staff(auth)+admin",
   },
   "app/actions/demo.ts": {
     submitDemoRequest: "not_staff(public_booking)+admin",
@@ -632,8 +635,21 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     sendNewOwnerInvitationAction: "not_staff(platform_admin)+admin",
     markBookingPageReviewedAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/studios/[id]/agreement-actions.ts": {
+    reviseOfferAction: "not_staff(platform_admin)",
+    sendOfferAction: "not_staff(platform_admin)",
+    withdrawInvitationAction: "not_staff(platform_admin)",
+    extendFreeAccessAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/access-ending-actions.ts": {
+    startAccessEndingAction: "not_staff(platform_admin)",
+    resendAccessEndingAction: "not_staff(platform_admin)",
+    keepAccessAction: "not_staff(platform_admin)",
+  },
   "app/admin/studios/new/actions.ts": {
-    createStudioWithOwnerInvite: "not_staff(platform_admin)+admin",
+    saveStudioDraftAction: "not_staff(platform_admin)",
+    discardStudioDraftAction: "not_staff(platform_admin)",
+    createStudioAction: "not_staff(platform_admin)",
   },
   "app/api/admin/runtime/route.ts": {
     GET: "not_staff(platform_admin)",
@@ -1169,7 +1185,6 @@ export const RPC_NAMES: readonly string[] = [
   "set_session_treatment_plan",
   "set_sterile_item_used_up",
   "set_studio_managed_appointments",
-  "set_studio_payment_jurisdiction",
   "set_studio_receptionist_active",
   "set_treatment_image_capture_stage",
   "set_treatment_image_details",
@@ -1221,9 +1236,12 @@ export const RPC_NAMES: readonly string[] = [
   "claim_studio_welcome_email",
   "finish_hone_cancel_change",
   "finish_studio_welcome_email",
-  "owe_studio_welcome_email",
   "record_hone_cancel_schedule",
   "claim_hone_another_studio",
+  "claim_hone_studio_plan",
+  // 0601: a first purchase that now pays for another studio, and why a payment is held. Service-role only.
+  "use_hone_checkout_for_another_studio",
+  "hone_held_purchase",
   // 0526: the webhook's renewal read, voided-renewal and written-off records, all service-role only.
   "read_hone_renewal_invoices_to_reconcile",
   "record_hone_renewal_invoice_voided",
@@ -1232,6 +1250,15 @@ export const RPC_NAMES: readonly string[] = [
   // under the owner lock paid provisioning holds.
   "freeze_studio_welcome_email",
   "hone_admin_invite_studio_owner",
+  // 0599: agreements with Hone. The operator commands run through runCommand (lib/commercial/server.ts), listed under DYNAMIC_RPC_FILES;
+  // their grants are pinned by tests/db/studio-agreements-0599.db.test.ts.
+  "accept_studio_offer",
+  "claim_studio_message",
+  "finish_studio_message",
+  "hone_studio_subscriptions",
+  "my_access_ending",
+  "my_hone_agreement",
+  "my_studio_offers",
 ];
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_first_visit_stripe_customer: "--sD",
@@ -1533,7 +1560,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   // session_actor_practitioner(p_studio_id) (an active practitioner of that studio), and scopes the row by studio.
   set_sterile_item_used_up: "-u-D",
   set_studio_managed_appointments: "ABSENT",
-  set_studio_payment_jurisdiction: "--sD",
   set_studio_receptionist_active: "--sD",
   set_treatment_image_capture_stage: "-u-D",
   set_treatment_image_details: "-u-D",
@@ -1576,17 +1602,32 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_studio_welcome_email: "--sD",
   finish_hone_cancel_change: "--sD",
   finish_studio_welcome_email: "--sD",
-  owe_studio_welcome_email: "--sD",
   record_hone_cancel_schedule: "--sD",
   read_hone_renewal_invoices_to_reconcile: "--sD",
   record_hone_renewal_invoice_voided: "--sD",
   record_hone_renewal_invoice_written_off: "--sD",
   claim_hone_another_studio: "--sD",
+  claim_hone_studio_plan: "--sD",
+  use_hone_checkout_for_another_studio: "--sD",
+  hone_held_purchase: "--sD",
   freeze_studio_welcome_email: "--sD",
   hone_admin_invite_studio_owner: "--sD",
   expire_pending_invitations: "--sD",
+  // 0599: revoked from every role, then granted by name.
+  accept_studio_offer: "--sD",
+  claim_studio_message: "--sD",
+  finish_studio_message: "--sD",
+  hone_studio_subscriptions: "--sD",
+  my_access_ending: "-u-D",
+  my_hone_agreement: "-u-D",
+  my_studio_offers: "-u-D",
 };
 export const DYNAMIC_RPC_FILES: readonly string[] = [
+  // Read: runCommand runs the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
+  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending), each named literally by an action that passed commercialOperator. All are --sD.
+  "lib/commercial/server.ts",
+  // Read: the invitation sender's injected port; it forwards claim_studio_message and finish_studio_message, both listed above.
+  "lib/email/send-studio-invitation.ts",
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
   "lib/email/send-appointment.ts",

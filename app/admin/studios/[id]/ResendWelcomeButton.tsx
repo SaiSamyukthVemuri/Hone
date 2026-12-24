@@ -42,7 +42,7 @@ export function ResendWelcomeButton({ studioId, renew = false }: { studioId: str
             }
           })
         }
-        className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-neutral-300 px-4 py-2 text-sm font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900"
+        className="inline-flex min-h-[40px] items-center justify-center rounded-md border border-line-strong px-4 py-2 text-sm font-medium text-fg hover:bg-surface-sunken disabled:opacity-50"
       >
         {pending ? "Sending…" : renew ? "Send a new invitation" : "Resend welcome email"}
       </button>
@@ -57,7 +57,7 @@ export function ResendWelcomeButton({ studioId, renew = false }: { studioId: str
           role="status"
           aria-live="polite"
           data-testid="welcome-resend-status"
-          className="text-xs text-neutral-500 dark:text-neutral-400"
+          className="text-xs text-fg-muted"
         >
           {msg}
         </span>

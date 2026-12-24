@@ -73,7 +73,7 @@ it("lists Subscription for subscribed owners, including paused owners, and shows
   expect(active).not.toContain("Pay outstanding invoice");
   expect(active).not.toContain("US$");
   h.rpc.mockResolvedValue({ data: { ...billing, status: "canceled", deadline: null, invoice: null } });
-  expect(await page()).toContain("Restart Studio · $99 USD/month");
+  expect(await page()).toContain("Restart Studio, $99 USD/month");
 });
 
 it("never mistakes a failed ledger read for an active subscription", async () => {
@@ -103,7 +103,8 @@ it("keeps unsubscribed studios and disabled or unauthorized sessions out", async
   expect(await nav("owner")).toEqual({ items: [], reachable: [] });
   await expect(page()).rejects.toThrow("404");
   await expect(updateBillingCard(studio.id)).rejects.toThrow("redirect /settings");
-  expect(h.rpc).not.toHaveBeenCalled();
+  // Only whether free access ends is read, and no billing record.
+  expect(new Set(h.rpc.mock.calls.map(([fn]) => fn))).toEqual(new Set(["my_hone_agreement", "my_access_ending"]));
   expect(h.portal).not.toHaveBeenCalled();
   expect(h.invoice).not.toHaveBeenCalled();
 });
@@ -311,8 +312,17 @@ it("settles a pending tier change on a canceled subscription from what Stripe ac
   } finally { retrieve.mockRestore(); update.mockRestore(); cancelNow.mockRestore(); }
 });
 
+it("a canceled subscription does not claim a pause once Hone gave free access again", async () => {
+  h.rpc.mockImplementation(async (fn: string) => ({data: fn === "my_access_ending" ? null : fn === "my_hone_agreement"
+    ? { plan: "studio", practitioner_limit: 3, practitioner_used: 1, receptionist_limit: 1, receptionist_used: 0, free_through: null, free_ends_at: null, new_work_stops_at: null }
+    : {...billing,status:"canceled",invoice:null}}));
+  const html = await page();
+  expect(html).toContain("Your subscription is canceled. Your studio stays open, because Hone gave you free access.");
+  expect(html).not.toContain("New bookings and chart entries are paused");
+});
+
 it("retains billing and invoice history after voluntary cancellation", async () => {
-  h.rpc.mockResolvedValue({data:{...billing,status:"canceled",invoice:null}});
+  h.rpc.mockImplementation(async (fn: string) => ({data: fn === "my_hone_agreement" ? null : {...billing,status:"canceled",invoice:null}}));
   const html = await page();
   expect(html).toContain("Your subscription is canceled. New bookings and chart entries are paused. You can still view, edit and export your records, and chart visits booked before the pause.");
   expect(html).toContain("View invoices and receipts");

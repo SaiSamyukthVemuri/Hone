@@ -49,7 +49,7 @@ export function teamAllowance(plan: PlanKey): string {
     receptionistLimit === 0
       ? "no receptionist"
       : `${receptionistLimit} receptionist`;
-  return `${practitioners} · ${reception}`;
+  return `${practitioners}, ${reception}`;
 }
 
 export function planAmountLabel(plan: PlanKey): string {

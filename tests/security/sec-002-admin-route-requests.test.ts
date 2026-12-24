@@ -19,7 +19,7 @@ import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.
 // RSC request for a soft navigation reuses the already-rendered layout, so only
 // the page runs and its own gate is the only one. lib/admin.ts isAdmin runs
 // with a synthetic ADMIN_EMAILS under NODE_ENV=production, and
-// lib/supabase/server.ts and next/navigation are real.
+// lib/supabase/server.ts and the redirect and notFound of next/navigation are real.
 //
 // Stubbed: the external boundaries (@supabase/ssr, next/headers) and the
 // service-role constructor, which counts every construction and serves only
@@ -44,6 +44,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
 vi.mock("next/headers", () => ({ cookies: h.cookies }));
+// Only the client router is stubbed (buttons on the pages ask for it); redirect and notFound, the refusals under test, stay real.
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({}) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminConstructions += 1;
@@ -69,10 +71,18 @@ import { taxPlace } from "@/lib/subscriptions/tax-places";
 import { config as middlewareConfig, middleware } from "@/middleware";
 import AdminLayout from "@/app/admin/layout";
 
+// An offer the pages can read, so the Onboarding page and the offer page render for the operator.
+const OPEN_OFFER = {
+  studio_id: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb", version: 1, state: "sent", plan: "studio", practitioner_limit: 3, receptionist_limit: 1,
+  arrangement: "complimentary", grace_days: 7, statement: { headline: "Free", rows: [], sentences: [] }, studios: { name: PRIVILEGED, owner_email: "owner@studio.test" },
+};
+
 // Every row the service-role client serves carries the marker in its text
 // fields, so any privileged read that reached a response body would show it.
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
+  const own: Record<string, unknown> = table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent" }
+    : table === "hone_access_endings" ? { last_day: "2027-04-30", ends_at: "2027-05-01T07:00:00Z", hone_studio_messages: { state: "sent", recipient: "owner@studio.test" } } : {};
   return {
     id: `${PRIVILEGED}-${table}`,
     created_at: now,
@@ -95,6 +105,7 @@ function privilegedRow(table: string): Record<string, unknown> {
     resolved_at: null,
     sms_display_name: PRIVILEGED,
     sms_help_contact: PRIVILEGED,
+    ...own,
   };
 }
 
@@ -155,7 +166,8 @@ type Identity = {
 };
 
 const STUDIO_A = "synthetic-studio-a";
-const STUDIO_B = "synthetic-studio-b";
+// A real id shape: the offer page and the draft link refuse anything else before they read.
+const STUDIO_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 
 const ORDINARY_A: Identity = {
   label: "ordinary member of studio A",
@@ -244,9 +256,27 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
-    path: `/admin/studios/new?created=${STUDIO_B}`,
+    path: `/admin/studios/new?draft=${STUDIO_B}`,
     load: () => import("@/app/admin/studios/new/page") as never,
-    props: () => ({ searchParams: Promise.resolve({ created: STUDIO_B }) }),
+    props: () => ({ searchParams: Promise.resolve({ draft: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/offer`,
+    load: () => import("@/app/admin/studios/[id]/offer/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/end-access`,
+    load: () => import("@/app/admin/studios/[id]/end-access/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/onboarding",
+    load: () => import("@/app/admin/onboarding/page") as never,
+    props: () => ({}),
     refusal: "not-found",
   },
   {
@@ -406,6 +436,7 @@ beforeEach(() => {
   vi.stubEnv("NODE_ENV", "production");
   vi.stubEnv("ADMIN_EMAILS", `${OPERATOR},second-operator@platform.test`);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.invalid");
+  vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", ORIGIN);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-not-used");
   vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_not_used");
   vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
@@ -509,7 +540,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     }
   }
 
-  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`, "/admin/taxes"])(
+  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/onboarding", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`, "/admin/taxes"])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
       signIn(ADMIN);

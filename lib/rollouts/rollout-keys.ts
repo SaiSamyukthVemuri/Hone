@@ -12,6 +12,12 @@ export const ADMIN_ROLLOUTS = [
     modes: ["off", "pilot"],
   },
   {
+    key: "front_desk",
+    title: "Front Desk",
+    description: "Pilot: owners of the studios listed below can invite receptionists, up to the number in their plan, and those receptionists can work at the front desk. It grants no seat and invites nobody. Off closes Front Desk in every studio at once: nobody can be invited, and receptionists who already have a seat lose access until it is on again. Their seats and the studio's records stay.",
+    modes: ["off", "pilot"],
+  },
+  {
     key: "studio_taxes",
     title: "Studio tax settings",
     description: "All makes tax settings available to owners. Each owner must enable collection. Off stops tax collection across studios without changing past sales or owner settings.",

@@ -212,7 +212,7 @@ describe("a studio that owes a payment is never told its team keeps access", () 
 it("a canceled studio with an old unpaid invoice has one main action: restart", async () => {
   status = { ...pastDue, status: "canceled", canceled_at: "2026-12-09T00:00:00Z" };
   const markup = await html();
-  expect(primaries(markup)).toEqual(["Restart Solo · $49 USD/month"]);
+  expect(primaries(markup)).toEqual(["Restart Solo, $49 USD/month"]);
   expect(text(markup)).toContain("Paying an old invoice does not reopen the studio. Restarting does.");
   expect(markup).toContain("Pay outstanding invoice");
   expect(h.recovery).not.toHaveBeenCalled();

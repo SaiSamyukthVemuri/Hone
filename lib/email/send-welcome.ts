@@ -116,27 +116,3 @@ export async function deliverRenewedOwnerWelcome(
   }
   return welcomeResult(owed);
 }
-
-export async function welcomeNewAdminStudio(
-  admin: ReturnType<typeof createAdminClient>,
-  params: OwnerWelcomeParams & { plan: PlanKey },
-): Promise<WelcomeEmailResult> {
-  let owed: { error: unknown } | null = null;
-  try {
-    owed = await admin.rpc("owe_studio_welcome_email", { p_studio: params.studioId, p_plan: params.plan });
-  } catch {
-    owed = null;
-  }
-  if (!owed || owed.error) {
-    markError("owe", "write_failed");
-    return "failed";
-  }
-  const attempt = await claimWelcomeEmailAttempt(admin, params.studioId);
-  if (attempt.error) markError("claim", "write_failed");
-  const result = await deliverStudioWelcome(params.studioId, studioWelcomeDeps(admin, params.origin));
-  if (attempt.attemptId) {
-    const rec = await recordWelcomeEmailResult(admin, params.studioId, attempt.attemptId, onboardingStatus(result));
-    if (rec.error) markError("stamp", "write_failed");
-  }
-  return welcomeResult(result);
-}

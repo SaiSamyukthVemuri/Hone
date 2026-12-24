@@ -68,6 +68,6 @@ A second studio is always an explicit action. There is no limit on how many stud
 | Plain paid signup | one new studio in the owner's chosen country (CA/CAD or US/USD) | kept, pays for it |
 | Webhook replay or second event | unchanged | unchanged |
 | Operator studio made while Checkout was open (one candidate, the owner's country or unset, seats fit) | the operator's studio, no new one | kept, bound to it |
-| Several candidates, another country, seats exceeded, or the owner works elsewhere | none until resolved | kept on the attempt (held) |
+| Several candidates, another country, seats exceeded, the studio's agreement gives free access (0603), or the owner works elsewhere | none until resolved | kept on the attempt (held) |
 | Held, resolved `bind` / `new_studio` | the chosen studio / a second studio on purpose | kept, bound |
 | Held, resolved `release` | none | cancelled and refunded in Stripe by the operator |

@@ -654,15 +654,21 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
-    path: "app/admin/studios/new/actions.ts",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    path: "lib/commercial/server.ts",
+    purpose: "Operator-only studio agreements: drafts, offers, invitations and the lists that show them.",
+    why: "The four hone_studio tables have no browser access at all and every command is service-role only. Each action calls commercialOperator, which refuses anybody who is not a platform admin before a service client exists; each loader calls requirePlatformAdmin first.",
     scopeGuard: "isAdmin",
   },
   {
-    path: "app/admin/studios/new/page.tsx",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    path: "app/admin/studios/[id]/offer/page.tsx",
+    purpose: "Operator-only page that changes an offer the owner has not accepted.",
+    why: "No practitioner session; gated by the platform admin check. It reads one studio's name, address, timezone and owner email to fill the form.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/end-access/page.tsx",
+    purpose: "Operator-only page that ends one studio's complimentary access after a notice of 90 days.",
+    why: "No practitioner session; gated by the platform admin check. It reads one studio's name, timezone and the sign-in address of its owner to show the notice.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

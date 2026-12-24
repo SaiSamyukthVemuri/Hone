@@ -8,6 +8,10 @@ import {
   type StudioModeRow,
   type StudioPaymentStatus,
 } from "@/lib/payments/admin-payment-status";
+import { PageHeader } from "@/components/ui/page-header";
+import { loadStudioCommercial } from "@/lib/commercial/server";
+import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
+import { AgreementSection } from "./agreement-section";
 import { AdminModeBadge } from "@/app/admin/mode-badge";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ResendWelcomeButton } from "./ResendWelcomeButton";
@@ -154,7 +158,7 @@ export default async function AdminStudioPage({
 }) {
   await requirePlatformAdmin();
   const { id } = await params;
-  const studio = await loadStudioDetail(id);
+  const [studio, commercial, frontDesk] = await Promise.all([loadStudioDetail(id), loadStudioCommercial(id), readReceptionistInvites(id)]);
   if (!studio) notFound();
   const admin = createAdminClient();
   const paymentReport = loadStudioPaymentStatus(admin, id);
@@ -162,35 +166,28 @@ export default async function AdminStudioPage({
   const signInReport = loadStaffSignIns(admin, id);
 
   const inviteLabel = OWNER_INVITE_LABELS[studio.owner_invite_status];
+  const ownInvitation = commercial === null || commercial.history.length > 0;
   const renewInvitation = studio.practitioner_count === 0 && ownerInviteEnded(studio.owner_invite_status);
 
   return (
     <div className="flex max-w-3xl flex-col gap-8">
-      <header>
-        <Link
-          href="/admin"
-          className="text-sm text-neutral-500 hover:text-neutral-900 dark:hover:text-neutral-100"
-        >
-          ← Admin
-        </Link>
-        <h1 className="mt-2 text-3xl font-semibold tracking-tight">
-          {studio.name}
-        </h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          {studio.owner_email}
-          {" · created "}
-          <FormattedDateTime iso={studio.created_at} />
-        </p>
-      </header>
+      <div>
+        <Link href="/admin" className="text-sm text-fg-muted hover:text-fg">Overview</Link>
+        <PageHeader
+          className="mt-2"
+          title={studio.name}
+          description={<>Created <FormattedDateTime iso={studio.created_at} /></>}
+        />
+      </div>
 
-      <section className="grid grid-cols-1 gap-3 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800 sm:grid-cols-2">
+      <section className="grid grid-cols-1 gap-3 rounded-lg border border-line p-4 text-sm sm:grid-cols-2">
         <Row label="Booking">
           {studio.slug ? (
             <Link href={`/book/${studio.slug}`} className="font-mono underline">
               /book/{studio.slug}
             </Link>
           ) : (
-            <span className="text-neutral-400">Not set</span>
+            <span className="text-fg-muted">Not set</span>
           )}
         </Row>
         <Row label="Timezone">{studio.timezone}</Row>
@@ -198,8 +195,10 @@ export default async function AdminStudioPage({
         <Row label="Owner invite">{inviteLabel}</Row>
       </section>
 
+      <AgreementSection studioId={studio.id} commercial={commercial} frontDesk={frontDesk} />
+
       <section>
-        <h2 className="mb-3 text-xl font-medium">Counts</h2>
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Counts</h2>
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
           <Stat label="Practitioners" value={studio.practitioner_count} />
           <Stat label="Clients" value={studio.client_count} />
@@ -207,7 +206,7 @@ export default async function AdminStudioPage({
           <Stat label="Appointments" value={studio.appointment_count} />
           <Stat label="Imported memory" value={studio.imported_memory_count} />
         </div>
-        <p className="mt-2 text-xs text-neutral-500">
+        <p className="mt-2 text-xs text-fg-muted">
           Aggregate counts only, no client names, contact details, or clinical
           content are shown here.
         </p>
@@ -222,7 +221,7 @@ export default async function AdminStudioPage({
       </Suspense>
 
       <section>
-        <h2 className="mb-3 text-xl font-medium">Setup checks</h2>
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Setup checks</h2>
         <div className="flex flex-wrap gap-2">
           <Flag ok={studio.practitioner_count > 0} label="Owner active" />
           <Flag ok={studio.service_count > 0} label="Services configured" />
@@ -241,19 +240,18 @@ export default async function AdminStudioPage({
       </section>
 
       <section>
-        <h2 className="mb-3 text-xl font-medium">Onboarding</h2>
-        <div className="grid grid-cols-1 gap-3 rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800 sm:grid-cols-2">
+        <h2 className="mb-3 text-lg font-semibold tracking-tight">Onboarding</h2>
+        <div className="grid grid-cols-1 gap-3 rounded-lg border border-line p-4 text-sm sm:grid-cols-2">
           <Row label="Guided onboarding">
             {studio.onboarding.enabled ? (
               "Enabled"
             ) : (
-              <span className="text-neutral-400">Off</span>
+              <span className="text-fg-muted">Off</span>
             )}
           </Row>
-          <Row label="Owner invite">{inviteLabel}</Row>
           <Row label="Progress">
             {studio.onboarding.status === "completed" ? (
-              <span className="text-emerald-600 dark:text-emerald-400">
+              <span className="text-success-fg">
                 Complete
               </span>
             ) : (
@@ -266,7 +264,7 @@ export default async function AdminStudioPage({
                 Sent
                 {studio.onboarding.welcomeEmailLastSentAt ? (
                   <>
-                    {" · "}
+                    {", "}
                     <FormattedDateTime
                       iso={studio.onboarding.welcomeEmailLastSentAt}
                     />
@@ -274,22 +272,26 @@ export default async function AdminStudioPage({
                 ) : null}
               </span>
             ) : studio.onboarding.welcomeEmailStatus === "sending" ? (
-              <span className="text-neutral-500">Sending…</span>
+              <span className="text-fg-muted">Sending…</span>
             ) : studio.onboarding.welcomeEmailStatus === "failed" ? (
-              <span className="text-amber-700 dark:text-amber-300">Failed</span>
+              <span className="text-warning-fg">Failed</span>
             ) : (
-              <span className="text-neutral-400">Not sent</span>
+              <span className="text-fg-muted">Not sent</span>
             )}
           </Row>
         </div>
-        <div className="mt-3">
-          <ResendWelcomeButton studioId={studio.id} renew={renewInvitation} />
-        </div>
-        <p className="mt-2 text-xs text-neutral-500">
-          {renewInvitation
-            ? "The owner can no longer accept the last invitation. This makes a new one for the same email and sends it once."
-            : "Sends the owner welcome email again and re-records the outcome. Delivery/opened status is not tracked."}
-        </p>
+        {ownInvitation ? null : (
+          <>
+            <div className="mt-3">
+              <ResendWelcomeButton studioId={studio.id} renew={renewInvitation} />
+            </div>
+            <p className="mt-2 text-xs text-fg-muted">
+              {renewInvitation
+                ? "The owner can no longer accept the last invitation. This makes a new one for the same email and sends it once."
+                : "Sends the owner welcome email again and re-records the outcome. Delivery/opened status is not tracked."}
+            </p>
+          </>
+        )}
       </section>
 
       <Suspense fallback={null}>
@@ -300,14 +302,6 @@ export default async function AdminStudioPage({
         {paymentReport.then((payments) => <PaymentsSection payments={payments} />)}
       </Suspense>
 
-      <section className="flex flex-wrap gap-4 text-sm">
-        <Link href="/admin" className="underline">
-          Admin Console
-        </Link>
-        <Link href="/admin/studios/new" className="underline">
-          Create new studio
-        </Link>
-      </section>
     </div>
   );
 }
@@ -315,14 +309,14 @@ export default async function AdminStudioPage({
 function PaymentsSection({ payments }: { payments: StudioPaymentStatus }) {
   return (
     <section>
-      <h2 className="mb-3 text-xl font-medium">Payments</h2>
-      <p className="mb-3 max-w-prose text-sm text-neutral-500">
+      <h2 className="mb-3 text-lg font-semibold tracking-tight">Payments</h2>
+      <p className="mb-3 max-w-prose text-sm text-fg-muted">
         Runtime: {payments.runtimeMode} mode. Capability, status, and
         mode-separated counts only: account ids are redacted; no payment,
         card, or customer identifiers are shown.
       </p>
       {payments.loadError ? (
-        <p className="text-sm text-amber-700 dark:text-amber-300">
+        <p className="text-sm text-warning-fg">
           Payment status could not be loaded. Check ops alerts before
           assuming this studio is healthy.
         </p>
@@ -345,7 +339,7 @@ function Row({
 }) {
   return (
     <div className="flex items-baseline justify-between gap-4">
-      <dt className="text-neutral-500">{label}</dt>
+      <dt className="text-fg-muted">{label}</dt>
       <dd className="text-right font-medium">{children}</dd>
     </div>
   );
@@ -353,9 +347,9 @@ function Row({
 
 function Stat({ label, value }: { label: string; value: number }) {
   return (
-    <div className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800">
+    <div className="rounded-lg border border-line p-4">
       <div className="text-2xl font-semibold tabular-nums">{value}</div>
-      <div className="mt-1 text-xs text-neutral-500">{label}</div>
+      <div className="mt-1 text-xs text-fg-muted">{label}</div>
     </div>
   );
 }
@@ -365,8 +359,8 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
     <span
       className={`inline-flex items-center gap-1 rounded px-2 py-1 text-xs ${
         ok
-          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-          : "bg-neutral-100 text-neutral-500 dark:bg-neutral-900 dark:text-neutral-400"
+          ? "bg-success-surface text-success-fg"
+          : "bg-status-neutral-surface text-fg-muted"
       }`}
     >
       <span aria-hidden="true">{ok ? "✓" : "✕"}</span>
@@ -377,7 +371,7 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
 
 function PaymentModeCard({ label, row }: { label: "Live" | "Test"; row: StudioModeRow }) {
   return (
-    <div className="min-w-[240px] rounded-lg border border-neutral-200 p-4 text-sm dark:border-neutral-800">
+    <div className="min-w-[240px] rounded-lg border border-line p-4 text-sm">
       <div className="mb-2 flex items-center gap-2">
         <span className="font-medium">{label} row</span>
         <AdminModeBadge livemode={label === "Live"} />
@@ -385,39 +379,39 @@ function PaymentModeCard({ label, row }: { label: "Live" | "Test"; row: StudioMo
       {row.exists ? (
         <dl className="flex flex-col gap-1">
           <div className="flex justify-between gap-4">
-            <dt className="text-neutral-500">Capability</dt>
+            <dt className="text-fg-muted">Capability</dt>
             <dd className="font-medium">{row.capability}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-neutral-500">Account status</dt>
+            <dt className="text-fg-muted">Account status</dt>
             <dd>{row.accountStatus ?? "-"}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-neutral-500">Charges enabled</dt>
+            <dt className="text-fg-muted">Charges enabled</dt>
             <dd>{row.chargesEnabled ? "yes" : "no"}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-neutral-500">Payouts enabled</dt>
+            <dt className="text-fg-muted">Payouts enabled</dt>
             <dd>{row.payoutsEnabled ? "yes" : "no"}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-neutral-500">Account</dt>
+            <dt className="text-fg-muted">Account</dt>
             <dd className="font-mono">{row.accountIdRedacted ?? "-"}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-neutral-500">Active cards</dt>
+            <dt className="text-fg-muted">Active cards</dt>
             <dd>{row.activeCards}</dd>
           </div>
           <div className="flex justify-between gap-4">
-            <dt className="text-neutral-500">Attempts</dt>
+            <dt className="text-fg-muted">Attempts</dt>
             <dd>
-              {row.attempts.succeeded} succeeded · {row.attempts.active} active ·{" "}
+              {row.attempts.succeeded} succeeded, {row.attempts.active} active,{" "}
               {row.attempts.other} other
             </dd>
           </div>
         </dl>
       ) : (
-        <p className="text-neutral-500">No {label.toLowerCase()}-mode row, not connected in this mode.</p>
+        <p className="text-fg-muted">No {label.toLowerCase()}-mode row, not connected in this mode.</p>
       )}
     </div>
   );

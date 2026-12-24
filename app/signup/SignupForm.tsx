@@ -58,7 +58,7 @@ export function SignupForm({
       {starting && plan && !choosing && (
         <div>
           <strong>
-            {PLANS[plan].label} · {planPriceLabel(plan)}
+            {PLANS[plan].label}, {planPriceLabel(plan)}
           </strong>
           <p>{teamAllowance(plan)}</p>
           <button
@@ -90,7 +90,7 @@ export function SignupForm({
               />
               <span>
                 <strong>
-                  {PLANS[key].label} · {planPriceLabel(key)}
+                  {PLANS[key].label}, {planPriceLabel(key)}
                 </strong>
                 <span className="block text-sm">{teamAllowance(key)}</span>
               </span>

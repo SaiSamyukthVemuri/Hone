@@ -9,6 +9,7 @@ vi.mock("@/lib/cron/reminder-heartbeat", () => ({
   readReminderHeartbeat: async () => null,
   computeReminderSchedulerStatus: () => ({ status: "unknown" }),
 }));
+vi.mock("@/lib/commercial/server", () => ({ loadStudioClasses: async () => null }));
 vi.mock("@/app/admin/actions", () => ({ markDemoContactedAction: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
@@ -34,7 +35,7 @@ it("streams the studio list and the rest of the admin page before the last sign-
   const stream = await renderToReadableStream(await AdminIndexPage({}));
   const reader = stream.pipeThrough(new TextDecoderStream()).getReader();
   let shell = "";
-  while (!shell.includes("Operator references")) {
+  while (!shell.includes("Demo requests")) {
     const chunk = await reader.read();
     if (chunk.done) break;
     shell += chunk.value;
@@ -42,6 +43,7 @@ it("streams the studio list and the rest of the admin page before the last sign-
   finish();
   expect(shell).toContain("Example studio");
   expect(shell).toMatch(/>Created<\/th>\s*<th[^>]*><span[^>]*>Last sign-in<\/span>/);
+  expect(shell).toContain("Could not read");
   expect(shell).toContain("Loading…");
   expect(shell).not.toContain(at);
   let tail = "";

@@ -199,8 +199,8 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     expect(text).toContain("Your Hone subscription is billed in US dollars (USD) either way.");
     // The plan step names USD on both prices before the owner confirms, for Canadian and US studios alike.
     const plans = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe")).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    expect(plans).toContain("Solo · $49 USD/month");
-    expect(plans).toContain("Studio · $99 USD/month");
+    expect(plans).toContain("Solo, $49 USD/month");
+    expect(plans).toContain("Studio, $99 USD/month");
     expect(plans).not.toContain("CAD/month");
   });
 

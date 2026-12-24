@@ -14,6 +14,7 @@ const { rpc, readInvoice, readNext, hasTaxPlace, insert, send, sendSignup, welco
 }));
 // The Welcome to Hone drain (0430) has its own tests (tests/lib/email/studio-welcome-email.test.ts); here only its place.
 vi.mock("@/lib/email/send-studio-welcome", () => ({ drainStudioWelcomes: welcome, studioWelcomeDeps: () => ({}) }));
+vi.mock("@/lib/email/send-studio-invitation", () => ({ drainStudioMessages: async () => 0, studioMailDeps: () => ({}) }));
 // HON-84: the one-per-studio signup email (0413) is #1955's; this worker only asks it again for paid studios still owed.
 vi.mock("@/lib/platform-alerts/signup-alert-server", () => ({ sendStudioSignupAlert: sendSignup }));
 vi.mock("@/lib/supabase/admin-server", () => ({

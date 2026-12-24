@@ -13,11 +13,14 @@ import { ChargeConsentCheckbox } from "@/components/billing/charge-consent";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
 import { InvoiceHistory } from "./invoice-history";
+import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { formatBillingDate } from "@/lib/subscriptions/billing-deadline";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
 import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
 import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import { PaymentRecoveryPanel } from "./payment-recovery";
+import { ownerCanChoosePlan, readFreeAccessNotice, readOwnerAgreement } from "@/lib/commercial/owner-agreement";
+import { StudioPlanChoice } from "./studio-plan-choice";
 
 export const maxDuration = 45;
 
@@ -55,13 +58,19 @@ async function ownerOverview(studioId: string, owed: boolean) {
 }
 
 export default async function SubscriptionPage({ searchParams }: {
-  searchParams: Promise<{ error?: string; notice?: string; plan?: string; to?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string; plan?: string; to?: string; reason?: string }>;
 }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
-  if (!billingRuntimeEnabled(process.env)) notFound();
+  const runtime = billingRuntimeEnabled(process.env);
+  if (!runtime && practitioner.role !== "owner") notFound();
   if (practitioner.role !== "owner") return <OwnerOnlyNotice>Only studio owners can manage billing.</OwnerOnlyNotice>;
-  const { billing, error } = await readOwnerBilling(studio.id);
-  if (!error && !billing) notFound();
+  const { billing, error } = runtime ? await readOwnerBilling(studio.id) : { billing: null, error: false };
+  if (!error && !billing) {
+    const open = await ownerCanChoosePlan();
+    if (!open && !(await readFreeAccessNotice(studio.id))) notFound();
+    const country = open ? await getStudioPaymentJurisdiction(studio.id) : null;
+    return <StudioPlanChoice studio={studio} open={open} askCountry={country?.ok === false && country.reason === "missing"} query={await searchParams} />;
+  }
   const heading = <SettingsViewHeading title="Subscription">Your Hone subscription for {studio.name}.</SettingsViewHeading>;
   if (error || !billing || !states[billing.status] || !PLANS[billing.plan]) {
     return <section className="space-y-4">{heading}<p role="alert">We couldn’t load your subscription. Refresh this page to try again.</p></section>;
@@ -72,6 +81,8 @@ export default async function SubscriptionPage({ searchParams }: {
   ]);
   const shownInvoice = recovery?.state === "void" ? recovery.newer?.id : invoice;
   const terminal = billing.status === "canceled";
+  const freeAgain = terminal && (await readOwnerAgreement(studio.id).catch(() => null)) !== null;
+  const freeNotice = freeAgain ? await readFreeAccessNotice(studio.id) : null;
   const controls = { studioId: studio.id, studioName: studio.name, current: billing.plan, version: billing.change_id ?? null,
     soloImpact };
   const plan = PLANS[billing.plan];
@@ -112,7 +123,7 @@ export default async function SubscriptionPage({ searchParams }: {
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-accent text-xl font-semibold text-on-accent" aria-hidden="true">H</span>
           <div className="space-y-1.5">
             <div className="flex flex-wrap items-center gap-2"><h3 className="text-xl font-semibold tracking-tight">{terminal ? "Former " : ""}{plan.label} plan</h3><StatusPill tone={state.tone}>{state.label}</StatusPill></div>
-            <p className="text-sm font-medium">{terminal && "Previous rate · "}{planPriceLabel(plan.key)}</p>
+            <p className="text-sm font-medium">{terminal && "Previous rate: "}{planPriceLabel(plan.key)}</p>
             {endsOn ? null : !terminal && profile?.ends ? <p className={secondary}>Scheduled to end {formatDate(profile.ends)}.</p>
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>
@@ -125,12 +136,12 @@ export default async function SubscriptionPage({ searchParams }: {
         : "Your tier change is processing. Refresh this page to check its status. If this message goes away and your plan is the same, the change was not made and you can try again."}</p>}
       {!terminal && <p className="mt-5 text-sm text-fg-muted">{teamAllowance(billing.plan)}. The owner uses one practitioner seat.</p>}
       {(terminal || endsOn) && <div className="mt-4 space-y-3 rounded-lg border border-line bg-surface-sunken p-4 text-sm">
-        {terminal && <p role="status">Your subscription is canceled. New bookings and chart entries are paused. {RECORDS_KEPT}</p>}
+        {terminal && <p role="status">Your subscription is canceled. {freeAgain ? freeNotice ?? "Your studio stays open, because Hone gave you free access." : <>New bookings and chart entries are paused. {RECORDS_KEPT}</>}</p>}
         {endsOn && <p role="status">Your subscription ends on {endsOn}.{!owed && " Your whole team keeps access until then."}</p>}
         {canUndo && <form action={undo}><input type="hidden" name="target" value="resume"/><Button type="submit">Undo cancellation</Button></form>}
         {billing.status === "canceled" && (query.notice === "restarting"
           ? <div><p>Waiting for payment confirmation to reopen {studio.name}.</p><PaymentConfirmation /></div>
-          : <form action={restartSubscription.bind(null, studio.id)} className="grid max-w-prose gap-3"><ChargeConsentCheckbox plan={plan.key} /><PolicyConsentCheckbox /><PendingButton variant="primary" busyLabel="Opening checkout…">{"Restart " + plan.label + " · " + planPriceLabel(plan.key)}</PendingButton></form>)}
+          : <form action={restartSubscription.bind(null, studio.id)} className="grid max-w-prose gap-3"><ChargeConsentCheckbox plan={plan.key} /><PolicyConsentCheckbox /><PendingButton variant="primary" busyLabel="Opening checkout…">{"Restart " + plan.label + ", " + planPriceLabel(plan.key)}</PendingButton></form>)}
         {terminal && billing.overdue && <div className="space-y-2 border-t border-line pt-3"><p>Paying an old invoice does not reopen the studio. Restarting does.</p>
           <form action={pay}><PendingButton busyLabel="Opening invoice…">Pay outstanding invoice</PendingButton></form></div>}
       </div>}

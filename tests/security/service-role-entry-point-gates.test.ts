@@ -5,7 +5,8 @@ import { SERVICE_ROLE_ALLOWLIST } from "./service-role-allowlist";
 const REPO_ROOT = path.resolve(__dirname, "../..");
 export const GATES: Record<string, RegExp> = {
   practitioner_or_owner: /\b(requirePractitionerWithStudio|getCurrentPractitionerWithStudio|resolveActivePractitioner|requireActivePractitioner|requireOwner|assertOwner|isStudioOwner|requireStudioOwner)\s*\(/,
-  platform_admin: /\b(isAdmin|requirePlatformAdmin)\s*\(/,
+  // commercialOperator (lib/commercial/server.ts) refuses anybody who is not isAdmin before a service client exists.
+  platform_admin: /\b(isAdmin|requirePlatformAdmin|commercialOperator)\s*\(/,
   portal_session: /\b(getCurrentPortalSession|requirePortalSessionForAction)\s*\(/,
   token_proof: /\b(verifyIntakeToken|verifyCancellationToken|resolveInvitation|consumeOAuthState)\s*\(/,
   webhook_signature: /\b(validateTwilioFormRequest|constructEvent)\s*\(/,

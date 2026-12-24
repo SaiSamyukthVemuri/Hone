@@ -1036,6 +1036,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform audit surface: raw change payloads, cross-studio.",
   },
   {
+    route: "/admin/onboarding",
+    reason: "Platform list of drafts, invitations and agreements, cross-studio.",
+  },
+  {
     route: "/admin/ops-alerts",
     reason: "Platform operations surface, cross-studio.",
   },

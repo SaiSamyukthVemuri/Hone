@@ -7,6 +7,10 @@ import {
   loadPlatformPaymentSummary,
   type PlatformPaymentSummary,
 } from "@/lib/payments/admin-payment-status";
+import { PageHeader } from "@/components/ui/page-header";
+import { StatusPill } from "@/components/ui/status-pill";
+import { studioClass, type StudioClass } from "@/lib/commercial/agreement";
+import { loadStudioClasses } from "@/lib/commercial/server";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import {
   readReminderHeartbeat,
@@ -220,6 +224,7 @@ export default async function AdminIndexPage({
   const params = (await searchParams) ?? {};
   const { studios, overview, practitioners, waitlist, waitlistTotal, demoRequests } =
     await loadConsole();
+  const classOf = await loadStudioClasses();
   const lastSignIns = loadStudioListSignIns(createAdminClient(), studios.map((studio) => studio.id))
     .catch(() => new Map<string, StudioListSignIn>());
   const paymentSummary = await loadPlatformPaymentSummary(createAdminClient());
@@ -237,27 +242,19 @@ export default async function AdminIndexPage({
 
   return (
     <div className="flex flex-col gap-10">
-      <header>
-        <h1 className="text-3xl font-semibold tracking-tight">Admin</h1>
-        <p className="mt-1 text-sm text-neutral-500">
-          Internal operator tools for invite-only studio setup.
-        </p>
-      </header>
+      <PageHeader title="Overview" description="Every studio on Hone, and what needs a look today." />
 
-      <PaymentsBanner summary={paymentSummary} />
-      <StudioSetupCard />
-      <AuditLogCard />
       <OverviewCards overview={overview} />
+      <PaymentsBanner summary={paymentSummary} />
       <ReminderSchedulerCard status={reminderScheduler} />
       <LeadAlertsCard
         config={leadAlertConfig}
         view={leadAlerts}
         retryNotice={leadAlertRetryNoticeFrom(params.leadAlertRetry)}
       />
-      <StudiosSection studios={studios} lastSignIns={lastSignIns} />
-      <QuickLinks />
+      <StudiosSection studios={studios} lastSignIns={lastSignIns} classOf={classOf} />
 
-      <hr className="border-neutral-200 dark:border-neutral-800" />
+      <hr className="border-line" />
 
       <PractitionersSection practitioners={practitioners} />
       <WaitlistSection rows={waitlist} total={waitlistTotal} alerts={leadAlerts} />
@@ -271,10 +268,10 @@ function PaymentsBanner({ summary }: { summary: PlatformPaymentSummary }) {
   return (
     <div
       role="note"
-      className={`rounded-lg border px-4 py-3 text-sm dark:bg-opacity-30 ${
+      className={`rounded-lg border px-4 py-3 text-sm ${
         live
-          ? "border-red-300 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-          : "border-neutral-300 bg-neutral-50 text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-200"
+          ? "border-danger-fg/30 bg-danger-surface text-danger-fg"
+          : "border-line-strong bg-surface-sunken text-fg"
       }`}
     >
       <p className="font-medium">
@@ -288,8 +285,8 @@ function PaymentsBanner({ summary }: { summary: PlatformPaymentSummary }) {
       ) : (
         <p className="mt-1">
           Studios ({summary.studios}) in {summary.runtimeMode} mode:{" "}
-          {summary.ready} ready · {summary.payoutsPending} payouts pending ·{" "}
-          {summary.onboarding} onboarding · {summary.notConnected} not
+          {summary.ready} ready, {summary.payoutsPending} payouts pending,{" "}
+          {summary.onboarding} onboarding, {summary.notConnected} not
           connected.
         </p>
       )}
@@ -297,58 +294,15 @@ function PaymentsBanner({ summary }: { summary: PlatformPaymentSummary }) {
   );
 }
 
-function AuditLogCard() {
-  return (
-    <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <h2 className="text-lg font-medium">Admin audit log</h2>
-      <p className="mt-1 max-w-prose text-sm text-neutral-600 dark:text-neutral-400">
-        Review sensitive operator/admin actions such as studio creation, ops
-        alert resolution, and demo follow-up.
-      </p>
-      <div className="mt-4">
-        <Link
-          href="/admin/audit"
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-        >
-          View audit log
-        </Link>
-      </div>
-    </section>
-  );
-}
-
-function StudioSetupCard() {
-  return (
-    <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
-      <h2 className="text-lg font-medium">Studio setup</h2>
-      <p className="mt-1 max-w-prose text-sm text-neutral-600 dark:text-neutral-400">
-        Create a studio and owner invitation for an invite-only pilot studio.
-        The owner is added when they first sign in with the invited email.
-      </p>
-      <div className="mt-4 flex flex-wrap items-center gap-4">
-        <Link
-          href="/admin/studios/new"
-          className="rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-        >
-          Create new studio
-        </Link>
-        <span className="text-xs text-neutral-500">
-          Setup runbook: docs/20_NEW_STUDIO_SETUP_RUNBOOK.md
-        </span>
-      </div>
-    </section>
-  );
-}
-
 function ReminderSchedulerCard({ status }: { status: ReminderSchedulerStatus }) {
   const tone =
     status.status === "healthy"
-      ? "border-emerald-300 bg-emerald-50 text-emerald-900 dark:border-emerald-900 dark:bg-emerald-950 dark:text-emerald-200"
+      ? "border-success-fg/30 bg-success-surface text-success-fg"
       : status.status === "degraded"
-        ? "border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950 dark:text-amber-200"
+        ? "border-warning-fg/30 bg-warning-surface text-warning-fg"
         : status.status === "stale"
-          ? "border-red-300 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-          : "border-neutral-300 bg-neutral-50 text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-300";
+          ? "border-danger-fg/30 bg-danger-surface text-danger-fg"
+          : "border-line-strong bg-surface-sunken text-fg";
   const label =
     status.status === "healthy"
       ? "Healthy"
@@ -399,7 +353,7 @@ function ReminderSchedulerCard({ status }: { status: ReminderSchedulerStatus }) 
         <div className="flex flex-wrap gap-x-2">
           <dt className="opacity-70">Health thresholds:</dt>
           <dd>
-            degraded over {status.degradedAfterMinutes} min · stale over{" "}
+            degraded over {status.degradedAfterMinutes} min, stale over{" "}
             {status.staleAfterMinutes} min
           </dd>
         </div>
@@ -435,14 +389,11 @@ function OverviewCards({ overview }: { overview: Overview }) {
     { label: "Studios needing owner", value: overview.studiosNeedingOwner },
   ];
   return (
-    <section className="grid grid-cols-2 gap-3 md:grid-cols-4">
+    <section aria-label="Studios in numbers" className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line md:grid-cols-4">
       {cards.map((c) => (
-        <div
-          key={c.label}
-          className="rounded-lg border border-neutral-200 p-4 dark:border-neutral-800"
-        >
+        <div key={c.label} className="bg-surface px-4 py-3">
           <div className="text-2xl font-semibold tabular-nums">{c.value}</div>
-          <div className="mt-1 text-xs text-neutral-500">{c.label}</div>
+          <div className="mt-1 text-xs text-fg-muted">{c.label}</div>
         </div>
       ))}
     </section>
@@ -454,8 +405,8 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
     <span
       className={`inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs ${
         ok
-          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
-          : "bg-neutral-100 text-neutral-500 dark:bg-neutral-900 dark:text-neutral-400"
+          ? "bg-success-surface text-success-fg"
+          : "bg-status-neutral-surface text-fg-muted"
       }`}
     >
       <span aria-hidden="true">{ok ? "✓" : "✕"}</span>
@@ -465,7 +416,7 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
 }
 
 function InviteBadge({ status }: { status: OwnerInviteStatus }) {
-  return <span className="text-neutral-600 dark:text-neutral-400">{OWNER_INVITE_LABELS[status]}</span>;
+  return <span className="text-fg-muted">{OWNER_INVITE_LABELS[status]}</span>;
 }
 
 type StudioListSignIns = ReturnType<typeof loadStudioListSignIns>;
@@ -484,21 +435,26 @@ async function LastSignIn({ studioId, lastSignIns }: { studioId: string; lastSig
   }
 }
 
-function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSignIns: StudioListSignIns }) {
+function PlanPill({ kind }: { kind: StudioClass }) {
+  return <StatusPill tone={kind.tone} className="whitespace-nowrap">{kind.label}</StatusPill>;
+}
+
+function StudiosSection({ studios, lastSignIns, classOf }: { studios: StudioRow[]; lastSignIns: StudioListSignIns; classOf: ((studioId: string) => StudioClass) | null }) {
   const signInHelp = "Most recent successful sign-in by an active staff account. A sign-in can apply to more than one studio.";
 
   return (
     <SectionShell title="Studios" subtitle={`${studios.length} total`}>
       {studios.length === 0 ? (
-        <p className="text-sm text-neutral-500">
-          No studios yet. Use “Create new studio” to set one up.
+        <p className="text-sm text-fg-muted">
+          No studios yet. Choose “New studio” to set one up.
         </p>
       ) : (
-        <div className="relative overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+        <div className="relative overflow-x-auto rounded-lg border border-line bg-surface">
           <table className="min-w-full text-sm">
-            <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500 dark:bg-neutral-900">
+            <thead className="bg-surface-sunken text-left text-xs uppercase tracking-wider text-fg-muted">
               <tr>
                 <Th>Name</Th>
+                <Th>Plan</Th>
                 <Th>Booking</Th>
                 <Th>Owner email</Th>
                 <Th>Timezone</Th>
@@ -511,7 +467,7 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
                 </Th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+            <tbody className="divide-y divide-line">
               {studios.map((s) => (
                 <tr key={s.id}>
                   <Td>
@@ -523,6 +479,9 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
                     </Link>
                   </Td>
                   <Td>
+                    <PlanPill kind={classOf ? classOf(s.id) : studioClass(null)} />
+                  </Td>
+                  <Td>
                     {s.slug ? (
                       <Link
                         href={`/book/${s.slug}`}
@@ -531,13 +490,13 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
                         /book/{s.slug}
                       </Link>
                     ) : (
-                      <span className="text-neutral-400">Not set</span>
+                      <span className="text-fg-muted">Not set</span>
                     )}
                   </Td>
-                  <Td className="text-neutral-600 dark:text-neutral-400">
+                  <Td className="text-fg-muted">
                     {s.owner_email}
                   </Td>
-                  <Td className="text-neutral-600 dark:text-neutral-400">
+                  <Td className="text-fg-muted">
                     {s.timezone}
                   </Td>
                   <Td>
@@ -550,10 +509,10 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
                       <Flag ok={s.availability_count > 0} label="Availability" />
                     </div>
                   </Td>
-                  <Td className="text-neutral-500">
+                  <Td className="text-fg-muted">
                     <FormattedDateTime iso={s.created_at} />
                   </Td>
-                  <Td className="text-neutral-500">
+                  <Td className="text-fg-muted">
                     <Suspense fallback={<span>Loading…</span>}>
                       <LastSignIn studioId={s.id} lastSignIns={lastSignIns} />
                     </Suspense>
@@ -564,41 +523,6 @@ function StudiosSection({ studios, lastSignIns }: { studios: StudioRow[]; lastSi
           </table>
         </div>
       )}
-    </SectionShell>
-  );
-}
-
-function QuickLinks() {
-  return (
-    <SectionShell title="Operator references">
-      <ul className="flex flex-col gap-1 text-sm">
-        <li>
-          <Link href="/admin/studios/new" className="underline">
-            Create new studio
-          </Link>
-        </li>
-        <li>
-          <Link href="/admin/ops-alerts" className="underline">
-            Ops alerts
-          </Link>
-        </li>
-        <li>
-          <Link href="/admin/payments/manual-review" className="underline">
-            Payment manual review
-          </Link>
-        </li>
-        <li>
-          <Link href="/admin/audit" className="underline">
-            Admin audit log
-          </Link>
-        </li>
-        <li className="text-neutral-500">
-          New studio setup runbook: docs/20_NEW_STUDIO_SETUP_RUNBOOK.md
-        </li>
-        <li className="text-neutral-500">
-          Smoke tests: docs/12_SMOKE_TESTS.md
-        </li>
-      </ul>
     </SectionShell>
   );
 }
@@ -615,8 +539,8 @@ function SectionShell({
   return (
     <section className="flex flex-col gap-3">
       <div>
-        <h2 className="text-xl font-medium">{title}</h2>
-        {subtitle && <p className="mt-1 text-sm text-neutral-500">{subtitle}</p>}
+        <h2 className="text-lg font-semibold tracking-tight">{title}</h2>
+        {subtitle && <p className="mt-1 text-sm text-fg-muted">{subtitle}</p>}
       </div>
       {children}
     </section>
@@ -630,9 +554,9 @@ function PractitionersSection({
 }) {
   return (
     <SectionShell title="Recent practitioners" subtitle="Latest 20">
-      <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+      <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="min-w-full text-sm">
-          <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500 dark:bg-neutral-900">
+          <thead className="bg-surface-sunken text-left text-xs uppercase tracking-wider text-fg-muted">
             <tr>
               <Th>Name</Th>
               <Th>Email</Th>
@@ -641,16 +565,16 @@ function PractitionersSection({
               <Th>Created</Th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+          <tbody className="divide-y divide-line">
             {practitioners.map((p) => (
               <tr key={p.id}>
                 <Td className="font-medium">{p.display_name}</Td>
-                <Td className="text-neutral-600 dark:text-neutral-400">
+                <Td className="text-fg-muted">
                   {p.email}
                 </Td>
                 <Td>{p.studio_name}</Td>
                 <Td>{p.role}</Td>
-                <Td className="text-neutral-500">
+                <Td className="text-fg-muted">
                   <FormattedDateTime iso={p.created_at} />
                 </Td>
               </tr>
@@ -676,9 +600,9 @@ function WaitlistSection({
       title="Waitlist"
       subtitle={`${total} total. Latest ${rows.length} shown.`}
     >
-      <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+      <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="min-w-full text-sm">
-          <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500 dark:bg-neutral-900">
+          <thead className="bg-surface-sunken text-left text-xs uppercase tracking-wider text-fg-muted">
             <tr>
               <Th>Email</Th>
               <Th>Practice name</Th>
@@ -686,14 +610,14 @@ function WaitlistSection({
               <Th>Alert</Th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+          <tbody className="divide-y divide-line">
             {rows.map((r) => (
               <tr key={r.id}>
                 <Td className="font-medium">{r.email}</Td>
-                <Td className="text-neutral-600 dark:text-neutral-400">
+                <Td className="text-fg-muted">
                   {r.practice_name ?? ""}
                 </Td>
-                <Td className="text-neutral-500">
+                <Td className="text-fg-muted">
                   <FormattedDateTime iso={r.created_at} />
                 </Td>
                 <Td>
@@ -717,9 +641,9 @@ function DemoRequestsSection({
 }) {
   return (
     <SectionShell title="Demo requests" subtitle={`Latest ${rows.length} shown.`}>
-      <div className="overflow-x-auto rounded-lg border border-neutral-200 dark:border-neutral-800">
+      <div className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="min-w-full text-sm">
-          <thead className="bg-neutral-50 text-left text-xs uppercase tracking-wider text-neutral-500 dark:bg-neutral-900">
+          <thead className="bg-surface-sunken text-left text-xs uppercase tracking-wider text-fg-muted">
             <tr>
               <Th>Name</Th>
               <Th>Email</Th>
@@ -734,11 +658,11 @@ function DemoRequestsSection({
               <Th></Th>
             </tr>
           </thead>
-          <tbody className="divide-y divide-neutral-200 dark:divide-neutral-800">
+          <tbody className="divide-y divide-line">
             {rows.map((r) => (
               <tr key={r.id}>
                 <Td className="font-medium">{r.name}</Td>
-                <Td className="text-neutral-600 dark:text-neutral-400">
+                <Td className="text-fg-muted">
                   {r.email}
                 </Td>
                 <Td>{r.practice_name ?? ""}</Td>
@@ -747,7 +671,7 @@ function DemoRequestsSection({
                 <Td>{r.practitioner_count ?? ""}</Td>
                 <Td>{r.current_tool ?? ""}</Td>
                 <Td>{r.status ?? "new"}</Td>
-                <Td className="text-neutral-500">
+                <Td className="text-fg-muted">
                   <FormattedDateTime iso={r.created_at} />
                 </Td>
                 <Td>
@@ -759,7 +683,7 @@ function DemoRequestsSection({
                       <input type="hidden" name="id" value={r.id} />
                       <button
                         type="submit"
-                        className="rounded-md border border-neutral-300 px-2 py-1 text-xs hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+                        className="rounded-md border border-line-strong px-2 py-1 text-xs hover:bg-surface-sunken"
                       >
                         Mark contacted
                       </button>

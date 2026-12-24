@@ -2225,6 +2225,28 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Migrations 0387 to 0389 (paid studio signup). The owner's own signup and subscription record with Hone: the chosen plan, the owner and studio names and the owner's email, the provider customer, subscription and checkout ids, the paid, canceled and pending-change state and the seat revision. It holds no client data. Whether and how the owner gets this record in the export is decided with the other operational records; it is not exported yet, and the provider ids must not be dumped raw.",
   },
+  hone_studio_accounts: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0599. Hone's own sales record of a new studio: the owner's name and phone, business region, expected start, referral source and Hone's internal notes. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_studio_agreements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0599. What Hone and the studio agreed: plan, seats, free access, the exact text and who accepted it when. It holds no client data. Whether the owner gets it in the export is decided with the other subscription records; it is not exported yet, and the operator's reason must not be dumped raw.",
+  },
+  hone_studio_drafts: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0599. The operator's unfinished Create Studio forms, before a studio exists. No API role except the server can read it.",
+  },
+  hone_studio_messages: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0599. Hone's outbox of invitation emails to a studio's owner, with the delivery state. It holds no client data, and no API role except the server can read it.",
+  },
   hone_subscription_notices: {
     kind: "excluded",
     category: "platform",

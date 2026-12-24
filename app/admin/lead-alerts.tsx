@@ -179,10 +179,10 @@ export async function loadLeadAlerts(
 }
 
 const TONE: Record<"ok" | "waiting" | "problem" | "none", string> = {
-  ok: "bg-emerald-50 text-emerald-800 dark:bg-emerald-950 dark:text-emerald-300",
-  waiting: "bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  problem: "bg-red-50 text-red-900 dark:bg-red-950 dark:text-red-200",
-  none: "bg-neutral-100 text-neutral-600 dark:bg-neutral-900 dark:text-neutral-400",
+  ok: "bg-success-surface text-success-fg",
+  waiting: "bg-warning-surface text-warning-fg",
+  problem: "bg-danger-surface text-danger-fg",
+  none: "bg-status-neutral-surface text-fg-muted",
 };
 
 export function LeadAlertCell({
@@ -210,22 +210,22 @@ export function LeadAlertCell({
         {badge.label}
       </span>
       {alert?.status === "accepted" && alert.accepted_at && (
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-fg-muted">
           <FormattedDateTime iso={alert.accepted_at} />
         </span>
       )}
       {alert?.status === "pending" && alert.attempt_count > 0 && (
-        <span className="text-xs text-neutral-500">
+        <span className="text-xs text-fg-muted">
           Next try <FormattedDateTime iso={alert.next_attempt_at} />
         </span>
       )}
-      {badge.detail && <span className="text-xs text-neutral-500">{badge.detail}</span>}
+      {badge.detail && <span className="text-xs text-fg-muted">{badge.detail}</span>}
     </div>
   );
 }
 
 const BUTTON =
-  "rounded-md border border-current/30 px-2 py-0.5 text-xs hover:bg-white/50 dark:hover:bg-black/30";
+  "rounded-md border border-current/30 px-2 py-0.5 text-xs hover:bg-surface";
 
 export function LeadAlertsCard({
   config,
@@ -239,8 +239,8 @@ export function LeadAlertsCard({
   const blocked = config.state === "blocked";
   const problem = blocked || view.loadError || view.counts.failed > 0;
   const tone = problem
-    ? "border-red-300 bg-red-50 text-red-900 dark:border-red-900 dark:bg-red-950 dark:text-red-200"
-    : "border-neutral-200 dark:border-neutral-800";
+    ? "border-danger-fg/30 bg-danger-surface text-danger-fg"
+    : "border-line";
   return (
     <section id="lead-alerts" className={`rounded-lg border p-5 ${tone}`}>
       <div className="flex items-center justify-between gap-3">

@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedOperatorAuthUser, sql } from "./helpers/seed";
+import { fillOfferUpToReview } from "./helpers/new-studio";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 import { markResendLedger, readResendLedger, type ResendLedgerMark } from "./helpers/resend-ledger";
@@ -49,16 +50,9 @@ test("an invited owner's first sign-in sends ONE signup email; a second sign-in 
   const { email: operatorEmail } = await seedOperatorAuthUser();
   await operator.goto(await magicLink(operator, operatorEmail));
   await operator.goto("/admin/studios/new");
-  await operator.locator("#name").fill(`E2E Signup Alert ${runId}`);
-  await operator.locator("#slug").fill(slug);
-  await operator.locator("#owner_display_name").fill(`E2E Signup Owner ${runId}`);
-  await operator.locator("#owner_email").fill(ownerEmail);
-  await operator.locator("#timezone").selectOption("America/Toronto");
-  await operator.getByLabel("Payment country and currency").selectOption("US");
-  await operator.getByLabel("Billing arrangement").selectOption("pilot_agreement");
-  await operator.getByLabel("Plan", { exact: true }).selectOption("solo");
-  await operator.getByRole("button", { name: /create studio & owner invitation/i }).click();
-  await expect(operator.getByRole("heading", { name: "Studio created", level: 1 })).toBeVisible({ timeout: 20_000 });
+  await fillOfferUpToReview(operator, { name: "E2E Signup Alert " + runId, slug, ownerEmail, country: "US", region: "NY", timezone: "America/New_York", plan: "solo" });
+  await operator.getByRole("button", { name: "Create studio and send invitation" }).click();
+  await operator.waitForURL(/\/admin\/studios\/[0-9a-f-]{36}$/, { timeout: 30_000 });
   await operatorContext.close();
   expect(await alertRow(slug)).toBeNull();
   expect(signupMails(mark)).toEqual([]);
@@ -69,8 +63,8 @@ test("an invited owner's first sign-in sends ONE signup email; a second sign-in 
   const firstLink = await magicLink(owner, ownerEmail);
   await owner.goto(firstLink);
   await owner.waitForURL(/\/accept-invitation/, { timeout: 30_000 });
-  await owner.getByLabel(/I agree to the current/).check();
-  await owner.getByRole("button", { name: /Join .* as/ }).click();
+  await owner.getByLabel(/I accept this agreement/).check();
+  await owner.getByRole("button", { name: "Accept and open my studio" }).click();
   await owner.waitForURL(/\/dashboard/, { timeout: 30_000 });
 
   await expect.poll(() => signupMails(mark).length, { timeout: 20_000 }).toBe(1);

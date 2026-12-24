@@ -309,7 +309,7 @@ describe("billing webhook: unknown customers, held purchases and cancellation", 
     quiet.mockRestore();
     expect(await alerts()).toEqual([{
       event: "paid_signup_held_for_operator", severity: "critical", stripe_event_id: first.id,
-      safe_details: { attempt_id: f.attempt, subscription_id: f.sub.id, invoice_id: f.first.id },
+      safe_details: { attempt_id: f.attempt, subscription_id: f.sub.id, invoice_id: f.first.id, reason: "owner_works_elsewhere" },
     }]);
     expect(await attempt()).toEqual(before);
   });

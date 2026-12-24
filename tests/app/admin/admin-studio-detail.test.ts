@@ -60,8 +60,7 @@ describe("shows operational metadata + aggregate counts + setup flags", () => {
     expect(PAGE).toMatch(/account ids are redacted/);
     expect(PAGE).toMatch(/Aggregate counts only/);
   });
-  it("links back to the console and the New Studio Wizard", () => {
+  it("links back to the overview", () => {
     expect(PAGE).toMatch(/href="\/admin"/);
-    expect(PAGE).toMatch(/href="\/admin\/studios\/new"/);
   });
 });
