@@ -81,8 +81,11 @@ describe("card-change notification DELIVERY is owner-only", () => {
 });
 describe("owner-only pages and surfaces refuse before any read", () => {
   it("Practice Snapshot renders for the owner only", () => {
-    const s = read("app/(app)/dashboard/secondary-stack.tsx");
-    expect(s).toMatch(/\{isOwner && practiceMetrics && \(\s*<PracticeSnapshot/);
+    const page = read("app/(app)/dashboard/page.tsx");
+    expect(read("app/(app)/dashboard/secondary-stack.tsx").match(/<PracticeSnapshot/g)).toHaveLength(1);
+    expect(page.match(/<SecondaryStack\s/g)).toHaveLength(1);
+    expect(page).toMatch(/\{!isOwner \? null : !overviewOpen \? <SecondaryStackSkeleton \/> : \(\s*<Suspense[^>]*\s*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\s/);
+    expect(page).toMatch(/practiceMetricsPromise = settleLater\(\s*isOwner && overviewOpen\s*\? timed\("dashboard\.practice-metrics"/);
   });
   it("Practice Capacity keeps its owner check before the capacity read", () => {
     const s = read("app/(app)/dashboard/capacity/page.tsx");

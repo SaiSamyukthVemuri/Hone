@@ -7,6 +7,7 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // UI-01 — the perceived-speed floor, on the navigation nothing else can cover.
 //
@@ -295,6 +296,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
   const dashboardHeading = page.getByRole("heading", { level: 1, name: "Dashboard" });
   const destination = page.getByRole("heading", { level: 1, name: client.name });
 
+  await openEveryVisit(visitRows(page));
   await expect(cta).toBeVisible({ timeout: T });
   await expect(dashboardHeading).toBeVisible();
   const dashboardUrl = page.url();
@@ -376,6 +378,7 @@ async function provesSegmentChangeIsAcknowledged(page: Page) {
     await page.goto("/dashboard");
 
     const cta2 = page.getByTestId("today-consultation-notes").first();
+    await openEveryVisit(visitRows(page));
     await expect(cta2).toBeVisible({ timeout: T });
     await cta2.click();
 
@@ -564,7 +567,8 @@ async function provesTheRowBodyAcknowledges(
     // the thing holding it. Without that, "pending appeared" would be a claim
     // about a window that was never opened.
     expect(gate.held()).toBeGreaterThan(0);
-    expect(gate.prefetchesHeld()).toBeGreaterThan(0);
+    // A visit of the day is never fetched ahead, so a second press can ask the server again.
+    expect(gate.prefetchesHeld()).toBe(0);
 
     // The old Dashboard is still mounted, which is what leaves the row on
     // screen and able to speak.
