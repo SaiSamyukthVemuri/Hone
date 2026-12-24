@@ -63,6 +63,7 @@ function sensitive(c: Call): boolean {
   });
 }
 const STAYS_STUDIO_READABLE = [
+  "app/(app)/calendar/actions.ts::staff_cancellation_client_email_unconfirmed",
   "app/(app)/settings/payments/country-actions.ts::studio_country_needs_support",
   "app/(app)/clients/[id]/images/sign-treatment-image.ts::treatment_image_sign_rejected_invalid_path",
   "app/(app)/clients/[id]/images/sign-treatment-image.ts::treatment_image_sign_failed",
@@ -71,6 +72,7 @@ const STAYS_STUDIO_READABLE = [
   "app/api/twilio/message-status/route.ts::sms_delivery_failed",
   "app/book/[slug]/waitlist-actions.ts::sms_send_failed",
   "app/cancel/[token]/actions.ts::cancellation_email_unconfirmed",
+  "app/cancel/[token]/actions.ts::client_cancel_confirmation_unconfirmed",
   "lib/email/notify-appointment-moved.ts::appointment_move_notification_failed",
   "lib/google-calendar/sync/reconcile-heartbeat.ts::DEAD_ROW_EVENT",
   "lib/notifications/practitioner-notifications.ts::input.event",
