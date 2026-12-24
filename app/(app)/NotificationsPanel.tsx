@@ -9,6 +9,7 @@ import { NAV_ROW_FOCUS, cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
 import { SectionLabel } from "@/components/ui/section-label";
 import { Skeleton } from "@/components/ui/skeleton";
+import { classifyProbeStatus } from "@/lib/notifications/live-poller";
 import { UNREAD_MAX, parseBellFeed, type BellFeed, type UnreadNotification } from "@/lib/notifications/recent";
 import { markAllNotificationsAsReadAction } from "./notifications/actions";
 import { MarkReadButton } from "./notifications/MarkReadButton";
@@ -16,7 +17,7 @@ import { OpenNotificationLink } from "./notifications/OpenNotificationLink";
 import { useMarkRead } from "./notifications/use-mark-read";
 import type { NotificationsLive } from "./NotificationsProvider";
 
-type Feed = { state: "loading" } | { state: "failed" } | ({ state: "ready" } & BellFeed);
+type Feed = { state: "loading" } | { state: "failed"; refused?: boolean } | ({ state: "ready" } & BellFeed);
 
 const ALERTS_SHOWN = 3;
 
@@ -25,7 +26,9 @@ const RETRY_MS = 10_000;
 async function loadFeed(signal: AbortSignal): Promise<Feed> {
   try {
     const res = await fetch("/api/notifications/recent", { cache: "no-store", credentials: "same-origin", redirect: "manual", signal });
-    const feed = res.ok ? parseBellFeed(await res.json()) : null;
+    const answer = classifyProbeStatus(res.status, res.type);
+    if (answer !== "ok") return { state: "failed", refused: answer !== "transient" };
+    const feed = parseBellFeed(await res.json());
     return feed ? { state: "ready", ...feed } : { state: "failed" };
   } catch {
     return { state: "failed" };
@@ -55,7 +58,7 @@ export function NotificationsPanel({ live, onOpenHere }: { live: NotificationsLi
       if (request.signal.aborted) return;
       const isRead = (id: string) => latest.current?.isRead(id) ?? false;
       setFeed((shown) => (next.state === "failed" && shown.state === "ready" && shown.items.some((n) => !isRead(n.id)) ? shown : next));
-      if (next.state === "failed") again = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
+      if (next.state === "failed" && !next.refused) again = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
       if (next.state !== "ready" || next.items.length >= UNREAD_MAX) return;
       if (next.items.filter((n) => !isRead(n.id)).length !== (latest.current?.persistedUnread ?? 0)) latest.current?.sync();
     });

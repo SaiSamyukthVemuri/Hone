@@ -1,11 +1,11 @@
 "use client";
 
 import { useCallback } from "react";
-import { useNotificationsLive } from "@/app/(app)/NotificationsProvider";
+import { useNotificationActions } from "@/app/(app)/NotificationsProvider";
 import { markNotificationReadAction } from "./actions";
 
 export function useMarkRead(): (id: string) => Promise<boolean> {
-  const saveRead = useNotificationsLive()?.saveRead;
+  const saveRead = useNotificationActions()?.saveRead;
   return useCallback(
     async (id) => {
       const save = () => markNotificationReadAction(id);
