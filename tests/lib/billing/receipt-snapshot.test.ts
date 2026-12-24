@@ -89,6 +89,13 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
     expect(rows(corrected).Adjustment).toContain("later corrected");
   });
 
+  it("the Client row is the legal name frozen at issue, whatever the client is called now", () => {
+    const now = { studioName: "x", studioContactEmail: null, clientName: "x", documentClientName: "Edited Later", timezone: "UTC" };
+    const client = (over: Record<string, unknown>) => rows(buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued(over), null, now)!).Client;
+    expect(client({ client_legal_name: "Issued Legal Name" })).toBe("Issued Legal Name");
+    expect(client({ client_legal_name: null })).toBeUndefined();
+  });
+
   it("refuses a snapshot whose tax lines do not add up, or that is missing a required fact", () => {
     expect(parseReceiptSnapshot(raw({ tax_lines: [{ label: "hst", rate_milli_pct: 13000, tax_cents: 1 }] }))).toBeNull();
     expect(parseReceiptSnapshot(raw({ v: "2" }))).toBeNull();
