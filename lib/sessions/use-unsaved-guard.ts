@@ -68,6 +68,11 @@ function askFirst(proceed: () => void) {
   first?.attempt.current(proceed, registry.size);
 }
 
+export function leaveOrAsk(proceed: () => void): void {
+  if (registry.size === 0) proceed();
+  else askFirst(proceed);
+}
+
 function installCoordinator(): () => void {
   let confirmed = false;
   let confirmedTimer: ReturnType<typeof setTimeout> | undefined;

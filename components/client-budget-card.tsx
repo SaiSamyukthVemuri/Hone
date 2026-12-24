@@ -6,6 +6,7 @@ import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, type NoteDraftFields, type NoteDraftKey, type NoteDraftSaveResult, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { PROFILE_TEXT_ACTION, ProfileKeyValue } from "@/components/profile-panel";
 import {
   CLIENT_BUDGET_LEVELS,
@@ -99,6 +100,7 @@ export function ClientBudgetCard({
     setLevel(committed.current.level);
   }
   const locked = busy || draft.opBusy;
+  const typed = level !== committed.current.level || budgetText !== committed.current.notes;
   const [restoredAt, setRestoredAt] = useState<string | null>(start && !start.unsaved ? start.savedAt : null);
   const [yourVersion, setYourVersion] = useState<{ level: ClientBudgetLevel | null; notes: string } | null>(null);
   function chooseLevel(next: ClientBudgetLevel | null) {
@@ -146,6 +148,7 @@ export function ClientBudgetCard({
       aria-labelledby="client-budget-heading"
       className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4"
     >
+      <ChartLeaveGuard dirty={typed && !draftActions} />
       <input type="hidden" name="client_id" value={clientId} />
       <input type="hidden" name="budget_level" value={level ?? ""} />
       <input type="hidden" name="draft_generation" value={draft.generation() ?? ""} />

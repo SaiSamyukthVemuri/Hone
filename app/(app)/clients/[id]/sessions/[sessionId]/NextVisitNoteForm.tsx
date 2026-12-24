@@ -4,6 +4,7 @@ import { useRef, useState, useTransition } from "react";
 import { useRegisterVisitSaver, useVisitSave, type SaveOutcome } from "@/components/charting-visit-save";
 import type { NextSessionNoteResult } from "./actions";
 import { useReportVisitDraft } from "@/components/charting-visit-draft";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 
 type Status =
   | { kind: "idle" }
@@ -31,10 +32,11 @@ export function NextVisitNoteForm({
   const [edits, setEdits] = useState(0);
   const revision = useRef(0);
   const visit = useVisitSave();
+  const unsaved = status.kind === "dirty" || status.kind === "saving" || status.kind === "error" || status.kind === "stale";
   useReportVisitDraft("next-visit-note", {
     machine: null,
     draftAreas: [],
-    unsaved: status.kind === "dirty" || status.kind === "saving" || status.kind === "error" || status.kind === "stale",
+    unsaved,
     attention: status.kind === "error" || status.kind === "stale",
     activity: `${note.length}:${edits}`,
   });
@@ -94,6 +96,7 @@ export function NextVisitNoteForm({
 
   return (
     <div ref={rootRef} className="flex flex-col gap-3">
+      <ChartLeaveGuard dirty={unsaved} />
       <textarea
         rows={2}
         value={note}
