@@ -1,6 +1,8 @@
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import "server-only";
 import { cache } from "react";
+import { commissionAccess } from "@/lib/commissions/server";
+import { COMMISSION_SETTINGS_PATH } from "@/lib/commissions/words";
 import { studioTaxesEnabled } from "@/lib/billing/tax/settings-card-server";
 import { resolveSettingsNavWithReachable } from "./nav";
 
@@ -84,6 +86,16 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     order: 20,
   },
   { id: "team", group: "studio", label: "Team", href: "/settings/team", roles: OWNER, order: 30 },
+  {
+    id: "commissions",
+    group: "studio",
+    label: "Commissions",
+    href: COMMISSION_SETTINGS_PATH,
+    roles: OWNER,
+    visibleWhen: async ({ studio }) => (await commissionAccess(studio.id)).available,
+    reachableWhenHidden: false,
+    order: 31,
+  },
   {
     id: "booking",
     group: "studio",

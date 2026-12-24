@@ -15,6 +15,10 @@ function sql(path: string) {
 }
 
 it("refuses a populated Books downgrade and rehearses both directions without persisting DDL", async () => {
+  const downCommands = sql("rollbacks/0621_commission_commands.down.sql");
+  const downTracking = sql("rollbacks/0620_commission_tracking.down.sql");
+  const upTracking = sql("migrations/0620_commission_tracking.sql");
+  const upCommands = sql("migrations/0621_commission_commands.sql");
   const down2 = sql("rollbacks/0570_practice_books_v2.down.sql");
   const down1 = sql("rollbacks/0569_practice_expenses.down.sql");
   const up1 = sql("migrations/0569_practice_expenses.sql");
@@ -47,6 +51,9 @@ it("refuses a populated Books downgrade and rehearses both directions without pe
     expect(initial.commands).toHaveLength(2);
     expect(initial.published).toBe(false);
     expect(initial.policies).toHaveLength(3);
+    await client.query("set local hone.commissions_rollback_confirmed = 'yes'");
+    await client.query(downCommands);
+    await client.query(downTracking);
     await client.query("savepoint refusal");
     await expect(client.query(down2)).rejects.toMatchObject({
       code: "23514", message: expect.stringContaining("practice_books_v2 rollback: data exists"),
@@ -63,6 +70,8 @@ it("refuses a populated Books downgrade and rehearses both directions without pe
     await client.query(up1);
     expect(await state()).toEqual(intermediate);
     await client.query(up2);
+    await client.query(upTracking);
+    await client.query(upCommands);
     expect(await state()).toEqual(initial);
     await client.query("rollback");
     expect((await client.query(category, [owner.studioId])).rows).toEqual([{ label: "Retail" }]);

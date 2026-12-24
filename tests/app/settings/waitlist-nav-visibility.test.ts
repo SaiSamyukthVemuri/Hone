@@ -93,6 +93,7 @@ vi.mock("@/lib/supabase/server", () => ({
     };
   },
 }));
+vi.mock("@/lib/commissions/server", () => ({ commissionAccess: async () => ({ available: false, enabled: false, ownEarnings: false }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     throw new Error("service-role client used by Settings layout");

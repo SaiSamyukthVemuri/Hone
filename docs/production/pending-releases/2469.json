@@ -1,0 +1,11 @@
+{
+  "pr": 2469,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0620_commission_tracking.sql",
+    "supabase/migrations/0621_commission_commands.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The commission pages read tables and call functions that 0620 and 0621 create.",
+  "release_receipt": "01-ops/2469-release-receipt.json"
+}
