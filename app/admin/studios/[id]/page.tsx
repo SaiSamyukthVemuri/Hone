@@ -8,6 +8,7 @@ import {
   type StudioModeRow,
   type StudioPaymentStatus,
 } from "@/lib/payments/admin-payment-status";
+import { buttonClasses } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { loadStudioCommercial } from "@/lib/commercial/server";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
@@ -218,6 +219,14 @@ export default async function AdminStudioPage({
           Aggregate counts only, no client names, contact details, or clinical
           content are shown here.
         </p>
+      </section>
+
+      <section className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
+        <div>
+          <h2 className="text-lg font-semibold tracking-tight">Support access</h2>
+          <p className="mt-1 max-w-prose text-sm text-fg-muted">Ask the owner to let you look at the schedule, the settings or the messages sent.</p>
+        </div>
+        <Link href={`/admin/studios/${studio.id}/support`} className={buttonClasses()}>Open support access</Link>
       </section>
 
       <Suspense fallback={<p role="status">Loading studio activity…</p>}>

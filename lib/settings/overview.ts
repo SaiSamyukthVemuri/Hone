@@ -16,7 +16,7 @@ const categories = [
   { name: "Client forms & care", ids: ["studio-client-portal", "consent", "forms-intake-preview", "forms-postcare", "forms-cancellation-policy"] },
   { name: "Studio & team", ids: ["studio-details", "team", "subscription", "calendar-display", "launch"] },
   { name: "Services & machines", ids: ["services", "machines", "care-shortcuts"] },
-  { name: "Connections & data", ids: ["integrations-google", "integrations-marketing", "import", "data"] },
+  { name: "Connections & data", ids: ["integrations-google", "integrations-marketing", "import", "data", "support-access"] },
   { name: "My profile", ids: ["profile-details", "profile-availability", "profile-sounds", "settings-calendar-feed", "settings-google-calendar-own"] },
 ];
 

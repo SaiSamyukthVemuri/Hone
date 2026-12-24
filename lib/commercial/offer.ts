@@ -49,6 +49,20 @@ export type StudioForm = {
   freeThrough: string;
 };
 export type StudioField = keyof StudioForm;
+
+export function offerFields(offer: Offer): Pick<StudioForm, "plan" | "customSeats" | "practitioners" | "receptionists" | "arrangement" | "freeThrough"> {
+  const seats = PLANS[offer.plan];
+  return {
+    plan: offer.plan, customSeats: offer.practitioners !== seats.practitionerLimit || offer.receptionists !== seats.receptionistLimit,
+    practitioners: String(offer.practitioners), receptionists: String(offer.receptionists), arrangement: offer.arrangement, freeThrough: offer.freeThrough ?? "",
+  };
+}
+
+export const FREE_DAYS_MAX = 5 * 365;
+export function lastFreeDay(days: string, timezone: string, now: Date): string | null {
+  const count = /^\d{1,4}$/.test(days) ? Number(days) : 0;
+  return timezone && count >= 1 && count <= FREE_DAYS_MAX ? addDays(localDateString(now, timezone), count) : null;
+}
 export type FieldErrors = Partial<Record<StudioField, string>>;
 
 export const EMPTY_FORM: StudioForm = {
