@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DASHBOARD_WITH_ROWS } from "./dashboard/helpers/dashboard-source";
 
 // PR #228: mobile/iPad UX stabilization pins. The behavior is proven
 // by the browser lane (e2e/mobile-ux.spec.ts); these pins keep the
@@ -271,7 +272,7 @@ describe("SIGNOUT-01: the Sign out submit path never unmounts its own form", () 
 // once, inside the Today appointment card.
 describe("combined Today workflow (replaces the Daily Prep Brief card)", () => {
   it("the appointment card wraps cleanly on phones (no nowrap, no fixed widths)", () => {
-    const PAGE = read("app/(app)/dashboard/page.tsx");
+    const PAGE = DASHBOARD_WITH_ROWS;
     const row = PAGE.slice(
       PAGE.indexOf("function AppointmentRow("),
       PAGE.indexOf("function AppointmentStatusPill("),
