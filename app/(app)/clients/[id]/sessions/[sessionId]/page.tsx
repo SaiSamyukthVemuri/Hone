@@ -10,6 +10,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { FromLastVisitBand } from "@/components/from-last-visit-band";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
+import { loadLinkableVisits } from "@/lib/sessions/link-chart-candidates";
 import {
   getClientById,
   sessionPerformerName,
@@ -35,7 +36,7 @@ import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
 import { AftercareExplainedToggle } from "@/app/(app)/records/record-forms";
 import { markAftercareExplainedAction } from "@/app/(app)/records/actions";
-import { todayInTz } from "@/lib/booking/tz";
+import { resolveTimeFormat, todayInTz } from "@/lib/booking/tz";
 import { getAuthoritativeSessionPaymentAmount } from "@/lib/billing/authoritative-session-payment";
 import { getAppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate-server";
 import {
@@ -501,7 +502,7 @@ export default async function SessionDetailPage({
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
 
-  const [chartingInitialView, pinned, chartPaymentState] = await Promise.all([
+  const [chartingInitialView, pinned, chartPaymentState, linkableVisits] = await Promise.all([
     chartingViewForPage(async () => {
       const {
         data: { user: authUser },
@@ -513,6 +514,16 @@ export default async function SessionDetailPage({
       ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
           .then((states) => states.get(linkedAppointmentId) ?? null)
           .catch(() => null)
+      : null,
+    isOwner && !linkedAppointmentId && !isFinalized
+      ? createClient().then((db) => loadLinkableVisits(db, {
+          studioId: studio.id,
+          clientId: id,
+          practitionerId: session.practitioner_id,
+          chartStartedAt: session.started_at,
+          timezone: studio.timezone,
+          timeFormat: resolveTimeFormat(studio),
+        }))
       : null,
   ]);
   domainSpan.end();
@@ -999,7 +1010,14 @@ export default async function SessionDetailPage({
 
       <ChartPaymentDue due={dueSummary} />
       <ChartFinishCheckout />
-      {isOwner && !linkedAppointmentId && !isFinalized && <ChartUnlinkedCheckout />}
+      {isOwner && !linkedAppointmentId && !isFinalized && (
+        <ChartUnlinkedCheckout
+          sessionId={session.id}
+          clientId={id}
+          visits={linkableVisits}
+          pricePaidRecorded={(session.price_paid_cents ?? 0) > 0}
+        />
+      )}
       {!isFinalized && <ChartActionBar states={states} finish={chartFinish} />}
       </div>
       {isOwner && sessionPaymentEligibility && (
