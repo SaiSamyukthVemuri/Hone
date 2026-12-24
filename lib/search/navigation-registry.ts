@@ -1060,6 +1060,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform rollout control, cross-studio.",
   },
   {
+    route: "/admin/studios",
+    reason: "Platform directory of all studios, cross-studio.",
+  },
+  {
     route: "/admin/studios/new",
     reason: "Platform studio provisioning, cross-studio.",
   },

@@ -60,7 +60,7 @@ describe("shows operational metadata + aggregate counts + setup flags", () => {
     expect(PAGE).toMatch(/account ids are redacted/);
     expect(PAGE).toMatch(/Aggregate counts only/);
   });
-  it("links back to the overview", () => {
-    expect(PAGE).toMatch(/href="\/admin"/);
+  it("links back to the directory", () => {
+    expect(PAGE).toMatch(/href="\/admin\/studios"/);
   });
 });

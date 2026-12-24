@@ -7,11 +7,12 @@ import { NAV_ROW_FEEDBACK, cx } from "@/components/ui/control-base";
 
 const PAGES = [
   { href: "/admin", label: "Overview" },
+  { href: "/admin/studios", label: "Studios" },
   { href: "/admin/onboarding", label: "Onboarding" },
+  { href: "/admin/revenue", label: "Revenue" },
+  { href: "/admin/taxes", label: "Taxes" },
   { href: "/admin/ops-alerts", label: "Operations" },
   { href: "/admin/texting-requests", label: "Texting requests" },
-  { href: "/admin/taxes", label: "Taxes" },
-  { href: "/admin/revenue", label: "Revenue" },
   { href: "/admin/rollouts", label: "Feature rollouts" },
   { href: "/admin/audit", label: "Audit log" },
 ] as const;

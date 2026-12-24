@@ -45,7 +45,7 @@ export default async function OnboardingPage() {
       ) : null}
       {waiting.length > 0 ? <Section title="Waiting for the owner" count={waiting.length}>{waiting.map((row) => <StudioRow key={row.id} row={row} />)}</Section> : null}
       {accepted.length > 0 ? <Section title="Accepted" count={accepted.length}>{accepted.map((row) => <StudioRow key={row.id} row={row} />)}</Section> : null}
-      {total > BOARD_LIMIT ? <p className="text-xs text-fg-muted">The newest {BOARD_LIMIT} of {total} are shown. Open an older studio from Overview.</p> : null}
+      {total > BOARD_LIMIT ? <p className="text-xs text-fg-muted">The newest {BOARD_LIMIT} of {total} are shown. Open an older studio from Studios.</p> : null}
     </div>
   );
 }

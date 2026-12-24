@@ -173,7 +173,7 @@ export default async function AdminStudioPage({
   return (
     <div className="flex max-w-3xl flex-col gap-8">
       <div>
-        <Link href="/admin" className="text-sm text-fg-muted hover:text-fg">Overview</Link>
+        <Link href="/admin/studios" className="text-sm text-fg-muted hover:text-fg">Studios</Link>
         <PageHeader
           className="mt-2"
           title={studio.name}
