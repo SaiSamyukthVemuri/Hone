@@ -199,9 +199,11 @@ export default async function AdminStudioPage({
 
       <AgreementSection studioId={studio.id} commercial={commercial} frontDesk={frontDesk} />
 
-      <Suspense fallback={<p role="status">Loading the subscription…</p>}>
-        <SubscriptionSection studioId={studio.id} />
-      </Suspense>
+      {!commercial || commercial.paidPlan || commercial.canceled ? (
+        <Suspense fallback={<p role="status">Loading the subscription…</p>}>
+          <SubscriptionSection studioId={studio.id} />
+        </Suspense>
+      ) : null}
 
       <section>
         <h2 className="mb-3 text-lg font-semibold tracking-tight">Counts</h2>

@@ -50,9 +50,9 @@ export default async function LeadsPage({ searchParams }: { searchParams?: Promi
   return (
     <div className="flex flex-col gap-10">
       <PageHeader title="Leads" description="Demo requests and early-access signups from the website." />
+      <LeadAlertsCard config={leadAlertConfigurationStatus()} view={alerts} retryNotice={leadAlertRetryNoticeFrom(params.leadAlertRetry)} />
       <DemoRequestsSection rows={demoRequests} alerts={alerts} />
       <WaitlistSection rows={waitlist} total={total} alerts={alerts} />
-      <LeadAlertsCard config={leadAlertConfigurationStatus()} view={alerts} retryNotice={leadAlertRetryNoticeFrom(params.leadAlertRetry)} />
     </div>
   );
 }
@@ -91,9 +91,9 @@ function WaitlistSection({
   return (
     <SectionShell
       title="Waitlist"
-      subtitle={`${total} total. Latest ${rows.length} shown.`}
+      subtitle={rows.length === 0 ? "Nobody has signed up yet." : `${total} total. Latest ${rows.length} shown.`}
     >
-      <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+      <div hidden={rows.length === 0} className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="min-w-full text-sm">
           <thead className="bg-surface-sunken text-left text-xs uppercase tracking-wider text-fg-muted">
             <tr>
@@ -133,8 +133,8 @@ function DemoRequestsSection({
   alerts: LeadAlertsView;
 }) {
   return (
-    <SectionShell id="demo-requests" title="Demo requests" subtitle={`Latest ${rows.length} shown.`}>
-      <div className="overflow-x-auto rounded-lg border border-line bg-surface">
+    <SectionShell id="demo-requests" title="Demo requests" subtitle={rows.length === 0 ? "No requests yet." : `Latest ${rows.length} shown.`}>
+      <div hidden={rows.length === 0} className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="min-w-full text-sm">
           <thead className="bg-surface-sunken text-left text-xs uppercase tracking-wider text-fg-muted">
             <tr>

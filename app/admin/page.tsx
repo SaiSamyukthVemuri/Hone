@@ -51,8 +51,8 @@ function Items({ list }: { list: Attention[] }) {
         const urgency = URGENCY[item.tone];
         return (
           <li key={item.key} className={cx("relative flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 text-sm", INTERACTIVE_ROW)}>
-            <Link href={item.href} className={cx("min-w-0 flex-1 basis-56 truncate font-medium", COVER_LINK)}>{item.title}</Link>
-            <span className="flex flex-wrap gap-x-4 text-fg-muted">
+            <Link href={item.href} className={cx("min-w-0 flex-1 truncate font-medium", COVER_LINK)}>{item.title}</Link>
+            <span className={cx("order-last flex basis-full flex-wrap gap-x-4 text-fg-muted sm:order-none sm:basis-auto", item.facts.length === 0 && "hidden")}>
               {item.facts.map((fact) => <span key={fact.text}>{fact.text}{fact.at ? <> <FormattedDateTime iso={fact.at} format="date" /></> : null}</span>)}
             </span>
             {urgency ? <StatusPill tone={urgency.tone}>{urgency.label}</StatusPill> : null}

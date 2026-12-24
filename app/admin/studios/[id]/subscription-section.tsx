@@ -46,9 +46,9 @@ export async function SubscriptionSection({ studioId }: { studioId: string }) {
           <h3 className="mb-2 mt-4 text-sm font-medium">Latest invoices</h3>
           <ul className={LIST}>
             {billing.invoices.map((invoice) => (
-              <li key={invoice.id} className="flex flex-wrap items-center gap-x-6 gap-y-1 px-4 py-2 text-sm">
-                <span className="w-28"><FormattedDateTime iso={new Date(invoice.date * 1000).toISOString()} format="date" /></span>
-                <span className="w-24 tabular-nums">{subscriptionMoney(invoice.total, invoice.currency)}</span>
+              <li key={invoice.id} className="flex items-center gap-x-4 px-4 py-2 text-sm sm:gap-x-6">
+                <span className="sm:w-28"><FormattedDateTime iso={new Date(invoice.date * 1000).toISOString()} format="date" /></span>
+                <span className="tabular-nums sm:w-24">{subscriptionMoney(invoice.total, invoice.currency)}</span>
                 <span className="flex-1 text-fg-muted">{INVOICE[invoice.status]}</span>
                 <StripeLink live={live} kind="invoices" id={invoice.id}>Stripe</StripeLink>
               </li>
