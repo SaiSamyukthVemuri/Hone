@@ -455,7 +455,7 @@ test("a machine or mode switch discards the draft, and an out-of-service unit re
     const beforeInStudio = (await readingsInStudio(seed.studioId)).length;
     await page.getByTestId("save-treatment-area").click({ timeout: T });
     await expect(
-      page.getByRole("alert").filter({ hasText: /not registered to this studio/i }),
+      page.getByRole("alert").filter({ hasText: /not available in this studio/i }),
     ).toBeVisible({ timeout: T });
     expect(
       await blockCountOf(second.sessionId),

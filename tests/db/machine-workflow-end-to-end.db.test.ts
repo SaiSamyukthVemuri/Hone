@@ -24,10 +24,10 @@ import {
   readRememberedMachine,
   readingsForBlock,
   recordSetupGroup,
-  registerStudioMachine,
   rememberMachine,
   retireStudioMachine,
   type MachineDb,
+  type MachineOutcome,
 } from "@/lib/machines/machine-queries";
 import { listStudioDevices } from "@/lib/machines/studio-devices";
 import {
@@ -314,6 +314,21 @@ async function registerSynthetic(
     if (!made.ok) throw new Error(made.error);
     return made.value;
   });
+}
+
+// The app no longer calls this command; the database still offers it to an owner, and these cases need a synthetic unit.
+async function registerStudioMachine(
+  db: MachineDb,
+  input: { studioId: string; profileId: string; profileVersion: number; displayName: string },
+): Promise<MachineOutcome<string>> {
+  const { data, error } = await db.rpc("register_studio_machine", {
+    p_studio_id: input.studioId,
+    p_machine_profile_id: input.profileId,
+    p_machine_profile_version: input.profileVersion,
+    p_display_name: input.displayName,
+    p_installed_options: [],
+  });
+  return error ? { ok: false, error: error.message } : { ok: true, value: String(data) };
 }
 
 /**
@@ -1479,7 +1494,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
         profileId: SYNTH.profileId,
         profileVersion: SYNTH.version,
         displayName: "Room 1",
-        installedOptions: [],
       }),
     ).then((r) => (r.ok ? r.value : ""));
     expect(machineId).not.toBe("");
@@ -1617,7 +1631,6 @@ describe("0223 · guidance never offers the session on screen back as history", 
         profileId: SYNTH.profileId,
         profileVersion: SYNTH.version,
         displayName: "Room 1",
-        installedOptions: [],
       }),
     ).then((r) => (r.ok ? r.value : ""));
 
