@@ -12,7 +12,6 @@ import {
   seedPinnedNote,
   sql,
   chartingRolloutEnabledFor,
-  enrollStudioInChartingRollout,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { sessionPaymentRegion } from "../e2e-payment/helpers/checkout-flow";
@@ -65,9 +64,9 @@ async function storedView(email: string): Promise<string | null> {
   const rows = await sql<{ v: string | null }>(`select raw_user_meta_data->>'charting_view' as v from auth.users where email = $1`, [email]);
   return rows[0]?.v ?? null;
 }
-test("an owner outside the machine rollout can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
+test("a new studio owner without pilot enrollment can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
-  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
@@ -192,7 +191,7 @@ test("an owner outside the machine rollout can switch, keep drafts and remember 
 });
 test("multi-block and edit and re-save: two areas saved in New read in Current; an edit in either view reads in the other after a reload", async ({ page }) => {
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
@@ -247,7 +246,7 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
 test("Focus reuses native settings for another area and the exact machine and readings survive reopening", async ({ page }, testInfo) => {
   test.skip(!["chromium", "desktop-chromium"].includes(testInfo.project.name), "database persistence is covered once on the desktop project");
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const profile = "dectro-apilus:junior-3g";
   const version = 3;
@@ -285,9 +284,7 @@ test("Focus reuses native settings for another area and the exact machine and re
   const sourceArea = page.getByRole("button", { name: "Chin", exact: true });
   await sourceArea.click();
   const select = page.getByTestId("machine-select");
-  const open = page.getByTestId("machine-first-open");
-  await expect(select.or(open)).toBeVisible({ timeout: T });
-  if (await open.isVisible()) await open.click();
+  await expect(select).toBeVisible({ timeout: T });
   await select.selectOption(deviceId);
   await expect(page.getByTestId("machine-mode-thermolysis")).toHaveAttribute("aria-pressed", "true");
   await page.getByTestId(`machine-mode-${mode}`).click();
@@ -330,7 +327,7 @@ test("Focus reuses native settings for another area and the exact machine and re
 
 test("history: sessions saved before the machine-first model, and an older machine block, open and read the same in both views", async ({ page }) => {
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const { blockId: legacyId } = await seedE2eLegacyBlock(seed, sessionId, { primaryArea: "Chin", sortOrder: 0 });
   const { blockId: thermoId } = await seedE2eChartedThermolysisBlock(seed, sessionId, {
@@ -376,7 +373,7 @@ test("history: sessions saved before the machine-first model, and an older machi
 });
 test("next-visit note: saved in one view, shown and recalled in the other", async ({ page }) => {
   const seed = await seedE2eStudio();
-  await enrollStudioInChartingRollout(seed.studioId);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const previousNote = "Synthetic previous visit note";
   const caution = "Synthetic caution on the left chin";
@@ -399,7 +396,7 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   await page.goto(url);
-  await expect(page.getByTestId("charting-view-toggle"), "the switch must exist: the studio must be enrolled in the platform rollout").toBeVisible({ timeout: T });
+  await expect(page.getByTestId("charting-view-toggle"), "the view switch is available without enrollment").toBeVisible({ timeout: T });
   const previousNoteText = page.getByText(previousNote, { exact: true });
   const previousVisitLink = page.getByTestId("from-last-visit-link");
   const cautions = page.getByTestId("previous-treatment-cautions");
@@ -444,10 +441,10 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await expect(page.getByPlaceholder(/Upper lip: start lower/)).toHaveValue("from Current: keep the same settings", { timeout: T });
   await expectTouchFloorAndNoOverflow(page, "new, next-visit note");
 });
-test("outside the machine rollout, practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
+test("without pilot enrollment, practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
-  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const member = await seedE2eMember(seed);

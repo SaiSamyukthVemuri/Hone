@@ -2,7 +2,8 @@ import { test, expect, type Frame, type Locator, type Page } from "@playwright/t
 import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import path from "node:path";
-import Stripe from "stripe";
+import type Stripe from "stripe";
+import { openStripeTestClient } from "../scripts/lib/stripe-test-client.mjs";
 import { sql } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import {
@@ -42,7 +43,7 @@ let stripeClient: Stripe | null = null;
 function stripe(): Stripe {
   const key = process.env.HONE_BILLING_STRIPE_SECRET_KEY ?? "";
   if (!key.startsWith("sk_test_")) throw new Error("the paid signup spec runs only with a Stripe test key");
-  stripeClient ??= new Stripe(key);
+  stripeClient ??= openStripeTestClient(key);
   return stripeClient;
 }
 

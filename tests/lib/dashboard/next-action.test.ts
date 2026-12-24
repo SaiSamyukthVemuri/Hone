@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { resolveNextAction } from "@/lib/dashboard/next-action";
+import { DASHBOARD_WITH_ROWS } from "../../app/dashboard/helpers/dashboard-source";
 const base = {
   clientId: "c1",
   appointmentId: "a1",
@@ -71,10 +72,7 @@ describe("resolveNextAction", () => {
   });
 });
 describe("dashboard wiring (source pins)", () => {
-  const PAGE = readFileSync(
-    join(process.cwd(), "app/(app)/dashboard/page.tsx"),
-    "utf8",
-  );
+  const PAGE = DASHBOARD_WITH_ROWS;
   const RESOLVER = readFileSync(
     join(process.cwd(), "lib/dashboard/next-action.ts"),
     "utf8",
@@ -82,10 +80,14 @@ describe("dashboard wiring (source pins)", () => {
   it("the row resolves and renders the primary action", () => {
     expect(PAGE).toMatch(/resolveDayNextAction\(\{/);
     const ACTIONS = readFileSync(join(process.cwd(), "app/(app)/dashboard/visit-actions.tsx"), "utf8");
-    expect(PAGE).toMatch(/nextAction=\{nextAction\.href !== chartHref/);
+    expect(PAGE).toContain('const finishVisit = nextAction.label === "Finish visit" ? nextAction : null;');
+    expect(PAGE).toContain('const otherStep = nextAction.href !== chartHref && !finishVisit ? nextAction : null;');
+    expect(PAGE).toMatch(/<VisitActionRow[\s\S]*?finishVisit=\{isOwner \? null : finishVisit\}/);
+    expect(PAGE).toMatch(/<VisitLinks[\s\S]*?nextAction=\{/);
     expect(ACTIONS).toMatch(/\{nextAction\.label\}/);
     expect(ACTIONS).toMatch(/href=\{nextAction\.href\}/);
-    expect(PAGE).toMatch(/\{nextAction\.chip\}/);
+    expect(PAGE).toMatch(/const chip = nextAction\.chip \?\? /);
+    expect(PAGE).toMatch(/\{chip\}/);
   });
   it("linked-session facts come from two batched studio-scoped reads", () => {
     expect(PAGE).toMatch(

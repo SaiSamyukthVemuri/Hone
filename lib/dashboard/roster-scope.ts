@@ -26,6 +26,14 @@ export function filterByRosterScope<T extends { practitioner: { id: string } | n
   return scope === "everyone" ? [...rows] : rows.filter((r) => r.practitioner?.id === viewerId);
 }
 
+export function rosterVisits<T extends { status: string; practitioner: { id: string } | null }>(
+  rows: readonly T[],
+  scope: RosterScope,
+  viewerId: string,
+): T[] {
+  return filterByRosterScope(rows.filter((r) => r.status !== "cancelled"), scope, viewerId);
+}
+
 export function practitionerFilterForScope(scope: RosterScope, viewerId: string): string | null {
   return scope === "mine" ? viewerId : null;
 }
