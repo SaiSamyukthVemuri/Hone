@@ -20,6 +20,19 @@
   }
 }
 
+/* Dashboard lists: a computer, and a tablet held either way, move a list inside its own
+ * panel. A phone, also one held sideways, moves the page. today-position.ts asks the same. */
+@custom-variant panel {
+  @media (width >= 64rem), ((width >= 40rem) and (height >= 40rem)) {
+    @slot;
+  }
+}
+@custom-variant page {
+  @media (width < 40rem), ((width < 64rem) and (height < 40rem)) {
+    @slot;
+  }
+}
+
 :root {
   --background: #ffffff;
   --foreground: #17211f;
@@ -247,6 +260,40 @@
   --hone-duration-press: 120ms; /* acknowledgement — must feel instant */
   --hone-duration-ui: 180ms; /* ordinary visual state change */
   --hone-duration-overlay: 240ms; /* dialogs, sheets and drawers opening */
+}
+
+/* A dashboard list that moves inside its own panel, on the screens of the "panel" variant.
+ * The bar is always drawn there: a list that hides its bar reads as a list that ends.
+ * Firefox has no ::-webkit-scrollbar and gets the standard thin bar. The page scripts keep
+ * the row being read in place, so the browser must not correct the same change twice. */
+@media (width >= 64rem), ((width >= 40rem) and (height >= 40rem)) {
+  .panel-scroll {
+    overflow-y: auto;
+    overflow-anchor: none;
+    scroll-padding-block: 0.75rem;
+  }
+  @media (scripting: enabled) {
+    .panel-scroll[data-placing] {
+      visibility: hidden;
+    }
+  }
+  .panel-scroll::-webkit-scrollbar {
+    width: 0.625rem;
+  }
+  .panel-scroll::-webkit-scrollbar-thumb {
+    border: 0.1875rem solid transparent;
+    border-radius: 999px;
+    background: var(--color-line-strong) content-box;
+  }
+  .panel-scroll::-webkit-scrollbar-thumb:hover {
+    background-color: var(--color-neutral-400);
+  }
+  @supports not selector(::-webkit-scrollbar) {
+    .panel-scroll {
+      scrollbar-width: thin;
+      scrollbar-color: var(--color-line-strong) transparent;
+    }
+  }
 }
 
 /* Shared transitions for components/ui/*. Scoped to marker classes rather than
