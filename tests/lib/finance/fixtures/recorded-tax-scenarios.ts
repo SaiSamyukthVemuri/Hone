@@ -76,6 +76,12 @@ export const SCENARIOS: Scenario[] = [
     rows: { appointment_settlements: [taxed("still_owes", 10000, 1300)] } },
 ];
 
+// 0622: $50 of a $113 fee was recorded first, and the $63 left has its own bill naming that record.
+const balanceBill = (over: Row = {}): Row => bill({ total_cents: 6300, subtotal_cents: 5575, tax_cents: 725, opening_settlement_id: "st1", ...over });
+const afterPartPayment: Rows = {
+  appointment_settlements: [taxed("paid_cash", 4425, 575)], visit_bills: [balanceBill()],
+  sale_tax_lines: [line(575), line(725, { id: "l2", sale_kind: "visit_bill", sale_id: "b1" })],
+};
 const EXAMPLE = { total: 11300, paid: 5000, owed: 6300, text: "Total $113.00 · Paid $50.00 · Balance owing $63.00" };
 
 export const PART_PAID_SCENARIOS: Scenario[] = [
@@ -100,6 +106,26 @@ export const PART_PAID_SCENARIOS: Scenario[] = [
       appointment_settlements: [taxed("paid_cash", 4425, 575)], sale_tax_lines: [line(575)] } },
   { name: "$50 cash beside a card charge still pending", owed: "not_established", collected: 5000, tax: null,
     rows: { ...billedVisit, visit_external_payments: [cash(5000)], payment_charge_attempts: [onBill({ amount_cents: 6300, status: "pending_stripe" })] } },
+  { name: "a balance bill with nothing on it yet", owed: 6300, collected: 5000, tax: "Service $100.00 + HST $13.00, less $50.00 already settled", part: EXAMPLE,
+    rows: afterPartPayment },
+  { name: "$50 recorded first, then $20 cash on the balance", owed: 4300, collected: 7000, tax: "Service $100.00 + HST $13.00, less $70.00 already settled", part: { total: 11300, paid: 7000, owed: 4300, text: "Total $113.00 · Paid $70.00 · Balance owing $43.00" },
+    rows: { ...afterPartPayment, visit_external_payments: [cash(2000)] } },
+  { name: "$50 recorded first, then a $63 transfer nobody has confirmed", owed: 6300, collected: 5000, tax: "Service $100.00 + HST $13.00, less $50.00 already settled", part: { ...EXAMPLE, text: `${EXAMPLE.text} · Payment not confirmed $63.00` },
+    rows: { ...afterPartPayment, visit_external_payments: [pendingTransfer(6300)] } },
+  { name: "$50 recorded first, then the $63 balance by card", owed: 0, collected: 11300, tax: null,
+    rows: { ...afterPartPayment, payment_charge_attempts: [onBill({ amount_cents: 6300 })] } },
+  { name: "$50 recorded first, $40 more, then $10 of that handed back", owed: 2300, collected: 9000, tax: "Service $100.00 + HST $13.00, less $90.00 already settled", part: { total: 11300, paid: 9000, owed: 2300, text: "Total $113.00 · Paid $90.00 · Refunded $10.00 · Balance owing $23.00" },
+    rows: { ...afterPartPayment, visit_external_payments: [cash(4000)], payment_refunds: [returned(1000)] } },
+  { name: "$50 recorded first, $40 more, then the price reduced by $11.30", owed: 2300, collected: 9000, tax: "Service $90.00 + HST $11.70, less $78.70 already settled", part: { total: 10170, paid: 7870, owed: 2300, text: "Total $101.70 · Paid $78.70 · Balance owing $23.00" },
+    rows: { ...afterPartPayment, visit_external_payments: [cash(4000)],
+      visit_bills: [balanceBill({ superseded_at: "2026-10-02T00:00:00Z" }), balanceBill({ id: "b2", supersedes_id: "b1", total_cents: 5170, subtotal_cents: 4575, tax_cents: 595 })],
+      payment_refunds: [{ ...returned(1130), kind: "price_reduction" }] } },
+  { name: "$50 of an untaxed $113 fee recorded first, then $20 cash", owed: 4300, collected: 7000, tax: null, part: { total: 11300, paid: 7000, owed: 4300, text: "Total $113.00 · Paid $70.00 · Balance owing $43.00" },
+    rows: { appointment_settlements: [settled("paid_cash", 5000, { quoted_amount_cents: 11300 })], visit_external_payments: [cash(2000)],
+      visit_bills: [balanceBill({ tax_settings_id: null, subtotal_cents: null, tax_cents: null })] } },
+  { name: "$0 recorded first, then $20 cash", owed: 9300, collected: 2000, tax: null, part: { total: 11300, paid: 2000, owed: 9300, text: "Total $113.00 · Paid $20.00 · Balance owing $93.00" },
+    rows: { appointment_settlements: [settled("paid_cash", 0, { quoted_amount_cents: 11300 })], visit_external_payments: [cash(2000)],
+      visit_bills: [balanceBill({ total_cents: 11300, tax_settings_id: null, subtotal_cents: null, tax_cents: null })] } },
   { name: "$50 recorded in another currency", owed: "not_established", collected: 0, tax: null,
     rows: { appointment_settlements: [settled("paid_cash", 5000, { currency: "usd" })] } },
   { name: "$50 of a taxed fee whose recorded tax cannot be read", owed: "not_established", collected: 5000, tax: null,

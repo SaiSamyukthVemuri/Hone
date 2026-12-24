@@ -283,6 +283,7 @@ export async function evaluateFinishedVisits(
     const cards = cardsByAppt.get(a.id) ?? [];
     const firstCharged = cards.find((c) => c.status === "succeeded");
     if (!billed.has(a.id) && firstCharged && firstCharged.refundStatus !== "succeeded") continue;
+    const cardHoldsMoney = cards.some((c) => c.status === "succeeded" && (c.refundAmountCents ?? 0) < (c.amountCents ?? 0));
     const c = Array.isArray(a.clients) ? a.clients[0] : a.clients;
     const quote = result.kind === "owed" ? result.quoteCents : 0;
     const bill = billed.get(a.id);
@@ -302,7 +303,8 @@ export async function evaluateFinishedVisits(
       settledCents: result.kind === "owed" ? totalCents - result.outstandingCents : 0,
       partPaid: result.kind !== "owed" ? null : bill ? billedPartPaid(bill, result.outstandingCents) : partPaid({ totalCents, owedCents: result.outstandingCents }),
       unconfirmedCents: bill ? billedUnconfirmedCents(bill) : 0,
-      secondPaymentBlocked: !bill && (settlements.get(a.id) ?? []).some((s) => isExternallyCollected(s.method)),
+      // Constraint: a balance gets its own bill (0622) unless the visit also holds card money outside a bill.
+      secondPaymentBlocked: !bill && cardHoldsMoney && (settlements.get(a.id) ?? []).some((s) => isExternallyCollected(s.method)),
     });
   }
   return { ok: true, outcomes };

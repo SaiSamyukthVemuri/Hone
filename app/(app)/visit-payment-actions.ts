@@ -48,6 +48,19 @@ export async function getSplitStateAction(appointmentId: string): Promise<{ enab
   return { enabled, state };
 }
 
+// The balance of a part payment gets its bill with the first later payment, so opening checkout writes nothing.
+// Constraint: once the bill exists the first record can no longer be corrected, so a payment sure to be refused makes none.
+async function openBalanceBill(studioId: string, appointmentId: string, payingCents: number, formData: FormData): Promise<string | null> {
+  const seen = str(formData.get("balance_cents"));
+  if (seen === "") return null;
+  if (!/^\d{1,6}$/.test(seen)) return "invalid_input";
+  if (payingCents > Number(seen)) return "exceeds_balance";
+  const row = await callCommand("ensure_visit_balance_bill", {
+    p_studio_id: studioId, p_appointment_id: appointmentId, p_expected_cents: Number(seen), p_livemode: inferStripeLivemode(),
+  });
+  return row.result === "created" || row.result === "exists" ? null : row.result;
+}
+
 export async function startSplitBillAction(formData: FormData): Promise<SplitActionResult> {
   const who = await owner();
   if (!who) return refuse("not_owner");
@@ -78,6 +91,8 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
   await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
+  const refused = await openBalanceBill(who.studioId, appointmentId, cents, formData);
+  if (refused) return finish(who.studioId, appointmentId, refused);
   const row = await callCommand("record_visit_external_payment", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
     p_submission_id: submissionId, p_note: str(formData.get("note")) || null,
@@ -160,11 +175,10 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || cents === null) return splitFail(who.studioId, appointmentId, "invalid_input");
-  if (!(await splitPaymentsEnabled(who.studioId))) return splitFail(who.studioId, appointmentId, "split_payments_off");
-
   const load = await loadVisitLedger(who.studioId, appointmentId);
   if (!load.ok) return splitFail(who.studioId, appointmentId, "unavailable");
-  if (!load.ledger.bill) return splitFail(who.studioId, appointmentId, "no_bill");
+  if (!load.ledger.bill?.opening && !(await splitPaymentsEnabled(who.studioId))) return splitFail(who.studioId, appointmentId, "split_payments_off");
+  if (!load.ledger.bill || (load.ledger.bill.unsaved && str(formData.get("balance_cents")) === "")) return splitFail(who.studioId, appointmentId, "no_bill");
 
   const admin = createAdminClient();
   const prior = await admin.from("payment_charge_attempts").select("id, amount_cents, currency, appointment_id, status")
@@ -190,6 +204,8 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     return splitFail(who.studioId, appointmentId, "currency_changed", CURRENCY_CHANGED);
   }
 
+  const refused = await openBalanceBill(who.studioId, appointmentId, cents, formData);
+  if (refused) return splitFail(who.studioId, appointmentId, refused);
   const { data: inserted, error } = await admin.from("payment_charge_attempts").insert({
     studio_id: who.studioId, charge_reason: "session_payment", client_id: eligibility.client.id, appointment_id: appointmentId, session_id: sessionId,
     created_by_practitioner_id: practitioner.id, amount_cents: cents, currency: eligibility.jurisdiction.currency, status: "ready",
@@ -231,7 +247,8 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
   if (row.data.status === "failed") return { outcome: "failed", message: "The card was not charged.", state: await after() };
 
   if (row.data.status !== "pending_stripe" && !(await splitPaymentsEnabled(who.studioId))) {
-    return { outcome: "failed", message: commandNote("split_payments_off").message, state: await after() };
+    const state = await after();
+    if (!state?.ledger.bill?.opening) return { outcome: "failed", message: commandNote("split_payments_off").message, state };
   }
 
   const f = new FormData();

@@ -3,6 +3,7 @@ import "server-only";
 
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
+import { balanceBillsFollow } from "@/lib/billing/opening-payment";
 import { EXTERNALLY_COLLECTED_METHODS } from "@/lib/billing/settlement-types";
 import type { ReceiptPeriod } from "@/lib/billing/receipt-period";
 import type {
@@ -46,7 +47,7 @@ type PaymentRow = {
 };
 
 type TaxRow = TaxRegistrationSnapshot & { tax_settings_id: string | null; tax_date: string | null; subtotal_cents: number | null; tax_cents: number | null };
-type BillRow = TaxRow & { supersedes_id: string | null; id: string; studio_id: string; appointment_id: string; currency: string; total_cents: number };
+type BillRow = TaxRow & { supersedes_id: string | null; id: string; studio_id: string; appointment_id: string; currency: string; total_cents: number; opening_settlement_id?: string | null };
 type TaxLineRow = { id: string; label: string; rate_milli_pct: number; tax_cents: number };
 type RefundRow = {
   id: string;
@@ -79,7 +80,7 @@ function paymentQuery(
     : "visit_external_payments_appointment_fk";
   const sourceColumns = isLegacy ? "superseded_at" : "confirmed_at, state, voided_at";
   const sourcesForDetails = isLegacy ? `${TAX_COLUMNS}, receipt_settings:studio_tax_settings!appointment_settlements_tax_settings_fk(id,studio_id,registration_number)`
-    : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, supersedes_id, total_cents, currency, ${TAX_COLUMNS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
+    : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, supersedes_id, total_cents, currency, opening_settlement_id, ${TAX_COLUMNS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
   const service = options.details ? ", service:services!appointments_service_same_studio_fk(name)" : "";
   const columns = [
     "id, studio_id, appointment_id, method, amount_cents, currency, recorded_at",
@@ -268,13 +269,20 @@ async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { sou
     ok: true,
     payment: {
       ...summary,
-      visitBill: { id: bill.id, totalCents: bill.total_cents },
+      visitBill: { id: bill.id, totalCents: bill.total_cents, ...(bill.opening_settlement_id ? { balance: true as const } : {}) },
       tax: tax.tax,
       refunds: refunds.refunds,
       refundedCents,
       netCents: summary.amountCents - refundedCents,
     },
   };
+}
+
+// Constraint: a live settlement beside bill payments is refused unless the bill is that settlement's balance.
+async function oneVisitsMoney(supabase: SignedInClient, studioId: string, payments: readonly RecordedPaymentSummary[]): Promise<boolean> {
+  const billed = new Set(payments.filter((payment) => payment.source === "visit_external_payment").map((payment) => payment.appointmentId));
+  const both = payments.filter((payment) => payment.source === "settlement" && billed.has(payment.appointmentId));
+  return balanceBillsFollow(supabase, studioId, new Map(both.map((payment) => [payment.appointmentId, payment.id])));
 }
 
 function isRecordedPaymentReference({ source, id }: RecordedPaymentReference): boolean {
@@ -313,10 +321,7 @@ export async function loadOwnerRecordedPaymentCollection(
         payments.push(result.payment);
       }
     }
-    const settlementVisits = new Set(payments.filter((payment) => payment.source === "settlement").map((payment) => payment.appointmentId));
-    if (payments.some((payment) => payment.source === "visit_external_payment" && settlementVisits.has(payment.appointmentId))) {
-      return { ok: false, reason: "not_viewable" };
-    }
+    if (!(await oneVisitsMoney(supabase, args.studioId, payments))) return { ok: false, reason: "not_viewable" };
     return { ok: true, payments };
   } catch (error) {
     return readFailed(dbErrorCode(error));
@@ -363,11 +368,7 @@ export async function loadOwnerRecordedPaymentReceipts(
         rows.push(summary);
       }
     }
-    // Constraint: a visit cannot have both a live settlement and a bill, so refuse an overlapping read.
-    const legacyAppointmentIds = new Set(rows.filter((row) => row.source === "settlement").map((row) => row.appointmentId));
-    if (rows.some((row) => row.source === "visit_external_payment" && legacyAppointmentIds.has(row.appointmentId))) {
-      return { ok: false, reason: "not_viewable" };
-    }
+    if (!(await oneVisitsMoney(supabase, args.studioId, rows))) return { ok: false, reason: "not_viewable" };
     rows.sort((a, b) => Date.parse(b.confirmedAt ?? b.recordedAt) - Date.parse(a.confirmedAt ?? a.recordedAt)
       || b.id.localeCompare(a.id) || b.source.localeCompare(a.source));
     return { ok: true, rows: period.kind === "recent" ? rows.slice(0, RECENT_LIMIT) : rows };
