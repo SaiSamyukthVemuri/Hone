@@ -193,11 +193,12 @@ describe("legacy data is preserved and clearly labelled", () => {
     // It used to say the append-only section was "below". It is not on this tab
     // — it is behind Consultation — so the sentence sent practitioners looking
     // for something that was not there, and the legacy textarea was the nearest
-    // editable thing. The copy now names the action rendered directly above and
-    // the tab, and "below" is banned outright inside the block.
+    // editable thing. The copy now names the action rendered directly above,
+    // and "below" is banned outright inside the block.
     const idx = PROFILE.indexOf("Legacy skin notes");
     const block = PROFILE.slice(idx, idx + 1200);
-    expect(block).toMatch(/Consultation tab/i);
+    // The Consultation tab is retired: its content lives on this same Notes tab, so the copy must not send anyone to it.
+    expect(block).not.toMatch(/Consultation tab/i);
     expect(block).toMatch(/Add skin &amp; hair analysis/);
     // The ban applies to what a practitioner READS. Scanning the raw source
     // instead would trip on the neighbouring code comments, which legitimately

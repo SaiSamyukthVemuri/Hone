@@ -35,6 +35,7 @@ export function PractitionerCancelForm({ appointmentId }: PractitionerCancelForm
       }
       const url = new URL(window.location.href);
       url.searchParams.set("cancelled", "1");
+      if (res.clientEmail) url.searchParams.set("client_email", res.clientEmail);
       router.replace(`${url.pathname}${url.search}`);
       router.refresh();
     });

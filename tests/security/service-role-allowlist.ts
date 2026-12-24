@@ -214,6 +214,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"id\", studioId)",
   },
   {
+    path: "lib/waitlist/batch-send-check-live.ts",
+    purpose: "The background batch run's send-time re-check of an item's opening: has the window ended, and is any consultation still bookable in it.",
+    why: "Server-only, reached only from the over-invite runner in background mode (behind the cron route's CRON_SECRET check). The service client reads only the studio's slug, timezone and buffer, by the studio id the claimed item itself names; availability comes from the existing public slot reader. It does NOT read the waitlist entries or any client data, and returns only a verdict.",
+    scopeGuard: ".eq(\"id\", studioId)",
+  },
+  {
     path: "lib/waitlist/over-invite-run.ts",
     purpose: "Server-side runner for the over-invite batch: claims rounds (scoped to one batch and owner, or the background round-robin), and settles each item.",
     why: "The claim, admit, settle and replace commands are `security definer` with EXECUTE granted to service_role ALONE. Callers are exactly two: the owner's confirm action (scoped mode, its own batch and owner) and the background route behind its CRON_SECRET check (background mode). The claim modes are a closed pair and any other shape claims nothing before reaching the database; every settle names the item's own studio and entry, and the database refuses a mismatch.",
@@ -371,8 +377,15 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/calendar/appointment-repair-actions.ts",
     purpose:
-      "APPOINTMENT BOUNDARY B4 — governed appointment repair: revert_appointment_outcome (owner-only terminal -> confirmed) and set_appointment_notes (member notes correction).",
-    why: "Both actions resolve the studio + active practitioner server-side via getCurrentPractitionerWithStudio() and pass the server-derived studio.id + practitioner.user_id; the browser never supplies a studio_id, practitioner_id, user_id or role. All writes go through revert_appointment_outcome / set_appointment_notes (service_role-only; EXECUTE revoked from public/anon/authenticated in 0173), which independently re-derive the actor's membership and role from (studio_id, user_id), scope the appointment lookup by BOTH id and studio_id, and own every lifecycle decision — terminality, the 72h audit-anchored repair window, the five blocking-dependent classes and the 23P01 slot collision. This file performs no appointment DML of its own.",
+      "APPOINTMENT BOUNDARY B4 — governed appointment repair: revert_appointment_outcome (owner-only terminal -> confirmed) and set_appointment_notes_if_current (member notes correction with an exact expected snapshot).",
+    // The scopeGuard is the RPC NAME rather than the generic
+    // `getCurrentPractitionerWithStudio` that appears in nearly every
+    // authenticated action, following the PR B1 tightening applied to
+    // move-appointment-actions.ts. If this file ever stops going through the
+    // governed command — for example by reintroducing a direct appointments
+    // UPDATE — the allowlist test fails rather than silently continuing to
+    // vouch for a justification that is no longer true.
+    why: "Both write actions derive the studio and active practitioner server-side and call service-role-only commands. The commands recheck membership and scope appointments by id and studio id. The notes command compares the original saved text under the appointment lock before delegating the write and audit to 0173. The conflict reload uses the signed-in client and appointment RLS. This file performs no appointment DML of its own.",
     scopeGuard: "revert_appointment_outcome",
   },
   {

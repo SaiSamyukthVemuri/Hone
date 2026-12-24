@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 import { runRounds } from "@/lib/waitlist/over-invite-run";
+import { OPENING_CHECK_BUDGET_MS } from "@/lib/waitlist/batch-send-check";
 import { ITEM_BUDGET_MS, SPACING_MS, type WorkerDeps } from "@/lib/waitlist/over-invite-worker";
 import { retryDeliveries } from "@/lib/waitlist/over-invite-retry";
 import { RETRY_CLICK_MAX, tallyItems } from "@/lib/waitlist/over-invite-progress";
@@ -260,9 +261,13 @@ describe("budget edge: an item that would not fit is never started", () => {
       mayStillSend: async () => "sendable" as const,
       sleep: async (ms) => { clock += ms; },
     };
-    await runRounds({ budgetMs: SPACING_MS + ITEM_BUDGET_MS + 100, mode: { mode: "background" }, deps, now: () => clock });
+    const worst = SPACING_MS + ITEM_BUDGET_MS + OPENING_CHECK_BUDGET_MS;
+    await runRounds({ budgetMs: worst + 100, mode: { mode: "background" }, deps, now: () => clock });
     expect(claimed).toEqual([1]);
-    expect(clock).toBeLessThanOrEqual(SPACING_MS + ITEM_BUDGET_MS + 100);
+    expect(clock).toBeLessThanOrEqual(worst + 100);
+    claimed.length = 0;
+    await runRounds({ budgetMs: worst - 1, mode: { mode: "background" }, deps, now: () => clock });
+    expect(claimed).toEqual([]);
   });
   it("the cron budget plus its margin stays inside the platform cap, and so does confirm's", async () => {
     const cron = await import("@/app/api/cron/waitlist-invitation-batches/route");

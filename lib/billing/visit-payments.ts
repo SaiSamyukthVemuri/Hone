@@ -1,5 +1,6 @@
 import "server-only";
 import { isPreparedChargeExpired, isRecordedExpiry } from "@/lib/billing/prepared-charge-expiry-rule";
+import { dbFailureCode } from "@/lib/logging/error-class";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
@@ -13,13 +14,28 @@ import type {
 
 export const SPLIT_PAYMENTS_KEY = "split_payments";
 
-export async function splitPaymentsEnabled(studioId: string): Promise<boolean> {
-  try {
-    const { data, error } = await createAdminClient().rpc("platform_rollout_enabled_for", { p_key: SPLIT_PAYMENTS_KEY, p_studio: studioId });
-    return !error && data === true;
-  } catch {
-    return false;
+export type SplitPaymentsSwitch = "on" | "off" | "unknown";
+const SWITCH_RETRY_MS = [250, 750];
+
+// Constraint: a failed read is "unknown", so checkout never tells a studio that its switch is off.
+export async function readSplitPaymentsSwitch(studioId: string): Promise<SplitPaymentsSwitch> {
+  let failure: unknown = null;
+  for (let attempt = 0; attempt <= SWITCH_RETRY_MS.length; attempt += 1) {
+    if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, SWITCH_RETRY_MS[attempt - 1]));
+    try {
+      const { data, error } = await createAdminClient().rpc("platform_rollout_enabled_for", { p_key: SPLIT_PAYMENTS_KEY, p_studio: studioId });
+      if (!error) return data === true ? "on" : "off";
+      failure = error;
+    } catch (thrown) {
+      failure = thrown;
+    }
   }
+  console.error(JSON.stringify({ event: "split_payments_switch_unreadable", code: dbFailureCode(failure) }));
+  return "unknown";
+}
+
+export async function splitPaymentsEnabled(studioId: string): Promise<boolean> {
+  return (await readSplitPaymentsSwitch(studioId)) === "on";
 }
 
 export async function visitIsBilled(studioId: string, appointmentId: string): Promise<boolean> {

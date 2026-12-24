@@ -1,0 +1,10 @@
+{
+  "pr": 2430,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0568_owner_only_notifications.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The migration header orders its apply first; it narrows notification access in the database and no application code in this change depends on it.",
+  "release_receipt": "01-ops/2430-release-receipt.json"
+}
