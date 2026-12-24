@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { CheckoutButton } from "@/components/checkout-button";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
-import { loadOutstandingBalances, pageOf, type OutstandingClient, type OutstandingVisit } from "@/lib/billing/outstanding-list";
-import type { AmountUnavailableReason } from "@/lib/billing/outstanding-balance";
+import { loadOutstandingBalances, pageOf, type NotCountedReason, type OutstandingClient, type OutstandingVisit } from "@/lib/billing/outstanding-list";
 import { NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, unconfirmedText } from "@/lib/billing/part-paid";
 import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
@@ -29,7 +28,7 @@ function taxLine(v: OutstandingVisit): string | null {
   return formatRecordedTax(v.tax, (c) => splitCurrency(money(c, v.currency)).amount, v.settledCents);
 }
 
-function whyNotCounted(reason: AmountUnavailableReason): string {
+function whyNotCounted(reason: NotCountedReason): string {
   if (reason === "refunded") return REFUNDED_LABEL;
   if (reason === "fee_not_recorded") return FEE_NOT_RECORDED_COPY;
   if (reason === "no_payment_record") return `${UNKNOWN_REASON_COPY.no_payment_record} · ${FEE_NOT_RECORDED_COPY}`;
