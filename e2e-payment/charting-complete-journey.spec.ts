@@ -140,7 +140,7 @@ async function visit(page: Page, seed: PaymentSeed) {
     await notes(page).fill(LIP_NOTE);
     await page.locator(`a[href^="/clients/${seed.clientId}"]`).filter({ visible: true }).first().click();
     const ask = page.getByRole("alertdialog", { name: "Leave without saving?" }).or(page.getByRole("dialog", { name: "Leave without saving?" }));
-    await expect(ask).toContainText("This tab keeps them until you come back", { timeout: T });
+    await expect(ask).toContainText("You have unsaved changes", { timeout: T });
     await shot(page, "6-leaving-asks");
     await ask.getByRole("button", { name: "Stay" }).click();
     await expect(notes(page)).toHaveValue(LIP_NOTE);
@@ -159,8 +159,10 @@ async function visit(page: Page, seed: PaymentSeed) {
   await test.step("13. finish the chart", async () => {
     await page.reload();
     await page.getByRole("button", { name: "Finish chart", exact: true }).first().click({ timeout: T });
-    await expect(page.getByTestId("header-state-chart")).not.toContainText("Not charted yet", { timeout: T });
-    await expect(page.getByRole("button", { name: "Finish chart", exact: true })).toHaveCount(0, { timeout: T });
+    await page.getByRole("button", { name: "Mark aftercare explained" }).click({ timeout: T });
+    await page.waitForURL(new RegExp(`/clients/${seed.clientId}\\?tab=sessions`), { timeout: T });
+    await page.goto(`/clients/${seed.clientId}/sessions/${sessionId}`);
+    await expect(page.getByTestId("header-state-chart")).toContainText("Chart complete · 2 blocks", { timeout: T });
     await shot(page, "7-finished");
   });
 
