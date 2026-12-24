@@ -181,8 +181,9 @@ export class FakeStripe {
     if (method === "GET" && kind === "prices") return this.priceBody(id);
     if (method === "GET" && kind === "invoices" && id) return this.invoiceBody(id);
     if (method === "GET" && kind === "invoices") {
-      const [subscription, before] = [url.searchParams.get("subscription"), Number(url.searchParams.get("created[lt]"))];
-      const data = [...this.invoices.values()].filter((i) => i.subscription === subscription && i.created < before).reverse().map((i) => this.invoiceBody(i.id));
+      const newestFirst = [...this.invoices.values()].filter((i) => i.subscription === url.searchParams.get("subscription")).reverse();
+      const after = newestFirst.findIndex((i) => i.id === url.searchParams.get("starting_after")) + 1;
+      const data = newestFirst.slice(after).map((i) => this.invoiceBody(i.id));
       return { object: "list", url: "/v1/invoices", has_more: false, data };
     }
     if (method === "GET" && kind === "customers" && id) {

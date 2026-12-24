@@ -94,9 +94,9 @@ it("reads the next invoice of one subscription, with the place and type of every
 
 it("reads the taxes of the invoice before a given one, and says when there is none", async () => {
   list.mockResolvedValueOnce({ data: [{ total_taxes: [rated(637, "hst")] }] }).mockResolvedValueOnce({ data: [{ total_taxes: null }] }).mockResolvedValueOnce({ data: [] });
-  const before = () => client.taxesOfInvoiceBefore("sub_1", 100);
+  const before = () => client.taxesOfInvoiceBefore("sub_1", "in_2");
   expect([await before(), await before(), await before()]).toEqual([[{ ...named, amount: 637, tax: "CA/hst" }], [], null]);
-  expect(list).toHaveBeenCalledWith({ subscription: "sub_1", created: { lt: 100 }, limit: 1, expand: ["data.total_taxes.tax_rate_details.tax_rate"] });
+  expect(list).toHaveBeenCalledWith({ subscription: "sub_1", starting_after: "in_2", limit: 1, expand: ["data.total_taxes.tax_rate_details.tax_rate"] });
 });
 
 it("reads the subscriptions of a customer with the reason tax is off", async () => {

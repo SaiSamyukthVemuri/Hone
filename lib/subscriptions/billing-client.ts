@@ -448,8 +448,8 @@ export function createBillingStripeClient(
       };
     },
 
-    async taxesOfInvoiceBefore(subscription: string, created: number): Promise<InvoiceTaxLine[] | null> {
-      const [before] = (await stripe.invoices.list({ subscription, created: { lt: created }, limit: 1, expand: ["data." + TAX_RATES] })).data;
+    async taxesOfInvoiceBefore(subscription: string, invoice: string): Promise<InvoiceTaxLine[] | null> {
+      const [before] = (await stripe.invoices.list({ subscription, starting_after: invoice, limit: 1, expand: ["data." + TAX_RATES] })).data;
       return before ? taxLines(before) : null;
     },
 

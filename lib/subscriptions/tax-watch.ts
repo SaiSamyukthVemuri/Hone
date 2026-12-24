@@ -130,7 +130,7 @@ export async function checkFirstTaxWasAnnounced(
 ): Promise<void> {
   const charged = chargedTaxes(invoice.taxes);
   if (charged.length === 0 || !invoice.subscription || !invoice.periodStart) return;
-  const before = await watch.client.taxesOfInvoiceBefore(invoice.subscription, invoice.created);
+  const before = await watch.client.taxesOfInvoiceBefore(invoice.subscription, invoice.id);
   const added = before ? newTaxes(charged, chargedTaxes(before)) : [];
   if (added.length === 0) return;
   const untold = newTaxes(added, await watch.taxesAnnounced(attempt, iso(invoice.periodStart)));
