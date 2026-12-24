@@ -98,6 +98,7 @@ for (const device of [
           }
           await openCreateForm(page, clientId, sessionId);
           await openMachinePanel(page);
+          await expect(page.getByTestId("machine-select"), "the only machine this studio has, although the stored default is still xCell").toHaveValue(machineId, { timeout: T });
           await page.getByTestId("machine-select").selectOption(machineId);
           await expect(page.getByTestId("machine-chosen")).toContainText(profile.model);
           for (const u of unsupportedModes(profile)) {

@@ -40,10 +40,12 @@ function wizardSignals(e: NewClientReadinessEvidence): OnboardingSignals {
       appOrigin: "https://example.test",
     }),
     paymentsReady: false,
+    studioTimezone: STUDIO.timezone,
+    timezoneChoices: [STUDIO.timezone],
   };
 }
 const FRESH: OnboardingPersisted = {
-  currentStep: "service", completedSteps: ["welcome"], skippedSteps: [], dismissedAt: null, completedAt: null, celebratedAt: null,
+  currentStep: "service", completedSteps: ["welcome", "timezone"], skippedSteps: [], dismissedAt: null, completedAt: null, celebratedAt: null,
 };
 const bookingStep = (e: NewClientReadinessEvidence) =>
   buildOnboardingModel(wizardSignals(e), FRESH).steps.find((x) => x.key === "booking")!;
