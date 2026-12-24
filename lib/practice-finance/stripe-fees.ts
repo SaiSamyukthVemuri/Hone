@@ -340,7 +340,7 @@ export function feeProblems(book: Book, fees: PeriodFees | null, period: Period,
   const out: string[] = [];
   if (!book.read.complete || (book.read.through ?? "") < until) out.push("Stripe's fee records haven't been read for the whole period yet. Press Check Stripe now in Profit and loss, then export again.");
   const { waiting, lasting } = missingFeeNotes(fees);
-  if (fees.uncheckedCount > 0) out.push(`${fees.uncheckedCount} card payment${fees.uncheckedCount === 1 ? " is" : "s are"} waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again.`);
+  if (fees.uncheckedCount > 0) out.push(`${fees.uncheckedCount} card payment${fees.uncheckedCount === 1 ? " is" : "s are"} waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone.`);
   out.push(...waiting, ...lasting.map((x) => `${x} To export, choose a later first month in Profit and loss and record those fees yourself, or stop using Stripe's fees there.`));
   if (fees.undecided.length > 0) out.push(`${undecidedNote(fees.undecided.length)} Answer the question in Profit and loss first.`);
   return out;

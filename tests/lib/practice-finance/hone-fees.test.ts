@@ -196,7 +196,7 @@ describe("Hone's fee given back or taken again, as Stripe records it on the stud
     expect(feeText(f.honeCents, honeMissing(f), "$0.50")).toBe("$0.50 (1 to check)");
     expect(feeText(0, honeMissing(f), "$0.00")).toBe("To check");
     expect(feeText(f.stripeCents, stripeMissing(f), "$3.20")).toBe("$3.20");
-    expect(feeProblems(b, f, NOV, "2026-12-31")).toEqual(["1 card payment is waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again."]);
+    expect(feeProblems(b, f, NOV, "2026-12-31")).toEqual(["1 card payment is waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone."]);
     expect(missingFeeNotes(f)).toEqual({ waiting: [], lasting: [] });
     expect(uncheckedNote(f)).toBe("Hone hasn't checked its transaction fee with Stripe for 1 card payment yet. The fee is in the totals and may still change.");
   });

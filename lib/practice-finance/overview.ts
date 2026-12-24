@@ -20,7 +20,7 @@ export type Overview =
       readonly revenueChangeBp: number | null;
       readonly expensesChangeBp: number | null;
       readonly bottomLineChangeBp: number | null;
-      readonly feesInOnePeriodOnly: boolean;
+      readonly feesMissing: boolean;
       readonly revenueYoyBp: number | null;
       readonly visits: number | null;
       readonly averageVisitCents: number | null;
@@ -32,8 +32,9 @@ export type Overview =
       readonly unresolvedPayments: number;
     };
 
-// Constraint: a month with Stripe's fees is no lower result than one whose fees Books never had.
-const feesInOneOnly = (a: PnlColumn, b: PnlColumn) => !a.paymentFees !== !b.paymentFees && (a.processingFeesCents === 0) !== (b.processingFeesCents === 0);
+// Constraint: a month whose card fees Books lacks costs less on paper, so it is no base for a percentage.
+const lacksFees = ({ paymentFees: f, processingFeesCents }: PnlColumn) => (f ? f.stripeCents === 0 && f.pendingCount + f.noFeeCount + f.foreignCount > 0 : processingFeesCents === 0);
+const feeMonthsMissing = (a: ProfitAndLossResult, b: ProfitAndLossResult) => a.ok && b.ok && !!(a.total.paymentFees ?? b.total.paymentFees) && [...a.columns, ...b.columns].some(lacksFees);
 
 export type OverviewInput = { currency: string; period: Period; comparison?: Comparison; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[]; stripeFees?: StripeFeeBook | null };
 
@@ -52,7 +53,7 @@ export function buildOverview(input: OverviewInput): Overview {
   };
   const prev = comparable(against.previous);
   const ly = comparable(against.lastYear);
-  const feesInOnePeriodOnly = !!now && !!prev && feesInOneOnly(now, prev);
+  const feesMissing = !!prev && !!against.previous && feeMonthsMissing(measured, pnl(against.previous));
   const change = (then: PnlColumn | null, of: (x: PnlColumn) => number) => (now && then ? changeBp(of(now), of(then)) : null);
   const visits = cur.revenue.visits;
   const minutes = cur.entriesComplete ? cur.revenue.treatmentMinutes : null;
@@ -93,9 +94,9 @@ export function buildOverview(input: OverviewInput): Overview {
     previous: prev,
     lastYear: ly,
     revenueChangeBp: change(prev, (x) => x.netRevenueCents),
-    expensesChangeBp: feesInOnePeriodOnly ? null : change(prev, spendingCents),
-    bottomLineChangeBp: feesInOnePeriodOnly ? null : change(prev, (x) => x.bottomLineCents),
-    feesInOnePeriodOnly,
+    expensesChangeBp: feesMissing ? null : change(prev, spendingCents),
+    bottomLineChangeBp: feesMissing ? null : change(prev, (x) => x.bottomLineCents),
+    feesMissing,
     revenueYoyBp: change(ly, (x) => x.netRevenueCents),
     visits: cur.entriesComplete ? visits : null,
     averageVisitCents: cur.entriesComplete && visits > 0 ? Math.round(treatmentNet / visits) : null,

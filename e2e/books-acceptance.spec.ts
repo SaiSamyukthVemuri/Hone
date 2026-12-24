@@ -251,7 +251,7 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
   await expect(line("Hone transaction fee")).toContainText("1.00 (1 to check)");
   await expect(line("Processing fees you recorded")).toHaveCount(0);
   await expect(line("Net after payment fees")).toContainText("274.40");
-  await expect(card.getByText("Hone hasn't checked its transaction fee with Stripe for 1 card payment yet. The fee is in the totals and may still change. Press Check Stripe now, or wait for the daily check.")).toBeVisible();
+  await expect(card.getByText("Hone hasn't checked its transaction fee with Stripe for 1 card payment yet. The fee is in the totals and may still change. Press Check Stripe now. If it stays, contact Hone.")).toBeVisible();
   await expect(card.getByText(/doesn't show which fee/)).toHaveCount(0);
   await noHorizontalScroll(page, "Stripe's fees");
   await shot("2-after");
@@ -286,7 +286,7 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
   const exported = () => page.request.get(`/financials/books/export.zip?from=${first}&to=${last}`);
   const refused = await exported();
   expect(refused.status()).toBe(409);
-  expect((await refused.json()).problems).toEqual(["1 card payment is waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again."]);
+  expect((await refused.json()).problems).toEqual(["1 card payment is waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone."]);
   await compared(open);
   await openLastMonth();
   await expect(line("Hone transaction fee")).toContainText("1.00");

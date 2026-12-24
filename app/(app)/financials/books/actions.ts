@@ -15,7 +15,7 @@ import { checkReceiptUpload, disabledReceiptReader, receiptStorageKey, sha256Hex
 import { recurringDatesValid, finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { parseSourceDate } from "@/lib/practice-finance/notion-import";
 import { expenseColumns, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
-import { checkFeesForOwner } from "@/lib/practice-finance/owner-fee-check";
+import { checkFeesForOwner, FEES_UNFINISHED, type OwnerFeeCheck } from "@/lib/practice-finance/owner-fee-check";
 import { booksStripeFeesOn, loadStripeFees } from "@/lib/practice-finance/stripe-records";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -402,13 +402,14 @@ function scaleLines(raw: unknown, oldTotal: number, newTotal: number): unknown {
 
 const FEES_OFF = { ok: false as const, message: "Stripe's own fees aren't switched on yet." };
 
-async function readFees(who: Owner, checked: Awaited<ReturnType<typeof checkFeesForOwner>> | null): Promise<FeesResult> {
+async function readFees(who: Owner, checked: OwnerFeeCheck | null, saved = ""): Promise<FeesResult> {
   const loaded = await loadStripeFees(await createClient(), who.studio);
   if (!loaded) return { ok: false, message: "Stripe's fees couldn't be read. Refresh Books." };
   revalidatePath("/financials/books");
   if (checked === null || (checked.ok && checked.complete)) return { ok: true, fees: loaded.book };
-  if (checked.ok) return { ok: true, fees: loaded.book, message: "There is more to read from Stripe. Press Check Stripe now to go on." };
-  return { ok: true, fees: loaded.book, message: checked.failure === "no_account" ? "Connect Stripe in payment settings first. There are no fees to read yet." : "Stripe couldn't be read just now. Nothing was changed. Try again later." };
+  if (checked.ok) return { ok: true, fees: loaded.book, message: `${saved}There is more to read from Stripe. Press Check Stripe now to go on.` };
+  if (checked.failure === "fees_unfinished") return { ok: true, fees: loaded.book, message: saved + FEES_UNFINISHED };
+  return { ok: true, fees: loaded.book, message: saved + (checked.failure === "no_account" ? "Connect Stripe in payment settings first. There are no fees to read yet." : "Stripe couldn't be read just now. Books shows what it read before. Try again later.") };
 }
 
 export async function setStripeFeesFromAction(from: string | null): Promise<FeesResult> {
@@ -420,7 +421,7 @@ export async function setStripeFeesFromAction(from: string | null): Promise<Fees
   if (from !== null && (typeof from !== "string" || !realDate(from) || from < "2011-01-01" || !from.endsWith("-01") || from > who.today)) return { ok: false, message: "Choose a month up to this one." };
   const { error } = await (await createClient()).rpc("set_practice_stripe_fees_from", { p_studio_id: who.studio.id, p_from: from, p_currency: who.currency });
   if (error) return { ok: false, message: "The month couldn't be saved. Try again." };
-  return readFees(who, from === null ? null : await checkFeesForOwner(who.studio, Date.now() + 25_000));
+  return readFees(who, from === null ? null : await checkFeesForOwner(who.studio, Date.now() + 25_000), "The month is saved. ");
 }
 
 export async function checkStripeFeesAction(): Promise<FeesResult> {

@@ -10,7 +10,7 @@ import { monthSegments } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkCurrency, mismatchSummary } from "@/lib/practice-finance/currency";
 import { hasUnpostedExpenses } from "@/lib/practice-finance/recurring";
-import { checkFeesForOwner } from "@/lib/practice-finance/owner-fee-check";
+import { checkFeesForOwner, exportCheckProblem } from "@/lib/practice-finance/owner-fee-check";
 import { booksStripeFeesOn, loadStripeFees } from "@/lib/practice-finance/stripe-records";
 import { readRecurring, readCategories, readExpenses, readIncome, readRevenueBook } from "@/lib/practice-finance/repository";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
@@ -57,8 +57,9 @@ export async function GET(request: NextRequest) {
   if (check.status !== "ok") return refuse(409, "currency_mismatch", [mismatchSummary(check) ?? "Currencies don't match."]);
   const revenue = await readRevenueBook(who, j.jurisdiction.currency, monthSegments(period).map((s) => s.month), supabase);
   let stripeFees = null;
+  let unread: string | null = null;
   if (booksStripeFeesOn()) {
-    await checkFeesForOwner(who.studio, Date.now() + 20_000);
+    unread = exportCheckProblem(await checkFeesForOwner(who.studio, Date.now() + 20_000));
     const loaded = await loadStripeFees(supabase, who.studio);
     if (!loaded) return refuse(503, "incomplete", ["Stripe's fee records couldn't be read."]);
     stripeFees = loaded.book;
@@ -69,6 +70,7 @@ export async function GET(request: NextRequest) {
       ? `Treatment revenue couldn't be read for ${pnl.months.join(", ")}.`
       : `Revenue for ${pnl.months.join(", ")} can only be exported for whole months.`]);
   }
+  if (unread && pnl.total.paymentFees) return refuse(503, "incomplete", [unread]);
 
   let payments;
   try {

@@ -26,6 +26,10 @@ export class PlatformFeeWaitingError extends Error {
   }
 }
 
+// Constraint: the library's own limit is 80 seconds and two retries, longer than any caller here may run.
+const LIMIT = { timeout: 15_000, maxNetworkRetries: 1 } as const;
+type Connected = { stripeAccount: string } & typeof LIMIT;
+
 const idOf = (value: string | { id: string } | null | undefined): string | null => (typeof value === "string" ? value : value?.id ?? null);
 
 // Security: Dashboard means no Hone metadata AND no Hone refund record. All others count as Hone's.
@@ -36,7 +40,7 @@ async function honeRefundIds(payment: FeePayment): Promise<Set<string>> {
 }
 
 async function feeRefunds(stripe: Stripe, feeId: string): Promise<Stripe.FeeRefund[]> {
-  const list = await stripe.applicationFees.listRefunds(feeId, { limit: 100 });
+  const list = await stripe.applicationFees.listRefunds(feeId, { limit: 100 }, LIMIT);
   if (list.has_more) throw new Error("platform_fee_returns_incomplete");
   return list.data;
 }
@@ -62,7 +66,7 @@ async function recordedTakenBack(payment: FeePayment): Promise<Map<string, FeeTa
 }
 
 // Constraint: as seen in both sandboxes, the studio's entry of a return by hand names the failed refund.
-async function returnedByHand(stripe: Stripe, refundId: string, currency: string, connected: { stripeAccount: string }): Promise<FeeReturnedByHand[]> {
+async function returnedByHand(stripe: Stripe, refundId: string, currency: string, connected: Connected): Promise<FeeReturnedByHand[]> {
   const list = await stripe.balanceTransactions.list({ source: refundId, limit: 100 }, connected);
   if (list.has_more) throw new Error("platform_fee_hand_returns_incomplete");
   return list.data.filter((t) => t.type === "adjustment" && t.reporting_category === "fee" && t.amount > 0 && t.currency === currency)
@@ -74,7 +78,7 @@ export async function settlePlatformFee(stripe: Stripe, payment: FeePayment, eve
   const feeCents = payment.platform_fee_cents;
   if (feeCents === null) return "no_fee";
   if (!payment.stripe_charge_id || !payment.stripe_account_id) return "waiting";
-  const connected = { stripeAccount: payment.stripe_account_id };
+  const connected: Connected = { stripeAccount: payment.stripe_account_id, ...LIMIT };
   const review = async (event: string, message: string, details: Record<string, unknown>): Promise<PlatformFeeSettlement> => {
     // Constraint: the daily check comes back to the same payment, so the same facts are reported once.
     const dedupeKey = `${payment.id}:${JSON.stringify(details)}`;
@@ -92,7 +96,7 @@ export async function settlePlatformFee(stripe: Stripe, payment: FeePayment, eve
     if (charge.application_fee_amount === feeCents) return "waiting";
     return review("platform_fee_differs", "Stripe took another platform fee than Hone recorded for this payment. Nothing was changed.", { stripe_fee_cents: charge.application_fee_amount ?? null });
   }
-  const fee = typeof charge.application_fee === "string" ? await stripe.applicationFees.retrieve(charge.application_fee) : charge.application_fee;
+  const fee = typeof charge.application_fee === "string" ? await stripe.applicationFees.retrieve(charge.application_fee, {}, LIMIT) : charge.application_fee;
   if (fee.amount !== feeCents || fee.currency !== payment.currency) {
     return review("platform_fee_differs", "Stripe took another platform fee than Hone recorded for this payment. Nothing was changed.", { stripe_fee_cents: fee.amount, stripe_fee_currency: fee.currency });
   }
@@ -144,7 +148,7 @@ export async function settlePlatformFee(stripe: Stripe, payment: FeePayment, eve
     const made = await stripe.applicationFees.createRefund(
       fee.id,
       { amount: part.amountCents, metadata: { [disputeIds.has(part.refundId) ? "hone_stripe_dispute_id" : "hone_stripe_refund_id"]: part.refundId, hone_payment_charge_attempt_id: payment.id } },
-      { idempotencyKey: `hone:platform_fee_return:${disputeIds.has(part.refundId) ? "dispute:" : ""}${part.refundId}` },
+      { idempotencyKey: `hone:platform_fee_return:${disputeIds.has(part.refundId) ? "dispute:" : ""}${part.refundId}`, ...LIMIT },
     );
     returned.set(made.id, made);
   }
@@ -252,7 +256,7 @@ async function connectedDisputes(stripe: Stripe, stripeAccount: string, now: Dat
   for (let page = 0; page < DISPUTE_PAGES; page++) {
     const list: Stripe.ApiList<Stripe.Dispute> = await stripe.disputes.list(
       { limit: 100, created: { gte: Math.floor((now.getTime() - DISPUTES_BACK_MS) / 1000) }, ...(all.length > 0 ? { starting_after: all[all.length - 1].id } : {}) },
-      { stripeAccount },
+      { stripeAccount, ...LIMIT },
     );
     all.push(...list.data);
     if (!list.has_more) return all;
@@ -334,7 +338,7 @@ export async function checkPlatformFees(now = new Date(), only?: { studioId: str
         if (now.getTime() - Date.parse(row.charged_at ?? "") > MISSING_AFTER_MS) {
           await recordOpsAlertDurably({
             severity: "critical", event: "platform_fee_missing_at_stripe", message: "A day after this payment Stripe still shows no platform fee for it, or a refund's part of it is missing. Nothing was changed.",
-            studioId: row.studio_id, clientId: row.client_id, route: ROUTE, safeDetails: { attempt_id: row.id, stripe_charge_id: row.stripe_charge_id },
+            studioId: row.studio_id, clientId: row.client_id, route: ROUTE, dedupeKey: `${row.id}:${now.toISOString().slice(0, 10)}`, safeDetails: { attempt_id: row.id, stripe_charge_id: row.stripe_charge_id },
           });
         }
       }
