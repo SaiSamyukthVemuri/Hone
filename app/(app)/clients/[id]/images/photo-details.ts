@@ -107,6 +107,16 @@ export function photoDetailsExpected(started: PhotoDetails) {
   };
 }
 
+export function photoDetailsSentBefore(raw: unknown) {
+  if (typeof raw !== "string") return null;
+  try {
+    const { data } = photoDetailsArgs(JSON.parse(raw));
+    return data ? { title: data.p_title, note: data.p_note, area: data.p_area, side: data.p_side, taken_on: data.p_taken_on, kind: data.p_kind } : null;
+  } catch {
+    return null;
+  }
+}
+
 export function photoDetailsSummary(details: PhotoDetails): string {
   return [
     details.title, details.note, details.kind && PHOTO_TYPES[details.kind], details.takenOn,

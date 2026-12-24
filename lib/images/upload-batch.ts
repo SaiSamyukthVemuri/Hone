@@ -20,7 +20,7 @@ export function selectUploads<T extends UploadBatchFile>(
   return files.map((file) => ({ name: file.name, type: file.type, size: file.size, file, uploadId: makeId() }));
 }
 
-export type UploadCallResult = { ok: true; labelNotSaved?: true } | { ok: false; error: string };
+export type UploadCallResult = { ok: true; labelNotSaved?: true; detailsNotSaved?: true } | { ok: false; error: string };
 
 export type UploadBatchOutcome<F> = {
   results: UploadFileResult[];
@@ -30,6 +30,7 @@ export type UploadBatchOutcome<F> = {
 
 export const UPLOAD_THREW_ERROR = "Upload failed. Please try again.";
 export const LABEL_NOT_SAVED_NOTE = "label not saved; set it on the photo";
+export const DETAILS_NOT_SAVED_NOTE = "new details not saved; edit the photo";
 
 export async function runUploadBatch<F extends UploadBatchFile>({
   files,
@@ -66,7 +67,7 @@ export async function runUploadBatch<F extends UploadBatchFile>({
     try {
       const res = await upload(file);
       if (res.ok) {
-        set(i, "uploaded", undefined, res.labelNotSaved ? LABEL_NOT_SAVED_NOTE : undefined);
+        set(i, "uploaded", undefined, res.detailsNotSaved ? DETAILS_NOT_SAVED_NOTE : res.labelNotSaved ? LABEL_NOT_SAVED_NOTE : undefined);
         anyUploaded = true;
       } else {
         set(i, "failed", res.error);
