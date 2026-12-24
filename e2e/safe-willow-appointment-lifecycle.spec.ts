@@ -27,7 +27,7 @@ test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation"
 }) => {
   await test.step("localhost guard + seed synthetic studio A, book one appointment", async () => {
     expect(E2E_APP_ORIGIN).toMatch(/^https?:\/\/(localhost|127\.0\.0\.1)/);
-    seedA = await seedE2eStudio();
+    seedA = await seedE2eStudio(undefined, { booking: "legacy" });
     await bookAppointment(page, seedA);
     clientA = (await getClientIdByEmail(seedA.studioId, seedA.clientEmail))!;
     expect(clientA).toBeTruthy();
@@ -92,7 +92,7 @@ test("SAFE-WILLOW: appointment move + token resolution + cross-tenant isolation"
     await anon.close();
   });
   await test.step("cross-tenant isolation: studio B's appointment has a distinct, appointment-scoped token", async () => {
-    const seedB = await seedE2eStudio();
+    const seedB = await seedE2eStudio(undefined, { booking: "legacy" });
     const pageB = await browser.newPage();
     await bookAppointment(pageB, seedB);
     await pageB.close();

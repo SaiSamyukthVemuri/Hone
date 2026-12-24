@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { Button, buttonClasses } from "@/components/ui/button";
+import { DoneMark } from "@/components/booking/client-visit";
 import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
 
 // Security: a booking session never opens the portal; a first visit gets the usual one-time email link.
@@ -40,7 +41,7 @@ export function BookingConfirmed({
 
   return (
     <section className="flex flex-col gap-4 rounded-2xl border border-line bg-white p-6" aria-live="polite">
-      <p className="text-[13px] font-semibold uppercase tracking-wide text-fg-muted">Confirmed</p>
+      <p className="flex items-center gap-3 text-[15px] font-medium text-success-fg"><DoneMark />Confirmed</p>
       <h2 className="text-2xl font-semibold">You&apos;re booked.</h2>
       <div data-testid="booking-confirmed-visit">
         <p className="font-semibold">{serviceName}</p>
@@ -54,9 +55,9 @@ export function BookingConfirmed({
           </p>
           <p className="text-fg-muted">
             No email after a few minutes? Check your spam folder, then{" "}
-            <button type="button" className="font-medium underline" disabled={pending} onClick={sendPortalLink}>Send the link again</button>
+            <button type="button" className="rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2" disabled={pending} onClick={sendPortalLink}>Send the link again</button>
             {" "}or{" "}
-            <Link href={`/portal/login?studio=${encodeURIComponent(portal.studioSlug)}`} className="font-medium underline">Sign in to the client portal</Link>.
+            <Link href={`/portal/login?studio=${encodeURIComponent(portal.studioSlug)}`} className="rounded-sm font-medium underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2">Sign in to the client portal</Link>.
           </p>
         </div>
       ) : null}

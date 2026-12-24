@@ -154,6 +154,8 @@ const MULTIPLEX_MODALITY = "Multiplex";
 const EDIT_SAVE_UNCONFIRMED =
   "The connection failed, so whether your changes were saved is not known. Your edits are still here: press Save to try again, or reload the page to see what is saved.";
 
+const READINGS_NOT_SAVED = "This area has typed machine settings that are not saved. Press Save these settings, or clear the fields, then save the block.";
+
 const PRIMARY_AREA_MAX = 60;
 const CUSTOM_AREA_DETAIL_MAX = 60;
 const MINUTES_MAX = 1440;
@@ -725,12 +727,16 @@ export function BlockSetupForm({
     Boolean(reuse?.reselected) ||
     JSON.stringify(draft) !== initialDraftJson.current ||
     draftRegistry.view.anyDraft;
+  const readingsTyped = Boolean(block) && draftRegistry.view.anyDraft;
+  const [pressedReadings, setPressedReadings] = useState(false);
+  if (pressedReadings && (!readingsTyped || draftRegistry.view.anyUnresolved)) setPressedReadings(false);
+  const readingsNotice = pressedReadings && readingsTyped ? READINGS_NOT_SAVED : null;
   const [chosenModel, setChosenModel] = useState<string | null>(null);
   useReportVisitDraft(`block:${block?.id ?? "new"}`, {
     machine: visitMachineLine(chosenModel, draft.machineFrequency),
     draftAreas: block ? [] : draft.areas.map(formatAreaLabel),
     unsaved: dirty,
-    attention: error !== null,
+    attention: error !== null || readingsNotice !== null,
     activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
   });
   const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
@@ -943,6 +949,10 @@ export function BlockSetupForm({
 
   function runSave(): Promise<SaveOutcome> {
     if (saveBlocked) return Promise.resolve({ status: "held", message: heldMessage });
+    if (readingsTyped) {
+      setPressedReadings(true);
+      return Promise.resolve({ status: "held", message: READINGS_NOT_SAVED });
+    }
     const fail = (message: string): Promise<SaveOutcome> => {
       setError(message);
       return Promise.resolve({ status: "failed", message });
@@ -1180,11 +1190,6 @@ export function BlockSetupForm({
     if (multiplexLoad === "failed") {
       setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
-    }
-    if (block && draftRegistry.view.anyDraft) {
-      const message = "This area has unsaved machine settings. Save or discard them first, then try again.";
-      setError(message);
-      return Promise.resolve<SaveOutcome>({ status: "held", message });
     }
     if (blockNothingToSave({ dirty, identityDirty, error, saveUnresolved })) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     let p!: Promise<SaveOutcome>;
@@ -1491,8 +1496,8 @@ export function BlockSetupForm({
                     }
                     className={
                       selected
-                        ? "rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
-                        : "rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
+                        ? "min-h-11 pointer-fine:min-h-0 rounded-full bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white dark:bg-white dark:text-neutral-900"
+                        : "min-h-11 pointer-fine:min-h-0 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs text-neutral-700 hover:border-neutral-500 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-300 dark:hover:bg-neutral-900"
                     }
                   >
                     {selected ? c : `+ ${c}`}
@@ -2055,9 +2060,9 @@ export function BlockSetupForm({
         </p>
       )}
 
-      {(error ?? multiplexNotice) && (
+      {(readingsNotice ?? error ?? multiplexNotice) && (
         <p className="text-sm text-red-600 dark:text-red-400" role="alert">
-          {error ?? multiplexNotice}
+          {readingsNotice ?? error ?? multiplexNotice}
         </p>
       )}
 

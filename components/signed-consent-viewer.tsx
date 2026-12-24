@@ -37,7 +37,7 @@ export function SignedConsentViewer({ record, formType, currentVersion }: Props)
       </button>
 
       {open && (
-        <div className="mt-2 flex flex-col gap-2 rounded-md border border-neutral-300 bg-white p-3 text-sm dark:border-neutral-700 dark:bg-neutral-950">
+        <div className="mt-2 flex flex-col gap-2 [font-synthesis-weight:auto] rounded-md border border-neutral-300 bg-white p-3 text-sm dark:border-neutral-700 dark:bg-neutral-950">
           {!review.ok && (
             <p
               role="alert"

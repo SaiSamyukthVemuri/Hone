@@ -24,7 +24,7 @@ function joinChecks(checks: ReadonlyArray<string>): string {
 }
 
 const ACTION_CLASS =
-  "shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-900 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-100 dark:hover:bg-neutral-900";
+  "shrink-0 rounded-md border border-neutral-300 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:border-neutral-400 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:border-neutral-100 dark:hover:bg-neutral-900";
 
 const ROW_ACTION_CLASS = `${ACTION_CLASS} ${CONTROL_MIN_TOUCH} ${CONTROL_COMPACT_FINE_POINTER}`;
 
@@ -299,7 +299,7 @@ function NeedsAttentionList({
     needs.detailsWindow !== null ? (
       <p data-testid="needs-attention-window" className="text-xs text-neutral-500">
         Checks the studio&apos;s most recent {needs.detailsWindow} charted
-        sessions for missing client or operator details.
+        sessions for missing client details, practitioner or treatment area.
       </p>
     ) : null;
 
@@ -348,7 +348,7 @@ function NeedsAttentionList({
     }
     return (
       <div className="flex flex-col gap-2">
-        <p className="rounded-lg border border-dashed border-neutral-300 px-4 py-6 text-sm text-neutral-500 dark:border-neutral-700">
+        <p className="rounded-lg bg-surface-sunken px-4 py-6 text-sm text-neutral-500 dark:bg-neutral-900">
           Nothing needs attention right now. Finished work drops off this list
           automatically.
         </p>
@@ -374,7 +374,7 @@ function NeedsAttentionList({
         id="needs-attention-list"
         tabIndex={hasOverflow ? 0 : undefined}
         aria-label="Clients needing attention"
-        className={`flex flex-col divide-y divide-neutral-200 rounded-lg border border-neutral-200 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
+        className={`-mx-3 flex flex-col divide-y divide-neutral-200 border-y border-neutral-200 sm:-mx-4 dark:divide-neutral-800 dark:border-neutral-800 ${hasOverflow ? "h-[min(26rem,50dvh)] overflow-y-auto overscroll-contain [scrollbar-gutter:stable] [&>li]:shrink-0" : "max-h-[min(26rem,50dvh)] overflow-y-auto [&>li]:shrink-0"}`}
       >
         {shownClients.map((card) => (
           <ClientCard key={card.clientId} card={card} api={api} onCollect={onCollect} />
