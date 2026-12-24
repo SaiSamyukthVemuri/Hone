@@ -149,7 +149,7 @@ export async function checkHeldSameDay(
 }
 
 // Constraint: advisory only; a failed read books as before and logs no client data.
-function logSameDayReadFailure(studioId: string, code: string | null | undefined) {
+export function logSameDayReadFailure(studioId: string, code: string | null | undefined) {
   console.error(
     JSON.stringify({
       event: "same_day_check_read_failed",
