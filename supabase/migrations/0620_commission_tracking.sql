@@ -341,21 +341,14 @@ revoke execute on function public.commission_rules_valid(jsonb), public.commissi
   public.commission_available(uuid) from public, anon, authenticated, service_role;
 -- Setting a studio's payment currency refuses while it finds a money table it doesn't know, so the new ones are named here,
 -- in both versions of the command. The bodies are 0570's with only those lines added; the rollback puts 0570's back.
--- Stops here, with nothing applied, if a later migration taught the live command another table that this text would forget.
+-- Stops here, with nothing applied, unless both live commands are exactly 0570's, so no later change is lost.
 do $$
-declare v_new text; v_live text := pg_get_functiondef('public.initialize_studio_payment_jurisdiction_from_history(uuid,text,text,text,text,text,boolean,text[],uuid[])'::regprocedure)
-  || pg_get_functiondef('public.initialize_studio_payment_jurisdiction_from_history_v2(uuid,text,text,text,text,text,boolean,text[],uuid[],uuid[],text)'::regprocedure);
 begin
-  select string_agg(m[1], ', ') into v_new
-    from regexp_matches(v_live, 'c_money_universe constant text\[\] := array\[(.*?)\];', 'g') u cross join regexp_matches(u[1], '''(\w+)''', 'g') m
-   where m[1] not in ('appointment_payments', 'appointment_settlements', 'client_payment_methods', 'client_pricing', 'client_stripe_customers',
-     'manual_fee_charge_attempts', 'payment_charge_attempts', 'payment_recovery_tokens', 'payment_refund_reviews', 'payment_refunds',
-     'pending_booking_payment_sessions', 'services', 'sessions', 'stripe_account_provisioning_attempts', 'stripe_charge_attempts',
-     'stripe_customer_provisioning_attempts', 'stripe_disputes', 'stripe_events', 'stripe_payment_audit', 'stripe_refund_attempts', 'stripe_refunds',
-     'sale_tax_lines', 'studio_payment_settings', 'studios', 'visit_bills', 'practice_expenses', 'practice_recurring_expenses',
-     'practice_external_income', 'practice_budgets', 'practice_finance_settings', 'visit_external_payments');
-  if v_new is not null then
-    raise exception '0620: the studio currency command already knows %, which this version would forget. Rebuild it from the newest migration that defines it', v_new using errcode = 'check_violation';
+  if (select md5(prosrc) from pg_catalog.pg_proc where oid = 'public.initialize_studio_payment_jurisdiction_from_history(uuid,text,text,text,text,text,boolean,text[],uuid[])'::regprocedure)
+       is distinct from 'f31784feca2f1ef80331fb18d778a24d'
+     or (select md5(prosrc) from pg_catalog.pg_proc where oid = 'public.initialize_studio_payment_jurisdiction_from_history_v2(uuid,text,text,text,text,text,boolean,text[],uuid[],uuid[],text)'::regprocedure)
+       is distinct from '34095a7872a778a915ac720b45658d84' then
+    raise exception '0620: a studio currency command is not the one 0570 left. Rebuild this file from the newest migration that defines it' using errcode = 'check_violation';
   end if;
 end;
 $$;

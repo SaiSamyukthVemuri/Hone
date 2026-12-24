@@ -255,7 +255,7 @@ declare v_actor uuid := public.commission_owner_actor(p_studio_id); s record;
 begin
   if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if p_enabled is null or p_tracks_from is null or p_practitioner_access is null or p_period_anchor is null
-     or p_period_kind is null or p_period_kind not in ('week', 'two_weeks', 'half_month', 'month') then return 'invalid'; end if;
+     or p_period_kind is null or p_period_kind not in ('week', 'two_weeks', 'half_month', 'month') or not isfinite(p_tracks_from) or not isfinite(p_period_anchor) then return 'invalid'; end if;
   select * into s from public.commission_settings where studio_id = p_studio_id for update;
   if coalesce(s.revision, 0) <> coalesce(p_expected_revision, 0) then return 'changed'; end if;
   if s.studio_id is not null and s.tracks_from <> p_tracks_from and exists (select 1 from public.commission_statements where studio_id = p_studio_id) then return 'start_is_closed'; end if;
@@ -287,7 +287,7 @@ begin
   if p_request_id is null then return 'invalid'; end if;
   if exists (select 1 from public.commission_agreements where studio_id = p_studio_id and request_id = p_request_id) then return 'saved'; end if;
   if p_practitioner_id is not null and not exists (select 1 from public.practitioners where id = p_practitioner_id and studio_id = p_studio_id) then return 'not_authorized'; end if;
-  if p_effective_from is null or (p_effective_to is not null and p_effective_to < p_effective_from) then return 'invalid_dates'; end if;
+  if p_effective_from is null or not isfinite(p_effective_from) or not isfinite(coalesce(p_effective_to, p_effective_from)) or p_effective_to < p_effective_from then return 'invalid_dates'; end if;
   if not coalesce(public.commission_rules_valid(p_rules), false) or (p_practitioner_id is null and p_rules->0->'pay'->>'type' = 'studio') then return 'invalid_rules'; end if;
   -- Steps count a calendar month, so an agreement with steps covers whole months.
   if exists (select 1 from jsonb_array_elements(p_rules) x where x->'pay'->>'type' = 'tiers')
@@ -364,7 +364,7 @@ begin
     if not found or o.practitioner_id <> p_practitioner_id or o.reverses_id is not null or o.amount_cents <> -p_amount_cents or o.currency <> p_currency or o.kind <> p_kind then return 'invalid'; end if;
     if exists (select 1 from public.commission_adjustments where reverses_id = p_reverses_id) then return 'already_reversed'; end if;
   end if;
-  if p_effective_on is null or p_effective_on > (now() at time zone coalesce((select timezone from public.studios where id = p_studio_id), 'America/Toronto'))::date then return 'invalid'; end if;
+  if p_effective_on is null or not isfinite(p_effective_on) or p_effective_on > (now() at time zone coalesce((select timezone from public.studios where id = p_studio_id), 'America/Toronto'))::date then return 'invalid'; end if;
   insert into public.commission_adjustments (studio_id, practitioner_id, currency, kind, amount_cents, effective_on, reason, reverses_id, request_id, created_by)
   values (p_studio_id, p_practitioner_id, p_currency, p_kind, p_amount_cents, p_effective_on, btrim(p_reason), p_reverses_id, p_request_id, v_actor) returning id into v_id;
   insert into public.commission_events (studio_id, actor_id, action, subject_id) values (p_studio_id, v_actor, 'adjustment_added', v_id);
@@ -374,7 +374,7 @@ end;
 $$;
 
 -- Are these lines possible? Each names a payment, refund, finished visit or adjustment that exists for this person, once.
--- Over every statement together, one payment never earns more than itself, a refund never takes back more than itself, and
+-- Over every statement of one person together, one payment never earns more than itself, a refund never takes back more than itself, and
 -- something already in a statement only comes back as a correction.
 create function public.commission_lines_ok(p_studio_id uuid, p_practitioner_id uuid, p_currency text, p_start date, p_end date, p_visits jsonb, p_lines jsonb) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp
@@ -469,12 +469,14 @@ declare v_actor uuid := public.commission_owner_actor(p_studio_id); s record; v_
 begin
   if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if p_request_id is null then return 'invalid'; end if;
-  if exists (select 1 from public.commission_payments where studio_id = p_studio_id and request_id = p_request_id) then return 'recorded'; end if;
+  -- A repeated request is the same payment only while it still stands for the same statement.
+  select p.statement_id = p_statement_id and p.voided_at is null as same into s from public.commission_payments p where p.studio_id = p_studio_id and p.request_id = p_request_id;
+  if found then return case when s.same then 'recorded' else 'invalid' end; end if;
   select * into s from public.commission_statements where id = p_statement_id and studio_id = p_studio_id;
   if not found then return 'not_authorized'; end if;
   if s.due_cents <= 0 then return 'nothing_due'; end if;
   if exists (select 1 from public.commission_payments where statement_id = p_statement_id and voided_at is null) then return 'already_paid'; end if;
-  if p_paid_on is null or p_paid_on > (now() at time zone coalesce((select timezone from public.studios where id = p_studio_id), 'America/Toronto'))::date then return 'invalid'; end if;
+  if p_paid_on is null or not isfinite(p_paid_on) or p_paid_on > (now() at time zone coalesce((select timezone from public.studios where id = p_studio_id), 'America/Toronto'))::date then return 'invalid'; end if;
   insert into public.commission_payments (studio_id, statement_id, amount_cents, paid_on, method, request_id, recorded_by)
   values (p_studio_id, p_statement_id, s.due_cents, p_paid_on, p_method, p_request_id, v_actor) returning id into v_id;
   insert into public.commission_events (studio_id, actor_id, action, subject_id) values (p_studio_id, v_actor, 'payment_recorded', v_id);

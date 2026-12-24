@@ -58,10 +58,15 @@ describe("the made-up commission studio (scripts/ops/commission-test-studio.sql)
     const tables = (await pool.query(`select c.table_name as t from information_schema.columns c join information_schema.tables b using (table_schema, table_name) where c.table_schema = 'public' and c.column_name = 'studio_id' and c.udt_name = 'uuid' and b.table_type = 'BASE TABLE'`)).rows.map((r) => r.t as string);
     const count = async (where: string) => (await pool.query(tables.map((t) => `select '${t}' as t, count(*)::int as n from public."${t}" where studio_id ${where} $1`).join(" union all "), [studio])).rows as { t: string; n: number }[];
     const others = await count("<>");
+    // A chart edit belongs to the studio only through its session, and the new studio told nobody it exists.
+    const session = (await pool.query(`select id from public.sessions where studio_id = $1 limit 1`, [studio])).rows[0].id;
+    await pool.query(`insert into public.session_audit (session_id, field) values ($1, 'made up')`, [session]);
+    expect((await pool.query(`select count(*)::int as n from public.studio_signup_alerts where studio_id = $1`, [studio])).rows[0].n).toBe(0);
     expect((await count("=")).filter((r) => r.n > 0).map((r) => r.t)).toEqual(expect.arrayContaining(["appointments", "commission_statements", "payment_refunds"]));
     expect((await pool.query(`select pg_temp.remove_commission_test_studio() as r`)).rows[0].r).toBe("removed");
     expect((await count("=")).filter((r) => r.n > 0)).toEqual([]);
     expect(await count("<>")).toEqual(others);
+    expect((await pool.query(`select count(*)::int as n from public.session_audit where session_id = $1`, [session])).rows[0].n).toBe(0);
     expect((await pool.query(`select current_setting('session_replication_role') as r`)).rows[0].r).toBe("origin");
     expect((await pool.query(`select pg_temp.remove_commission_test_studio() as r`)).rows[0].r).toBe("nothing to remove");
     studio = (await pool.query(`select pg_temp.commission_test_studio($1, $2) as id`, [`${owner}@harness.local`, `${member}@harness.local`])).rows[0].id;

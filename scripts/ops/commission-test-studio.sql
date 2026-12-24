@@ -6,6 +6,7 @@
 --
 --   select pg_temp.commission_test_studio('owner@example.test', 'practitioner@example.test');
 --
+-- Use sign-ins made for testing: anyone who already belongs to a studio is asked which one to open at their next sign-in.
 -- owner_email signs in and sees everything. member_email (optional) signs in as Ava and sees only Ava's earnings.
 -- To take it away again: select pg_temp.remove_commission_test_studio(); It removes that one studio's rows and nothing else.
 -- To only hide it: take the studio out of the commissions rollout in Admin.
@@ -41,6 +42,8 @@ begin
   end if;
   insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference)
   values (studio, 'CA', 'cad', 'operator', 'made-up commission test studio') on conflict (studio_id) do nothing;
+  -- A new studio normally tells Hone's team by email. This one is made up.
+  delete from public.studio_signup_alerts where studio_id = studio;
   select id into owner_id from public.practitioners where studio_id = studio and role = 'owner' and user_id = owner_user;
   insert into public.practitioners (studio_id, user_id, display_name, email, role, active, terms_accepted_at, terms_version, privacy_accepted_at, privacy_version)
   values (studio, member_user, 'Ava Test', coalesce(p_member_email, 'ava@example.test'), 'practitioner', true, now(), '2026-05-22', now(), '2026-05-22') returning id into ava;
@@ -183,6 +186,15 @@ begin
   select id into v_studio from public.studios where slug = 'commission-test-studio' and name = 'Commission Test Studio';
   if v_studio is null then return 'nothing to remove'; end if;
   set local session_replication_role = replica;
+  -- Rows that belong to this studio only through a parent row go first, since nothing cascades here.
+  for t in select ch.relname as child, pa.relname as parent, k.attname as child_key, i.attname as parent_key
+             from pg_constraint f join pg_class ch on ch.oid = f.conrelid join pg_class pa on pa.oid = f.confrelid
+             join pg_attribute k on k.attrelid = f.conrelid and k.attnum = f.conkey[1] join pg_attribute i on i.attrelid = f.confrelid and i.attnum = f.confkey[1]
+            where f.contype = 'f' and f.confdeltype = 'c' and cardinality(f.conkey) = 1 and ch.relnamespace = 'public'::regnamespace and pa.relnamespace = 'public'::regnamespace
+              and exists (select 1 from pg_attribute a where a.attrelid = pa.oid and a.attname = 'studio_id' and a.atttypid = 'uuid'::regtype and not a.attisdropped)
+              and not exists (select 1 from pg_attribute a where a.attrelid = ch.oid and a.attname = 'studio_id' and not a.attisdropped) loop
+    execute format('delete from public.%I c using public.%I p where c.%I = p.%I and p.studio_id = $1', t.child, t.parent, t.child_key, t.parent_key) using v_studio;
+  end loop;
   for t in select c.table_name from information_schema.columns c join information_schema.tables b on b.table_schema = c.table_schema and b.table_name = c.table_name and b.table_type = 'BASE TABLE'
             where c.table_schema = 'public' and c.column_name = 'studio_id' and c.udt_name = 'uuid' loop
     execute format('delete from public.%I where studio_id = $1', t.table_name) using v_studio;

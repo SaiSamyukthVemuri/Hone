@@ -45,7 +45,7 @@ studio, so that a person's amounts always equal the owner's, and `own-source.ts`
 ## What the database checks when a statement is made final
 
 The app sends the lines; `commission_lines_ok` checks each one against the records. It must name a payment, refund, finished visit or
-adjustment of that person, once; across all statements one payment never earns more than itself; and nothing may have changed since the owner
+adjustment of that person, once; across one person's statements a payment never earns more than itself (the app's calculator shares a payment between people, the database caps each person); and nothing may have changed since the owner
 looked (`source_fingerprint`). A set amount must be the one in the agreement it names. It does not repeat the percentage arithmetic, so a wrong rate inside those limits is the app's tests to catch.
 
 ## Known limits
@@ -53,6 +53,8 @@ looked (`source_fingerprint`). A set amount must be the one in the agreement it 
 - A card payment for a session that has no visit on the calendar isn't counted. The Commissions page says how many there are and how much.
 - The whole studio's visits since the start date are read at once: 1.6 seconds for 20,000 visits. A window is worth adding before a studio gets there.
 - Hone doesn't keep the price a visit had on the day, so a percentage of the list price isn't offered.
+
+- An appointment, client or practitioner named in a commission record can't be deleted from the database. Hone archives them and never deletes them, so nothing in the app changes.
 
 ## Taking it back
 
