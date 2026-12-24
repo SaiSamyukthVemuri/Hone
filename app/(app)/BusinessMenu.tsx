@@ -5,10 +5,10 @@ import { usePathname } from "next/navigation";
 import { Presence } from "@/components/motion/presence";
 import { PendingLink } from "@/components/pending-link";
 import { cx, NAV_ROW_FEEDBACK, NAV_ROW_FOCUS } from "@/components/ui/control-base";
-import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, isBusinessPath } from "@/lib/nav/business-menu";
+import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, OUTSTANDING_MENU_ITEM, isBusinessPath } from "@/lib/nav/business-menu";
 import { isCurrentSection } from "./PrimaryNavLink";
 
-export function BusinessMenu() {
+export function BusinessMenu({ showOutstanding = false }: { showOutstanding?: boolean }) {
   const pathname = usePathname();
   const [openedOn, setOpenedOn] = useState<string | null | undefined>(undefined);
   const [seenPath, setSeenPath] = useState(pathname);
@@ -88,7 +88,7 @@ export function BusinessMenu() {
             data-motion-from="top-left"
             className="absolute left-0 z-40 mt-2 flex w-56 flex-col gap-0.5 rounded-lg border border-neutral-200 bg-white p-2 text-sm shadow-lg dark:border-neutral-800 dark:bg-neutral-950"
           >
-            {BUSINESS_MENU_ITEMS.map((item) => {
+            {[...BUSINESS_MENU_ITEMS, ...(showOutstanding ? [OUTSTANDING_MENU_ITEM] : [])].map((item) => {
               const here = isCurrentSection(pathname, item.href, item.match);
               return (
                 <PendingLink

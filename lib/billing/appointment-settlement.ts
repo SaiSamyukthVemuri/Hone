@@ -20,6 +20,7 @@ type Row = {
   amount_cents: number;
   quoted_amount_cents: number | null;
   subtotal_cents: number | null;
+  currency?: string | null;
   recorded_at: string;
   supersedes_id: string | null;
 };
@@ -39,7 +40,7 @@ export async function getAppointmentSettlements(
   const { data, error } = await supabase
     .from("appointment_settlements")
     .select(
-      "id, appointment_id, method, amount_cents, quoted_amount_cents, subtotal_cents, recorded_at, supersedes_id",
+      "id, appointment_id, method, amount_cents, quoted_amount_cents, subtotal_cents, currency, recorded_at, supersedes_id",
     )
     .eq("studio_id", studioId)
     .is("superseded_at", null)
@@ -56,6 +57,7 @@ export async function getAppointmentSettlements(
       amountCents: r.amount_cents,
       quotedAmountCents: r.quoted_amount_cents,
       subtotalCents: r.subtotal_cents,
+      currency: r.currency ?? null,
       recordedAt: r.recorded_at,
       supersedesId: r.supersedes_id,
     });

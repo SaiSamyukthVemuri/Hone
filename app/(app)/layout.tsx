@@ -9,6 +9,7 @@ import { HeaderCluster } from "./HeaderCluster";
 import { NotificationsProvider } from "./NotificationsProvider";
 import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { SignOutFlightProvider } from "./signout-flight";
 import { PageStudioGuard } from "@/components/page-studio-guard";
 import { StudioClockProvider } from "@/components/studio-clock";
@@ -63,6 +64,7 @@ export default async function AppLayout({
         ),
       ]),
   );
+  const showOutstanding = practitioner.role === "owner" && unpaidBalancesEnabled();
 
   return (
     <StudioClockProvider clock={studioClockTable(studio.timezone)}>
@@ -143,7 +145,7 @@ export default async function AppLayout({
                 Records
               </PrimaryNavLink>
 
-              {practitioner.role === "owner" && <BusinessMenu />}
+              {practitioner.role === "owner" && <BusinessMenu showOutstanding={showOutstanding} />}
             </nav>
           </div>
           <HeaderCluster
@@ -155,6 +157,7 @@ export default async function AppLayout({
             admin={admin}
             canSwitchStudio={canSwitchStudio}
             showWaitlist={showWaitlist}
+            showOutstanding={showOutstanding}
           />
         </div>
       </header>

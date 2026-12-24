@@ -6,6 +6,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { loadStatementView } from "@/lib/finance/statement-read";
 import { shiftYearMonth, yearMonthOf } from "@/lib/finance/statement-period";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
 
@@ -351,7 +352,7 @@ export async function loadPracticeFinance(
     data: {
       studio: { name: who.studio.name, currency, country: jurisdiction.country, timezone: who.studio.timezone, taxLabel: jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", taxRegistered: registered, taxPeriods, practitionerCount: Math.max(1, (team.data ?? []).filter((p: { active: boolean }) => p.active).length) },
       todayLocal, expenses, recurring, revenue, months, receiptReadingEnabled: false,
-      outstandingHref: null,
+      outstandingHref: unpaidBalancesEnabled() ? "/financials/outstanding" : null,
       categories, income, budgets: budgets ?? EMPTY_PLAN, activity, inbox, importBatches: batches,
       honeRevenueFrom: created ? localDateString(new Date(created), who.studio.timezone) : null,
     },

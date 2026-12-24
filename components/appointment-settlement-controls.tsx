@@ -22,7 +22,8 @@ import {
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { formatCadFromCents } from "@/lib/billing/cad-amount";
-import { settlementCoverage } from "@/lib/billing/settlement-coverage";
+import { balanceOwingText, PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL, settledPayment } from "@/lib/billing/part-paid";
+import { formatRecordedTax, type RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 type Props = {
@@ -45,6 +46,8 @@ type Props = {
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
+  settledFeeTax?: RecordedTax | null;
+  settledOtherCurrency?: boolean;
   defaultAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   onRecorded?: () => void | Promise<void>;
@@ -70,6 +73,8 @@ export function AppointmentSettlementControls({
   settledAmountCents = null,
   settledQuotedCents = null,
   settledSubtotalCents = null,
+  settledFeeTax = null,
+  settledOtherCurrency = false,
   defaultAmountCents = null,
   saleTax = null,
   onRecorded,
@@ -109,28 +114,32 @@ export function AppointmentSettlementControls({
   const chooseFirst = open === null && !pending && !stripeForm && !finishVisit;
 
   if (settledMethod) {
+    const payment = typeof settledAmountCents !== "number" ? null : settledPayment({
+      method: settledMethod, amountCents: settledAmountCents, quotedAmountCents: settledQuotedCents,
+      subtotalCents: settledSubtotalCents, feeTax: settledFeeTax, otherCurrency: settledOtherCurrency,
+    });
+    const part = payment?.kind === "part" ? payment.partPaid : null;
+    const receivedAs = SETTLEMENT_BADGE_LABEL[settledMethod].replace(/^Paid · /, "");
+    const taxText = part || payment?.kind === "nothing_paid" || settledMethod === "still_owes"
+      ? formatRecordedTax(settledFeeTax, formatCadFromCents, part?.paidCents ?? 0)
+      : null;
     return (
       <div
         data-testid="appointment-settlement-recorded"
         className="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-300"
       >
         <span className="font-medium">
-          {SETTLEMENT_BADGE_LABEL[settledMethod]}
+          {payment?.kind === "part" ? `${PART_PAID_LABEL} · ${receivedAs}`
+            : payment?.kind === "not_confirmed" ? `${PAYMENT_NOT_CONFIRMED_LABEL} · ${receivedAs}`
+            : payment?.kind === "nothing_paid" ? SETTLEMENT_BADGE_LABEL.still_owes
+            : SETTLEMENT_BADGE_LABEL[settledMethod]}
         </span>
-        {typeof settledAmountCents === "number" && (
+        {typeof settledAmountCents === "number" && payment?.kind === "settled" && (
           <> {"·"} {formatCadFromCents(settledAmountCents)}</>
         )}
-        {typeof settledAmountCents === "number" &&
-          (() => {
-            const cover = settlementCoverage(settledMethod, settledAmountCents, settledQuotedCents, settledSubtotalCents);
-            return cover.kind === "part" ? (
-              <p className="mt-1 font-medium">
-                Part paid {"·"} {formatCadFromCents(cover.shortfallCents)} still owed of{" "}
-                {formatCadFromCents(cover.quotedCents)}
-                {cover.beforeTax ? " before tax" : ""}
-              </p>
-            ) : null;
-          })()}
+        {part && <p data-testid="settled-part-paid" className="mt-1 font-medium tabular-nums">{partPaidText(part)}</p>}
+        {payment?.kind === "nothing_paid" && <p className="mt-1 font-medium tabular-nums">{balanceOwingText(payment.totalCents)}</p>}
+        {taxText && <p data-testid="settled-fee-tax" className="mt-1">{taxText}</p>}
         <p className="mt-1 text-neutral-500 dark:text-neutral-400">
           Recorded by the studio, not verified by Hone.
           {isOwner

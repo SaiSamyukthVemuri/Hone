@@ -18,6 +18,7 @@ import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell"
 import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import {
   getAppointmentPaymentStates,
+  appointmentPartPaid,
   isBilledVisit,
   refundReviewedNote,
   type AppointmentPaymentState,
@@ -722,6 +723,7 @@ export default async function DashboardPage({
                   paymentState={paymentStates.get(appt.id) ?? "unavailable"}
                   billed={isBilledVisit(paymentStates, appt.id)}
                   refundReviewedNote={refundReviewedNote(paymentStates, appt.id)}
+                  isPartPaid={appointmentPartPaid(paymentStates, appt.id) !== null}
                   isOwner={isOwner}
                   portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
                   historyAsked={viewingToday}
@@ -843,6 +845,7 @@ function AppointmentRow({
   paymentState,
   billed,
   refundReviewedNote,
+  isPartPaid,
   isOwner,
   portalEnabled,
   prepSummary,
@@ -865,6 +868,7 @@ function AppointmentRow({
   paymentState: AppointmentPaymentState;
   billed: boolean;
   refundReviewedNote: string | null;
+  isPartPaid: boolean;
   isOwner: boolean;
   prepSummary: DashboardPrepSummary;
   historyAsked: boolean;
@@ -1034,6 +1038,7 @@ function AppointmentRow({
               paymentState={paymentState}
               billed={billed}
               refundReviewedNote={refundReviewedNote}
+              isPartPaid={isPartPaid}
               dashboardStartsAt={appt.starts_at}
               dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
               dashboardCardOnFile={cardOnFile}
