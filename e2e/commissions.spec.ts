@@ -56,21 +56,29 @@ test("a rate can't pass 100%, shows a preview, and warns before it changes visit
   await loginAsOwner(page, seed);
   await page.goto("/settings/team/commissions");
   await shot(page, info, "settings");
-  await page.getByRole("link", { name: "Change rate for Ben Test" }).click();
+  await page.getByRole("link", { name: "See commissions" }).click();
+  await row(page, "Ben Test").getByRole("link", { name: "Ben Test" }).click();
+  await page.getByRole("link", { name: "Change", exact: true }).click();
+  const more = page.getByRole("button", { name: "More conditions" });
+  await expect(page.getByTestId("agreement-editor")).toBeVisible();
+  await shot(page, info, "rate-form");
+  if (await more.isVisible()) await more.click();
   const rate = page.getByLabel("Rate for everything else, in percent");
   await expect(rate).toHaveValue("35");
   await rate.fill("120");
-  await page.getByRole("button", { name: "Save rates" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   await expect(page.getByTestId("agreement-editor").getByRole("alert")).toContainText("between 0% and 100%");
   await rate.fill("50");
   await page.getByLabel("Client pays, before tax").fill("200");
   await expect(page.getByTestId("agreement-preview")).toContainText("$100.00");
   await shot(page, info, "rate-editor");
-  await page.getByRole("button", { name: "Save rates" }).click();
+  await page.getByRole("button", { name: "Save", exact: true }).click();
   const dialog = page.getByRole("alertdialog").or(page.getByRole("dialog"));
   await expect(dialog).toContainText("Ben Test: 2 visits");
-  await dialog.getByRole("button", { name: "Save rates" }).click();
-  await expect(page.getByTestId("agreement-history")).toContainText("Version 3");
+  await dialog.getByRole("button", { name: "Save", exact: true }).click();
+  await expect(page).toHaveURL(/\/financials\/commissions$/);
+  await row(page, "Ben Test").getByRole("link", { name: "Ben Test" }).click();
+  await expect(page.getByText("50%").first()).toBeVisible();
 });
 
 test("the owner says who did a visit, splits a shared one and the amounts follow", async ({ page }, info) => {
@@ -98,18 +106,31 @@ test("a statement is finalized once, marked as paid once, and prints without cli
   await loginAsOwner(page, seed);
   await page.goto("/financials/commissions");
   await row(page, "Ben Test").getByRole("link").click();
-  await expect(page.getByTestId("next-statement-cad")).toContainText("$132.50");
-  await page.getByRole("button", { name: "Finalize statement" }).click();
+  await page.getByTestId("next-statement-cad").getByRole("button", { name: "Finalize without paying" }).click();
   await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Finalize statement" }).click();
   await expect(page.getByTestId("statement-total")).toHaveText("$132.50");
   await expect(page.getByTestId("statement-sheet")).not.toContainText("Sample Client");
   await shot(page, info, "statement");
   await page.getByRole("button", { name: "Mark $132.50 as paid" }).click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Mark as paid", exact: true }).click();
   await expect(page.getByText("You marked $132.50 as paid")).toBeVisible();
-  await expect(page.getByTestId("record-payment")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Mark $132.50 as paid" })).toHaveCount(0);
   await page.emulateMedia({ media: "print" });
   await expect(page.getByRole("button", { name: "Print / Save as PDF" })).toBeHidden();
   await expect(page.getByTestId("statement-total")).toBeVisible();
+});
+
+test("an open period is made final and marked as paid in one step", async ({ page }) => {
+  await loginAsOwner(page, seed);
+  await page.goto("/financials/commissions");
+  await row(page, "Cleo Test").getByRole("link", { name: "Cleo Test" }).click();
+  const pay = page.getByTestId("next-statement-cad").getByRole("button", { name: /^Mark .* as paid$/ });
+  const label = await pay.innerText();
+  await pay.click();
+  await page.getByRole("alertdialog").or(page.getByRole("dialog")).getByRole("button", { name: "Mark as paid", exact: true }).click();
+  await expect(page.getByRole("button", { name: label, exact: true })).toHaveCount(0);
+  await page.getByText("Statements", { exact: true }).click();
+  await expect(page.getByTestId("commission-statements")).toContainText("Paid");
 });
 
 test("a practitioner sees their own earnings and nothing of anyone else's", async ({ page }, info) => {

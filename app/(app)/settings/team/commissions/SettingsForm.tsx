@@ -27,12 +27,12 @@ export function SettingsForm({ initial, first, startLocked }: { initial: Setting
   }
   return (
     <form data-testid="commission-settings-form" className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); save(); }}>
-      {!first && <SwitchRow label="Track commissions" description="Turning this off hides commissions. Nothing is deleted." checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
+      {!first && <SwitchRow label="Track commissions" description="Turning this off deletes nothing." checked={form.enabled} onChange={(e) => set({ enabled: e.target.checked })} />}
       <div className="grid gap-4 sm:grid-cols-2">
-        <FieldLabel label="Count visits from" required hint={startLocked ? "This can't change once a statement is final." : "Visits before this day are left out."}>
+        <FieldLabel label="Count visits from" required hint={startLocked ? "This can't change once a statement is final." : undefined}>
           <input type="date" required disabled={startLocked} value={form.tracksFrom} onChange={(e) => set({ tracksFrom: e.target.value })} className={fieldControlClass()} />
         </FieldLabel>
-        <FieldLabel label="Pay period" hint="Each statement covers one pay period.">
+        <FieldLabel label="Pay period">
           <select value={form.periodKind} onChange={(e) => set({ periodKind: e.target.value as PeriodKind })} className={fieldControlClass()}>
             {(Object.keys(PERIOD_KIND_LABEL) as PeriodKind[]).map((k) => <option key={k} value={k}>{PERIOD_KIND_LABEL[k]}</option>)}
           </select>
@@ -43,8 +43,7 @@ export function SettingsForm({ initial, first, startLocked }: { initial: Setting
           </FieldLabel>
         )}
       </div>
-      <SwitchRow label="Practitioners can see their own earnings" description="Each person sees only their own amounts and statements. Front desk staff never see commissions." checked={form.practitionerAccess} onChange={(e) => set({ practitionerAccess: e.target.checked })} />
-      {first && <p className="text-sm text-fg-muted">You start with no commission on your own treatments. You can change that after this.</p>}
+      <SwitchRow label="Practitioners can see their own earnings" checked={form.practitionerAccess} onChange={(e) => set({ practitionerAccess: e.target.checked })} />
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant={first ? "primary" : "secondary"} pending={pending} busyLabel="Saving…">{first ? "Turn on commissions" : "Save"}</Button>
         {message && <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-sm text-fg-muted" : "text-sm text-danger-fg"}>{message.text}</p>}
