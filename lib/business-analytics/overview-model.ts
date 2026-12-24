@@ -201,7 +201,7 @@ function lifetimePaid(data: WindowData, o: { timezone: string; currency: string;
   const treatment = r.visits.filter((v) => v.eligibility === undefined || v.eligibility === "treatment");
   const paid: PaidVisit[] = treatment.map((v) => {
     const d = classifyVisit(v);
-    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d) };
+    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d), refundedCents: d.refundedCents, waivedCents: d.waivedCents };
   });
   return paidByClient(paid, new Map(data.appointments.map((a) => [a.id, a.clientId] as const))).byClient;
 }
@@ -265,7 +265,7 @@ function computeWindow(data: WindowData, w: PeriodWindow, o: Pick<OverviewInput,
   const treatment = f.visits.filter((v) => v.eligibility === undefined || v.eligibility === "treatment");
   const paid: PaidVisit[] = treatment.map((v) => {
     const d = classifyVisit(v);
-    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d) };
+    return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d), refundedCents: d.refundedCents, waivedCents: d.waivedCents };
   });
   const { byClient: clientPaid, noClientCents: noClientPaidCents } = paidByClient(paid, new Map(facts.map((x) => [x.appointmentId, x.clientId] as const)));
   const localDateByAppointment = new Map(facts.filter((x) => ids.has(x.appointmentId)).map((x) => [x.appointmentId, x.localDate]));

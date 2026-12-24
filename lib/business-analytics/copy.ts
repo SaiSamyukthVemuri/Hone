@@ -21,7 +21,7 @@ export const COLLECTED_DEFINITION =
   "Money recorded for the visits in this period, whatever the visit's status and whatever day it was paid. It counts card payments that succeeded, cash and e-transfer the owner recorded, and cancellation and no-show fees. A single card payment refunded in full is not counted. A refund on a split payment is listed separately and is not taken off. A payment or refund that is not settled, and money in another currency, is not added in. Card disputes are not taken off. Check Stripe.";
 
 export const ABOVE_PRICE_INCLUDES = "(can include sales tax, tips and refunded amounts)";
-export const AVERAGE_PAID_NOTE = "Completed visits only, after refunds, with any sales tax included.";
+export const AVERAGE_PAID_NOTE = "Completed visits only, after refunds, with any sales tax included. Waived and fully refunded visits are left out.";
 
 export const SERVICE_VALUE_LABEL = "Completed service value (by visit date)";
 export const SERVICE_VALUE_DEFINITION =

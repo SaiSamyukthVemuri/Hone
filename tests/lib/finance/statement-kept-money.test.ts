@@ -35,11 +35,11 @@ async function keptFor(tables: Record<string, unknown[]>) {
   return f.value;
 }
 describe("kept money through the real money read", () => {
-  it("a full card refund through split rows reads $0 kept, and the visit still counts in the average (its payment is established)", async () => {
+  it("a full card refund through split rows reads $0 kept, and the visit is left out of the average", async () => {
     const v = await keptFor({ payment_charge_attempts: [card({ visit_bill_id: "b1", refund_status: "succeeded", refund_amount_cents: 10000 })], payment_refunds: [split(10000, { attempt_id: ATT })] });
     expect(v.numeratorCents).toBe(0);
-    expect(v.denominatorVisits).toBe(1);
-    expect(v.averageCents).toEqual({ known: true, value: 0 });
+    expect(v.denominatorVisits).toBe(0);
+    expect(v.averageCents).toEqual({ known: false, reason: "Every completed visit was waived or refunded in full." });
   });
   it("Insurance counter-case: $100 card paid BEFORE the bill and fully refunded the legacy way, then a $100 cash bill with $40 refunded: $60 kept", async () => {
     const v = await keptFor({ payment_charge_attempts: [card({ refund_status: "succeeded", refund_amount_cents: 10000 })], visit_external_payments: [cash(10000)], payment_refunds: [split(4000)] });
