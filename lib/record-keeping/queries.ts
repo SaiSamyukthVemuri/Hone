@@ -299,6 +299,22 @@ export async function getDisinfectantRecords(
   return (data ?? []) as RecordKeepingDisinfectant[];
 }
 
+export async function getOpenDisinfectantBatches(
+  studioId: string,
+): Promise<RecordKeepingDisinfectant[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase
+    .from("record_keeping_disinfectants")
+    .select("*")
+    .eq("studio_id", studioId)
+    .is("date_discarded", null)
+    .order("date_prepared", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(200);
+  if (error) throw new Error("Failed to load open disinfectant batches");
+  return (data ?? []) as RecordKeepingDisinfectant[];
+}
+
 export async function getDisinfectantRecordForNotice(
   studioId: string,
   recordId: string,
