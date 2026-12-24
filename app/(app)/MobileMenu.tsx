@@ -263,7 +263,7 @@ export function MobileMenu({
                       },
                     ]
                   : []),
-                ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
+                ...(admin ? [{ href: "/admin", label: "Admin Console" }] : []),
               ].map((item) => (
                 isHeld() ? (
                   <span

@@ -134,7 +134,7 @@ export function AccountMenu({
               ...(canSwitchStudio
                 ? [{ href: "/no-access?reason=multiple-studios", label: "Switch studio" }]
                 : []),
-              ...(admin ? [{ href: "/admin", label: "Admin" }] : []),
+              ...(admin ? [{ href: "/admin", label: "Admin Console" }] : []),
             ].map((item) => (
               isHeld() ? (
                 <span
