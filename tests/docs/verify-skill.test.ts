@@ -17,7 +17,7 @@ describe("the verification skill", () => {
     const scripts = (JSON.parse(read("package.json")) as { scripts: Record<string, string> }).scripts;
     for (const file of [skill, ...[...named].map((n) => read(`${SKILL}/${n}`))]) {
       for (const [, name] of file.matchAll(/npm run ([a-z0-9:-]+)/g)) expect(scripts, name).toHaveProperty([name!]);
-      for (const [, dir] of file.matchAll(/`(tests\/[a-z/]+)`/g)) expect(existsSync(path.join(ROOT, dir!)), dir).toBe(true);
+      for (const [, p] of file.matchAll(/`((?:app|components|docs|e2e|e2e-payment|lib|scripts|tests)\/[^`\s]+)`/g)) expect(existsSync(path.join(ROOT, p!)), p).toBe(true);
     }
   });
   it.each(["CLAUDE.md", "AGENTS.md", "docs/engineering/pstack.md", ".claude/hooks/pstack-required.sh"])("%s points to it", (file) => {

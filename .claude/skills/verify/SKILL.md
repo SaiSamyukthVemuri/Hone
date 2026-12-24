@@ -28,7 +28,12 @@ Write one line: "It works when [who] does [what] and then sees or has [result]."
 5. **Check the commit you hand over**, merged with current main when main moved: `npm run verify:changed`, then `npm run verify:prepush`.
 
 Visible work also follows `.claude/skills/hone-design/SKILL.md`; one look serves both.
-Subscriptions, tax, card payments, fees or Books: read `references/money.md`.
+Read only the references for what you touch:
+
+- subscriptions, tax, card payments, fees, Books: `references/money.md`
+- studio records, roles, links, exports, database functions: `references/studio-isolation.md`
+- texts, emails, reminders: `references/messaging.md`
+- booking, waitlist, invitations, studio setup: `references/booking-and-onboarding.md`
 
 ## Reuse before you rerun
 
