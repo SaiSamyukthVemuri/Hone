@@ -155,7 +155,7 @@ export function MultiAreaEditor({
         </div>
       )}
 
-      <div className="flex flex-col gap-1.5 border-t border-neutral-100 pt-3 dark:border-neutral-900">
+      <div id={`${idPrefix}-add`} className="flex flex-col gap-1.5 border-t border-neutral-100 pt-3 dark:border-neutral-900">
         <span className="text-xs font-medium uppercase tracking-wider text-neutral-500">
           Add an area
         </span>

@@ -1,5 +1,6 @@
-import { WAITLIST_PATH } from "@/lib/waitlist/paths";
+import { OwnerBillingNotice } from "@/lib/subscriptions/OwnerBillingNotice";
 import { PendingLink } from "@/components/pending-link";
+import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 import { PrimaryNavLink } from "./PrimaryNavLink";
 import { AppMain } from "./AppMain";
 import { NavigationProgress } from "./NavigationProgress";
@@ -67,7 +68,7 @@ export default async function AppLayout({
 
   return (
     <StudioClockProvider clock={studioClockTable(studio.timezone)}>
-    <div className="min-h-screen bg-white text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
+    <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
       {canSwitchStudio && (
         <PageStudioGuard
@@ -85,7 +86,7 @@ export default async function AppLayout({
       <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white print:hidden dark:border-neutral-800 dark:bg-neutral-950">
-        <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3 md:px-8">
+        <div className="mx-auto flex max-w-[86rem] items-center justify-between gap-3 px-4 py-3 md:px-8">
           <div className="flex items-center gap-6">
             <PendingLink
               href="/dashboard"
@@ -163,6 +164,7 @@ export default async function AppLayout({
       </SearchProvider>
       </NotificationsProvider>
       </SignOutFlightProvider>
+      {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
       <AppFooter />
       <SafeAnalytics />

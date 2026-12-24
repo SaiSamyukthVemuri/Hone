@@ -5,6 +5,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
 import { isDeskEnabled } from "@/lib/desk/flag";
+import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
+import { scheduleOwnerSignupAlerts } from "@/lib/platform-alerts/signup-alert-server";
 import { isInvitationId, isMissingFunction, loadInvitationChoices } from "@/lib/auth/invitation-choices";
 
 export type AcceptState = { error: string } | null;
@@ -25,7 +27,9 @@ function hasConsent(formData: FormData): boolean {
   return consent === "on" || consent === "true";
 }
 
-async function finishAcceptance(res: AcceptResult): Promise<never> {
+async function finishAcceptance(res: AcceptResult, userId: string, formData: FormData): Promise<never> {
+  scheduleOwnerSignupAlerts(userId);
+
   if (res.role === "receptionist" && isDeskEnabled()) {
     if (res.choose_studio === true) {
       await clearSelectedStudioId();
@@ -37,6 +41,8 @@ async function finishAcceptance(res: AcceptResult): Promise<never> {
   if (res.choose_studio === true) {
     await clearSelectedStudioId();
   }
+  const studio = formData.get("studio");
+  if (typeof studio === "string" && STUDIO_ID_SHAPE.test(studio)) redirect("/open-studio?studio=" + studio);
   redirect("/dashboard");
 }
 
@@ -71,7 +77,7 @@ export async function acceptInvitationAction(
     return { error: GENERIC_FAILURE };
   }
 
-  return finishAcceptance(res);
+  return finishAcceptance(res, user.id, formData);
 }
 
 // Security: the id must be the session user's own; the command re-checks address and expiry.
@@ -111,5 +117,5 @@ export async function acceptChosenInvitationAction(
     return { error: GENERIC_FAILURE };
   }
 
-  return finishAcceptance(res);
+  return finishAcceptance(res, user.id, formData);
 }

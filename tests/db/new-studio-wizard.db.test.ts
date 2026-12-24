@@ -3,6 +3,7 @@ import {
   adminQuery,
   closePool,
   userQuery,
+  verifyAuthUser,
 } from "./helpers/harness";
 import { randomUUID } from "node:crypto";
 let noStudioUserId: string;
@@ -80,6 +81,7 @@ describe("the operator service-role path creates a studio + owner invite, and th
       ownerUserId,
       ownerEmail,
     ]);
+    await verifyAuthUser(ownerUserId);
     const afterSignin = await adminQuery(
       `select count(*)::int as n from public.practitioners p
          join auth.users u on u.id = p.user_id

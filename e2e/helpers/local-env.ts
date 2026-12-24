@@ -25,6 +25,7 @@
 // See scripts/worktree-resources.mjs.
 // @ts-expect-error - .mjs utility ships without type declarations
 import { resolveResources } from "../../scripts/worktree-resources.mjs";
+import { randomBytes } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import { resendLedgerPath } from "./resend-ledger-config";
@@ -195,7 +196,31 @@ export function withSentryEgressGuard(existing: string | undefined): string {
 // HON-130: autosaved note drafts are OFF everywhere except this ONE synthetic studio id, in the disposable local browser stack only.
 export const E2E_NOTE_DRAFTS_STUDIO_ID = "d0d0d0d0-1300-4130-8130-000000000130";
 
+// HON-70: the paid signup purchase proof (e2e/paid-signup-purchase.spec.ts) in Stripe TEST mode. Forwarded only when the
+// outer process sets HONE_E2E_PAID_SIGNUP_STRIPE_TEST=1 for a dedicated run, so every ordinary run keeps self-serve
+// checkout OFF. The billing key must be a test key. The webhook secret is generated for this run, never a real
+// endpoint's, and the spec signs the real test-mode events with it. Run that spec on its own: the armed server has
+// checkout ON, and other specs (e2e/invite-only.spec.ts) assert the default OFF.
+export const PAID_SIGNUP_STRIPE_TEST = process.env.HONE_E2E_PAID_SIGNUP_STRIPE_TEST === "1";
+
+function paidSignupStripeTestEnv(): Record<string, string> {
+  if (!PAID_SIGNUP_STRIPE_TEST) return {};
+  if (!(process.env.HONE_BILLING_STRIPE_SECRET_KEY ?? "").startsWith("sk_test_")) {
+    throw new Error("e2e refuses to run: the paid signup run needs a Stripe test key (sk_test_) in HONE_BILLING_STRIPE_SECRET_KEY.");
+  }
+  const forwarded = ["HONE_BILLING_STRIPE_SECRET_KEY", "HONE_BILLING_ACCOUNT_ID", "HONE_STRIPE_PRICE_SOLO", "HONE_STRIPE_PRICE_STUDIO"];
+  const missing = forwarded.filter((name) => !process.env[name]);
+  if (missing.length > 0) throw new Error(`e2e refuses to run: the paid signup run needs ${missing.join(", ")}.`);
+  process.env.HONE_E2E_BILLING_WEBHOOK_SECRET ||= `whsec_e2e${randomBytes(24).toString("hex")}`;
+  return {
+    ...Object.fromEntries(forwarded.map((name) => [name, process.env[name] as string])),
+    HONE_SELF_SERVE_CHECKOUT_ENABLED: "true",
+    HONE_BILLING_WEBHOOK_SECRET: process.env.HONE_E2E_BILLING_WEBHOOK_SECRET,
+  };
+}
+
 export const E2E_WEB_SERVER_ENV: Record<string, string> = {
+  ...paidSignupStripeTestEnv(),
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
@@ -238,6 +263,10 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   // receives to this file (outside the repo, under the OS temp dir). A spec
   // reads it through e2e/helpers/resend-ledger.ts to prove who was emailed.
   HONE_E2E_FAKE_RESEND_LEDGER: resendLedgerPath(E2E_WORKTREE, E2E_APP_PORT),
+  // HON-84: the one-per-studio signup email goes to a harness inbox that asks the fake to ACCEPT, so its single send is
+  // observable in the ledger (e2e/studio-signup-alert.spec.ts). It is sent only when an owner invitation is linked, never on an
+  // ordinary sign-in, so other specs' ledgers are unaffected unless they accept an owner invitation.
+  SIGNUP_ALERT_RECIPIENTS: "success+signup-alerts@harness.local",
   // A global MODE override, when the outer process sets one, forces every
   // recipient. Specs do NOT rely on it (it would apply to the whole server);
   // it exists for a deliberate whole-run refusal sweep.

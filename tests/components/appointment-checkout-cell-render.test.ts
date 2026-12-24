@@ -55,8 +55,8 @@ describe("attested outcomes that are SETTLED offer no Checkout", () => {
     expect(html).toContain(`appointment-${state}`);
     expect(html).toContain(label);
     expect(hasCheckout(html)).toBe(false);
-    expect(html).toContain("bg-neutral-100");
-    expect(html).not.toContain("emerald");
+    expect(html).toContain("bg-status-neutral-surface");
+    expect(html).not.toMatch(/success|emerald/);
   });
 });
 describe("a collected outcome of $0 reads unpaid and offers no Checkout (Codex P2)", () => {
@@ -125,7 +125,7 @@ describe("the card-truth states are unchanged", () => {
   it("paid renders the emerald verified badge and no Checkout", () => {
     const html = render("paid");
     expect(html).toContain("appointment-payment-paid");
-    expect(html).toContain("emerald");
+    expect(html).toContain("bg-success-surface");
     expect(html).toContain("Paid");
     expect(hasCheckout(html)).toBe(false);
   });
@@ -172,7 +172,7 @@ describe("the card-truth states are unchanged", () => {
 describe("the progression still_owes -> paid by card", () => {
   it("verified card money OUTRANKS the attestation in the row state", () => {
     expect(render("settled_owing")).toContain("Still owes");
-    expect(render("paid")).toContain("emerald");
+    expect(render("paid")).toContain("bg-success-surface");
     expect(hasCheckout(render("paid"))).toBe(false);
   });
   it("an in-flight charge shows Processing rather than the attestation", () => {
@@ -205,8 +205,8 @@ describe("HON-45: a part payment is never badged as the visit paid", () => {
     expect(html).toContain(label);
     expect(html).not.toMatch(/>\s*Paid/);
     expect(hasCheckout(html)).toBe(false);
-    expect(html).toContain("bg-neutral-100");
-    expect(html).not.toContain("emerald");
+    expect(html).toContain("bg-status-neutral-surface");
+    expect(html).not.toMatch(/success|emerald/);
   });
 });
 describe("a part payment shows its total, paid and balance owing beside the badge", () => {
@@ -244,7 +244,7 @@ describe("a completed, unpaid, chargeable visit reads Not paid yet", () => {
     expect(html).toContain('data-testid="appointment-not-paid-yet"');
     expect(html).toContain("Not paid yet");
     expect(hasCheckout(html)).toBe(true);
-    expect(html).not.toContain("emerald");
+    expect(html).not.toMatch(/success|emerald/);
     expect(html).not.toContain("Paid<");
   });
   it.each([

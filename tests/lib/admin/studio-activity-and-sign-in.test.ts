@@ -82,14 +82,16 @@ function staffClient(opts: {
   pracs?: unknown[]; recs?: unknown[]; invites?: unknown[]; inviteErr?: boolean; pracErr?: boolean; users?: Record<string, { last_sign_in_at?: string | null } | "error">;
 }) {
   const selects: Record<string, string> = {};
+  const filters: Record<string, string> = {};
   const lookups: string[] = [];
   return {
-    selects, lookups,
+    selects, filters, lookups,
     client: {
       from(table: string) {
         const q: Record<string, unknown> = {};
         q.select = (s: string) => ((selects[table] = s), q);
         q.eq = () => q;
+        q.gt = (col: string) => ((filters[table] = col), q);
         q.order = () => q;
         q.limit = async () =>
           table === "pending_invitations"
@@ -146,6 +148,7 @@ describe("pending invitations: counted by role only", () => {
     expect(r.staff).toEqual([]);
     expect(r.pendingInvites).toEqual({ owner: 1, practitioner: 2, receptionist: 1, total: 4, truncated: false });
     expect(c.selects.pending_invitations).toBe("role");
+    expect(c.filters.pending_invitations).toBe("expires_at");
     expect(JSON.stringify(r)).not.toMatch(/@|email/);
   });
   it("more than the cap pending: flagged truncated and never presented as exact", async () => {

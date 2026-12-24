@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { createHash, randomUUID } from "node:crypto";
 import { adminQuery, adminTx, asRole, asUser, closePool, seedMember, seedStudio, type SeededStudio } from "./helpers/harness";
+import { assertMayMutateFrontDeskRollout } from "./helpers/rollout-mutation-guard";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { readFileSync } from "node:fs";
 import { countVersion, fileForVersion } from "../migrations/helpers/migration-state";
@@ -193,9 +194,22 @@ describe("who can read a record", () => {
 
     const deskUser = randomUUID();
     await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [deskUser, `desk-${deskUser.slice(0, 8)}@harness.local`]);
-    await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)`,
-      [B.studioId, deskUser]);
-    expect(await read(deskUser)).toEqual([]);
+    const operator = [randomUUID(), "fixture@harness.local"];
+    const off = (await adminQuery(`select 1 from public.platform_rollouts where key = 'front_desk' and mode = 'off'`)).rows.length === 1;
+    if (off) await assertMayMutateFrontDeskRollout();
+    try {
+      if (off) await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'front_desk'`);
+      await adminQuery(`select public.add_platform_rollout_studio('front_desk',$1,$2,$3)`, [B.studioId, ...operator]);
+      await adminQuery(`select public.admin_grant_front_desk_seats($1,1,'pilot','fixture grant',null,$2,$3)`, [B.studioId, ...operator]);
+      await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1,$2,'Synthetic Front Desk',true)`,
+        [B.studioId, deskUser]);
+      const desk = await asUser(deskUser, (q) => q(`select * from public.front_desk_access()`));
+      expect(desk.rows.map((row) => Object.values(row)[0]), "this person really works at studio B's front desk").toEqual([B.studioId]);
+      expect(await read(deskUser)).toEqual([]);
+    } finally {
+      await adminQuery(`delete from public.platform_rollout_studios where rollout_key='front_desk' and studio_id = $1`, [B.studioId]);
+      if (off) await adminQuery(`update public.platform_rollouts set mode = 'off' where key = 'front_desk'`);
+    }
 
     other = await seedStudio("policy-other");
     expect(await read(other.userId)).toEqual([]);
