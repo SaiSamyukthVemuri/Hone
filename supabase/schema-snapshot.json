@@ -3,7 +3,7 @@
   "migrations": {
     "count": 360,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "7c15d5cc95c45acb023c3b4cdd65310bc0c57e116b3098cad3b30e8ccbd50a3a"
+    "sha256": "75338bf584bd567a9419876181b21669c1c5c43b9913662df89bc0b180920ff4"
   },
   "public": {
     "tables": [

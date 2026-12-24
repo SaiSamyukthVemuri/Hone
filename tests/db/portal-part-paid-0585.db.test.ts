@@ -189,6 +189,35 @@ describe("0585 a single recorded payment below the fee", () => {
     expect(await mine(s)).toMatchObject([{ total_cents: TOTAL, owed_cents: TOTAL - 10000, unconfirmed_cents: 0 }]);
   });
 
+  const returned = async (attempt: string, cents: number, state: "pending_stripe" | "succeeded", provider = state === "succeeded" ? "succeeded" : "pending") => {
+    await adminQuery(`update public.payment_charge_attempts set refund_status = 'pending_stripe', refund_amount_cents = $2, stripe_refund_status = 'pending', stripe_refund_id = $3 where id = $1`, [attempt, cents, `re_${token()}`]);
+    if (state === "succeeded") {
+      await adminQuery(`update public.payment_charge_attempts set refund_status = 'succeeded', stripe_refund_status = $2, refunded_at = now() where id = $1`, [attempt, provider]);
+    }
+  };
+
+  it("a card payment refunded in full holds no money, so the later part payment shows its balance", async () => {
+    const s = await visit(false);
+    await returned(await card(s, TOTAL, true), TOTAL, "succeeded");
+    await settle(s, "paid_cash", 5000);
+    expect(await mine(s)).toMatchObject([{ appointment_id: s.appointmentId, amounts_known: true, total_cents: TOTAL, owed_cents: TOTAL - 5000, returned_cents: 0, unconfirmed_cents: 0 }]);
+  });
+
+  it("a card payment kept, refunded in part, or whose refund has not finished still leaves the visit out", async () => {
+    const cases: Array<(attempt: string) => Promise<unknown>> = [
+      async () => undefined,
+      (id) => returned(id, TOTAL - 1, "succeeded"),
+      (id) => returned(id, TOTAL, "pending_stripe"),
+      (id) => returned(id, TOTAL, "succeeded", "requires_action"),
+    ];
+    for (const refund of cases) {
+      const s = await visit(false);
+      await refund(await card(s, TOTAL, true));
+      await settle(s, "paid_cash", 5000);
+      expect(await mine(s)).toEqual([]);
+    }
+  });
+
   it.each(["waived", "still_owes"])("a %s outcome is not a part payment", async (method) => {
     const s = await visit(false);
     await settle(s, method, 10000);
