@@ -203,6 +203,21 @@ describe("a kept draft of an area in the middle of the switch", () => {
     expect(area.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({ mode: "thermo", readings: { thermolysisIntensityPercent: 40, comments: "Typed while switching" } });
   });
 
+  it.each(["new", "current"] as const)("in the %s view, a switch whose second step failed shows its Finish offer after the reload, and the kept readings wait behind Edit", async (view) => {
+    await open([chin], {}, view);
+    await edit();
+    await enter(modality(), "Multiplex");
+    await fill();
+    await close();
+    const twin = { ...chin, id: "n1", sort_order: 3, mode: null, apilus_modality: null, energy_level: null, machine_profile_id: XCELL_PUR_PROFILE_ID, studio_machine_id: "unit-pur", machine_mode_key: "multiplex", electrolysis_entries: [] };
+    await open([chin, twin], { convertClaims: [{ oldId: "chin", newId: "n1", generation: 1 }], convertClaimsOk: true }, view);
+    expect(q("area-section-chin")!.dataset.editing).toBe("false");
+    expect(q("multiplex-convert-pending-finish")).not.toBeNull();
+    expect(stored()).toHaveLength(1);
+    await edit();
+    expect(q("kept-block-draft-readings")).not.toBeNull();
+  });
+
   it("Discard forgets it and leaves the area as it is", async () => {
     await open();
     await edit();

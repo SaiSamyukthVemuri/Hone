@@ -448,7 +448,8 @@ function BlockSection({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEdit]);
   useOpenForKeptDraft(
-    draftScope ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
+    // Constraint: an interrupted switch shows its Finish offer, which the open form would hide.
+    draftScope && !pendingTwinId ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
     [{ ...savedAreaOf(block, nativeReadings), version: block.updated_at ?? "" }],
     () => { if (!editing) openKept(() => setEditing(true)); },
   );
