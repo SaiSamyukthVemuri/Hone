@@ -80,10 +80,10 @@ describe("UX-01 QW2 · bounded, and provably not UX-03", () => {
   const nav = codeOnly(read(NAVLINK));
   const layout = codeOnly(read(LAYOUT) + "\n" + read("app/(app)/HeaderCluster.tsx") + "\n" + read("app/(app)/NotificationsBell.tsx"));
 
-  it("only the five SECTION links moved (Waitlist is shown conditionally; Business is the BusinessMenu leaf); the wordmark and bell did not", () => {
+  it("only the SECTION links moved (Waitlist and My earnings are shown conditionally; Business is the BusinessMenu leaf); the wordmark and bell did not", () => {
     expect(layout).toContain('data-testid="nav-wordmark"');
     expect(layout).toContain('data-testid="nav-notifications"');
-    expect(layout.match(/<PrimaryNavLink[\s>]/g) ?? []).toHaveLength(5);
+    expect(layout.match(/<PrimaryNavLink[\s>]/g) ?? []).toHaveLength(6);
   });
 
   it("exactly one rule decides 'current', and Dashboard is exact", () => {
