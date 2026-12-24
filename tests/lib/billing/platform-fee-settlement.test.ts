@@ -69,6 +69,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       q.order = (column: string, how: unknown) => { s.order.push([column, how]); return q; };
       q.update = (p: Record<string, unknown>) => { rows = null; s.updates.push(p); return q; };
       q.maybeSingle = async () => { s.reads++; return s.hangs ? new Promise(() => undefined) : { data: s.dbError ? null : s.row, error: s.dbError }; };
+      q.single = async () => ({ data: s.dbError ? null : { stripe_livemode: s.live }, error: s.dbError });
       q.then = (done: (v: unknown) => unknown) => done({ data: rows, error: s.dbError });
       return q;
     },
