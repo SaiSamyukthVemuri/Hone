@@ -21,7 +21,7 @@ const byId = (id: string) => host!.querySelector<HTMLButtonElement>(`[data-testi
 async function mount() {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => root!.render(createElement(MultiplexPendingBanner, { clientId: "c1", sessionId: "s1", blockId: "L", twinBlockId: "N", groups: [{ title: "This area", rows: [{ label: "Modality", value: "Picoflash" }] }, { title: "Pass 1 of 2", rows: [{ label: "Thermolysis intensity", value: "40%" }] }, { title: "Pass 2 of 2", rows: [{ label: "Thermolysis intensity", value: "55%" }, { label: "Notes", value: "second pass note" }] }], passCount: 2, carried: [{ label: "Body areas", value: "Chin (left)" }] })));
+  await act(async () => root!.render(createElement(MultiplexPendingBanner, { clientId: "c1", sessionId: "s1", blockId: "L", legacyUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["p1"], twinBlockId: "N", groups: [{ title: "This area", rows: [{ label: "Modality", value: "Picoflash" }] }, { title: "Pass 1 of 2", rows: [{ label: "Thermolysis intensity", value: "40%" }] }, { title: "Pass 2 of 2", rows: [{ label: "Thermolysis intensity", value: "55%" }, { label: "Notes", value: "second pass note" }] }], passCount: 2, carried: [{ label: "Body areas", value: "Chin (left)" }] })));
 }
 describe("the look-alike offer", () => {
   it("opens a panel that lists the readings and the photos, and finish calls the retire-only action with the twin", async () => {
@@ -35,20 +35,19 @@ describe("the look-alike offer", () => {
     expect(host!.querySelector('[data-testid="multiplex-finish-pass-count"]')!.textContent).toBe("2 passes in this area are removed with it.");
     expect(host!.querySelector('[data-testid="multiplex-finish-photos"]')!.textContent).toMatch(/^2 photos are attached/);
     await act(async () => { byId("multiplex-finish-confirm")!.click(); });
-    expect(acts.finishMultiplexSwitchAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", legacyBlockId: "L", twinBlockId: "N" });
+    expect(acts.finishMultiplexSwitchAction).toHaveBeenCalledWith({ clientId: "c1", sessionId: "s1", legacyBlockId: "L", twinBlockId: "N", legacyUpdatedAt: "2026-06-01T10:00:00.000Z", legacyPassIds: ["p1"] });
     expect(acts.convertAreaToMultiplexAction, "the offer can never create an area").not.toHaveBeenCalled();
     expect(nav.refresh).toHaveBeenCalled();
   });
-  it("a late pass that was set aside is told to the practitioner before the page refreshes", async () => {
-    acts.finishMultiplexSwitchAction.mockResolvedValue({ ok: true, notice: "A pass added while switching was set aside with the earlier area; re-enter it in the MultiPlex area if you need it." });
+  it("a late pass (another tab added one) is refused with the genuine changed-elsewhere error; no set-aside notice is shown", async () => {
+    const CHANGED = "This area changed elsewhere. Reload, then make changes in the new MultiPlex area.";
+    acts.finishMultiplexSwitchAction.mockResolvedValue({ ok: false, error: CHANGED });
     await mount();
     await act(async () => { byId("multiplex-convert-pending-finish")!.click(); });
     await act(async () => { await Promise.resolve(); });
     await act(async () => { byId("multiplex-finish-confirm")!.click(); });
-    expect(host!.querySelector('[data-testid="multiplex-finish-notice"]')!.textContent).toMatch(/A pass added while switching was set aside/);
-    expect(nav.refresh, "not refreshed away until it is read").not.toHaveBeenCalled();
-    await act(async () => { byId("multiplex-finish-continue")!.click(); });
-    expect(nav.refresh).toHaveBeenCalled();
+    expect(byId("multiplex-convert-pending-error")!.textContent).toBe(CHANGED);
+    expect(host!.querySelector('[data-testid="multiplex-finish-notice"]')).toBeNull();
   });
   it("Keep both areas dismisses the offer, calls nothing, and stays dismissed on remount", async () => {
     await mount();

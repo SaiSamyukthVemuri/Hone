@@ -6,7 +6,7 @@ describe("plainCardBlock", () => {
   it("turns each technical card blocking reason into what is wrong and what to do", () => {
     const cases: Array<[string, string]> = [
       ["Session is not linked to a confirmed appointment. Freeform-session payments are not supported in v1.",
-        "This chart is not linked to a visit. Link it to today's visit above, or book one from the client's page."],
+        "This chart is not linked to a visit. Link it to a visit above, or book one for today from the client's page."],
       ["Appointment is not completed (current status: confirmed). Mark the appointment complete before preparing a session payment.",
         "The visit is not finished yet. Finish the visit to take payment."],
       ["Appointment is not completed (current status: cancelled). Mark the appointment complete before preparing a session payment.",

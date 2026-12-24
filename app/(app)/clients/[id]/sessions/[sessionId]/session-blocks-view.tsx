@@ -13,6 +13,7 @@ import type { ElectrolysisEntry } from "@/lib/types/database";
 import { resolveBlockAreas } from "@/lib/sessions/block-areas";
 import { blockAreaTitle } from "@/lib/sessions/area-title";
 import { recordedForReuse, reuseSources, type NativeReadings, type RecordedForReuse, type ReuseSource } from "@/lib/sessions/reuse-settings";
+import { useOpenForKeptDraft } from "@/lib/sessions/use-block-draft";
 import type {
   SessionBlockWithEntries,
   TreatmentParams,
@@ -30,14 +31,16 @@ import { MachineRecordedSetups } from "@/components/machines/machine-recorded-se
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
-import { BlockSetupForm, type OpenForm, type OpenForms } from "./block-setup-form";
+import { BlockSetupForm, savedAreaOf, type OpenForm, type OpenForms } from "./block-setup-form";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { Movable } from "./movable";
 import { RecordedCard, RecordedHeading } from "./recorded-card";
 import type { LastVisitOffer, ReuseOffer } from "./reuse-actions";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
-import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
+import { pendingMultiplexConversions, type ConvertClaim } from "@/lib/machines/multiplex-convert";
+import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
+import { EARLIER_READINGS_TITLE, EARLIER_READINGS_UNAVAILABLE, earlierReadingGroups, type EarlierReadings } from "@/lib/machines/multiplex-earlier-readings";
 import { SimplifiedEntryForm } from "./simplified-entry-form";
 import { RemovePassButton } from "@/components/remove-pass-button";
 import { RemoveAreaButton } from "@/components/remove-area-button";
@@ -63,6 +66,10 @@ type Props = {
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
+  convertClaims?: ReadonlyArray<ConvertClaim>;
+  convertClaimsOk?: boolean;
+  convertCheckFailed?: boolean;
+  earlierReadings?: { ok: boolean; byNewId: Record<string, EarlierReadings> };
   openMachineForNewArea?: boolean;
   soleMachine?: string | null;
   machineSwitches?: StudioMachineSettings | null;
@@ -70,6 +77,7 @@ type Props = {
   probeLotInventory?: ProbeLotOption[];
   autoEditBlockId?: string | null;
   startAdding?: boolean;
+  draftScope?: string | null;
 };
 
 export function SessionBlocksView({
@@ -83,6 +91,10 @@ export function SessionBlocksView({
   defaultPrimaryArea = null,
   defaultMachineFrequency = null,
   multiplexOffer = null,
+  convertClaims = [],
+  convertClaimsOk = false,
+  convertCheckFailed = false,
+  earlierReadings = { ok: true, byNewId: {} },
   openMachineForNewArea = false,
   soleMachine = null,
   machineSwitches = null,
@@ -94,6 +106,7 @@ export function SessionBlocksView({
   probeLotInventory = [],
   autoEditBlockId = null,
   startAdding = false,
+  draftScope = null,
 }: Props) {
   const view = useChartingView();
   const opensReady = blocks.length === 0 || (!chartFinished && !autoEditBlockId);
@@ -118,6 +131,19 @@ export function SessionBlocksView({
   // Constraint: in the New view one form is open for typing. An open form with changes stays, and says so.
   const openForms = useRef(new Set<OpenForm>());
   const closeOthers = useCallback(() => view !== "new" || [...openForms.current].every((form) => form.close()), [view]);
+  const keptOpened = useRef(Boolean(autoEditBlockId));
+  const openKept = (open: () => void) => {
+    if (view === "new") {
+      if (keptOpened.current || !closeOthers()) return;
+      keptOpened.current = true;
+    }
+    open();
+  };
+  useOpenForKeptDraft(
+    draftScope ? { scope: draftScope, clientId, sessionId, blockId: null } : null,
+    blocks.map((b) => savedAreaOf(b, nativeReadings)),
+    () => { if (!adding) openKept(() => setAdding(true)); },
+  );
   const reuseFromCard = (source: ReuseSource) => {
     if ([...openForms.current].some((form) => form.take(source)) || !closeOthers()) return;
     setReuseFrom(null);
@@ -175,7 +201,9 @@ export function SessionBlocksView({
   const previousBlock = blocks.length > 0 ? blocks[blocks.length - 1] : null;
   const reuseDeviceId = reuseFrom?.studio_machine_id ?? null;
   const reuseReadings = reuseFrom && reuseDeviceId ? nativeReadings[reuseFrom.id] : null;
-  const pendingConversions = pendingMultiplexConversions(blocks);
+  const pendingConversions = pendingMultiplexConversions(blocks, convertClaims, convertClaimsOk);
+  const stillPending = new Set(pendingConversions.values());
+  const switchedTarget = (id: string) => convertClaimsOk && convertClaims.some((c) => c.newId === id) && !stillPending.has(id);
   const sources = useMemo(() => reuseSources(recordedForReuse(blocks), nativeReadings, nativeUnitNames), [blocks, nativeReadings, nativeUnitNames]);
   const last = useMemo((): LastVisitOffer => {
     if (lastVisit === "unavailable") return { startedAt: null, sources: [], load: null, none: "The last visit could not be loaded. Reload to try again.", bringAll: null };
@@ -238,6 +266,11 @@ export function SessionBlocksView({
   const recorded = (
     <div key="recorded" data-recorded="" className="contents">
       {view === "new" ? <RecordedHeading blocks={blocks} /> : <SessionTreatmentTime blocks={blocks} />}
+      {convertCheckFailed && blocks.some((b) => b.machine_mode_key === XCELL_MULTIPLEX_MODE_KEY) && (
+        <p role="status" data-testid="earlier-readings-unchecked" className={`text-sm text-amber-700 dark:text-amber-400 ${view === "new" ? "px-4 pb-2.5" : ""}`}>
+          Could not check for earlier readings on the MultiPlex areas. Reload to try again.
+        </p>
+      )}
       {blocks.map((block) => (
         <BlockSection
           key={block.id}
@@ -254,6 +287,8 @@ export function SessionBlocksView({
           pendingTwinId={pendingConversions.get(block.id) ?? null}
           disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
+          earlier={switchedTarget(block.id) ? (earlierReadings.byNewId[block.id] ?? null) : null}
+          earlierUnavailable={switchedTarget(block.id) && !earlierReadings.ok}
           newAreaOpen={adding}
           openForms={openForms}
           closeOthers={closeOthers}
@@ -262,6 +297,8 @@ export function SessionBlocksView({
           reuseOffer={offer}
           sources={sources.filter((s) => s.blockId === block.id)}
           onReuse={reuseFromCard}
+          draftScope={draftScope}
+          openKept={openKept}
         />
       ))}
 
@@ -318,6 +355,8 @@ export function SessionBlocksView({
           openMachineForNewArea={openMachineForNewArea}
           soleMachine={soleMachine}
           openForms={openForms}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setAdding(false)}
           onSavedAddAnother={() => {
             setReuseSource(null);
@@ -350,6 +389,8 @@ function BlockSection({
   multiplexConvertOffer = null,
   pendingTwinId = null,
   pendingTwin = null,
+  earlier = null,
+  earlierUnavailable = false,
   disabledInSettings: markedDisabled = false,
   newAreaOpen = false,
   openForms,
@@ -359,7 +400,13 @@ function BlockSection({
   reuseOffer,
   sources,
   onReuse,
+  draftScope = null,
+  openKept,
 }: {
+  earlier?: EarlierReadings | null;
+  earlierUnavailable?: boolean;
+  draftScope?: string | null;
+  openKept: (open: () => void) => void;
   slot: HTMLElement | null;
   onSlotted: Dispatch<SetStateAction<{ id: string; name: string } | null>>;
   reuseOffer: ReuseOffer;
@@ -400,6 +447,11 @@ function BlockSection({
     if (autoEdit && !wasEditing.current && closeOthers()) setEditing(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEdit]);
+  useOpenForKeptDraft(
+    draftScope ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
+    [{ ...savedAreaOf(block, nativeReadings), version: block.updated_at ?? "" }],
+    () => { if (!editing) openKept(() => setEditing(true)); },
+  );
   const [addingPass, setAddingPass] = useState(false);
 
   const params: TreatmentParams = useMemo(
@@ -504,7 +556,7 @@ function BlockSection({
         const split = finishCarriedSplit(block, entriesSorted, pendingTwin, pendingTwin?.electrolysis_entries ?? []);
         const groups = legacyReadingGroups(block, entriesSorted);
         return (
-          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted)} />
+          <MultiplexPendingBanner clientId={clientId} sessionId={sessionId} blockId={block.id} legacyUpdatedAt={block.updated_at} legacyPassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)} twinBlockId={pendingTwinId} carried={split.carried} groups={split.history.length > 0 ? [{ title: "Values the MultiPlex area does not hold", rows: split.history }, ...groups] : groups} passCount={legacyPassCount(entriesSorted.filter((e) => !e.deleted_at))} />
         );
       })()}
       {editing && (
@@ -516,7 +568,7 @@ function BlockSection({
           previousBlock={null}
           block={block}
           firstEntry={entriesSorted[0] ?? null}
-          allEntries={entriesSorted}
+          livePassIds={entriesSorted.filter((e) => !e.deleted_at).map((e) => e.id)}
           probeLotSuggestions={probeLotSuggestions}
           probeLotInventory={probeLotInventory}
           initialAreas={resolveBlockAreas(block.structured_areas ?? [], {
@@ -526,6 +578,8 @@ function BlockSection({
           multiplexConvertOffer={multiplexConvertOffer}
           newAreaOpen={newAreaOpen}
           openForms={openForms}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setEditing(false)}
         />
         </Movable>
@@ -730,6 +784,35 @@ function BlockSection({
             )}
           </div>
         </Movable>
+      )}
+      {(earlier || earlierUnavailable) && <EarlierReadingsSection blockId={block.id} earlier={earlier} />}
+    </section>
+  );
+}
+
+function EarlierReadingsSection({ blockId, earlier }: { blockId: string; earlier: EarlierReadings | null }) {
+  const groups = earlier ? earlierReadingGroups(earlier) : [];
+  return (
+    <section data-testid={`earlier-readings-${blockId}`} aria-label={EARLIER_READINGS_TITLE} className="flex flex-col gap-3 rounded-md border border-neutral-200 bg-neutral-50 p-4 dark:border-neutral-800 dark:bg-neutral-900">
+      <h4 className="text-sm font-semibold">{EARLIER_READINGS_TITLE}</h4>
+      {!earlier ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400">{EARLIER_READINGS_UNAVAILABLE}</p>
+      ) : groups.length === 0 ? (
+        <p className="text-sm text-neutral-600 dark:text-neutral-400">No readings were recorded on the earlier area.</p>
+      ) : (
+        groups.map((g) => (
+          <div key={g.title} className="flex flex-col gap-1">
+            <h5 className="text-sm font-medium">{g.title}</h5>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-sm text-neutral-700 dark:text-neutral-300">
+              {g.rows.map((r, i) => (
+                <div key={`${r.label}-${i}`} className="contents">
+                  <dt className="text-neutral-500 dark:text-neutral-400">{r.label}</dt>
+                  <dd>{r.value}</dd>
+                </div>
+              ))}
+            </dl>
+          </div>
+        ))
       )}
     </section>
   );

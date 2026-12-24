@@ -25,10 +25,11 @@ describe("the studio's default physical machine (0520, HON-129)", () => {
     expect(resolveStudioDefault({ ...base, modelDefault: null, devices: [unit("b-room-2", { retiredAt: "2026-12-01T00:00:00Z" })] })).toBeNull();
   });
 
-  it("the owner's xCell is the one xCell entry while that entry is offered, and its own unit otherwise", () => {
-    const base = { creating: true, unitId: "x-1", devices: [unit("x-1", { profileId: "dectro-apilus:xcell-pur" })], isSelectable: all, modelDefault: null };
+  it("an xCell Pur unit opens the xCell choice where that is offered, and itself where it is not", () => {
+    const base = { creating: true, unitId: "x", devices: [unit("x", { profileId: "dectro-apilus:xcell-pur" })], isSelectable: all, modelDefault: null };
     expect(resolveStudioDefault({ ...base, legacyOffered: true })).toEqual({ kind: "legacy" });
-    expect(resolveStudioDefault({ ...base, legacyOffered: false })).toEqual({ kind: "native", deviceId: "x-1" });
+    expect(resolveStudioDefault({ ...base, legacyOffered: false })).toEqual({ kind: "native", deviceId: "x" });
+    expect(resolveStudioDefault({ ...base, devices: [unit("x")], legacyOffered: true }), "a Senior default is untouched").toEqual({ kind: "native", deviceId: "x" });
   });
 
   it("an existing area never takes a default", () => {

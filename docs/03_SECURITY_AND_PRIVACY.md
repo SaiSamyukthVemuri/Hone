@@ -97,6 +97,26 @@ A person who works in two studios has one selected studio per browser: the `hone
 
 Pinned by `tests/lib/studio/page-studio.test.ts`, `tests/lib/supabase/page-studio-resolvers.test.ts`, the HON-185 block in `tests/source-guards/practitioner-app-action-identity-guard.test.ts` (including Next's server-action fetch path) and `e2e/multi-studio-stale-tab.spec.ts`.
 
+### Unsaved settings-block text stays in the browser tab (HON-263)
+
+An open settings block keeps its unsaved text in the tab's `sessionStorage`
+(`lib/sessions/block-draft-store.ts`), under a key made of the practitioner,
+studio, client, session and block ids. The key never holds text. Nothing is
+sent anywhere until the practitioner presses Save: returning to the chart only
+offers Restore or Discard, and Restore is refused when the area was saved again
+since. A successful save, Cancel, Discard and sign-out delete it. Every
+signed-in page also deletes text kept for any other practitioner or studio, so
+an expired session on a shared iPad leaves nothing for the next person. Text
+over 100,000 characters is not kept, and unreadable entries are deleted.
+
+Unsaved readings of a registered machine are kept in the same entry with the
+machine unit, profile, profile version, mode and the captures already saved on
+the area. Restore puts them back only while all of those are still the same;
+otherwise it says so, shows the values to copy and fills in nothing. A value
+outside the documented range has to be confirmed again after a restore. Pinned
+by `tests/components/block-draft-machine-readings.test.ts` and
+`tests/lib/machines/kept-readings.test.ts`.
+
 ### Dashboard last-visit details load on page view (26 Nov 2026)
 
 On the Dashboard roster, each visit card now shows its **Last visit details** by default, with no click, at the practitioner's explicit request. This **reverses** the earlier data-minimisation rule that the full previous-treatment model had not crossed to the browser until a row was explicitly opened. The new rule: the model is still not part of the page payload; for a row with prior treatment the row's client component loads it on page view with a GET request to `/dashboard/prep-memory?appointment_id=<id>` (`app/(app)/dashboard/prep-memory/route.ts`), which answers 401 without a session, 403 on an identity refusal and 404 for a missing or another studio's appointment, and otherwise re-resolves the caller and their studio from the session and fences the appointment to that studio before returning anything. The request carries only the appointment id, is never cached (`no-store, private`) and uses the caller's own session client. It is a route and not a server action because Next runs server actions one at a time on the client, so an on-mount read would hold up a pinned-note save made while it was loading. The full details therefore reach the browser for every such row of the selected day, but only through that studio-checked request, never for a row without prior treatment, and never across studios. Pinned by `tests/app/dashboard/prep-memory-action-authority.test.ts` (the read, the route and the client) and `tests/app/dashboard/visit-card-layout.test.ts`.

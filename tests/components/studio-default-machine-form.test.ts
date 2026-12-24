@@ -12,10 +12,10 @@ afterEach(() => {
   host.remove();
 });
 const units = [{ deviceId: "u1", displayName: "Room 1 Senior" }, { deviceId: "u2", displayName: "Room 2 Senior" }];
-async function mount(initial: string | null, save: ReturnType<typeof vi.fn<SaveDefaultMachine>> = vi.fn<SaveDefaultMachine>(async () => ({ ok: true }))) {
+async function mount(initial: string | null, save: ReturnType<typeof vi.fn<SaveDefaultMachine>> = vi.fn<SaveDefaultMachine>(async () => ({ ok: true })), over: object = {}) {
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  await act(async () => root.render(createElement(StudioDefaultMachineForm, { units, initial, save })));
+  await act(async () => root.render(createElement(StudioDefaultMachineForm, { units, initial, save, ...over })));
   return save;
 }
 const select = () => host.querySelector<HTMLSelectElement>('[data-testid="studio-default-machine-select"]')!;
@@ -50,8 +50,16 @@ describe("Settings → Machines: the studio's default machine", () => {
     expect(host.querySelector('[data-testid="studio-default-machine-current"]')!.textContent).toBe("Default: Room 2 Senior");
   });
 
-  it("a default that is no longer listed (retired) shows as no default", async () => {
-    await mount("gone");
-    expect(host.querySelector('[data-testid="studio-default-machine-current"]')!.textContent).toBe("No default machine chosen.");
+  it.each([["other machines are on", units], ["no machine is on", []]])("a default whose model is switched off stays visible and can be cleared, when %s", async (_label, listed) => {
+    const save = await mount("off", undefined, { units: listed, initialName: "Room 3 Junior" });
+    const current = () => host.querySelector('[data-testid="studio-default-machine-current"]')!.textContent;
+    expect(current()).toContain("Default: Room 3 Junior");
+    expect(current()).toContain("switched off");
+    expect(select().value).toBe("off");
+    await choose("");
+    expect(host.querySelector<HTMLButtonElement>('button[type="submit"]')!.disabled).toBe(false);
+    await submit();
+    expect(save).toHaveBeenCalledWith(null);
+    expect(host.textContent).not.toContain("Room 3 Junior");
   });
 });

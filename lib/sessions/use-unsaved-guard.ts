@@ -54,7 +54,8 @@ export function shouldInterceptClick(
   return isLeavingNavigation(anchor, current);
 }
 
-type Registered = { attempt: { current: (proceed: () => void, dirtyCount: number) => void } };
+type OnLeaveAttempt = (proceed: () => void, dirtyCount: number, keptCount: number) => void;
+type Registered = { attempt: { current: OnLeaveAttempt }; isKept: { current: () => boolean } };
 
 const registry = new Map<symbol, Registered>();
 let teardown: (() => void) | null = null;
@@ -65,7 +66,13 @@ export function registeredGuardCount(): number {
 
 function askFirst(proceed: () => void) {
   const first = registry.values().next().value as Registered | undefined;
-  first?.attempt.current(proceed, registry.size);
+  const keptCount = [...registry.values()].filter((r) => r.isKept.current()).length;
+  first?.attempt.current(proceed, registry.size, keptCount);
+}
+
+export function leaveOrAsk(proceed: () => void): void {
+  if (registry.size === 0) proceed();
+  else askFirst(proceed);
 }
 
 function installCoordinator(): () => void {
@@ -173,15 +180,18 @@ function installCoordinator(): () => void {
 
 export function useUnsavedGuard(
   dirty: boolean,
-  onLeaveAttempt: (proceed: () => void, dirtyCount: number) => void,
+  onLeaveAttempt: OnLeaveAttempt,
+  isKept: () => boolean = () => false,
 ): void {
   const attemptRef = useRef(onLeaveAttempt);
   attemptRef.current = onLeaveAttempt;
+  const isKeptRef = useRef(isKept);
+  isKeptRef.current = isKept;
 
   useEffect(() => {
     if (!dirty) return;
     const id = Symbol("unsaved-guard");
-    registry.set(id, { attempt: attemptRef });
+    registry.set(id, { attempt: attemptRef, isKept: isKeptRef });
     if (!teardown) teardown = installCoordinator();
     return () => {
       registry.delete(id);

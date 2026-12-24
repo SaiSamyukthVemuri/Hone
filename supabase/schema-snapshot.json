@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 395,
+    "count": 396,
     "last": "0605_admin_console_reads.sql",
-    "sha256": "d292d175d28222a4bd720f34199f955ca85e11cc883a5deff9d3cfb8a7dd9c4c"
+    "sha256": "2641a2efa1a79e12a7850d230134637ff3136197cd3cfc82a8a8d32bf818c82c"
   },
   "public": {
     "tables": [
@@ -921,6 +921,7 @@
       "restore_attention_item",
       "restore_attention_item_if_latest",
       "restore_email_template_default",
+      "retire_multiplex_legacy_area",
       "retire_practitioner_capacity",
       "retire_ready_card_attempts",
       "retire_studio_machine",

@@ -72,7 +72,11 @@ test("Velona inventory registration, chart save and next-visit recall keep the c
   await expect(page.getByRole("button", { name: "Confirm lot/batch" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Confirmed ✓" })).toHaveCount(0);
   await page.reload();
-  await page.getByTestId("add-settings-block-cta").click();
+  const kept = page.getByTestId("kept-block-draft");
+  await expect(kept).toContainText("You left before saving", { timeout: T });
+  await page.getByTestId("kept-block-draft-discard").click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(kept).toHaveCount(0);
   await page.getByRole("button", { name: "Chin", exact: true }).click();
   const repeat = page.getByTestId("confirm-last-visit-probe");
   await expect(repeat).toContainText(lot);

@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useReportDraft } from "./draft-registry";
+import { useReportOpenReadings } from "./kept-readings";
+import type { ReadingsTarget } from "@/lib/machines/kept-readings";
 import { RangeConfirmationList } from "./range-confirmation-list";
 import { machineDraftHasEntries } from "@/lib/machines/pending-setup";
 import { SettingDraftFields } from "./setting-draft-fields";
@@ -23,13 +25,14 @@ import { nativeFieldGroups } from "@/lib/machines/charting";
 import type { MachineMode, MachineProfile } from "@/lib/machines/profile-contract";
 import type { GroupSubmission } from "@/lib/machines/setting-groups";
 
-export type ParkedSettingDraft = { groups: SettingGroupDraft[]; groupOrdinal: number; confirmed: string[] };
+export type ParkedSettingDraft = { groups: SettingGroupDraft[]; groupOrdinal: number; confirmed: string[]; edited?: boolean };
 
 export type MachineSettingDraftProps = {
   frozen?: boolean;
   profile: MachineProfile;
   mode: MachineMode;
   restore?: ParkedSettingDraft | null;
+  target?: ReadingsTarget | null;
   onPark?: (parked: ParkedSettingDraft) => void;
   onDraftChange: (draft: {
     groups: GroupSubmission[];
@@ -55,6 +58,7 @@ export function MachineSettingDraft({
   onDraftChange,
   frozen = false,
   restore = null,
+  target = null,
   onPark,
 }: MachineSettingDraftProps) {
   const fieldGroups = nativeFieldGroups(profile, mode);
@@ -66,6 +70,10 @@ export function MachineSettingDraft({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   const [groupOrdinal, setGroupOrdinal] = useState(() => (restore ? Math.max(restore.groupOrdinal, restore.groups.length + 1, highestOrdinal(restore.groups)) : 1));
+
+  const [copied] = useState(() => (restore && !restore.edited ? JSON.stringify(restore.groups) : null));
+  const isEdited = (next: SettingGroupDraft[]) => JSON.stringify(next) !== copied;
+  useReportOpenReadings({ target, groups, groupOrdinal, edited: isEdited(groups) });
 
   const [hasEntries, setHasEntries] = useState(false);
   const ordinalRef = useRef(1);
@@ -89,7 +97,7 @@ export function MachineSettingDraft({
         rangeConfirmationBlocking(nextWarnings, live),
     };
     setHasEntries(machineDraftHasEntries(payload));
-    onPark?.({ groups: next, groupOrdinal: Math.max(ordinalRef.current, highestOrdinal(next)), confirmed: [...live] });
+    onPark?.({ groups: next, groupOrdinal: Math.max(ordinalRef.current, highestOrdinal(next)), confirmed: [...live], edited: isEdited(next) });
     onDraftChange(payload);
   };
 

@@ -15,6 +15,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import Link from "next/link";
+import { EndIdentityForm } from "@/components/end-identity-form";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
 import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-account";
 import { paidAwaitingAcceptance } from "@/lib/subscriptions/paid-awaiting-acceptance";
@@ -235,7 +236,7 @@ export default async function NoAccessPage({
         )}
 
         <div className="flex flex-col items-stretch gap-3 sm:flex-row sm:justify-center">
-          <form action={signOutFromGate}>
+          <EndIdentityForm action={signOutFromGate}>
             <button
               type="submit"
               className="w-full px-7 py-3 text-[14px] font-medium uppercase transition-opacity hover:opacity-90 sm:w-auto"
@@ -248,7 +249,7 @@ export default async function NoAccessPage({
             >
               Sign out
             </button>
-          </form>
+          </EndIdentityForm>
           <a
             href="mailto:hello@hone.care?subject=Hone%20access%20request"
             className="inline-flex w-full items-center justify-center px-7 py-3 text-[14px] font-medium uppercase transition-colors hover:opacity-70 sm:w-auto"

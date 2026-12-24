@@ -861,6 +861,27 @@ describe("a saved area that already holds xCell Pur readings takes no native mac
     expect([...sel.options].find((o) => o.value === "legacy:xcell")!.disabled).toBe(false);
     expect(host!.querySelector('[data-testid="machine-native-locked"]')).not.toBeNull();
   });
+
+  it("HON-8 in place: a legacy area being switched to MultiPlex runs the panel in NEW-AREA mode (nothing recorded on a pick), other native units stay disabled, and the 'add a new area' note is not shown", async () => {
+    const onIdentityWritePending = vi.fn();
+    const onSettingDraft = vi.fn();
+    await mount({ blockId: "b1", convertFromLegacy: true, savedIdentity: SAVED_LEGACY, legacyReadingsLocked: true, onIdentityWritePending, onSettingDraft, onIdentityDraft: vi.fn(), holdAutoSelect: true });
+    await open();
+    const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
+    expect([...sel.options].find((o) => o.value === "room-9")!.disabled, "another native machine stays refused").toBe(true);
+    expect(host!.querySelector('[data-testid="machine-native-locked"]')).toBeNull();
+    expect(onIdentityWritePending, "no write is started: the host's one Save carries the identity").not.toHaveBeenCalled();
+    expect(actions.recordBlockMachineIdentityAction).not.toHaveBeenCalled();
+  });
+
+  it("an area that can switch to MultiPlex in place says how, and does not send the practitioner to a new area for it", async () => {
+    await mount({ blockId: "b1", savedIdentity: { profileId: null, deviceId: null, modeKey: null }, legacyReadingsLocked: true, convertOffered: true });
+    await open();
+    const note = host!.querySelector('[data-testid="machine-native-locked"]')!.textContent!;
+    expect(note).toContain("choose Thermolysis, then MultiPlex under Modality");
+    expect(note).not.toMatch(/new area to chart MultiPlex/);
+  });
+
   it("a native pick that gets through anyway (keyboard, script) is refused BEFORE anything is written, and the selector does not move", async () => {
     await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: true });
     const sel = await choose("room-9");

@@ -26,14 +26,14 @@ export function resolveStudioDefault(input: {
   creating: boolean;
   unitId: string | null;
   devices: ReadonlyArray<StudioDevice>;
-  legacyOffered: boolean;
   isSelectable: (d: StudioDevice) => boolean;
+  legacyOffered: boolean;
   modelDefault: Preselect;
 }): Preselect {
   if (!input.creating) return null;
   const unit = input.unitId ? input.devices.find((d) => d.deviceId === input.unitId) : undefined;
   if (unit && unit.retiredAt === null && unit.isUnspecified !== true && input.isSelectable(unit)) {
-    // Constraint: the picker lists a registered xCell Pur as the one xCell entry while that entry is offered.
+    // Constraint: the picker hides xCell units beside the xCell choice, so the default opens that choice.
     if (input.legacyOffered && unit.profileId === XCELL_PUR_PROFILE_ID) return { kind: "legacy" };
     return { kind: "native", deviceId: unit.deviceId };
   }
