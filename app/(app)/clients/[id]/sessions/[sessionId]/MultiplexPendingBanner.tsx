@@ -25,13 +25,12 @@ function readKept(blockId: string): boolean {
   try { return window.localStorage.getItem(keepKey(blockId)) === "1"; } catch { return false; }
 }
 
-export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlockId, groups, passCount, carried }: { carried: readonly { label: string; value: string }[]; clientId: string; sessionId: string; blockId: string; twinBlockId: string; groups: readonly LegacyReadingGroup[]; passCount: number }) {
+export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlockId, legacyUpdatedAt, legacyPassIds, groups, passCount, carried }: { legacyUpdatedAt: string; legacyPassIds: readonly string[]; carried: readonly { label: string; value: string }[]; clientId: string; sessionId: string; blockId: string; twinBlockId: string; groups: readonly LegacyReadingGroup[]; passCount: number }) {
   const router = useRouter();
   const [kept, setKept] = useState(false);
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
   const [photoCount, setPhotoCount] = useState<number | null>(null);
   useEffect(() => { setKept(readKept(blockId)); }, [blockId]);
   useEffect(() => {
@@ -51,9 +50,8 @@ export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlock
     setPending(true);
     setError(null);
     try {
-      const r = await finishMultiplexSwitchAction({ clientId, sessionId, legacyBlockId: blockId, twinBlockId });
-      if (!r.ok) setError(r.error);
-      else if (r.notice) setNotice(r.notice);
+      const r = await finishMultiplexSwitchAction({ clientId, sessionId, legacyBlockId: blockId, twinBlockId, legacyUpdatedAt, legacyPassIds: [...legacyPassIds] });
+      if (!r.ok) { setError(r.error); router.refresh(); }
       else router.refresh();
     } catch {
       setError("The answer was lost. Reload the chart to see whether the earlier area was removed. Nothing new was made.");
@@ -96,12 +94,6 @@ export function MultiplexPendingBanner({ clientId, sessionId, blockId, twinBlock
           {passCount > 0 && <span data-testid="multiplex-finish-pass-count">{passCount === 1 ? "1 pass in this area is removed with it." : `${passCount} passes in this area are removed with it.`}</span>}
           {photos && <p data-testid="multiplex-finish-photos" className="font-medium">{photos}</p>}
         </section>
-      )}
-      {notice && (
-        <div className="flex flex-col gap-2">
-          <p role="status" data-testid="multiplex-finish-notice" className="font-medium">{notice}</p>
-          <button type="button" data-testid="multiplex-finish-continue" onClick={() => router.refresh()} className="min-h-11 self-start rounded-md border border-amber-700 px-4 text-sm font-medium">OK</button>
-        </div>
       )}
       {error && <p role="alert" data-testid="multiplex-convert-pending-error" className="font-medium">{error}</p>}
       <div className="flex flex-wrap gap-2">
