@@ -121,7 +121,7 @@ function DisinfectantNoticeCard({ notice }: { notice: DisinfectantNotice }) {
       <div className={cx("flex flex-col gap-1.5 px-4 py-3", overdue ? "text-danger-fg" : "text-warning-fg")}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
           <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
-            <StatusPill tone={notice.tone}>{overdue ? "Overdue" : "Due today"}</StatusPill>
+            <StatusPill tone={notice.tone} className="font-semibold">{overdue ? "Overdue" : "Due today"}</StatusPill>
             {notice.title}
           </p>
           <p className="text-[11px] uppercase tracking-wider">Operational alert</p>
