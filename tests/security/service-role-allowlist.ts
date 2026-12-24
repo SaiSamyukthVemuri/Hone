@@ -40,6 +40,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_client_id: session.clientId",
   },
   {
+  },
+  {
     path: "app/(app)/settings/messages/email-templates/logo-actions.ts",
     purpose: "Store or remove a studio's email logo in the public studio-email-assets bucket.",
     why: "The bucket has no client object policy, so only the server writes it. Each action refuses a non-owner before any storage call, writes only under studio/<the server-derived studio id>/ with a random name, and records the path through the owner's own session command (save_studio_email_branding), which re-checks ownership. Removal deletes only a path under that same prefix.",

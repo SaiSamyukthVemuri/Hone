@@ -7,6 +7,9 @@ export type SmsDueScope = { studioIds: string[]; ranges: DueStartRange[] };
 export const SMS_DUE_FILTER_MAX_CHARS = 6_000;
 
 export const PER_RUN_LIMIT = 50;
+export const REMINDER_CANDIDATE_SELECT =
+  "*, service:services(name, default_duration_minutes, pre_care_instructions), studio:studios(*), client:clients!inner(name, email, pending_email, phone, sms_consent_at, sms_opted_out_at, archived_at), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, email)";
+export const REMINDER_FALLBACK_SELECT = REMINDER_CANDIDATE_SELECT.replace("studio:studios(*)", "studio:studios!inner(*)");
 export const MAX_ATTEMPTS = 3;
 
 export type SentColumn =
@@ -35,9 +38,7 @@ export function buildReminderCandidateQuery(
 ) {
   let query = admin
     .from("appointments")
-    .select(
-      "*, service:services(name, default_duration_minutes, pre_care_instructions), studio:studios(*), client:clients!inner(name, email, pending_email, phone, sms_consent_at, sms_opted_out_at, archived_at), practitioner:practitioners!appointments_practitioner_same_studio_fk(display_name, email)",
-    )
+    .select(REMINDER_CANDIDATE_SELECT)
     .eq("status", "confirmed")
     .is("client.archived_at", null)
     .is(opts.notSentColumn, null)
