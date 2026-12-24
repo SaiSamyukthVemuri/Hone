@@ -89,17 +89,17 @@ describe("the client statement, restyled", () => {
     const breakdown = out.slice(out.indexOf("Full payment breakdown"), out.indexOf('aria-labelledby="cs-visits"'));
     expect(breakdown).toMatch(/Balance owing is not shown yet/);
   });
-  it("each visit carries a readable status badge whose words are the unchanged state labels, and an expander with the rest", () => {
+  it("each visit carries a readable status badge that says No payment recorded when nothing was recorded, and an expander with the rest", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-19", lines: [] });
     const out = html(docFor([visit(), unpaid]));
     expect(out).toContain(VISIT_STATE_LABEL.paid);
-    expect(out).toContain(VISIT_STATE_LABEL.unknown);
+    expect(out).not.toContain(VISIT_STATE_LABEL.unknown);
     expect(out).toMatch(/<details/);
     expect(out).toMatch(/Duration/);
     expect(out).toMatch(/Practitioner One/);
     expect(out).toMatch(/No payment recorded/);
     expect(out).toMatch(/rounded-\[20px\][^"]*bg-success-surface text-success-fg[^"]*">Paid</);
-    expect(out).toMatch(/rounded-\[20px\][^"]*bg-warning-surface text-warning-fg[^"]*">Payment not confirmed</);
+    expect(out).toMatch(/rounded-\[20px\][^"]*bg-warning-surface text-warning-fg[^"]*">No payment recorded</);
   });
   it("ONE responsive row set serves the wide and the phone layout: the pill, the unchanged label and the expander are each present exactly once per visit", () => {
     const out = html(docFor([visit()]));
