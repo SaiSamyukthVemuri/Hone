@@ -213,7 +213,7 @@ export async function notifyAppointmentMoved(
           }),
         })
       : fallbackEmail;
-    // Constraint: a design may hide the practitioner, so it carries a practitioner change only when it names the new one.
+    // Constraint: a design that does not name the new practitioner cannot announce the change.
     const { subject, html: htmlWithPreheader, text } =
       kind === "moved" || designed.text.includes(`with ${namedPractitioner}`) ? designed : fallbackEmail;
 
