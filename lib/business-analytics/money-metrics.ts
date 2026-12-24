@@ -103,7 +103,7 @@ export type AveragePaid = {
 };
 
 // Constraint: a visit waived or refunded in full is not a paid visit, the same rule Books uses.
-const keptNothing = (v: PaidVisit) => v.paidCents === 0 && (v.refundedCents > 0 || v.waivedCents > 0);
+const keptNothing = (v: PaidVisit) => v.paidCents === 0 && (v.refundedCents > 0 || (v.waivedCents > 0 && v.state !== "confirmed_unpaid"));
 
 export function averagePaidPerVisit(visits: readonly PaidVisit[]): AveragePaid {
   const seen = new Set<string>();
