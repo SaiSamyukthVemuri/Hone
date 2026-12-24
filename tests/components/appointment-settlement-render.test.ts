@@ -75,26 +75,56 @@ describe("a SETTLED visit shows the outcome and offers nothing further", () => {
 describe("HON-45: a part payment is not shown as the visit paid", () => {
   it("names the shortfall when the amount collected is below the quoted price", () => {
     const html = render({ settledMethod: "paid_cash", settledAmountCents: 2000, settledQuotedCents: 10000 });
-    expect(html).toContain("Part paid");
-    expect(html).toContain("$80.00");
-    expect(html).toContain("still owed");
+    expect(html).toContain("Part paid · cash");
+    expect(html).toContain("Total $100.00 · Paid $20.00 · Balance owing $80.00");
+    expect(html).not.toMatch(/>\s*Paid ·/);
   });
   it("a full payment keeps the existing wording and shows no shortfall", () => {
     const html = render({ settledMethod: "paid_cash", settledAmountCents: 10000, settledQuotedCents: 10000 });
     expect(html).not.toContain("Part paid");
-    expect(html).not.toContain("still owed");
+    expect(html).not.toContain("Balance owing");
   });
 });
 describe("0446: a taxed settlement is compared before tax, like for like", () => {
   it("$75.00 collected on an $80.00 visit at 10% shows part paid, never paid in full", () => {
+    const settledFeeTax = { subtotalCents: 8000, taxCents: 800, lines: [{ label: "Tax", taxCents: 800 }] };
+    const html = render({ settledMethod: "paid_cash", settledAmountCents: 7500, settledSubtotalCents: 6818, settledQuotedCents: 8000, settledFeeTax });
+    expect(html).toContain("Part paid · cash");
+    expect(html).toContain("Total $88.00 · Paid $75.00 · Balance owing $13.00");
+  });
+  it("the same payment whose recorded tax cannot be read says Payment not confirmed and shows no balance", () => {
     const html = render({ settledMethod: "paid_cash", settledAmountCents: 7500, settledSubtotalCents: 6818, settledQuotedCents: 8000 });
-    expect(html).toContain("$75.00");
-    expect(html).toContain("Part paid");
-    expect(html).toContain("$11.82 still owed of $80.00 before tax");
+    expect(html).toContain("Payment not confirmed · cash");
+    expect(html).not.toMatch(/Part paid|Balance owing|\$/);
+  });
+  it("a payment in another currency says Payment not confirmed and shows no balance", () => {
+    const html = render({ settledMethod: "paid_cash", settledAmountCents: 5000, settledQuotedCents: 8000, settledOtherCurrency: true });
+    expect(html).toContain("Payment not confirmed · cash");
+    expect(html).not.toMatch(/Part paid|Balance owing|\$/);
+  });
+  it("a collected outcome of $0.00 owes the whole fee and is never Paid", () => {
+    const html = render({ settledMethod: "paid_cash", settledAmountCents: 0, settledQuotedCents: 8000 });
+    expect(html).toContain("Still owes");
+    expect(html).toContain("Balance owing $80.00");
+    expect(html).not.toContain("Paid");
   });
   it("exactly $88.00 collected on an $80.00 visit at 10% is paid in full", () => {
     const html = render({ settledMethod: "paid_cash", settledAmountCents: 8800, settledSubtotalCents: 8000, settledQuotedCents: 8000 });
     expect(html).toContain("$88.00");
     expect(html).not.toContain("Part paid");
+  });
+});
+describe("the recorded tax is part of what is still owed", () => {
+  const settledFeeTax = { subtotalCents: 10000, taxCents: 1300, lines: [{ label: "HST", taxCents: 1300 }] };
+  it("$50.00 collected on a $100.00 visit with $13.00 HST shows Total, Paid and Balance owing and the breakdown", () => {
+    const html = render({ settledMethod: "paid_cash", settledAmountCents: 5000, settledSubtotalCents: 4425, settledQuotedCents: 10000, settledFeeTax });
+    expect(html).toContain("Part paid · cash");
+    expect(html).toContain("Total $113.00 · Paid $50.00 · Balance owing $63.00");
+    expect(html).toContain("Service $100.00 + HST $13.00, less $50.00 already settled");
+    expect(html).not.toContain("before tax");
+  });
+  it("a visit marked still owing shows the taxed amount with its breakdown; a waived one shows none", () => {
+    expect(render({ settledMethod: "still_owes", settledAmountCents: 11300, settledSubtotalCents: 10000, settledQuotedCents: 10000, settledFeeTax })).toMatch(/\$113\.00.*Service \$100\.00 \+ HST \$13\.00</);
+    expect(render({ settledMethod: "waived", settledAmountCents: 10000, settledQuotedCents: 10000, settledFeeTax: null })).not.toContain("settled-fee-tax");
   });
 });

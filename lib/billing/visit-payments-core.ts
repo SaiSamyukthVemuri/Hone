@@ -1,4 +1,6 @@
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
+import { partPaid, type PartPaid } from "@/lib/billing/part-paid";
+import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import { TAX_REDUCTION_UNSUPPORTED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
@@ -83,6 +85,22 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   const receivedCardCents = sum(l.cards.filter((c) => c.status === "succeeded" && c.test !== true).map((c) => c.amountCents));
   const owedCents = Math.max(0, l.bill.totalCents - confirmedCents - receivedCardCents + reducedRealCents);
   return { totalCents: l.bill.totalCents, confirmedCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents };
+}
+
+export type VisitPaymentStatus = { kind: "part"; partPaid: PartPaid } | { kind: "not_confirmed" } | { kind: "none" };
+
+export function visitPaymentStatus(l: VisitLedger): VisitPaymentStatus {
+  const balance = visitBalance(l);
+  if (!balance) return { kind: "none" };
+  if (l.cards.some((c) => c.status === "pending_stripe" && c.test !== true)) return { kind: "not_confirmed" };
+  if (l.reviewOpen === true || (l.reviews ?? []).length > 0 || l.refunds.some((r) => r.status === "pending_stripe" && r.test !== true)) return { kind: "none" };
+  const part = partPaid({
+    totalCents: balance.totalCents,
+    owedCents: balance.owedCents,
+    returnedCents: l.refunds.filter((r) => r.status === "succeeded" && r.kind !== "price_reduction" && r.test !== true).reduce((n, r) => n + r.amountCents, 0),
+    unconfirmedCents: balance.pendingCents,
+  });
+  return part ? { kind: "part", partPaid: part } : { kind: "none" };
 }
 
 export type HistoryLine = {
@@ -365,6 +383,7 @@ export const showCheckingStatus = (s: CardPhase) => s.phase === "unknown";
 
 export type BilledVisitRows = {
   totalCents: number;
+  tax?: RecordedTax | null;
   currency: string;
   externals: ReadonlyArray<{ amountCents: number; state: string }>;
   refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
@@ -413,6 +432,18 @@ export function billedOutstanding(
   const owed = bill.totalCents - collected - cardKept + handedBack;
   if (owed <= 0) return { kind: "paid" };
   return { kind: "owed", outstandingCents: owed, currency: cur, quoteCents: bill.totalCents, cardKeptCents: cardKept, collectedCents: collected };
+}
+
+export const billedUnconfirmedCents = (bill: BilledVisitRows): number =>
+  bill.externals.filter((e) => e.state === "pending_confirmation").reduce((n, e) => n + e.amountCents, 0);
+
+export function billedPartPaid(bill: BilledVisitRows, owedCents: number): PartPaid | null {
+  return partPaid({
+    totalCents: bill.totalCents,
+    owedCents,
+    returnedCents: bill.refunds.filter((r) => r.status === "succeeded" && r.kind !== "price_reduction" && !r.uncounted).reduce((n, r) => n + r.amountCents, 0),
+    unconfirmedCents: billedUnconfirmedCents(bill),
+  });
 }
 
 export function proportionalFeeReturn(args: { feeCents: number | null; chargeCents: number; refundCents: number; alreadyRefundedCents: number; alreadyReturnedCents: number }): number | null {

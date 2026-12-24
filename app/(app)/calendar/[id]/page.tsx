@@ -39,7 +39,8 @@ import type {
   AppointmentRepairState,
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
-import { getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "@/lib/billing/appointment-payment-state";
+import { appointmentPartPaid, appointmentUnconfirmedCents, getAppointmentPaymentStates, isBilledVisit, refundReviewedNote, SECOND_PAYMENT_BLOCKED } from "@/lib/billing/appointment-payment-state";
+import { NO_SECOND_PAYMENT_NOTE } from "@/lib/billing/part-paid";
 import { calendarReturnHref } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
@@ -484,7 +485,10 @@ export default async function AppointmentDetailPage({
             paymentState={checkoutPaymentState}
             billed={checkoutBilled}
             refundReviewedNote={checkoutReviewedNote}
+            partPaid={checkoutStates ? appointmentPartPaid(checkoutStates, id) : null}
+            unconfirmedCents={checkoutStates ? appointmentUnconfirmedCents(checkoutStates, id) : 0}
           />
+          {SECOND_PAYMENT_BLOCKED.has(checkoutPaymentState) && <p data-testid="calendar-no-second-payment" className="text-xs">{NO_SECOND_PAYMENT_NOTE}</p>}
         </section>
       )}
 

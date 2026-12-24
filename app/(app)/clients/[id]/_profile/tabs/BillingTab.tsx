@@ -9,6 +9,7 @@ import { cx, FOCUS_RING, TEXT_LINK_FEEDBACK } from "@/components/ui/control-base
 import type { checkConsentTemplatesForStudio, getLatestSignaturesForPractitionerView } from "@/lib/consent/queries";
 import type { ActiveCardSummary } from "@/lib/payment-methods/queries";
 import type { ClientPricing } from "@/lib/types/database";
+import { STATEMENT_MONEY_LABELS } from "@/lib/billing/visit-money";
 import type { BillingView } from "./billing-data";
 import { EmptyState, SplitWide, TabContent, TabIcon, TabTop, Tag } from "./tab-layout";
 
@@ -57,19 +58,20 @@ export function cardAuthorizationState(consentTemplates: ConsentTemplate[], late
 const STATEMENT_HREF = (clientId: string) => `/financials/statements/${encodeURIComponent(clientId)}?view=history`;
 
 function MetricBar({ billing }: { billing: Extract<BillingView, { ok: true }> }) {
-  const cells: Array<[string, string, string]> = [
-    ["billing-total-paid", "Total paid", billing.totalPaid],
-    ["billing-outstanding", "Outstanding", billing.outstanding],
-    ["billing-payments-recorded", "Payments recorded", String(billing.paymentsRecorded)],
+  const cells: Array<[string, string, string, string | null]> = [
+    ["billing-net-collected", STATEMENT_MONEY_LABELS.net, billing.netCollected, `${STATEMENT_MONEY_LABELS.collected} ${billing.grossCollected} · ${STATEMENT_MONEY_LABELS.refunded} ${billing.refunded}`],
+    ["billing-outstanding", "Outstanding", billing.outstanding, billing.outstandingTax],
+    ["billing-payments-recorded", "Payments recorded", String(billing.paymentsRecorded), null],
   ];
   return (
     <div data-testid="billing-metrics" className="grid grid-cols-3 overflow-hidden rounded-lg border border-line bg-surface">
-      {cells.map(([id, label, value]) => (
+      {cells.map(([id, label, value, detail]) => (
         <div key={id} data-testid={id} className="min-w-0 border-r border-line p-3 last:border-r-0 md:p-[17px]">
           <span className="block text-[10px] font-semibold uppercase leading-normal tracking-[0.075em] text-fg-muted">{label}</span>
           <strong className="mt-1 block text-[17px] font-semibold tabular-nums tracking-[-0.8px] text-fg [overflow-wrap:anywhere] min-[391px]:text-xl md:text-2xl">
             {value}
           </strong>
+          {detail ? <span data-testid={id === "billing-outstanding" ? "billing-outstanding-tax" : "billing-collected-breakdown"} className="mt-1 block text-xs tabular-nums text-fg-muted [overflow-wrap:anywhere]">{detail}</span> : null}
         </div>
       ))}
     </div>
@@ -109,6 +111,7 @@ function PaymentHistory({ clientId, billing }: { clientId: string; billing: Bill
                     <div className="text-[11px] text-fg-muted">
                       <time dateTime={r.localDate}>{r.dateLabel}</time>
                     </div>
+                    {r.balance && <div data-testid="billing-row-balance" className="text-xs tabular-nums text-fg">{r.balance}</div>}
                   </td>
                   <td className="border-b border-line px-[5px] py-2.5 align-middle md:px-[9px] md:py-3">{r.method}</td>
                   <td className="border-b border-line px-[5px] py-2.5 align-middle md:px-[9px] md:py-3">

@@ -72,7 +72,7 @@ describe("split checkout uses the saved bill", () => {
       externals: [{ ...l.externals[0], amountCents: 2000 }] });
     const summary = host!.querySelector('[data-testid="split-balance"]')!.textContent;
     expect(summary).toContain("Subtotal$70.00 CADHST$7.00 CADBill total$77.00 CAD");
-    expect(summary).toContain("Balance due$57.00 CAD");
+    expect(summary).toContain("Balance owing$57.00 CAD");
   });
 
   it("shows an explicit zero for a bill saved without tax", async () => {
