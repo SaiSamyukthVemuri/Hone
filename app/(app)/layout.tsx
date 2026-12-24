@@ -169,10 +169,10 @@ export default async function AppLayout({
         </div>
       </header>
       </SearchProvider>
-      </NotificationsProvider>
-      </SignOutFlightProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
+      </NotificationsProvider>
+      </SignOutFlightProvider>
       </SoundsProvider>
       <AppFooter />
       <SafeAnalytics />

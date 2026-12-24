@@ -32,6 +32,7 @@ type Machine = {
 export type NotificationsLive = {
   unread: number;
   persistedUnread: number;
+  newest: readonly string[];
   arrivals: readonly string[];
   isRead: (id: string) => boolean;
   saveRead: SaveRead;
@@ -106,6 +107,7 @@ export function NotificationsProvider({
   const [arrivals, setArrivals] = useState<readonly string[]>([]);
 
   const [readIds, setReadIds] = useState<ReadonlySet<string>>(NONE_READ);
+  const [newest, setNewest] = useState<readonly string[]>([]);
   const [readElsewhere, setReadElsewhere] = useState(0);
 
   const machine = useRef<Machine | null>(null);
@@ -122,6 +124,8 @@ export function NotificationsProvider({
     function publish(prev: LivePollerState, next: LivePollerState) {
       if (next.persistedUnread !== prev.persistedUnread) setPersisted(next.persistedUnread);
       if (next.arrivals !== prev.arrivals) setArrivals(next.arrivals);
+      if (next.newest !== prev.newest) setNewest(next.newest);
+      if (next.readElsewhere !== prev.readElsewhere) setReadElsewhere(next.readElsewhere);
       if (next.seen !== prev.seen || next.viewer !== prev.viewer) writeSeen(next.viewer, next.seen);
     }
 
@@ -205,7 +209,6 @@ export function NotificationsProvider({
     channel.onmessage = (event: MessageEvent<unknown>) => {
       const ids = Array.isArray(event.data) ? event.data.filter((id): id is string => typeof id === "string") : [];
       setReadIds((known) => new Set([...known, ...ids]));
-      setReadElsewhere((n) => n + 1);
       machine.current?.run({ type: "returned", nowMs: Date.now(), env: readEnv() });
     };
     return () => {
@@ -224,7 +227,7 @@ export function NotificationsProvider({
         settle(count);
       };
       setReadIds((known) => new Set([...known, ...ids]));
-      machine.current?.run({ type: "read_started", count });
+      machine.current?.run({ type: "read_started", count, ids });
       try {
         const result = await inTime(save());
         if (result.ok) {
@@ -244,13 +247,14 @@ export function NotificationsProvider({
     () => ({
       unread: persisted + computedUnread,
       persistedUnread: persisted,
+      newest,
       arrivals: arrivals.some((id) => readIds.has(id)) ? arrivals.filter((id) => !readIds.has(id)) : arrivals,
       isRead: (id) => readIds.has(id),
       saveRead,
       sync,
       readElsewhere,
     }),
-    [persisted, computedUnread, arrivals, readIds, saveRead, sync, readElsewhere],
+    [persisted, computedUnread, newest, arrivals, readIds, saveRead, sync, readElsewhere],
   );
   return (
     <NotificationsContext.Provider value={value}>
