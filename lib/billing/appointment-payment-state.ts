@@ -10,7 +10,7 @@ import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { readBilledVisits, billedPaymentState } from "@/lib/billing/billed-visits";
 import type { PartPaid, SettledPayment } from "@/lib/billing/part-paid";
 import { readSettledPayments } from "@/lib/billing/settled-fee-tax";
-import { billedOutstanding, billedPartPaid, billedRefundAnswer, billedRefundReviewedLabel, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
+import { billedOutstanding, billedPartPaid, billedUnconfirmedCents, billedRefundAnswer, billedRefundReviewedLabel, type BilledVisitRows } from "@/lib/billing/visit-payments-core";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 
 export type AppointmentPaymentState =
@@ -246,6 +246,13 @@ export function appointmentPartPaid(states: ReadonlyMap<string, AppointmentPayme
   return PART_PAID.get(states)?.get(appointmentId) ?? null;
 }
 
+const UNCONFIRMED = new WeakMap<object, Map<string, number>>();
+export function appointmentUnconfirmedCents(states: ReadonlyMap<string, AppointmentPaymentState>, appointmentId: string): number {
+  return UNCONFIRMED.get(states)?.get(appointmentId) ?? 0;
+}
+
+export const SECOND_PAYMENT_BLOCKED: ReadonlySet<AppointmentPaymentState> = new Set(["settled_cash_part", "settled_e_transfer_part", "settled_other_part", "settled_collected_none"]);
+
 export async function getAppointmentPaymentStates(
   studioId: string,
   appointmentIds: ReadonlyArray<string>,
@@ -259,6 +266,8 @@ export async function getAppointmentPaymentStates(
   REVIEWED_NOTES.set(out, reviewedNotes);
   const partPaidVisits = new Map<string, PartPaid>();
   PART_PAID.set(out, partPaidVisits);
+  const unconfirmedVisits = new Map<string, number>();
+  UNCONFIRMED.set(out, unconfirmedVisits);
   const ids = [...new Set(appointmentIds)].filter(Boolean);
   if (ids.length === 0) return out;
 
@@ -381,6 +390,7 @@ export async function getAppointmentPaymentStates(
       const owed = state === "chargeable" ? billedOutstanding(bill, cards.map((c) => ({ status: c.status, amountCents: c.amount_cents ?? null, currency: c.currency ?? null }))) : null;
       const part = owed?.kind === "owed" ? billedPartPaid(bill, owed.outstandingCents) : null;
       if (part) partPaidVisits.set(apptId, part);
+      else if (owed?.kind === "owed") unconfirmedVisits.set(apptId, billedUnconfirmedCents(bill));
       continue;
     }
     const hasSession = apptHasSession.has(apptId);
