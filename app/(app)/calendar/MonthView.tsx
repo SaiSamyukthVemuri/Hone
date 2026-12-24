@@ -8,6 +8,7 @@ import { clientDisplayName } from "@/lib/clients/identity";
 import { calendarPractitionerIdentity, type CalendarPractitionerIdentity } from "@/lib/calendar/practitioner-identity";
 import { withSelection } from "@/lib/calendar/practitioner-selection";
 import { appointmentDisplayStatus, appointmentStatusTag } from "./appointment-display-status";
+import { AppointmentStatusMark } from "./AppointmentStatusMark";
 import { displayBlockoutLabel } from "./calendar-format";
 import { buildCalendarReturnParams } from "./calendar-return";
 import type { MonthDayBlocked } from "./month-blocked";
@@ -107,8 +108,8 @@ export function MonthView({
             <PendingContainerLink href={`/calendar/${a.id}${returnTo}`} prefetch={false}
               className="flex min-h-11 items-center gap-2 p-2 text-sm hover:bg-neutral-50 dark:hover:bg-neutral-900">
               <span title={[time, a.service?.name, a.practitioner?.name, statusTag].filter(Boolean).join(" · ")}
-                className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded border-l-[3px] px-2 py-1 ${appointmentCardClasses(a.service)} ${status === "upcoming" ? "" : "opacity-60"} ${status === "no_show" ? "border-dashed" : ""}`}>
-                <span className="text-xs tabular-nums">{statusTag && <span>{statusTag} · </span>}{time}</span>
+                className={`flex min-w-0 flex-1 flex-col gap-0.5 rounded border-l-[3px] px-2 py-1 ${appointmentCardClasses(a.service)} ${status === "upcoming" ? "" : "saturate-75"} ${status === "no_show" ? "border-dashed" : ""}`}>
+                <span className="flex items-center gap-1 text-xs tabular-nums"><AppointmentStatusMark status={status} /><span>{statusTag && <span>{statusTag} · </span>}{time}</span></span>
                 <span className="break-words font-semibold">{a.clientName}</span>
                 <span className="break-words text-xs">{a.service?.name}</span>
                 <span className="text-xs">{a.practitioner && <span aria-hidden="true" data-testid="month-chip-swatch" className={`mr-1 inline-block h-2 w-2 rounded-full ${a.practitioner.swatchClass}`} />}{a.practitioner?.name || (a.practitionerId ? "Former practitioner" : "Unassigned")}</span>

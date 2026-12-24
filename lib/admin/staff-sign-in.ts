@@ -44,6 +44,7 @@ async function loadPendingInviteCounts(admin: SupabaseClient, studioId: string):
       .select("role")
       .eq("studio_id", studioId)
       .eq("status", "pending")
+      .gt("expires_at", new Date().toISOString())
       .limit(STAFF_SIGN_IN_CAP + 1);
     if (error) return null;
     const rows = (data ?? []) as Array<{ role: string | null }>;

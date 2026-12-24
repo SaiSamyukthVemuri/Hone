@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { adminQuery, asUser, closePool } from "./helpers/harness";
+import { adminQuery, asUser, closePool, enableFrontDesk } from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 let B: SynthStudio;
 let serviceId: string;
@@ -45,6 +45,7 @@ async function setup(capacity: boolean) {
   }
   deskUserId = randomUUID();
   await adminQuery("insert into auth.users(id,email) values ($1,$2)", [deskUserId, `desk-${deskUserId.slice(0, 8)}@harness.local`]);
+  await enableFrontDesk(B.studioId); // since 0390 a receptionist needs the studio's Front Desk switched on and a seat
   await adminQuery("insert into public.studio_receptionists(studio_id,user_id,display_name,active) values ($1,$2,'Synthetic Front Desk',true)", [B.studioId, deskUserId]);
 }
 const blocker = (start: string, practitionerId: string | null) => async (): Promise<Outcome> => {

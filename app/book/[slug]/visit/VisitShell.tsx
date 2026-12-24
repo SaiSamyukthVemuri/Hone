@@ -35,7 +35,7 @@ export function VisitShell({
                   <span>Signed in · {signedInName}</span>
                   <input type="hidden" name="studio" value={studioSlug} />
                   <input type="hidden" name="next" value="book" />
-                  <button type="submit" className="underline underline-offset-2">Not you? Sign out</button>
+                  <button type="submit" className="min-h-11 underline underline-offset-2">Not you? Sign out</button>
                 </form>
               ) : null}
             </div>
@@ -47,14 +47,14 @@ export function VisitShell({
           ) : null}
         </div>
       </header>
-      <div className="mx-auto flex max-w-[1120px] flex-col gap-6 px-5 py-10">{children}</div>
+      <div className="mx-auto flex max-w-[1120px] flex-col gap-6 px-4 py-6 sm:px-5 sm:py-10">{children}</div>
     </main>
   );
 }
 
 export function StepCard({ eyebrow, title, children }: { eyebrow?: string; title: string; children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-6">
+    <section className="flex min-w-0 flex-col gap-4 rounded-xl border border-line bg-surface p-4 sm:p-6">
       <div>
         {eyebrow ? <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-fg-muted">{eyebrow}</p> : null}
         <h2 className="mt-1 text-xl font-semibold tracking-tight">{title}</h2>
