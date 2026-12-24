@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
-import { act, createElement } from "react";
+import { Component, act, createElement, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
+import { redirect } from "next/navigation";
 import { expect, it, vi } from "vitest";
 import { photoPresentationDetails } from "@/app/(app)/clients/[id]/images/photo-details";
 
 const save = vi.hoisted(() => vi.fn<(input: Record<string, unknown>) => Promise<unknown>>(async () => ({ ok: true })));
 vi.mock("@/app/(app)/clients/[id]/images/actions", () => ({ updateTreatmentImageDetailsAction: save }));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("next/navigation", async (orig) => ({ ...(await orig<object>()), useRouter: () => ({ refresh: vi.fn() }) }));
 const { PhotoDetailsEditor } = await import("@/app/(app)/clients/[id]/images/PhotoDetailsEditor");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -67,6 +68,44 @@ it("keeps the typed text when someone else saved first, shows their details, the
     await submit();
     expect(save.mock.calls.map(([input]) => input.started)).toEqual([details, latest]);
     expect(host.querySelector("form")).toBeNull();
+  } finally {
+    act(() => root.unmount());
+    host.remove();
+  }
+});
+
+class Boundary extends Component<{ children?: ReactNode }, { error: { digest?: string } | null }> {
+  state = { error: null as { digest?: string } | null };
+  static getDerivedStateFromError(error: { digest?: string }) { return { error }; }
+  render() { return this.state.error ? createElement("p", { "data-boundary": this.state.error.digest ?? "crash" }) : this.props.children; }
+}
+
+it.each([
+  ["a lost connection", () => { throw new TypeError("Failed to fetch"); }, /may not have saved/, null],
+  ["a sign-in page instead of an answer", () => { throw new Error("An unexpected response was received from the server."); }, /did not save.*signed in/, null],
+  ["a Next.js redirect", () => redirect("/login"), null, /^NEXT_REDIRECT;.*\/login/],
+] as const)("a save that rejects: %s", async (_name, reject, message, boundary) => {
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  try {
+    save.mockReset().mockImplementation(async () => reject());
+    const { details } = photoPresentationDetails({}, null);
+    await act(async () => root.render(createElement(Boundary, null, createElement(PhotoDetailsEditor, { clientId: "client-a", imageId: "photo-a", details }))));
+    act(() => host.querySelector("button")?.click());
+    const note = host.querySelector("textarea")!;
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")!.set!.call(note, "Typed note");
+      note.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => { host.querySelector("form")!.requestSubmit(); });
+    if (boundary) {
+      expect(host.querySelector<HTMLElement>("[data-boundary]")?.dataset.boundary).toMatch(boundary);
+    } else {
+      expect(host.querySelector("[data-boundary]")).toBeNull();
+      expect(host.querySelector("textarea")!.value).toBe("Typed note");
+      expect(host.querySelector('[role="alert"]')!.textContent).toMatch(message!);
+    }
   } finally {
     act(() => root.unmount());
     host.remove();
