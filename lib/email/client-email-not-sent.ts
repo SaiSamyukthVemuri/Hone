@@ -11,9 +11,9 @@ export async function clientEmailGaveUp(
   templateKey: string,
   dedupeKey: string,
 ): Promise<boolean> {
-  const { data } = await admin.from("client_email_sends").select("status")
+  const { data, error } = await admin.from("client_email_sends").select("status")
     .eq("studio_id", studioId).eq("template_key", templateKey).eq("dedupe_key", dedupeKey).maybeSingle();
-  return typeof data?.status === "string" && data.status !== "sent";
+  return !error && typeof data?.status === "string" && data.status !== "sent";
 }
 
 export async function alertClientEmailNotSent(a: {
