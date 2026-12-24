@@ -11,6 +11,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => {
+    if (!state.user) throw Object.assign(new Error("NEXT_REDIRECT"), { digest: "NEXT_REDIRECT;replace;/login;307;" });
     if (state.identityThrows) throw state.identityThrows;
     if (!state.studio) throw new IdentityRefusalError("no-active-practitioner", "No active practitioner found for the signed-in user.");
     return { studio: state.studio };
