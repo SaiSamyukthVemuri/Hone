@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
+import { getOwnerPractitionerId, seedConfirmedAppointment, seedE2eClient, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 
 const SUMMARY = "/api/notifications/summary";
@@ -131,6 +131,54 @@ test("off by default, saved per person, one sound across two tabs, and one share
   await expect(master(a), "the choice survives signing out and in").toBeChecked();
   await expect(a.getByLabel("Sound for New booking")).toHaveValue("knock");
   expect(owner.errors).toEqual([]);
+});
+
+test("during treatment nothing sounds, nothing is played later, and the notification still shows", async ({ browser }) => {
+  const seed = await seedE2eStudio();
+  const { page, errors } = await open(browser, seed.ownerEmail);
+  let asked = 0;
+  page.on("request", (r) => { if (r.url().includes("/api/sounds/treating")) asked++; });
+  await visit(page, "/settings/sounds");
+  const quiet = page.getByRole("switch", { name: "Mute notifications during treatment" });
+  await expect(quiet).toBeChecked();
+  await master(page).check();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const { clientId } = await seedE2eClient(seed);
+  const ownerId = await getOwnerPractitionerId(seed.studioId);
+  const visitId = await seedConfirmedAppointment(seed.studioId, ownerId, clientId, new Date(Date.now() - 600_000).toISOString(), new Date(Date.now() + 3_000_000).toISOString());
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "a visit on the calendar alone is not treatment").toBe(1);
+
+  await sql("insert into public.sessions (studio_id, client_id, practitioner_id, performed_by_practitioner_id, modality, appointment_id) values ($1,$2,$3,$3,'electrolysis',$4)", [seed.studioId, clientId, ownerId, visitId]);
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "quiet while the chart is open").toBe(1);
+  await expect(bell(page)).toHaveAttribute("aria-label", "Notifications, 2 unread");
+  expect(asked, "one question for each sound").toBe(2);
+
+  await sql("update public.sessions set chart_completed_at = now(), chart_completed_by = practitioner_id where appointment_id = $1", [visitId]);
+  await poll(page);
+  expect(await starts(page), "not played afterwards").toBe(1);
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "sounds again once the chart is finished").toBe(2);
+
+  await sql("update public.sessions set chart_completed_at = null, chart_completed_by = null where appointment_id = $1", [visitId]);
+  await page.route("**/api/sounds/treating", (route) => route.abort());
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "an unknown answer plays as normal").toBe(3);
+  await page.unroute("**/api/sounds/treating");
+
+  await quiet.uncheck();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "the person's own choice").toBe(4);
+  await page.reload();
+  await expect(quiet).not.toBeChecked();
+  expect(errors).toEqual([]);
 });
 
 test("muting stops the sound that is playing; a failed save says so; phone and tablet fit", async ({ browser }) => {
