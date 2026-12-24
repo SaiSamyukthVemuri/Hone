@@ -18,7 +18,7 @@ async function storedAddress(reader: Reader | undefined, studioId: string, entry
 export async function deliverIssued(studioId: string, issued: IssuedInvitation, entryId: string, reader?: Reader): Promise<DeliveryState> {
   const admin = createAdminClient();
   const { data: studio, error } = await readWithOptionalColumn("address_visibility", (include) => {
-    const columns: string = `id,name,postcare_contact_email,owner_email,address${include ? ",address_visibility" : ""}`;
+    const columns: string = `id,name,timezone,postcare_contact_email,owner_email,address${include ? ",address_visibility" : ""}`;
     return admin.from("studios").select(columns).eq("id", studioId).maybeSingle();
   });
   if (error || !studio) return "unknown";
