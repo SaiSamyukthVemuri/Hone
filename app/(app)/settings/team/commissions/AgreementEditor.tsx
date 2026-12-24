@@ -1,16 +1,17 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { SwitchRow } from "@/components/ui/switch";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { moneyText, parseMoney, parsePercent, percentText } from "@/lib/commissions/input";
 import { formatLocalDateLabel } from "@/lib/booking/tz";
 import type { Currency } from "@/lib/commissions/money";
 import { COMMISSION_MODALITIES, commissionOn, monthProblem, ruleProblems, type AppliesTo, type CommissionModality, type Pay, type Rule } from "@/lib/commissions/rules";
-import { describeFor, describePay, MODALITY_LABEL, money } from "@/lib/commissions/words";
+import { COMMISSION_SETTINGS_PATH, COMMISSIONS_PATH, describeFor, describePay, MODALITY_LABEL, money } from "@/lib/commissions/words";
 import { saveAgreementAction, type Effect } from "./actions";
 
 type PayDraft = { type: Pay["type"]; percent: string; tiers: { from: string; percent: string }[]; amount: string; earned: "completed" | "paid" };
@@ -45,6 +46,20 @@ function toRules(drafts: readonly RuleDraft[]): { rules: Rule[]; problem: string
     rules.push({ id: d.id, for: target, pay });
   }
   return { rules, problem: ruleProblems(rules)[0] ?? null };
+}
+
+type Simple = { percent: string; services: string[] | null };
+function toSimple(drafts: readonly RuleDraft[]): Simple | null {
+  const rest = drafts.find((d) => d.target === "all");
+  const special = drafts.filter((d) => d.target !== "all");
+  if (!rest || special.length > 1) return null;
+  if (special.length === 1) return special[0].target === "services" && special[0].pay.type === "percent" && rest.pay.type === "none" ? { percent: special[0].pay.percent, services: special[0].services } : null;
+  return rest.pay.type === "percent" ? { percent: rest.pay.percent, services: null } : rest.pay.type === "none" || rest.pay.type === "studio" ? { percent: "", services: null } : null;
+}
+function fromSimple(x: Simple): RuleDraft[] {
+  const pay = { ...EMPTY, percent: x.percent };
+  const all = { id: "all", target: "all" as const, services: [], modalities: [] };
+  return x.services ? [{ id: "chosen", target: "services", services: x.services, modalities: [], pay }, { ...all, pay: { ...EMPTY, type: "none" } }] : [{ ...all, pay }];
 }
 
 function PayFields({ value, onChange, name, canUseStudio = false }: { value: PayDraft; onChange: (p: PayDraft) => void; name: string; canUseStudio?: boolean }) {
@@ -101,54 +116,89 @@ function PayFields({ value, onChange, name, canUseStudio = false }: { value: Pay
   );
 }
 
-export function AgreementEditor({ who, personName, version, initialRules, defaultFrom, minFrom, services, currency, names }: {
-  who: string | null; personName: string; version: number; initialRules: Rule[] | null; defaultFrom: string; minFrom: string | null; services: Service[]; currency: Currency; names: Record<string, string>;
-}) {
+export type AgreementEditorProps = {
+  who: string | null; personName: string; people: { value: string; name: string }[]; first: boolean; version: number; initialRules: Rule[] | null; defaultFrom: string; minFrom: string | null; countsFrom: string | null;
+  services: Service[]; currency: Currency; names: Record<string, string>;
+};
+
+export function AgreementEditor({ who, personName, people, first, version, initialRules, defaultFrom, minFrom, countsFrom, services, currency, names }: AgreementEditorProps) {
   const router = useRouter();
-  const [drafts, setDrafts] = useState<RuleDraft[]>(() => initialRules?.map(toDraft) ?? [{ id: "all", target: "all", services: [], modalities: [], pay: EMPTY }]);
+  const moreId = useId();
+  const [drafts, setDrafts] = useState<RuleDraft[]>(() => initialRules?.map(toDraft) ?? fromSimple({ percent: "", services: null }));
+  const [more, setMore] = useState(() => toSimple(drafts) === null);
   const [from, setFrom] = useState(defaultFrom);
   const [to, setTo] = useState("");
   const [example, setExample] = useState("150");
-  const [request, setRequest] = useState(() => crypto.randomUUID());
+  const [request] = useState(() => crypto.randomUUID());
   const [error, setError] = useState<string | null>(null);
-  const [saved, setSaved] = useState(false);
   const [effects, setEffects] = useState<Effect[] | null>(null);
   const [pending, start] = useTransition();
 
-  const change = (id: string, x: Partial<RuleDraft>) => { setSaved(false); setError(null); setDrafts(drafts.map((d) => (d.id === id ? { ...d, ...x } : d))); };
+  const put = (next: RuleDraft[]) => { setError(null); setDrafts(next); };
+  const change = (id: string, x: Partial<RuleDraft>) => put(drafts.map((d) => (d.id === id ? { ...d, ...x } : d)));
+  const simple = toSimple(drafts);
   const special = drafts.filter((d) => d.target !== "all");
   const rest = drafts.find((d) => d.target === "all")!;
-  const { rules, problem } = toRules(drafts);
+  const { rules, problem } = toRules(more ? drafts : fromSimple(simple!));
   const exampleCents = parseMoney(example);
   const serviceNames = new Map(services.map((s) => [s.id, s.name]));
+  const offered = services.filter((s) => s.active || simple?.services?.includes(s.id));
 
   function save(confirmed: boolean) {
-    const wrong = problem ?? monthProblem(rules, from, to || null);
+    const wrong = !more && simple?.services?.length === 0 ? "Choose at least one service." : problem ?? monthProblem(rules, from, to || null);
     if (wrong) { setError(wrong); return; }
     setError(null);
     start(async () => {
-      const r = await saveAgreementAction({ who, version, from, to: to || null, rules, request, confirmed });
-      if (r.ok) {
-        setEffects(null);
-        setSaved(true);
-        setRequest(crypto.randomUUID());
-        router.refresh();
-      } else if ("effects" in r) setEffects(r.effects);
+      const r = await saveAgreementAction({ who, version, from, to: to || null, rules, request, confirmed, first });
+      if (r.ok) router.push(COMMISSIONS_PATH);
+      else if ("effects" in r) setEffects(r.effects);
       else { setEffects(null); setError(r.error); }
     });
   }
 
   return (
-    <form data-testid="agreement-editor" className="flex flex-col gap-6" onSubmit={(e) => { e.preventDefault(); save(false); }}>
+    <form data-testid="agreement-editor" className="flex max-w-2xl flex-col gap-6" onSubmit={(e) => { e.preventDefault(); save(false); }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <FieldLabel label="Starts on" required hint={minFrom ? `The earliest day is ${formatLocalDateLabel(minFrom)}, after the last statement.` : "Visits from this day use these rates, in place of any version that starts then or later."}>
-          <input type="date" required min={minFrom ?? undefined} value={from} onChange={(e) => { setFrom(e.target.value); setSaved(false); }} className={fieldControlClass()} />
+        <FieldLabel label="Practitioner">
+          <select value={who ?? "studio"} onChange={(e) => router.push(`${COMMISSION_SETTINGS_PATH}/${e.target.value}`)} className={fieldControlClass()}>
+            {people.map((p) => <option key={p.value} value={p.value}>{p.name}</option>)}
+          </select>
         </FieldLabel>
-        <FieldLabel label="Ends on" hint="Leave empty to keep going. After a temporary rate ends, the rate before it returns.">
-          <input type="date" min={from} value={to} onChange={(e) => { setTo(e.target.value); setSaved(false); }} className={fieldControlClass()} />
+        {!more && (
+          <FieldLabel label="Commission (%)" required>
+            <input inputMode="decimal" autoComplete="off" value={simple!.percent} onChange={(e) => put(fromSimple({ ...simple!, percent: e.target.value }))} className={fieldControlClass()} />
+          </FieldLabel>
+        )}
+      </div>
+
+      {!more && (
+        <div>
+          <SwitchRow label="All services" checked={simple!.services === null} onChange={(e) => put(fromSimple({ ...simple!, services: e.target.checked ? null : [] }))} />
+          {simple!.services !== null && (
+            <div className="grid gap-x-4 sm:grid-cols-2" role="group" aria-label="Services with commission">
+              {offered.map((s) => (
+                <label key={s.id} className="flex min-h-[44px] items-center gap-2 text-sm text-fg">
+                  <input type="checkbox" checked={simple!.services!.includes(s.id)} onChange={(e) => put(fromSimple({ ...simple!, services: e.target.checked ? [...simple!.services!, s.id] : simple!.services!.filter((x) => x !== s.id) }))} />
+                  {s.name}
+                </label>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div className="grid gap-4 sm:grid-cols-2">
+        <FieldLabel label="Starts" required hint={minFrom ? `The earliest day is ${formatLocalDateLabel(minFrom)}, after the last statement.` : countsFrom && from < countsFrom ? `Visits before ${formatLocalDateLabel(countsFrom)} aren't counted.` : undefined}>
+          <input type="date" required min={minFrom ?? undefined} value={from} onChange={(e) => { setError(null); setFrom(e.target.value); }} className={fieldControlClass()} />
         </FieldLabel>
       </div>
 
+      {(!more || (simple !== null && !to)) && (
+        <div><Button variant="quiet" aria-expanded={more} aria-controls={more ? moreId : undefined} onClick={() => { setError(null); if (more) setDrafts(fromSimple(simple!)); setMore(!more); }}>{more ? "Fewer conditions" : "More conditions"}</Button></div>
+      )}
+
+      {more && (
+      <div id={moreId} className="flex flex-col gap-6">
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-base font-medium text-fg">{special.length ? "Rate for everything else" : "Rate"}</legend>
         <PayFields name="everything else" canUseStudio={who !== null && special.length === 0} value={rest.pay} onChange={(pay) => change(rest.id, { pay })} />
@@ -166,7 +216,7 @@ export function AgreementEditor({ who, personName, version, initialRules, defaul
                   <option value="modalities">Chosen treatment types</option>
                 </select>
               </FieldLabel>
-              <Button variant="quiet" size="sm" onClick={() => { setSaved(false); setDrafts(drafts.filter((x) => x.id !== d.id)); }}>Remove rate</Button>
+              <Button variant="quiet" size="sm" onClick={() => put(drafts.filter((x) => x.id !== d.id))}>Remove rate</Button>
             </div>
             <div className="grid gap-x-4 sm:grid-cols-2" role="group" aria-label={`Special rate ${n + 1} covers`}>
               {d.target === "services"
@@ -184,8 +234,12 @@ export function AgreementEditor({ who, personName, version, initialRules, defaul
             <PayFields name={`special rate ${n + 1}`} value={d.pay} onChange={(pay) => change(d.id, { pay })} />
           </div>
         ))}
-        <div><Button size="sm" onClick={() => { setSaved(false); setDrafts([{ id: crypto.randomUUID().slice(0, 8), target: "services", services: [], modalities: [], pay: EMPTY }, ...drafts]); }}>Add special rate</Button></div>
+        <div><Button size="sm" onClick={() => put([{ id: crypto.randomUUID().slice(0, 8), target: "services", services: [], modalities: [], pay: EMPTY }, ...drafts])}>Add special rate</Button></div>
       </fieldset>
+
+        <FieldLabel label="Ends" hint="After a temporary rate ends, the rate before it returns." className="max-w-xs">
+          <input type="date" min={from} value={to} onChange={(e) => { setError(null); setTo(e.target.value); }} className={fieldControlClass()} />
+        </FieldLabel>
 
       <section aria-labelledby="preview-heading" className="flex flex-col gap-3 rounded-lg border border-line bg-surface-sunken p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
@@ -206,9 +260,11 @@ export function AgreementEditor({ who, personName, version, initialRules, defaul
         )}
       </section>
 
+      </div>
+      )}
+
       <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" variant="primary" pending={pending} busyLabel="Saving…">Save rates</Button>
-        {saved && <p role="status" className="text-sm text-fg-muted">Saved</p>}
+        <Button type="submit" variant="primary" pending={pending} busyLabel="Saving…">Save</Button>
         {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
       </div>
 
@@ -216,7 +272,7 @@ export function AgreementEditor({ who, personName, version, initialRules, defaul
         open={effects !== null}
         title="Change visits already counted?"
         description={`These rates for ${personName} also change visits that aren't in a statement yet. Final statements stay as they are.`}
-        confirmLabel="Save rates"
+        confirmLabel="Save"
         busyLabel="Saving…"
         pending={pending}
         error={error}

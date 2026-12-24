@@ -9,6 +9,7 @@ import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import type { PaymentMethod } from "@/lib/commissions/book";
 import { moneyText } from "@/lib/commissions/input";
 import type { Currency } from "@/lib/commissions/money";
+import { isDay } from "@/lib/commissions/periods";
 import { COMMISSIONS_PATH, PAID_BY_LABEL } from "@/lib/commissions/words";
 import { addAdjustmentAction, finalizeStatementAction, recordPaymentAction, voidPaymentAction } from "./actions";
 
@@ -22,7 +23,7 @@ export function FinalizeStatement({ who, name, currency, start, end, label, earl
   const [pending, run] = useTransition();
   return (
     <div>
-      <Button variant="primary" onClick={() => { setError(null); setOpen(true); }}>Finalize statement</Button>
+      <Button variant="quiet" onClick={() => { setError(null); setOpen(true); }}>Finalize without paying</Button>
       <ConfirmDialog
         open={open} title={`Finalize ${label} for ${name}?`}
         description={`The total is ${dueText}. A final statement can't be edited. Later refunds and changes go into the next one.${early ? " This pay period hasn't ended yet, so anything after today goes into the next statement." : ""}`}
@@ -102,33 +103,59 @@ export function UndoAdjustment({ who, currency, kind, cents, on, id }: { who: st
   );
 }
 
-export function RecordPayment({ statement, today, amount }: { statement: string; today: string; amount: string }) {
+const PAY_NOTE = "Pay the practitioner outside Hone, then mark it here. Hone doesn't send any money.";
+
+function PaidFields({ today, paidOn, setPaidOn, method, setMethod }: { today: string; paidOn: string; setPaidOn: (x: string) => void; method: PaymentMethod; setMethod: (x: PaymentMethod) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-2">
+      <FieldLabel label="Paid on" required><input type="date" required max={today} value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={fieldControlClass()} /></FieldLabel>
+      <FieldLabel label="Paid by">
+        <select value={method} onChange={(e) => setMethod(e.target.value as PaymentMethod)} className={fieldControlClass()}>
+          {(Object.keys(PAID_BY_LABEL) as PaymentMethod[]).map((m) => <option key={m} value={m}>{PAID_BY_LABEL[m]}</option>)}
+        </select>
+      </FieldLabel>
+    </div>
+  );
+}
+
+export type OpenPeriod = { who: string; currency: Currency; start: string; end: string; fingerprint: string; due: number; early: boolean };
+
+// Constraint: an open period is made final before it is marked as paid, so what was paid can't change afterwards.
+export function MarkPaid({ statement, period, name, amount, label, today, primary = true }: { statement?: string; period?: OpenPeriod; name: string; amount: string; label: string; today: string; primary?: boolean }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [paidOn, setPaidOn] = useState(today);
   const [method, setMethod] = useState<PaymentMethod>("e_transfer");
+  const [final, setFinal] = useState(statement ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [request] = useState(() => crypto.randomUUID());
+  const [requests] = useState(() => ({ final: crypto.randomUUID(), paid: crypto.randomUUID() }));
   const [pending, run] = useTransition();
+  const close = () => { setOpen(false); if (final && !statement) router.refresh(); };
   return (
-    <form data-testid="record-payment" className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 print:hidden" onSubmit={(e) => {
-      e.preventDefault();
-      run(async () => {
-        const r = await recordPaymentAction(statement, paidOn, method, request);
-        if (r.ok) router.refresh(); else setError(r.error);
-      });
-    }}>
-      <p className="text-sm text-fg">Pay the practitioner outside Hone, then mark it here. Hone doesn&apos;t send any money.</p>
-      <div className="flex flex-wrap items-end gap-3">
-        <FieldLabel label="Paid on" required><input type="date" required max={today} value={paidOn} onChange={(e) => { setError(null); setPaidOn(e.target.value); }} className={fieldControlClass({ fullWidth: false })} /></FieldLabel>
-        <FieldLabel label="Paid by">
-          <select value={method} onChange={(e) => { setError(null); setMethod(e.target.value as PaymentMethod); }} className={fieldControlClass({ fullWidth: false })}>
-            {(Object.keys(PAID_BY_LABEL) as PaymentMethod[]).map((m) => <option key={m} value={m}>{PAID_BY_LABEL[m]}</option>)}
-          </select>
-        </FieldLabel>
-        <Button type="submit" variant="primary" pending={pending} busyLabel="Saving…">Mark {amount} as paid</Button>
-      </div>
-      {error && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
-    </form>
+    <div className="print:hidden">
+      <Button variant={primary ? "primary" : "secondary"} onClick={() => { setError(null); setOpen(true); }}>Mark {amount} as paid</Button>
+      <ConfirmDialog
+        open={open} title={`Mark ${amount} as paid to ${name}?`}
+        description={`${label}. ${PAY_NOTE}${period ? ` This makes the statement final, so later refunds and changes go into the next one.${period.early ? " The pay period hasn't ended yet, so anything after today does too." : ""}` : ""}`}
+        confirmLabel="Mark as paid" busyLabel="Saving…" pending={pending} error={error} onCancel={close}
+        onConfirm={() => run(async () => {
+          setError(null);
+          if (!isDay(paidOn) || paidOn > today) { setError("Enter the day you paid. It can't be in the future."); return; }
+          let id = final;
+          if (!id && period) {
+            const f = await finalizeStatementAction({ who: period.who, currency: period.currency, start: period.start, end: period.end, fingerprint: period.fingerprint, due: period.due, request: requests.final });
+            if (!f.ok) { setError(f.error); return; }
+            id = f.id;
+            setFinal(id);
+          }
+          if (!id) return;
+          const r = await recordPaymentAction(id, paidOn, method, requests.paid);
+          if (r.ok) { setOpen(false); router.refresh(); } else setError(r.error);
+        })}
+      >
+        <PaidFields today={today} paidOn={paidOn} setPaidOn={(x) => { setError(null); setPaidOn(x); }} method={method} setMethod={(x) => { setError(null); setMethod(x); }} />
+      </ConfirmDialog>
+    </div>
   );
 }
 
