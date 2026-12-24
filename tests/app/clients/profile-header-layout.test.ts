@@ -21,9 +21,9 @@ describe("profile header (HON-69 phase 1)", () => {
     expect(HEADER).toContain('client.archived_at ? "Unarchive client" : "Archive client"');
     expect(editor).toMatch(/<section id="client-archive"[\s\S]*?<UnarchiveClientForm[\s\S]*?<ArchiveClientControl/);
   });
-  it("the subline says Client profile, or Archived client, after any pronouns", () => {
+  it("the subline says Client profile, Paused client or Archived client, after any pronouns", () => {
     expect(HEADER).toMatch(/\{client\.pronouns && <span>\{client\.pronouns\} · <\/span>\}/);
-    expect(HEADER).toMatch(/client\.archived_at \? "Archived client" : "Client profile"/);
+    expect(HEADER).toMatch(/client\.archived_at \? "Archived client" : client\.paused_at \? "Paused client" : "Client profile"/);
   });
 });
 describe("overview shape", () => {

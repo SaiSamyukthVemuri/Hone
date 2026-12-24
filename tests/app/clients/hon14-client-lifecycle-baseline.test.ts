@@ -4,17 +4,18 @@ import { describe, expect, it } from "vitest";
 const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
 const ACTIONS = "app/(app)/clients/[id]/actions.ts";
 describe("HON-14 current client lifecycle", () => {
-  it("the only persisted lifecycle state is archived_at/archived_by: no migration adds a status column to clients", () => {
+  it("the only persisted lifecycle state is archived_at/archived_by plus 0559's paused_at/paused_by: no status column", () => {
     const dir = path.join(process.cwd(), "supabase/migrations");
     const hits: string[] = [];
     for (const f of readdirSync(dir).filter((n) => n.endsWith(".sql"))) {
       const sql = read(`supabase/migrations/${f}`).replace(/--.*$/gm, "");
       const alters = sql.match(/alter\s+table\s+(?:if\s+exists\s+)?(?:public\.)?clients\b[^;]*;/gi) ?? [];
       for (const a of alters) {
-        if (/add\s+column[^;]*\b(status|lifecycle\w*|paused\w*|completed\w*|inactive\w*)\b/i.test(a)) hits.push(f);
+        if (/add\s+column[^;]*\b(status|lifecycle\w*|completed\w*|inactive\w*)\b/i.test(a)) hits.push(f);
+        if (/add\s+column[^;]*\bpaused\w*/i.test(a)) hits.push(`${f}:paused`);
       }
     }
-    expect(hits).toEqual([]);
+    expect(hits).toEqual(["0559_client_paused_status.sql:paused"]);
   });
   it("archive and unarchive are conditional, studio-scoped updates that write archived_at and archived_by", () => {
     const src = read(ACTIONS);

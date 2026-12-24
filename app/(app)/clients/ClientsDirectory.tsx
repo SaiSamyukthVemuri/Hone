@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
+import type { ClientListView } from "@/lib/clients/list-view";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
@@ -23,7 +24,7 @@ import {
   type IntakeState,
 } from "@/lib/clients/directory-query";
 
-type View = "active" | "archived";
+type View = ClientListView;
 
 export type DirectoryState = {
   view: View;
@@ -93,9 +94,9 @@ export function DirectoryResults({
     return (
       <EmptyState
         className="rounded-xl"
-        title={archived ? "No archived clients." : "No clients yet."}
-        description={archived ? "Clients you archive are kept here with their full history." : "Add your first client to book them in and keep their treatment history."}
-        action={archived ? undefined : <PendingLink href="/clients/new" className={buttonClasses()}>Add your first client</PendingLink>}
+        title={archived ? "No archived clients." : state.view === "paused" ? "No paused clients." : "No clients yet."}
+        description={archived ? "Clients you archive are kept here with their full history." : state.view === "paused" ? "Clients you pause are listed here until you resume them." : "Add your first client to book them in and keep their treatment history."}
+        action={state.view === "active" ? <PendingLink href="/clients/new" className={buttonClasses()}>Add your first client</PendingLink> : undefined}
       />
     );
   }
@@ -105,7 +106,7 @@ export function DirectoryResults({
         className="rounded-xl"
         title="No clients match."
         description={state.q ? "Check the spelling, or search by email or phone instead." : "No client fits the filters you set."}
-        action={filtered ? <Link href={archived ? "/clients?view=archived" : "/clients"} className={buttonClasses()}>Clear search and filters</Link> : undefined}
+        action={filtered ? <Link href={state.view === "active" ? "/clients" : `/clients?view=${state.view}`} className={buttonClasses()}>Clear search and filters</Link> : undefined}
       />
     );
   }
