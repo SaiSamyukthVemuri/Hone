@@ -115,6 +115,7 @@ function valueFor(name: string, type: string, studio: SeededStudio, sess: string
     if (name === "p_action") return "clinical_records_previewed";
     if (name === "p_stage") return "before";
     if (name === "p_modality") return "electrolysis";
+    if (name === "p_model") return "dectro-apilus:senior-3g";
     if (/^p_sort$/.test(name)) return "name";
     if (/key|token/.test(name)) return "probe-key-1";
     if (/^p_mode$/.test(name)) return "waitlist";
@@ -155,14 +156,23 @@ function paramsFor(f: FnRow, studio: SeededStudio): unknown[] {
 // transaction (so it never persists and never depends on what another suite committed first). client_id_photo_wording_current answers only once a wording
 // version is approved, and that approval is a database-owner act; on a shared database another suite may already have committed it, on a fresh one nobody
 // has. Approving inside the probe makes both cases identical, so the function is always proven apart: the owner reads the wording, a receptionist gets nothing.
+// Machine settings are open to every studio (0575), and another suite may have switched them off, so the probe sets the shipped mode itself.
+const MACHINES_ON_FOR_ALL = "update public.platform_rollouts set mode = 'all' where key = 'machine_switches'";
 const PRELUDE: Record<string, string> = {
   "client_id_photo_wording_current/1": "select public.approve_client_id_photo_wording(version) from public.client_id_photo_wording_versions where approved_at is null",
+  "get_studio_machine_choices/0": MACHINES_ON_FOR_ALL,
+  "set_studio_machine_default/2": MACHINES_ON_FOR_ALL,
+  "set_studio_machine_model/3": MACHINES_ON_FOR_ALL,
 };
+// Constraint: this read takes no studio and answers for the caller's own, so only rows of the probed studio count as reaching it.
+const ANSWERS_FOR_CALLER = "get_studio_machine_choices/0";
 
 async function probe(actor: Actor, f: FnRow, studio: SeededStudio): Promise<Outcome> {
-  const sql = callSql(f);
-  if (!sql) return { kind: "skipped" };
-  const params = paramsFor(f, studio);
+  const call = callSql(f);
+  if (!call) return { kind: "skipped" };
+  const ownOnly = f.key === ANSWERS_FOR_CALLER;
+  const sql = ownOnly ? `${call} where t.studio_id = $1` : call;
+  const params = ownOnly ? [studio.studioId] : paramsFor(f, studio);
   const run = async (q: (t: string, p?: unknown[]) => Promise<{ rows: unknown[]; rowCount: number | null }>) => {
     await q("set local statement_timeout = '8s'");
     await q("set local lock_timeout = '3s'");

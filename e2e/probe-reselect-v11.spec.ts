@@ -6,7 +6,7 @@ import {
   seedE2eChartedProbeLot,
   seedE2eProbeInventoryItem,
   getSessionBlockInventoryLinks,
-  enrollStudioInChartingRollout,
+  chartingRolloutEnabledFor,
   sql,
 } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
@@ -45,7 +45,7 @@ for (const vp of VIEWPORTS) {
 
     test("reselect adds a new probe entry from the same eligible lot, and explains an ineligible one", async ({ page }, info) => {
       const seed = await seedE2eStudio();
-      await enrollStudioInChartingRollout(seed.studioId);
+      expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true);
       const { itemId: current } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-CUR", probeKey: F4, expiryDate: "2099-01-01" });
       const { itemId: alternative } = await seedE2eProbeInventoryItem(seed, { lotNumber: "SYN-ALT", probeKey: F4, expiryDate: "2099-06-01" });
       const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
