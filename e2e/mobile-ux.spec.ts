@@ -968,9 +968,10 @@ for (const width of CARD_WIDTHS) {
       // 2. The complete time label stays on ONE line at every phone width.
       expect(m.timeLineBoxes).toBe(1);
 
-      // The due steps align with the client name. The opened part has no time beside it, so its links start at the card's edge.
+      // The due steps align with the client name, or start at the card's edge when the card is too narrow for them beside the time.
+      // The opened part has no time beside it, so its links start at the card's edge.
       // Each wrapped line can fit multiple controls.
-      expect(m.dueStepsX).toBeCloseTo(m.bodyX, 0);
+      expect(m.dueStepsX).toBeCloseTo(width < 390 ? m.timeX : m.bodyX, 0);
       expect(m.linksX).toBeCloseTo(m.timeX, 0);
       expect(m.actions.map(a => a.id)).toEqual(expect.arrayContaining(["today-chart", "today-row-toggle", "today-rebook", "today-consultation-notes"]));
       for (const a of m.actions) {
