@@ -16,6 +16,7 @@ import type {
 } from "@/lib/types/database";
 import { resolveBlockAreas, formatAreaLabel } from "@/lib/sessions/block-areas";
 import { displayArea } from "@/lib/sessions/display-area";
+import { useOpenForKeptDraft } from "@/lib/sessions/use-block-draft";
 import type {
   SessionBlockWithEntries,
   TreatmentParams,
@@ -34,7 +35,7 @@ import { MachineRecordedSetups } from "@/components/machines/machine-recorded-se
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
-import { BlockSetupForm } from "./block-setup-form";
+import { BlockSetupForm, savedAreaOf } from "./block-setup-form";
 import { MultiplexPendingBanner } from "./MultiplexPendingBanner";
 import { finishCarriedSplit, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
 import { pendingMultiplexConversions } from "@/lib/machines/multiplex-convert";
@@ -97,6 +98,7 @@ type Props = {
   probeLotSuggestions?: ProbeLotSuggestions;
   probeLotInventory?: ProbeLotOption[];
   autoEditBlockId?: string | null;
+  draftScope?: string | null;
 };
 
 export function SessionBlocksView({
@@ -116,6 +118,7 @@ export function SessionBlocksView({
   probeLotSuggestions = { byKey: {}, byLabel: {} },
   probeLotInventory = [],
   autoEditBlockId = null,
+  draftScope = null,
 }: Props) {
   const view = useChartingView();
   const [adding, setAdding] = useState(() => view === "new" && blocks.length === 0);
@@ -124,6 +127,7 @@ export function SessionBlocksView({
     setSeenView(view);
     if (view === "new" && blocks.length === 0) setAdding(true);
   }
+  useOpenForKeptDraft(draftScope ? { scope: draftScope, clientId, sessionId, blockId: null } : null, blocks.map((b) => savedAreaOf(b, nativeReadings)), () => setAdding(true));
   const railRequest = useChartRailRequest();
   const [seenRail, setSeenRail] = useState(railRequest?.n ?? 0);
   const [reuseFrom, setReuseFrom] = useState<SessionBlockWithEntries | null>(null);
@@ -184,6 +188,7 @@ export function SessionBlocksView({
           disabledInSettings={disabledInSettings(block, machineSwitches)}
           pendingTwin={blocks.find((b) => b.id === pendingConversions.get(block.id)) ?? null}
           newAreaOpen={adding}
+          draftScope={draftScope}
         />
       ))}
 
@@ -229,6 +234,8 @@ export function SessionBlocksView({
           defaultMachineFrequency={defaultMachineFrequency ?? null}
           multiplexOffer={multiplexOffer}
           openMachineForNewArea={openMachineForNewArea}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setAdding(false)}
         />
       ) : (
@@ -262,7 +269,9 @@ function BlockSection({
   pendingTwin = null,
   disabledInSettings: markedDisabled = false,
   newAreaOpen = false,
+  draftScope = null,
 }: {
+  draftScope?: string | null;
   newAreaOpen?: boolean;
   disabledInSettings?: boolean;
   pendingTwinId?: string | null;
@@ -289,6 +298,11 @@ function BlockSection({
   useEffect(() => {
     if (autoEdit) setEditing(true);
   }, [autoEdit]);
+  useOpenForKeptDraft(
+    draftScope ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
+    [{ ...savedAreaOf(block, nativeReadings), version: block.updated_at ?? "" }],
+    () => setEditing(true),
+  );
   const [addingPass, setAddingPass] = useState(false);
 
   const params: TreatmentParams = useMemo(
@@ -378,6 +392,8 @@ function BlockSection({
           })}
           multiplexConvertOffer={multiplexConvertOffer}
           newAreaOpen={newAreaOpen}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setEditing(false)}
         />
       ) : (

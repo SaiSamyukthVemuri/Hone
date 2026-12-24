@@ -89,6 +89,12 @@ import {
   clearAreaOperationParamIfOwned,
   syncAreaOperationParam,
 } from "@/lib/machines/area-operation";
+import { EMPTY_BLOCK_SETUP_DRAFT as EMPTY, type BlockSetupDraft as Draft } from "@/lib/sessions/block-setup-draft";
+import { useBlockDraft } from "@/lib/sessions/use-block-draft";
+import { draftStillCurrent, type SavedArea } from "@/lib/sessions/block-draft-store";
+import { KeptBlockDraft } from "@/components/kept-block-draft";
+import { KeptReadingsContext, type KeptReadingsApi, type OpenReadings } from "@/components/machines/kept-readings";
+import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
 import { AreaPicker } from "@/components/area-picker";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { BodyMapAreaPicker } from "@/components/body-map-area-picker";
@@ -151,6 +157,8 @@ export function leaveGuardArmed(dirty: boolean, saveConfirmed: boolean): boolean
 
 const MULTIPLEX_MODALITY = "Multiplex";
 
+const KEPT_DRAFT_UNDECIDED = "This area has unsaved text from earlier. Restore or discard it at the top of the area, then save.";
+
 const EDIT_SAVE_UNCONFIRMED =
   "The connection failed, so whether your changes were saved is not known. Your edits are still here: press Save to try again, or reload the page to see what is saved.";
 
@@ -205,72 +213,8 @@ type Props = {
   reselect?: boolean;
   newAreaOpen?: boolean;
   copyLandingId?: string | null;
-};
-
-type Draft = {
-  mode: string;
-  apilusModality: string;
-  energyLevel: string;
-  probeKey: string;
-  probeLotNumber: string;
-  machineFrequency: string;
-  minutes: string;
-  primaryArea: string;
-  side: string;
-  customAreaDetail: string;
-  areas: BlockArea[];
-  thermolysisIntensityPercent: string;
-  thermolysisDurationSeconds: string;
-  galvanicMa: string;
-  galvanicDurationSeconds: string;
-  unitsOfLye: string;
-  pulseCount: string;
-  pulseDelay: string;
-  hairsTreated: string;
-  comments: string;
-  observationChips: string[];
-  toleranceRating: string;
-  reactionType: string;
-  reactionNotes: string;
-  cautionForNextSession: boolean;
-  cautionNote: string;
-  numbingStatus: string;
-  numbingNotes: string;
-  probeLotConfirmed: boolean;
-  probeInventoryItemId: string | null;
-};
-
-const EMPTY: Draft = {
-  mode: "",
-  apilusModality: "",
-  energyLevel: "",
-  probeKey: "",
-  probeLotNumber: "",
-  machineFrequency: "",
-  minutes: "",
-  primaryArea: "",
-  side: "",
-  customAreaDetail: "",
-  areas: [],
-  thermolysisIntensityPercent: "",
-  thermolysisDurationSeconds: "",
-  galvanicMa: "",
-  galvanicDurationSeconds: "",
-  unitsOfLye: "",
-  pulseCount: String(PULSE_COUNT_DEFAULT),
-  pulseDelay: String(PULSE_DELAY_DEFAULT),
-  hairsTreated: "",
-  comments: "",
-  observationChips: [],
-  toleranceRating: "",
-  reactionType: "",
-  reactionNotes: "",
-  cautionForNextSession: false,
-  cautionNote: "",
-  numbingStatus: "",
-  numbingNotes: "",
-  probeLotConfirmed: false,
-  probeInventoryItemId: null,
+  draftScope?: string | null;
+  nativeReadings?: NativeReadingsByBlock;
 };
 
 function initialDraft(
@@ -352,6 +296,16 @@ function initialDraft(
   };
 }
 
+export type NativeReadingsByBlock = Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
+
+const recordedOf = (blockId: string, native: NativeReadingsByBlock = {}) =>
+  native[blockId]?.unavailable ? undefined : (native[blockId]?.readings ?? []);
+
+export function savedAreaOf(b: SessionBlockWithEntries, native?: NativeReadingsByBlock): SavedArea {
+  const areas = resolveBlockAreas(b.structured_areas ?? [], { primary_area: b.primary_area, side: b.side });
+  return { version: b.id, fields: initialDraft(b, firstLiveEntry(b.electrolysis_entries), null, null, areas), recorded: recordedOf(b.id, native) };
+}
+
 type LotStatus = ProbeLotAutofillResult["kind"] | "manual" | "copied" | null;
 
 export function BlockSetupForm({
@@ -378,6 +332,8 @@ export function BlockSetupForm({
   reselect = false,
   newAreaOpen = false,
   copyLandingId = null,
+  draftScope = null,
+  nativeReadings,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
@@ -633,6 +589,7 @@ export function BlockSetupForm({
   const draftFrozen = pending || saveUnresolved;
 
   const closeForm = () => {
+    kept.finish();
     if (!isEdit && !resumeOwnsKey) {
       clearAreaOperationParamIfOwned(resume.state === "saved" ? resumedSaveKey : pendingSaveKey);
     }
@@ -721,21 +678,72 @@ export function BlockSetupForm({
   }, [retainKey, retainedBaseline, setRetainedBaseline]);
   const createAttemptOpen = !block && (pending || saveUnresolved);
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
-  const dirty =
-    Boolean(reuse?.reselected) ||
-    JSON.stringify(draft) !== initialDraftJson.current ||
-    draftRegistry.view.anyDraft;
+  const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
+  const blockVersion = block ? heldVersion : null;
+  // Constraint: after a lost answer the new area may exist, so its text must not restore beside it.
+  const savedAreaIds = useRef<string[]>([]);
+  if (!saveUnresolved && !pending) savedAreaIds.current = (savedBlocks ?? []).map((b) => b.id);
+  const savedAreas: SavedArea[] = block
+    ? [{ version: blockVersion ?? "", fields: initialDraft(block, firstEntry, null, null, initialAreas), recorded: recordedOf(block.id, nativeReadings) }]
+    : (savedBlocks ?? []).map((b) => savedAreaOf(b, nativeReadings));
+  const typed = JSON.stringify(draft) !== initialDraftJson.current;
+  const dirty = Boolean(reuse?.reselected) || typed || draftRegistry.view.anyDraft;
+  const [openReadings, setOpenReadings] = useState<OpenReadings | null>(null);
+  const [readingsFit, setReadingsFit] = useState<KeptReadingsFit>("choose");
+  const putBackReadings = useRef<KeptReadingsApi["putBack"]["current"]>(null);
+  const kept = useBlockDraft({
+    key: draftScope ? { scope: draftScope, clientId, sessionId, blockId: block?.id ?? null } : null,
+    saved: savedAreas,
+    base: block ? [blockVersion ?? ""] : savedAreaIds.current,
+    fields: draft,
+    machineKind,
+    typed,
+    readings: openReadings,
+  });
+  const offeredReadings = kept.offer?.readings ?? null;
+  const keptReadingsApi = useMemo<KeptReadingsApi>(
+    () => ({ offer: offeredReadings, onFit: setReadingsFit, onOpenReadings: setOpenReadings, putBack: putBackReadings }),
+    [offeredReadings],
+  );
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  function restoreKept(withReadings: boolean) {
+    if (!kept.offer) return;
+    const { fields, machineKind: keptKind, readings } = kept.offer;
+    if (readings && withReadings && !putBackReadings.current?.(readings)) {
+      setError("The machine or mode changed, so nothing was restored. Choose the machine and mode named above, then press Restore again.");
+      return;
+    }
+    parkedLegacyRef.current = null;
+    setDraft((d) => ({ ...d, ...fields }));
+    if (machineKind === "native" && keptKind !== "native") onKindChange("native");
+    setLotOwnerProbeKey(fields.probeKey);
+    setLotStatus(null);
+    setError(null);
+    kept.settleOffer();
+    const back = !readings || !withReadings ? "text is" : kept.offer.readingsOnly ? "machine readings are" : "text and machine readings are";
+    setRestoredNotice(readings && !withReadings
+      ? "Your text is back and not saved yet. The machine readings were not put back."
+      : `Your ${back} back and not saved yet. Check the machine and its readings before you save.`);
+  }
+  function discardKept() {
+    setError(null);
+    kept.settleOffer();
+  }
   const [chosenModel, setChosenModel] = useState<string | null>(null);
   useReportVisitDraft(`block:${block?.id ?? "new"}`, {
     machine: visitMachineLine(chosenModel, draft.machineFrequency),
     draftAreas: block ? [] : draft.areas.map(formatAreaLabel),
-    unsaved: dirty,
-    attention: error !== null,
+    unsaved: dirty || kept.offer !== null,
+    attention: error !== null || kept.offer !== null,
     activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
   });
-  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
+  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number; keptCount: number } | null>(null);
   const [saveConfirmed, setSaveConfirmed] = useState(false);
-  useUnsavedGuard(leaveGuardArmed(dirty, saveConfirmed), (proceed, dirtyCount) => setLeaveAttempt({ proceed, dirtyCount }));
+  useUnsavedGuard(
+    leaveGuardArmed(dirty, saveConfirmed),
+    (proceed, dirtyCount, keptCount) => setLeaveAttempt({ proceed, dirtyCount, keptCount }),
+    () => kept.isKept() && (!draftRegistry.view.anyDraft || openReadings !== null),
+  );
 
   const hasSettingsToSend =
     machineDraft !== null && machineDraft.groups.length > 0;
@@ -915,8 +923,6 @@ export function BlockSetupForm({
     }
   }
 
-  const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
-  const blockVersion = block ? heldVersion : null;
   const saveBlocked =
     pending ||
     multiplexLoad === "loading" ||
@@ -930,7 +936,7 @@ export function BlockSetupForm({
     Boolean(reuse?.settingsUnavailable || (reuse?.machine.identity && !draftMachineSelected));
 
   const lastLanding = useRef(copyLandingId);
-  const pristineCreate = !block && !copyFrom && !saveBlocked && !resumeOwnsKey &&
+  const pristineCreate = !block && !copyFrom && !saveBlocked && !resumeOwnsKey && !kept.offer &&
     !resumedSaveKey && !pendingSaveKey && !hasSettingsToSend && !machineDraft?.blocking &&
     blockNothingToSave({ dirty, identityDirty, error, saveUnresolved });
   useEffect(() => {
@@ -947,6 +953,7 @@ export function BlockSetupForm({
       setError(message);
       return Promise.resolve({ status: "failed", message });
     };
+    if (kept.offer) return fail(KEPT_DRAFT_UNDECIDED);
     setError(null);
     if (multiplexLoad === "failed") return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
     if (machineDraft?.blocking) {
@@ -1181,6 +1188,10 @@ export function BlockSetupForm({
       setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
     }
+    if (kept.offer) {
+      setError(KEPT_DRAFT_UNDECIDED);
+      return Promise.resolve<SaveOutcome>({ status: "held", message: KEPT_DRAFT_UNDECIDED });
+    }
     if (block && draftRegistry.view.anyDraft) {
       const message = "This area has unsaved machine settings. Save or discard them first, then try again.";
       setError(message);
@@ -1370,6 +1381,7 @@ export function BlockSetupForm({
     <Fragment key="machine">
 
       <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
+      <KeptReadingsContext.Provider value={keptReadingsApi}>
       <MachineFirstSetupConnected
         blockId={block?.id ?? null}
         clientId={clientId}
@@ -1410,6 +1422,7 @@ export function BlockSetupForm({
           if (block) setHeldVersion(token);
         }}
       />
+      </KeptReadingsContext.Provider>
       </DraftRegistryProvider>
 
       {copyMessage && (
@@ -1536,8 +1549,8 @@ export function BlockSetupForm({
     <div data-focus-editor="" className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
       <ConfirmDialog
         open={leaveAttempt !== null}
-        title={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).title}
-        description={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).description}
+        title={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).title}
+        description={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).description}
         confirmLabel="Leave"
         cancelLabel="Stay"
         onConfirm={() => {
@@ -1564,6 +1577,23 @@ export function BlockSetupForm({
           />
         ) : null;
       })()}
+      {kept.offer && (
+        <KeptBlockDraft
+          offer={kept.offer}
+          current={draftStillCurrent(kept.offer, savedAreas)}
+          isEdit={isEdit}
+          replacesTyping={typed || Boolean(offeredReadings && openReadings?.edited)}
+          readingsFit={readingsFit}
+          busy={draftFrozen}
+          onRestore={restoreKept}
+          onDiscard={discardKept}
+        />
+      )}
+      {restoredNotice && (
+        <p role="status" data-testid="kept-block-draft-restored" className="text-sm text-neutral-700 dark:text-neutral-300">
+          {restoredNotice}
+        </p>
+      )}
       <div className="flex items-center justify-between gap-3">
         <h3 className="text-base font-medium">
           {isEdit ? "Edit settings block" : isNewView ? "New treatment area" : "Add settings block"}

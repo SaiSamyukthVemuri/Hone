@@ -1,0 +1,156 @@
+// @vitest-environment jsdom
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  MAX_STORED_BLOCK_DRAFT_CHARS,
+  clearBlockDraft,
+  draftStillCurrent,
+  readBlockDraft,
+  readUnsavedBlockDraft,
+  writeBlockDraft,
+  type BlockDraftKey,
+  type StoredBlockDraft,
+} from "@/lib/sessions/block-draft-store";
+import { endBlockDrafts, enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
+import { EMPTY_BLOCK_SETUP_DRAFT } from "@/lib/sessions/block-setup-draft";
+
+const A: BlockDraftKey = { scope: "prac-a:studio-1", clientId: "c1", sessionId: "s1", blockId: "b1" };
+const TEXT = "Synthetic note about regrowth";
+const stored = (over: Partial<StoredBlockDraft> = {}): StoredBlockDraft => ({
+  base: ["v1"], savedAt: "2026-12-20T10:00:00.000Z", machineKind: "none", fields: { ...EMPTY_BLOCK_SETUP_DRAFT, comments: TEXT }, ...over,
+});
+const onlyKey = () => {
+  expect(sessionStorage.length).toBe(1);
+  return sessionStorage.key(0)!;
+};
+
+beforeEach(() => {
+  sessionStorage.clear();
+  enterBlockDraftScope(A.scope);
+});
+afterEach(() => vi.restoreAllMocks());
+
+describe("the tab's settings-block draft store (HON-263)", () => {
+  it("gives back exactly what was kept, under its own practitioner, studio, client, session and block", () => {
+    expect(writeBlockDraft(A, stored())).toBe(true);
+    expect(readBlockDraft(A)).toEqual(stored());
+    for (const other of [
+      { ...A, clientId: "c2" }, { ...A, sessionId: "s2" }, { ...A, blockId: "b2" }, { ...A, blockId: null },
+    ]) expect(readBlockDraft(other), JSON.stringify(other)).toBeNull();
+  });
+
+  it("never puts the text in a storage key", () => {
+    writeBlockDraft(A, stored());
+    expect(onlyKey()).not.toContain("Synthetic");
+  });
+
+  it.each(["prac-b:studio-1", "prac-a:studio-2"])("entering %s deletes the first practitioner's text", (scope) => {
+    writeBlockDraft(A, stored());
+    enterBlockDraftScope(scope);
+    expect(sessionStorage.length).toBe(0);
+    expect(readBlockDraft({ ...A, scope })).toBeNull();
+    enterBlockDraftScope(A.scope);
+    expect(readBlockDraft(A)).toBeNull();
+  });
+
+  it("a scope that is only a prefix of another does not keep the other's text", () => {
+    writeBlockDraft(A, stored());
+    enterBlockDraftScope("prac-a:studio-");
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("neither reads nor writes for anyone but the signed-in practitioner", () => {
+    writeBlockDraft(A, stored());
+    const other = { ...A, scope: "prac-b:studio-1" };
+    expect(readBlockDraft(other)).toBeNull();
+    expect(writeBlockDraft(other, stored())).toBe(false);
+    expect(sessionStorage.length).toBe(1);
+  });
+
+  it("sign-out deletes everything it kept, nothing else, and a still-open form cannot write it back", () => {
+    sessionStorage.setItem("unrelated", "1");
+    writeBlockDraft(A, stored());
+    writeBlockDraft({ ...A, blockId: null }, stored());
+    endBlockDrafts();
+    expect(onlyKey()).toBe("unrelated");
+    expect(writeBlockDraft(A, stored())).toBe(false);
+    expect(readBlockDraft(A)).toBeNull();
+    expect(onlyKey()).toBe("unrelated");
+  });
+
+  it.each([
+    ["not JSON", "{oops"],
+    ["null", "null"],
+    ["a string", '"text"'],
+    ["no fields", JSON.stringify({ ...stored(), fields: undefined })],
+    ["fields as a list", JSON.stringify({ ...stored(), fields: [] })],
+    ["a number where text belongs", JSON.stringify({ ...stored(), fields: { ...stored().fields, comments: 4 } })],
+    ["an area with no side", JSON.stringify({ ...stored(), fields: { ...stored().fields, areas: [{ area: "Chin" }] } })],
+    ["an area that is null", JSON.stringify({ ...stored(), fields: { ...stored().fields, areas: [null] } })],
+    ["observations that are not text", JSON.stringify({ ...stored(), fields: { ...stored().fields, observationChips: [{}] } })],
+    ["no version", JSON.stringify({ ...stored(), base: undefined })],
+    ["an unreadable time", JSON.stringify({ ...stored(), savedAt: "yesterday" })],
+    ["an unknown machine kind", JSON.stringify({ ...stored(), machineKind: "other" })],
+  ])("drops corrupted storage: %s", (_label, raw) => {
+    writeBlockDraft(A, stored());
+    sessionStorage.setItem(onlyKey(), raw);
+    expect(readBlockDraft(A)).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("keeps text written before a field existed, and ignores fields it does not know", () => {
+    writeBlockDraft(A, stored());
+    const fields: Record<string, unknown> = { ...stored().fields, later: "x" };
+    delete fields.cautionNote;
+    sessionStorage.setItem(onlyKey(), JSON.stringify({ ...stored(), fields }));
+    expect(readBlockDraft(A)!.fields).toEqual(stored().fields);
+  });
+
+  it("does not keep an oversized draft, and drops the older copy it would have replaced", () => {
+    writeBlockDraft(A, stored());
+    const huge = stored({ fields: { ...EMPTY_BLOCK_SETUP_DRAFT, comments: "x".repeat(MAX_STORED_BLOCK_DRAFT_CHARS) } });
+    expect(writeBlockDraft(A, huge)).toBe(false);
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("does not read an oversized entry", () => {
+    writeBlockDraft(A, stored());
+    sessionStorage.setItem(onlyKey(), JSON.stringify(stored()) + " ".repeat(MAX_STORED_BLOCK_DRAFT_CHARS));
+    expect(readBlockDraft(A)).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+  });
+
+  it("a full or blocked store fails quietly and leaves no older copy", () => {
+    writeBlockDraft(A, stored());
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => { throw new DOMException("full", "QuotaExceededError"); });
+    expect(writeBlockDraft(A, stored())).toBe(false);
+    expect(sessionStorage.length).toBe(0);
+    vi.spyOn(window, "sessionStorage", "get").mockImplementation(() => { throw new DOMException("blocked", "SecurityError"); });
+    expect(writeBlockDraft(A, stored())).toBe(false);
+    expect(readBlockDraft(A)).toBeNull();
+    expect(() => { clearBlockDraft(A); enterBlockDraftScope(A.scope); endBlockDrafts(); }).not.toThrow();
+  });
+
+  it("is current only while nothing was saved since", () => {
+    const at = (...versions: string[]) => versions.map((version) => ({ version }));
+    expect(draftStillCurrent({ base: ["v1"] }, at("v1"))).toBe(true);
+    expect(draftStillCurrent({ base: ["v1"] }, at("v2"))).toBe(false);
+    expect(draftStillCurrent({ base: ["a", "b"] }, at("a"))).toBe(true);
+    expect(draftStillCurrent({ base: [] }, at("a"))).toBe(false);
+  });
+
+  it("text that did reach the chart is not called unsaved, but any difference keeps it", () => {
+    const typed = { ...EMPTY_BLOCK_SETUP_DRAFT, comments: ` ${TEXT} `, minutes: "05", energyLevel: "12.0", machineFrequency: "27.12 MHz",
+      observationChips: ["B", "A"], areas: [{ area: "Chin", laterality: "left" as const }] };
+    const inChart = { ...typed, comments: TEXT, minutes: "5", energyLevel: "12", primaryArea: "Chin", side: "left", observationChips: ["A", "B"] };
+    const keepTyped = () => writeBlockDraft(A, stored({ fields: typed }));
+    keepTyped();
+    expect(readUnsavedBlockDraft(A, [{ version: "v2", fields: inChart }])).toBeNull();
+    expect(sessionStorage.length).toBe(0);
+    for (const differs of [{ comments: "other" }, { minutes: "6" }, { machineFrequency: "" }, { observationChips: ["A"] }, { areas: [] }, { cautionNote: "watch" }]) {
+      keepTyped();
+      expect(readUnsavedBlockDraft(A, [{ version: "v2", fields: { ...inChart, ...differs } }]), JSON.stringify(differs)).not.toBeNull();
+    }
+    keepTyped();
+    expect(readUnsavedBlockDraft(A, [{ version: "v1", fields: inChart }]), "an area that was there before is not this draft").not.toBeNull();
+  });
+});
