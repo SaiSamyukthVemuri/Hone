@@ -30,11 +30,9 @@ export function DashboardGreeting({
     setGreeting(name ? `${base}, ${name}` : base);
   }, [displayName]);
 
-  if (!greeting) return null;
-
   return (
     <p className="text-sm text-neutral-600 dark:text-neutral-400">
-      {greeting}
+      {greeting ?? <>&nbsp;</>}
     </p>
   );
 }

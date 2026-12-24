@@ -904,6 +904,11 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
       "Owner-only review of open appointments whose recorded practitioner may be wrong (HON-44, before completion becomes assigned-only). Reached from the owner's Calendar toolbar and Team settings (Review practitioner assignments), not a destination to search for.",
   },
   {
+    route: "/dashboard/no-next-visit",
+    reason:
+      "The owner's list behind the dashboard's 'Clients with no next booking' tile. A drill-down from the dashboard, not a destination to search for.",
+  },
+  {
     route: "/dashboard/unfinished",
     reason:
       "The full list behind the dashboard's 'N visits not finished · View all' line (HON-45). A drill-down from the dashboard, not a destination to search for.",
@@ -1006,7 +1011,7 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   },
   {
     route: "/admin/rollouts",
-    reason: "Platform rollout control, cross-studio.",
+    reason: "Retired rollout page redirects platform admins to the admin overview.",
   },
   {
     route: "/admin/studios/new",

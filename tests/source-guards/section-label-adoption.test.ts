@@ -371,7 +371,7 @@ const LEGACY_BASELINE: ReadonlyArray<readonly [string, number]> = [
   ["app/(app)/calendar/[id]/page.tsx", 14],
   ["app/(app)/clients/[id]/BookAppointment.tsx", 6],
   ["app/(app)/clients/[id]/intake/page.tsx", 1],
-  ["app/(app)/dashboard/practice-snapshot.tsx", 1],
+  ["app/(app)/dashboard/practice-snapshot.tsx", 0],
   ["app/(app)/records/page.tsx", 0],
   ["components/appointment/postcare-section.tsx", 1],
   ["components/clinical-notes-section.tsx", 3],
