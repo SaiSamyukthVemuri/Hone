@@ -1,6 +1,5 @@
 import "server-only";
 
-import type { AmountUnavailableReason } from "@/lib/billing/outstanding-balance";
 import type { PartPaid } from "@/lib/billing/part-paid";
 import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { createClient } from "@/lib/supabase/server";
@@ -25,7 +24,8 @@ export type OutstandingClient = {
   visits: OutstandingVisit[];
 };
 
-export type UnverifiableVisit = { appointmentId: string; clientId: string; clientName: string; endsAt: string; reason: AmountUnavailableReason };
+export type NotCountedReason = Extract<FinishedVisitOutcome["balance"], { kind: "unverifiable" }>["reason"];
+export type UnverifiableVisit = { appointmentId: string; clientId: string; clientName: string; endsAt: string; reason: NotCountedReason };
 
 export type OutstandingLoad =
   | { ok: false }
