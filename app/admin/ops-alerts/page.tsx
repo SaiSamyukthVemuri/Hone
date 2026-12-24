@@ -6,6 +6,9 @@ import {
   sendTestCriticalAlertAction,
 } from "./actions";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { computeReminderSchedulerStatus, readReminderHeartbeat } from "@/lib/cron/reminder-heartbeat";
+import { loadPlatformPaymentSummary } from "@/lib/payments/admin-payment-status";
+import { PaymentsBanner, ReminderSchedulerCard } from "../system-cards";
 
 export const dynamic = "force-dynamic";
 
@@ -62,7 +65,9 @@ function idLines(alert: OpsAlertRow): Array<{ label: string; value: string }> {
 export default async function OpsAlertsPage() {
   await requirePlatformAdmin();
   const admin = createAdminClient();
-  const [unresolvedRes, resolvedRes] = await Promise.all([
+  const [paymentSummary, heartbeat, unresolvedRes, resolvedRes] = await Promise.all([
+    loadPlatformPaymentSummary(admin),
+    readReminderHeartbeat(),
     admin
       .from("ops_alerts")
       .select("*")
@@ -179,6 +184,9 @@ export default async function OpsAlertsPage() {
           </ul>
         )}
       </section>
+
+      <ReminderSchedulerCard status={computeReminderSchedulerStatus(heartbeat, Date.now())} />
+      <PaymentsBanner summary={paymentSummary} />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-lg font-medium">

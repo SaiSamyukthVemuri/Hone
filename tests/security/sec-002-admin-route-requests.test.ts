@@ -223,6 +223,12 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
+    path: "/admin/leads",
+    load: () => import("@/app/admin/leads/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
     path: "/admin/studios",
     load: () => import("@/app/admin/studios/page") as never,
     props: () => ({}),

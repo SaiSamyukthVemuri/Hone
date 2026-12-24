@@ -17,7 +17,7 @@ describe("the admin navigation", () => {
     for (const href of links) expect(real).toContain(href);
   });
   it("marks one current page, also on the pages below it", () => {
-    for (const [pathname, page] of [["/admin", "/admin"], ["/admin/studios", "/admin/studios"], ["/admin/studios/some-id", "/admin/studios"], ["/admin/studios/new", "/admin/onboarding"], ["/admin/studios/some-id/offer", "/admin/onboarding"], ["/admin/payments/manual-review", "/admin/ops-alerts"], ["/admin/audit", "/admin/audit"]]) {
+    for (const [pathname, page] of [["/admin", "/admin"], ["/admin/studios", "/admin/studios"], ["/admin/studios/some-id", "/admin/studios"], ["/admin/leads", "/admin/leads"], ["/admin/studios/new", "/admin/onboarding"], ["/admin/studios/some-id/offer", "/admin/onboarding"], ["/admin/payments/manual-review", "/admin/ops-alerts"], ["/admin/audit", "/admin/audit"]]) {
       expect(currentAdminPage(pathname), pathname).toBe(page);
       expect(html(pathname).match(/aria-current="page"/g), pathname).toHaveLength(1);
     }

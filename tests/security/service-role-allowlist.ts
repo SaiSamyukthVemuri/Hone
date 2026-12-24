@@ -660,6 +660,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/leads/page.tsx",
+    purpose: "Operator-only list of demo requests, early-access signups and the state of their alert emails.",
+    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "app/admin/studios/page.tsx",
     purpose: "Operator-only studio directory: the last sign-in of the studios on the shown page.",
     why: "No practitioner session; gated by the platform admin check. It reads sign-in times of staff accounts only, never a client.",
@@ -672,9 +678,9 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
-    path: "app/admin/page.tsx",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    path: "lib/admin/attention-reads.ts",
+    purpose: "Operator-only Overview: how many alerts, stuck payments, failed emails and demo requests wait.",
+    why: "Cross-studio by design. It calls the platform admin check before the service client exists, reads counts without rows, and writes nothing.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

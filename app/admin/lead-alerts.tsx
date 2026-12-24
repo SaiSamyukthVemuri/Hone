@@ -335,7 +335,7 @@ function FailedPager({ page, shown, total }: { page: number; shown: number; tota
     return (
       <p className="mt-1 flex flex-wrap gap-3 text-xs opacity-80">
         <span>No failed alerts on this page.</span>
-        <a className="underline" href="/admin?leadAlertsFailedPage=1#lead-alerts">
+        <a className="underline" href="/admin/leads?leadAlertsFailedPage=1#lead-alerts">
           Back to the newest
         </a>
       </p>
@@ -350,12 +350,12 @@ function FailedPager({ page, shown, total }: { page: number; shown: number; tota
         Showing {first}–{last} of {total}, most recent first.
       </span>
       {page > 1 && (
-        <a className="underline" href={`/admin?leadAlertsFailedPage=${page - 1}#lead-alerts`}>
+        <a className="underline" href={`/admin/leads?leadAlertsFailedPage=${page - 1}#lead-alerts`}>
           Newer
         </a>
       )}
       {hasOlder && (
-        <a className="underline" href={`/admin?leadAlertsFailedPage=${page + 1}#lead-alerts`}>
+        <a className="underline" href={`/admin/leads?leadAlertsFailedPage=${page + 1}#lead-alerts`}>
           Older
         </a>
       )}

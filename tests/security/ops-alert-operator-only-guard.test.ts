@@ -144,6 +144,7 @@ describe("ops_alerts is written operator-only when it carries money or a client 
       "app/admin/ops-alerts/actions.ts",
       "app/admin/ops-alerts/page.tsx",
       "app/admin/payments/manual-review/page.tsx",
+      "lib/admin/attention-reads.ts",
       "lib/billing/stuck-fee-sweep.ts",
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",

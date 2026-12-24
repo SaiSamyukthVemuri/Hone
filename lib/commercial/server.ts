@@ -186,6 +186,11 @@ export async function loadOnboardingBoard(): Promise<OnboardingBoard> {
   };
 }
 
+export async function loadUnsentEndings(admin: Admin): Promise<string[]> {
+  const rows = mustRead(await admin.from("hone_access_endings").select(ENDING_READ).is("withdrawn_at", null)) as unknown as Record<string, unknown>[] | null;
+  return (rows ?? []).filter((row) => ["not_sent", "too_late"].includes(readEnding(row)?.state ?? "")).map((row) => String(row.studio_id));
+}
+
 export async function loadStudioClasses(): Promise<((studioId: string) => StudioClass) | null> {
   await requirePlatformAdmin();
   const admin = createAdminClient();

@@ -187,7 +187,7 @@ describe("SEC-002 independently authorized privileged loaders", () => {
     expect(privilegedReads.clients).toBe(1);
   });
   it.each([
-    "app/admin/page.tsx", "lib/admin/studios.ts", "app/admin/studios/[id]/page.tsx",
+    "lib/admin/studios.ts", "lib/admin/attention-reads.ts", "app/admin/studios/[id]/page.tsx",
     "lib/commercial/server.ts", "app/admin/ops-alerts/page.tsx",
   ])("%s guards the loader before service-role construction", (file) => {
     const source = codeOnly(readFileSync(path.join(ROOT, file), "utf8"));

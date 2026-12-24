@@ -11,50 +11,40 @@ function codeOnly(src: string): string {
     .filter((line) => !/^\s*\/\//.test(line))
     .join("\n");
 }
-const PAGE = read("app/admin/page.tsx");
-const PAGE_CODE = codeOnly(PAGE);
+const OPERATIONS = read("app/admin/ops-alerts/page.tsx") + read("app/admin/system-cards.tsx");
+const DIRECTORY = read("app/admin/studios/page.tsx");
+const RECORDS = codeOnly(read("lib/admin/studios.ts"));
+const COUNTS = codeOnly(read("lib/admin/attention-reads.ts"));
+const PAGE_CODE = [read("app/admin/page.tsx"), DIRECTORY, read("app/admin/leads/page.tsx")].map(codeOnly).join("\n") + RECORDS;
 const LAYOUT = read("app/admin/layout.tsx");
 describe("operator-only access (reuses the /admin layout isAdmin gate)", () => {
   it("the admin layout still guards every /admin route", () => {
     expect(LAYOUT).toMatch(/if \(!user\) redirect\("\/login"\);/);
     expect(LAYOUT).toMatch(/if \(!isAdmin\(user\)\) redirect\("\/dashboard"\);/);
   });
-  it("the console reads via the service-role admin client (gated by the layout)", () => {
-    expect(PAGE).toMatch(/from "@\/lib\/supabase\/admin-server"/);
-    expect(PAGE_CODE).toMatch(/createAdminClient\(\)/);
+  it("the console reads via the service-role admin client, after the operator check", () => {
+    for (const code of [RECORDS, COUNTS]) expect(code).toMatch(/await requirePlatformAdmin\(\);\s*const admin = createAdminClient\(\);/);
   });
   it("exposes the New Studio Wizard from the admin nav", () => {
     expect(LAYOUT).toMatch(/href="\/admin\/studios\/new"/);
     expect(LAYOUT).toMatch(/New studio/);
   });
 });
-describe("Admin Console V1 surface", () => {
-  it("renders the console header and a STATE-DRIVEN payment banner (PR B)", () => {
-    expect(PAGE).not.toMatch(/Live payments are disabled\./);
-    expect(PAGE).toMatch(/Stripe runtime:/);
-    expect(PAGE).toMatch(/LIVE mode: real charges possible/);
-    expect(PAGE).toMatch(/test mode: no real charges/);
-    expect(PAGE).toMatch(/payouts pending/);
-    expect(PAGE).toMatch(/not\s*\n?\s*connected/);
-    expect(PAGE).toMatch(/summary could not be loaded/);
-    expect(PAGE).toMatch(/loadPlatformPaymentSummary/);
+describe("Admin Console surface", () => {
+  it("Operations has the STATE-DRIVEN payment banner (PR B)", () => {
+    expect(OPERATIONS).not.toMatch(/Live payments are disabled\./);
+    expect(OPERATIONS).toMatch(/Stripe runtime:/);
+    expect(OPERATIONS).toMatch(/LIVE mode: real charges possible/);
+    expect(OPERATIONS).toMatch(/test mode: no real charges/);
+    expect(OPERATIONS).toMatch(/payouts pending/);
+    expect(OPERATIONS).toMatch(/not\s*\n?\s*connected/);
+    expect(OPERATIONS).toMatch(/summary could not be loaded/);
+    expect(OPERATIONS).toMatch(/loadPlatformPaymentSummary/);
   });
-  it("shows the overview counts (cheap, from existing tables)", () => {
-    expect(PAGE).toMatch(/Pending owner invites/);
-    expect(PAGE).toMatch(/Accepted owner invites/);
-    expect(PAGE).toMatch(/Studios needing owner/);
-    expect(PAGE_CODE).toMatch(/\.eq\("role", "owner"\)/);
-    expect(PAGE_CODE).toMatch(/practitioners\(count\)/);
-    expect(PAGE_CODE).toMatch(/services\(count\)/);
-    expect(PAGE_CODE).toMatch(/studio_availability_default\(count\)/);
-  });
-  it("renders the studios table with slug, timezone, invite status, and setup flags", () => {
-    expect(PAGE).toMatch(/Owner invite/);
-    expect(PAGE).toMatch(/Timezone/);
-    expect(PAGE).toMatch(/\/book\/\$\{s\.slug\}/);
-    expect(PAGE).toMatch(/label="Owner"/);
-    expect(PAGE).toMatch(/label="Services"/);
-    expect(PAGE).toMatch(/label="Availability"/);
+  it("the studio facts are counts and staff names, from existing tables", () => {
+    expect(RECORDS).toMatch(/\.eq\("role", "owner"\)/);
+    expect(RECORDS).toMatch(/services\(count\)/);
+    expect(RECORDS).toMatch(/studio_availability_default\(count\)/);
   });
 });
 describe("data privacy: NO client-level clinical data in the console", () => {
@@ -76,5 +66,11 @@ describe("data privacy: NO client-level clinical data in the console", () => {
     );
     expect(PAGE_CODE).not.toMatch(/stripe_|payment_intent|client_secret|livemode/i);
     expect(PAGE_CODE).not.toMatch(/\btoken\b|audit_event|\.from\("[^"]*audit/i);
+  });
+  it("the Overview only counts what waits: no payment, alert or lead row leaves the database", () => {
+    for (const table of ["ops_alerts", "payment_charge_attempts", "demo_requests", "platform_lead_alerts"]) {
+      expect(COUNTS).toMatch(new RegExp(`from\\("${table}"\\)\\.select\\("id", \\{ count: "exact", head: true \\}\\)`));
+    }
+    expect(COUNTS).not.toMatch(/\.(insert|update|upsert|delete)\(/);
   });
 });
