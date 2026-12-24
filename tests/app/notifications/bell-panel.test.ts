@@ -94,6 +94,16 @@ it("marks all as read only when asked, and says so when it fails", async () => {
   expect(host.querySelector('[role="alert"]')?.textContent).toBe("Not marked as read. Try again.");
 });
 
+it("shows everything as read after marking, also when the bell had not counted the newest one", async () => {
+  await open();
+  expect(panel()!.textContent).toContain("Unread. ");
+  answer.mockImplementation(async () => new Response(JSON.stringify({ items: items.map((n) => ({ ...n, unread: false })) })));
+  await act(async () => button("Mark all as read")!.click());
+  await flush();
+  expect(panel()!.textContent).toContain("Newest");
+  expect(panel()!.textContent).not.toContain("Unread. ");
+});
+
 it("a failed load says so and can be tried again; it is never shown as empty", async () => {
   answer.mockImplementationOnce(async () => new Response("{}", { status: 500 }));
   await open();

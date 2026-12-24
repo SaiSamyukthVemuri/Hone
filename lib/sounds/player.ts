@@ -46,7 +46,7 @@ export async function playSound(id: SoundId, volume: number): Promise<boolean> {
   const ticket = ++latest;
   try {
     const buffer = await load(ctx, id);
-    if (ticket !== latest || ctx.state !== "running") return false;
+    if (ticket !== latest || ctx.state !== "running" || document.visibilityState === "hidden") return false;
     try { playing?.stop(); } catch { playing = null; }
     const source = ctx.createBufferSource();
     const gain = ctx.createGain();

@@ -56,8 +56,9 @@ export function NotificationsPanel({ live }: { live: NotificationsLive | null })
       setMarkFailed(false);
       const result = await markAllNotificationsAsReadAction().catch(() => ({ ok: false as const }));
       startMarking(() => {
-        if (result.ok) panel.current?.focus({ preventScroll: true });
-        else setMarkFailed(true);
+        if (!result.ok) return setMarkFailed(true);
+        setAttempt((n) => n + 1);
+        panel.current?.focus({ preventScroll: true });
       });
     });
 
