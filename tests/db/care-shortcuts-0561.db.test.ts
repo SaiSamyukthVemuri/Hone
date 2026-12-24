@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
+import { assertMayMutateFrontDeskRollout } from "./helpers/rollout-mutation-guard";
 import {
   adminQuery,
   asRole,
@@ -283,6 +284,7 @@ describe("0561 studio scope and roles (fail-closed)", () => {
     let enrolled = false;
     try {
       if ((await adminQuery(`select to_regclass('public.studio_front_desk_seats') is not null as gated`)).rows[0].gated) {
+        await assertMayMutateFrontDeskRollout();
         switchedOn = ((await adminQuery(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'front_desk' and mode = 'off'`)).rowCount ?? 0) > 0;
         enrolled = ((await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', $1) on conflict do nothing`, [a.studioId])).rowCount ?? 0) > 0;
         await adminQuery(
@@ -293,7 +295,7 @@ describe("0561 studio scope and roles (fail-closed)", () => {
       }
       await adminQuery(`insert into public.studio_receptionists (studio_id, user_id, display_name, active) values ($1, $2, 'Front desk', true)`, [a.studioId, reception]);
     } finally {
-      if (enrolled) await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'front_desk' and studio_id = $1`, [a.studioId]);
+      if (enrolled) await adminQuery(`delete from public.platform_rollout_studios where rollout_key='front_desk' and studio_id = $1`, [a.studioId]);
       if (switchedOn) await adminQuery(`update public.platform_rollouts set mode = 'off', updated_at = now() where key = 'front_desk' and mode = 'pilot'`);
     }
     await expect(record(reception, a, sessionId, { add: [s.shortcut_id!] })).rejects.toThrow();
