@@ -14,6 +14,7 @@ import {
   type PollerEnv,
   type ProbeResult,
 } from "@/lib/notifications/live-poller";
+import { emitFreshNotifications } from "@/lib/sounds/fresh-notifications";
 import { NotificationToast } from "./NotificationToast";
 
 const SEEN_KEY = "hone:notifications-seen";
@@ -116,6 +117,7 @@ export function NotificationsProvider({
 
     function apply(effect: LivePollerEffect) {
       if (effect.type === "probe") void startProbe(effect.generation);
+      else if (effect.type === "arrived") emitFreshNotifications(effect);
       else {
         const c = controller;
         controller = null;

@@ -19,7 +19,7 @@ const OFFLINE: PollerEnv = { ...VISIBLE, online: false };
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
 const ME = "aaaaaaaaaaaaaaaa";
 const OTHER = "bbbbbbbbbbbbbbbb";
-const ok = (unread: number, ids: string[] = [], viewer = ME): ProbeResult => ({ kind: "ok", summary: { unread, ids, viewer } });
+const ok = (unread: number, ids: string[] = [], viewer = ME, fresh: { id: string; type: string }[] = []): ProbeResult => ({ kind: "ok", summary: { unread, ids, viewer, fresh } });
 function inFlight(persisted = 0, seen: string[] = [], viewer: string | null = seen.length ? ME : null) {
   const s = initialLivePollerState(persisted, 0, seen, viewer);
   const out = stepLivePoller(s, { type: "tick", nowMs: 0, env: VISIBLE });
@@ -27,6 +27,25 @@ function inFlight(persisted = 0, seen: string[] = [], viewer: string | null = se
   return out.state;
 }
 const answer = (s: LivePollerState, result: ProbeResult, nowMs = 1_000, env = VISIBLE) => stepLivePoller(s, { type: "probed", nowMs, env, result, jitter: 0.5, generation: s.generation });
+describe("fresh notifications, for sounds", () => {
+  const kinds = (...ns: number[]) => ns.map((n) => ({ id: id(n), type: "new_booking" }));
+  const arrived = (out: ReturnType<typeof stepLivePoller>) => out.effects.filter((e) => e.type === "arrived");
+  const again = (s: LivePollerState) => stepLivePoller(s, { type: "returned", nowMs: 2_000, env: VISIBLE }).state;
+  it("the first answer after a load, a login or a reload announces nothing", () => {
+    expect(arrived(answer(inFlight(), ok(1, [id(1)], ME, kinds(1))))).toEqual([]);
+    expect(arrived(answer(inFlight(1, [id(1)]), ok(2, [id(2), id(1)], ME, kinds(2, 1))))).toEqual([]);
+  });
+  it("a later new one is announced once, and an old one that turns up is not", () => {
+    const first = answer(inFlight(), ok(1, [id(1)], ME, kinds(1))).state;
+    const second = answer(again(first), ok(3, [id(3), id(2), id(1)], ME, kinds(2, 1)));
+    expect(arrived(second)).toEqual([{ type: "arrived", viewer: ME, notifications: kinds(2) }]);
+    expect(arrived(answer(again(second.state), ok(3, [id(3), id(2), id(1)], ME, kinds(2, 1))))).toEqual([]);
+  });
+  it("another person's answer in the same tab announces nothing", () => {
+    const mine = answer(inFlight(), ok(0)).state;
+    expect(arrived(answer(again(mine), ok(1, [id(4)], OTHER, kinds(4))))).toEqual([]);
+  });
+});
 describe("when the machine probes", () => {
   it("probes at once on a visible online tab, and never two at a time", () => {
     const s = inFlight();
@@ -233,6 +252,6 @@ describe("parseSummary refuses anything that is not the contract", () => {
     [{ unread: 1, ids: [] }], [{ unread: 1, ids: [], viewer: "not-opaque" }], [{ unread: 1, ids: [], viewer: 5 }],
   ])("%j is not a summary", (body) => expect(parseSummary(body)).toBeNull());
   it("accepts the contract and drops duplicate ids", () => {
-    expect(parseSummary({ unread: 2, ids: [id(1), id(1), id(2)], viewer: ME })).toEqual({ unread: 2, ids: [id(1), id(2)], viewer: ME });
+    expect(parseSummary({ unread: 2, ids: [id(1), id(1), id(2)], viewer: ME })).toEqual({ unread: 2, ids: [id(1), id(2)], viewer: ME, fresh: [] });
   });
 });

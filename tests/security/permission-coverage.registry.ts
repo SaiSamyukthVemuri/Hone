@@ -69,6 +69,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/charting-view-actions.ts": {
     setChartingViewAction: "staff",
   },
+  "app/(app)/sound-actions.ts": {
+    saveSoundPreferencesAction: "staff",
+  },
   "app/(app)/clients/[id]/actions.ts": {
     updateClientAction: "staff",
     archiveClientAction: "staff",
