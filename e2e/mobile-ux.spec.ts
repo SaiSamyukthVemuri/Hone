@@ -11,6 +11,8 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
+import { showOverview } from "./helpers/overview";
+import { openEveryVisit, visitRows } from "./helpers/today-row";
 
 // PR #228: mobile/iPad UX stabilization smoke. Chloe's report: the
 // authenticated app horizontally scrolled on her phone (the nav row
@@ -198,8 +200,10 @@ test("mobile: shell, core pages, calendar touch safety", async ({
 
   await test.step("dashboard: no horizontal overflow + Today next action", async () => {
     await page.goto("/dashboard");
-    await expect(page.getByText("Charted within 24h").first()).toBeVisible();
     await expectNoPageOverflow(page, "dashboard");
+    await showOverview(page);
+    await expect(page.getByText("Charted within 24h").first()).toBeVisible();
+    await expectNoPageOverflow(page, "dashboard with the overview open");
     // PR #238: worklist first. The Today section renders ABOVE the
     // Practice Snapshot (its Charted-within-24h card is the marker).
     const todayBox = await page
@@ -219,6 +223,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     const todaySection = page
       .locator("section")
       .filter({ has: page.getByRole("heading", { name: "Today", exact: true }) });
+    await openEveryVisit(visitRows(page));
     await expect(
       todaySection.getByText(/New client · No charted history yet/).first(),
     ).toBeVisible();
@@ -544,6 +549,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     // branches (View session / Continue charting) are covered by the
     // core spec, which charts with appointment context.
     await page.goto("/dashboard");
+    await openEveryVisit(visitRows(page));
     await expect(
       page.getByRole("link", { name: "Review Before Today" }).first(),
     ).toBeVisible();
@@ -698,6 +704,10 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(
       desktopPage.getByRole("link", { name: /^Notifications/ }),
     ).toBeVisible();
+
+    // The figures at the foot of the overview are the plain text this step clicks to dismiss what is open.
+    // Opened first, because the open search list lies over the button.
+    await showOverview(desktopPage);
 
     // Global search: input visible, finds the client, page shortcut
     // works, Escape and outside click close the dropdown.
@@ -878,7 +888,7 @@ for (const width of CARD_WIDTHS) {
   test.describe(`MOBILE-UI-01 appointment card @ ${width}px`, () => {
     test.use({ viewport: { width, height: 900 }, hasTouch: true, isMobile: true });
 
-    test("the compact actions align with their groups and fit inside the appointment", async ({
+    test("the due steps stand under the client's name, the other links use the full width, and all fit inside the appointment", async ({
       page,
     }) => {
       const seed = await seedE2eStudio();
@@ -895,17 +905,16 @@ for (const width of CARD_WIDTHS) {
         page.getByRole("heading", { level: 2, name: "Today", exact: true }),
       ).toBeVisible({ timeout: 30_000 });
 
+      await openEveryVisit(visitRows(page));
       const m = await page.evaluate(() => {
         const rowBody = document.querySelector('[data-testid="today-row-body"]');
         if (!rowBody) return { error: "no today-row-body" } as const;
-        // The row body is a direct child of the card since the compact-row layout (no left column wrapper).
-        const card = rowBody.parentElement!;
+        const card = rowBody.closest<HTMLElement>('[id^="appointment-"]')!;
         const timeCell = rowBody.firstElementChild as HTMLElement;
         const textCol = rowBody.children[1] as HTMLElement;
-        const details = card.querySelector<HTMLElement>('[data-testid="today-row-details"]')!;
-        const rebook = card.querySelector<HTMLElement>('[data-testid="today-rebook"]')!;
-        const footer = rebook.parentElement!;
-        const detailsX = details.getBoundingClientRect().x + parseFloat(getComputedStyle(details).paddingLeft);
+        const dueSteps = card.querySelector<HTMLElement>('[data-testid="today-row-actions"]')!;
+        const links = card.querySelector<HTMLElement>('[data-testid="today-rebook"]')!.parentElement!;
+        const contentX = (el: HTMLElement) => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft);
         const rect = (el: Element | null) => {
           if (!el) return null;
           const r = el.getBoundingClientRect();
@@ -917,7 +926,7 @@ for (const width of CARD_WIDTHS) {
         const timeRange = document.createRange();
         // The start label is the cell's first span; the end time is a deliberate second line beneath it.
         timeRange.selectNodeContents(timeCell.firstElementChild ?? timeCell);
-        const actions = [...footer.querySelectorAll("a, button")];
+        const actions = [dueSteps, links].flatMap((group) => [...group.querySelectorAll("a, button")].map((el) => ({ el, groupX: contentX(group) })));
         // The VISIBLE text edge, not the box edge. A borderless link with
         // horizontal padding has a box that aligns while its glyphs sit 12px
         // further in — which is exactly how this card looked wrong while a
@@ -931,13 +940,14 @@ for (const width of CARD_WIDTHS) {
         };
         return {
           bodyX: textCol.getBoundingClientRect().x,
-          footerX: footer.getBoundingClientRect().x,
-          detailsX,
-          // Practitioner feedback (26 Nov): Consultation notes (and Review intake) now live in the ONE action row.
-          consultationInGroup: footer.contains(document.querySelector('[data-testid="today-consultation-notes"]')),
-          actions: actions.map((a) => ({
-            id: a.getAttribute("data-testid"),
-            ...rect(a)!,
+          dueStepsX: contentX(dueSteps),
+          linksX: contentX(links),
+          timeX: timeCell.getBoundingClientRect().x,
+          consultationInGroup: links.contains(document.querySelector('[data-testid="today-consultation-notes"]')),
+          actions: actions.map(({ el, groupX }) => ({
+            id: el.getAttribute("data-testid"),
+            groupX,
+            ...rect(el)!,
           })),
           card: rect(card)!,
           timeLineBoxes: timeRange.getClientRects().length,
@@ -958,12 +968,14 @@ for (const width of CARD_WIDTHS) {
       // 2. The complete time label stays on ONE line at every phone width.
       expect(m.timeLineBoxes).toBe(1);
 
-      // The primary group aligns with the client name. Each wrapped line can fit
-      // multiple controls. Secondary links align with the details column.
-      expect(m.footerX).toBeCloseTo(m.bodyX, 0);
-      expect(m.actions.map(a => a.id)).toEqual(expect.arrayContaining(["today-rebook", "today-chart", "today-consultation-notes"]));
+      // The due steps align with the client name, or start at the card's edge when the card is too narrow for them beside the time.
+      // The opened part has no time beside it, so its links start at the card's edge.
+      // Each wrapped line can fit multiple controls.
+      expect(m.dueStepsX).toBeCloseTo(width < 390 ? m.timeX : m.bodyX, 0);
+      expect(m.linksX).toBeCloseTo(m.timeX, 0);
+      expect(m.actions.map(a => a.id)).toEqual(expect.arrayContaining(["today-chart", "today-row-toggle", "today-rebook", "today-consultation-notes"]));
       for (const a of m.actions) {
-        expect(a.x, `${a.id} left edge`).toBeGreaterThanOrEqual(m.footerX - 1);
+        expect(a.x, `${a.id} left edge`).toBeGreaterThanOrEqual(a.groupX - 1);
       }
       expect(m.consultationInGroup).toBe(true);
 
@@ -1068,6 +1080,8 @@ for (const width of HOSTILE_WIDTHS) {
         page.getByRole("heading", { level: 2, name: "Today", exact: true }),
       ).toBeVisible({ timeout: 30_000 });
       await provesNothingEscapes(page, "service name");
+      await openEveryVisit(visitRows(page));
+      await provesNothingEscapes(page, "service name, opened visit");
 
       // The repair must not have re-broken the layout it was repairing.
       const geo = await page.evaluate(() => {
@@ -1077,27 +1091,30 @@ for (const width of HOSTILE_WIDTHS) {
         const textCol = rowBody.children[1] as HTMLElement;
         const rg = document.createRange();
         rg.selectNodeContents(timeCell.firstElementChild ?? timeCell);
-        const card = rowBody.parentElement!.getBoundingClientRect();
-        const rebook = rowBody.parentElement!.querySelector<HTMLElement>('[data-testid="today-rebook"]')!;
-        const footer = rebook.parentElement!;
-        const acts = [...footer.querySelectorAll("a, button")].map(a => {
+        const visit = rowBody.closest<HTMLElement>('[id^="appointment-"]')!;
+        const card = visit.getBoundingClientRect();
+        const dueSteps = visit.querySelector<HTMLElement>('[data-testid="today-row-actions"]')!;
+        const links = visit.querySelector<HTMLElement>('[data-testid="today-rebook"]')!.parentElement!;
+        const contentX = (el: HTMLElement) => el.getBoundingClientRect().x + parseFloat(getComputedStyle(el).paddingLeft);
+        const acts = [dueSteps, links].flatMap(group => [...group.querySelectorAll("a, button")].map(a => {
           const r = a.getBoundingClientRect();
-          return { x: r.x, h: r.height, right: r.right };
-        });
+          return { x: r.x, h: r.height, right: r.right, groupX: contentX(group) };
+        }));
         return {
           timeLineBoxes: rg.getClientRects().length,
           bodyX: +textCol.getBoundingClientRect().x.toFixed(1),
+          timeX: timeCell.getBoundingClientRect().x,
           acts,
-          footerX: footer.getBoundingClientRect().x,
+          dueStepsX: contentX(dueSteps),
           cardRight: +card.right.toFixed(1),
         };
       });
       expect(geo).not.toBeNull();
       expect(geo!.timeLineBoxes, "time still one line").toBe(1);
-      expect(geo!.footerX, "action group aligned to body").toBeCloseTo(geo!.bodyX, 0);
-      expect(geo!.acts.length).toBeGreaterThanOrEqual(3);
+      expect(geo!.dueStepsX, "due steps under the name, or at the card's edge on a narrow phone").toBeCloseTo(width < 390 ? geo!.timeX : geo!.bodyX, 0);
+      expect(geo!.acts.length).toBeGreaterThanOrEqual(4);
       for (const a of geo!.acts) {
-        expect(a.x, "action inside its group").toBeGreaterThanOrEqual(geo!.footerX - 1);
+        expect(a.x, "action inside its group").toBeGreaterThanOrEqual(a.groupX - 1);
         expect(a.h, "44px floor preserved").toBeGreaterThanOrEqual(44);
         expect(a.right, "action still inside card").toBeLessThanOrEqual(geo!.cardRight + 0.5);
       }
@@ -1119,6 +1136,8 @@ for (const width of HOSTILE_WIDTHS) {
         page.getByRole("heading", { level: 2, name: "Today", exact: true }),
       ).toBeVisible({ timeout: 30_000 });
       await provesNothingEscapes(page, "caution + to-do detail");
+      await openEveryVisit(visitRows(page));
+      await provesNothingEscapes(page, "caution + to-do detail, opened visit");
 
       // The caution keeps the break-word contract its own guard asserts.
       const caution = page.locator("span.whitespace-pre-wrap").filter({ hasText: "CCC" }).first();

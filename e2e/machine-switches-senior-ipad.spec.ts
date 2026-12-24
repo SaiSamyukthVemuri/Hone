@@ -32,8 +32,6 @@ test("owner enables Senior 3G, makes it the default, charts and reopens it, then
   for (const c of planContractPublication().publish.filter((c) => !isNewJunior(c))) {
     await publishMachineContractFixture(c);
   }
-  await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
-  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [seed.studioId]);
   expect(await sql(`select model_id, enabled from public.studio_machine_models where studio_id=$1 order by model_id`, [seed.studioId])).toEqual([
     { model_id: "dectro-apilus:junior-3g", enabled: false }, { model_id: "dectro-apilus:senior-3g", enabled: false },
     { model_id: "dectro-apilus:xcell-pro", enabled: false }, { model_id: "dectro-apilus:xcell-pur", enabled: true },
@@ -120,8 +118,6 @@ test("Junior 3G: the new modes appear only once published, Junior and Senior swi
   const published = await sql<{ n: string }>(`select count(*)::text as n from public.machine_profile_mode_contract where machine_profile_id=$1 and machine_profile_version=3 and mode_key = any($2)`, [JUN, NEW_JUNIOR]);
   const beforeShown = published[0]!.n === "0";
   if (!beforeShown) test.info().annotations.push({ type: "note", description: "the two new Junior rows were already published on this stack; the before-publication half was not shown" });
-  await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
-  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [seed.studioId]);
   await loginAsOwner(page, seed);
   await page.goto("/settings/machines");
   await expect(page.getByTestId("studio-machines")).toBeVisible({ timeout: T });
