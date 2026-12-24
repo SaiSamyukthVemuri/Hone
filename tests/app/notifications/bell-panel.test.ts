@@ -250,7 +250,7 @@ it("Escape closes it and returns focus to the bell", async () => {
   expect(document.activeElement).toBe(bell());
 });
 
-it("a press outside, a second press on the bell, and a new page each close it", async () => {
+it("a press outside, a second press on the bell, going back, and following a link in it each close it", async () => {
   await open();
   act(() => { document.body.dispatchEvent(new Event("pointerdown", { bubbles: true })); });
   expect(panel()).toBeNull();
@@ -258,9 +258,24 @@ it("a press outside, a second press on the bell, and a new page each close it", 
   await act(async () => bell().click());
   expect(panel()).toBeNull();
   await open();
-  h.path = "/calendar";
+  act(() => { window.dispatchEvent(new Event("popstate")); });
+  expect(panel()).toBeNull();
+  await open();
+  await act(async () => panel()!.querySelector<HTMLAnchorElement>('a[href="/notifications"]')!.click());
+  expect(panel()).not.toBeNull();
+  h.path = "/notifications";
   render();
   expect(panel()).toBeNull();
+});
+
+it("a page that lands late does not close the panel somebody has opened since", async () => {
+  await open();
+  await act(async () => panel()!.querySelector<HTMLAnchorElement>('a[href^="/notifications/"]')!.click());
+  expect(panel()).toBeNull();
+  await open();
+  h.path = "/calendar/visit";
+  render();
+  expect(panel()).not.toBeNull();
 });
 
 it("mutes and enables with one press, keeping the volume and every choice", async () => {

@@ -605,13 +605,14 @@ async function everyType(w: World): Promise<Case[]> {
 
   const row = (type: string, more: Partial<Parameters<typeof insertRow>[0]> = {}) => insertRow({ studioId, practitionerId: null, type, ...more });
   const billing = `/clients/${clientId}?tab=billing`;
+  // Constraint: neighbours never share an address, so the address check waits for each row's own navigation.
   return [
     { name: "new booking", id: await row("new_booking", { appointmentId: booked, clientId, href: `/calendar/${booked}` }), url: await calendarUrl(booked), sees: client.name },
-    { name: "new booking stored with the old client link", id: await row("new_booking", { appointmentId: booked, clientId, href: `/clients/${clientId}` }), url: await calendarUrl(booked), sees: client.name },
     { name: "cancelled", id: await row("appointment_cancelled", { practitionerId: w.ownerId, appointmentId: cancelled, clientId }), url: await calendarUrl(cancelled), sees: client.name },
     { name: "rescheduled, to where the visit is now", id: await row("appointment_rescheduled", { appointmentId: before, clientId }), url: await calendarUrl(after), sees: client.name },
     { name: "intake", id: await row("intake_submitted", { clientId, href: `/clients/${clientId}/intake` }), url: `/clients/${clientId}/intake?intake=${intakeId}` },
     { name: "card added", id: await row("card_added", { practitionerId: w.ownerId, clientId }), url: billing },
+    { name: "new booking stored with the old client link", id: await row("new_booking", { appointmentId: booked, clientId, href: `/clients/${clientId}` }), url: await calendarUrl(booked), sees: client.name },
     { name: "card replaced", id: await row("card_replaced", { practitionerId: w.ownerId, clientId }), url: billing },
     { name: "waitlist offer declined", id: await row("waitlist_offer_declined", { dedupe: `waitlist-decline:${invitation.id}`, href: "/waitlist" }), url: `/waitlist?section=waiting#entry-${declined}`, sees: "Synthetic Declined" },
     { name: "waitlist withdrawal", id: await row("waitlist_withdrawal_requested", { dedupe: `waitlist-withdrawal:${withdrawal.id}`, href: "/waitlist" }), url: `/waitlist?section=waiting#entry-${leaving}`, sees: "Synthetic Leaving" },
@@ -646,7 +647,7 @@ for (const [device, width, height, touch] of [["desktop", 1440, 900, false], ["i
       await expect(panelOf(page), "the panel closed").toHaveCount(0);
       if (c.sees) await expect(page.locator("main").getByText(c.sees).filter({ visible: true }).first(), c.name).toBeVisible({ timeout: 20_000 });
       await expectBoth(page, --left);
-      expect(await isRead(c.id), c.name).toBe(true);
+      await expect.poll(() => isRead(c.id), { message: c.name }).toBe(true);
     }
     await openPanel(page);
     await expect(panelOf(page).getByText("You're all caught up.")).toBeVisible();
