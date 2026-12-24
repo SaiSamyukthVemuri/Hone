@@ -2,7 +2,7 @@ import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { adminQuery, adminTx, asUser, closePool } from "./helpers/harness";
+import { adminQuery, adminTx, asUser, closePool, enableFrontDesk } from "./helpers/harness";
 
 // 0519 (HON-306): the staff name and role at the time on each new appointment
 // audit row. Synthetic studio, staff and client only.
@@ -41,6 +41,7 @@ async function seed(label: string): Promise<Fixture> {
     `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active)
      values ($1,$2,$3,'Owner Then',$4,'owner',true), ($5,$2,$6,'Member Then',$7,'practitioner',true)`,
     [ownerId, studioId, ownerUserId, `${tag}-owner@harness.local`, memberId, memberUserId, `${tag}-member@harness.local`]);
+  await enableFrontDesk(studioId);
   await adminQuery(
     "insert into public.studio_receptionists (id, studio_id, display_name, active) values ($1,$2,'Desk Then',true)",
     [deskId, studioId]);
