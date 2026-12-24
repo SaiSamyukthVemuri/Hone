@@ -26,6 +26,7 @@ export type BeforeTodayPreview = {
   recordsLine: string;
   nextVisitNote: string | null;
   cautionNote: string | null;
+  cautionNotes: string[];
   reminders: string[];
   sources?: MemorySources;
 };
@@ -40,6 +41,7 @@ export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
       recordsLine: "",
       nextVisitNote: null,
       cautionNote: null,
+      cautionNotes: [],
       reminders: [...briefing.reminders],
     };
   }
@@ -52,6 +54,7 @@ export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
       recordsLine: "",
       nextVisitNote: null,
       cautionNote: null,
+      cautionNotes: [],
       reminders: [],
     };
   }
@@ -69,6 +72,7 @@ export function compactBeforeToday(briefing: BeforeToday): BeforeTodayPreview {
         : `Records: ${n} ${n === 1 ? "reminder" : "reminders"}`,
     nextVisitNote: briefing.remember.plan,
     cautionNote: briefing.remember.watchLines[0] ?? null,
+    cautionNotes: [...briefing.remember.watchLines],
     reminders: [...briefing.reminders],
   };
 }

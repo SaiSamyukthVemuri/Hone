@@ -1,9 +1,10 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { DASHBOARD_WITH_ROWS } from "./dashboard/helpers/dashboard-source";
 const read = (p: string) => readFileSync(path.resolve(__dirname, "../..", p), "utf8");
 describe("dashboard roster", () => {
-  const src = read("app/(app)/dashboard/page.tsx");
+  const src = DASHBOARD_WITH_ROWS;
   it("never loads payment state for a non-owner", () => {
     expect(src).toMatch(
       /const paymentStatesPromise = settleLater\(\s*isOwner\s*\?\s*(?:timed\("dashboard\.payment-states",\s*\(\)\s*=>\s*)?getAppointmentPaymentStates\([^)]*\)\)?\s*:\s*Promise\.resolve\(new Map<string, AppointmentPaymentState>\(\)\)/,
@@ -11,14 +12,15 @@ describe("dashboard roster", () => {
   });
   it("times the owner-only reads on the owner branch only, so a non-owner records no ~0 ms span", () => {
     for (const [span, read] of [["payment-states", "getAppointmentPaymentStates"], ["readiness", "getNewClientReadiness"], ["practice-metrics", "getPracticeDashboardMetrics"]] as const) {
-      expect(src, span).toMatch(new RegExp(`isOwner\\s*\\?\\s*timed\\("dashboard\\.${span}",\\s*\\(\\)\\s*=>\\s*${read}\\(`));
+      expect(src, span).toMatch(new RegExp(`isOwner(?: && overviewOpen)?\\s*\\?\\s*timed\\("dashboard\\.${span}",\\s*\\(\\)\\s*=>\\s*${read}\\(`));
       expect(src, span).not.toMatch(new RegExp(`timed\\("dashboard\\.${span}",\\s*\\(\\)\\s*=>\\s*isOwner`));
     }
   });
   it("renders the checkout cell for the owner only, from a server-derived flag", () => {
     expect(src).toMatch(/const isOwner = practitioner\.role === "owner";/);
-    expect(src).toMatch(/checkout=\{isOwner \? \(\s*<AppointmentCheckoutCell[\s\S]*?\) : null\}/);
-    expect(src).toMatch(/isOwner=\{isOwner\}/);
+    expect(src).toMatch(/const checkoutFrom = \(startsAt: string\) => isOwner \? \(\s*<div data-testid="today-row-checkout"[^\n]*\n\s*<AppointmentCheckoutCell[\s\S]*?\n  \) : null;/);
+    expect(src.match(/<AppointmentCheckoutCell/g)).toHaveLength(1);
+    expect(src).toMatch(/rows=\{visibleAppointments\.map\(\(appt\) => \(\{[\s\S]*?\n\s+isOwner,\n/);
   });
 });
 describe("appointment detail page", () => {
