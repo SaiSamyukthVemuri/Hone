@@ -4,11 +4,12 @@ import { notFound } from "next/navigation";
 import { buttonClasses } from "@/components/ui/button";
 import { PageHeader } from "@/components/ui/page-header";
 import { formatLocalDateLabel } from "@/lib/booking/tz";
-import { draftStatement, totals, type Entry } from "@/lib/commissions/book";
+import { draftStatement, total, totals, type Entry } from "@/lib/commissions/book";
 import { periodLabel } from "@/lib/commissions/periods";
-import { currencies, filterQuery, nextPeriod, readFilters, shown, sums } from "@/lib/commissions/report";
+import { csvLink, currencies, filterQuery, nextPeriod, readFilters, shown, sums } from "@/lib/commissions/report";
 import { loadClientNames } from "@/lib/commissions/server";
 import { COMMISSION_SETTINGS_PATH, COMMISSIONS_PATH, money } from "@/lib/commissions/words";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { AdjustmentForm, FinalizeStatement, UndoAdjustment } from "../forms";
 import { Filters } from "../Filters";
 import { loadOwnerPage } from "../load";
@@ -20,7 +21,7 @@ export const metadata = { title: "Commission breakdown" };
 const LIMIT = 200;
 
 export default async function PractitionerCommissionPage({ params, searchParams }: { params: Promise<{ who: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const page = await loadOwnerPage();
+  const page = await loadOwnerPage(await requirePractitionerWithStudio());
   if (!page) return <OwnerOnly />;
   const { studio, source, book, services, names, serviceOf } = page;
   const { who } = await params;
@@ -72,6 +73,8 @@ export default async function PractitionerCommissionPage({ params, searchParams 
         const period = ended ? next : { start: next.start, end: source.today };
         const d = draftStatement(source, book, who, currency, period);
         const code = currency.toUpperCase();
+        const upToDate = next.start > source.today;
+        const later = total(book.entries.filter((e) => e.practitioner === who && e.currency === currency && e.pending && e.on <= period.end));
         return (
           <div key={currency} className="flex flex-col gap-8">
             <Section id={`totals-${currency}`} title={`${periodLabel(f.period)}${all.length > 1 ? `, ${code}` : ""}`}>
@@ -80,28 +83,29 @@ export default async function PractitionerCommissionPage({ params, searchParams 
                 { label: "Counts toward commission", value: money(s.qualifying, currency), note: "After discounts, refunds and tax" },
                 { label: "Adjustments and refunds", value: money(s.adjustments, currency), note: "Already in the commission" },
                 { label: "Pending", value: money(s.pending, currency), note: "Not finished or not confirmed" },
-                { label: "Paid", value: money(t.paid, currency), note: "In these dates" },
-                { label: "Still to pay", value: money(t.outstanding, currency), note: "All dates" },
+                { label: "Paid", value: money(t.paid, currency), note: f.service || f.state ? "In these dates, all services" : "In these dates" },
+                { label: "Still to pay", value: money(t.outstanding, currency), note: t.overpaid ? `${money(t.overpaid, currency)} comes off later pay` : "All dates" },
               ]} />
             </Section>
 
             <Section id={`next-${currency}`} title="Next statement">
               <div className="flex flex-col gap-3 rounded-lg border border-line bg-surface p-4 text-sm" data-testid={`next-statement-${currency}`}>
-                <p className="text-fg">{ended ? periodLabel(d.period) : `${formatLocalDateLabel(d.period.start)} to today. This pay period ends ${formatLocalDateLabel(next.end)}.`}</p>
+                <p className="text-fg">{upToDate ? "The last statement covers everything up to today." : ended ? periodLabel(d.period) : `${formatLocalDateLabel(d.period.start)} to today. This pay period ends ${formatLocalDateLabel(next.end)}.`}</p>
                 <dl className="flex max-w-md flex-col gap-1">
                   <Row label="Earned" value={money(d.earned, currency)} />
                   <Row label="Adjustments, refunds and corrections" value={money(d.adjustments, currency)} />
                   {d.broughtForward !== 0 && <Row label="Left over from earlier statements" value={money(d.broughtForward, currency)} />}
                   <Row label="To pay" value={money(d.due, currency)} strong />
                 </dl>
+                {later > 0 && <p className="text-fg-muted">{money(later, currency)} is pending and isn&apos;t included. It goes into a later statement once the visit is finished and the money is confirmed.</p>}
                 {waiting > 0 && <p className="text-warning-fg">Visits that need an answer aren&apos;t included. They go into a later statement once you answer.</p>}
-                {d.entries.length === 0 && d.broughtForward === 0
-                  ? <p className="text-fg-muted">There is nothing to put in a statement yet.</p>
+                {upToDate || d.entries.length === 0
+                  ? <p className="text-fg-muted">{upToDate ? "You can make the next one from tomorrow." : "There is nothing to put in a statement yet."}</p>
                   : <FinalizeStatement who={who} name={name} currency={currency} start={d.period.start} end={d.period.end} label={periodLabel(d.period)} early={!ended} due={d.due} dueText={money(d.due, currency)} fingerprint={source.fingerprint ?? ""} />}
               </div>
             </Section>
 
-            <Section id={`entries-${currency}`} title="How it was worked out" action={<a href={`${COMMISSIONS_PATH}/export.csv${filterQuery(f)}`} className="inline-flex min-h-[44px] items-center text-sm font-medium text-fg underline">Download CSV</a>}>
+            <Section id={`entries-${currency}`} title="How it was worked out" action={<a href={csvLink(COMMISSIONS_PATH, filterQuery(f), studio.id)} className="inline-flex min-h-[44px] items-center text-sm font-medium text-fg underline">Download CSV</a>}>
               <p className="text-sm text-fg-muted">Select a line to see its calculation.</p>
               <Entries entries={entries.slice(0, LIMIT)} currency={currency} serviceOf={serviceOf} statements={statements} extra={extra} />
               {entries.length > LIMIT && <p className="text-sm text-fg-muted">Showing the latest {LIMIT} of {entries.length}. The totals and the CSV include all of them. Choose shorter dates to see the rest here.</p>}

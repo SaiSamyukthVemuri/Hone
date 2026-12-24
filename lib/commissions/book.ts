@@ -17,6 +17,7 @@ export type Settings = { enabled: boolean; tracks_from: string; period_kind: Per
 export type Source = {
   settings: Settings; today: string; fingerprint: string | null;
   currency: Currency | null;
+  unlinked?: { on: string; cents: number; currency: Currency }[];
   visits: Visit[]; agreements: Agreement[]; adjustments: Adjustment[]; statements: Statement[];
 };
 
@@ -35,11 +36,8 @@ export type Book = {
 const lane = (practitioner: string, currency: Currency) => `${practitioner}|${currency}`;
 
 // Constraint: finalized lines never change; a later difference becomes a correction on the first open day.
-export function openBook(source: Source, viewer?: string): Book {
-  const worked = workOut({ visits: source.visits, agreements: source.agreements, currency: source.currency });
-  const { lines } = worked;
-  // Constraint: a practitioner's own records leave out colleagues' rates, so ignore a colleague without one.
-  const reviews = viewer ? worked.reviews.filter((r) => !r.practitioner || r.practitioner === viewer) : worked.reviews;
+export function openBook(source: Source): Book {
+  const { lines, reviews } = workOut({ visits: source.visits, agreements: source.agreements, currency: source.currency, today: source.today });
   const closedThrough = new Map<string, string>();
   const frozen = new Map<string, { practitioner: string; currency: Currency; amount: number; qualifying: number; last: FrozenLine }>();
   const entries: Entry[] = [];
@@ -111,7 +109,8 @@ export function draftStatement(source: Source, book: Book, practitioner: string,
   const adjustments = total(entries.filter((e) => e.kind !== "earned"));
   const broughtForward = source.statements.filter((s) => s.practitioner_id === practitioner && s.currency === currency && s.due_cents < 0 && s.carried_into === null).reduce((n, s) => n + s.due_cents, 0);
   const closed = book.closedThrough.get(lane(practitioner, currency));
-  const start = closed ? addDays(closed, 1) : entries[0] && entries[0].on < period.start ? entries[0].on : period.start;
+  const from = entries[0] && entries[0].on < period.start ? entries[0].on : period.start;
+  const start = closed && from <= closed ? addDays(closed, 1) : from;
   return { practitioner, currency, period: { start: start > period.end ? period.end : start, end: period.end }, entries, earned, adjustments, broughtForward, due: earned + adjustments + broughtForward };
 }
 
@@ -120,9 +119,9 @@ export const statementLines = (d: Draft) =>
 
 export const total = (xs: readonly { amount: number }[]) => xs.reduce((n, x) => n + x.amount, 0);
 
-export type Totals = { qualifying: number; earned: number; adjustments: number; commission: number; pending: number; paid: number; outstanding: number };
+export type Totals = { qualifying: number; earned: number; adjustments: number; commission: number; pending: number; paid: number; outstanding: number; overpaid: number };
 
-// Constraint: two currencies are never added; outstanding covers every period, not only the one shown.
+// Constraint: two currencies are never added; one person's balance never hides another's, and covers every period.
 export function totals(source: Source, book: Book, currency: Currency, period: Period | null, practitioner?: string): Totals {
   const mine = book.entries.filter((e) => e.currency === currency && (!practitioner || e.practitioner === practitioner));
   const shown = mine.filter((e) => !period || (e.on >= period.start && e.on <= period.end));
@@ -132,6 +131,8 @@ export function totals(source: Source, book: Book, currency: Currency, period: P
   const paidIn = statements.filter((s) => s.payment && (!period || (s.payment.paid_on >= period.start && s.payment.paid_on <= period.end)));
   const earned = total(real.filter((e) => e.kind === "earned"));
   const commission = total(real);
+  const balances = [...new Set([...mine.map((e) => e.practitioner), ...statements.map((s) => s.practitioner_id)])]
+    .map((who) => total(mine.filter((e) => !e.pending && e.practitioner === who)) - paidOf(statements.filter((s) => s.practitioner_id === who)));
   return {
     qualifying: real.reduce((n, e) => n + e.qualifying, 0),
     earned,
@@ -139,6 +140,7 @@ export function totals(source: Source, book: Book, currency: Currency, period: P
     commission,
     pending: total(shown.filter((e) => e.pending)),
     paid: paidOf(paidIn),
-    outstanding: total(mine.filter((e) => !e.pending)) - paidOf(statements),
+    outstanding: balances.reduce((n, b) => n + Math.max(b, 0), 0),
+    overpaid: balances.reduce((n, b) => n + Math.max(-b, 0), 0),
   };
 }

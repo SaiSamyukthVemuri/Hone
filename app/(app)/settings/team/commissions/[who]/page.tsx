@@ -2,9 +2,9 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 
 import { OwnerOnlyNotice, SettingsViewHeading } from "@/components/settings/view-heading";
-import { formatLocalDateLabel, todayInTz } from "@/lib/booking/tz";
+import { formatLocalDateLabel, localDateString, todayInTz } from "@/lib/booking/tz";
 import { addDays } from "@/lib/commissions/periods";
-import { agreementOn } from "@/lib/commissions/rules";
+import { FROM_THE_START, replacedBy } from "@/lib/commissions/rules";
 import { loadServices, loadSource, loadTeam } from "@/lib/commissions/server";
 import { COMMISSION_SETTINGS_PATH, describeRules } from "@/lib/commissions/words";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
@@ -26,11 +26,12 @@ export default async function AgreementPage({ params }: { params: Promise<{ who:
   const id = person?.id ?? null;
   const name = person?.name ?? "everyone without their own rate";
   const history = source.agreements.filter((a) => a.practitioner_id === id).sort((a, b) => b.version - a.version);
-  const current = agreementOn(history.map((a) => ({ ...a, practitioner_id: null })), "", today) ?? history[0] ?? null;
+  const current = history.find((a) => a.effective_from <= today && (a.effective_to === null || a.effective_to >= today) && !replacedBy(history, a)) ?? history[0] ?? null;
   const locked = source.statements.filter((s) => id === null || s.practitioner_id === id).map((s) => s.period_end).sort().at(-1) ?? null;
   const minFrom = locked ? addDays(locked, 1) : null;
   const monthStart = `${today.slice(0, 7)}-01`;
-  const defaultFrom = history.length === 0 ? (minFrom && minFrom > source.settings.tracks_from ? minFrom : source.settings.tracks_from) : minFrom && minFrom > monthStart ? minFrom : monthStart;
+  const untouched = history.every((a) => a.effective_from === FROM_THE_START);
+  const defaultFrom = untouched ? (minFrom && minFrom > source.settings.tracks_from ? minFrom : source.settings.tracks_from) : minFrom && minFrom > monthStart ? minFrom : monthStart;
   const serviceNames = new Map(services.map((s) => [s.id, s.name]));
   const currency = source.currency ?? "cad";
   const people = Object.fromEntries(team.map((p) => [p.id, p.name]));
@@ -55,11 +56,11 @@ export default async function AgreementPage({ params }: { params: Promise<{ who:
             {history.map((a) => (
               <li key={a.id} className="p-4 text-sm">
                 <p className="font-medium text-fg">
-                  From {formatLocalDateLabel(a.effective_from)}{a.effective_to ? ` to ${formatLocalDateLabel(a.effective_to)}` : ""}
+                  {a.effective_from === FROM_THE_START ? "From the start" : `From ${formatLocalDateLabel(a.effective_from)}`}{a.effective_to ? ` to ${formatLocalDateLabel(a.effective_to)}` : ""}
                 </p>
                 {describeRules(a.rules, serviceNames, currency).map((l) => <p key={l} className="break-words text-fg-muted">{l}</p>)}
                 <p className="mt-1 text-xs text-fg-muted">
-                  Version {a.version}{a.created_at ? `, saved ${formatLocalDateLabel(a.created_at.slice(0, 10))}` : ""}{a.created_by && people[a.created_by] ? ` by ${people[a.created_by]}` : ""}
+                  Version {a.version}{a.created_at ? `, saved ${formatLocalDateLabel(localDateString(new Date(a.created_at), studio.timezone))}` : ""}{a.created_by && people[a.created_by] ? ` by ${people[a.created_by]}` : ""}{replacedBy(history, a) ? `. Replaced by version ${replacedBy(history, a)!.version}` : ""}
                 </p>
               </li>
             ))}

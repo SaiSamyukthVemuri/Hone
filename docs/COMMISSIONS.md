@@ -20,9 +20,12 @@ the Solo plan, and its owner turned it on in Settings > Team > Commissions. It i
 - **No second ledger.** Payments and refunds are read from the tables that already hold them. Only agreements, who did a visit, adjustments,
   final statements and "paid" marks are stored. A line is always the commission after an event less the commission before it.
 - **What counts:** money collected for treatments, after discounts and refunds. Not tax, not cancellation or no-show fees, not failed or
-  unconfirmed payments. Hone doesn't record tips, so there is nothing to leave out. Stripe and Hone fees aren't deducted.
-- **Which rate:** the visit's day decides. A person's own agreement beats the studio's. The version that starts latest wins, so a temporary
-  rate ends by itself. Within one agreement a service beats a treatment type, which beats everything else. Two rates for one treatment are refused.
+  unconfirmed payments. Hone doesn't record tips, so a tip that is part of a recorded amount counts. Stripe and Hone fees aren't deducted.
+- **Which rate:** the visit's day decides. A person's own agreement beats the studio's. A new
+  version replaces every older one that starts that day or later, and when it ends the rate before it returns. A person can also be put back on
+  the studio's rate. Within one agreement a service beats a treatment type, which beats everything else. Two rates for one treatment are refused.
+- **The owner** starts with a version that says no commission, made when tracking is turned on. It is an ordinary version, so nobody's pay
+  depends on their role.
 - **Steps** count one calendar month of money, by the month of the payment. A refund goes back into its payment's month. An agreement with
   steps starts on the 1st and ends on the last day of a month.
 - **Set amounts** are earned when a visit is finished, or when it is paid. Paid ones never pass the money that came in.
@@ -30,23 +33,24 @@ the Solo plan, and its owner turned it on in Settings > Team > Commissions. It i
   practitioners can edit charts. The booking alone is never proof.
 - **Final statements never change.** A later refund or change becomes a line in the next open statement. A record that turns unclear never takes
   finalized pay back; it waits for the owner. A balance below zero is carried forward once.
-- **Two currencies are never added.**
+- **Two currencies are never added,** and one person's balance below zero never reduces what the studio still owes someone else.
 - **Disputes** change nothing by themselves. The owner adds an adjustment.
 
 ## Who sees what
 
 Owners see everything. A practitioner sees only their own lines, and only while the owner allows it. The database gives practitioners no
-direct access to any commission table, because the records behind a shared visit can show a colleague's pay: the server reads them and shows
-only that person's lines. Front desk staff see nothing. Statements and downloads carry no client names.
+direct access to any commission table, because the records behind a shared visit can show a colleague's pay. The server works out the whole
+studio, so that a person's amounts always equal the owner's, and `own-source.ts` lets only that person's part out. Front desk staff see nothing. Statements and downloads carry no client names.
 
 ## What the database checks when a statement is made final
 
 The app sends the lines; `commission_lines_ok` checks each one against the records. It must name a payment, refund, finished visit or
 adjustment of that person, once; across all statements one payment never earns more than itself; and nothing may have changed since the owner
-looked (`source_fingerprint`). It does not repeat the rate arithmetic, so a wrong rate inside those limits is the app's tests to catch.
+looked (`source_fingerprint`). A set amount must be the one in the agreement it names. It does not repeat the percentage arithmetic, so a wrong rate inside those limits is the app's tests to catch.
 
 ## Known limits
 
+- A card payment for a session that has no visit on the calendar isn't counted. The Commissions page says how many there are and how much.
 - The whole studio's visits since the start date are read at once: 1.6 seconds for 20,000 visits. A window is worth adding before a studio gets there.
 - Hone doesn't keep the price a visit had on the day, so a percentage of the list price isn't offered.
 

@@ -60,7 +60,7 @@ export type Line = {
   pending: boolean;
   detail: LineDetail;
 };
-export type ReviewReason = "no_chart" | "minutes_missing" | "no_agreement" | "not_done" | "money_unclear" | "refund_unclear" | "confirm_people";
+export type ReviewReason = "no_chart" | "minutes_missing" | "no_agreement" | "not_done" | "money_unclear" | "refund_unclear" | "confirm_people" | "no_currency";
 export type Review = { visit: string; reason: ReviewReason; practitioner?: string };
 export type Result = { lines: Line[]; reviews: Review[] };
 
@@ -135,7 +135,7 @@ const byTime = (a: { at: string; key: string; type: string }, b: { at: string; k
 
 const monthOf = (day: string) => day.slice(0, 7);
 
-export function workOut(input: { visits: readonly Visit[]; agreements: readonly Agreement[]; currency: Currency | null }): Result {
+export function workOut(input: { visits: readonly Visit[]; agreements: readonly Agreement[]; currency: Currency | null; today?: string }): Result {
   const reviews: Review[] = [];
   const lines: Line[] = [];
   type Step = { at: string; key: string; type: "payment" | "refund" | "completed"; run: () => void };
@@ -164,6 +164,7 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
       if (v.events.length > 0 || crew === "money_unclear" || v.set || done) reviews.push({ visit: v.id, reason: crew });
       continue;
     }
+    if (!done && input.today && v.on < input.today && nets.some((n) => n.event.confirmed)) reviews.push({ visit: v.id, reason: "not_done" });
     const of = crew.weights.reduce((a, b) => a + b, 0);
     const share = (i: number) =>
       crew.people.length > 1 ? { share: { part: crew.weights[i], of, split: crew.split, people: crew.people.length, minutes: crew.people[i].minutes } } : {};
@@ -200,7 +201,8 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
         if (t?.rule.pay.type !== "fixed" || t.rule.pay.earned !== "completed") return;
         const pay = t.rule.pay;
         const currency = v.events[0]?.currency ?? input.currency;
-        if (!currency || crew.weights[i] === 0) return;
+        if (crew.weights[i] === 0) return;
+        if (!currency) { reviews.push({ visit: v.id, reason: "no_currency" }); return; }
         steps.push({
           at: v.at, key: `done:${v.id}`, type: "completed",
           run: () => {
@@ -223,7 +225,7 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
             if (!t) return;
             const { agreement, rule } = t;
             const part = now[i] - was[i];
-            if (rule.pay.type === "none" || (rule.pay.type === "fixed" && rule.pay.earned === "completed")) return;
+            if (rule.pay.type === "none" || rule.pay.type === "studio" || (rule.pay.type === "fixed" && rule.pay.earned === "completed")) return;
             // Constraint: a refund returns to the month of its payment, so a step unwinds exactly.
             const month = monthOf(e.of ? v.events.find((x) => x.key === e.of)!.on : e.on);
             // Constraint: the month's running total belongs to the person and the steps, not to one version of the agreement.

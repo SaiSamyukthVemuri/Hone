@@ -9,6 +9,7 @@ import type { Currency } from "@/lib/commissions/money";
 import { isDay } from "@/lib/commissions/periods";
 import { loadSource } from "@/lib/commissions/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { COMMISSIONS_PATH, PAID_BY_LABEL } from "@/lib/commissions/words";
 
 const refresh = () => revalidatePath(COMMISSIONS_PATH, "layout");
@@ -23,10 +24,11 @@ export type ContributionInput = {
   people: { who: string; minutes: number | null; share_bps: number | null }[];
 };
 export async function saveContributionsAction(items: ContributionInput[], request: string): Promise<Outcome> {
-  const studio = await ownerStudio();
+  const studio = await ownerStudio(await getCurrentPractitionerWithStudio());
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(request) || !Array.isArray(items) || items.length === 0) return { ok: false, error: TRY_AGAIN };
   for (const i of items) {
+    if (!i || !Array.isArray(i.people) || i.people.some((p) => !p) || (i.reason !== null && typeof i.reason !== "string")) return { ok: false, error: TRY_AGAIN };
     if (i.people.length === 0) return { ok: false, error: "Choose who did the treatment." };
     if (i.mode === "pool" && (i.pool_bps === null || i.pool_bps < 0 || i.pool_bps > 10000)) return { ok: false, error: "The shared pool must be between 0% and 100%." };
     if (i.split === "custom" && i.people.reduce((n, p) => n + (p.share_bps ?? 0), 0) !== 10000) return { ok: false, error: "The shares must add up to exactly 100%." };
@@ -40,9 +42,10 @@ export async function saveContributionsAction(items: ContributionInput[], reques
 
 export type AdjustmentInput = { who: string; currency: Currency; kind: "bonus" | "correction"; amount: string; on: string; reason: string; reverses: string | null; request: string };
 export async function addAdjustmentAction(input: AdjustmentInput): Promise<Outcome> {
-  const studio = await ownerStudio();
+  const studio = await ownerStudio(await getCurrentPractitionerWithStudio());
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.who) || !isUuid(input.request) || (input.reverses !== null && !isUuid(input.reverses))) return { ok: false, error: TRY_AGAIN };
+  if (typeof input.amount !== "string" || typeof input.reason !== "string") return { ok: false, error: TRY_AGAIN };
   const cents = parseMoney(input.amount, input.kind === "correction" || input.reverses !== null);
   if (cents === null || cents === 0) return { ok: false, error: input.kind === "bonus" ? "Enter the bonus as an amount, like 50.00." : "Enter an amount, like 50.00, or -50.00 to take money back." };
   if (!isDay(input.on)) return { ok: false, error: "Enter the date." };
@@ -54,7 +57,7 @@ export async function addAdjustmentAction(input: AdjustmentInput): Promise<Outco
 
 export type FinalizeInput = { who: string; currency: Currency; start: string; end: string; fingerprint: string; due: number; request: string };
 export async function finalizeStatementAction(input: FinalizeInput): Promise<Outcome<{ id: string }>> {
-  const studio = await ownerStudio();
+  const studio = await ownerStudio(await getCurrentPractitionerWithStudio());
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.who) || !isUuid(input.request) || !isDay(input.start) || !isDay(input.end)) return { ok: false, error: TRY_AGAIN };
   try {
@@ -76,7 +79,7 @@ export async function finalizeStatementAction(input: FinalizeInput): Promise<Out
 }
 
 export async function recordPaymentAction(statement: string, paidOn: string, method: PaymentMethod, request: string): Promise<Outcome> {
-  const studio = await ownerStudio();
+  const studio = await ownerStudio(await getCurrentPractitionerWithStudio());
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(statement) || !isUuid(request)) return { ok: false, error: TRY_AGAIN };
   if (!isDay(paidOn)) return { ok: false, error: "Enter the day you paid." };
@@ -87,10 +90,10 @@ export async function recordPaymentAction(statement: string, paidOn: string, met
 }
 
 export async function voidPaymentAction(payment: string, reason: string): Promise<Outcome> {
-  const studio = await ownerStudio();
+  const studio = await ownerStudio(await getCurrentPractitionerWithStudio());
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(payment)) return { ok: false, error: TRY_AGAIN };
-  if (!reason.trim()) return { ok: false, error: "Enter a reason." };
+  if (typeof reason !== "string" || !reason.trim()) return { ok: false, error: "Enter a reason." };
   return finish(await command((db) => db.rpc("void_commission_payment", {
     p_studio_id: studio.id, p_payment_id: payment, p_reason: reason
   }), "voided"));

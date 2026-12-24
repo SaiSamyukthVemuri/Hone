@@ -2,8 +2,9 @@
 -- 0621: COMMISSION TRACKING, step 2 of 2: one reader and the owner's commands
 -- ===========================================================================
 -- commission_source   everything needed to work out commission, in one consistent read. The owner only; anyone else gets null.
--- commission_own_source  the same for one practitioner's own visits, without the client, while personal earnings are switched
---                     on. Only the app's server can call it, for the signed-in person, and it shows them their own lines.
+-- commission_own_source  the same records for one practitioner's own page, while personal earnings are switched on. Only the
+--                     app's server can call it. It has the whole studio, so that a person's amounts always equal the
+--                     owner's; lib/commissions/own-source.ts keeps that person's lines and drops the rest.
 -- commands            owner only, actor taken from auth.uid(), one lock per studio, safe to repeat with the same request
 --                     id. Each returns a closed result word instead of raising for an expected refusal.
 --
@@ -27,7 +28,7 @@ begin
 end;
 $$;
 
-create function public.commission_visits(p_studio_id uuid, p_livemode boolean, p_only uuid) returns jsonb
+create function public.commission_visits(p_studio_id uuid, p_livemode boolean) returns jsonb
 language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
 with cfg as (
@@ -49,12 +50,12 @@ with cfg as (
            group by se.id) x
    group by 1, 2
 ), charted as (
-  select c.appointment_id, jsonb_agg(jsonb_build_object('who', c.who, 'minutes', c.minutes) order by c.who) as list, array_agg(c.who) as whos from chart c group by 1
+  select c.appointment_id, jsonb_agg(jsonb_build_object('who', c.who, 'minutes', c.minutes) order by c.who) as list from chart c group by 1
 ), sets as (
   select distinct on (c.appointment_id) c.* from public.visit_contribution_sets c
    where c.studio_id = p_studio_id order by c.appointment_id, c.version desc
 ), people as (
-  select v.set_id, jsonb_agg(jsonb_build_object('who', v.practitioner_id, 'minutes', v.minutes, 'share_bps', v.share_bps) order by v.practitioner_id) as list, array_agg(v.practitioner_id) as whos
+  select v.set_id, jsonb_agg(jsonb_build_object('who', v.practitioner_id, 'minutes', v.minutes, 'share_bps', v.share_bps) order by v.practitioner_id) as list
     from public.visit_contributions v join sets s on s.id = v.set_id group by 1
 ), first_bill as (
   select b.appointment_id, b.total_cents, coalesce(b.tax_cents, 0) as tax_cents from public.visit_bills b
@@ -118,7 +119,7 @@ select coalesce(jsonb_agg(jsonb_build_object(
          'id', a.id, 'on', a.on_day, 'at', to_char(a.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'status', a.status,
          'elapsed', (extract(epoch from a.ends_at - a.starts_at) / 60)::integer,
          'booked', a.practitioner_id, 'service_id', a.service_id, 'service', sv.name, 'modality', sv.modality,
-         'client_id', case when p_only is null then a.client_id end,
+         'client_id', a.client_id,
          'chart', coalesce(ch.list, '[]'::jsonb),
          'set', case when s.id is not null then jsonb_build_object('version', s.version, 'mode', s.mode, 'pool_bps', s.pool_bps, 'split', s.split, 'people', pe.list) end,
          'refund_unclear', u.appointment_id is not null,
@@ -130,8 +131,7 @@ select coalesce(jsonb_agg(jsonb_build_object(
   left join charted ch on ch.appointment_id = a.id
   left join events e on e.appointment_id = a.id
   left join unclear u on u.appointment_id = a.id
- where (a.status = 'completed' or e.list is not null or s.id is not null)
-   and (p_only is null or p_only = any (ch.whos) or p_only = any (pe.whos));
+ where a.status = 'completed' or e.list is not null or s.id is not null;
 $$;
 
 create function public.commission_fingerprint(p_studio_id uuid, p_visits jsonb) returns text
@@ -162,23 +162,38 @@ as $$
     where a.studio_id = p_studio_id and a.stripe_livemode and a.status = 'succeeded'));
 $$;
 
-create function public.commission_records(p_studio_id uuid, p_livemode boolean, p_only uuid) returns jsonb
+-- Card payments taken for a treatment that has no visit on the calendar. They can't be counted, so the owner is told.
+create function public.commission_unlinked(p_studio_id uuid, p_livemode boolean) returns jsonb
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select coalesce(jsonb_agg(jsonb_build_object('on', x.on_day, 'cents', x.cents, 'currency', x.currency) order by x.on_day), '[]'::jsonb)
+    from (select (coalesce(a.charged_at, a.created_at) at time zone coalesce(st.timezone, 'America/Toronto'))::date as on_day, a.currency, s.tracks_from,
+                 a.amount_cents - case when a.refund_status = 'succeeded' then coalesce(a.refund_amount_cents, a.amount_cents) else 0 end as cents
+            from public.payment_charge_attempts a join public.commission_settings s on s.studio_id = a.studio_id join public.studios st on st.id = a.studio_id
+            left join public.sessions se on se.id = a.session_id and se.studio_id = a.studio_id
+           where a.studio_id = p_studio_id and a.charge_reason = 'session_payment' and a.status = 'succeeded' and a.stripe_livemode is not distinct from p_livemode
+             and coalesce(a.appointment_id, se.appointment_id) is null) x
+   where x.cents > 0 and x.on_day >= x.tracks_from;
+$$;
+
+create function public.commission_records(p_studio_id uuid, p_livemode boolean) returns jsonb
 language plpgsql stable security definer set search_path = pg_catalog, pg_temp
 as $$
-declare v_only uuid := p_only; v_visits jsonb := public.commission_visits(p_studio_id, p_livemode, p_only);
+declare v_visits jsonb := public.commission_visits(p_studio_id, p_livemode);
 begin
   return jsonb_build_object(
     'settings', (select to_jsonb(s) - 'studio_id' from public.commission_settings s where s.studio_id = p_studio_id),
     'today', (now() at time zone coalesce((select st.timezone from public.studios st where st.id = p_studio_id), 'America/Toronto'))::date,
-    'fingerprint', case when v_only is null then public.commission_fingerprint(p_studio_id, v_visits) end,
+    'fingerprint', public.commission_fingerprint(p_studio_id, v_visits),
     'currency', (select j.payment_currency from public.studio_payment_jurisdictions j where j.studio_id = p_studio_id),
     'visits', v_visits,
+    'unlinked', public.commission_unlinked(p_studio_id, p_livemode),
     'agreements', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'practitioner_id', a.practitioner_id, 'version', a.version, 'effective_from', a.effective_from,
-                    'effective_to', a.effective_to, 'rules', a.rules, 'created_at', a.created_at, 'created_by', case when v_only is null then a.created_by end) order by a.practitioner_id nulls first, a.version)
-                    from public.commission_agreements a where a.studio_id = p_studio_id and (v_only is null or a.practitioner_id = v_only or a.practitioner_id is null)), '[]'::jsonb),
+                    'effective_to', a.effective_to, 'rules', a.rules, 'created_at', a.created_at, 'created_by', a.created_by) order by a.practitioner_id nulls first, a.version)
+                    from public.commission_agreements a where a.studio_id = p_studio_id), '[]'::jsonb),
     'adjustments', coalesce((select jsonb_agg(jsonb_build_object('id', a.id, 'practitioner_id', a.practitioner_id, 'currency', a.currency, 'kind', a.kind, 'amount_cents', a.amount_cents,
                     'on', a.effective_on, 'reason', a.reason, 'reverses_id', a.reverses_id, 'created_at', a.created_at) order by a.created_at, a.id)
-                    from public.commission_adjustments a where a.studio_id = p_studio_id and (v_only is null or a.practitioner_id = v_only)), '[]'::jsonb),
+                    from public.commission_adjustments a where a.studio_id = p_studio_id), '[]'::jsonb),
     'statements', coalesce((select jsonb_agg(jsonb_build_object('id', s.id, 'practitioner_id', s.practitioner_id, 'currency', s.currency, 'period_start', s.period_start, 'period_end', s.period_end,
                     'earned_cents', s.earned_cents, 'adjustment_cents', s.adjustment_cents, 'brought_forward_cents', s.brought_forward_cents, 'due_cents', s.due_cents,
                     'finalized_at', s.finalized_at, 'carried_into', s.carried_into,
@@ -186,7 +201,7 @@ begin
                     'lines', (select coalesce(jsonb_agg(jsonb_build_object('key', l.line_key, 'on', l.occurred_on, 'kind', l.kind, 'visit', l.appointment_id, 'agreement', l.agreement_id,
                                'qualifying', l.qualifying_cents, 'amount', l.amount_cents, 'detail', l.detail) order by l.position), '[]'::jsonb) from public.commission_statement_lines l where l.statement_id = s.id)
                     ) order by s.period_end, s.practitioner_id)
-                    from public.commission_statements s where s.studio_id = p_studio_id and (v_only is null or s.practitioner_id = v_only)), '[]'::jsonb));
+                    from public.commission_statements s where s.studio_id = p_studio_id), '[]'::jsonb));
 end;
 $$;
 
@@ -197,7 +212,7 @@ declare me record;
 begin
   select * into me from public.commission_access(p_studio_id);
   if not found or not me.available or not me.enabled or me.role <> 'owner' or not public.commission_mode_ok(p_studio_id, p_livemode) then return null; end if;
-  return public.commission_records(p_studio_id, p_livemode, null);
+  return public.commission_records(p_studio_id, p_livemode);
 end;
 $$;
 
@@ -208,7 +223,7 @@ begin
   if p_practitioner_id is null or not public.commission_available(p_studio_id) or not public.commission_mode_ok(p_studio_id, p_livemode)
      or not exists (select 1 from public.commission_settings s where s.studio_id = p_studio_id and s.enabled and s.practitioner_access)
      or not exists (select 1 from public.practitioners p where p.id = p_practitioner_id and p.studio_id = p_studio_id and p.active) then return null; end if;
-  return public.commission_records(p_studio_id, p_livemode, p_practitioner_id);
+  return public.commission_records(p_studio_id, p_livemode) - 'fingerprint' - 'unlinked';
 end;
 $$;
 
@@ -248,6 +263,12 @@ begin
   values (p_studio_id, p_enabled, p_tracks_from, p_period_kind, p_period_anchor, p_practitioner_access)
   on conflict (studio_id) do update set enabled = excluded.enabled, tracks_from = excluded.tracks_from, period_kind = excluded.period_kind,
     period_anchor = excluded.period_anchor, practitioner_access = excluded.practitioner_access, revision = public.commission_settings.revision + 1, updated_at = now();
+  -- The owner starts with no commission on their own treatments. It is an ordinary version that they can change, so nobody's
+  -- pay ever depends on their role.
+  if s.studio_id is null and not exists (select 1 from public.commission_agreements where studio_id = p_studio_id and practitioner_id = v_actor) then
+    insert into public.commission_agreements (studio_id, practitioner_id, version, effective_from, rules, request_id, created_by)
+    values (p_studio_id, v_actor, 1, date '2000-01-01', '[{"id":"all","for":{"all":true},"pay":{"type":"none"}}]', gen_random_uuid(), v_actor);
+  end if;
   insert into public.commission_events (studio_id, actor_id, action, detail) values (p_studio_id, v_actor, 'settings_saved',
     jsonb_build_object('enabled', p_enabled, 'tracks_from', p_tracks_from, 'period_kind', p_period_kind, 'practitioner_access', p_practitioner_access));
   return 'saved';
@@ -267,7 +288,7 @@ begin
   if exists (select 1 from public.commission_agreements where studio_id = p_studio_id and request_id = p_request_id) then return 'saved'; end if;
   if p_practitioner_id is not null and not exists (select 1 from public.practitioners where id = p_practitioner_id and studio_id = p_studio_id) then return 'not_authorized'; end if;
   if p_effective_from is null or (p_effective_to is not null and p_effective_to < p_effective_from) then return 'invalid_dates'; end if;
-  if not coalesce(public.commission_rules_valid(p_rules), false) then return 'invalid_rules'; end if;
+  if not coalesce(public.commission_rules_valid(p_rules), false) or (p_practitioner_id is null and p_rules->0->'pay'->>'type' = 'studio') then return 'invalid_rules'; end if;
   -- Steps count a calendar month, so an agreement with steps covers whole months.
   if exists (select 1 from jsonb_array_elements(p_rules) x where x->'pay'->>'type' = 'tiers')
      and (extract(day from p_effective_from) <> 1 or (p_effective_to is not null and extract(day from p_effective_to + 1) <> 1)) then return 'whole_months'; end if;
@@ -359,11 +380,11 @@ create function public.commission_lines_ok(p_studio_id uuid, p_practitioner_id u
 language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
 with line as (
-  select l->>'key' as key, l->>'kind' as kind, (l->>'on')::date as on_day, (l->>'visit')::uuid as visit, (l->>'amount')::bigint as amount, coalesce(l->'detail', '{}'::jsonb) as detail,
+  select l->>'key' as key, l->>'kind' as kind, (l->>'on')::date as on_day, (l->>'visit')::uuid as visit, (l->>'amount')::bigint as amount, abs(coalesce((l->>'qualifying')::bigint, 0)) as counts, coalesce(l->'detail', '{}'::jsonb) as detail,
          split_part(l->>'key', '|', 1) as source, (l->>'agreement')::uuid as agreement
     from jsonb_array_elements(p_lines) l
 ), prior as (
-  select l.line_key as key, sum(l.amount_cents)::bigint as amount, min(l.appointment_id::text)::uuid as visit from public.commission_statement_lines l join public.commission_statements s on s.id = l.statement_id
+  select l.line_key as key, sum(l.amount_cents)::bigint as amount, abs(sum(l.qualifying_cents))::bigint as counts, min(l.appointment_id::text)::uuid as visit from public.commission_statement_lines l join public.commission_statements s on s.id = l.statement_id
    where s.studio_id = p_studio_id and s.practitioner_id = p_practitioner_id and s.currency = p_currency group by 1
 ), possible as (
   select e->>'key' || '|' || p_practitioner_id as key, (v->>'id')::uuid as visit, e->>'type' = 'refund' as back, (e->>'gross')::bigint as most
@@ -384,9 +405,13 @@ select not exists (
      and not exists (select 1 from jsonb_object_keys(l.detail) k where k not in ('service', 'method', 'type', 'gross', 'tax', 'net', 'pay', 'month', 'share', 'pool', 'reason', 'was', 'now', 'first_on'))
      and (l.agreement is null or exists (select 1 from public.commission_agreements g where g.id = l.agreement and g.studio_id = p_studio_id and (g.practitioner_id is null or g.practitioner_id = p_practitioner_id)))
      and case
-       when l.source like 'adjustment:%' then a.id is not null and o.key is null and l.visit is null and l.kind = a.kind and l.amount = a.amount_cents
+       when l.source like 'adjustment:%' then a.id is not null and o.key is null and l.visit is null and l.kind = a.kind and l.amount = a.amount_cents and l.counts = 0
        else l.kind in ('earned', 'refund', 'correction') and l.visit = coalesce(x.visit, o.visit)
          and (o.key is null or l.kind = 'correction') and (x.key is not null or o.key is not null)
+         and l.counts <= greatest(coalesce(x.most, 0), coalesce(o.counts, 0)) + 1
+         -- A set amount for a finished visit is exactly the amount in the agreement it names.
+         and (l.source not like 'done:%' or o.key is not null or (l.counts = 0 and exists (select 1 from public.commission_agreements g cross join jsonb_array_elements(g.rules) u
+               where g.id = l.agreement and u->'pay'->>'type' = 'fixed' and u->'pay'->>'earned' = 'completed' and (u->'pay'->>'cents')::bigint = l.amount)))
          -- Sharing whole cents can move one cent between people from one payment to the next.
          and case when coalesce(x.back, false) then coalesce(o.amount, 0) + l.amount between -x.most - 1 and 1 else coalesce(o.amount, 0) + l.amount between -1 and coalesce(x.most, 0) + 1 end
      end, false));
@@ -414,7 +439,7 @@ begin
     return query select 'already_finalized'::text, null::uuid; return;
   end if;
   if not public.commission_mode_ok(p_studio_id, p_livemode) then return query select 'invalid'::text, null::uuid; return; end if;
-  v_visits := public.commission_visits(p_studio_id, p_livemode, null);
+  v_visits := public.commission_visits(p_studio_id, p_livemode);
   if public.commission_fingerprint(p_studio_id, v_visits) is distinct from p_fingerprint then return query select 'changed'::text, null::uuid; return; end if;
   if not public.commission_lines_ok(p_studio_id, p_practitioner_id, p_currency, p_period_start, p_period_end, v_visits, p_lines) then return query select 'invalid'::text, null::uuid; return; end if;
   select coalesce(sum((l->>'amount')::bigint) filter (where l->>'kind' = 'earned'), 0), coalesce(sum((l->>'amount')::bigint) filter (where l->>'kind' <> 'earned'), 0)
@@ -476,8 +501,8 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['commission_visits(uuid,boolean,uuid)', 'commission_fingerprint(uuid,jsonb)', 'commission_owner_actor(uuid)', 'commission_refusal(uuid)', 'commission_mode_ok(uuid,boolean)',
-    'commission_records(uuid,boolean,uuid)', 'commission_own_source(uuid,uuid,boolean)', 'commission_lines_ok(uuid,uuid,text,date,date,jsonb,jsonb)', 'commission_access(uuid)',
+  foreach f in array array['commission_visits(uuid,boolean)', 'commission_unlinked(uuid,boolean)', 'commission_fingerprint(uuid,jsonb)', 'commission_owner_actor(uuid)', 'commission_refusal(uuid)', 'commission_mode_ok(uuid,boolean)',
+    'commission_records(uuid,boolean)', 'commission_own_source(uuid,uuid,boolean)', 'commission_lines_ok(uuid,uuid,text,date,date,jsonb,jsonb)', 'commission_access(uuid)',
     'commission_source(uuid,boolean)', 'save_commission_settings(uuid,integer,boolean,date,text,date,boolean)', 'add_commission_agreement(uuid,uuid,integer,date,date,jsonb,boolean,uuid)',
     'save_visit_contributions(uuid,jsonb,uuid)', 'add_commission_adjustment(uuid,uuid,text,text,bigint,date,text,uuid,uuid)',
     'finalize_commission_statement(uuid,uuid,text,date,date,boolean,text,jsonb,uuid)', 'record_commission_payment(uuid,uuid,date,text,uuid)', 'void_commission_payment(uuid,uuid,text)'] loop

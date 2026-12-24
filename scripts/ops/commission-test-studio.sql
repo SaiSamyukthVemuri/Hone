@@ -7,7 +7,8 @@
 --   select pg_temp.commission_test_studio('owner@example.test', 'practitioner@example.test');
 --
 -- owner_email signs in and sees everything. member_email (optional) signs in as Ava and sees only Ava's earnings.
--- To take it away again: delete from public.studios where slug = 'commission-test-studio'; (the studio's own records go with it)
+-- To take it away again: select pg_temp.remove_commission_test_studio(); It removes that one studio's rows and nothing else.
+-- To only hide it: take the studio out of the commissions rollout in Admin.
 create or replace function pg_temp.commission_test_studio(p_owner_email text, p_member_email text default null, p_studio uuid default null) returns uuid
 language plpgsql as $seed$
 declare
@@ -173,3 +174,21 @@ begin
   return studio;
 end;
 $seed$;
+
+-- Money records normally can't be deleted, so the guards are off inside this one call. Every delete names this studio's id.
+create or replace function pg_temp.remove_commission_test_studio() returns text
+language plpgsql as $remove$
+declare v_studio uuid; t record;
+begin
+  select id into v_studio from public.studios where slug = 'commission-test-studio' and name = 'Commission Test Studio';
+  if v_studio is null then return 'nothing to remove'; end if;
+  set local session_replication_role = replica;
+  for t in select c.table_name from information_schema.columns c join information_schema.tables b on b.table_schema = c.table_schema and b.table_name = c.table_name and b.table_type = 'BASE TABLE'
+            where c.table_schema = 'public' and c.column_name = 'studio_id' and c.udt_name = 'uuid' loop
+    execute format('delete from public.%I where studio_id = $1', t.table_name) using v_studio;
+  end loop;
+  delete from public.studios where id = v_studio;
+  set local session_replication_role = origin;
+  return 'removed';
+end;
+$remove$;

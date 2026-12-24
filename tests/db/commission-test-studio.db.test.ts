@@ -19,7 +19,7 @@ beforeAll(async () => {
   names = new Map((await pool.query(`select id, display_name from public.practitioners where studio_id = $1`, [studio])).rows.map((r) => [r.display_name, r.id]));
 }, 60_000);
 afterAll(async () => {
-  await pool.query(`delete from public.studios where id = $1`, [studio]).catch(() => undefined);
+  await pool.query(`select pg_temp.remove_commission_test_studio()`);
   await pool.end();
   await closePool();
 });
@@ -53,6 +53,19 @@ describe("the made-up commission studio (scripts/ops/commission-test-studio.sql)
     const p = nextPeriod(source, book, ben, "cad");
     expect(p.end < source.today).toBe(true);
     expect(draftStatement(source, book, ben, "cad", p).due).toBe(13250);
+  });
+  it("goes away completely with its own command, touches no other studio, and can be made again", async () => {
+    const tables = (await pool.query(`select c.table_name as t from information_schema.columns c join information_schema.tables b using (table_schema, table_name) where c.table_schema = 'public' and c.column_name = 'studio_id' and c.udt_name = 'uuid' and b.table_type = 'BASE TABLE'`)).rows.map((r) => r.t as string);
+    const count = async (where: string) => (await pool.query(tables.map((t) => `select '${t}' as t, count(*)::int as n from public."${t}" where studio_id ${where} $1`).join(" union all "), [studio])).rows as { t: string; n: number }[];
+    const others = await count("<>");
+    expect((await count("=")).filter((r) => r.n > 0).map((r) => r.t)).toEqual(expect.arrayContaining(["appointments", "commission_statements", "payment_refunds"]));
+    expect((await pool.query(`select pg_temp.remove_commission_test_studio() as r`)).rows[0].r).toBe("removed");
+    expect((await count("=")).filter((r) => r.n > 0)).toEqual([]);
+    expect(await count("<>")).toEqual(others);
+    expect((await pool.query(`select current_setting('session_replication_role') as r`)).rows[0].r).toBe("origin");
+    expect((await pool.query(`select pg_temp.remove_commission_test_studio() as r`)).rows[0].r).toBe("nothing to remove");
+    studio = (await pool.query(`select pg_temp.commission_test_studio($1, $2) as id`, [`${owner}@harness.local`, `${member}@harness.local`])).rows[0].id;
+    expect(studio).toBeTruthy();
   });
   it("refuses a database with real card payments", async () => {
     const c = await pool.connect();

@@ -23,9 +23,3 @@ export function source(): Source {
   const s: Statement = { id: "00000000-0000-4000-8000-0000000000f1", practitioner_id: AVA, currency: "cad", period_start: d.period.start, period_end: d.period.end, earned_cents: d.earned, adjustment_cents: 0, brought_forward_cents: 0, due_cents: d.due, finalized_at: "2026-05-01T12:00:00Z", carried_into: null, payment: null, lines: statementLines(d) };
   return { ...base, statements: [s] };
 }
-/** What commission_own_source gives the server for one person. */
-export function own(who: string): Source {
-  const s = source();
-  return { ...s, fingerprint: null, visits: s.visits.filter((v) => v.chart.some((p) => p.who === who) || v.set?.people.some((p) => p.who === who)).map((v) => ({ ...v, client_id: null })),
-    agreements: s.agreements.filter((a) => a.practitioner_id === who), adjustments: s.adjustments.filter((a) => a.practitioner_id === who), statements: s.statements.filter((x) => x.practitioner_id === who) };
-}

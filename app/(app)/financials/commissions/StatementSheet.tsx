@@ -1,14 +1,14 @@
 import { PrintButton } from "@/app/(app)/financials/statements/print-button";
 import { PRINT_CSS } from "@/app/(app)/financials/statements/statement-print-view";
-import { formatLocalDateLabel } from "@/lib/booking/tz";
+import { formatLocalDateLabel, localDateString } from "@/lib/booking/tz";
 import type { Entry, Statement } from "@/lib/commissions/book";
 import { periodLabel } from "@/lib/commissions/periods";
 import { entrySteps, entryTitle, money, PAID_BY_LABEL } from "@/lib/commissions/words";
 import { TD, TD_NUM, TH, TH_NUM } from "./parts";
 
 // Security: no client names here, because the owner hands this to the practitioner.
-export function StatementSheet({ s, entries, studioName, person, serviceOf, own = false, csvHref }: {
-  s: Statement; entries: readonly Entry[]; studioName: string; person: string; serviceOf: ReadonlyMap<string, string | null>; own?: boolean; csvHref?: string;
+export function StatementSheet({ s, entries, studioName, timezone, person, serviceOf, own = false, csvHref }: {
+  s: Statement; entries: readonly Entry[]; studioName: string; timezone: string; person: string; serviceOf: ReadonlyMap<string, string | null>; own?: boolean; csvHref?: string;
 }) {
   const c = s.currency;
   return (
@@ -18,7 +18,7 @@ export function StatementSheet({ s, entries, studioName, person, serviceOf, own 
         <p className="text-sm text-fg-muted">{studioName}</p>
         <h1 className="text-3xl font-semibold tracking-tight">Commission statement</h1>
         <p className="text-lg">{person}, {periodLabel({ start: s.period_start, end: s.period_end })}</p>
-        <p className="text-sm text-fg-muted">{formatLocalDateLabel(s.period_start)} to {formatLocalDateLabel(s.period_end)}. Finalized {formatLocalDateLabel(s.finalized_at.slice(0, 10))}. Amounts in {c.toUpperCase()}.</p>
+        <p className="text-sm text-fg-muted">{formatLocalDateLabel(s.period_start)} to {formatLocalDateLabel(s.period_end)}. Finalized {formatLocalDateLabel(localDateString(new Date(s.finalized_at), timezone))}. Amounts in {c.toUpperCase()}.</p>
       </header>
       <dl className="flex max-w-md flex-col gap-1 text-sm">
         {[["Earned", s.earned_cents], ["Adjustments, refunds and corrections", s.adjustment_cents], ...(s.brought_forward_cents ? [["Left over from earlier statements", s.brought_forward_cents]] : [])].map(([label, cents]) => (

@@ -37,7 +37,7 @@ export default async function CommissionSettingsPage() {
 
   if (!source) {
     return (
-      <section className="flex flex-col gap-6">
+      <section className="flex flex-col gap-8">
         <SettingsViewHeading title="Commissions">{INTRO}</SettingsViewHeading>
         <SettingsForm key={initial.revision} initial={initial} first startLocked={false} />
       </section>
@@ -74,7 +74,9 @@ export default async function CommissionSettingsPage() {
         <h3 id="how-heading" className="text-base font-medium text-fg">How it&apos;s counted</h3>
         <ul className="list-disc space-y-1 pl-5 text-sm text-fg">
           <li>Commission is a share of what clients actually paid, after discounts and refunds.</li>
-          <li>Tax, tips, and cancellation and no-show fees are left out. Stripe and Hone fees aren&apos;t deducted.</li>
+          <li>Tax, and cancellation and no-show fees, are left out. Stripe and Hone fees aren&apos;t deducted.</li>
+          <li>Hone doesn&apos;t record tips. If a tip is part of an amount you record, it counts.</li>
+          <li>A card payment taken without a visit on the calendar isn&apos;t counted. Commissions tells you when there are any.</li>
           <li>An e-transfer counts once you confirm it.</li>
           <li>A refund after a statement is final comes off the next statement.</li>
           <li>A dispute with a client&apos;s bank changes nothing by itself. Add an adjustment if you lose one.</li>

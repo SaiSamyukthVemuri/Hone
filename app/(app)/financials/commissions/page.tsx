@@ -3,25 +3,32 @@ import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
-import { totals } from "@/lib/commissions/book";
+import { totals, type Statement } from "@/lib/commissions/book";
 import { periodLabel } from "@/lib/commissions/periods";
-import { byPerson, byService, currencies, filterQuery, readFilters, shown, sums } from "@/lib/commissions/report";
+import { byPerson, byService, csvLink, currencies, filterQuery, readFilters, shown, sums } from "@/lib/commissions/report";
 import { COMMISSION_SETTINGS_PATH, COMMISSIONS_PATH, money } from "@/lib/commissions/words";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { Filters } from "./Filters";
 import { loadOwnerPage } from "./load";
-import { OwnerOnly, Section, StatementRows, TABLE, TABLE_BOX, TD, TD_NUM, TH, TH_NUM, Totals } from "./parts";
+import { OwnerOnly, Section, StatementRows, TABLE, TABLE_BOX, TD, TD_NUM, TH, TH_NUM, Totals, Unlinked } from "./parts";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Commissions" };
 
+const STATEMENTS = 24;
+const toPay = (s: Statement) => s.due_cents > 0 && !s.payment;
+
 export default async function CommissionsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const page = await loadOwnerPage();
+  const page = await loadOwnerPage(await requirePractitionerWithStudio());
   if (!page) return <OwnerOnly />;
-  const { source, book, team, services, names } = page;
+  const { studio, source, book, team, services, names } = page;
   const f = readFilters(await searchParams, source.today, { practitioners: team.map((p) => p.id), services: services.map((s) => s.id) });
   const waiting = new Set(book.reviews.map((r) => r.visit)).size;
   const query = filterQuery(f);
   const all = currencies(source, book);
+  const narrowed = f.service !== null || f.state !== null;
+  const statements = source.statements.filter((s) => !f.practitioner || s.practitioner_id === f.practitioner)
+    .sort((a, b) => Number(toPay(b)) - Number(toPay(a)) || (a.period_end < b.period_end ? 1 : a.period_end > b.period_end ? -1 : 0));
 
   return (
     <div className="flex flex-col gap-8">
@@ -47,14 +54,14 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
         const label = `${periodLabel(f.period)}${all.length > 1 ? `, ${code}` : ""}`;
         return (
           <div key={currency} className="flex flex-col gap-8" data-testid={`commissions-${currency}`}>
-            <Section id={`totals-${currency}`} title={label} action={<a href={`${COMMISSIONS_PATH}/export.csv${query}`} className="inline-flex min-h-[44px] items-center text-sm font-medium text-fg underline">Download CSV</a>}>
+            <Section id={`totals-${currency}`} title={label} action={<a href={csvLink(COMMISSIONS_PATH, query, studio.id)} className="inline-flex min-h-[44px] items-center text-sm font-medium text-fg underline">Download CSV</a>}>
               <Totals label={`Totals for ${label}`} facts={[
                 { label: "Commission", value: money(s.commission, currency), strong: true, note: code },
                 { label: "Counts toward commission", value: money(s.qualifying, currency), note: "After discounts, refunds and tax" },
                 { label: "Adjustments and refunds", value: money(s.adjustments, currency), note: "Already in the commission" },
                 { label: "Pending", value: money(s.pending, currency), note: "Not finished or not confirmed" },
-                { label: "Paid to practitioners", value: money(t.paid, currency), note: "In these dates" },
-                { label: "Still to pay", value: money(t.outstanding, currency), note: "All dates" },
+                { label: "Paid to practitioners", value: money(t.paid, currency), note: narrowed ? "In these dates, all services" : "In these dates" },
+                { label: "Still to pay", value: money(t.outstanding, currency), note: t.overpaid ? `All dates. Another ${money(t.overpaid, currency)} comes off later pay` : "All dates" },
               ]} />
             </Section>
 
@@ -78,7 +85,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                           <td className={`${TD_NUM} max-md:hidden`}>{money(r.pending, currency)}</td>
                           <td className={`${TD_NUM} font-medium`}>{money(r.commission, currency)}</td>
                           <td className={`${TD_NUM} max-md:hidden`}>{money(r.paid, currency)}</td>
-                          <td className={TD_NUM}>{money(r.outstanding, currency)}</td>
+                          <td className={TD_NUM}>{money(r.outstanding, currency)}{r.overpaid > 0 && <span className="block text-xs text-fg-muted">{money(r.overpaid, currency)} to come off</span>}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -86,6 +93,8 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
                 </div>
               )}
             </Section>
+
+            <Unlinked list={source.unlinked} currency={currency} period={f.period} />
 
             {entries.length > 0 && (
               <Section id={`services-${currency}`} title="By service">
@@ -110,7 +119,8 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
       })}
 
       <Section id="statements" title="Statements">
-        <StatementRows names={names} statements={[...source.statements].filter((s) => !f.practitioner || s.practitioner_id === f.practitioner).sort((a, b) => (a.period_end < b.period_end ? 1 : a.period_end > b.period_end ? -1 : 0)).slice(0, 24)} />
+        <StatementRows names={names} statements={statements.slice(0, STATEMENTS)} />
+        {statements.length > STATEMENTS && <p className="text-sm text-fg-muted">Showing {STATEMENTS} of {statements.length}, the ones to pay first. Open a practitioner to see all of theirs.</p>}
       </Section>
     </div>
   );

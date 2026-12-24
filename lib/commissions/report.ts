@@ -1,5 +1,6 @@
 import { totals, total, type Book, type Entry, type Source, type Statement, type Totals } from "./book";
 import type { Currency } from "./money";
+import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 import { addDays, isDay, lastOfMonth, periodOf, type Period } from "./periods";
 
 export const RANGES = ["this-month", "last-month", "this-week", "last-week", "custom"] as const;
@@ -7,9 +8,9 @@ export type Range = (typeof RANGES)[number];
 export const RANGE_LABEL: Record<Range, string> = { "this-month": "This month", "last-month": "Last month", "this-week": "This week", "last-week": "Last week", custom: "Custom dates" };
 export const STATES = ["open", "to-pay", "paid"] as const;
 export type State = (typeof STATES)[number];
-export const STATE_LABEL: Record<State, string> = { open: "Not in a statement yet", "to-pay": "In a statement to pay", paid: "In a paid statement" };
+export const STATE_LABEL: Record<State, string> = { open: "Not in a statement yet", "to-pay": "In a statement to pay", paid: "In a settled statement" };
 
-export type Filters = { range: Range; period: Period; practitioner: string | null; service: string | null; state: State | null };
+export type Filters = { range: Range; period: Period; practitioner: string | null; service: string | null; state: State | null; notice?: string };
 type Params = Record<string, string | string[] | undefined>;
 const one = (v: string | string[] | undefined) => (typeof v === "string" ? v : undefined);
 const MAX_DAYS = 1096;
@@ -20,14 +21,15 @@ export function readFilters(params: Params, today: string, known: { practitioner
   const from = one(params.from), to = one(params.to);
   const month = periodOf(today, "month", today), week = periodOf(today, "week", "2024-01-01");
   let period = month;
+  let notice: string | undefined;
   if (range === "custom") {
     if (isDay(from) && isDay(to) && from <= to && to <= addDays(from, MAX_DAYS)) period = { start: from, end: to };
-    else range = "this-month";
+    else { range = "this-month"; notice = isDay(from) && isDay(to) && from <= to ? "Dates can cover up to three years. Showing this month." : "Those dates couldn't be read. Showing this month."; }
   } else if (range === "last-month") { const end = addDays(month.start, -1); period = { start: `${end.slice(0, 7)}-01`, end: lastOfMonth(end) }; }
   else if (range === "this-week") period = week;
   else if (range === "last-week") period = { start: addDays(week.start, -7), end: addDays(week.start, -1) };
   const who = one(params.who), service = one(params.service), state = one(params.state) as State | undefined;
-  return { range, period, practitioner: who && known.practitioners.includes(who) ? who : null, service: service && known.services.includes(service) ? service : null, state: state && STATES.includes(state) ? state : null };
+  return { range, period, practitioner: who && known.practitioners.includes(who) ? who : null, service: service && known.services.includes(service) ? service : null, state: state && STATES.includes(state) ? state : null, ...(notice ? { notice } : {}) };
 }
 
 export function filterQuery(f: Pick<Filters, "range" | "period" | "practitioner" | "service" | "state">, change: Partial<Filters> = {}): string {
@@ -41,6 +43,8 @@ export function filterQuery(f: Pick<Filters, "range" | "period" | "practitioner"
   const s = q.toString();
   return s ? `?${s}` : "";
 }
+
+export const csvLink = (base: string, query: string, studioId: string) => `${base}/export.csv${query}${query ? "&" : "?"}${PAGE_STUDIO_PARAM}=${studioId}`;
 
 export function stateOf(e: Entry, statements: ReadonlyMap<string, Statement>): State {
   const s = e.statement ? statements.get(e.statement) : undefined;
@@ -62,13 +66,13 @@ export function sums(entries: readonly Entry[]): Sums {
   return { qualifying: real.reduce((n, e) => n + e.qualifying, 0), earned, adjustments: commission - earned, commission, pending: total(entries.filter((e) => e.pending)) };
 }
 
-export type PersonRow = Sums & { id: string; paid: number; outstanding: number };
+export type PersonRow = Sums & { id: string; paid: number; outstanding: number; overpaid: number };
 export function byPerson(source: Source, book: Book, currency: Currency, entries: readonly Entry[], period: Period): PersonRow[] {
   const ids = new Set([...entries.map((e) => e.practitioner), ...book.entries.filter((e) => e.currency === currency && !e.pending).map((e) => e.practitioner)]);
   return [...ids].map((id) => {
     const all = totals(source, book, currency, period, id);
-    return { id, ...sums(entries.filter((e) => e.practitioner === id)), paid: all.paid, outstanding: all.outstanding };
-  }).filter((r) => r.commission || r.pending || r.paid || r.outstanding || r.qualifying);
+    return { id, ...sums(entries.filter((e) => e.practitioner === id)), paid: all.paid, outstanding: all.outstanding, overpaid: all.overpaid };
+  }).filter((r) => r.commission || r.pending || r.paid || r.outstanding || r.overpaid || r.qualifying);
 }
 
 export type ServiceRow = Sums & { name: string };
@@ -91,10 +95,11 @@ export function currencies(source: Source, book: Book): Currency[] {
 export function nextPeriod(source: Source, book: Book, practitioner: string, currency: Currency): Period {
   const { period_kind: kind, period_anchor: anchor } = source.settings;
   const closed = book.closedThrough.get(`${practitioner}|${currency}`);
+  // Constraint: a period with nothing in it is passed over, so a quiet month never blocks the ones after it.
   const first = book.entries.find((e) => e.practitioner === practitioner && e.currency === currency && !e.pending && e.statement === null);
-  const from = closed ? addDays(closed, 1) : first?.on ?? source.today;
-  const p = periodOf(from > source.today ? source.today : from, kind, anchor);
-  return closed && p.start <= closed ? { start: addDays(closed, 1), end: p.end < addDays(closed, 1) ? addDays(closed, 1) : p.end } : p;
+  const from = first?.on ?? (closed && closed >= source.today ? addDays(closed, 1) : source.today);
+  const p = periodOf(from, kind, anchor);
+  return closed && p.start <= closed ? { start: addDays(closed, 1), end: p.end } : p;
 }
 
 export function linesCsvRows(entries: readonly Entry[], names: ReadonlyMap<string, string>, steps: (e: Entry) => string[], title: (e: Entry) => string, services: ReadonlyMap<string, string>) {

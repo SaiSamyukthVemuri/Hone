@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import { workOut, type ContributionSet, type Visit } from "@/lib/commissions/engine";
 import { parsePercent, percentText } from "@/lib/commissions/input";
+import type { Currency } from "@/lib/commissions/money";
 import type { Agreement } from "@/lib/commissions/rules";
 import { money } from "@/lib/commissions/words";
 import { saveContributionsAction, type ContributionInput } from "../actions";
@@ -20,7 +21,7 @@ function suggestion(v: Visit): ContributionInput | null {
   return { visit: v.id, expected_version: v.set?.version ?? 0, mode: "own_rates", pool_bps: null, split: "time", reason: null, people: people.map((p) => ({ who: p.who, minutes: p.minutes, share_bps: null })) };
 }
 
-export function PeopleReview({ rows, team, agreements, single = false }: { rows: ReviewVisit[]; team: Person[]; agreements: Agreement[]; single?: boolean }) {
+export function PeopleReview({ rows, team, agreements, currency, single = false }: { rows: ReviewVisit[]; team: Person[]; agreements: Agreement[]; currency: Currency | null; single?: boolean }) {
   const router = useRouter();
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [editing, setEditing] = useState<string | null>(single ? rows[0]?.visit.id ?? null : null);
@@ -76,7 +77,7 @@ export function PeopleReview({ rows, team, agreements, single = false }: { rows:
                 </div>
                 {!single && <Button size="sm" aria-expanded={open} onClick={() => { setMessage(null); setEditing(open ? null : r.visit.id); }}>{open ? "Close" : "Change"}</Button>}
               </div>
-              {open && <PeopleEditor key={r.visit.set?.version ?? 0} visit={r.visit} team={team} agreements={agreements} pending={pending} onSave={(i) => save([i])} />}
+              {open && <PeopleEditor key={r.visit.set?.version ?? 0} visit={r.visit} team={team} agreements={agreements} currency={currency} pending={pending} onSave={(i) => save([i])} />}
             </li>
           );
         })}
@@ -87,7 +88,7 @@ export function PeopleReview({ rows, team, agreements, single = false }: { rows:
 
 type Row = { who: string; minutes: string; share: string };
 
-function PeopleEditor({ visit, team, agreements, pending, onSave }: { visit: Visit; team: Person[]; agreements: Agreement[]; pending: boolean; onSave: (i: ContributionInput) => void }) {
+function PeopleEditor({ visit, team, agreements, currency, pending, onSave }: { visit: Visit; team: Person[]; agreements: Agreement[]; currency: Currency | null; pending: boolean; onSave: (i: ContributionInput) => void }) {
   const set = visit.set;
   const from = set?.people ?? (visit.chart.length > 0 ? visit.chart : visit.booked ? [{ who: visit.booked, minutes: visit.elapsed }] : []);
   const [rows, setRows] = useState<Row[]>(() => (from.length ? from : [{ who: "", minutes: visit.elapsed }]).map((p) => ({ who: p.who, minutes: p.minutes ? String(p.minutes) : "", share: "share_bps" in p && p.share_bps != null ? percentText(p.share_bps) : "" })));
@@ -109,8 +110,10 @@ function PeopleEditor({ visit, team, agreements, pending, onSave }: { visit: Vis
     : split === "custom" && people.reduce((n, p) => n + (p.share_bps ?? 0), 0) !== 10000 ? "The shares must add up to exactly 100%."
     : null;
   const draft: ContributionSet = { version: (set?.version ?? 0) + 1, mode, pool_bps, split, people };
-  const result = problem ? null : workOut({ visits: [{ ...visit, status: "completed", refund_unclear: false, set: draft }], agreements, currency: null });
-  const amount = (who: string) => { const ls = result?.lines.filter((l) => l.practitioner === who) ?? []; return ls.length ? money(ls.reduce((n, l) => n + l.amount, 0), ls[0].currency) : null; };
+  const result = problem ? null : workOut({ visits: [{ ...visit, status: "completed", refund_unclear: false, set: draft }], agreements, currency });
+  const lines = result?.lines.filter((l) => !l.pending) ?? [];
+  const stepped = lines.some((l) => l.detail.month);
+  const amount = (who: string) => { const ls = lines.filter((l) => l.practitioner === who); return ls.length ? `${stepped ? "About " : ""}${money(ls.reduce((n, l) => n + l.amount, 0), ls[0].currency)}` : null; };
 
   return (
     <form data-testid="people-editor" className="flex flex-col gap-4 rounded-lg bg-surface-sunken p-4" onSubmit={(e) => {
@@ -158,6 +161,7 @@ function PeopleEditor({ visit, team, agreements, pending, onSave }: { visit: Vis
         </>
       )}
       {!several && result && amount(rows[0].who) && <p className="text-fg">Commission on this visit: <span className="font-medium tabular-nums">{amount(rows[0].who)}</span></p>}
+      {stepped && <p className="text-fg-muted">This rate has steps, so the exact amount depends on the rest of the month.</p>}
       {set && <FieldLabel label="Reason for the change" required hint="Kept in the history."><input maxLength={500} autoComplete="off" value={reason} onChange={(e) => { setError(null); setReason(e.target.value); }} className={fieldControlClass()} /></FieldLabel>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" pending={pending} busyLabel="Saving…">Save who did it</Button>

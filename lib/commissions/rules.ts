@@ -9,7 +9,8 @@ export type Pay =
   | { type: "percent"; bps: number }
   | { type: "tiers"; tiers: Tier[] }
   | { type: "fixed"; cents: number; earned: "completed" | "paid" }
-  | { type: "none" };
+  | { type: "none" }
+  | { type: "studio" };
 export type AppliesTo = { all: true } | { services: string[] } | { modalities: CommissionModality[] };
 export type Rule = { id: string; for: AppliesTo; pay: Pay };
 
@@ -30,7 +31,7 @@ export function commissionOn(pay: Pay, counted: number): number {
   if (pay.type === "percent") return percentOf(counted, pay.bps);
   // Constraint: a set amount is never more than the money behind it.
   if (pay.type === "fixed") return Math.min(pay.cents, counted);
-  if (pay.type === "none") return 0;
+  if (pay.type === "none" || pay.type === "studio") return 0;
   let weighted = 0;
   pay.tiers.forEach((t, i) => {
     const slice = Math.min(counted, pay.tiers[i + 1]?.from_cents ?? Infinity) - t.from_cents;
@@ -48,13 +49,19 @@ export function ruleFor(rules: readonly Rule[], visit: { serviceId: string | nul
   return rule;
 }
 
-// Constraint: the version starting latest wins, so a temporary rate ends by itself and the earlier one returns.
+export const FROM_THE_START = "2000-01-01";
+
+export const replacedBy = (agreements: readonly Agreement[], a: Agreement): Agreement | null =>
+  agreements.filter((n) => n.practitioner_id === a.practitioner_id && n.version > a.version && n.effective_from <= a.effective_from).sort((x, y) => x.version - y.version)[0] ?? null;
+
+// Constraint: a new version replaces older ones starting that day or later; when it ends, the one before returns.
 export function agreementOn(agreements: readonly Agreement[], practitionerId: string, day: string): Agreement | null {
   const pick = (who: string | null) =>
     agreements
-      .filter((a) => a.practitioner_id === who && a.effective_from <= day && (a.effective_to === null || a.effective_to >= day))
-      .sort((a, b) => (a.effective_from === b.effective_from ? b.version - a.version : a.effective_from < b.effective_from ? 1 : -1))[0] ?? null;
-  return pick(practitionerId) ?? pick(null);
+      .filter((a) => a.practitioner_id === who && a.effective_from <= day && (a.effective_to === null || a.effective_to >= day) && !replacedBy(agreements, a))
+      .sort((a, b) => b.version - a.version)[0] ?? null;
+  const own = pick(practitionerId);
+  return own && own.rules[0]?.pay.type !== "studio" ? own : pick(null);
 }
 
 const whole = (n: unknown, max: number): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= max;
@@ -73,6 +80,7 @@ export function ruleProblems(rules: readonly Rule[]): string[] {
       seen.add(k);
     }
     const p = r.pay;
+    if (p.type === "studio" && (rules.length !== 1 || !("all" in r.for))) out.add("The rate for everyone can't be mixed with special rates. Remove them first.");
     if (p.type === "percent" && !whole(p.bps, 10000)) out.add("A rate must be between 0% and 100%.");
     if (p.type === "fixed" && !whole(p.cents, 200000)) out.add("A set amount must be between $0 and $2,000.");
     if (p.type === "tiers") {

@@ -44,6 +44,7 @@ export function SettingsForm({ initial, first, startLocked }: { initial: Setting
         )}
       </div>
       <SwitchRow label="Practitioners can see their own earnings" description="Each person sees only their own amounts and statements. Front desk staff never see commissions." checked={form.practitionerAccess} onChange={(e) => set({ practitionerAccess: e.target.checked })} />
+      {first && <p className="text-sm text-fg-muted">You start with no commission on your own treatments. You can change that after this.</p>}
       <div className="flex flex-wrap items-center gap-3">
         <Button type="submit" variant={first ? "primary" : "secondary"} pending={pending} busyLabel="Saving…">{first ? "Turn on commissions" : "Save"}</Button>
         {message && <p role={message.ok ? "status" : "alert"} className={message.ok ? "text-sm text-fg-muted" : "text-sm text-danger-fg"}>{message.text}</p>}

@@ -19,6 +19,7 @@ export const PERIOD_KIND_LABEL = { month: "Every month", half_month: "Twice a mo
 export function describePay(pay: Pay, currency: Currency): string {
   if (pay.type === "percent") return percent(pay.bps);
   if (pay.type === "none") return "No commission";
+  if (pay.type === "studio") return "Uses the rate for everyone";
   if (pay.type === "fixed") return `${money(pay.cents, currency)} per visit, ${pay.earned === "completed" ? "once it's finished" : "once it's paid"}`;
   return pay.tiers.map((t, i) => (i === 0 ? percent(t.bps) : `${percent(t.bps)} above ${money(t.from_cents, currency)} in a month`)).join(", then ");
 }
@@ -42,6 +43,7 @@ export const REVIEW_COPY: Record<ReviewReason, { title: string; fix: "people" | 
   no_chart: { title: "No chart says who did the treatment.", fix: "people" },
   confirm_people: { title: "The chart and the booking name different people.", fix: "people" },
   minutes_missing: { title: "More than one person charted, and some minutes are missing.", fix: "people" },
+  no_currency: { title: "Choose your payment currency in Settings first, so this set amount has one.", fix: "money" },
   no_agreement: { title: "This person has no commission rate for the day of the visit.", fix: "agreement" },
   not_done: { title: "Money was collected, but the visit isn't marked as completed.", fix: "visit" },
   money_unclear: { title: "The payments and refunds on this visit don't add up.", fix: "money" },
@@ -66,9 +68,8 @@ export function entrySteps(e: Entry, own = false): string[] {
   const c = e.currency;
   const out: string[] = [];
   if (e.kind === "correction" && e.visit !== null) {
-    out.push(`First counted: ${signed(d.was ?? 0, c)}`, `Counted now: ${signed(d.now ?? 0, c)}`);
-    if (d.first_on) out.push(`For ${d.first_on}, in a statement that was already final`);
-    return out;
+    if (!d.was) return [`Counted now: ${signed(d.now ?? 0, c)}`, ...(d.first_on ? [`For ${d.first_on}. The statement for that day was already final, so it goes in this one`] : [])];
+    return [`First counted: ${signed(d.was, c)}`, `Counted now: ${signed(d.now ?? 0, c)}`, ...(d.first_on ? [`For ${d.first_on}, in a statement that was already final`] : [])];
   }
   if (e.visit === null) return d.reason ? [d.reason] : [];
   const shared = d.share !== undefined;

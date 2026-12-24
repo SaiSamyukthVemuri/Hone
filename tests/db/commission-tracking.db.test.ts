@@ -1,8 +1,14 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { draftStatement, openBook, statementLines, totals, type Source } from "@/lib/commissions/book";
+import { ownPart } from "@/lib/commissions/own-source";
+import { nextPeriod } from "@/lib/commissions/report";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
+
+vi.mock("server-only", () => ({}));
+vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => true }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { throw new Error("unused"); } }));
 
 type Studio = { id: string; owner: string; ownerUser: string; dov: string; dovUser: string; noa: string; noaUser: string; client: string; service: string };
 const studios: string[] = [];
@@ -376,6 +382,69 @@ describe("records that must not break or move commission", () => {
   });
 });
 
+describe("found by the second independent review", () => {
+  it("a month with nothing in it can be passed over", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, PCT(4000));
+    await recorded(t, await visit(t, t.dov, "2026-03-10"), 10000, "2026-03-10T16:00:00Z");
+    expect((await finalize(t, t.dov, "2026-03-31")).result).toBe("finalized");
+    await recorded(t, await visit(t, t.dov, "2026-05-10"), 20000, "2026-05-10T16:00:00Z");
+    const src = (await read(t.ownerUser, t))!;
+    expect(nextPeriod(src, openBook(src), t.dov, "cad")).toEqual({ start: "2026-05-01", end: "2026-05-31" });
+    expect((await finalize(t, t.dov, "2026-05-31")).result).toBe("finalized");
+    expect(commission((await read(t.ownerUser, t))!, t.dov).outstanding).toBe(12000);
+  });
+  it("both versions of the studio currency command still work with these tables present", async () => {
+    const t = await studio();
+    const v2 = (country: string, cur: string) => adminQuery(`select out_result from public.initialize_studio_payment_jurisdiction_from_history_v2($1,$2,$3,'harness','test','ref-1',true)`, [t.id, country, cur]);
+    await enable(t);
+    await word(t.ownerUser, `public.add_commission_adjustment($1,$2,'cad','bonus',5000,'2026-03-01','Extra day',null,$3)`, [t.id, t.dov, randomUUID()]);
+    expect((await v2("US", "usd")).rows[0].out_result).toBe("refused_currency_history");
+    expect((await v2("CA", "cad")).rows[0].out_result).toBe("initialized");
+    expect((await adminQuery(`select out_result from public.initialize_studio_payment_jurisdiction_from_history($1,'CA','cad','harness','test','ref-1',true)`, [(await studio()).id])).rows[0].out_result).toBe("initialized");
+  });
+  it("a card payment with no visit on the calendar isn't counted, and the owner is told", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, PCT(4000));
+    const v = await visit(t, t.dov, "2026-03-10");
+    const c = await card(t, v, 30000, "2026-03-10T16:00:00Z");
+    await raw(`update public.sessions set appointment_id = null where appointment_id = $1`, [v]);
+    await raw(`update public.payment_charge_attempts set appointment_id = null where id = $1`, [c]);
+    const src = (await read(t.ownerUser, t))!;
+    expect(src.unlinked).toEqual([{ on: "2026-03-10", cents: 30000, currency: "cad" }]);
+    expect(commission(src).commission).toBe(0);
+  });
+  it("the owner starts with no commission, as a version they can change", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, null, PCT(4000));
+    await recorded(t, await visit(t, t.owner, "2026-03-10"), 100000, "2026-03-10T16:00:00Z");
+    let src = (await read(t.ownerUser, t))!;
+    expect([commission(src).commission, openBook(src).reviews]).toEqual([0, []]);
+    expect(await agree(t, t.owner, ALL({ type: "studio" }), { version: 1 })).toBe("saved");
+    src = (await read(t.ownerUser, t))!;
+    expect(commission(src, t.owner).commission).toBe(40000);
+    expect(await enable(t, { rev: 1 })).toBe("saved");
+    expect((await read(t.ownerUser, t))!.agreements).toHaveLength(3);
+    expect(await agree(t, null, ALL({ type: "studio" }), { version: 1 })).toBe("invalid_rules");
+  });
+  it("a set amount in a statement must be the one in the agreement", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, PCT(4000));
+    const v = await visit(t, t.dov, "2026-03-10");
+    await recorded(t, v, 10000, "2026-03-10T16:00:00Z");
+    const src = (await read(t.ownerUser, t))!;
+    const agreement = src.agreements.find((a) => a.practitioner_id === t.dov)!.id;
+    const line = (amount: number) => [{ key: `done:${v}|${t.dov}`, on: "2026-03-10", kind: "earned", visit: v, agreement, qualifying: 0, amount, detail: { type: "completed" } }];
+    expect((await finalize(t, t.dov, "2026-03-31", { lines: line(200000) })).result).toBe("invalid");
+    expect(await agree(t, t.dov, ALL({ type: "fixed", cents: 2500, earned: "completed" }), { version: 1 })).toBe("saved");
+    expect((await finalize(t, t.dov, "2026-03-31")).result).toBe("finalized");
+  });
+});
+
 describe("who can see what", () => {
   let t: Studio;
   const TABLES = ["commission_settings", "commission_agreements", "visit_contribution_sets", "visit_contributions", "commission_statements", "commission_statement_lines", "commission_adjustments", "commission_payments", "commission_events"];
@@ -399,16 +468,15 @@ describe("who can see what", () => {
       if (rev === 1) { expect(await own(t, t.dov)).toBeNull(); expect(await enable(t, { rev: 1, access: true })).toBe("saved"); }
     }
   });
-  it("the server gets their own visits only: no colleague's rate, statement or visit, and no client", async () => {
-    const mine = (await own(t, t.dov))!;
-    expect(mine.visits).toHaveLength(1);
-    expect(mine.visits[0].client_id).toBeNull();
-    expect(mine.fingerprint).toBeNull();
-    expect(mine.statements.map((x) => x.practitioner_id)).toEqual([t.dov]);
-    expect(mine.agreements.map((a) => a.practitioner_id)).toEqual([null, t.dov]);
-    expect(JSON.stringify(mine)).not.toContain(t.noa);
-    const booked = await visit(t, t.dov, "2026-03-12", [{ who: t.noa, minutes: 30 }]);
-    expect((await own(t, t.dov))!.visits.map((v) => v.id)).not.toContain(booked);
+  it("the server's copy becomes only their own: no colleague, no client, and the owner's exact amounts", async () => {
+    const all = (await own(t, t.dov))!;
+    expect(all.fingerprint).toBeUndefined();
+    const mine = ownPart(all, t.dov);
+    expect(mine.source.visits).toHaveLength(1);
+    expect(mine.source.statements.map((x) => x.practitioner_id)).toEqual([t.dov]);
+    expect(JSON.stringify([mine.source, mine.book.entries])).not.toContain(t.noa);
+    const owner = (await read(t.ownerUser, t))!;
+    expect(totals(mine.source, mine.book, "cad", null)).toEqual(totals(owner, openBook(owner), "cad", null, t.dov));
     expect(await own(t, other.dov)).toBeNull();
   });
   it("loses it when they leave, or when the owner turns it off", async () => {
@@ -433,7 +501,7 @@ describe("who can see what", () => {
     }
   });
   it("the inside helpers cannot be called directly", async () => {
-    for (const f of [`public.commission_visits('${t.id}', true, null)`, `public.commission_fingerprint('${t.id}', '[]')`, `public.commission_records('${t.id}', true, null)`, `public.commission_own_source('${t.id}', '${t.dov}', true)`, `public.commission_owner_actor('${t.id}')`, `public.commission_refusal('${t.id}')`])
+    for (const f of [`public.commission_visits('${t.id}', true)`, `public.commission_fingerprint('${t.id}', '[]')`, `public.commission_records('${t.id}', true)`, `public.commission_unlinked('${t.id}', true)`, `public.commission_own_source('${t.id}', '${t.dov}', true)`, `public.commission_owner_actor('${t.id}')`, `public.commission_refusal('${t.id}')`])
       await expect(asUser(t.ownerUser, (q) => q(`select ${f}`))).rejects.toThrow(/permission denied/);
   });
   it("erasing a studio erases its commission records", async () => {

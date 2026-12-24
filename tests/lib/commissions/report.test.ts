@@ -28,7 +28,9 @@ describe("filters live in the address", () => {
   it("falls back to this month and no filter for anything it doesn't know", () => {
     const want = { range: "this-month", period: { start: "2026-05-01", end: "2026-05-31" }, practitioner: null, service: null, state: null };
     for (const p of [{}, { range: "x" }, { range: "custom" }, { range: "custom", from: "2026-05-09", to: "2026-05-01" }, { range: "custom", from: "2026-02-31", to: "2026-05-01" }, { range: "custom", from: "1900-01-01", to: "2026-05-01" }, { who: "someone-else", service: "other", state: "all" }, { range: ["last-month", "this-week"] }])
-      expect(readFilters(p, "2026-05-15", KNOWN)).toEqual(want);
+      expect(readFilters(p, "2026-05-15", KNOWN)).toMatchObject(want);
+    expect(readFilters({ range: "custom", from: "2020-01-01", to: "2026-05-01" }, "2026-05-15", KNOWN).notice).toBe("Dates can cover up to three years. Showing this month.");
+    expect(readFilters({}, "2026-05-15", KNOWN).notice).toBeUndefined();
   });
   it("survives a round trip through the address", () => {
     const f = readFilters({ range: "custom", from: "2026-03-02", to: "2026-04-05", who: "b", service: "s1", state: "to-pay" }, "2026-05-15", KNOWN);
@@ -44,7 +46,7 @@ describe("report rows", () => {
   it("adds up the same way in the totals, by person and by service", () => {
     const entries = shown(s, book, "cad", f);
     expect(sums(entries)).toEqual({ qualifying: 30000, earned: 12000, adjustments: 0, commission: 12000, pending: 2000 });
-    expect(byPerson(s, book, "cad", entries, f.period)).toEqual([{ id: "a", qualifying: 30000, earned: 12000, adjustments: 0, commission: 12000, pending: 2000, paid: 0, outstanding: 14800 }]);
+    expect(byPerson(s, book, "cad", entries, f.period)).toEqual([{ id: "a", qualifying: 30000, earned: 12000, adjustments: 0, commission: 12000, pending: 2000, paid: 0, outstanding: 14800, overpaid: 0 }]);
     expect(byService(s, entries).map((r) => [r.name, r.commission])).toEqual([["No service", 8000], ["Electrolysis 60", 4000]]);
   });
   it("narrows by service, and leaves pending money out when asking about statements", () => {

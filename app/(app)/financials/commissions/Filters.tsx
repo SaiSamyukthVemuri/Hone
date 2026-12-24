@@ -36,6 +36,7 @@ export function Filters({ base, filters, people, services }: { base: string; fil
         </FieldLabel>
         <PendingSubmit className={buttonClasses()}>Show</PendingSubmit>
       </PendingGetForm>
+      {filters.notice && <p role="status" className="text-sm text-warning-fg">{filters.notice}</p>}
     </div>
   );
 }

@@ -63,7 +63,7 @@ test("a rate can't pass 100%, shows a preview, and warns before it changes visit
   await page.getByRole("button", { name: "Save rates" }).click();
   await expect(page.getByTestId("agreement-editor").getByRole("alert")).toContainText("between 0% and 100%");
   await rate.fill("50");
-  await page.getByLabel("Client pays, before tax and tip").fill("200");
+  await page.getByLabel("Client pays, before tax").fill("200");
   await expect(page.getByTestId("agreement-preview")).toContainText("$100.00");
   await shot(page, info, "rate-editor");
   await page.getByRole("button", { name: "Save rates" }).click();

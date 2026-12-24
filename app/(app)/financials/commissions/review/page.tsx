@@ -6,6 +6,7 @@ import { formatLocalDateLabel } from "@/lib/booking/tz";
 import type { Review } from "@/lib/commissions/engine";
 import { loadClientNames } from "@/lib/commissions/server";
 import { COMMISSION_SETTINGS_PATH, COMMISSIONS_PATH, REVIEW_COPY } from "@/lib/commissions/words";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { loadOwnerPage } from "../load";
 import { OwnerOnly, Section } from "../parts";
 import { PeopleReview, type ReviewVisit } from "./PeopleReview";
@@ -16,7 +17,7 @@ export const metadata = { title: "Visits that need an answer" };
 const PAGE = 50;
 
 export default async function ReviewPage({ searchParams }: { searchParams: Promise<{ visit?: string | string[] }> }) {
-  const page = await loadOwnerPage();
+  const page = await loadOwnerPage(await requirePractitionerWithStudio());
   if (!page) return <OwnerOnly />;
   const { studio, source, book, team, names } = page;
   const asked = (await searchParams).visit;
@@ -32,7 +33,7 @@ export default async function ReviewPage({ searchParams }: { searchParams: Promi
     const v = visits.get(id)!;
     return { visit: v, client: v.client_id ? clients.get(v.client_id) ?? null : null, day: formatLocalDateLabel(v.on), reason, held: book.held.has(id) };
   };
-  const shared = { team: team.filter((p) => p.active || source.visits.some((v) => v.booked === p.id)).map(({ id, name }) => ({ id, name })), agreements: source.agreements };
+  const shared = { team: team.filter((p) => p.active || source.visits.some((v) => v.booked === p.id)).map(({ id, name }) => ({ id, name })), agreements: source.agreements, currency: source.currency };
 
   return (
     <div className="flex flex-col gap-8">

@@ -27,7 +27,7 @@ function toDraft(r: Rule): RuleDraft {
 }
 
 function toPay(p: PayDraft): Pay | string {
-  if (p.type === "none") return { type: "none" };
+  if (p.type === "none" || p.type === "studio") return { type: p.type };
   if (p.type === "percent") { const bps = parsePercent(p.percent); return bps === null ? "Enter a rate between 0% and 100%." : { type: "percent", bps }; }
   if (p.type === "fixed") { const cents = parseMoney(p.amount); return cents === null ? "Enter the set amount, like 25.00." : { type: "fixed", cents, earned: p.earned }; }
   const tiers = p.tiers.map((t) => ({ from_cents: parseMoney(t.from), bps: parsePercent(t.percent) }));
@@ -46,7 +46,7 @@ function toRules(drafts: readonly RuleDraft[]): { rules: Rule[]; problem: string
   return { rules, problem: ruleProblems(rules)[0] ?? null };
 }
 
-function PayFields({ value, onChange, name }: { value: PayDraft; onChange: (p: PayDraft) => void; name: string }) {
+function PayFields({ value, onChange, name, canUseStudio = false }: { value: PayDraft; onChange: (p: PayDraft) => void; name: string; canUseStudio?: boolean }) {
   const set = (x: Partial<PayDraft>) => onChange({ ...value, ...x });
   return (
     <div className="flex flex-col gap-3">
@@ -57,6 +57,7 @@ function PayFields({ value, onChange, name }: { value: PayDraft; onChange: (p: P
             <option value="tiers">Percentage with steps</option>
             <option value="fixed">Set amount for each visit</option>
             <option value="none">No commission</option>
+            {canUseStudio && <option value="studio">The rate for everyone</option>}
           </select>
         </FieldLabel>
         {value.type === "percent" && (
@@ -139,17 +140,17 @@ export function AgreementEditor({ who, personName, version, initialRules, defaul
   return (
     <form data-testid="agreement-editor" className="flex flex-col gap-6" onSubmit={(e) => { e.preventDefault(); save(false); }}>
       <div className="grid gap-4 sm:grid-cols-2">
-        <FieldLabel label="Starts on" required hint={minFrom ? `The earliest day is ${minFrom}, after the last statement.` : "Visits from this day use these rates."}>
+        <FieldLabel label="Starts on" required hint={minFrom ? `The earliest day is ${minFrom}, after the last statement.` : "Visits from this day use these rates, in place of any version that starts then or later."}>
           <input type="date" required min={minFrom ?? undefined} value={from} onChange={(e) => { setFrom(e.target.value); setSaved(false); }} className={fieldControlClass()} />
         </FieldLabel>
-        <FieldLabel label="Ends on" hint="Leave empty to keep going. After a temporary rate ends, the earlier rate returns.">
+        <FieldLabel label="Ends on" hint="Leave empty to keep going. After a temporary rate ends, the rate before it returns.">
           <input type="date" min={from} value={to} onChange={(e) => { setTo(e.target.value); setSaved(false); }} className={fieldControlClass()} />
         </FieldLabel>
       </div>
 
       <fieldset className="flex flex-col gap-3">
         <legend className="mb-2 text-base font-medium text-fg">{special.length ? "Rate for everything else" : "Rate"}</legend>
-        <PayFields name="everything else" value={rest.pay} onChange={(pay) => change(rest.id, { pay })} />
+        <PayFields name="everything else" canUseStudio={who !== null && special.length === 0} value={rest.pay} onChange={(pay) => change(rest.id, { pay })} />
       </fieldset>
 
       <fieldset className="flex flex-col gap-3">
@@ -188,11 +189,11 @@ export function AgreementEditor({ who, personName, version, initialRules, defaul
       <section aria-labelledby="preview-heading" className="flex flex-col gap-3 rounded-lg border border-line bg-surface-sunken p-4">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <h3 id="preview-heading" className="text-base font-medium text-fg">Preview</h3>
-          <FieldLabel label="Client pays, before tax and tip">
+          <FieldLabel label="Client pays, before tax">
             <input inputMode="decimal" autoComplete="off" value={example} onChange={(e) => setExample(e.target.value)} className={fieldControlClass({ fullWidth: false, className: "w-32" })} />
           </FieldLabel>
         </div>
-        {problem || exampleCents === null ? <p className="text-sm text-fg-muted">{problem ?? "Enter an amount to see an example."}</p> : (
+        {rest.pay.type === "studio" ? <p className="text-sm text-fg-muted">This person goes back to the rate for everyone without their own.</p> : problem || exampleCents === null ? <p className="text-sm text-fg-muted">{problem ?? "Enter an amount to see an example."}</p> : (
           <ul className="divide-y divide-line text-sm" data-testid="agreement-preview">
             {rules.map((r) => (
               <li key={r.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 py-2">

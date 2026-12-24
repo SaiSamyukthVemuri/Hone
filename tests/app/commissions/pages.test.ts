@@ -2,14 +2,15 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { AVA, BEN, own, SERVICES, source, STUDIO, TEAM } from "./fixture";
+import { AVA, BEN, SERVICES, source, STUDIO, TEAM } from "./fixture";
 
 const S = vi.hoisted(() => ({ role: "owner", who: "", source: null as unknown, own: null as unknown, asked: [] as unknown[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error(`redirect:${to}`); }, notFound: () => { throw new Error("not-found"); }, useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/", useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { id: S.who, role: S.role, display_name: "Ava Test" }, studio: { id: STUDIO, name: "Sample Studio", timezone: "America/Toronto" } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { enabled: true, tracks_from: "2026-01-01", period_kind: "month", period_anchor: "2024-01-01", practitioner_access: false, revision: 3 }, error: null }) }) }) }) }) }));
-vi.mock("@/lib/commissions/own-source", () => ({ loadOwnSource: async (...a: unknown[]) => { S.asked.push(a); return S.own; } }));
+vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));
+vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: async (name: string, a: { p_studio_id: string; p_practitioner_id: string }) => { S.asked.push([name, a.p_studio_id, a.p_practitioner_id]); return { data: S.own, error: null }; } }) }));
 vi.mock("@/lib/commissions/server", async () => {
   const { openBook } = await import("@/lib/commissions/book");
   return {
@@ -39,7 +40,7 @@ describe("Business > Commissions", () => {
   it("keeps the chosen filters in every link and the download", async () => {
     const p = await page(`${B}/page`, q({ range: "last-month", who: AVA }));
     expect(p.text).toContain("April 2026");
-    expect(p.querySelector('a[href*="export.csv"]')?.getAttribute("href")).toBe(`/financials/commissions/export.csv?range=last-month&who=${AVA}`);
+    expect(p.querySelector('a[href*="export.csv"]')?.getAttribute("href")).toBe(`/financials/commissions/export.csv?range=last-month&who=${AVA}&page_studio=${STUDIO}`);
     expect((p.querySelector('select[name="who"] option[selected]') as HTMLOptionElement).value).toBe(AVA);
   });
   it("shows each calculation, the next statement and the client only to the owner", async () => {
@@ -95,9 +96,9 @@ describe("Settings > Commissions", () => {
 describe("a practitioner's own earnings", () => {
   it("shows their amounts and nothing that gives away a colleague's: no pool, no payment on a shared visit, no client, no other name", async () => {
     S.role = "practitioner";
-    S.own = own(AVA);
+    S.own = source();
     const p = await page("@/app/(app)/earnings/page", q());
-    expect(S.asked).toEqual([[STUDIO, AVA]]);
+    expect(S.asked).toEqual([["commission_own_source", STUDIO, AVA]]);
     expect(p.text).toContain("Commission$210.00");
     expect(p.text).toContain("Shared visit, your 60 min");
     expect(p.documentElement.outerHTML).not.toMatch(/\$300|\$400|pool|37%|Ben|client-|Sample Client/i);
@@ -105,11 +106,11 @@ describe("a practitioner's own earnings", () => {
   });
   it("opens only their own statement", async () => {
     S.role = "practitioner";
-    S.own = own(AVA);
+    S.own = source();
     const id = source().statements[0].id;
     expect((await page("@/app/(app)/earnings/statements/[id]/page", { params: Promise.resolve({ id }) })).text).toContain("$40.00");
     S.who = BEN;
-    S.own = own(BEN);
+    S.own = source();
     await expect(page("@/app/(app)/earnings/statements/[id]/page", { params: Promise.resolve({ id }) })).rejects.toThrow("not-found");
   });
   it("says so when the owner hasn't opened it", async () => {

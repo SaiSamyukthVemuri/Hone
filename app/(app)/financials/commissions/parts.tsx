@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 
 import { formatLocalDateLabel } from "@/lib/booking/tz";
 import { StatusPill } from "@/components/ui/status-pill";
-import type { Entry, Statement } from "@/lib/commissions/book";
+import type { Entry, Source, Statement } from "@/lib/commissions/book";
 import type { Currency } from "@/lib/commissions/money";
-import { periodLabel } from "@/lib/commissions/periods";
+import { periodLabel, type Period } from "@/lib/commissions/periods";
 import { COMMISSIONS_PATH, entrySteps, entryTitle, money } from "@/lib/commissions/words";
 
 export type Fact = { label: string; value: string; note?: string; strong?: boolean };
@@ -97,6 +97,16 @@ export function StatementRows({ statements, names, base = `${COMMISSIONS_PATH}/s
         </li>
       ))}
     </ul>
+  );
+}
+
+export function Unlinked({ list, currency, period }: { list: Source["unlinked"]; currency: Currency; period: Period }) {
+  const some = (list ?? []).filter((x) => x.currency === currency && x.on >= period.start && x.on <= period.end);
+  if (some.length === 0) return null;
+  return (
+    <p className="rounded-lg border border-line bg-surface p-4 text-sm text-fg" data-testid="commission-unlinked">
+      {some.length === 1 ? "1 card payment" : `${some.length} card payments`} in these dates, {money(some.reduce((n, x) => n + x.cents, 0), currency)}, {some.length === 1 ? "was" : "were"} taken without a visit on the calendar, so no commission is counted. If it&apos;s owed, add it as an adjustment.
+    </p>
   );
 }
 

@@ -8,6 +8,7 @@ import { isDay, type PeriodKind } from "@/lib/commissions/periods";
 import { monthProblem, ruleProblems, type Agreement, type Rule } from "@/lib/commissions/rules";
 import { loadSource } from "@/lib/commissions/server";
 import { COMMISSION_SETTINGS_PATH, COMMISSIONS_PATH } from "@/lib/commissions/words";
+import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
 export type SettingsInput = { revision: number; enabled: boolean; tracksFrom: string; periodKind: PeriodKind; anchor: string; practitionerAccess: boolean };
 
@@ -17,7 +18,7 @@ function refresh() {
 }
 
 export async function saveCommissionSettingsAction(input: SettingsInput): Promise<Outcome> {
-  const studio = await ownerStudio();
+  const studio = await ownerStudio(await getCurrentPractitionerWithStudio());
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isDay(input.tracksFrom)) return { ok: false, error: "Enter the day to start counting from." };
   if (!isDay(input.anchor)) return { ok: false, error: "Enter the first day of a pay period." };
@@ -58,16 +59,16 @@ function effectsOf(source: Source, next: Agreement): Effect[] {
 }
 
 export async function saveAgreementAction(input: AgreementInput): Promise<AgreementOutcome> {
-  const studio = await ownerStudio();
+  const studio = await ownerStudio(await getCurrentPractitionerWithStudio());
   if ("error" in studio) return { ok: false, error: studio.error };
   if ((input.who !== null && !isUuid(input.who)) || !isUuid(input.request)) return { ok: false, error: TRY_AGAIN };
   if (!isDay(input.from)) return { ok: false, error: "Enter the day these rates start." };
   if (input.to !== null && (!isDay(input.to) || input.to < input.from)) return { ok: false, error: "The end date must be on or after the start date." };
   if (!Array.isArray(input.rules)) return { ok: false, error: TRY_AGAIN };
-  const problem = ruleProblems(input.rules)[0] ?? monthProblem(input.rules, input.from, input.to);
-  if (problem) return { ok: false, error: problem };
   let effects: Effect[] = [];
   try {
+    const problem = ruleProblems(input.rules)[0] ?? monthProblem(input.rules, input.from, input.to);
+    if (problem) return { ok: false, error: problem };
     const source = await loadSource(studio.id);
     if (!source) return { ok: false, error: "Turn on commissions first." };
     effects = effectsOf(source, { id: "next", practitioner_id: input.who, version: input.version + 1, effective_from: input.from, effective_to: input.to, rules: input.rules });

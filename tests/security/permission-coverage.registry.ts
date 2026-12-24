@@ -381,8 +381,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     recordPaymentAction: "owner?(ownerStudio)",
     voidPaymentAction: "owner?(ownerStudio)",
   },
-  "app/(app)/financials/commissions/export.csv/route.ts": { GET: "owner?(ownerSession)" },
-  "app/(app)/financials/commissions/statements/[id]/export.csv/route.ts": { GET: "owner?(ownerSession)" },
+  "app/(app)/financials/commissions/export.csv/route.ts": { GET: "owner(self)" },
+  "app/(app)/financials/commissions/statements/[id]/export.csv/route.ts": { GET: "owner(self)" },
   // HON-137 slice B. ownerStudio() returns a refusal unless the signed-in practitioner is the owner AND the studio_taxes rollout is on
   // for that studio (the rollout read is the allowlisted service-role boolean); both run before any command is called.
   "app/(app)/settings/payments/tax-actions.ts": {
@@ -478,10 +478,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     recordProspectSmsConsentFormAction: "staff",
   },
   "app/(app)/settings/waitlist/follow-up-actions.ts": {
-    markHandledAction: "owner?(ownerSession)",
-    keepWithdrawalAction: "owner?(ownerSession)",
-    eraseAnswersAction: "owner?(ownerSession)",
-    linkAppointmentAction: "owner?(ownerSession)",
+    markHandledAction: "owner(self)",
+    keepWithdrawalAction: "owner(self)",
+    eraseAnswersAction: "owner(self)",
+    linkAppointmentAction: "owner(self)",
   },
   "app/(app)/settings/waitlist/invite-actions.ts": {
     inviteToBookAction: "staff",

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import type { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { commissionAccess } from "./server";
 
@@ -28,8 +28,9 @@ const REFUSED: Record<string, string> = {
 
 export type Outcome<T = object> = ({ ok: true } & T) | { ok: false; error: string };
 
-export async function ownerStudio(): Promise<{ id: string } | { error: string }> {
-  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+type Who = Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
+
+export async function ownerStudio({ practitioner, studio }: Who): Promise<{ id: string } | { error: string }> {
   if (practitioner.role !== "owner") return { error: NOT_YOURS };
   if (!(await commissionAccess(studio.id)).available) return { error: NOT_OPEN };
   return { id: studio.id };
