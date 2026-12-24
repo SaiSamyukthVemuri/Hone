@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { DASHBOARD_WITH_ROWS } from "../dashboard/helpers/dashboard-source";
 function read(rel: string): string {
   return readFileSync(path.resolve(__dirname, "../../../", rel), "utf8");
 }
@@ -9,7 +10,7 @@ const STUDIO_FORM = read("app/(app)/settings/calendar/StudioDisplayPreferencesFo
 const STUDIO_ACTION = read("app/(app)/settings/studio/actions.ts");
 const CAL_PAGE = read("app/(app)/calendar/page.tsx");
 const DAYCOL = read("app/(app)/calendar/DayColumn.tsx");
-const DASH = read("app/(app)/dashboard/page.tsx");
+const DASH = DASHBOARD_WITH_ROWS;
 const BLOCKS = read("app/(app)/settings/availability/TimedBlocksSection.tsx");
 describe("centralized helper (no ad-hoc formatting)", () => {
   it("exposes resolveTimeFormat + formatTimeForStudio + TimeFormat", () => {
@@ -45,7 +46,7 @@ describe("practitioner-facing surfaces use the preference", () => {
   });
   it("dashboard roster uses the preference", () => {
     expect(DASH).toMatch(/formatTimeForStudio\(new Date\(appt\.starts_at\), tz, timeFormat\)/);
-    expect(DASH).toMatch(/timeFormat=\{resolveTimeFormat\(studio\)\}/);
+    expect(DASH).toMatch(/rows=\{visibleAppointments\.map\(\(appt\) => \(\{[\s\S]*?\n\s+timeFormat: resolveTimeFormat\(studio\),\n/);
   });
   it("availability block DISPLAY uses the preference; the form INPUT stays 24h", () => {
     expect(BLOCKS).toMatch(/const time = formatTimeForStudio\(d, tz, format\)/);
