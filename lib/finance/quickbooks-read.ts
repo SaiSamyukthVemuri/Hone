@@ -9,8 +9,8 @@ import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
 
 import { buildStatement } from "./statement";
-import { readAppointmentsKeyset, readMoneyForAppointments, readVisitNames } from "./statement-money-read";
-import { parseQuickbooksRange, quickbooksRows, type QuickbooksRange, type QuickbooksRow, type QuickbooksVisit } from "./quickbooks-export";
+import { readAppointmentsKeyset, readAppointmentsWithMoneyBetween, readMoneyForAppointments, readVisitNames } from "./statement-money-read";
+import { parseQuickbooksRange, quickbooksRows, type QuickbooksDateBasis, type QuickbooksRange, type QuickbooksRow, type QuickbooksVisit } from "./quickbooks-export";
 
 export type QuickbooksExport =
   | { access: "refused" }
@@ -24,6 +24,7 @@ export async function loadQuickbooksExport(
   from: string | string[] | undefined,
   to: string | string[] | undefined,
   supabaseClient: SupabaseClient | undefined = undefined,
+  opts: { dateBasis?: QuickbooksDateBasis } = {},
 ): Promise<QuickbooksExport> {
   if (practitioner.role !== "owner") return { access: "refused" };
   const parsed = parseQuickbooksRange(from, to);
@@ -36,11 +37,12 @@ export async function loadQuickbooksExport(
   const startUtc = utcInstantFromLocal(range.startLocal, "00:00", studio.timezone).toISOString();
   const endUtc = utcInstantFromLocal(range.endLocalExclusive, "00:00", studio.timezone).toISOString();
 
-  const appts = await readAppointmentsKeyset(supabase, studio.id, { startUtc, endUtc });
+  const byTransaction = opts.dateBasis === "transaction";
+  const appts = byTransaction ? await readAppointmentsWithMoneyBetween(supabase, studio.id, { startUtc, endUtc }) : await readAppointmentsKeyset(supabase, studio.id, { startUtc, endUtc });
   if (!appts.ok) return appts.reason === "too_many_appointments" ? { access: "granted", ok: false, reason: "too_many_appointments" } : failed;
   if (appts.rows.length === 0) return { access: "granted", ok: true, range, currency: studioCurrency, rows: [] };
 
-  const money = await readMoneyForAppointments(supabase, studio.id, appts.rows.map((a) => a.id), { references: true });
+  const money = await readMoneyForAppointments(supabase, studio.id, appts.rows.map((a) => a.id), { references: true, timestamps: byTransaction });
   if (!money.ok) return failed;
   const statement = buildStatement({
     studioCurrency,
@@ -70,5 +72,6 @@ export async function loadQuickbooksExport(
       serviceName: a.serviceId ? serviceNames.get(a.serviceId) ?? null : null,
     });
   }
-  return { access: "granted", ok: true, range, currency: studioCurrency, rows: quickbooksRows(statement, visits) };
+  const rows = byTransaction ? quickbooksRows(statement, visits, { dateBasis: "transaction", timezone: studio.timezone, range }) : quickbooksRows(statement, visits);
+  return { access: "granted", ok: true, range, currency: studioCurrency, rows };
 }

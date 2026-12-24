@@ -1,5 +1,5 @@
 import type { PaymentCountry } from "@/lib/billing/payment-jurisdiction";
-import { addDays } from "@/lib/booking/tz";
+import { addDays, localDateString } from "@/lib/booking/tz";
 import { statementCsvLine } from "@/lib/finance/statement-csv";
 import type { MoneyVia, Statement, StatementBucket, StatementKind, StatementMoneyLine } from "@/lib/finance/statement";
 import { STATEMENT_MAX_SANE_MONTH, STATEMENT_MIN_MONTH } from "@/lib/finance/statement-period";
@@ -9,6 +9,15 @@ export const QUICKBOOKS_COLUMNS = ["Date", "Description", "Amount", "Client", "S
 export const QUICKBOOKS_MAX_DAYS = 366;
 
 export type QuickbooksRange = { startLocal: string; endLocalInclusive: string; endLocalExclusive: string };
+
+export type QuickbooksDateBasis = "visit" | "transaction";
+
+export function parseQuickbooksDateBasis(value: string | undefined | null): QuickbooksDateBasis | null {
+  if (value === undefined || value === null || value === "visit") return "visit";
+  return value === "transaction" ? "transaction" : null;
+}
+
+export type QuickbooksRowsOptions = { dateBasis: "transaction"; timezone: string; range?: Pick<QuickbooksRange, "startLocal" | "endLocalInclusive"> };
 
 const ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
 
@@ -62,31 +71,42 @@ export function quickbooksTotalsFromStatement(bucket: StatementBucket): { paymen
   return { paymentsCents, refundsCents, netCents: paymentsCents + refundsCents };
 }
 
-function rowsForLine(line: StatementMoneyLine, visit: QuickbooksVisit): QuickbooksRow[] {
+type DateOf = (visit: QuickbooksVisit, at: string | undefined) => string;
+
+function rowsForLine(line: StatementMoneyLine, visit: QuickbooksVisit, dateOf: DateOf): QuickbooksRow[] {
   if (typeof line.cents !== "number" || !Number.isInteger(line.cents) || line.cents <= 0) return [];
-  const base = { localDate: visit.localDate, clientName: visit.clientName, serviceName: visit.serviceName, reference: line.reference ?? null };
+  const base = { clientName: visit.clientName, serviceName: visit.serviceName, reference: line.reference ?? null };
   const payVia = PAYMENT_VIA[line.kind];
-  if (payVia) return [{ ...base, type: "Payment", cents: line.cents, method: payVia }];
+  if (payVia) return [{ ...base, localDate: dateOf(visit, line.at), type: "Payment", cents: line.cents, method: payVia }];
   if (line.kind === "refunded_card_session" || line.kind === "refunded_card_fee") {
     return [
-      { ...base, type: "Payment", cents: line.cents, method: "card" },
-      { ...base, type: "Refund", cents: -line.cents, method: "card", reference: line.refundReference ?? base.reference },
+      { ...base, localDate: dateOf(visit, line.at), type: "Payment", cents: line.cents, method: "card" },
+      { ...base, localDate: dateOf(visit, line.refundAt), type: "Refund", cents: -line.cents, method: "card", reference: line.refundReference ?? base.reference },
     ];
   }
-  if (line.kind === "refunded_partial") return [{ ...base, type: "Refund", cents: -line.cents, method: line.via ?? "other" }];
+  if (line.kind === "refunded_partial") return [{ ...base, localDate: dateOf(visit, line.at), type: "Refund", cents: -line.cents, method: line.via ?? "other" }];
   return [];
+}
+
+function transactionDate(timezone: string): DateOf {
+  return (_visit, at) => {
+    const t = at ? Date.parse(at) : Number.NaN;
+    if (!Number.isFinite(t)) throw new QuickbooksReconciliationError("a payment or refund has no recorded time");
+    return localDateString(new Date(t), timezone);
+  };
 }
 
 export class QuickbooksReconciliationError extends Error {}
 
-export function quickbooksRows(statement: Statement, visits: ReadonlyMap<string, QuickbooksVisit>): QuickbooksRow[] {
+export function quickbooksRows(statement: Statement, visits: ReadonlyMap<string, QuickbooksVisit>, opts?: QuickbooksRowsOptions): QuickbooksRow[] {
+  const dateOf: DateOf = opts ? transactionDate(opts.timezone) : (visit) => visit.localDate;
   const rows: QuickbooksRow[] = [];
   for (const v of statement.visits) {
     const info = visits.get(v.appointmentId);
     if (!info) throw new QuickbooksReconciliationError("visit without details");
     const payments: QuickbooksRow[] = [];
     const refunds: QuickbooksRow[] = [];
-    for (const line of v.lines) for (const r of rowsForLine(line, info)) (r.type === "Payment" ? payments : refunds).push(r);
+    for (const line of v.lines) for (const r of rowsForLine(line, info, dateOf)) (r.type === "Payment" ? payments : refunds).push(r);
     rows.push(...payments, ...refunds);
   }
   const want = quickbooksTotalsFromStatement(statement.all);
@@ -95,7 +115,13 @@ export function quickbooksRows(statement: Statement, visits: ReadonlyMap<string,
   if (statement.reconciliation.rowsWithoutAppointment !== 0 || paid !== want.paymentsCents || refunded !== want.refundsCents) {
     throw new QuickbooksReconciliationError("export does not reconcile with the statement");
   }
-  return rows;
+  if (!opts) return rows;
+  const inRange = (d: string) => !opts.range || (d >= opts.range.startLocal && d <= opts.range.endLocalInclusive);
+  return rows
+    .map((r, i) => ({ r, i }))
+    .filter(({ r }) => inRange(r.localDate))
+    .sort((a, b) => a.r.localDate.localeCompare(b.r.localDate) || a.i - b.i)
+    .map(({ r }) => r);
 }
 
 export type QuickbooksDateFormat = "MM/DD/YYYY" | "DD/MM/YYYY";
@@ -128,6 +154,7 @@ export function quickbooksCsv(rows: readonly QuickbooksRow[], currency: string, 
   return `${lines.join("\r\n")}\r\n`;
 }
 
-export function quickbooksCsvFileName(range: QuickbooksRange): string {
-  return `quickbooks-payments-${range.startLocal}-to-${range.endLocalInclusive}.csv`;
+export function quickbooksCsvFileName(range: QuickbooksRange, basis: QuickbooksDateBasis = "visit"): string {
+  const prefix = basis === "transaction" ? "quickbooks-payments-by-transaction-date" : "quickbooks-payments";
+  return `${prefix}-${range.startLocal}-to-${range.endLocalInclusive}.csv`;
 }
