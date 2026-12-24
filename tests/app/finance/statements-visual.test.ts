@@ -72,10 +72,10 @@ describe("the payment-method breakdown adds no rule: it regroups the lines and m
   });
 });
 describe("the client statement, restyled", () => {
-  it("shows a prominent total, the VERIFIED sentence unchanged, the visit count and the method list", () => {
+  it("shows a prominent total, the summary sentence naming each figure, the visit count and the method list", () => {
     const out = html(docFor([visit(), split]));
     expect(out).toMatch(/aria-hidden="true"[^>]*>\$120\.00<\/p>/);
-    expect(out).toMatch(/\$120\.00 paid<\/p>/);
+    expect(out).toMatch(/Gross collected \$120\.00 · Refunded \$0\.00 · Net collected \$120\.00<\/p>/);
     expect(out).toMatch(/2 visits/);
     expect(out).toMatch(/Collected by method/);
     expect(out).toMatch(/<span>Card<\/span><span[^>]*>\$100\.00<\/span>/);
@@ -84,10 +84,10 @@ describe("the client statement, restyled", () => {
   it("omits the breakdown entirely when no method can be shown, and never invents a balance", () => {
     const out = html(docFor([visit({ lines: [] })]));
     expect(out).not.toMatch(/Collected by method/);
-    expect(out).toMatch(/Balance due is not shown yet/);
-    expect(out).not.toMatch(/Balance due \$/);
+    expect(out).toMatch(/Balance owing is not shown yet/);
+    expect(out).not.toMatch(/Balance owing \$/);
     const breakdown = out.slice(out.indexOf("Full payment breakdown"), out.indexOf('aria-labelledby="cs-visits"'));
-    expect(breakdown).toMatch(/Balance due is not shown yet/);
+    expect(breakdown).toMatch(/Balance owing is not shown yet/);
   });
   it("each visit carries a readable status badge whose words are the unchanged state labels, and an expander with the rest", () => {
     const unpaid = visit({ appointmentId: "a2", localDate: "2026-11-19", lines: [] });
@@ -124,10 +124,10 @@ describe("the client statement, restyled", () => {
     expect(out).toMatch(/<span class="text-right">Collected<\/span>/);
     expect(out).toMatch(/rounded-xl border border-line/);
   });
-  it("still shows the off-document notice and the total-paid definition", () => {
+  it("still shows the off-document notice and the Net collected definition", () => {
     const out = html(docFor([visit()]), { offDocumentWithMoney: 2 });
     expect(out).toMatch(/2 upcoming bookings have payments recorded/);
-    expect(out).toMatch(/Total spend is money recorded as collected and kept/);
+    expect(out).toMatch(/Net collected is money recorded as collected and kept/);
   });
 });
 describe("presentation only: the views reach no loader, client, write, Stripe or mail layer", () => {

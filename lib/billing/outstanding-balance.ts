@@ -1,5 +1,5 @@
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
-import { divRoundHalfUp } from "@/lib/billing/tax/engine";
+import { taxOnRecordedFee, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
 
 export type OutstandingCard = {
   status: string | null;
@@ -15,7 +15,7 @@ export type OutstandingSettlement = {
   amountCents: number;
   currency?: string | null;
   taxCents?: number | null;
-  taxRateMilliPct?: number | null;
+  taxLines?: ReadonlyArray<RecordedTaxLine>;
 };
 
 export type OutstandingInput = {
@@ -81,12 +81,12 @@ export function outstandingForAppointment(input: OutstandingInput): Outstanding 
     return { kind: "amount_unavailable" };
   }
   if (input.quoteCents === 0) return { kind: "not_applicable" };
-  if (input.settlements.some((s) => (s.taxCents ?? 0) > 0 && typeof s.taxRateMilliPct !== "number")) {
-    return { kind: "amount_unavailable" };
+  let quoteTaxCents = 0;
+  for (const s of input.settlements) {
+    const tax = taxOnRecordedFee(input.quoteCents, s);
+    if (tax === null) return { kind: "amount_unavailable" };
+    quoteTaxCents = Math.max(quoteTaxCents, tax.taxCents);
   }
-  const rate = input.settlements.find((s) => typeof s.taxRateMilliPct === "number")?.taxRateMilliPct ?? null;
-  if (rate !== null && (!Number.isSafeInteger(rate) || rate < 0)) return { kind: "amount_unavailable" };
-  const quoteTaxCents = rate === null ? 0 : Number(divRoundHalfUp(BigInt(input.quoteCents) * BigInt(rate), 100000n));
 
   if ((input.unprovenMoney ?? []).length > 0) return { kind: "amount_unavailable" };
 

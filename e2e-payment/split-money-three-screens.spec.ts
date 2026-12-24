@@ -196,7 +196,7 @@ test("a genuinely unpaid bill still shows what is owed: $225 bill, $185 received
 
   await page.goto(`/financials/statements/${seed.clientId}`);
   await expect(page.getByTestId("statement-money-net")).toHaveText("$185.00");
-  await expect(page.locator("main")).toContainText("Balance due $40.00");
+  await expect(page.locator("main")).toContainText("Balance owing $40.00");
   await expect(page.locator("main")).toContainText("Part paid");
   await shots(page, "u3-statement");
 });
