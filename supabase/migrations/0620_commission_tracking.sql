@@ -309,7 +309,7 @@ begin
 end;
 $$;
 
--- Is commission tracking open to this studio, and may this person see their own earnings? It is part of the Studio plan, so
+-- Is commission tracking open to this studio? It is part of the Studio plan, so
 -- a studio that pays for Solo does not have it. A studio with no paid plan on record (complimentary, internal, test) is
 -- decided by the rollout alone.
 create function public.commission_available(p_studio_id uuid) returns boolean
@@ -317,14 +317,8 @@ language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$ select public.platform_rollout_enabled_for('commissions', p_studio_id)
             and not exists (select 1 from public.hone_team_seat_counts(p_studio_id) c where c.plan = 'solo') $$;
 
-create function public.commission_own_access(p_studio_id uuid, p_practitioner_id uuid) returns boolean
-language sql stable security definer set search_path = pg_catalog, pg_temp
-as $$
-  select public.commission_available(p_studio_id)
-     and exists (select 1 from public.commission_settings s where s.studio_id = p_studio_id and s.enabled and s.practitioner_access)
-     and exists (select 1 from public.practitioners p where p.id = p_practitioner_id and p.studio_id = p_studio_id and p.active and p.user_id = auth.uid());
-$$;
-
+-- Owners only. A practitioner's own earnings are worked out and trimmed on the server (commission_own_source), because the
+-- records behind a shared visit also show what a colleague earns.
 do $$
 declare t text;
 begin
@@ -337,20 +331,8 @@ begin
   end loop;
 end;
 $$;
-create policy commission_agreements_own_select on public.commission_agreements for select to authenticated
-  using (practitioner_id is not null and public.commission_own_access(studio_id, practitioner_id));
-create policy commission_statements_own_select on public.commission_statements for select to authenticated
-  using (public.commission_own_access(studio_id, practitioner_id));
-create policy commission_adjustments_own_select on public.commission_adjustments for select to authenticated
-  using (public.commission_own_access(studio_id, practitioner_id));
-create policy commission_statement_lines_own_select on public.commission_statement_lines for select to authenticated
-  using (exists (select 1 from public.commission_statements s where s.id = statement_id and s.studio_id = commission_statement_lines.studio_id
-                  and public.commission_own_access(s.studio_id, s.practitioner_id)));
-create policy commission_payments_own_select on public.commission_payments for select to authenticated
-  using (exists (select 1 from public.commission_statements s where s.id = statement_id and s.studio_id = commission_payments.studio_id
-                  and public.commission_own_access(s.studio_id, s.practitioner_id)));
+revoke all on sequence public.commission_events_id_seq from public, anon, authenticated, service_role;
 
 revoke execute on function public.commission_rules_valid(jsonb), public.commission_whole_between(jsonb, bigint, bigint), public.commission_history_guard(),
-  public.commission_available(uuid), public.commission_own_access(uuid, uuid) from public, anon, authenticated, service_role;
-grant execute on function public.commission_own_access(uuid, uuid) to authenticated;
+  public.commission_available(uuid) from public, anon, authenticated, service_role;
 commit;

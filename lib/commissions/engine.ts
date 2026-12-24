@@ -32,6 +32,8 @@ export type Visit = {
   chart: Person[];
   set: ContributionSet | null;
   events: MoneyEvent[];
+  /** Stripe reports a refund Hone hasn't recorded yet, so the amount kept isn't known. */
+  refund_unclear?: boolean;
 };
 
 export type LineDetail = {
@@ -61,13 +63,16 @@ export type Line = {
   pending: boolean;
   detail: LineDetail;
 };
-export type ReviewReason = "no_chart" | "minutes_missing" | "no_agreement" | "not_done" | "money_unclear";
+export type ReviewReason = "no_chart" | "minutes_missing" | "no_agreement" | "not_done" | "money_unclear" | "refund_unclear" | "confirm_people";
 export type Review = { visit: string; reason: ReviewReason; practitioner?: string };
 export type Result = { lines: Line[]; reviews: Review[] };
 
 type Crew = { people: Person[]; weights: number[]; split: ContributionSet["split"]; pool: number | null };
 
-/** Who did the work. The owner's own statement wins, then the chart. The booking alone is never proof. */
+/**
+ * Who did the work. The owner's own statement wins, then the chart. The booking alone is never proof, and a chart that names
+ * anyone other than the person booked waits for the owner: practitioners edit charts, so a chart alone can't move pay.
+ */
 export function crewOf(v: Visit): Crew | ReviewReason {
   const s = v.set;
   if (s) {
@@ -78,9 +83,9 @@ export function crewOf(v: Visit): Crew | ReviewReason {
     return { people: s.people, weights, split: s.split, pool: s.mode === "pool" ? s.pool_bps : null };
   }
   if (v.chart.length === 0) return "no_chart";
-  if (v.chart.length === 1) return { people: v.chart, weights: [1], split: "time", pool: null };
-  if (v.chart.some((p) => !p.minutes || p.minutes < 1)) return "minutes_missing";
-  return { people: v.chart, weights: v.chart.map((p) => p.minutes!), split: "time", pool: null };
+  if (v.chart.length > 1 && v.chart.some((p) => !p.minutes || p.minutes < 1)) return "minutes_missing";
+  if (v.chart.length > 1 || v.chart[0].who !== v.booked) return "confirm_people";
+  return { people: v.chart, weights: [1], split: "time", pool: null };
 }
 
 type Net = { event: MoneyEvent; net: number };
@@ -140,7 +145,7 @@ const byTime = (a: { at: string; key: string; type: string }, b: { at: string; k
 const monthOf = (day: string) => day.slice(0, 7);
 
 /** Works out every commission line from scratch. Same input, same output: nothing is stored and nothing can be counted twice. */
-export function workOut(input: { visits: readonly Visit[]; agreements: readonly Agreement[]; currency: Currency }): Result {
+export function workOut(input: { visits: readonly Visit[]; agreements: readonly Agreement[]; currency: Currency | null }): Result {
   const reviews: Review[] = [];
   const lines: Line[] = [];
   type Step = { at: string; key: string; type: "payment" | "refund" | "completed"; run: () => void };
@@ -157,8 +162,8 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
     const done = v.status === "completed";
     const nets = netEvents(v.events);
     const mixed = new Set(v.events.map((e) => e.currency)).size > 1;
-    if (nets === null || mixed) {
-      reviews.push({ visit: v.id, reason: "money_unclear" });
+    if (nets === null || mixed || v.refund_unclear) {
+      reviews.push({ visit: v.id, reason: nets === null || mixed ? "money_unclear" : "refund_unclear" });
       continue;
     }
     if (v.status === "cancelled" || v.status === "no_show") {
@@ -203,11 +208,13 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
       terms.forEach((t, i) => {
         if (t?.rule.pay.type !== "fixed" || t.rule.pay.earned !== "completed") return;
         const pay = t.rule.pay;
+        const currency = v.events[0]?.currency ?? input.currency;
+        if (!currency || crew.weights[i] === 0) return;
         steps.push({
           at: v.at, key: `done:${v.id}`, type: "completed",
           run: () => {
             if (pay.cents !== 0)
-              lines.push({ key: `done:${v.id}|${crew.people[i].who}`, practitioner: crew.people[i].who, visit: v.id, on: v.on, at: v.at, currency: v.events[0]?.currency ?? input.currency, kind: "earned",
+              lines.push({ key: `done:${v.id}|${crew.people[i].who}`, practitioner: crew.people[i].who, visit: v.id, on: v.on, at: v.at, currency, kind: "earned",
                 agreement: t.agreement.id, qualifying: 0, amount: pay.cents, pending: false, detail: { service: v.service, type: "completed", pay, ...share(i) } });
           },
         });
@@ -228,8 +235,9 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
             if (rule.pay.type === "none" || (rule.pay.type === "fixed" && rule.pay.earned === "completed")) return;
             // A refund goes back into the month of the payment it returns, so a tier unwinds exactly.
             const month = monthOf(e.of ? v.events.find((x) => x.key === e.of)!.on : e.on);
+            // The month's running total belongs to the person and the steps, not to one version of the agreement.
             const bucket = rule.pay.type === "tiers"
-              ? `tier|${crew.people[i].who}|${agreement.id}|${rule.id}|${month}|${e.currency}`
+              ? `tier|${crew.people[i].who}|${rule.id}|${JSON.stringify(rule.pay.tiers.map((x) => [x.from_cents, x.bps]))}|${month}|${e.currency}`
               : `visit|${v.id}|${crew.people[i].who}`;
             // Waiting money is an estimate on top of what is counted; it never moves a tier for real money.
             const base = counted.get(bucket) ?? 0;

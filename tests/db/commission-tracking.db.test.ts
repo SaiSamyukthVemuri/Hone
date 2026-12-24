@@ -80,13 +80,15 @@ const enable = (s: Studio, x: { rev?: number; from?: string; access?: boolean; o
 const agree = (s: Studio, who: string | null, rules: string, x: { u?: string; from?: string; to?: string | null; version?: number; request?: string } = {}) =>
   word(x.u ?? s.ownerUser, `public.add_commission_agreement($1,$2,$3,$4,$5,$6::jsonb,false,$7)`, [s.id, who, x.version ?? 0, x.from ?? "2026-01-01", x.to ?? null, rules, x.request ?? randomUUID()]);
 const read = async (u: string, s: Studio, live = true): Promise<Source | null> => (await call(u, `public.commission_source($1,$2) as source`, [s.id, live]) as { source: Source | null }).source;
+/** What the app's server reads for a signed-in practitioner. */
+const own = async (s: Studio, who: string): Promise<Source | null> => (await adminQuery(`select public.commission_own_source($1,$2,true) as source`, [s.id, who])).rows[0].source;
 const finalize = async (s: Studio, who: string, end: string, x: { u?: string; source?: Source; request?: string; lines?: unknown } = {}) => {
   const src = x.source ?? (await read(s.ownerUser, s))!;
-  const d = draftStatement(src, openBook(src, "cad"), who, "cad", { start: `${end.slice(0, 7)}-01`, end });
+  const d = draftStatement(src, openBook(src), who, "cad", { start: `${end.slice(0, 7)}-01`, end });
   return (await call(x.u ?? s.ownerUser, `public.finalize_commission_statement($1,$2,'cad',$3,$4,true,$5,$6::jsonb,$7)`,
     [s.id, who, d.period.start, d.period.end, src.fingerprint, JSON.stringify(x.lines ?? statementLines(d)), x.request ?? randomUUID()])) as { result: string; statement_id: string | null };
 };
-const commission = (src: Source, who?: string) => totals(src, openBook(src, "cad"), "cad", null, who);
+const commission = (src: Source, who?: string) => totals(src, openBook(src), "cad", null, who);
 
 let s: Studio;
 let other: Studio;
@@ -187,7 +189,7 @@ describe("Hone's own payment records become commission", () => {
 });
 
 describe("shared visits", () => {
-  it("splits by charted minutes, then by what the owner states, and keeps both versions", async () => {
+  it("wait for the owner, split by what the owner states, and keep every version", async () => {
     const t = await studio();
     await enable(t);
     await agree(t, t.dov, PCT(4000));
@@ -195,7 +197,7 @@ describe("shared visits", () => {
     const v = await visit(t, t.dov, "2026-03-10", [{ who: t.dov, minutes: 60 }, { who: t.noa, minutes: 30 }]);
     await recorded(t, v, 30000, "2026-03-10T17:00:00Z");
     let src = (await read(t.ownerUser, t))!;
-    expect([commission(src, t.dov).commission, commission(src, t.noa).commission]).toEqual([8000, 5000]);
+    expect(openBook(src).reviews).toEqual([{ visit: v, reason: "confirm_people" }]);
     const save = (item: object, u = t.ownerUser) => word(u, `public.save_visit_contributions($1,$2::jsonb,$3)`, [t.id, JSON.stringify([{ visit: v, expected_version: 0, ...item }]), randomUUID()]);
     const people = [{ who: t.dov, minutes: 60 }, { who: t.noa, minutes: 30 }];
     expect(await save({ mode: "pool", pool_bps: 12000, split: "time", people })).toBe("invalid");
@@ -239,16 +241,46 @@ describe("statements", () => {
     await refundCard(t, v, c, 5000, "2026-04-05T16:00:00Z");
     const src = (await read(t.ownerUser, t))!;
     expect(src.statements[0].due_cents).toBe(16000);
-    expect(draftStatement(src, openBook(src, "cad"), t.dov, "cad", { start: "2026-04-01", end: "2026-04-30" }).due).toBe(-2000);
+    expect(draftStatement(src, openBook(src), t.dov, "cad", { start: "2026-04-01", end: "2026-04-30" }).due).toBe(-2000);
     for (const sql of [`update public.commission_statements set due_cents = 1 where id = $1`, `update public.commission_statement_lines set amount_cents = 1 where statement_id = $1`]) await expect(adminQuery(sql, [st])).rejects.toThrow(/history/);
+  });
+  it("accept everything the calculator produces, over three months of random visits, refunds and corrections", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, ALL({ type: "tiers", tiers: [{ from_cents: 0, bps: 3500 }, { from_cents: 60000, bps: 4500 }] }));
+    await agree(t, t.noa, JSON.stringify([{ id: "a", for: { modalities: ["electrolysis"] }, pay: { type: "fixed", cents: 2500, earned: "completed" } }, { id: "all", for: { all: true }, pay: { type: "percent", bps: 3333 } }]));
+    let seed = 7;
+    const rnd = (m: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % m;
+    const paid: { v: string; c: string; left: number }[] = [];
+    for (const month of ["03", "04", "05"]) {
+      for (let i = 0; i < 8; i++) {
+        const day = `2026-${month}-${10 + rnd(15)}`, v = await visit(t, t.dov, day), gross = 100 + rnd(40000);
+        const c = await card(t, v, gross, `${day}T18:00:00Z`);
+        paid.push({ v, c, left: gross });
+        if (rnd(2)) {
+          const people = [{ who: t.dov, minutes: 1 + rnd(60) }, { who: t.noa, minutes: 1 + rnd(60) }];
+          expect(await word(t.ownerUser, `public.save_visit_contributions($1,$2::jsonb,$3)`, [t.id, JSON.stringify([{ visit: v, expected_version: 0, split: "time", people, ...(rnd(2) ? { mode: "pool", pool_bps: rnd(10001) } : { mode: "own_rates" }) }]), randomUUID()])).toBe("saved");
+        }
+      }
+      for (let i = 0; i < 4; i++) {
+        const p = paid[rnd(paid.length)], back = Math.min(p.left, 1 + rnd(20000));
+        if (back > 0) { p.left -= back; await refundCard(t, p.v, p.c, back, `2026-${month}-27T18:00:00Z`); }
+      }
+      const end = `2026-${month}-${month === "04" ? 30 : 31}`;
+      for (const who of [t.dov, t.noa]) expect((await finalize(t, who, end)).result).toBe("finalized");
+    }
   });
   it("saves nothing when one line is wrong", async () => {
     const t = await studio();
     await enable(t);
     await agree(t, t.dov, PCT(4000));
     await recorded(t, await visit(t, t.dov, "2026-03-10"), 10000, "2026-03-10T16:00:00Z");
-    const line = { key: "k", on: "2026-03-10", kind: "earned", visit: null, agreement: null, qualifying: 0, amount: 5, detail: {} };
-    for (const lines of [[line, line], [{ ...line, visit: randomUUID() }], [{ ...line, on: "2026-04-02" }], [{ ...line, kind: "gift" }]]) expect((await finalize(t, t.dov, "2026-03-31", { lines })).result).toBe("invalid");
+    const before = (await read(t.ownerUser, t))!;
+    const visitId = before.visits[0].id, event = before.visits[0].events[0].key;
+    const line = { key: `${event}|${t.dov}`, on: "2026-03-10", kind: "earned", visit: visitId, agreement: null, qualifying: 0, amount: 5, detail: {} };
+    for (const lines of [[line, line], [{ ...line, visit: randomUUID() }], [{ ...line, visit: null }], [{ ...line, on: "2026-04-02" }], [{ ...line, kind: "gift" }], [{ ...line, kind: "bonus" }],
+      [{ ...line, key: "made-up|x" }], [{ ...line, key: `made-up|${t.dov}` }], [{ ...line, key: `${event}|${t.noa}` }], [{ ...line, key: `adjustment:${randomUUID()}|${t.dov}`, kind: "bonus" }],
+      [{ ...line, amount: 10002 }], [{ ...line, amount: -500 }], [{ ...line, amount: null }], [{ ...line, detail: { client: "Synthetic Client" } }], [{ ...line, agreement: randomUUID() }]]) expect((await finalize(t, t.dov, "2026-03-31", { lines })).result).toBe("invalid");
     expect((await adminQuery(`select count(*)::int n from public.commission_statements where studio_id = $1`, [t.id])).rows[0].n).toBe(0);
   });
   it("record a payment once, let it be undone with a reason, and carry a balance below zero", async () => {
@@ -289,6 +321,61 @@ describe("statements", () => {
   });
 });
 
+describe("records that must not break or move commission", () => {
+  it("huge minutes on one chart ask the owner instead of stopping the studio", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, null, PCT(4000));
+    const v = await visit(t, t.dov, "2026-03-10", [{ who: t.dov, minutes: 60 }, { who: t.noa, minutes: 2147483647 }, { who: t.noa, minutes: 2147483647 }]);
+    await recorded(t, v, 30000, "2026-03-10T17:00:00Z");
+    const src = (await read(t.ownerUser, t))!;
+    expect(src.visits[0].chart.find((p) => p.who === t.noa)!.minutes).toBeNull();
+    expect(openBook(src).reviews).toEqual([{ visit: v, reason: "minutes_missing" }]);
+  });
+  it("someone else on a finalized chart takes nothing from the person who was paid", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, null, PCT(4000));
+    const v = await visit(t, t.dov, "2026-03-10");
+    await recorded(t, v, 30000, "2026-03-10T17:00:00Z");
+    await finalize(t, t.dov, "2026-03-31");
+    await adminQuery(`update public.sessions set performed_by_practitioner_id = $1 where appointment_id = $2`, [t.noa, v]);
+    const book = openBook((await read(t.ownerUser, t))!);
+    expect([book.reviews, book.entries.filter((e) => !e.statement)]).toEqual([[{ visit: v, reason: "confirm_people" }], []]);
+  });
+  it("a refund seen in Stripe waits for the owner, then counts once acknowledged", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, null, PCT(4000));
+    const v = await visit(t, t.dov, "2026-03-10");
+    const c = await card(t, v, 30000, "2026-03-10T16:00:00Z");
+    await raw(`insert into public.payment_refund_reviews (studio_id, attempt_id, appointment_id, stripe_refund_id, stripe_refund_status, amount_cents, currency, stripe_event_id, stripe_event_created, reason_code)
+               values ($1,$2,$3,$4,'succeeded',20000,'cad',$5,1773331200,'partial_dashboard_refund')`, [t.id, c, v, `re_${randomUUID().replaceAll("-", "")}`, `evt_${randomUUID().replaceAll("-", "")}`]);
+    expect(openBook((await read(t.ownerUser, t))!).reviews).toEqual([{ visit: v, reason: "refund_unclear" }]);
+    await raw(`update public.payment_refund_reviews set resolved_at = now(), closed_code = 'acknowledged', resolved_by_practitioner_id = $2 where attempt_id = $1`, [c, t.owner]);
+    expect(commission((await read(t.ownerUser, t))!).commission).toBe(4000);
+  });
+  it("test payments never count for a studio with real ones, and a closed period can't be reopened by dates", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, null, PCT(4000));
+    await card(t, await visit(t, t.dov, "2026-03-10"), 30000, "2026-03-10T16:00:00Z");
+    expect(await read(t.ownerUser, t, false)).toBeNull();
+    await finalize(t, t.dov, "2026-03-31");
+    const src = (await read(t.ownerUser, t))!;
+    for (const [start, end, result] of [["2026-01-01", "2026-04-30", "already_finalized"], ["-infinity", "2026-04-30", "invalid"], ["2026-04-01", "2026-04-30", "finalized"]])
+      expect((await call(t.ownerUser, `public.finalize_commission_statement($1,$2,'cad',$3,$4,true,$5,'[]'::jsonb,$6)`, [t.id, t.dov, start, end, src.fingerprint, randomUUID()]) as { result: string }).result).toBe(result);
+  });
+  it("rates with steps cover whole months", async () => {
+    const t = await studio();
+    await enable(t);
+    const steps = ALL({ type: "tiers", tiers: [{ from_cents: 0, bps: 3500 }, { from_cents: 500000, bps: 4500 }] });
+    expect(await agree(t, t.dov, steps, { from: "2026-03-15" })).toBe("whole_months");
+    expect(await agree(t, t.dov, steps, { from: "2026-03-01", to: "2026-04-15" })).toBe("whole_months");
+    expect(await agree(t, t.dov, steps, { from: "2026-03-01", to: "2026-04-30" })).toBe("saved");
+  });
+});
+
 describe("who can see what", () => {
   let t: Studio;
   const TABLES = ["commission_settings", "commission_agreements", "visit_contribution_sets", "visit_contributions", "commission_statements", "commission_statement_lines", "commission_adjustments", "commission_payments", "commission_events"];
@@ -305,28 +392,31 @@ describe("who can see what", () => {
   }, 60_000);
   const count = async (u: string, table: string) => Number((await asUser(u, (q) => q(`select count(*) n from public.${table} where studio_id = $1`, [t.id]))).rows[0].n);
 
-  it("a practitioner sees nothing until the owner allows it", async () => {
-    expect(await read(t.dovUser, t)).toBeNull();
-    for (const table of TABLES) expect([table, await count(t.dovUser, table)]).toEqual([table, 0]);
+  it("a practitioner reads nothing from the database, before or after the owner allows it", async () => {
+    for (const rev of [1, 2]) {
+      expect(await read(t.dovUser, t)).toBeNull();
+      for (const table of TABLES) expect([table, await count(t.dovUser, table)]).toEqual([table, 0]);
+      if (rev === 1) { expect(await own(t, t.dov)).toBeNull(); expect(await enable(t, { rev: 1, access: true })).toBe("saved"); }
+    }
   });
-  it("then sees their own earnings only: no colleague's rate, statement or visit, and no client", async () => {
-    expect(await enable(t, { rev: 1, access: true })).toBe("saved");
-    const mine = (await read(t.dovUser, t))!;
+  it("the server gets their own visits only: no colleague's rate, statement or visit, and no client", async () => {
+    const mine = (await own(t, t.dov))!;
     expect(mine.visits).toHaveLength(1);
     expect(mine.visits[0].client_id).toBeNull();
     expect(mine.fingerprint).toBeNull();
     expect(mine.statements.map((x) => x.practitioner_id)).toEqual([t.dov]);
     expect(mine.agreements.map((a) => a.practitioner_id)).toEqual([null, t.dov]);
     expect(JSON.stringify(mine)).not.toContain(t.noa);
-    for (const [table, n] of [["commission_agreements", 1], ["commission_statements", 1], ["commission_statement_lines", 1], ["commission_settings", 0], ["commission_events", 0], ["visit_contribution_sets", 0]] as const) expect([table, await count(t.dovUser, table)]).toEqual([table, n]);
+    const booked = await visit(t, t.dov, "2026-03-12", [{ who: t.noa, minutes: 30 }]);
+    expect((await own(t, t.dov))!.visits.map((v) => v.id)).not.toContain(booked);
+    expect(await own(t, other.dov)).toBeNull();
   });
   it("loses it when they leave, or when the owner turns it off", async () => {
     await adminQuery(`update public.practitioners set active = false where id = $1`, [t.dov]);
-    expect(await read(t.dovUser, t)).toBeNull();
-    expect(await count(t.dovUser, "commission_statements")).toBe(0);
+    expect(await own(t, t.dov)).toBeNull();
     await adminQuery(`update public.practitioners set active = true where id = $1`, [t.dov]);
-    await enable(t, { rev: 2, access: false });
-    expect(await read(t.dovUser, t)).toBeNull();
+    expect(await enable(t, { rev: 2, access: false })).toBe("saved");
+    expect(await own(t, t.dov)).toBeNull();
   });
   it("other studios, front desk and signed-out visitors see nothing", async () => {
     const desk = await user();
@@ -338,11 +428,12 @@ describe("who can see what", () => {
     for (const role of ["anon", "service_role"]) {
       for (const table of TABLES) expect((await adminQuery(`select has_table_privilege($1, 'public.' || $2, 'select,insert,update,delete') ok`, [role, table])).rows[0].ok).toBe(false);
       const open = (await adminQuery(`select p.proname from pg_proc p join pg_namespace n on n.oid = p.pronamespace where n.nspname = 'public' and (p.proname like '%commission%' or p.proname = 'save_visit_contributions') and has_function_privilege($1, p.oid, 'execute')`, [role])).rows;
-      expect(open).toEqual([]);
+      expect(open.map((x) => x.proname)).toEqual(role === "anon" ? [] : ["commission_own_source"]);
+      expect((await adminQuery(`select has_sequence_privilege($1, 'public.commission_events_id_seq', 'usage,select,update') ok`, [role])).rows[0].ok).toBe(false);
     }
   });
   it("the inside helpers cannot be called directly", async () => {
-    for (const f of [`public.commission_visits('${t.id}', true, null)`, `public.commission_fingerprint('${t.id}', true)`, `public.commission_owner_actor('${t.id}')`])
+    for (const f of [`public.commission_visits('${t.id}', true, null)`, `public.commission_fingerprint('${t.id}', '[]')`, `public.commission_records('${t.id}', true, null)`, `public.commission_own_source('${t.id}', '${t.dov}', true)`, `public.commission_owner_actor('${t.id}')`])
       await expect(asUser(t.ownerUser, (q) => q(`select ${f}`))).rejects.toThrow(/permission denied/);
   });
   it("erasing a studio erases its commission records", async () => {

@@ -15,7 +15,7 @@ begin
   end if;
   drop table public.commission_events, public.commission_payments, public.commission_statement_lines, public.commission_statements,
     public.commission_adjustments, public.visit_contributions, public.visit_contribution_sets, public.commission_agreements, public.commission_settings;
-  drop function public.commission_own_access(uuid, uuid), public.commission_available(uuid), public.commission_history_guard(),
+  drop function public.commission_available(uuid), public.commission_history_guard(),
     public.commission_rules_valid(jsonb), public.commission_whole_between(jsonb, bigint, bigint);
   delete from public.platform_rollout_studios where rollout_key = 'commissions';
   delete from public.platform_rollouts where key = 'commissions';

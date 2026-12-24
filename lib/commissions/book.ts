@@ -17,6 +17,8 @@ export type Settings = { enabled: boolean; tracks_from: string; period_kind: Per
 /** What the one database read returns. */
 export type Source = {
   settings: Settings; today: string; fingerprint: string | null;
+  /** The currency this studio is paid in. Null until it is set. */
+  currency: Currency | null;
   visits: Visit[]; agreements: Agreement[]; adjustments: Adjustment[]; statements: Statement[];
 };
 
@@ -28,17 +30,22 @@ export type Entry = {
   /** The statement that holds it, once finalized. */
   statement: string | null;
 };
-export type Book = { entries: Entry[]; reviews: Review[]; closedThrough: Map<string, string> };
+export type Book = {
+  entries: Entry[]; reviews: Review[]; closedThrough: Map<string, string>;
+  /** Visits already in a statement whose records are now in question. What was finalized stands until the owner decides. */
+  held: Set<string>;
+};
 
 const lane = (practitioner: string, currency: Currency) => `${practitioner}|${currency}`;
 
 /**
  * Everything earned, with closed statements kept exactly as they were. When today's records give a different amount for
  * something already in a statement, the difference becomes a correction in the first open day. So what was finalized plus
- * what is open always equals what the records say now.
+ * what is open always equals what the records say now, except for visits that wait for the owner: those never take money back
+ * by themselves.
  */
-export function openBook(source: Source, currency: Currency): Book {
-  const { lines, reviews } = workOut({ visits: source.visits, agreements: source.agreements, currency });
+export function openBook(source: Source): Book {
+  const { lines, reviews } = workOut({ visits: source.visits, agreements: source.agreements, currency: source.currency });
   const closedThrough = new Map<string, string>();
   const frozen = new Map<string, { practitioner: string; currency: Currency; amount: number; qualifying: number; last: FrozenLine }>();
   const entries: Entry[] = [];
@@ -60,8 +67,24 @@ export function openBook(source: Source, currency: Currency): Book {
   const correction = (e: Entry, was: number, wasQualifying: number, amount: number, qualifying: number, closed: string): Entry =>
     ({ ...e, on: addDays(closed, 1), kind: "correction", amount: amount - was, qualifying: qualifying - wasQualifying, statement: null, pending: false, detail: { ...e.detail, was, now: amount, first_on: e.on } });
 
+  // Who a statement paid for a visit, against who the records name now. Only the owner's own word moves finalized pay.
+  const paidFor = new Map<string, Set<string>>();
+  for (const f of frozen.values()) if (f.last.visit && f.amount !== 0) paidFor.set(f.last.visit, (paidFor.get(f.last.visit) ?? new Set()).add(f.practitioner));
+  const stated = new Set(source.visits.filter((v) => v.set).map((v) => v.id));
+  const inReview = new Set(reviews.map((r) => r.visit));
+  const held = new Set([...inReview].filter((v) => paidFor.has(v)));
+  for (const l of lines) {
+    const before = paidFor.get(l.visit);
+    if (!before || held.has(l.visit)) continue;
+    const reason = !before.has(l.practitioner) && !stated.has(l.visit) ? "confirm_people" : l.pending && frozen.has(`${l.currency}|${l.key}`) ? "not_done" : null;
+    if (!reason) continue;
+    held.add(l.visit);
+    reviews.push({ visit: l.visit, reason });
+  }
+
   const live = new Set<string>();
   for (const e of now) {
+    if (e.visit && held.has(e.visit)) continue;
     const k = `${e.currency}|${e.key}`;
     const closed = closedThrough.get(lane(e.practitioner, e.currency));
     const f = frozen.get(k);
@@ -78,11 +101,12 @@ export function openBook(source: Source, currency: Currency): Book {
   for (const [k, f] of frozen) {
     if (live.has(k) || f.amount === 0) continue;
     const l = f.last;
+    if (l.visit && held.has(l.visit)) continue;
     const e: Entry = { key: l.key, practitioner: f.practitioner, on: l.on, at: l.on, currency: f.currency, kind: l.kind, visit: l.visit, agreement: l.agreement, qualifying: 0, amount: 0, detail: l.detail, pending: false, statement: null };
     entries.push(correction(e, f.amount, f.qualifying, 0, 0, closedThrough.get(lane(f.practitioner, f.currency))!));
   }
   entries.sort((a, b) => (a.on < b.on ? -1 : a.on > b.on ? 1 : a.at < b.at ? -1 : a.at > b.at ? 1 : a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
-  return { entries, reviews, closedThrough };
+  return { entries, reviews, closedThrough, held };
 }
 
 export type Draft = { practitioner: string; currency: Currency; period: Period; entries: Entry[]; earned: number; adjustments: number; broughtForward: number; due: number };

@@ -4,7 +4,7 @@ import { openBook, draftStatement, statementLines, totals, type Source, type Sta
 import { netEvents, workOut, type MoneyEvent, type Visit } from "@/lib/commissions/engine";
 import { allocate, percentOf } from "@/lib/commissions/money";
 import { periodLabel, periodOf, shiftPeriod } from "@/lib/commissions/periods";
-import { commissionOn, ruleProblems, type Agreement, type Pay, type Rule } from "@/lib/commissions/rules";
+import { commissionOn, monthProblem, ruleProblems, type Agreement, type Pay, type Rule } from "@/lib/commissions/rules";
 
 const A = "a", B = "b";
 const pct = (bps: number): Pay => ({ type: "percent", bps });
@@ -18,6 +18,8 @@ const visit = (id: string, events: MoneyEvent[], x: Partial<Visit> = {}): Visit 
   id, on: "2026-03-10", at: "2026-03-10T14:00:00Z", status: "completed", elapsed: 60, booked: A, service_id: null, service: "Electrolysis 60", modality: "electrolysis", client_id: null,
   chart: [{ who: A, minutes: 60 }], set: null, events, ...x,
 });
+/** The owner says who worked: what a visit shared by two people needs. */
+const said = (people: { who: string; minutes: number | null }[]) => ({ set: { version: 1, mode: "own_rates" as const, pool_bps: null, split: "time" as const, people } });
 const run = (visits: Visit[], agreements: Agreement[]) => workOut({ visits, agreements, currency: "cad" });
 const owed = (r: ReturnType<typeof run>, who = A) => r.lines.filter((l) => l.practitioner === who && !l.pending).reduce((s, l) => s + l.amount, 0);
 
@@ -35,7 +37,7 @@ describe("the owner's examples", () => {
     expect(owed(r)).toBe(220000);
   });
   it("shares $300 by minutes at each person's rate: $80 and $50", () => {
-    const r = run([visit("v", [pay("p", 30000)], { chart: [{ who: A, minutes: 60 }, { who: B, minutes: 30 }] })], [agreement(A, pct(4000)), agreement(B, pct(5000))]);
+    const r = run([visit("v", [pay("p", 30000)], said([{ who: A, minutes: 60 }, { who: B, minutes: 30 }]))], [agreement(A, pct(4000)), agreement(B, pct(5000))]);
     expect([owed(r, A), owed(r, B)]).toEqual([8000, 5000]);
   });
   it("divides a 40% pool on $300 by minutes: $80 and $40", () => {
@@ -70,7 +72,7 @@ describe("defect A: a refund must name an eligible payment", () => {
     for (let i = 0; i < 300; i++) {
       const gross = 1 + rnd(200000), first = 1 + rnd(gross), bill = { total: gross, tax: rnd(Math.max(1, Math.floor(gross / 7))) };
       const events = [pay("p", gross, "2026-03-10", { bill }), refund("r1", "p", first, "2026-03-11", { tax: i % 2 ? Math.min(first, rnd(200)) : null }), ...(gross > first ? [refund("r2", "p", gross - first, "2026-03-12")] : [])];
-      const r = run([visit("v", events, { chart: [{ who: A, minutes: 1 + rnd(90) }, { who: B, minutes: 1 + rnd(90) }] })], [agreement(A, TIERS), agreement(B, pct(rnd(10001)))]);
+      const r = run([visit("v", events, said([{ who: A, minutes: 1 + rnd(90) }, { who: B, minutes: 1 + rnd(90) }]))], [agreement(A, TIERS), agreement(B, pct(rnd(10001)))]);
       expect([owed(r, A), owed(r, B)]).toEqual([0, 0]);
     }
   });
@@ -136,12 +138,27 @@ describe("rules", () => {
   });
   it("the visit's day decides the rate, not the day it was paid; one person's change leaves others alone", () => {
     const list = [agreement(A, pct(4000)), agreement(A, pct(5000), { version: 2, effective_from: "2026-04-01" }), agreement(B, pct(3000))];
-    const r = run([visit("v", [pay("p", 10000, "2026-04-05")]), visit("w", [pay("q", 10000)], { chart: [{ who: B, minutes: 30 }] })], list);
+    const r = run([visit("v", [pay("p", 10000, "2026-04-05")]), visit("w", [pay("q", 10000)], { booked: B, chart: [{ who: B, minutes: 30 }] })], list);
     expect([owed(r, A), owed(r, B)]).toEqual([4000, 3000]);
   });
   it("a refund next month returns to the month of its payment, so a step unwinds exactly", () => {
     const r = run([visit("v1", [pay("p1", 600000, "2026-03-02"), refund("r1", "p1", 200000, "2026-04-03")]), visit("v2", [pay("p2", 10000, "2026-04-01")], { on: "2026-04-01" })], [agreement(A, TIERS)]);
     expect(r.lines.map((l) => [l.on, l.amount])).toEqual([["2026-03-02", 220000], ["2026-04-01", 3500], ["2026-04-03", -(45000 + 35000)]]);
+  });
+  it("steps carry on across versions of the same agreement, and cover whole months", () => {
+    const list = [agreement(A, TIERS), agreement(A, TIERS, { version: 2, effective_from: "2026-03-15" })];
+    expect(owed(run([visit("v1", [pay("p1", 480000, "2026-03-02")], { on: "2026-03-02" }), visit("v2", [pay("p2", 120000, "2026-03-20")], { on: "2026-03-20" })], list))).toBe(220000);
+    const rules = [everything(TIERS)];
+    expect([monthProblem(rules, "2026-03-01", null), monthProblem(rules, "2026-03-01", "2026-04-30"), monthProblem([everything(pct(1))], "2026-03-09", "2026-03-10")]).toEqual([null, null, null]);
+    expect(monthProblem(rules, "2026-03-15", null)).toContain("Start on the 1st");
+    expect(monthProblem(rules, "2026-03-01", "2026-04-15")).toContain("End on the last day");
+  });
+  it("a set amount never passes the money it is paid from, and nobody with no share gets it", () => {
+    const paid = agreement(null, { type: "fixed", cents: 2500, earned: "paid" }), done = agreement(null, { type: "fixed", cents: 2500, earned: "completed" });
+    expect(owed(run([visit("v", [pay("p", 100), pay("q", 9900, "2026-03-12")])], [paid]))).toBe(2500);
+    expect(run([visit("v", [pay("p", 100)])], [paid]).lines[0].amount).toBe(100);
+    const none = { set: { version: 1, mode: "own_rates" as const, pool_bps: null, split: "custom" as const, people: [{ who: A, minutes: null, share_bps: 10000 }, { who: B, minutes: null, share_bps: 0 }] } };
+    expect(owed(run([visit("v", [pay("p", 100)], none)], [done]), B)).toBe(0);
   });
   it("steps are exact to the cent on each side", () => {
     expect([500000, 500001, 500100].map((c) => commissionOn(TIERS, c))).toEqual([175000, 175000, 175045]);
@@ -151,11 +168,18 @@ describe("rules", () => {
 describe("who did the work is never guessed", () => {
   it("asks when a finished visit has no chart, even with someone booked", () =>
     expect(run([visit("v", [pay("p", 10000)], { chart: [] })], [agreement(null, pct(4000))])).toEqual({ lines: [], reviews: [{ visit: "v", reason: "no_chart" }] }));
-  it("pays the person on the chart, not the person booked", () => expect(owed(run([visit("v", [pay("p", 10000)], { chart: [{ who: B, minutes: 30 }] })], [agreement(null, pct(4000))]), B)).toBe(4000));
+  it("asks when the chart names someone other than the person booked, or anyone beside them, and pays who the owner says", () => {
+    const people = [{ who: B, minutes: 30 }];
+    for (const x of [{ chart: people }, { booked: null }, { chart: [{ who: A, minutes: 30 }, ...people] }])
+      expect(run([visit("v", [pay("p", 10000)], x)], [agreement(null, pct(4000))])).toEqual({ lines: [], reviews: [{ visit: "v", reason: "confirm_people" }] });
+    expect(owed(run([visit("v", [pay("p", 10000)], said(people))], [agreement(null, pct(4000))]), B)).toBe(4000);
+  });
+  it("asks when Stripe reports a refund Hone hasn't recorded", () =>
+    expect(run([visit("v", [pay("p", 10000)], { refund_unclear: true })], [agreement(A, pct(4000))])).toEqual({ lines: [], reviews: [{ visit: "v", reason: "refund_unclear" }] }));
   it("asks when two people charted and one has no minutes", () =>
     expect(run([visit("v", [pay("p", 10000)], { chart: [{ who: A, minutes: 30 }, { who: B, minutes: null }] })], [agreement(null, pct(4000))]).reviews).toEqual([{ visit: "v", reason: "minutes_missing" }]));
   it("says who has no agreement and still pays the other person", () => {
-    const r = run([visit("v", [pay("p", 10000)], { chart: [{ who: A, minutes: 30 }, { who: B, minutes: 30 }] })], [agreement(A, pct(4000))]);
+    const r = run([visit("v", [pay("p", 10000)], said([{ who: A, minutes: 30 }, { who: B, minutes: 30 }]))], [agreement(A, pct(4000))]);
     expect([owed(r, A), r.reviews]).toEqual([2000, [{ visit: "v", reason: "no_agreement", practitioner: B }]]);
   });
   it("keeps money on a cancelled visit for the owner to decide", () =>
@@ -179,11 +203,11 @@ describe("tax", () => {
 
 const source = (visits: Visit[], agreements: Agreement[], x: Partial<Source> = {}): Source => ({
   settings: { enabled: true, tracks_from: "2026-01-01", period_kind: "month", period_anchor: "2024-01-01", practitioner_access: true, revision: 1, updated_at: "" },
-  today: "2026-05-15", fingerprint: "f", visits, agreements, adjustments: [], statements: [], ...x,
+  today: "2026-05-15", fingerprint: "f", currency: "cad", visits, agreements, adjustments: [], statements: [], ...x,
 });
 const MARCH = { start: "2026-03-01", end: "2026-03-31" }, APRIL = { start: "2026-04-01", end: "2026-04-30" };
 function close(s: Source, period = MARCH, who = A): Source {
-  const d = draftStatement(s, openBook(s, "cad"), who, "cad", period);
+  const d = draftStatement(s, openBook(s), who, "cad", period);
   const st: Statement = { id: `st${s.statements.length}`, practitioner_id: who, currency: "cad", period_start: d.period.start, period_end: d.period.end, earned_cents: d.earned, adjustment_cents: d.adjustments, brought_forward_cents: d.broughtForward, due_cents: d.due, finalized_at: "", carried_into: null, payment: null, lines: JSON.parse(JSON.stringify(statementLines(d))) };
   return { ...s, statements: [...s.statements.map((o) => (o.due_cents < 0 && !o.carried_into ? { ...o, carried_into: st.id } : o)), st] };
 }
@@ -195,19 +219,19 @@ describe("closed statements", () => {
     const closed = close(source([paid], ags));
     const after = { ...closed, visits: [visit("v", [...paid.events, refund("r", "p", 5000, "2026-04-02")])] };
     expect(after.statements[0].due_cents).toBe(12000);
-    const d = draftStatement(after, openBook(after, "cad"), A, "cad", APRIL);
+    const d = draftStatement(after, openBook(after), A, "cad", APRIL);
     expect([d.period.start, d.earned, d.adjustments, d.due]).toEqual(["2026-04-01", 0, -2000, -2000]);
   });
   it("a changed record becomes one correction that shows both amounts", () => {
     const closed = close(source([visit("v", [pay("p", 30000)])], ags));
-    const moved = { ...closed, visits: [visit("v", [pay("p", 30000)], { chart: [{ who: A, minutes: 30 }, { who: B, minutes: 30 }] })], agreements: [...ags, agreement(B, pct(5000))] };
-    const open = openBook(moved, "cad").entries.filter((e) => !e.statement);
+    const moved = { ...closed, visits: [visit("v", [pay("p", 30000)], said([{ who: A, minutes: 30 }, { who: B, minutes: 30 }]))], agreements: [...ags, agreement(B, pct(5000))] };
+    const open = openBook(moved).entries.filter((e) => !e.statement);
     expect(open.map((e) => [e.practitioner, e.kind, e.on, e.amount, e.detail.was, e.detail.now])).toEqual([[B, "earned", "2026-03-10", 7500, undefined, undefined], [A, "correction", "2026-04-01", -6000, 12000, 6000]]);
   });
   it("a payment entered late for a closed month isn't lost", () => {
     const closed = close(source([visit("v", [pay("p", 30000)])], ags));
     const late = { ...closed, visits: [...closed.visits, visit("w", [pay("q", 10000, "2026-03-30")])] };
-    expect(draftStatement(late, openBook(late, "cad"), A, "cad", APRIL).due).toBe(4000);
+    expect(draftStatement(late, openBook(late), A, "cad", APRIL).due).toBe(4000);
   });
   it("a balance below zero is carried once", () => {
     const base = close(source([visit("v", [pay("p", 30000)])], ags));
@@ -217,7 +241,7 @@ describe("closed statements", () => {
     const may = close({ ...april, visits: [...april.visits, visit("w", [pay("q", 50000, "2026-05-02")], { on: "2026-05-02" })] }, { start: "2026-05-01", end: "2026-05-31" });
     expect([may.statements[2].earned_cents, may.statements[2].brought_forward_cents, may.statements[2].due_cents]).toEqual([20000, -12000, 8000]);
     expect(may.statements[1].carried_into).toBe("st2");
-    expect(totals(may, openBook(may, "cad"), "cad", null).outstanding).toBe(8000);
+    expect(totals(may, openBook(may), "cad", null).outstanding).toBe(8000);
   });
   it("what is closed plus what is open always equals the records, whatever changes", () => {
     let seed = 5;
@@ -226,30 +250,51 @@ describe("closed statements", () => {
       let s = source([], [agreement(A, TIERS), agreement(B, pct(4321))]);
       for (const month of ["03", "04", "05"]) {
         const add = Array.from({ length: 4 }, (_, i) => { const id = `${round}-${month}-${i}`; const on = `2026-${month}-${10 + rnd(18)}`; const g = 100 + rnd(400000);
-          return visit(id, [pay(`p${id}`, g, on), ...(rnd(3) === 0 ? [refund(`r${id}`, `p${id}`, 1 + rnd(g), `2026-${month}-28`)] : [])], { on, chart: rnd(2) ? [{ who: A, minutes: 1 + rnd(60) }, { who: B, minutes: 1 + rnd(60) }] : [{ who: rnd(2) ? A : B, minutes: 30 }] }); });
-        s = { ...s, visits: [...s.visits.map((v) => (rnd(4) === 0 ? { ...v, chart: [{ who: rnd(2) ? A : B, minutes: 30 }] } : v)), ...add] };
+          return visit(id, [pay(`p${id}`, g, on), ...(rnd(3) === 0 ? [refund(`r${id}`, `p${id}`, 1 + rnd(g), `2026-${month}-28`)] : [])], { on, ...said(rnd(2) ? [{ who: A, minutes: 1 + rnd(60) }, { who: B, minutes: 1 + rnd(60) }] : [{ who: rnd(2) ? A : B, minutes: 30 }]) }); });
+        s = { ...s, visits: [...s.visits.map((v) => (rnd(4) === 0 ? { ...v, ...said([{ who: rnd(2) ? A : B, minutes: 30 }]) } : v)), ...add] };
         for (const who of [A, B]) s = close(s, { start: `2026-${month}-01`, end: `2026-${month}-${month === "04" ? "30" : "31"}` }, who);
       }
       const truth = workOut({ visits: s.visits, agreements: s.agreements, currency: "cad" });
-      const book = openBook(s, "cad");
+      const book = openBook(s);
       for (const who of [A, B]) expect(book.entries.filter((e) => e.practitioner === who && !e.pending).reduce((t, e) => t + e.amount, 0)).toBe(owed(truth, who));
     }
+  });
+  it("a record that turns unclear never takes finalized pay back; the owner's answer does", () => {
+    const closed = close(source([visit("v", [pay("p", 30000)])], [...ags, agreement(B, pct(5000))]));
+    const two = [{ who: A, minutes: 60 }, { who: B, minutes: null }];
+    for (const [x, reason] of [
+      [{ chart: two }, "minutes_missing"], [{ chart: [] }, "no_chart"], [{ chart: [{ who: B, minutes: 60 }] }, "confirm_people"], [{ booked: B, chart: [{ who: B, minutes: 60 }] }, "confirm_people"],
+      [{ refund_unclear: true }, "refund_unclear"], [{ status: "cancelled" }, "not_done"], [{ status: "confirmed" }, "not_done"], [{ events: [pay("p", 30000), pay("u", 100, "2026-04-02", { currency: "usd" })] }, "money_unclear"],
+    ] as [Partial<Visit>, string][]) {
+      const now = { ...closed, visits: [visit("v", [pay("p", 30000)], x)] };
+      const book = openBook(now);
+      expect([reason, book.reviews.map((r) => r.reason), [...book.held], book.entries.filter((e) => !e.statement).length]).toEqual([reason, [reason], ["v"], 0]);
+    }
+    const answered = { ...closed, visits: [visit("v", [pay("p", 30000)], said([{ who: B, minutes: 60 }]))] };
+    const open = openBook(answered);
+    expect(open.entries.filter((e) => !e.statement).map((e) => [e.practitioner, e.amount])).toEqual([[B, 15000], [A, -12000]]);
+    expect(open.held.size).toBe(0);
+  });
+  it("a set amount for a free visit is owed in the studio's own currency only", () => {
+    const s = source([visit("v", [])], [agreement(A, { type: "fixed", cents: 2500, earned: "completed" })]);
+    expect([totals(s, openBook(s), "cad", null).commission, totals(s, openBook(s), "usd", null).commission]).toEqual([2500, 0]);
+    expect(openBook({ ...s, currency: null }).entries).toEqual([]);
   });
   it("a bonus stays apart from what was earned and an undo cancels it", () => {
     const adjust = (id: string, amount_cents: number, reverses_id: string | null = null) => ({ id, practitioner_id: A, currency: "cad" as const, kind: "bonus" as const, amount_cents, on: "2026-03-15", reason: "Extra Saturday", reverses_id, created_at: "2026-03-15T10:00:00Z" });
     const s = source([visit("v", [pay("p", 30000)])], ags, { adjustments: [adjust("x", 5000)] });
-    const d = draftStatement(s, openBook(s, "cad"), A, "cad", MARCH);
+    const d = draftStatement(s, openBook(s), A, "cad", MARCH);
     expect([d.earned, d.adjustments, d.due]).toEqual([12000, 5000, 17000]);
     const closed = close(s);
     const undone = { ...closed, adjustments: [...closed.adjustments, adjust("y", -5000, "x")] };
-    expect(draftStatement(undone, openBook(undone, "cad"), A, "cad", APRIL).due).toBe(-5000);
+    expect(draftStatement(undone, openBook(undone), A, "cad", APRIL).due).toBe(-5000);
   });
 });
 
 describe("two currencies are never added", () => {
   it("keeps CAD and USD apart in every total", () => {
     const s = source([visit("v", [pay("p", 10000)]), visit("w", [pay("q", 20000, "2026-03-10", { currency: "usd" })])], [agreement(A, pct(5000))]);
-    const b = openBook(s, "cad");
+    const b = openBook(s);
     expect([totals(s, b, "cad", null).commission, totals(s, b, "usd", null).commission]).toEqual([5000, 10000]);
   });
 });

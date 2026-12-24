@@ -1,4 +1,5 @@
 import { divideHalfUp, percentOf } from "./money";
+import { lastOfMonth } from "./periods";
 
 export const COMMISSION_MODALITIES = ["electrolysis", "laser", "consultation"] as const;
 export type CommissionModality = (typeof COMMISSION_MODALITIES)[number];
@@ -26,7 +27,8 @@ export type Agreement = {
 export function commissionOn(pay: Pay, counted: number): number {
   if (counted <= 0) return 0;
   if (pay.type === "percent") return percentOf(counted, pay.bps);
-  if (pay.type === "fixed") return pay.cents;
+  // Paid out of what came in, so a set amount is never more than the money behind it.
+  if (pay.type === "fixed") return Math.min(pay.cents, counted);
   if (pay.type === "none") return 0;
   let weighted = 0;
   pay.tiers.forEach((t, i) => {
@@ -79,6 +81,13 @@ export function ruleProblems(rules: readonly Rule[]): string[] {
     }
   }
   return [...out];
+}
+
+/** Steps count a calendar month, so an agreement with steps covers whole months. */
+export function monthProblem(rules: readonly Rule[], from: string, to: string | null): string | null {
+  if (!hasTiers(rules)) return null;
+  if (from.slice(8) !== "01") return "Rates with steps count a whole month. Start on the 1st.";
+  return to !== null && to !== lastOfMonth(to) ? "Rates with steps count a whole month. End on the last day of a month." : null;
 }
 
 export const hasTiers = (rules: readonly Rule[]) => rules.some((r) => r.pay.type === "tiers");
