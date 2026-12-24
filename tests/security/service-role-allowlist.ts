@@ -20,6 +20,58 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/supabase/invitation-destination.ts",
+    purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
+    why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",
+    scopeGuard: "user.id !== userId",
+  },
+  {
+    path: "app/api/cron/subscription-emails/route.ts",
+    purpose: "Send the due sandbox billing notice to the configured test inbox.",
+    why: "The authenticated scheduler claims one notice, rechecks its invoice and recipient, and records provider acceptance under the same lease.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/subscription-retention/route.ts",
+    purpose: "Delete signup attempts that never became a paid studio, 30 days after their last activity.",
+    why: "Only the authenticated scheduler runs it. The database command keeps paid studios, Stripe-linked rows and any invoice or notice, and touches no sign-in account.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/subscriptions/owner-billing.ts",
+    purpose: "Read the owner's Stripe customer and subscription ids for the server-side portal and invoice calls.",
+    why: "The signed-in status call no longer returns provider ids. The command returns them only for a user id the server has just verified, and only for that studio's active owner.",
+    scopeGuard: "read_hone_billing_provider_ids",
+  },
+  {
+    path: "lib/subscriptions/subscription-change.ts",
+    purpose: "Finish an owner’s persisted tier change or cancellation.",
+    why: "Only the service worker can claim a pending decision. It uses the customer, studio purchase and subscription from that decision and checks the Stripe result before applying it.",
+    scopeGuard: "claim_hone_subscription_change",
+  },
+  {
+    path: "app/(app)/settings/subscription/actions.ts",
+    purpose: "Reserve a replacement subscription for a canceled studio.",
+    why: "The server verifies the selected studio and active owner. The service-only claim checks the original billing owner again and rotates an expired intent only after checking its session at Stripe.",
+    scopeGuard: "requireOwnerBilling",
+  },
+  {
+    path: "app/api/billing/webhook/route.ts", purpose: "Apply a verified platform subscription invoice atomically.",
+    why: "Only the signed test-mode invoice handler can invoke the single transaction for its existing attempt.",
+    scopeGuard: "acceptBillingInvoice",
+  },
+  {
+    path: "app/(auth)/no-access/checkout-action.ts", purpose: "Reserve or resume one paid signup for the verified owner.",
+    why: "The service-only claim checks the authenticated user and membership. Browser input cannot select a user or price ID.",
+    scopeGuard: "auth.auth.getUser",
+  },
+  {
+    path: "lib/subscriptions/paid-awaiting-acceptance.ts",
+    purpose: "Tell /no-access that an owner's payment was bound (0424) to the studio the operator made first, so it stops waiting and sends them to accept the owner invitation.",
+    why: "hone_owner_signup_state is service_role only (0424). The page asks it only about the signed-in user's own verified email, and only when that user's one pending invitation (my_pending_invitation, row-scoped) is an owner's; it returns booleans and counts, never another account's data.",
+    scopeGuard: "hone_owner_signup_state",
+  },
+  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
@@ -283,8 +335,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/clients/[id]/images/sign-treatment-image.ts",
     purpose:
-      "FETT photos (HON-43): the ONE treatment-photo URL signer, shared by getTreatmentImageSignedUrlAction (View larger) and GET /api/clients/[clientId]/images/[imageId]/signed-url (photo-cell re-mint).",
-    why: "Storage signing only (createSignedUrl), never a table read or write through the admin client. Both callers resolve the studio from the session first (getCurrentPractitionerWithStudio); this function then reads the row through the caller's RLS client scoped to that studio.id (and the route's clientId) and not archived, and validateTreatmentImagePath binds the stored path to that studio and client before the service-role client signs the path that verified read returned. No bucket or path is taken from input.",
+      "FETT photos (HON-43): the ONE treatment-photo URL signer, shared by getTreatmentImageSignedUrlAction (View larger), GET /api/clients/[clientId]/images/[imageId]/signed-url (photo-cell re-mint) and the profile Photos tab (signTreatmentImagesTogether, the same checks for up to one tab of photos).",
+    why: "Storage signing only (createSignedUrl, createSignedUrls), never a table read or write through the admin client. Every caller resolves the studio from the session first; the signer then reads the row through the caller's RLS client scoped to that studio.id (and the route's clientId) and not archived, and validateTreatmentImagePath binds the stored path to that studio and client before the service-role client signs the path that verified read returned. No bucket or path is taken from input.",
     scopeGuard: "validateTreatmentImagePath",
   },
   {
@@ -482,8 +534,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/admin/studios/[id]/actions.ts",
-    purpose: "Operator-only admin console surface (resend onboarding welcome email).",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Reads the target studio + stamps studio_onboarding via service role for any studio, so service-role is required.",
+    purpose: "Operator-only admin console surface (resend onboarding welcome email, send a new owner invitation).",
+    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Reads the target studio and its owner invitations + stamps studio_onboarding via service role for any studio, so service-role is required. A new owner invitation goes through the service-role-only expire_pending_invitations and hone_admin_invite_studio_owner commands, for that studio and its owner address only.",
     scopeGuard: "isAdmin",
   },
   {
@@ -567,6 +619,13 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "record_platform_early_access_signup",
   },
   {
+    path: "lib/platform-alerts/signup-alert-server.ts",
+    purpose:
+      "HON-84 one-per-studio signup email: claims and settles the studio's 0413 signup alert record through the service_role-only commands, after the acceptance/sign-in response (activation path) or from #1878's paid provisioning (by studio).",
+    why: "studio_signup_alerts grants nothing to any API role; the three 0413 definer commands are granted to service_role alone. The activation path passes only the signed-in account id the session already proved, and the claim returns rows only for studios that account is an active owner of. It writes no membership, takes recipients only from server env (SIGNUP_ALERT_RECIPIENTS) and logs fixed codes only.",
+    scopeGuard: "claim_owner_signup_alerts",
+  },
+  {
     path: "lib/platform-leads/alert-delivery.ts",
     purpose:
       "LEAD-ALERT-01 (#826) operator lead-alert worker: claims, settles, expires, records configuration blockers on and requeues platform_lead_alerts through the 0213 service_role-only commands, after the saving action's response and from the CRON_SECRET-gated sweep.",
@@ -587,9 +646,21 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "join_new_client_waitlist_with_phone_and_sms_answer",
   },
   {
+    path: "lib/booking/page-review.ts",
+    purpose: "Public booking page robots: is this self-serve studio's page still awaiting an operator review (0437, AUD1878-07)?",
+    why: "Session-less public page with no RLS identity; studio_booking_page_reviews is service-role only (0437). It reads one boolean-like column for the studio named by the page's own slug and returns only noindex or nothing.",
+    scopeGuard: ".eq(\"studios.slug\", slug)",
+  },
+  {
+    path: "app/admin/studios/[id]/booking-page-review.tsx",
+    purpose: "Operator-only admin console surface (booking page review state, 0437).",
+    why: "No practitioner session; gated by requirePlatformAdmin in the component itself and on the page. studio_booking_page_reviews is service-role only (0437).",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "app/book/[slug]/page.tsx",
     purpose: "Public booking / portal / token-scoped read.",
-    why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). Service-role reads the tenant-scoped rows.",
+    why: "Session-less or portal-session path that cannot satisfy member RLS; the query is explicitly studio/client scoped (see scopeGuard). A booking quote reads one service from the session’s studio, after the caller validates bookability or resolves that client’s own hold. It looks up only custom-rule names for that client to suppress the list price when a rule applies.",
     scopeGuard: ".eq(\"studio_id\", studio.id)",
   },
   {
@@ -629,7 +700,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "verifyIntakeToken",
   },
   {
-    path: "app/intake/[token]/page.tsx",
+    path: "lib/intake/load-for-token.ts",
     purpose: "Public, unauthenticated token-scoped route/query.",
     why: "No session; the bearer signed/hashed token is verified (verifyIntakeToken) and resolves the exact appointment/intake/portal row. Scope comes from the verified token, so service-role is required.",
     scopeGuard: "verifyIntakeToken",
@@ -908,6 +979,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
+    path: "lib/subscriptions/notice-stall-alert.ts",
+    purpose: "HON-70: raise one critical operator alert when the subscription-emails cron stops on a notice that needs reconciliation, or when one email may already have arrived.",
+    why: "Runs only inside the CRON_SECRET-authorized subscription-emails cron, with no user session. Reads ops_alerts for an alert of its own two events and records one operator-only alert with no address or studio id. Writes nothing else.",
+    scopeGuard: "NOTICE_STALL_EVENT",
+  },
+  {
     path: "lib/cron/reminder-heartbeat.ts",
     purpose: "Scheduled, session-less cron / heartbeat.",
     why: "Runs with no user session; authorized by the CRON_SECRET bearer. Service-role is required; each row is studio-scoped in-query.",
@@ -950,6 +1027,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "Dashboard Today roster: bounded batch read of which of TODAY'S clients hold an active card in the CURRENT Stripe mode.",
     why:
       "Read-only, and service-role for the same reason every other client_payment_methods reader is (eligibility, charge, receipt, card-authorization): that table has no exercised authenticated Data-API path. studioId is resolved server-side from getCurrentPractitionerWithStudio() by the caller and pinned with .eq(\"studio_id\", studioId); the row set is additionally bounded by .in(\"client_id\", ...) to the server-loaded roster. It SELECTS client_id only — no Stripe customer/payment-method/SetupIntent/account id ever leaves the server.",
+    scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
+    path: "lib/payment-methods/in-flight-charge.ts",
+    purpose: "Portal read of whether the client has a charge in flight.",
+    why: "Called by the portal page and the portal card-setup action after the portal session is verified; reads only ids from payment_charge_attempts scoped to the session's studio_id and client_id, and writes nothing.",
     scopeGuard: ".eq(\"studio_id\", studioId)",
   },
   {
@@ -1047,5 +1130,149 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Owner-only authoritative amount: read the scoped session's client's custom price.",
     why: "client_pricing is owner-only through the Data API (0303). The loader refuses a non-owner viewer before any read, then reads the studio and client taken from an RLS-scoped row (never an argument) on the service role.",
     scopeGuard: "viewerIsOwner !== true",
+  },
+  {
+    path: "app/book/[slug]/signup-actions.ts",
+    purpose: "Portal V6: request an emailed sign-up link before a first booking.",
+    why: "Anonymous by design and pre-proof. It stores only the hash of a fresh random link token for the studio resolved from the public slug, rate limited, and answers the same whether or not the email is a client. It reads no client row.",
+    scopeGuard: "hashToken(rawToken)",
+  },
+  {
+    path: "app/portal/signup/[token]/actions.ts",
+    purpose: "Portal V6: consume an emailed sign-up link and open a portal session.",
+    why: "The hashed bearer token is claimed once, atomically, by consume_portal_signup_link, which resolves the only studio and client this session may hold. The browser supplies no studio or client id.",
+    scopeGuard: "hashToken(token)",
+  },
+  {
+    path: "app/book/[slug]/visit/page.tsx",
+    purpose: "Portal V6: the signed-in client's booking page.",
+    why: "A portal client has no Supabase auth session, so member RLS returns nothing. Studio and client come from the portal session, and every read is scoped by both.",
+    scopeGuard: '.eq("client_id", clientId)',
+  },
+  {
+    path: "app/book/[slug]/visit/finish/page.tsx",
+    purpose: "Portal V6: the signed-in client's held time, intake and forms.",
+    why: "A portal client has no Supabase auth session, so member RLS returns nothing. Studio and client come from the portal session, and every read is scoped by both.",
+    scopeGuard: '.eq("studio_id", studio.id)',
+  },
+  {
+    path: "app/portal/PortalOpenHoldNotice.tsx",
+    purpose: "Portal V6: show a signed-in client their own open booking hold with a link to finish it.",
+    why: "A portal client has no Supabase auth session. The studio and client come from the portal session; the read is scoped by both and returns only the hold id and the studio slug.",
+    scopeGuard: "loadAnyOpenHold(createAdminClient(), { studioId, clientId })",
+  },
+  {
+    path: "app/book/[slug]/visit/finish/actions.ts",
+    purpose: "Portal V6: submit the client's intake, record the consents still owed, then confirm the held time.",
+    why: "A portal session, or a first-visit booking session bound to one hold, gives studio and client; a first-visit session may act only on its own hold. The intake token is resolved on the server for that client, and the action signs only the templates still owed to that client while that client's own open hold exists.",
+    scopeGuard: "requireBookingAccessForAction",
+  },
+  {
+    path: "app/book/[slug]/first-visit-actions.ts",
+    purpose: "HON-142: a new client lists practitioners and times, then books inline without an email detour.",
+    why: "No session exists yet. The studio comes from the public slug; reads are scoped to that studio and service; the start command creates a fresh isolated client and a booking-scoped session bound to its hold and never accepts a client id from the browser.",
+    scopeGuard: "start_first_visit_booking",
+  },
+  {
+    path: "app/book/[slug]/first-visit-card-actions.ts",
+    purpose: "Save a card during the cardholder's booking and check durable settlement of the setup.",
+    why: "The active first-visit session selects the isolated client and hold. An intent alone grants no access. Each read is bound to the hold and account.",
+    scopeGuard: "await getFirstVisitCapability()",
+  },
+  {
+    path: "lib/booking/verify-saved-card.ts",
+    purpose: "Verify booking eligibility against the studio account without charging or returning card details.",
+    why: "Payment methods are private. The server verifies the booking principal, client, mode, account and customer. Desk identity supplies its studio.",
+    scopeGuard: '.eq("studio_id", studioId).eq("client_id", clientId)',
+  },
+  {
+    path: "lib/booking/first-visit-card.ts",
+    purpose: "Resolve public card collection settings for one studio.",
+    why: "The public booking page has no staff session. Only an enabled connected account and matching publishable key are exposed.",
+    scopeGuard: '.eq("studio_id", studioId)',
+  },
+  {
+    path: "lib/booking/first-visit-capability.ts",
+    purpose: "HON-142: resolve the booking-scoped session cookie of a new client to its own hold.",
+    why: "A first-visit client has no Supabase auth session. The hashed cookie token selects one session row, which resolves only when it is booking scoped, live, bound to a hold and belongs to an isolated new client of the same studio.",
+    scopeGuard: '.eq("session_token_hash", tokenHash)',
+  },
+  {
+    path: "lib/booking/first-visit-setup.ts",
+    purpose: "HON-142: the live consent forms and booking policies a new client sees before booking.",
+    why: "Read for an anonymous booking page; both reads are scoped to the one studio resolved from the public slug and return only live, active form text and the studio's booking policies.",
+    scopeGuard: '.eq("studio_id", studioId)',
+  },
+  {
+    path: "lib/booking/required-steps.ts",
+    purpose: "Portal V6: which intake and consents a client still owes before booking.",
+    why: "Called only with studio and client from a portal session. Every read is scoped by studio and client.",
+    scopeGuard: '.eq("client_id", clientId)',
+  },
+  {
+    path: "app/(app)/settings/forms/intake-preview/actions.ts",
+    purpose: "Owner saves the studio's added intake questions (0468).",
+    why: "studio_intake_questions is service-role only (0468). The action refuses anyone but an active owner first, then writes only the owner's own studio row, guarded by the revision the owner read.",
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
+  },
+  {
+    path: "app/(app)/settings/forms/intake-preview/page.tsx",
+    purpose: "Owner reads the studio's added intake questions for the preview.",
+    why: "studio_intake_questions is service-role only (0468). The page refuses anyone but an active owner before the read, and reads only the owner's own studio row.",
+    scopeGuard: ".eq(\"studio_id\", studio.id)",
+  },
+  {
+    path: "app/portal/PortalDocuments.tsx",
+    purpose: "Portal lists the client's own intake, consent and receipt documents.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The component takes studioId and clientId only from the portal page, which resolved them from the session.",
+    scopeGuard: ".eq(\"client_id\", clientId)",
+  },
+  {
+    path: "app/portal/PortalNotifications.tsx",
+    purpose: "Portal reads the client's reminder choices and what the studio offers.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. studioId and clientId come only from the portal page, which resolved them from the session.",
+    scopeGuard: "loadReminderChoiceState(admin, studioId, clientId)",
+  },
+  {
+    path: "app/portal/documents/[kind]/[id]/route.ts",
+    purpose: "Portal downloads one of the client's own documents as a PDF.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The route resolves the session first and filters every read by its studio and client; responses are no-store.",
+    scopeGuard: "requirePortalSessionForAction",
+  },
+  {
+    path: "app/portal/notification-actions.ts",
+    purpose: "Portal saves one reminder choice for the client.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The action resolves the session before reading any submitted value and writes only that client's row.",
+    scopeGuard: "requirePortalSessionForAction",
+  },
+  {
+    path: "app/portal/profile-actions.ts",
+    purpose: "Portal saves the client's own editable profile fields through portal_edit_profile.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The command re-checks the live, unrevoked session row (p_session) against the studio and client in the database.",
+    scopeGuard: "p_session",
+  },
+  {
+    path: "app/portal/profile-photo-actions.ts",
+    purpose: "Portal identification-photo action (held: 0467 unapplied, HONE_PORTAL_ID_PHOTO_ENABLED off).",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. The action resolves the session before any submitted value is read.",
+    scopeGuard: "requirePortalSessionForAction",
+  },
+  {
+    path: "lib/portal/profile-photo.ts",
+    purpose: "Portal identification-photo commands and the private object deletion queue (held with 0375 and 0467).",
+    why: "Portal V6 (#2249). Photo commands use the studio and client from the portal session and re-check the live session row (p_session) in the database. The separately gated, bearer-authenticated cron drains due paths returned by the service-role-only queue, which excludes paths referenced by current photos. The cron returns counts only.",
+    scopeGuard: "p_session",
+  },
+  {
+    path: "lib/portal/profile-server.ts",
+    purpose: "Portal reads the client's own profile fields.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. It takes the resolved PortalSession object, never loose ids, and filters by its studio and client.",
+    scopeGuard: ".eq(\"studio_id\", session.studioId)",
+  },
+  {
+    path: "lib/portal/visit-history.ts",
+    purpose: "Portal reads the client's own recent visits.",
+    why: "Portal V6 (#2249). A portal client holds no Supabase auth session (the realm is the hone_portal_session cookie), so RLS-bound reads return nothing; the service role is required and every query carries the studio and client resolved from the session, never from browser input. Callers pass the session's studio and client; every read filters on both.",
+    scopeGuard: ".eq(\"client_id\", clientId)",
   },
 ];

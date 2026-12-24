@@ -153,6 +153,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 95,
   },
   {
+    id: "financials",
+    title: "Financials",
+    category: "Navigation",
+    href: "/financials",
+    description: "Service value and payments for the day, week or month",
+    keywords: ["financials", "service value", "booked value", "money", "payments", "refunds", "business"],
+    visibility: "owner",
+    priority: 93,
+  },
+  {
     id: "financials-statement",
     title: "Statements",
     category: "Navigation",
@@ -373,7 +383,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     title: "Machines",
     category: "Settings",
     href: "/settings/machines",
-    description: "Register the machines in your studio so they appear when you chart",
+    description: "Choose the machines your studio charts with",
     keywords: ["machines", "machine", "register a machine", "register machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
     visibility: "owner",
     priority: 365,
@@ -612,6 +622,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 342,
   },
   {
+    id: "settings-booking-intake-policy",
+    title: "New-client intake form",
+    category: "Settings",
+    href: "/settings/booking/window",
+    description: "Choose when new clients complete the intake form during online booking",
+    keywords: ["new-client intake form", "intake form", "intake", "questionnaire", "health form", "new client form", "before confirmation", "after booking", "booking requirements"],
+    visibility: "owner",
+    priority: 343,
+  },
+  {
     id: "settings-public-address",
     title: "Public address",
     category: "Settings",
@@ -700,7 +720,7 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     category: "Settings",
     href: "/settings/team#invite-practitioner",
     description: "Send an invitation so a colleague can join your studio",
-    keywords: ["invite", "invite a practitioner", "add practitioner", "add someone", "new practitioner", "invitation", "join", "add staff"],
+    keywords: ["invite", "invite a practitioner", "invite a team member", "add practitioner", "add someone", "new practitioner", "invitation", "join", "add staff"],
     visibility: "owner",
     priority: 371,
   },
@@ -814,6 +834,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   reason: string;
 }> = [
   {
+    route: "/settings/subscription",
+    reason: "Subscription appears in Settings for an owner with an eligible software subscription.",
+  },
+  {
     route: "/settings/payments/taxes",
     reason: "Tax settings are available only to owners in the studio taxes rollout. Global Search cannot check that rollout, so use the gated Payments navigation.",
   },
@@ -824,6 +848,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
   {
     route: "/financials/analytics",
     reason: "Owner-only Analytics is reached from the Business menu. Global Search discovery is outside this menu change.",
+  },
+  {
+    route: "/financials/books",
+    reason: "Owner-only Books (expenses, profit and loss, accountant export) is reached from the Business menu. Global Search discovery is a separate decision.",
   },
   {
     route: "/financials/analytics/clients",
@@ -938,11 +966,6 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/settings/payments/return",
     reason:
       "Payment-provider onboarding callback landing page, not a navigable setting.",
-  },
-  {
-    route: "/financials",
-    reason:
-      "FIN-01A Slice 1 establishes the owner financial truth surface and deliberately answers no money question yet: the disposition chain and the two money bridges say, on screen, that they are not supported in this release. Advertising it would resolve to a destination that names four figures it cannot show. It gains a NAV_ENTRIES row in its own registration slice, once those land.",
   },
   {
     route: "/admin",

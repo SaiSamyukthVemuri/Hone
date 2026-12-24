@@ -81,6 +81,8 @@ const { createRoot } = await import("react-dom/client");
 const { act } = await import("react");
 const { BlockSetupForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form");
 const { ChartingViewShell, ChartingViewToggle, ChartingVisitSummary } = await import("@/components/charting-view-shell");
+const { NextVisitNoteForm } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/NextVisitNoteForm");
+const { getProbeOptionsFor } = await import("@/lib/probes");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const CTX = {
   scope: SCOPE,
@@ -178,6 +180,7 @@ describe("the switch itself", () => {
     expect(toggle().getAttribute("role")).toBe("switch");
     expect(toggle().getAttribute("aria-checked")).toBe("false");
     expect(toggle().textContent).toContain("New view");
+    expect(toggle().title).toBe("Switch to New view");
     expect(toggle().type).toBe("button");
     expect(toggle().closest("form")).toBeNull();
     expect(rootEl().getAttribute("data-charting-view")).toBe("current");
@@ -187,6 +190,7 @@ describe("the switch itself", () => {
     await mount();
     await click(toggle());
     expect(toggle().getAttribute("aria-checked")).toBe("true");
+    expect(toggle().title).toBe("Switch to Classic view");
     expect(rootEl().getAttribute("data-charting-view")).toBe("new");
     expect(host!.querySelector('[data-testid="charting-view-summary"]')!.textContent).toContain("Upper lip");
     expect(prefAction.setChartingViewAction).toHaveBeenLastCalledWith("new");
@@ -227,6 +231,34 @@ describe("the switch itself", () => {
   });
 });
 describe("switching never loses or sends anything", () => {
+  it("keeps the mounted next-visit note through both views and submits its draft only on explicit save", async () => {
+    const saveNote = vi.fn<(form: FormData) => Promise<{ ok: true; cleared: false }>>(async () => ({ ok: true, cleared: false }));
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    await act(async () => root?.render(createElement(ChartingViewShell, {
+      initialView: "current",
+      summary: null,
+      children: createElement("div", null,
+        createElement(ChartingViewToggle),
+        createElement(NextVisitNoteForm, { sessionId: "s1", clientId: "c1", initialNote: "", action: saveNote }),
+      ),
+    })));
+    const field = host.querySelector("textarea")!;
+    await setInput(field, "Keep the next visit short.");
+    for (const view of ["new", "current"] as const) {
+      await click(toggle());
+      expect(rootEl().dataset.chartingView).toBe(view);
+      expect(host.querySelector("textarea")).toBe(field);
+      expect(field.value).toBe("Keep the next visit short.");
+    }
+    expect(saveNote).not.toHaveBeenCalled();
+    const save = Array.from(host.querySelectorAll("button")).find((button) => button.textContent === "Save note")!;
+    await click(save);
+    expect(saveNote.mock.calls.map(([form]) => Object.fromEntries(form))).toEqual([
+      { session_id: "s1", client_id: "c1", next_session_note: "Keep the next visit short.", expected_next_session_note: "" },
+    ]);
+  });
   it("keeps the very same content node, and an unsaved note, through a round trip", async () => {
     await mount();
     const before = content();
@@ -330,9 +362,41 @@ const step = (n: number) => host!.querySelector(`[data-testid="new-view-step-${n
 const areasEl = () => host!.querySelector('[data-testid="selected-areas"]') as HTMLElement;
 const machineOpenEl = () => host!.querySelector('[data-testid="machine-first-open"]') as HTMLElement;
 const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
+describe("landing in the first copied treatment area", () => {
+  it.each([false, true])("closes only the untouched initial form, edited=%s", async (edited) => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    root = createRoot(host);
+    const onCancel = vi.fn();
+    const render = (copyLandingId: string | null) => act(async () => {
+      root!.render(createElement(ChartingViewShell, {
+        initialView: "new",
+        summary: null,
+        children: createElement(BlockSetupForm, {
+          sessionId: "s1", clientId: "c1", previousBlock: null,
+          copyLandingId, onCancel,
+        }),
+      }));
+    });
+    await render(null);
+    if (edited) await setInput(notes(), "Keep this note");
+    await render("copied");
+    expect(onCancel).toHaveBeenCalledTimes(edited ? 0 : 1);
+    if (edited) {
+      expect(notes().value).toBe("Keep this note");
+      await setInput(notes(), "");
+    }
+    await render("copied");
+    expect(onCancel).toHaveBeenCalledTimes(edited ? 0 : 1);
+  });
+});
 describe("the one-choice preselect (New view only)", () => {
   const only = { ...DEVICE };
-  async function mountCreate(view: "current" | "new", ctx: Record<string, unknown>) {
+  async function mountCreate(
+    view: "current" | "new",
+    ctx: Record<string, unknown>,
+    props: Partial<React.ComponentProps<typeof BlockSetupForm>> = {},
+  ) {
     ctxBox.ctx = { ...CTX, remembered: null, legacyMachine: null, ...ctx };
     host = document.createElement("div");
     document.body.appendChild(host);
@@ -344,7 +408,7 @@ describe("the one-choice preselect (New view only)", () => {
         "div",
         null,
         createElement(ChartingViewToggle),
-        createElement(BlockSetupForm, { sessionId: "s1", clientId: "c1", previousBlock: null, block: null as never, firstEntry: null, onCancel: () => undefined }),
+        createElement(BlockSetupForm, { sessionId: "s1", clientId: "c1", previousBlock: null, block: null as never, firstEntry: null, onCancel: () => undefined, ...props }),
       ),
     });
     await act(async () => root!.render(el));
@@ -359,6 +423,39 @@ describe("the one-choice preselect (New view only)", () => {
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).not.toBeNull();
     expect(saveCalls()).toBe(0);
   });
+  it.each([["new", ""], ["current", "LAST-LOT"]] as const)(
+    "%s view uses the planned area and last machine with its own probe lot policy",
+    async (view, expectedLot) => {
+      const last = { ...DEVICE, deviceId: "client-last" };
+      const probe = getProbeOptionsFor("Ballet", "Gold")[0];
+      await mountCreate(view, {
+        devices: [DEVICE, last],
+        clientLastMachine: { deviceId: last.deviceId, modeKey: "galvanic" },
+      }, {
+        defaultPrimaryArea: "Chin",
+        probeLotSuggestions: {
+          byKey: { [probe.key]: {
+            lot: "LAST-LOT", confirmed: true, inventoryItemId: null,
+            lastConfirmedInventoryItemId: null, lastCharted: "LAST-LOT",
+            lastChartedInventoryItemId: null, lastChartedLifecycle: null,
+          } },
+          byLabel: {},
+        },
+      });
+      expect(machineSelect().value).toBe(last.deviceId);
+      expect(host!.querySelector('[data-testid="area-row-Chin"]')).not.toBeNull();
+      expect(reading()?.value ?? "").toBe("");
+      expect(host!.querySelector('[data-testid="probe-change"]')).toBeNull();
+      const lot = host!.querySelector<HTMLInputElement>('[data-testid="probe-lot-input"]')!;
+      expect(lot.value).toBe("");
+      for (const label of [probe.brand, probe.material, probe.label]) {
+        const chip = Array.from(host!.querySelectorAll("button")).find((button) => button.textContent?.trim() === label);
+        expect(chip, `probe choice ${label}`).toBeDefined();
+        await click(chip!);
+      }
+      expect(lot.value).toBe(expectedLot);
+    },
+  );
   describe("Save visit", () => {
     const saveBtn = () => host!.querySelector<HTMLButtonElement>('[data-testid="visit-save-button"]');
     it("Current view renders no Save visit control", async () => {
@@ -376,6 +473,33 @@ describe("the one-choice preselect (New view only)", () => {
       expect(blocks.createTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
       expect(blocks.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
       expect(saveCalls()).toBe(0);
+    });
+    it("saves a reselected probe as a new entry even without another edit or a machine identity", async () => {
+      const blocks = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
+      const { buildProbeLotOptions } = await import("@/lib/record-keeping/probe-lot-inventory");
+      const { saved } = await import("./charting-v11-batch-e.fixture");
+      const create = vi.mocked(blocks.createTreatmentAreaWithEntryAction);
+      create.mockReset();
+      const probe = getProbeOptionsFor("Ballet", "Gold")[0];
+      const inventory = buildProbeLotOptions([{
+        id: "lot1", probeKey: probe.key, lotNumber: "SYN-1", itemDescription: "Synthetic",
+        manufacturerName: null, expiryDate: "2027-01-01", dateDiscarded: null,
+      }], "2026-12-19");
+      const original: import("@/lib/supabase/queries").SessionBlockWithEntries = {
+        ...saved, studio_id: "st1", mode: "blend", side: "left", structured_areas: [],
+        block_notes: null, started_at: null, ended_at: null, deleted_by: null, delete_reason: null,
+        probe_key: probe.key, probe_label: probe.label, probe_inventory_item_id: "lot1",
+        probe_lot_number: "SYN-1", probe_lot_confirmed: true, probe_brand: probe.brand,
+        probe_material: probe.material, probe_piece_type: null, probe_shank: null,
+        probe_size_value: null, probe_length: null, caution_for_next_session: false, caution_note: null,
+      };
+      create.mockResolvedValue({ ok: true, block: { ...original, id: "another-block" } });
+      await mountCreate("new", { devices: [] }, {
+        reselect: true, probeLotInventory: inventory, copyFrom: original,
+      });
+      expect(host!.querySelector('[data-testid="visit-summary-status"]')?.textContent).toBe("Not saved yet");
+      await click(saveBtn()!);
+      expect(create).toHaveBeenCalledTimes(1);
     });
     it("F1: a one-choice PRESELECT with nothing else entered is NOT something to save: no create, 'Nothing entered', form left open", async () => {
       const blocks = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/block-actions");
@@ -467,8 +591,13 @@ describe("the one-choice preselect (New view only)", () => {
     await mountCreate("new", { devices: [only], legacyMachine: CTX.legacyMachine });
     expect(machineSelect().value).toBe("");
   });
-  it("the existing xCell offered alone is the one entry and opens chosen", async () => {
+  it("the existing xCell opens chosen when the server chose it, and waits for the practitioner when it only offered it", async () => {
     await mountCreate("new", { devices: [], legacyMachine: CTX.legacyMachine });
+    expect(machineSelect().value).toBe("");
+    expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).toBeNull();
+    act(() => root!.unmount());
+    host!.remove();
+    await mountCreate("new", { devices: [], legacyMachine: CTX.legacyMachine, defaultMachine: { kind: "legacy" } });
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).not.toBeNull();
     expect(saveCalls()).toBe(0);
   });
@@ -497,7 +626,7 @@ describe("the This visit card follows the open form", () => {
   it("lists the five steps in the reference order, with Record response optional", async () => {
     await mount("new");
     const lis = Array.from(sum().querySelectorAll('[data-testid="visit-steps"] li'));
-    expect(lis.map((li) => li.querySelectorAll("span")[1].textContent)).toEqual(["Choose areas", "Enter settings", "Record response", "Review & finish", "Session payment"]);
+    expect(lis.map((li) => li.querySelectorAll("span")[1].textContent)).toEqual(["Choose areas", "Enter settings", "Record response", "Visit documentation", "Session payment"]);
     expect(lis.map((li) => li.textContent!.includes("Optional"))).toEqual([false, false, true, false, false]);
   });
   it("shows the machine the form actually has selected, and the save status, without saving anything", async () => {
@@ -511,7 +640,7 @@ describe("the This visit card follows the open form", () => {
     expect(row("visit-summary-status").textContent).toBe("Not saved yet");
     expect(saveCalls(), "reading the form saves nothing").toBe(0);
   });
-  it("a registered xCell Pur unit (the native route) reads as the studio's xCell, never as the catalogue's model name", async () => {
+  it("a registered xCell Pur unit (the native route) reads with its Settings name, never as the catalogue's raw model (HON-81)", async () => {
     const XPUR = { ...PROFILE, profileId: "dectro-apilus:xcell-pur", manufacturer: "Apilus", model: "xCell Pur" };
     ctxBox.ctx = {
       ...CTX,
@@ -523,8 +652,8 @@ describe("the This visit card follows the open form", () => {
     await openPanel();
     expect(machineSelect().value).toBe("room-9");
     const text = row("visit-summary-machine").textContent!;
-    expect(text).toContain("Dectro xCell");
-    expect(text).not.toContain("xCell Pur");
+    expect(text).toContain("Apilus xCell Pur");
+    expect(text).not.toContain("Dectro xCell");
   });
   it("a saved block whose unit is retired still names that unit, as no longer available, and never reads None selected", async () => {
     ctxBox.ctx = { ...CTX, remembered: null, legacyMachine: null, unitNames: { "room-9": "Room 9 unit" }, devices: [{ ...DEVICE, retiredAt: "2026-01-01T00:00:00.000Z" }] };
@@ -728,9 +857,9 @@ describe("block editing in New view", () => {
   });
   it("New view: numbered steps; Areas treated first, then Treatment settings (the machine panel), then Client response", async () => {
     await mount("new");
-    expect(step(1)!.textContent).toContain("Choose areas");
-    expect(step(2)!.textContent).toContain("Enter settings");
-    expect(step(3)!.textContent).toContain("Record response");
+    expect(step(1)!.textContent).toContain("Area of treatment");
+    expect(step(2)!.textContent).toContain("Treatment settings");
+    expect(step(3)!.textContent).toContain("Response & observations");
     expect(step(3)!.textContent).toContain("Optional");
     expect(before(step(1)!, areasEl())).toBe(true);
     expect(before(areasEl(), step(2)!)).toBe(true);

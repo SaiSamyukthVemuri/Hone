@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useId, useRef, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ButtonHTMLAttributes, type ReactNode } from "react";
+import { buttonClasses } from "@/components/ui/button";
 
 export type ConfirmDialogProps = {
   open: boolean;
@@ -13,6 +14,7 @@ export type ConfirmDialogProps = {
   tone?: "default" | "danger";
   pending?: boolean;
   error?: string | null;
+  confirmProps?: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "aria-disabled" | "aria-describedby" | "onPointerDown" | "onKeyDown">;
   onConfirm: () => void;
   onCancel: () => void;
 };
@@ -31,6 +33,7 @@ export function ConfirmDialog({
   tone = "default",
   pending = false,
   error = null,
+  confirmProps,
   onConfirm,
   onCancel,
 }: ConfirmDialogProps) {
@@ -88,13 +91,9 @@ export function ConfirmDialog({
 
   if (!open) return null;
 
-  const confirmClass =
-    tone === "danger"
-      ? "bg-red-600 text-white hover:bg-red-700"
-      : "bg-neutral-900 text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900";
-
   return (
     <div
+      data-presence="open"
       className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget && !pending) onCancel();
@@ -102,7 +101,8 @@ export function ConfirmDialog({
     >
       <div
         aria-hidden="true"
-        className="absolute inset-0 bg-black/40 backdrop-blur-[1px]"
+        data-motion="backdrop"
+        className="absolute inset-0 bg-black/40"
       />
       <div
         ref={panelRef}
@@ -113,6 +113,7 @@ export function ConfirmDialog({
         aria-busy={pending || undefined}
         tabIndex={-1}
         data-testid="confirm-dialog"
+        data-motion="sheet"
         className="relative flex max-h-[90dvh] w-full max-w-md flex-col overflow-hidden rounded-t-2xl bg-white shadow-xl outline-none dark:bg-neutral-950 sm:rounded-2xl"
       >
         <div className="shrink-0 px-5 pt-5">
@@ -142,7 +143,7 @@ export function ConfirmDialog({
             onClick={onCancel}
             disabled={pending}
             data-testid="confirm-dialog-cancel"
-            className="inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-900"
+            className={buttonClasses({ className: "min-h-[44px] shrink-0 whitespace-nowrap" })}
           >
             {cancelLabel}
           </button>
@@ -152,7 +153,8 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={pending}
             data-testid="confirm-dialog-confirm"
-            className={`inline-flex min-h-[44px] items-center justify-center rounded-md px-4 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-50 ${confirmClass}`}
+            {...confirmProps}
+            className={buttonClasses({ variant: tone === "danger" ? "danger" : "primary", className: "min-h-[44px] aria-disabled:cursor-not-allowed aria-disabled:opacity-50" })}
           >
             {pending ? busyLabel ?? "Working…" : confirmLabel}
           </button>

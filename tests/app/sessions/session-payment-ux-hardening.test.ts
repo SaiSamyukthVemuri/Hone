@@ -108,9 +108,9 @@ describe("PR #174 patch: activeAttempt vs latestHistoricalAttempt", () => {
     expect(block).not.toMatch(/case "pending_stripe":/);
     expect(block).not.toMatch(/case "succeeded":/);
   });
-  it("declares TERMINAL_RETRY_STATUSES set with exactly failed / cancelled / blocked", () => {
+  it("declares TERMINAL_RETRY_STATUSES set with exactly failed / cancelled / blocked / expired", () => {
     expect(CARD).toMatch(
-      /const TERMINAL_RETRY_STATUSES = new Set\(\[\s*\n?\s*"failed",\s*\n?\s*"cancelled",\s*\n?\s*"blocked",\s*\n?\s*\]\)/,
+      /const TERMINAL_RETRY_STATUSES = new Set\(\[\s*\n?\s*"failed",\s*\n?\s*"cancelled",\s*\n?\s*"blocked",\s*\n?\s*"expired",\s*\n?\s*\]\)/,
     );
   });
   it("the BlockedPanel (no-eligibility) branch also gates on !activeAttempt (not !latestAttempt)", () => {
@@ -177,7 +177,7 @@ describe("PR #174: ReadyPanel (active prepared row)", () => {
   it("renders the Run charge button with a two-click confirm", () => {
     const block = blockFor("ReadyPanel");
     expect(block).toMatch(/Run charge/);
-    expect(block).toMatch(/Confirm Stripe charge/);
+    expect(block).toMatch(/Confirm card charge/);
     expect(block).toMatch(/setConfirmExecute\(true\)/);
     expect(block).toMatch(/fd\.set\("confirm_charge",\s*"true"\)/);
   });
@@ -198,7 +198,7 @@ describe("PR #174: PendingPanel (post-claim, no terminal status)", () => {
   it("does NOT render the Run charge button (the row is not 'ready')", () => {
     const block = blockFor("PendingPanel");
     expect(block).not.toMatch(/Run charge/);
-    expect(block).not.toMatch(/Confirm Stripe charge/);
+    expect(block).not.toMatch(/Confirm card charge/);
   });
   it("keeps the PaymentIntent id owner-only (in the technical disclosure)", () => {
     const block = blockFor("PendingPanel");
@@ -234,12 +234,12 @@ describe("compact SucceededPanel (post-refresh)", () => {
   it("does NOT render the Run charge button (post-refresh terminal-success state)", () => {
     const block = blockFor("SucceededPanel");
     expect(block).not.toMatch(/Run charge/);
-    expect(block).not.toMatch(/Confirm Stripe charge/);
+    expect(block).not.toMatch(/Confirm card charge/);
   });
   it("does NOT render the Prepare form (terminal status excludes the form)", () => {
     const block = blockFor("SucceededPanel");
     expect(block).not.toMatch(/<form/);
-    expect(block).not.toMatch(/Checkout with Stripe/);
+    expect(block).not.toMatch(/Review card charge/);
   });
 });
 describe("PR #174: FailedPanel (terminal in this PR)", () => {
@@ -262,7 +262,7 @@ describe("PR #174: FailedPanel (terminal in this PR)", () => {
   it("does NOT render the Run charge button (failed is terminal in PR #173)", () => {
     const block = blockFor("FailedPanel");
     expect(block).not.toMatch(/Run charge/);
-    expect(block).not.toMatch(/Confirm Stripe charge/);
+    expect(block).not.toMatch(/Confirm card charge/);
   });
 });
 describe("PR #174: CancelledPanel + BlockedAttemptPanel", () => {

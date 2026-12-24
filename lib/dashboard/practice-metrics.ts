@@ -1,11 +1,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { readInChunks } from "./in-chunks";
-import { inferStripeLivemode } from "@/lib/stripe/server";
 import { todayInTz, utcInstantFromLocal } from "@/lib/booking/tz";
 import {
   resolvePeriodRange,
   type ReportingPeriod,
 } from "@/lib/booking/reporting-period";
+import type { ClientDetailField, RecordDetailGap, VisitDetailField } from "@/lib/record-keeping/detail-gaps";
 import {
   getClientProcedureRecords,
   type ClientProcedureRecord,
@@ -15,7 +15,6 @@ export type AppointmentMetricsInput = ReadonlyArray<{
   status: string;
   starts_at: string;
   cancellation_reason: string | null;
-  price_cents: number | null;
 }>;
 
 export type AppointmentMetrics = {
@@ -25,8 +24,6 @@ export type AppointmentMetrics = {
   cancelled: number;
   noShows: number;
   lateCancellations: number;
-  bookedValueCents: number;
-  completedValueCents: number;
 };
 
 export function summarizeAppointments(
@@ -40,17 +37,11 @@ export function summarizeAppointments(
     cancelled: 0,
     noShows: 0,
     lateCancellations: 0,
-    bookedValueCents: 0,
-    completedValueCents: 0,
   };
   for (const r of rows) {
-    const price = r.price_cents ?? 0;
     if (r.status === "completed") {
       m.completed += 1;
-      m.bookedValueCents += price;
-      m.completedValueCents += price;
     } else if (r.status === "confirmed") {
-      m.bookedValueCents += price;
       if (r.starts_at > nowIso) m.upcoming += 1;
     } else if (r.status === "cancelled") {
       m.cancelled += 1;
@@ -70,14 +61,25 @@ export type ProcedureActionMetrics = {
   missingProbeLots: number;
   aftercareNotMarked: number;
   recordsMissingDetails: number;
-  detailGaps?: Array<{
-    sessionId: string;
-    clientId: string;
-    clientName: string;
-    startedAt: string;
-    practitionerId?: string | null;
-  }>;
+  detailGaps?: RecordDetailGap[];
 };
+
+function missingOnClient(r: ClientProcedureRecord): ClientDetailField[] {
+  if (!r.clientRead) return [];
+  const missing: ClientDetailField[] = [];
+  if (!r.dateOfBirth) missing.push("date_of_birth");
+  if (!r.phone?.trim()) missing.push("phone");
+  if (!r.email?.trim()) missing.push("email");
+  if (!r.address?.trim()) missing.push("address");
+  return missing;
+}
+
+function missingOnVisit(r: ClientProcedureRecord): VisitDetailField[] {
+  const missing: VisitDetailField[] = [];
+  if (!r.operatorId) missing.push("practitioner");
+  if (r.areas.length === 0 && r.laserCharted !== true) missing.push("treatment_area");
+  return missing;
+}
 
 export function summarizeProcedureCompleteness(
   records: ReadonlyArray<ClientProcedureRecord>,
@@ -86,30 +88,30 @@ export function summarizeProcedureCompleteness(
   let missingLots = 0;
   let aftercareNotMarked = 0;
   let missingDetails = 0;
-  const detailGaps: NonNullable<ProcedureActionMetrics["detailGaps"]> = [];
+  const detailGaps: RecordDetailGap[] = [];
   for (const r of records) {
     const areaLotsMissing = r.areas.filter(
       (a) => !a.probeLotNumber?.trim(),
     ).length;
     missingLots += areaLotsMissing;
     if (!r.aftercareExplainedAt) aftercareNotMarked += 1;
-    const detailsMissing =
-      !r.dateOfBirth ||
-      !r.phone?.trim() ||
-      !r.email?.trim() ||
-      !r.address?.trim() ||
-      !r.operatorName ||
-      r.areas.length === 0;
-    if (detailsMissing) {
-      missingDetails += 1;
-      detailGaps.push({
-        sessionId: r.sessionId,
-        clientId: r.clientId,
-        clientName: r.clientName,
-        startedAt: r.startedAt,
-        practitionerId: r.practitionerId ?? null,
-      });
-    }
+    const gap: RecordDetailGap = {
+      sessionId: r.sessionId,
+      clientId: r.clientId,
+      clientName: r.clientName,
+      startedAt: r.startedAt,
+      practitionerId: r.practitionerId ?? null,
+      missingOnClient: missingOnClient(r),
+      missingOnVisit: missingOnVisit(r),
+      unread: [
+        ...(r.clientRead ? [] : (["client"] as const)),
+        ...(r.operatorId && !r.operatorName ? (["practitioner"] as const) : []),
+      ],
+      readOnly: r.readOnly,
+    };
+    const detailsMissing = gap.missingOnClient.length + gap.missingOnVisit.length > 0;
+    if (detailsMissing) missingDetails += 1;
+    if (detailsMissing || gap.unread.length > 0) detailGaps.push(gap);
     const missingAny =
       detailsMissing || areaLotsMissing > 0 || !r.aftercareExplainedAt;
     if (missingAny) incomplete += 1;
@@ -153,28 +155,10 @@ export function summarizeChartedWithin24h(
   return { completedCount: rows.length, chartedWithin24hCount: charted };
 }
 
-export type TestPaymentMetrics = {
-  prepared: number;
-  charged: number;
-  refunds: number;
-};
-
-export type AppointmentCounts = Omit<
-  AppointmentMetrics,
-  "bookedValueCents" | "completedValueCents"
->;
-
-export type PracticeMoneyMetrics = {
-  bookedValueCents: number;
-  completedValueCents: number;
-  testPayments: TestPaymentMetrics;
-};
-
 export type PracticeDashboardMetrics = {
   period: ReportingPeriod;
   periodLabel: string;
-  appointments: AppointmentCounts;
-  money: PracticeMoneyMetrics | null;
+  appointments: AppointmentMetrics;
   actions: ProcedureActionMetrics;
   chartedWithin24h: ChartedWithin24hMetrics;
 };
@@ -188,7 +172,6 @@ export async function getPracticeDashboardMetrics(
   if (viewer.viewerIsOwner !== true) {
     throw new Error("Practice metrics are owner-only");
   }
-  const includeMoney = true;
   const todayLocal = todayInTz(timezone);
   const range = resolvePeriodRange(todayLocal, period);
   const startUtc = utcInstantFromLocal(range.startLocal, "00:00", timezone);
@@ -258,33 +241,19 @@ export async function getPracticeDashboardMetrics(
   };
   const [
     { data: apptRows, error: appointmentsError },
-    { data: paymentRows, error: paymentsError },
     procedureRecords,
     { completedRows, firstChartedByAppointment },
   ] = await Promise.all([
       supabase
         .from("appointments")
-        .select(
-          includeMoney
-            ? "status, starts_at, cancellation_reason, service:services(price_cents)"
-            : "status, starts_at, cancellation_reason",
-        )
+        .select("status, starts_at, cancellation_reason")
         .eq("studio_id", studioId)
         .gte("starts_at", startUtc.toISOString())
         .lt("starts_at", endUtc.toISOString()),
-      includeMoney
-        ? supabase
-            .from("payment_charge_attempts")
-            .select("status, refund_status")
-            .eq("studio_id", studioId)
-            .eq("stripe_livemode", inferStripeLivemode())
-            .gte("created_at", startUtc.toISOString())
-            .lt("created_at", endUtc.toISOString())
-        : Promise.resolve({ data: null, error: null }),
       getClientProcedureRecords(studioId, { limit: PROCEDURE_RECORD_WINDOW }),
       loadChartTimes(),
     ]);
-  if (appointmentsError || paymentsError) {
+  if (appointmentsError) {
     throw new Error("Failed to load practice metrics");
   }
   const chartedWithin24h = summarizeChartedWithin24h(
@@ -294,47 +263,15 @@ export async function getPracticeDashboardMetrics(
     })),
   );
 
-  const { bookedValueCents, completedValueCents, ...appointments } = summarizeAppointments(
-    ((apptRows ?? []) as unknown as Array<{
-      status: string;
-      starts_at: string;
-      cancellation_reason: string | null;
-      service?: { price_cents: number | null } | { price_cents: number | null }[] | null;
-    }>).map((r) => {
-      const svc = Array.isArray(r.service) ? r.service[0] : r.service;
-      return {
-        status: r.status,
-        starts_at: r.starts_at,
-        cancellation_reason: r.cancellation_reason,
-        price_cents: svc?.price_cents ?? null,
-      };
-    }),
+  const appointments = summarizeAppointments(
+    (apptRows ?? []) as AppointmentMetricsInput,
     new Date().toISOString(),
   );
-
-  const testPayments: TestPaymentMetrics = {
-    prepared: 0,
-    charged: 0,
-    refunds: 0,
-  };
-  for (const p of (paymentRows ?? []) as Array<{
-    status: string;
-    refund_status: string | null;
-  }>) {
-    if (p.status === "ready" || p.status === "pending_stripe") {
-      testPayments.prepared += 1;
-    }
-    if (p.status === "succeeded") testPayments.charged += 1;
-    if (p.refund_status === "succeeded") testPayments.refunds += 1;
-  }
 
   return {
     period,
     periodLabel: range.label,
     appointments,
-    money: includeMoney
-      ? { bookedValueCents, completedValueCents, testPayments }
-      : null,
     actions: summarizeProcedureCompleteness(procedureRecords),
     chartedWithin24h,
   };

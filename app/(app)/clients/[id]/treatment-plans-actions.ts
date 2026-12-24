@@ -1,5 +1,6 @@
 "use server";
 
+import { CHANGED_ELSEWHERE_RELOAD_MESSAGE, isChangedElsewhere } from "@/lib/sessions/changed-elsewhere";
 import { revalidatePath } from "next/cache";
 import { mapSessionCommandError } from "@/lib/sessions/session-command-errors";
 import { createClient } from "@/lib/supabase/server";
@@ -288,7 +289,9 @@ export async function attachChartEntryToPlanAction(
     p_session_id: sessionId,
     p_client_id: clientId,
     p_plan_id: planId,
+    p_expected_plan_id: trimmed(formData.get("expected_plan_id")) || null,
   });
+  if (isChangedElsewhere(error)) return { ok: false, error: CHANGED_ELSEWHERE_RELOAD_MESSAGE };
   if (error) {
     const mapped = mapSessionCommandError(error);
     if (
@@ -321,7 +324,9 @@ export async function detachChartEntryFromPlanAction(
     p_session_id: sessionId,
     p_client_id: clientId,
     p_plan_id: null,
+    p_expected_plan_id: trimmed(formData.get("expected_plan_id")) || null,
   });
+  if (isChangedElsewhere(error)) return { ok: false, error: CHANGED_ELSEWHERE_RELOAD_MESSAGE };
   if (error) {
     return { ok: false, error: `Failed to detach session: ${mapSessionCommandError(error)}` };
   }

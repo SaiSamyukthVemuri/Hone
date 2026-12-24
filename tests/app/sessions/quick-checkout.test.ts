@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CheckoutButton } from "@/components/checkout-button";
 import { resolveQuickCheckoutContext } from "@/lib/billing/quick-checkout";
 import { createClient } from "@/lib/supabase/server";
 vi.mock("server-only", () => ({}));
@@ -10,6 +13,8 @@ vi.mock("@/lib/billing/appointment-settlement", () => ({
   resolveAppointmentQuotedAmountCents: async () => 9000,
 }));
 vi.mock("@/lib/billing/tax/sale-tax-rate-server", () => ({ getAppointmentSaleTax: async () => ({ kind: "off" }) }));
+vi.mock("@/lib/billing/session-payment-eligibility", () => ({ getSessionPaymentEligibility: async () => ({ eligible: true, existingAttempts: [], card: null, client: null }) }));
+vi.mock("@/lib/billing/authoritative-session-payment", () => ({ getAuthoritativeSessionPaymentAmount: async () => ({ ok: false }) }));
 vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   getStudioPaymentJurisdiction: async () => ({ ok: true, jurisdiction: { currency: "cad" } }),
 }));
@@ -37,6 +42,20 @@ it.each([true, false])("keeps settlement closed only when the chart lookup fails
   } else {
     expect(ctx).toMatchObject({ clientId: "client", settlement: { appointmentId: "appointment", canRecord: true, quotedAmountCents: 9000 } });
   }
+});
+it("a charted visit's settlement carries the studio currency, so Checkout names it", async () => {
+  const rows: Record<string, unknown> = { appointments: { id: "appointment", client_id: "client", status: "completed" }, sessions: { id: "session" } };
+  vi.mocked(createClient).mockResolvedValue({
+    from(table: string) {
+      const query = {
+        select: () => query, eq: () => query, is: () => query, order: () => query, limit: () => query,
+        maybeSingle: async () => ({ data: rows[table] ?? null, error: null }),
+      };
+      return query;
+    },
+  } as unknown as Awaited<ReturnType<typeof createClient>>);
+  const ctx = await resolveQuickCheckoutContext({ studioId: "studio", appointmentId: "appointment", studioTimezone: "America/Toronto", viewerIsOwner: true });
+  expect(ctx).toMatchObject({ ok: true, sessionId: "session", settlement: { appointmentId: "appointment", currency: "cad" } });
 });
 describe("resolver reuses the existing eligibility + amount path (no duplicated payment logic)", () => {
   it("delegates to getSessionPaymentEligibility + the SHARED authoritative loader", () => {
@@ -88,7 +107,11 @@ describe("entry point is completed-appointment only", () => {
   it("the button renders only for completed appointments", () => {
     expect(BUTTON).toMatch(/if \(status !== "completed"\) return null/);
     expect(BUTTON).toMatch(/data-testid="checkout-button"/);
-    expect(BUTTON).toMatch(/min-h-\[44px\]/);
+    for (const variant of ["primary", "compact"] as const) {
+      const html = renderToStaticMarkup(createElement(CheckoutButton, { appointmentId: "a", status: "completed", variant }));
+      expect(html).toMatch(/<button[^>]*data-testid="checkout-button"[^>]*class="[^"]*min-h-\[44px\]/);
+    }
+    expect(renderToStaticMarkup(createElement(CheckoutButton, { appointmentId: "a", status: "confirmed" }))).toBe("");
   });
   it("there is a single checkout flow (calendar reuses the shared component)", () => {
     expect(CAL).not.toMatch(/prepareSessionPaymentChargeAction|executeSessionPaymentChargeAction/);

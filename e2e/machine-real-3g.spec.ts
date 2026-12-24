@@ -6,6 +6,7 @@ import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/s
 import { loginAsOwner } from "./helpers/flows";
 import { MACHINE_CATALOGUE } from "../lib/machines/catalogue";
 import { modeFields } from "../lib/machines/profile-contract";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
 import { unsupportedModes } from "../lib/machines/unsupported-modes";
 const T = 20_000;
@@ -53,7 +54,7 @@ for (const device of [
     for (const profile of REAL) {
       for (const mode of profile.modes.filter((m) => m.availability === "active" && (process.env.HON8_ALL_MODES === "1" || ["flash", "blend"].includes(m.key)))) {
         test(`[${PATH_LABEL}] ${profile.model} / ${mode.key}: select, record, save, reload, history, next visit`, async ({ page }) => {
-          const seed = await seedE2eStudio();
+          const seed = await seedE2eStudio(undefined, { chartingView: "current" });
           const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
           const plan = planContractPublication();
           const mine = plan.publish.filter((c) => c.p_machine_profile_id === profile.profileId);
@@ -65,7 +66,7 @@ for (const device of [
             expect(published.map((r) => r.mode_key).sort(), "run publish-machine-contracts.mjs --apply-local first").toEqual(mine.map((c) => c.p_mode_key).sort());
           } else {
             for (const c of plan.publish) {
-              await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [c.p_machine_profile_id, c.p_machine_profile_version, c.p_mode_key, c.p_channels_max, c.p_requires_installed_option, JSON.stringify(c.p_fields)]);
+              await publishMachineContractFixture(c);
             }
             machineId = randomUUID();
             await sql(`insert into public.studio_machines (id, studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,$4,$5)`,
@@ -97,6 +98,7 @@ for (const device of [
           }
           await openCreateForm(page, clientId, sessionId);
           await openMachinePanel(page);
+          await expect(page.getByTestId("machine-select"), "the only machine this studio has, although the stored default is still xCell").toHaveValue(machineId, { timeout: T });
           await page.getByTestId("machine-select").selectOption(machineId);
           await expect(page.getByTestId("machine-chosen")).toContainText(profile.model);
           for (const u of unsupportedModes(profile)) {

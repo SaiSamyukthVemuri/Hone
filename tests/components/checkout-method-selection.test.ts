@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import { QuickCheckoutModal } from "@/components/quick-checkout-modal";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
+import { pressGuardRest } from "./helpers/press-guard";
 import { NO_CARD_ON_FILE_REASON, type SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
 const { record, waive, finishWaive, refresh, getContext } = vi.hoisted(() => ({ record: vi.fn(), waive: vi.fn(), finishWaive: vi.fn(), refresh: vi.fn(), getContext: vi.fn() }));
 vi.mock("@/app/(app)/quick-checkout-actions", () => ({ getQuickCheckoutContextAction: getContext }));
@@ -54,7 +55,10 @@ function control<T extends HTMLElement>(id: string): T {
   if (!element) throw new Error(`Missing ${id}`);
   return element;
 }
-async function click(id: string) { await act(async () => control<HTMLButtonElement>(id).click()); }
+async function click(id: string) {
+  if (id.startsWith("settlement-confirm-")) await pressGuardRest();
+  await act(async () => control<HTMLButtonElement>(id).click());
+}
 async function enter(id: string, value: string) {
   const input = control<HTMLInputElement>(id);
   await act(async () => {
@@ -79,8 +83,8 @@ describe("checkout method selection in the actual session payment card", () => {
   it.each(["paid_e_transfer", "paid_cash", "paid_other_external"] as const)("records the confirmed %s amount without a card or Stripe call", async method => {
     await show(cardless, method);
     const choices = [...host.querySelectorAll<HTMLButtonElement>("fieldset button")];
-    expect(choices.map(button => button.textContent)).toEqual(["Stripe", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]);
-    expect(choices.filter(button => button.disabled).map(button => button.textContent)).toEqual(["Stripe"]);
+    expect(choices.map(button => button.textContent)).toEqual(["Card", "E-transfer", "Cash", "Other external", "Still owes", "Waive fee"]);
+    expect(choices.filter(button => button.disabled).map(button => button.textContent)).toEqual(["Card"]);
     expect(host.querySelector('a[href*="tab=messages"]')).toBeNull();
     expect(control(`settlement-open-${method}`).getAttribute("aria-pressed")).toBe("true");
     expect(control(`settlement-confirm-${method}`).textContent).toBe("Confirm payment · $90.00 CAD");
@@ -103,7 +107,7 @@ describe("checkout method selection in the actual session payment card", () => {
     await click("settlement-open-stripe");
     expect(control("final-charge-input").closest("[hidden]")).toBeNull();
     expect(control<HTMLInputElement>("final-charge-input").value).toBe("75.50");
-    expect(host.textContent).toContain("Checkout with Stripe");
+    expect(host.textContent).toContain("Review card charge");
     expect(record).not.toHaveBeenCalled();
     expect(prepare).not.toHaveBeenCalled();
   });
@@ -134,6 +138,7 @@ describe("checkout method selection in the actual session payment card", () => {
     }});
     const confirm = Array.from(host.querySelectorAll<HTMLButtonElement>("button")).find(el => el.textContent === "Record waiver");
     expect(confirm).toBeTruthy();
+    await pressGuardRest();
     await act(async () => confirm!.click());
     expect(waive).toHaveBeenCalledTimes(1);
     expect(Object.fromEntries(waive.mock.calls[0][0])).toMatchObject({
@@ -250,9 +255,9 @@ describe("checkout method selection in the actual session payment card", () => {
     expect(prepareOnce.mock.calls[0][0].get("final_amount_dollars")).toBe("80.00");
     expect(prepareOnce.mock.calls[0][0].get("adjustment_reason") ?? "").toBe("");
   });
-  it("defaults cardless owners to e-transfer and keeps a completed $0 visit out of collection", async () => {
+  it("leaves the choice open for cardless owners and keeps a completed $0 visit out of collection", async () => {
     await show(cardless);
-    expect(control("settlement-open-paid_e_transfer").getAttribute("aria-pressed")).toBe("true");
+    expect(host.querySelector('[aria-pressed="true"]')).toBeNull();
     await show(cardless, "paid_e_transfer", {
       settlementQuotedAmountCents: 0,
       amountResult: { kind: "free", serviceName: "Consultation", durationMinutes: 15 },
@@ -264,7 +269,7 @@ describe("checkout method selection in the actual session payment card", () => {
   it.each(["paid_cash", "waived"] as const)("does not offer another Stripe charge after %s is recorded", async method => {
     await show(eligible, "stripe", { settledMethod: method, settledAmountCents: 9000 });
     expect(control("appointment-settlement-recorded")).toBeTruthy();
-    expect(host.textContent).not.toContain("Checkout with Stripe");
+    expect(host.textContent).not.toContain("Review card charge");
     expect(host.querySelector("fieldset button")).toBeNull();
     expect(prepare).not.toHaveBeenCalled();
   });

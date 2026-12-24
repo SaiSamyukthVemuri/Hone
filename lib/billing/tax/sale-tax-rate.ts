@@ -1,5 +1,6 @@
 import { divRoundHalfUp } from "@/lib/billing/tax/engine";
 import { TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
+import { displayTaxLabel } from "@/lib/billing/tax/tax-label";
 
 export type AppointmentSaleTax =
   | { kind: "off" }
@@ -47,7 +48,7 @@ export function saleTaxBreakdown(subtotalCents: number, tax: AppointmentSaleTax)
     return { subtotalCents, taxCents: 0, totalCents: subtotalCents, label: null };
   }
   const taxCents = Number(divRoundHalfUp(BigInt(subtotalCents) * BigInt(tax.rateMilliPct), 100000n));
-  return { subtotalCents, taxCents, totalCents: subtotalCents + taxCents, label: tax.label };
+  return { subtotalCents, taxCents, totalCents: subtotalCents + taxCents, label: tax.label === null ? null : displayTaxLabel(tax.label) };
 }
 
 export function taxedTotalCents(subtotalCents: number, tax: AppointmentSaleTax): number {

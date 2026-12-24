@@ -2,6 +2,8 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 
+import { SuccessCheck } from "@/components/ui/success-check";
+
 export type SaveOutcome =
   | { status: "saved" }
   | { status: "nothing" }
@@ -15,7 +17,7 @@ export type SectionResult = { id: string; label: string; outcome: SaveOutcome };
 type Entry = { label: string; el: RefObject<HTMLElement | null>; saver: RefObject<SectionSaver> };
 type Api = {
   register: (id: string, e: Entry) => () => void;
-  saveVisit: () => Promise<void>;
+  saveVisit: () => Promise<SectionResult[] | null>;
   running: boolean;
   results: SectionResult[] | null;
   hasSections: boolean;
@@ -41,8 +43,8 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
       setCount(entries.current.size);
     };
   }, []);
-  const saveVisit = useCallback(async () => {
-    if (runningRef.current) return;
+  const saveVisit = useCallback(async (): Promise<SectionResult[] | null> => {
+    if (runningRef.current) return null;
     runningRef.current = true;
     setRunning(true);
     setResults([]);
@@ -74,6 +76,7 @@ export function ChartingVisitSaveProvider({ children }: { children: ReactNode })
       runningRef.current = false;
       if (alive.current) setRunning(false);
     }
+    return done;
   }, []);
   const api = useMemo(() => ({ register, saveVisit, running, results, hasSections: count > 0 }), [register, saveVisit, running, results, count]);
   return <Ctx.Provider value={api}>{children}</Ctx.Provider>;
@@ -104,9 +107,54 @@ const STATUS_TEXT: Record<SaveOutcome["status"], string> = {
   unknown: "Result unknown. Check the section",
 };
 
-export function VisitSaveControl() {
+const STATUS_TONE: Record<SaveOutcome["status"], string> = {
+  saved: "text-success-fg",
+  nothing: "text-fg-muted",
+  held: "text-danger-fg",
+  failed: "text-danger-fg",
+  unknown: "text-warning-fg",
+};
+
+function ResultLine({ result: r }: { result: SectionResult }) {
+  const status = r.outcome.status;
+  return (
+    <li data-testid={`visit-save-result-${r.id}`} data-status={status}>
+      <span className="font-medium">{r.label}:</span>{" "}
+      <span className={STATUS_TONE[status]}>
+        {STATUS_TEXT[status]}
+        {status === "held" || status === "failed" ? ". See the message on that section." : ""}
+      </span>
+      {status === "saved" ? <SuccessCheck className="ml-1 align-text-bottom" /> : null}
+    </li>
+  );
+}
+
+export function VisitSaveControl({ compact = false }: { compact?: boolean } = {}) {
   const api = useContext(Ctx);
   if (!api || !api.hasSections) return null;
+  if (compact) {
+    return (
+      <div className="relative" data-testid="visit-save">
+        <button
+          type="button"
+          onClick={() => void api.saveVisit()}
+          disabled={api.running}
+          data-testid="visit-save-button"
+          title="Saves each open section in turn. It does not finish the appointment."
+          className="inline-flex min-h-11 items-center rounded-lg border border-line-strong bg-surface px-4 text-sm font-medium disabled:opacity-50"
+        >
+          {api.running ? "Saving…" : "Save visit"}
+        </button>
+        {api.results && api.results.length > 0 && (
+          <ul className="absolute bottom-full right-0 mb-2 flex w-72 flex-col gap-1 rounded-xl border border-line bg-surface p-3 text-xs shadow-lg" data-testid="visit-save-results" role="status">
+            {api.results.map((r) => (
+              <ResultLine key={r.id} result={r} />
+            ))}
+          </ul>
+        )}
+      </div>
+    );
+  }
   return (
     <div className="flex flex-col gap-2" data-testid="visit-save">
       <button
@@ -122,10 +170,7 @@ export function VisitSaveControl() {
       {api.results && api.results.length > 0 && (
         <ul className="flex flex-col gap-1 text-xs" data-testid="visit-save-results" role="status">
           {api.results.map((r) => (
-            <li key={r.id} data-testid={`visit-save-result-${r.id}`} data-status={r.outcome.status}>
-              <span className="font-medium">{r.label}:</span> {STATUS_TEXT[r.outcome.status]}
-              {r.outcome.status === "held" || r.outcome.status === "failed" ? ". See the message on that section." : ""}
-            </li>
+            <ResultLine key={r.id} result={r} />
           ))}
         </ul>
       )}

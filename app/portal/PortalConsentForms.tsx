@@ -1,13 +1,20 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { SuccessCheck } from "@/components/ui/success-check";
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import type { ConsentFormTemplateForPortal } from "@/lib/consent/queries";
+import { TREATMENT_CONSENT_STATUS_LABEL, type TreatmentConsentState } from "@/lib/consent/signature-status";
 import { signConsentFormAction } from "./consent-actions";
 
 const SIGNATURE_MAX = 200;
+const PAGE_UPDATE_TICK_MS = 1_000;
+const PAGE_UPDATE_REFRESH_EVERY_MS = 4_000;
+const PAGE_UPDATE_GIVE_UP_MS = 30_000;
 
 export type ConsentFormTemplateForSigning = ConsentFormTemplateForPortal & {
   renderedTemplateHash: string;
+  treatmentState?: TreatmentConsentState;
 };
 
 export function PortalConsentForms({
@@ -22,8 +29,8 @@ export function PortalConsentForms({
   return (
     <section className="flex flex-col gap-3">
       <h2
-        className="text-[12px] font-medium uppercase"
-        style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+        className="text-[13px] font-medium"
+        style={{ color: "#6B6B6B" }}
       >
         Forms to review
       </h2>
@@ -40,7 +47,7 @@ export function PortalConsentForms({
                 className="flex flex-col gap-2 p-5"
                 style={{
                   backgroundColor: "#FFFFFF",
-                  border: "1px solid #0A0A0A",
+                  border: "1px solid #cfd0c8",
                 }}
               >
                 <header className="flex flex-wrap items-baseline justify-between gap-2">
@@ -48,10 +55,10 @@ export function PortalConsentForms({
                     {t.title}
                   </p>
                   <p
-                    className="text-[11px] font-medium uppercase"
-                    style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+                    className="text-[13px] font-medium"
+                    style={{ color: "#6B6B6B" }}
                   >
-                    Not signed
+                    {t.treatmentState ? TREATMENT_CONSENT_STATUS_LABEL[t.treatmentState] : "Not signed"}
                   </p>
                 </header>
                 {t.description && (
@@ -65,11 +72,10 @@ export function PortalConsentForms({
                 <button
                   type="button"
                   onClick={() => setOpenId(t.id)}
-                  className="self-start px-5 py-2 text-[12px] font-medium uppercase"
+                  className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
                   style={{
                     backgroundColor: "#0A0A0A",
                     color: "#FAFAF7",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   Review and sign
@@ -98,6 +104,28 @@ function PortalConsentSignForm({
   >(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+  const [signed, setSigned] = useState(false);
+  const [pageUpdateStale, setPageUpdateStale] = useState(false);
+  const [, retryRender] = useState(0);
+
+  // Constraint: bundled React can drop a suspended transition wake-up (react#35399); updates retry it
+  useEffect(() => {
+    if (!signed || pending) return;
+    router.refresh();
+    let elapsed = 0;
+    const timer = setInterval(() => {
+      elapsed += PAGE_UPDATE_TICK_MS;
+      retryRender((n) => n + 1);
+      if (elapsed >= PAGE_UPDATE_GIVE_UP_MS) {
+        clearInterval(timer);
+        setPageUpdateStale(true);
+      } else if (elapsed % PAGE_UPDATE_REFRESH_EVERY_MS === 0) {
+        router.refresh();
+      }
+    }, PAGE_UPDATE_TICK_MS);
+    return () => clearInterval(timer);
+  }, [signed, pending, router]);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -134,6 +162,7 @@ function PortalConsentSignForm({
         setError(r.error);
         return;
       }
+      setSigned(true);
     });
   }
 
@@ -143,13 +172,14 @@ function PortalConsentSignForm({
       className="flex flex-col gap-4 p-5"
       style={{
         backgroundColor: "#FFFFFF",
-        border: "1px solid #0A0A0A",
+        border: "1px solid #cfd0c8",
       }}
     >
       <header className="flex flex-wrap items-baseline justify-between gap-2">
-        <p className="text-[15px] font-medium text-[#0A0A0A]">
-          {template.title}
-        </p>
+        <div>
+          <p className="text-[15px] font-medium text-[#0A0A0A]">{template.title}</p>
+          {template.treatmentState && <p className="text-[12px] text-[#6B6B6B]">Version {template.version}</p>}
+        </div>
         <button
           type="button"
           onClick={onCancel}
@@ -178,8 +208,8 @@ function PortalConsentSignForm({
       {isPhotoConsent && (
         <fieldset className="flex flex-col gap-2">
           <legend
-            className="text-[11px] font-medium uppercase"
-            style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Choose your photo consent response
           </legend>
@@ -216,8 +246,8 @@ function PortalConsentSignForm({
 
       <label className="flex flex-col gap-1.5">
         <span
-          className="text-[11px] font-medium uppercase"
-          style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Type your full name to sign
         </span>
@@ -228,8 +258,7 @@ function PortalConsentSignForm({
           maxLength={SIGNATURE_MAX}
           placeholder="e.g. Alex Smith"
           autoComplete="name"
-          className="w-full bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+          className="min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px] focus-visible:border-[#171914] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#171914]"
         />
       </label>
 
@@ -256,23 +285,34 @@ function PortalConsentSignForm({
         </p>
       )}
 
+      {pageUpdateStale && (
+        <p className="text-[13px]" style={{ color: "#6B6B6B" }} role="status">
+          Signed. Reload the page to see your updated forms.
+        </p>
+      )}
+
       <div className="flex items-center gap-3">
         <button
           type="submit"
           disabled={
-            pending
+            signed
+            || pending
             || signatureName.trim().length === 0
             || !agreed
             || (isPhotoConsent && photoResponse == null)
           }
-          className="px-5 py-2 text-[12px] font-medium uppercase disabled:opacity-50"
+          className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-5 py-2 text-[14px] font-medium disabled:opacity-50"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
-          {pending
+          {signed && <SuccessCheck size="sm" />}
+          {signed
+            ? isPhotoConsent
+              ? "Submitted"
+              : "Signed"
+            : pending
             ? isPhotoConsent
               ? "Submitting..."
               : "Signing..."

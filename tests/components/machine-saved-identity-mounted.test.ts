@@ -2,6 +2,7 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readBlockSaveGuard } from "../fixtures/block-save-guard";
 const actions = vi.hoisted(() => ({
   recordSetupSubmissionAction: vi.fn(async () => ({ ok: true })),
   readingsForBlockAction: vi.fn(async () => ({ ok: true, readings: [], unitNames: {} })),
@@ -663,11 +664,9 @@ describe("an existing area's reading entry reports its unsaved draft to the host
   it("REGRESSION: a refused refresh after a successful save leaves the host's Save and Cancel ENABLED", async () => {
     const form = readFileSync(path.resolve(__dirname, "../../app/(app)/clients/[id]/sessions/[sessionId]/block-setup-form.tsx"), "utf8");
     expect(form).toMatch(/const revisionUnresolved = draftRegistry\.view\.anyUnresolved;/);
-    for (const testid of ["save-treatment-area", "cancel-treatment-area"]) {
-      const at = form.indexOf(`data-testid="${testid}"`);
-      expect(at, testid).toBeGreaterThan(0);
-      expect(form.slice(Math.max(0, at - 1600), at + 200), `${testid} is disabled by revisionUnresolved`).toContain("revisionUnresolved ||");
-    }
+    expect(readBlockSaveGuard(form), "Save is disabled by revisionUnresolved").toContain("revisionUnresolved ||");
+    const cancelGuard = /onClick=\{closeForm\}\s*disabled=\{([^}]+)\}\s*data-testid="cancel-treatment-area"/.exec(form)?.[1];
+    expect(cancelGuard, "Cancel is disabled by revisionUnresolved").toContain("revisionUnresolved ||");
     const { DraftRegistryProvider, useDraftRegistryState } = await import("@/components/machines/draft-registry");
     function Host(props: Record<string, unknown>) {
       const registry = useDraftRegistryState();
@@ -872,7 +871,7 @@ describe("a saved area that already holds xCell Pur readings takes no native mac
     expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
     expect(actions.recordSetupSubmissionAction).not.toHaveBeenCalled();
     expect(sel.value).toBe("legacy:xcell");
-    expect(host!.textContent).toContain("This area already has xCell Pur readings");
+    expect(host!.textContent).toContain("This area already has Apilus xCell Pur readings");
   });
   it("NEGATIVE CONTROL: the same pick on an area WITHOUT legacy readings is written", async () => {
     await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });

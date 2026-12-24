@@ -11,6 +11,7 @@ import { selectableDevices } from "@/lib/machines/selection";
 import { preselectOnlyChoice } from "@/lib/machines/preselect";
 import { useChartingView } from "@/components/charting-view-context";
 import type { MachineSetupContext } from "@/app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions";
+import type { ReusedMachineSetup } from "@/lib/machines/pending-setup";
 
 export const RECORD_UNAVAILABLE_AFTER_SAVE_NOTICE =
   "Saved. This treatment record could not be loaded just now; reload to try again.";
@@ -22,7 +23,7 @@ export const SAVED_MACHINE_CANNOT_BE_CLEARED =
   "Choose another machine to change this one. A saved machine cannot be cleared.";
 
 export const LEGACY_AREA_NATIVE_MACHINE_REFUSED =
-  "This area already has xCell Pur readings. Add a new area to chart another machine.";
+  "This area already has Apilus xCell Pur readings. Add a new area to chart another machine.";
 
 export type MachineFirstSetupConnectedProps = {
   readingsHost?: HTMLDivElement | null;
@@ -58,6 +59,7 @@ export type MachineFirstSetupConnectedProps = {
     deviceId: string | null;
     modeKey: string | null;
   } | null;
+  reuse?: ReusedMachineSetup | null;
   onSavedDeviceChange?: (deviceId: string | null) => void;
   onKindChange?: NonNullable<
     Parameters<typeof MachineFirstSetupPanel>[0]["onKindChange"]
@@ -129,6 +131,7 @@ export function MachineFirstSetupConnected({
   holdAutoSelect = false,
   openOnMount = false,
   savedIdentity: savedIdentityProp = null,
+  reuse = null,
   onKindChange,
   onSavedDeviceChange,
   onIdentityDraft,
@@ -429,10 +432,10 @@ export function MachineFirstSetupConnected({
   };
 
   const hasSaved = Boolean(savedIdentity && (savedIdentity.deviceId || savedIdentity.profileId));
-  const hold = holdAutoSelect;
+  const hold = holdAutoSelect || reuse !== null;
   const newAreaLast = !hasSaved && !blockId && !hold ? (ctx.clientLastMachine ?? null) : null;
   const autoRemembered = hold ? null : (ctx.remembered ?? null);
-  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered;
+  const freshArea = !hold && !hasSaved && !blockId && !newAreaLast && !autoRemembered && !ctx.manualMachineOnly;
   const onlyChoice =
     freshArea && ctx.scope
       ? ((isNewView ? preselectOnlyChoice(selectableDevices(ctx.scope, ctx.devices, ctx.catalogue.length > 0 ? ctx.catalogue : undefined), ctx.legacyMachine !== null, ctx.multiplexRoute !== null && ctx.legacyMachine !== null) : null) ??
@@ -457,7 +460,7 @@ export function MachineFirstSetupConnected({
       onlyChoice={onlyChoice}
       initialModeKey={newAreaLast ? newAreaLast.modeKey : (autoRemembered?.modeKey ?? null)}
       unavailableSelection={newAreaLast || hold || (hasSaved && !savedIdentity?.deviceId) ? null : ctx.rememberedUnavailable}
-      suggestedMachine={ctx.suggestedMachine}
+      suggestedMachine={reuse ? null : ctx.suggestedMachine}
       restoredSelection={
         savedIdentity?.deviceId
           ? { deviceId: savedIdentity.deviceId, modeKey: savedIdentity.modeKey ?? "" }
@@ -466,7 +469,8 @@ export function MachineFirstSetupConnected({
             : ctx.restoredSelection
       }
       legacyMachine={ctx.legacyMachine}
-      singleMachineAsText={openOnMount && !blockId}
+      reuse={reuse}
+      singleMachineAsText={openOnMount && !blockId && !reuse}
       multiplexRoute={ctx.multiplexRoute}
       multiplexRequest={ctx.multiplexRoute ? multiplexRequest : null}
       applyRequestOnMount={multiplexLoadToken !== null && multiplexLoadToken === multiplexRequest?.seq}

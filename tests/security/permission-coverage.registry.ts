@@ -38,7 +38,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/visit-payment-actions.ts": {
     getSplitStateAction: "owner?(owner)",
     startSplitBillAction: "owner?(owner)",
-    recordExternalPaymentAction: "owner?(owner)",
+    recordExternalPaymentAction: "owner?(owner)+admin",
     confirmTransferAction: "owner?(owner)",
     voidTransferAction: "owner?(owner)",
     cancelSplitCardAttemptAction: "owner?(owner)",
@@ -161,9 +161,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     editSessionStartedAtAction: "staff",
     softDeleteSessionAction: "staff",
   },
+  "app/(app)/clients/[id]/sessions/[sessionId]/chart-completion-actions.ts": {
+    completeSessionChartAction: "staff",
+    reopenSessionChartAction: "staff",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/block-actions.ts": {
     createSessionBlockAction: "staff",
-    updateSessionBlockAction: "staff",
     copyPreviousSessionAreasAction: "staff",
     softDeleteSessionBlockAction: "staff",
     removeSessionAreaAction: "staff",
@@ -231,6 +234,8 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/dashboard/onboarding-actions.ts": {
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",
+    saveStudioDetailsAction: "owner?(requireOnboardingOwner)",
+    confirmStudioTimezoneAction: "owner?(requireOnboardingOwner)",
     skipPaymentsAction: "owner?(requireOnboardingOwner)",
     completeOnboardingAction: "owner?(requireOnboardingOwner)",
     dismissOnboardingAction: "owner?(requireOnboardingOwner)",
@@ -256,6 +261,25 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     GET: "owner(self)",
   },
   "app/(app)/financials/analytics/sources/export.csv/route.ts": {
+    GET: "owner(self)",
+  },
+  "app/(app)/financials/books/actions.ts": {
+    bulkCategorizeAction: "owner(self)",
+    discardReceiptAction: "owner(self)",
+    importHistoryAction: "owner(self)",
+    importBatchAction: "owner(self)",
+    reconcileCurrencyAction: "owner(self)",
+    reverseBatchAction: "owner(self)",
+    saveBudgetsAction: "owner(self)",
+    saveCategoriesAction: "owner(self)",
+    saveExpenseAction: "owner(self)",
+    saveIncomeAction: "owner(self)",
+    saveRecurringAction: "owner(self)",
+    uploadReceiptAction: "owner(self)",
+    voidExpenseAction: "owner(self)",
+    voidIncomeAction: "owner(self)",
+  },
+  "app/(app)/financials/books/export.zip/route.ts": {
     GET: "owner(self)",
   },
   "app/(app)/financials/statement/export.csv/route.ts": {
@@ -291,6 +315,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     addDisinfectantRecordAction: "staff",
     addExposureIncidentRecordAction: "staff",
     markAftercareExplainedAction: "staff",
+    setSterileItemUsedUpAction: "staff",
     updateSterileItemRecordAction: "staff",
     updateDisinfectantRecordAction: "staff",
     updateExposureIncidentRecordAction: "owner(self)",
@@ -325,6 +350,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     updateConsentTemplateAction: "owner(self)+admin",
     setConsentTemplateStatusAction: "owner(self)+admin",
     setConsentTemplateLiveAction: "owner(self)+admin",
+    setConsentTemplateBookingRequirementAction: "owner(self)+admin",
   },
   "app/(app)/settings/data/actions.ts": {
     exportStudioDataAction: "owner(self)",
@@ -401,6 +427,14 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/studio/sms-settings-actions.ts": {
     setStudioSmsSettingsAction: "owner(self)",
   },
+  "app/(app)/settings/subscription/actions.ts": {
+    changeSubscription: "owner(requireOwnerBilling)",
+    loadOlderInvoices: "owner(requireOwnerBilling)",
+    openOwnerBilling: "owner(requireOwnerBilling)",
+    payOutstandingInvoice: "owner(requireOwnerBilling)",
+    restartSubscription: "owner(requireOwnerBilling)+admin",
+    updateBillingCard: "owner(requireOwnerBilling)",
+  },
   "app/(app)/settings/team/actions.ts": {
     invitePractitionerAction: "owner(assertOwner)",
     revokeInvitationAction: "owner(assertOwner)",
@@ -468,6 +502,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(auth)/auth/callback/route.ts": {
     GET: "not_staff(auth)",
   },
+  // #1878: the Welcome to Hone link. Selects the named studio only for its active owner (RLS read), else /dashboard.
+  "app/(auth)/open-studio/route.ts": {
+    GET: "not_staff(auth)",
+  },
   "app/(auth)/login/actions.ts": {
     requestPractitionerMagicLinkAction: "not_staff(auth)+admin",
     verifyLoginCodeAction: "not_staff(auth)",
@@ -475,6 +513,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(auth)/no-access/actions.ts": {
     signOutFromGate: "not_staff(auth)",
     switchStudioAction: "not_staff(auth)",
+  },
+  "app/(auth)/no-access/checkout-action.ts": {
+    beginStudioCheckout: "not_staff(auth)+admin",
+    // #1878: an existing owner's explicitly confirmed additional studio; the same gates (verified account, never a
+    // receptionist), then 0430's claim_hone_another_studio rechecks ownership and receptionist state in the database.
+    beginAnotherStudioCheckout: "not_staff(auth)+admin",
   },
   "app/actions/demo.ts": {
     submitDemoRequest: "not_staff(public_booking)+admin",
@@ -497,12 +541,17 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
+    sendNewOwnerInvitationAction: "not_staff(platform_admin)+admin",
+    markBookingPageReviewedAction: "not_staff(platform_admin)+admin",
   },
   "app/admin/studios/new/actions.ts": {
     createStudioWithOwnerInvite: "not_staff(platform_admin)+admin",
   },
   "app/api/admin/runtime/route.ts": {
     GET: "not_staff(platform_admin)",
+  },
+  "app/api/billing/webhook/route.ts": {
+    POST: "not_staff(webhook)+admin",
   },
   "app/api/calendar/change-fingerprint/route.ts": {
     GET: "staff",
@@ -522,6 +571,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/cron/materialize-recurring-breaks/route.ts": {
     GET: "not_staff(cron)+admin",
   },
+  "app/api/cron/drain-profile-photo-deletions/route.ts": {
+    GET: "not_staff(cron)",
+  },
   "app/api/cron/lead-alerts/route.ts": {
     GET: "not_staff(cron)",
   },
@@ -532,6 +584,15 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     GET: "not_staff(cron)+admin",
   },
   "app/api/cron/stuck-fee-sweep/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
+  "app/api/cron/subscription-changes/route.ts": {
+    GET: "not_staff(cron)",
+  },
+  "app/api/cron/subscription-emails/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
+  "app/api/cron/subscription-retention/route.ts": {
     GET: "not_staff(cron)+admin",
   },
   "app/api/cron/waitlist-decline-owner-email/route.ts": {
@@ -563,6 +624,18 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(desk)/desk/contact-actions.ts": {
     getDeskAppointmentContactAction: "receptionist(selected_studio)",
   },
+  "app/signup/actions.ts": {
+    confirmOwnerCode: "not_staff(signup)",
+    startOwnerSignIn: "not_staff(signup)",
+  },
+  "app/signup/existing-actions.ts": {
+    // Sam (6 Dec): opens only a studio the caller OWNS: its own active owner row, read under RLS, before any selection.
+    openOwnedStudio: "not_staff(signup)",
+  },
+  "components/onboarding/staff-welcome-action.ts": {
+    // The selected role gets its own membership guard before updating personal welcome state.
+    completeStaffWelcome: "staff",
+  },
   "app/(desk)/desk/page-studio-actions.ts": {
     deskPageStudioStatusAction: "receptionist(selected_studio)",
   },
@@ -588,6 +661,21 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateAction: "not_staff(public_booking)+admin",
     publicBookAppointmentAction: "not_staff(public_booking)+admin",
   },
+  "app/book/[slug]/first-visit-card-actions.ts": {
+    beginFirstVisitCard: "not_staff(public_booking)+admin",
+    checkFirstVisitCard: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/first-visit-actions.ts": {
+    firstVisitPractitionersAction: "not_staff(public_booking)",
+    firstVisitSlotsAction: "not_staff(public_booking)+admin",
+    startFirstVisitBookingAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/signup-actions.ts": {
+    requestBookingSignupAction: "not_staff(public_booking)+admin",
+  },
+  "app/book/[slug]/visit/finish/actions.ts": {
+    finishBookingAction: "not_staff(public_booking)+admin",
+  },
   "app/book/[slug]/waitlist-actions.ts": {
     submitNewClientBookingWaitlistAction: "not_staff(public_booking)",
   },
@@ -606,6 +694,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/intake/[token]/actions.ts": {
     saveIntakeStepAction: "not_staff(token_link)+admin",
     submitIntakeAction: "not_staff(token_link)+admin",
+    submitBookingIntakeAction: "not_staff(token_link)+admin",
   },
   "app/invitation/[token]/actions.ts": {
     loadInvitationAction: "not_staff(token_link)",
@@ -619,9 +708,32 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/manage/[token]/actions.ts": {
     fetchAppointmentForManageAction: "not_staff(token_link)+admin",
+    portalEntryForManageToken: "not_staff(token_link)+admin",
   },
   "app/monitoring/route.ts": {
     POST: "not_staff(telemetry)",
+  },
+  // Portal V6 (#2249): only an active owner saves the studio's intake questions; the service-role write is scoped to
+  // the owner's own studio and guarded by the revision it read.
+  "app/(app)/settings/forms/intake-preview/actions.ts": {
+    saveStudioQuestions: "owner(self)+admin",
+  },
+  // Portal V6 (#2249): the client acts from the hone_portal_session cookie, never a staff session; each action scopes
+  // its service-role reads and writes to the session's studio and client.
+  "app/portal/documents/[kind]/[id]/route.ts": {
+    GET: "not_staff(portal)+admin",
+  },
+  "app/portal/notification-actions.ts": {
+    saveReminderChoice: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-actions.ts": {
+    saveProfile: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo-actions.ts": {
+    changeProfilePhoto: "not_staff(portal)+admin",
+  },
+  "app/portal/profile-photo/route.ts": {
+    GET: "not_staff(portal)",
   },
   "app/portal/consent-actions.ts": {
     signConsentFormAction: "not_staff(portal)+admin",
@@ -631,6 +743,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/portal/logout/actions.ts": {
     portalLogoutAction: "not_staff(portal)",
+    portalSwitchAction: "not_staff(portal)",
   },
   "app/portal/payment-method-actions.ts": {
     createCardSetupIntentAction: "not_staff(portal)+admin",
@@ -644,6 +757,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     loadPortalRebookSlotsAction: "not_staff(portal)+admin",
     loadPortalRebookNextAvailableAction: "not_staff(portal)+admin",
     bookAnotherAppointmentAction: "not_staff(portal)+admin",
+    loadPortalVisitWeekAction: "not_staff(portal)+admin",
+    holdPortalSlotAction: "not_staff(portal)+admin",
+    releasePortalHoldAction: "not_staff(portal)+admin",
+  },
+  "app/portal/signup/[token]/actions.ts": {
+    verifyPortalSignupAction: "not_staff(portal)+admin",
   },
   "app/portal/verify/[token]/actions.ts": {
     verifyPortalMagicLinkAction: "not_staff(portal)+admin",
@@ -661,6 +780,16 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
 // permission-coverage.test.ts checks the set; tests/db/permission-rpc-privileges.db.test.ts reads the real execute
 // privileges of each from a migrated database.
 export const RPC_NAMES: readonly string[] = [
+  "claim_first_visit_stripe_customer",
+  "reserve_first_visit_card",
+  "booking_card_requirement_met",
+  "all_booking_card_ready",
+  "public_booking_practitioner_options_for_service",
+  "start_first_visit_booking",
+  "portal_edit_profile",
+  "portal_identification_photo",
+  "pending_client_id_photo_object_deletions",
+  "ack_client_id_photo_object_deletion",
   "appointment_sale_tax_rate",
   "create_taxed_session_charge_attempt",
   "studio_tax_active",
@@ -678,15 +807,28 @@ export const RPC_NAMES: readonly string[] = [
   "admin_complete_onboarding",
   "admin_mark_onboarding_celebrated",
   "admit_new_client_waitlist_entry",
+  "apply_hone_billing_invoice",
+  "apply_hone_restart_invoice",
   "appointment_has_blocking_dependents",
   "archive_treatment_image",
+  "authorize_hone_subscription_notice",
   "begin_appointment_sms_message",
   "begin_waitlist_invitation_proof",
+  "bind_hone_checkout",
+  "claim_hone_checkout_generation",
+  "release_hone_checkout_generation",
   "calendar_event_link_transition",
   "claim_calendar_sync_op",
   "discard_client_note_draft",
   "claim_conversion_delivery",
   "claim_email_send",
+  "claim_hone_owner_subscription_notice",
+  "claim_hone_paid_signup_alert",
+  "claim_hone_restart",
+  "claim_hone_signup",
+  "hone_owner_signup_state",
+  "claim_hone_subscription_change",
+  "claim_hone_subscription_notice",
   "claim_new_client_waitlist_entries",
   "claim_postcare_send",
   "claim_reminder_sms_send",
@@ -698,6 +840,10 @@ export const RPC_NAMES: readonly string[] = [
   "claim_waitlist_invitation_sms",
   "claim_waitlist_join_ack_sms",
   "claim_welcome_email_attempt",
+  "complete_session_chart",
+  "claim_owner_signup_alerts",
+  "claim_studio_signup_alert",
+  "claim_due_signup_alerts",
   "complete_stripe_account_provisioning",
   "complete_stripe_customer_provisioning",
   "complete_waitlist_invitation_proof",
@@ -730,12 +876,17 @@ export const RPC_NAMES: readonly string[] = [
   "ensure_unspecified_machine",
   "cancel_split_card_attempt",
   "ensure_visit_bill",
+  "expire_hone_checkout",
   "expire_new_client_waitlist_invitation",
+  "expire_pending_invitations",
   "export_waitlist_decline_answers",
   "fail_studio_sms_provisioning",
   "finalize_studio_sms_provisioning",
   "find_recurring_break_conflict",
   "find_scoped_calendar_conflict",
+  "finish_hone_paid_signup_alert",
+  "finish_hone_subscription_change",
+  "finish_hone_subscription_notice",
   "finish_payment_refund",
   "flag_payment_refund_review",
   "get_studio_payment_settings_display",
@@ -743,6 +894,7 @@ export const RPC_NAMES: readonly string[] = [
   "has_studio_permission",
   "import_legacy_waitlist_entry",
   "inspect_appointment_email_operation",
+  "issue_desk_card_proof",
   "issue_scoped_new_client_waitlist_invitation",
   "join_new_client_waitlist_with_phone_and_sms_answer",
   "latest_setup_for_client",
@@ -756,6 +908,9 @@ export const RPC_NAMES: readonly string[] = [
   "mark_waitlist_mobile_verified",
   "materialize_recurring_break_rule",
   "move_or_reassign_appointment",
+  "my_hone_billing_status",
+  "my_hone_solo_impact",
+  "my_hone_team_seats",
   "my_pending_invitation",
   "my_pending_invitations",
   "observe_appointment_email_operation",
@@ -764,6 +919,8 @@ export const RPC_NAMES: readonly string[] = [
   "practitioner_cancel_appointment",
   "preview_waitlist_over_invite",
   "public_cancel_appointment_with_token",
+  "purge_abandoned_hone_signups",
+  "read_hone_billing_provider_ids",
   "read_waitlist_followup_status",
   "read_waitlist_followups",
   "reconcile_bound_payment_event",
@@ -775,6 +932,9 @@ export const RPC_NAMES: readonly string[] = [
   "record_client_archive_audit_governed",
   "record_email_attempt",
   "record_email_result",
+  "read_hone_paid_signup_content",
+  "record_hone_subscription_canceled",
+  "record_hone_subscription_ended",
   "record_new_client_waitlist_conversion",
   "record_platform_demo_request",
   "record_platform_early_access_signup",
@@ -798,6 +958,7 @@ export const RPC_NAMES: readonly string[] = [
   "receptionist_studio_timezone",
   "record_visit_external_payment",
   "record_welcome_email_result",
+  "record_studio_signup_alert_result",
   "redeem_and_book_waitlist_invitation",
   "redeem_new_client_waitlist_invitation_verified",
   "register_studio_machine",
@@ -805,11 +966,13 @@ export const RPC_NAMES: readonly string[] = [
   "release_stripe_event_claim_with_error",
   "remove_new_client_waitlist_entry",
   "renew_studio_sms_lease",
+  "reopen_session_chart",
   "reorder_studio_service",
   "repair_bump_appointment_sync_version",
   "repair_enqueue_orphan_link_delete",
   "replace_waitlist_invitation",
   "record_refund_sent",
+  "request_hone_subscription_change",
   "request_payment_refund",
   "requeue_platform_lead_alert",
   "request_waitlist_withdrawal",
@@ -829,6 +992,7 @@ export const RPC_NAMES: readonly string[] = [
   "save_client_card_on_file_ordered",
   "save_client_note_draft",
   "upsert_client_budget_context",
+  "replace_practice_budget",
   "sweep_client_note_drafts",
   "save_weekly_availability",
   "set_appointment_notes",
@@ -843,6 +1007,7 @@ export const RPC_NAMES: readonly string[] = [
   "set_session_performer",
   "set_session_price",
   "set_session_treatment_plan",
+  "set_sterile_item_used_up",
   "set_studio_managed_appointments",
   "set_studio_payment_jurisdiction",
   "set_studio_receptionist_active",
@@ -877,6 +1042,25 @@ export const RPC_NAMES: readonly string[] = [
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
+  "consume_portal_signup_link",
+  "create_public_booking_hold",
+  "release_public_booking_hold",
+  "confirm_public_booking_hold_with_policy",
+  // 0430 (#1878): the Welcome to Hone email (service-role only) and the period-end cancellation (service-role only).
+  "claim_studio_welcome_email",
+  "finish_hone_cancel_change",
+  "finish_studio_welcome_email",
+  "owe_studio_welcome_email",
+  "record_hone_cancel_schedule",
+  "claim_hone_another_studio",
+  // 0526: the webhook's renewal read, voided-renewal and written-off records, all service-role only.
+  "read_hone_renewal_invoices_to_reconcile",
+  "record_hone_renewal_invoice_voided",
+  "record_hone_renewal_invoice_written_off",
+  // Codex review fixes on #1878 (7 Dec): the welcome email's frozen message, and the admin path's owner check-and-invite
+  // under the owner lock paid provisioning holds.
+  "freeze_studio_welcome_email",
+  "hone_admin_invite_studio_owner",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -892,6 +1076,16 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  claim_first_visit_stripe_customer: "--sD",
+  reserve_first_visit_card: "--sD",
+  booking_card_requirement_met: "--sD",
+  all_booking_card_ready: "--sD",
+  public_booking_practitioner_options_for_service: "--sD",
+  start_first_visit_booking: "--sD",
+  portal_edit_profile: "--sD",
+  portal_identification_photo: "ABSENT",
+  pending_client_id_photo_object_deletions: "--sD",
+  ack_client_id_photo_object_deletion: "--sD",
   appointment_sale_tax_rate: "--sD",
   create_taxed_session_charge_attempt: "--sD",
   studio_tax_active: "--sD",
@@ -906,21 +1100,39 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_client_note_draft: "-u-D",
   set_studio_tax_service_choice: "-u-D",
   sweep_client_note_drafts: "--sD",
+  consume_portal_signup_link: "--sD",
+  create_public_booking_hold: "--sD",
+  release_public_booking_hold: "--sD",
+  confirm_public_booking_hold_with_policy: "--sD",
   upsert_client_budget_context: "-u-I",
+  replace_practice_budget: "-u-I",
   add_electrolysis_pass: "-u-D",
   admin_accept_pending_invitation: "--sD,--sD",
   admin_complete_onboarding: "--sD",
   admin_mark_onboarding_celebrated: "--sD",
   admit_new_client_waitlist_entry: "--sD",
+  apply_hone_billing_invoice: "--sD",
+  apply_hone_restart_invoice: "--sD",
   appointment_has_blocking_dependents: "--sD",
   archive_treatment_image: "-u-D",
+  authorize_hone_subscription_notice: "--sD",
   begin_appointment_sms_message: "--sD",
   begin_waitlist_invitation_proof: "--sD",
+  bind_hone_checkout: "--sD",
+  claim_hone_checkout_generation: "--sD",
+  release_hone_checkout_generation: "--sD",
   calendar_event_link_transition: "--sD",
   cancel_split_card_attempt: "-u-D",
   claim_calendar_sync_op: "--sD",
   claim_conversion_delivery: "--sD",
   claim_email_send: "--sD",
+  claim_hone_owner_subscription_notice: "--sD",
+  claim_hone_paid_signup_alert: "--sD",
+  claim_hone_restart: "--sD",
+  claim_hone_signup: "--sD",
+  hone_owner_signup_state: "--sD",
+  claim_hone_subscription_change: "--sD",
+  claim_hone_subscription_notice: "--sD",
   claim_new_client_waitlist_entries: "--sD",
   claim_postcare_send: "--sD",
   claim_reminder_sms_send: "--sD",
@@ -932,6 +1144,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_waitlist_invitation_sms: "--sD",
   claim_waitlist_join_ack_sms: "--sD",
   claim_welcome_email_attempt: "--sD",
+  complete_session_chart: "-u-D",
+  claim_owner_signup_alerts: "--sD",
+  claim_studio_signup_alert: "--sD",
+  claim_due_signup_alerts: "--sD",
   complete_stripe_account_provisioning: "--sD",
   complete_stripe_customer_provisioning: "--sD",
   complete_waitlist_invitation_proof: "--sD",
@@ -960,15 +1176,19 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   delete_availability_override_locked: "--sD",
   delete_recurring_break_rule: "--sD",
   dismiss_attention_item: "-u-D",
-  edit_session_started_at: "-u-D",
+  edit_session_started_at: "-u-D,-u-D",
   ensure_unspecified_machine: "-u-D",
   ensure_visit_bill: "-u-D",
+  expire_hone_checkout: "--sD",
   expire_new_client_waitlist_invitation: "--sD",
   export_waitlist_decline_answers: "--sD",
   fail_studio_sms_provisioning: "--sD",
   finalize_studio_sms_provisioning: "--sD",
   find_recurring_break_conflict: "--sD",
   find_scoped_calendar_conflict: "--sD",
+  finish_hone_paid_signup_alert: "--sD",
+  finish_hone_subscription_change: "--sD",
+  finish_hone_subscription_notice: "--sD",
   finish_payment_refund: "--sD",
   flag_payment_refund_review: "--sD",
   get_studio_payment_settings_display: "-usD",
@@ -976,6 +1196,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   has_studio_permission: "-u-D",
   import_legacy_waitlist_entry: "--sD",
   inspect_appointment_email_operation: "ABSENT",
+  issue_desk_card_proof: "--sD",
   issue_scoped_new_client_waitlist_invitation: "--sD",
   join_new_client_waitlist_with_phone_and_sms_answer: "--sD",
   latest_setup_for_client: "-u-I",
@@ -989,6 +1210,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   mark_waitlist_mobile_verified: "--sD",
   materialize_recurring_break_rule: "--sD",
   move_or_reassign_appointment: "--sD",
+  my_hone_billing_status: "-u-D",
+  my_hone_solo_impact: "-u-D",
+  my_hone_team_seats: "-u-D",
   my_pending_invitation: "-usD",
   my_pending_invitations: "-u-D",
   observe_appointment_email_operation: "ABSENT",
@@ -998,6 +1222,8 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   preview_waitlist_over_invite: "--sD",
   withdraw_studio_tax: "-u-D",
   public_cancel_appointment_with_token: "--sD,--sD",
+  purge_abandoned_hone_signups: "--sD",
+  read_hone_billing_provider_ids: "--sD",
   read_waitlist_followup_status: "--sD",
   read_waitlist_followups: "--sD",
   reconcile_bound_payment_event: "--sD",
@@ -1017,6 +1243,9 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   receptionist_studio_timezone: "-u-D",
   record_email_attempt: "--sD",
   record_email_result: "--sD",
+  read_hone_paid_signup_content: "--sD",
+  record_hone_subscription_canceled: "--sD",
+  record_hone_subscription_ended: "--sD",
   record_new_client_waitlist_conversion: "--sD",
   // 0213: service_role only, security definer. The two public lead forms call these through the service-role client; no signed-in or anonymous role can run them.
   record_platform_demo_request: "--sD",
@@ -1034,6 +1263,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_waitlist_retention_failure: "--sD",
   record_waitlist_sms_consent_by_practitioner: "--sD",
   record_welcome_email_result: "--sD",
+  record_studio_signup_alert_result: "--sD",
   redeem_and_book_waitlist_invitation: "--sD",
   redeem_new_client_waitlist_invitation_verified: "--sD",
   register_studio_machine: "-u-D",
@@ -1041,11 +1271,13 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   release_stripe_event_claim_with_error: "--sD",
   remove_new_client_waitlist_entry: "--sD",
   renew_studio_sms_lease: "--sD",
+  reopen_session_chart: "-u-D",
   reorder_studio_service: "-usD",
   repair_bump_appointment_sync_version: "--sD",
   repair_enqueue_orphan_link_delete: "--sD",
   replace_waitlist_invitation: "--sD",
   record_refund_sent: "--sD",
+  request_hone_subscription_change: "-u-D",
   request_payment_refund: "-u-D",
   requeue_platform_lead_alert: "--sD",
   request_waitlist_withdrawal: "--sD",
@@ -1071,20 +1303,23 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   // fail at the privilege layer, not reach the function. Removing the name from the app is a separate, product-owned change.
   set_client_portrait: "---D",
   set_new_client_admission_mode: "-u-D",
-  set_next_session_note: "-u-D",
+  set_next_session_note: "-u-D,-u-D",
   set_own_calendar_feed_token_hash: "-u-D",
   set_own_default_machine: "-u-D",
   set_own_default_machine_frequency: "-u-D",
   set_practitioner_active_locked: "--sD",
   set_session_aftercare_explained: "-u-D",
-  set_session_performer: "-u-D",
+  set_session_performer: "-u-D,-u-D",
   set_session_price: "-u-D",
-  set_session_treatment_plan: "-u-D",
+  // 0518 (HON-307): authenticated only; the body gates on is_studio_member(p_studio_id) and
+  // session_actor_practitioner(p_studio_id) (an active practitioner of that studio), and scopes the row by studio.
+  set_sterile_item_used_up: "-u-D",
+  set_session_treatment_plan: "-u-D,-u-D",
   set_studio_managed_appointments: "ABSENT",
   set_studio_payment_jurisdiction: "--sD",
   set_studio_receptionist_active: "--sD",
   set_treatment_image_capture_stage: "-u-D",
-  set_treatment_image_note: "-u-D",
+  set_treatment_image_note: "-u-D,-u-D",
   set_waitlist_entry_availability: "--sD",
   settle_postcare_send: "--sD",
   settle_sms_message: "--sD",
@@ -1114,6 +1349,19 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   waive_appointment_fee: "-u-D",
   whole_session_copy_source_descriptor: "-usD",
   write_intake_revision: "--sD",
+  // 0430 (#1878): revoked from every role, then granted to service_role only.
+  claim_studio_welcome_email: "--sD",
+  finish_hone_cancel_change: "--sD",
+  finish_studio_welcome_email: "--sD",
+  owe_studio_welcome_email: "--sD",
+  record_hone_cancel_schedule: "--sD",
+  read_hone_renewal_invoices_to_reconcile: "--sD",
+  record_hone_renewal_invoice_voided: "--sD",
+  record_hone_renewal_invoice_written_off: "--sD",
+  claim_hone_another_studio: "--sD",
+  freeze_studio_welcome_email: "--sD",
+  hone_admin_invite_studio_owner: "--sD",
+  expire_pending_invitations: "--sD",
 };
 
 // Call sites whose command name is not a literal, so the census cannot name the command. Each file is listed and must
@@ -1122,6 +1370,10 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   "app/(app)/settings/payments/cancellation-fee-actions.ts",
   "app/(app)/settings/waitlist/actions.ts",
   "lib/email/send-appointment.ts",
+  // The Welcome to Hone sender's injected rpc port (studioWelcomeDeps): it forwards claim_studio_welcome_email,
+  // freeze_studio_welcome_email and finish_studio_welcome_email, and for the note of the try claim_welcome_email_attempt and
+  // record_welcome_email_result, all named literally in lib/email/send-studio-welcome.ts and listed above.
+  "lib/email/send-studio-welcome.ts",
   // Read: runs as the SIGNED-IN user; the machine switches settings code (lib/machines/studio-machine-settings.ts) names get_studio_machine_choices / set_studio_machine_model / set_studio_machine_default through it, and the database re-checks an active owner (or practitioner for the read).
   "lib/machines/studio-machine-rpc.ts",
   "lib/platform-leads/alert-delivery.ts",

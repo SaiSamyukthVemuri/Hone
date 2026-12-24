@@ -4,20 +4,11 @@ import { useState } from "react";
 import { PortalPaymentMethodForm } from "./PortalPaymentMethodForm";
 import { TEST_MODE_CARD_NOTE } from "@/lib/payments/portal-card-copy";
 
-type ActiveCardSummary = {
-  brand: string;
-  last4: string;
-  expMonth: number;
-  expYear: number;
-};
-
 export function PortalCardOnFileCard({
-  card,
   publishableKey,
   livemode = false,
   studioName = "",
 }: {
-  card: ActiveCardSummary;
   publishableKey: string;
   livemode?: boolean;
   studioName?: string;
@@ -25,23 +16,9 @@ export function PortalCardOnFileCard({
   const studio = studioName.trim() || "the studio";
   const [replacing, setReplacing] = useState(false);
 
-  const summary = (
-    <p className="text-[14px] text-[#0A0A0A]">
-      Card on file: {card.brand} ending in {card.last4}, expires{" "}
-      {String(card.expMonth).padStart(2, "0")}/{card.expYear}
-    </p>
-  );
-
   if (!replacing) {
     return (
       <section className="flex flex-col gap-3">
-        <h3
-          className="text-[11px] font-medium uppercase"
-          style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
-        >
-          Payment method
-        </h3>
-        {summary}
         <p
           className="text-[12px] leading-[1.5]"
           style={{ color: "#6B6B6B" }}
@@ -93,11 +70,10 @@ export function PortalCardOnFileCard({
         <button
           type="button"
           onClick={() => setReplacing(true)}
-          className="self-start px-5 py-2 text-[12px] font-medium uppercase"
+          className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
           style={{
             backgroundColor: "#0A0A0A",
             color: "#FAFAF7",
-            letterSpacing: "0.1em",
           }}
         >
           Replace card
@@ -107,14 +83,7 @@ export function PortalCardOnFileCard({
   }
 
   return (
-    <section className="flex flex-col gap-3">
-      <h3
-        className="text-[11px] font-medium uppercase"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
-      >
-        Replace card
-      </h3>
-      {summary}
+    <section className="flex flex-col gap-3" aria-label="Replace card">
       <PortalPaymentMethodForm
         publishableKey={publishableKey}
         livemode={livemode}

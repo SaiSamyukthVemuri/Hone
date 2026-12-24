@@ -1,10 +1,11 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type Locator } from "@playwright/test";
 import { seedE2eStudio, setStudioOnboardingV2Enabled, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 
 // Onboarding v2 (migration 0140), proven end to end against the real local
 // stack. A seeded studio already has a service + full availability + slug, so
-// the three REQUIRED setup steps are done; the wizard exercises the welcome →
+// the three data steps are done. The owner must still confirm a timezone.
+// The wizard exercises the welcome → timezone →
 // walk → optional-payments-skip → celebration path, the pinned setup card, and
 // the dismiss/resume behaviour. The flag-OFF case proves the byte-for-byte
 // legacy dashboard.
@@ -15,6 +16,27 @@ import { loginAsOwner } from "./helpers/flows";
 // studio-create success path in e2e/new-studio-wizard.spec.ts).
 
 const WIZARD = '[data-testid="onboarding-wizard"]';
+
+async function confirmTimezone(wizard: Locator, studioId: string) {
+  const picker = wizard.locator('select[name="timezone"]');
+  await expect(picker).toBeVisible();
+  await expect(wizard.getByText(/Step 2 of 7\b/)).toBeVisible();
+  await picker.selectOption("America/Toronto");
+  await wizard.getByRole("button", { name: "Confirm timezone", exact: true }).click();
+  await expect(wizard.getByRole("heading", { name: "Create your first service" })).toBeVisible();
+  const saved = await sql<{ timezone: string; confirmed: boolean }>(
+    `select s.timezone, 'timezone' = any(o.completed_steps) as confirmed
+       from public.studios s join public.studio_onboarding o on o.studio_id = s.id
+      where s.id = $1`, [studioId],
+  );
+  expect(saved).toEqual([{ timezone: "America/Toronto", confirmed: true }]);
+}
+
+async function startAndConfirmTimezone(wizard: Locator, studioId: string) {
+  await wizard.getByRole("button", { name: "Get started" }).click();
+  await expect(wizard.locator('select[name="timezone"]')).toHaveValue("");
+  await confirmTimezone(wizard, studioId);
+}
 
 // The wizard now agrees with the canonical new-client readiness, which also asks for a live TREATMENT consent form. The default
 // seed has a consultation service, open days and a slug but no such form, so a studio that is genuinely ready needs this one row
@@ -29,6 +51,43 @@ async function seedReadyStudio() {
   );
   return seed;
 }
+
+test("owner saves real availability, resumes setup and opens the studio calendar", async ({ page }) => {
+  const seed = await seedReadyStudio();
+  await setStudioOnboardingV2Enabled(seed.studioId, true);
+  await sql("delete from public.studio_availability_default where studio_id = $1", [seed.studioId]);
+  await loginAsOwner(page, seed);
+
+  const wizard = page.locator(WIZARD);
+  await startAndConfirmTimezone(wizard, seed.studioId);
+  await wizard.getByRole("button", { name: "Continue" }).click();
+  await wizard.getByRole("link", { name: "Configure availability" }).click();
+  await expect(page).toHaveURL(/\/settings\/availability$/);
+  await page.getByRole("button", { name: "Weekdays 9–5" }).click();
+  await page.getByRole("button", { name: "Replace", exact: true }).click();
+  await expect(page.getByRole("button", { name: /^(Replace|Applying…)$/ })).toHaveCount(0);
+
+  const hours = await sql<{ day_of_week: number }>(
+    "select day_of_week from public.studio_availability_default where studio_id = $1 and is_open and open_time = '09:00' and close_time = '17:00' order by day_of_week",
+    [seed.studioId],
+  );
+  expect(hours.map((day) => day.day_of_week)).toEqual([1, 2, 3, 4, 5]);
+  await page.getByRole("link", { name: "Return to studio setup" }).click();
+  await expect(wizard).toBeVisible();
+  // All required steps now read as complete from the database. Continue from
+  // the saved position when the service/availability action won the write race.
+  const skip = wizard.getByRole("button", { name: "Skip for now" });
+  for (let i = 0; i < 3 && !(await skip.isVisible()); i++) {
+    await wizard.getByRole("button", { name: "Continue" }).click();
+  }
+  await skip.click();
+  await wizard.getByRole("button", { name: "Open calendar" }).click();
+  await expect(page).toHaveURL(/\/calendar(?:\?|$)/);
+  await page.goto("/dashboard");
+  await expect(wizard).toHaveCount(0);
+  await page.goto("/settings/availability");
+  await expect(page.getByRole("link", { name: "Return to studio setup" })).toHaveCount(0);
+});
 
 test.describe("onboarding v2 — flag OFF (default) is unchanged", () => {
   test("no wizard, and the legacy getting-started link is shown", async ({
@@ -65,11 +124,11 @@ test.describe("onboarding v2 — flag ON", () => {
     await expect(
       wizard.getByRole("heading", { name: "Welcome to Hone" }),
     ).toBeVisible();
-    await expect(wizard.getByText(/Step 1 of 6/)).toBeVisible();
+    await expect(wizard.getByText(/Step 1 of 7\b/)).toBeVisible();
 
     // Get started -> the three required data steps are already satisfied by the
     // seed, so each shows Done + Continue.
-    await wizard.getByRole("button", { name: "Get started" }).click();
+    await startAndConfirmTimezone(wizard, seed.studioId);
     await expect(
       wizard.getByRole("heading", { name: "Create your first service" }),
     ).toBeVisible();
@@ -152,7 +211,7 @@ test.describe("onboarding v2 — flag ON", () => {
     // 1-2. Complete onboarding; the surface goes, and the server model agrees.
     const wizard = page.locator(WIZARD);
     await expect(wizard).toBeVisible();
-    await wizard.getByRole("button", { name: "Get started" }).click();
+    await startAndConfirmTimezone(wizard, seed.studioId);
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
@@ -192,7 +251,7 @@ test.describe("onboarding v2 — flag ON", () => {
     // they are IN THE DOM is exactly what distinguishes a replay from none.
     const confetti = wizard.locator(".hone-confetti");
     await expect(wizard).toBeVisible();
-    await wizard.getByRole("button", { name: "Get started" }).click();
+    await startAndConfirmTimezone(wizard, seed.studioId);
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
@@ -248,7 +307,7 @@ test.describe("onboarding v2 — flag ON", () => {
 
     const wizard = page.locator(WIZARD);
     await expect(wizard).toBeVisible();
-    await wizard.getByRole("button", { name: "Get started" }).click();
+    await startAndConfirmTimezone(wizard, seed.studioId);
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
@@ -310,7 +369,7 @@ test.describe("onboarding v2 — flag ON", () => {
 
     const wizard = page.locator(WIZARD);
     await expect(wizard).toBeVisible();
-    await wizard.getByRole("button", { name: "Get started" }).click();
+    await startAndConfirmTimezone(wizard, seed.studioId);
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
@@ -411,7 +470,7 @@ test.describe("onboarding v2 — flag ON", () => {
 
     const wizard = page.locator(WIZARD);
     await expect(wizard).toBeVisible();
-    await wizard.getByRole("button", { name: "Get started" }).click();
+    await startAndConfirmTimezone(wizard, seed.studioId);
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
@@ -512,9 +571,10 @@ test.describe("onboarding v2 — a request lost in transit", () => {
     await expect(wizard).toBeVisible();
 
     let lost = 0;
+    let loseWrites = true;
     await page.route("**/*", async (route) => {
       const req = route.request();
-      if (req.method() === "POST" && req.headers()["next-action"]) {
+      if (loseWrites && req.method() === "POST" && req.headers()["next-action"]) {
         lost += 1;
         return route.abort("failed");
       }
@@ -529,6 +589,15 @@ test.describe("onboarding v2 — a request lost in transit", () => {
 
     // The best-effort writes: the wizard moves on locally regardless.
     await press("Get started");
+    // Discarding a timezone write must not permit progress. Restore the
+    // transport just for this confirmation, then lose the remaining writes.
+    await wizard.locator('select[name="timezone"]').selectOption("America/Toronto");
+    await press("Confirm timezone");
+    await expect(wizard.getByRole("alert")).toContainText("couldn’t save your timezone");
+    await expect(wizard.getByRole("heading", { name: "Create your first service" })).toHaveCount(0);
+    loseWrites = false;
+    await confirmTimezone(wizard, seed.studioId);
+    loseWrites = true;
     await expect(wizard.getByRole("heading", { name: "Create your first service" })).toBeVisible();
     await press("Continue");
     await press("Continue");
@@ -620,7 +689,7 @@ test.describe("onboarding v2 — the wizard agrees with the canonical new-client
 
     const wizard = page.locator(WIZARD);
     await expect(wizard).toBeVisible();
-    await wizard.getByRole("button", { name: "Get started" }).click();
+    await startAndConfirmTimezone(wizard, seed.studioId);
     await wizard.getByRole("button", { name: "Continue" }).click();
     await wizard.getByRole("button", { name: "Continue" }).click();
     await expect(wizard.getByRole("heading", { name: "Get your booking page ready" })).toBeVisible();

@@ -34,10 +34,11 @@ import {
   type LegacyMachineOffer,
 } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
+import { hasStoredXcellArea, readMostlyOnXcell, readXcellStanding } from "@/lib/machines/xcell-standing";
 import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
-import { readStudioMachineSettings, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
-import { applyEnabledMachines } from "@/lib/machines/enabled-machines";
+import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
+import { applyEnabledMachines, enabledUnits, hasRegisteredUnit } from "@/lib/machines/enabled-machines";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
@@ -130,6 +131,7 @@ export type MachineSetupContext = {
   legacyMachine: LegacyMachineOffer | null;
   multiplexRoute: XcellMultiplexRoute | null;
   defaultMachine: Preselect;
+  manualMachineOnly: boolean;
 };
 
 const ANONYMOUS: MachineSetupContext = {
@@ -153,10 +155,11 @@ const ANONYMOUS: MachineSetupContext = {
   legacyMachine: null,
   multiplexRoute: null,
   defaultMachine: null,
+  manualMachineOnly: false,
 };
 
-async function offeredCatalogue(db: MachineDb, profileIds: readonly string[]): Promise<MachineProfile[]> {
-  const catalogue = [...catalogueForRuntime()];
+async function offeredCatalogue(db: MachineDb, studioId: string, profileIds: readonly string[]): Promise<MachineProfile[]> {
+  const catalogue = [...catalogueForRuntime(process.env, studioId)];
   const reads = await Promise.all(
     gatedProfilesFor(catalogue, profileIds).map(async (p) => {
       try {
@@ -184,7 +187,7 @@ export async function loadMachineSetupContext(input: {
 
   const db = await machineDb();
   const inventory = await listStudioDevices(db, scope.studioId);
-  const catalogue = await offeredCatalogue(db, inventory.devices.map((d) => d.profileId));
+  const catalogue = await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId));
 
   let remembered: MachineSetupContext["remembered"] = null;
   let rememberedUnavailable: MachineSetupContext["rememberedUnavailable"] = null;
@@ -276,11 +279,15 @@ export async function loadMachineSetupContext(input: {
 
   let multiplexRoute: XcellMultiplexRoute | null = null;
   let switches: StudioMachineSettings | null = null;
+  let switchesUnreadable = false;
   try {
     const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
-    switches = await readStudioMachineSettings(scope.studioId, studioMachineRpc);
+    const read = await readStudioMachineSwitches(scope.studioId, studioMachineRpc);
+    switches = read.kind === "on" ? read.settings : null;
+    switchesUnreadable = read.kind === "failed";
   } catch {
     switches = null;
+    switchesUnreadable = true;
   }
   const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
   if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
@@ -303,6 +310,18 @@ export async function loadMachineSetupContext(input: {
       registeredUnitAllowed = true;
     }
   }
+
+  const xcellStanding = hasLiveXcellUnit
+    ? ("owned" as const)
+    : !input.blockId && (legacyMachine || rolloutUnavailable)
+      ? readXcellStanding(scope.studioId, hasRegisteredUnit(inventory.devices))
+      : ("none" as const);
+
+  const besideXcell = enabledUnits(inventory.devices, switches).filter((d) => d.profileId !== XCELL_PUR_PROFILE_ID);
+  const mostlyOnXcell =
+    !input.blockId && hasLiveXcellUnit && switches?.defaultModel === XCELL_PUR_PROFILE_ID && hasRegisteredUnit(besideXcell)
+      ? readMostlyOnXcell(scope.studioId)
+      : false;
 
   const purProfile = currentProfile(catalogue, XCELL_PUR_PROFILE_ID);
   let unspecifiedUnits: StudioDevice[] = [];
@@ -339,14 +358,18 @@ export async function loadMachineSetupContext(input: {
   const routeUnit =
     multiplexRoute?.unspecified && purProfile ? unspecifiedDeviceFor(scope.studioId, purProfile.version, unspecifiedUnits) : null;
 
+  const xcell = await xcellStanding;
   let clientLastMachine: MachineSetupContext["clientLastMachine"] = null;
   try {
+    const last = await readClientLastMachine(input.clientId, input.sessionId);
     clientLastMachine = validateClientLastMachine({
-      last: await readClientLastMachine(input.clientId),
+      last,
       scope,
-      devices: inventory.devices,
+      devices: input.blockId ? inventory.devices : enabledUnits(inventory.devices, switches),
       catalogue,
       legacyProfileId: legacyMachine?.profileId ?? null,
+      xcell,
+      storedXcellArea: last?.unnamed === true && (await hasStoredXcellArea(scope.studioId)),
     });
   } catch {
     clientLastMachine = null;
@@ -385,6 +408,9 @@ export async function loadMachineSetupContext(input: {
     creating: !input.blockId,
     devices: offered.devices,
     legacyOffered: legacyMachine !== null,
+    xcell,
+    mostlyOnXcell: await mostlyOnXcell,
+    unreadable: switchesUnreadable || inventory.source === "unreadable",
     remembered: offered.remembered,
     suggestedMachine: offered.suggestedMachine,
     clientLastMachine: offered.clientLastMachine,
@@ -409,6 +435,7 @@ export async function loadMachineSetupContext(input: {
     unitNames,
     suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
+    manualMachineOnly: enabledOnly.manualOnly,
     legacyMachine,
     multiplexRoute,
     clientLastMachine: enabledOnly.clientLastMachine,
@@ -450,7 +477,7 @@ export async function rememberMachineSelectionAction(choice: {
       choice.modeKey,
       inventory.devices,
       store(db),
-      catalogueForRuntime(),
+      catalogueForRuntime(process.env, scope.studioId),
     );
     if (!picked.ok) return { ok: false, code: "rejected", error: picked.message };
     return { ok: true };
@@ -569,7 +596,7 @@ export async function recordBlockMachineIdentityAction(input: {
   }
 }
 
-const XCELL_ALREADY_REGISTERED = "This studio already has its xCell registered.";
+const XCELL_ALREADY_REGISTERED = "This studio already has its Apilus xCell Pur registered.";
 
 export async function registerMachineAction(input: {
   profileId: string;
@@ -581,7 +608,7 @@ export async function registerMachineAction(input: {
     return { ok: false, code: "unauthenticated", error: "Sign in first." };
   }
 
-  const profile = currentProfile(catalogueForRuntime(), input.profileId);
+  const profile = currentProfile(catalogueForRuntime(process.env, scope.studioId), input.profileId);
   if (!profile || profile.availability !== "active") {
     return {
       ok: false,
@@ -707,7 +734,7 @@ export async function recordReadingsAction(input: {
   });
   if (!rolloutOk.ok) return { ok: false, code: "rejected", error: rolloutOk.error };
 
-  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
+  const profile = currentProfile(await offeredCatalogue(db, scope.studioId, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -824,7 +851,7 @@ export async function recordSetupSubmissionAction(input: {
   });
   if (!rolloutOk.ok) return { ok: false, code: "rejected", error: rolloutOk.error };
 
-  const profile = currentProfile(await offeredCatalogue(db, [device.profileId]), device.profileId);
+  const profile = currentProfile(await offeredCatalogue(db, scope.studioId, [device.profileId]), device.profileId);
   const mode = profile
     ? activeModes(profile).find((m) => m.key === input.modeKey)
     : undefined;
@@ -949,7 +976,7 @@ export async function listSelectableForCaller(): Promise<
   if (!scope) return [];
   const db = await machineDb();
   const inventory = await listStudioDevices(db, scope.studioId);
-  return selectableDevices(scope, inventory.devices, await offeredCatalogue(db, inventory.devices.map((d) => d.profileId))).map(
+  return selectableDevices(scope, inventory.devices, await offeredCatalogue(db, scope.studioId, inventory.devices.map((d) => d.profileId))).map(
     ({ device, profile }) => ({
       deviceId: device.deviceId,
       displayName: device.displayName,

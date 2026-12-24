@@ -48,14 +48,15 @@ describe("HON-11: Dashboard checkout charges a saved card before the visit is ch
       dashboardStartsAt: new Date(Date.now() - 60_000).toISOString(), dashboardCardOnFile: "card_on_file", dashboardChartOpenable: true,
     })));
     await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent === "Checkout")!.click());
-    const stripe = [...host.querySelectorAll("button")].find(b => b.textContent === "Stripe")!;
+    const stripe = [...host.querySelectorAll("button")].find(b => b.textContent === "Card")!;
     expect(stripe.disabled).toBe(false);
     expect(stripe.getAttribute("aria-pressed")).toBe("true");
     expect(host.textContent).not.toContain("A treatment chart is needed for card checkout.");
     expect(openChart).not.toHaveBeenCalled();
     getContext.mockResolvedValue(noChart);
     openChart.mockResolvedValue({ ok: false, reason: "stop" });
-    await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("Finish visit and review card charge"))!.click());
+    await act(async () => { await new Promise(r => setTimeout(r, 750)); });
+    await act(async () => [...host.querySelectorAll("button")].find(b => b.textContent?.startsWith("Continue to card"))!.click());
     expect(complete).toHaveBeenCalledTimes(1);
     await flush();
     expect(openChart).toHaveBeenCalledTimes(1);

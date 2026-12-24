@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
 const T = 20_000;
 const MULTI = {
@@ -68,10 +69,14 @@ async function registerUnit(
     [id, studioId, profileId, version, displayName],
   );
   for (const [modeKey, fields] of Object.entries(contracts)) {
-    await sql(
-      `select public.sync_machine_profile_contract($1, $2, $3, $4, null, $5::jsonb)`,
-      [profileId, version, modeKey, channels, JSON.stringify(fields)],
-    );
+    await publishMachineContractFixture({
+      p_machine_profile_id: profileId,
+      p_machine_profile_version: version,
+      p_mode_key: modeKey,
+      p_channels_max: channels,
+      p_requires_installed_option: null,
+      p_fields: fields,
+    });
   }
   return id;
 }
@@ -162,7 +167,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("a machine or mode switch discards the draft, and an out-of-service unit refuses the save @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const unitA = await registerUnit(
     seed.studioId,

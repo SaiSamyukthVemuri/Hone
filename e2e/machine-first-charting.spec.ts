@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 
 // MPX-03 — the machine-first workflow in a real browser, against a real stack.
 //
@@ -95,31 +96,30 @@ async function registerMachine(studioId: string, displayName: string) {
   // whole numbers, duration in seconds at one decimal. The save assertions are
   // about the machine's OWN unit and precision surviving, so these must match
   // the profile rather than be convenient.
-  await sql(
-    `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
-    [
-      SYNTHETIC_PROFILE_ID,
-      SYNTHETIC_VERSION,
-      SYNTHETIC_CHANNELS,
-      JSON.stringify([
-        { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
-        { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
-        // The mixed-source field. Its contract source is machine-displayed,
-        // which is what makes the provenance readback in step 6 falsifiable.
-        {
-          field_key: "energy_shown",
-          native_unit: "device-display",
-          decimals: 2,
-          quantity: "energy-display",
-          // OPTIONAL in the real synthetic profile, and the command now
-          // refuses a capture missing a REQUIRED field (Codex, #860
-          // 4299434251). A fixture contract must describe the product it
-          // stands in for, not a stricter machine.
-          optional: true,
-        },
-      ]),
+  await publishMachineContractFixture({
+    p_machine_profile_id: SYNTHETIC_PROFILE_ID,
+    p_machine_profile_version: SYNTHETIC_VERSION,
+    p_mode_key: "galvanic",
+    p_channels_max: SYNTHETIC_CHANNELS,
+    p_requires_installed_option: null,
+    p_fields: [
+      { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
+      { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
+      // The mixed-source field. Its contract source is machine-displayed,
+      // which is what makes the provenance readback in step 6 falsifiable.
+      {
+        field_key: "energy_shown",
+        native_unit: "device-display",
+        decimals: 2,
+        quantity: "energy-display",
+        // OPTIONAL in the real synthetic profile, and the command now
+        // refuses a capture missing a REQUIRED field (Codex, #860
+        // 4299434251). A fixture contract must describe the product it
+        // stands in for, not a stricter machine.
+        optional: true,
+      },
     ],
-  );
+  });
   return id;
 }
 
@@ -246,7 +246,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("machine-first: no real model is ever offered, and the synthetic workflow records and retrieves @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);

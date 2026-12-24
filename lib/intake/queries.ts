@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createClient } from "@/lib/supabase/server";
@@ -71,49 +72,96 @@ export async function ensureIntakeForClient(params: {
   emailed?: boolean;
 }): Promise<{ id: string; url: string } | null> {
   const admin = createAdminClient();
+  const issued = await openIntakeLink(admin, params);
+  if (issued) await stampIntakeLinkIssued(admin, issued.id, { emailed: params.emailed ?? true });
+  return issued;
+}
 
-  const { data: existing, error: lookupErr } = await admin
-    .from("client_intake_forms")
-    .select("id, status")
-    .eq("studio_id", params.studioId)
-    .eq("client_id", params.clientId)
-    .is("deleted_at", null)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (lookupErr) {
-    console.error("Failed to look up intake for client:", dbErrorCode(lookupErr));
-    return null;
-  }
-  if (existing && (existing.status === "submitted" || existing.status === "reviewed")) {
-    return null;
-  }
+// Constraint: an inline view sends nothing, so the staff send record (last sent, count, expiry) is untouched.
+export async function openIntakeForInlineView(params: {
+  studioId: string;
+  clientId: string;
+  appOrigin: string;
+}): Promise<{ id: string; url: string } | null> {
+  return openIntakeLink(createAdminClient(), params);
+}
 
-  let intakeId: string;
-  if (existing) {
-    intakeId = existing.id;
-  } else {
+const UNIQUE_VIOLATION = "23505";
+
+// Constraint: callers that saw the same forms get the same id, so the primary key lets only one of them add a form.
+function nextIntakeId(params: { studioId: string; clientId: string }, seen: string[]): string {
+  const h = createHash("sha256").update(["intake", params.studioId, params.clientId, ...seen.sort()].join(":")).digest("hex");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
+async function findOrCreateIntake(
+  admin: SupabaseClient,
+  params: { studioId: string; clientId: string },
+): Promise<{ id: string; status: string } | null> {
+  // Constraint: while a page is drawn Next.js answers a repeated GET from memory; one with a signal is always sent.
+  const fresh = new AbortController().signal;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    // Constraint: every index here holds only forms that are not deleted, so the usual look needs this condition.
+    const { data: open, error: lookupErr } = await admin
+      .from("client_intake_forms")
+      .select("id, status")
+      .eq("studio_id", params.studioId)
+      .eq("client_id", params.clientId)
+      .is("deleted_at", null)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .abortSignal(fresh)
+      .maybeSingle();
+    if (lookupErr) {
+      console.error("Failed to look up intake for client:", dbErrorCode(lookupErr));
+      return null;
+    }
+    if (open) return open;
+
+    const { data: forms, error: allErr } = await admin
+      .from("client_intake_forms")
+      .select("id, status, deleted_at")
+      .eq("studio_id", params.studioId)
+      .eq("client_id", params.clientId)
+      .order("created_at", { ascending: false })
+      .abortSignal(fresh);
+    if (allErr) {
+      console.error("Failed to look up intake for client:", dbErrorCode(allErr));
+      return null;
+    }
+    const appeared = forms.find((form) => form.deleted_at === null);
+    if (appeared) return { id: appeared.id, status: appeared.status };
+
     const { data: created, error: insertErr } = await admin
       .from("client_intake_forms")
       .insert({
+        id: nextIntakeId(params, forms.map((form) => form.id)),
         questionnaire_snapshot: null,
         studio_id: params.studioId,
         client_id: params.clientId,
       })
-      .select("id")
+      .select("id, status")
       .single();
-    if (insertErr || !created) {
+    if (created) return created;
+    if (dbErrorCode(insertErr, [UNIQUE_VIOLATION]) !== UNIQUE_VIOLATION) {
       console.error("Failed to create intake:", dbErrorCode(insertErr));
       return null;
     }
-    intakeId = created.id;
   }
+  console.error("Failed to create intake:", UNIQUE_VIOLATION);
+  return null;
+}
+
+async function openIntakeLink(
+  admin: SupabaseClient,
+  params: { studioId: string; clientId: string; appOrigin: string },
+): Promise<{ id: string; url: string } | null> {
+  const intake = await findOrCreateIntake(admin, params);
+  if (!intake || intake.status === "submitted" || intake.status === "reviewed") return null;
 
   const expires = new Date(Date.now() + INTAKE_LINK_TTL_DAYS * 24 * 60 * 60 * 1000);
-  const token = generateIntakeToken(intakeId, expires);
-  const url = `${params.appOrigin}/intake/${token}`;
-  await stampIntakeLinkIssued(admin, intakeId, { emailed: params.emailed ?? true });
-  return { id: intakeId, url };
+  const token = generateIntakeToken(intake.id, expires);
+  return { id: intake.id, url: `${params.appOrigin}/intake/${token}` };
 }
 
 export async function createIntakeRequestForClient(params: {

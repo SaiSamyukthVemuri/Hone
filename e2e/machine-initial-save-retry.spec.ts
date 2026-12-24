@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 
 // MPX-03 — THE LOST RESPONSE, AND PRESSING SAVE AGAIN.
 //
@@ -48,29 +49,28 @@ async function registerMachine(studioId: string, displayName: string) {
      values ($1, $2, $3, $4, $5)`,
     [id, studioId, PROFILE_ID, VERSION, displayName],
   );
-  await sql(
-    `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
-    [
-      PROFILE_ID,
-      VERSION,
-      CHANNELS,
-      JSON.stringify([
-        { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
-        { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
-        {
-          field_key: "energy_shown",
-          native_unit: "device-display",
-          decimals: 2,
-          quantity: "energy-display",
-          // OPTIONAL in the real synthetic profile, and the command now
-          // refuses a capture missing a REQUIRED field (Codex, #860
-          // 4299434251). A fixture contract must describe the product it
-          // stands in for, not a stricter machine.
-          optional: true,
-        },
-      ]),
+  await publishMachineContractFixture({
+    p_machine_profile_id: PROFILE_ID,
+    p_machine_profile_version: VERSION,
+    p_mode_key: "galvanic",
+    p_channels_max: CHANNELS,
+    p_requires_installed_option: null,
+    p_fields: [
+      { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
+      { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
+      {
+        field_key: "energy_shown",
+        native_unit: "device-display",
+        decimals: 2,
+        quantity: "energy-display",
+        // OPTIONAL in the real synthetic profile, and the command now
+        // refuses a capture missing a REQUIRED field (Codex, #860
+        // 4299434251). A fixture contract must describe the product it
+        // stands in for, not a stricter machine.
+        optional: true,
+      },
     ],
-  );
+  });
   return id;
 }
 
@@ -129,7 +129,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
 test("a lost response on the initial save is retried, not duplicated @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -542,7 +542,7 @@ test("a lost response on the initial save is retried, not duplicated @390px", as
 test("a setup write that is not this route's is refused, and SAID @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -667,7 +667,7 @@ test("a setup write that is not this route's is refused, and SAID @390px", async
 test("another client's recorded captures never render on this chart @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   await loginAsOwner(page, seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
@@ -843,7 +843,7 @@ test("POSITIVE CONTROL: her OWN block reads and renders normally @390px", async 
   // NOTHING, EVER - which is now exactly the state it expects. So this proves
   // the same surface still works on an untampered read of her own block: the
   // entry renders, the recorded history renders, and her own value is there.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -955,16 +955,14 @@ async function registerSingleProbe(studioId: string, displayName: string) {
   // about the contract — which would read exactly like the defect being
   // looked for here.
   for (const [modeKey, fields] of Object.entries(SINGLE_PROBE.modes)) {
-    await sql(
-      `select public.sync_machine_profile_contract($1, $2, $3, $4, null, $5::jsonb)`,
-      [
-        SINGLE_PROBE.profileId,
-        SINGLE_PROBE.version,
-        modeKey,
-        SINGLE_PROBE.channels,
-        JSON.stringify(fields),
-      ],
-    );
+    await publishMachineContractFixture({
+      p_machine_profile_id: SINGLE_PROBE.profileId,
+      p_machine_profile_version: SINGLE_PROBE.version,
+      p_mode_key: modeKey,
+      p_channels_max: SINGLE_PROBE.channels,
+      p_requires_installed_option: null,
+      p_fields: fields,
+    });
   }
   return id;
 }
@@ -972,7 +970,7 @@ async function registerSingleProbe(studioId: string, displayName: string) {
 test("an unresolved REVISION save freezes the MODE BUTTONS too @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerSingleProbe(seed.studioId, "Room 2 single");
   await loginAsOwner(page, seed);
@@ -1154,7 +1152,7 @@ function areaOpOf(url: string): string | null {
 test("a lost response SURVIVES a reload: she is told the area exists @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1283,7 +1281,7 @@ test("SAM'S RULE: a deliberate identical second area is still TWO areas @390px",
   // and the only escape was to alter a clinical value. Sam's rule is that she
   // must NEVER have to do that. A fresh form open carries no `area_op`, so it
   // mints its own id and the save is its own save — nothing to defeat.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1506,7 +1504,7 @@ async function readingsPerBlock(sessionId: string) {
 test("(i) an unsettled close keeps the key, and RESUME creates exactly ONE area @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1574,7 +1572,7 @@ test("(ii) START NEW creates a SECOND area with IDENTICAL values @390px", async 
   // SAM'S RULE, ON THIS PATH. The retained key is what makes absorption
   // possible, and absorption is exactly what must NOT happen when she says
   // this is a new area. Nothing here changes a clinical value to get one.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1642,7 +1640,7 @@ test("(iii) CONTROL: a SETTLED close clears the key, and the next Add is ordinar
   // Without this, every assertion above is satisfied by a form that NEVER
   // clears the key — which was the defect 4305701038 reported from the other
   // direction, and the reason this reversed twice.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
@@ -1689,7 +1687,7 @@ test("an abandoned save does not poison the next one @390px", async ({ page }) =
   // an abandoned attempt as an open save; and with the parameter still there,
   // opening EDIT on an existing area consumed the create key and froze the
   // edit with Cancel disabled.
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);

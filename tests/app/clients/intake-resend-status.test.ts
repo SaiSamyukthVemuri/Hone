@@ -89,8 +89,18 @@ describe("stamping helper + every mint path stamps metadata", () => {
     expect(QUERIES).toMatch(/patch\.intake_link_last_sent_at/);
     expect(QUERIES).not.toMatch(/stampIntakeLinkIssued[\s\S]{0,600}responses/);
   });
-  it("booking/reschedule (ensureIntakeForClient) stamps emailed", () => {
-    expect(QUERIES).toMatch(/stampIntakeLinkIssued\(admin, intakeId, \{ emailed: params\.emailed \?\? true \}\)/);
+  it("booking/reschedule (ensureIntakeForClient) stamps every link it issues; the inline view stamps none", () => {
+    const body = (name: string) => {
+      const start = QUERIES.search(new RegExp(`(?:export )?async function ${name}\\(`));
+      expect(start).toBeGreaterThanOrEqual(0);
+      const next = QUERIES.slice(start + 1).search(/\n(?:export )?async function /);
+      return codeOnly(next < 0 ? QUERIES.slice(start) : QUERIES.slice(start, start + 1 + next));
+    };
+    expect(body("ensureIntakeForClient")).toMatch(
+      /const issued = await openIntakeLink\(admin, params\);\s*if \(issued\) await stampIntakeLinkIssued\(admin, issued\.id, \{ emailed: params\.emailed \?\? true \}\);\s*return issued;/,
+    );
+    expect(body("openIntakeForInlineView")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
+    expect(body("openIntakeLink")).not.toMatch(/stampIntakeLinkIssued|intake_link_/);
   });
   it("resend email stamps emailed=true; copy link stamps emailed=false", () => {
     expect(ACTIONS).toMatch(/stampIntakeLinkIssued\(createAdminClient\(\), intake\.id, \{\s*emailed: true,?\s*\}\)/);
@@ -148,12 +158,12 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ from
   let id: unknown;
   const q = {
     select: () => q, eq: (key: string, value: unknown) => { if (key === "id") id = value; return q; },
-    is: () => q, order: () => q, limit: () => q,
+    is: () => q, order: () => q, limit: () => q, abortSignal: () => q,
     insert: (value: Record<string, unknown>) => { inserted = { id: `issued-${issue.inserts.length}`, revision: 0, ...value }; issue.inserts.push(inserted); issue.rows.push(inserted); return q; },
     update: (value: Record<string, unknown>) => { patch = value; return q; },
     single: async () => ({ data: inserted, error: null }),
     maybeSingle: async () => ({ data: issue.rows.find(r => id === undefined || r.id === id) ?? null, error: null }),
-    then: (resolve: (value: unknown) => unknown) => { const row = issue.rows.find(r => r.id === id); if (row && patch) { const priorRevision = Number(row.revision); Object.assign(row, patch); row.revision = priorRevision + 1; } return Promise.resolve(resolve({ data: null, error: null })); },
+    then: (resolve: (value: unknown) => unknown) => { const row = issue.rows.find(r => r.id === id); if (row && patch) { const priorRevision = Number(row.revision); Object.assign(row, patch); row.revision = priorRevision + 1; } return Promise.resolve(resolve({ data: patch ? null : issue.rows, error: null })); },
   }; return q;
 } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));

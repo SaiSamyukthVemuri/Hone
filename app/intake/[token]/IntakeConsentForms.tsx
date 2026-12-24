@@ -83,11 +83,12 @@ export function IntakeConsentForms({
           <section
             key={form.templateId}
             className="flex flex-col gap-3"
+            id={`consent-form-${form.templateId}`}
             data-testid="intake-consent-form"
             data-form-type={form.formType}
           >
             <div>
-              <h3 className="text-[17px] font-semibold leading-snug">
+              <h3 className="text-[17px] font-semibold leading-snug [font-synthesis-weight:auto]">
                 {form.title}
               </h3>
               {form.description && (

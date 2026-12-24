@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { requestPortalMagicLinkAction } from "@/app/portal/login/actions";
+import { addDays } from "@/lib/booking/tz";
 import type { Service } from "@/lib/types/database";
 import {
   formatServiceLabel,
@@ -20,6 +22,10 @@ import {
 } from "@/lib/booking/availability-history";
 import { MARKETING_CONSENT_FIELD } from "@/lib/booking/marketing-consent";
 import { AppointmentSmsConsent } from "@/components/sms/AppointmentSmsConsent";
+import { BookingMarketingConsent } from "@/components/booking/BookingMarketingConsent";
+import { CLIENT_PRIMARY, CLIENT_SECONDARY, DoneMark, StepBar, VisitFact, VisitFacts } from "@/components/booking/client-visit";
+import { FOCUS_RING, INTERACTIVE_CARD, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { Skeleton } from "@/components/ui/skeleton";
 import { REFERRAL_SOURCE_OPTIONS } from "@/lib/booking/referral-source";
 import {
   buildBookingConfirmationCopy,
@@ -31,6 +37,12 @@ import {
   publicBookAppointmentAction,
 } from "./actions";
 import { NewClientWaitlistForm } from "./NewClientWaitlistForm";
+import { requestBookingSignupAction } from "./signup-actions";
+import { FirstVisitBooking } from "./FirstVisitBooking";
+import type { FirstVisitSetup } from "@/lib/booking/first-visit-setup";
+
+const FIELD = cx("min-h-12 w-full rounded-xl border border-[#cfd0c8] bg-white px-4 py-2.5 text-[16px]", FOCUS_RING, UI_TRANSITION);
+const TEXT_BUTTON = cx("inline-flex min-h-11 items-center rounded-sm text-[13px] text-[#5F5F5A] underline underline-offset-4 hover:text-[#0A0A0A] disabled:opacity-40", FOCUS_RING, UI_TRANSITION);
 
 type ClientType = "new" | "existing" | null;
 
@@ -47,6 +59,10 @@ type Props = {
   newClientAdmission?: "open" | "waitlist" | "closed" | "unknown";
   structurallyBookable?: boolean;
   clientPortalEnabled?: boolean;
+  returningLogin?: React.ReactNode;
+  timeZone?: string;
+  stepsFirst?: boolean;
+  firstVisitSetup?: FirstVisitSetup | null;
 };
 
 type Confirmation = {
@@ -66,6 +82,20 @@ function combineAreasAndNotes(areas: string, notes: string): string {
   if (trimmedAreas) parts.push(`Areas: ${trimmedAreas}`);
   if (trimmedNotes) parts.push(`Notes: ${trimmedNotes}`);
   return parts.join("\n");
+}
+
+const TIME_GRID = "grid grid-cols-3 gap-2 sm:grid-cols-4 md:grid-cols-6";
+
+function WeekLoading() {
+  return (
+    <div aria-hidden="true" className="flex flex-col gap-3">
+      <div className="flex min-h-11 items-center justify-between"><Skeleton className="h-4 w-24" /><Skeleton className="h-4 w-20" /></div>
+      <div className="grid grid-cols-7 gap-1 sm:gap-2">
+        {Array.from({ length: 7 }, (_, index) => <Skeleton key={index} className="h-20 rounded-xl" />)}
+      </div>
+      <Skeleton className="h-4 w-64 max-w-full" />
+    </div>
+  );
 }
 
 function addOneDayLocal(localDate: string): string {
@@ -107,6 +137,10 @@ export function PublicBookForm({
   newClientAdmission = "open",
   structurallyBookable = true,
   clientPortalEnabled = true,
+  returningLogin,
+  timeZone,
+  stepsFirst = false,
+  firstVisitSetup = null,
 }: Props) {
   const consultationServices = useMemo(
     () => services.filter((s) => isConsultationService(s)),
@@ -115,8 +149,10 @@ export function PublicBookForm({
   const existingClientServices = services;
 
   const [clientType, setClientType] = useState<ClientType>(null);
+  const [signupSent, setSignupSent] = useState<string | null>(null);
 
   const isNewClient = clientType === "new";
+  const verifyFirst = stepsFirst && isNewClient;
   const waitlistNewClient = isNewClient && newClientAdmission === "waitlist";
   const closedToNewClient = isNewClient && newClientAdmission === "closed";
   const unknownForNewClient = isNewClient && newClientAdmission === "unknown";
@@ -141,7 +177,9 @@ export function PublicBookForm({
   const firstServiceId = groups[0]?.services[0]?.id ?? "";
   const [serviceId, setServiceId] = useState(firstServiceId);
   const [date, setDate] = useState(defaultDate);
-  const [slots, setSlots] = useState<Slot[]>([]);
+  const [weekStart, setWeekStart] = useState(defaultDate);
+  const [days, setDays] = useState<{ date: string; slots: Slot[] }[]>([]);
+  const slots = days.find((day) => day.date === date)?.slots ?? [];
   const [slotsFailed, setSlotsFailed] = useState(false);
   const [slotsRetry, setSlotsRetry] = useState(0);
   const [picked, setPicked] = useState<Slot | null>(null);
@@ -172,8 +210,9 @@ export function PublicBookForm({
   }, [clientType, visibleServices, serviceId]);
 
   useEffect(() => {
-    if (clientType == null || newClientBlocked || !serviceId || !date) {
-      setSlots([]);
+    if (done || submitLockRef.current) return;
+    if (clientType !== "new" || newClientBlocked || !serviceId || !weekStart || !consultationServices.some((s) => s.id === serviceId)) {
+      setDays([]);
       setPicked(null);
       setError(null);
       setSlotsFailed(false);
@@ -189,29 +228,35 @@ export function PublicBookForm({
     setNextSearched(false);
     setNoneInHorizon(false);
     startLoading(async () => {
-      const r = await fetchPublicSlotsAction({ slug, serviceId, date });
+      const r = await fetchPublicSlotsAction({ slug, serviceId, date: weekStart, week: true });
       if (cancelled) return;
       if (!r.ok) {
         setError(r.error);
-        setSlots([]);
+        setDays([]);
         setSlotsFailed(true);
         return;
       }
-      setSlots(r.slots);
+      setDays(r.days ?? [{ date: weekStart, slots: r.slots }]);
     });
     return () => {
       cancelled = true;
     };
-  }, [slug, serviceId, date, clientType, newClientBlocked, slotsRetry]);
+  }, [slug, serviceId, weekStart, clientType, newClientBlocked, slotsRetry, consultationServices, done]);
 
   useEffect(() => {
     setDateHistory([]);
   }, [serviceId]);
 
   function onService(v: string) {
+    setPicked(null);
     setServiceId(v);
   }
   function onDate(v: string) {
+    setPicked(null);
+    setError(null);
+    setNextSearched(false);
+    setNoneInHorizon(false);
+    if (!days.some((day) => day.date === v)) setWeekStart(v);
     setDate(v);
   }
 
@@ -238,6 +283,7 @@ export function PublicBookForm({
         return;
       }
       setDateHistory((h) => pushAvailabilityHistory(h, date));
+      setWeekStart(r.date);
       setDate(r.date);
     });
   }
@@ -249,6 +295,7 @@ export function PublicBookForm({
     setNextSearched(false);
     setNoneInHorizon(false);
     setDateHistory(rest);
+    setWeekStart(previous);
     setDate(previous);
   }
 
@@ -273,23 +320,32 @@ export function PublicBookForm({
     fd.set("name", name);
     fd.set("email", email);
     fd.set("phone", phone);
-    fd.set(
-      "notes",
-      clientType === "existing"
-        ? notes.trim()
-        : combineAreasAndNotes(areasWanted, notes),
-    );
+    if (verifyFirst) {
+      startSubmitting(async () => {
+        try {
+          const sent = await requestBookingSignupAction(fd);
+          if (sent.ok) setSignupSent(sent.message);
+          else setError(sent.error);
+        } finally {
+          submitLockRef.current = false;
+        }
+      });
+      return;
+    }
     fd.set("sms_consent", smsConsent ? "true" : "false");
     fd.set(MARKETING_CONSENT_FIELD, marketingConsent ? "true" : "false");
     fd.set("referral_source", referralSource);
+    fd.set("notes", isNewClient ? combineAreasAndNotes(areasWanted, notes) : notes.trim());
     startSubmitting(async () => {
       let r: Awaited<ReturnType<typeof publicBookAppointmentAction>>;
       try {
         r = await publicBookAppointmentAction(fd);
-      } finally {
+      } catch (error) {
         submitLockRef.current = false;
+        throw error;
       }
       if (!r.ok) {
+        submitLockRef.current = false;
         if (r.code === "slot_taken") {
           setPicked(null);
           keepErrorOnRefetchRef.current = true;
@@ -314,6 +370,18 @@ export function PublicBookForm({
 
   const progress = publicBookingProgress(surface, done != null);
 
+  if (signupSent) {
+    return (
+      <div role="status" data-testid="booking-signup-sent" className="flex flex-col gap-3">
+        <h2 className="text-[22px] font-semibold">Check your email</h2>
+        <p className="text-[15px] leading-[1.6]">{signupSent}</p>
+        <p className="text-[13px] text-[#6B6B6B]">
+          The link confirms your email. You then finish your intake and forms before your visit is booked.
+        </p>
+      </div>
+    );
+  }
+
   if (done) {
     return (
       <WithProgress progress={progress}>
@@ -334,6 +402,40 @@ export function PublicBookForm({
       directly.
     </p>
   );
+
+  if (surface === "chooser" && returningLogin && clientPortalEnabled && structurallyBookable) {
+    const waitlist = newClientAdmission === "waitlist";
+    const consult = newClientAdmission === "open" && consultationServices.length > 0;
+    return (
+      <WithProgress progress={consult ? progress : null}>
+      <div className="grid gap-5 md:grid-cols-2">
+        <section className="flex flex-col gap-5 rounded-2xl border border-[#dedfd8] bg-white p-6 md:p-8">
+          <h2 className="font-[var(--font-fraunces)] text-[28px] leading-tight tracking-tight">Welcome back</h2>
+          <p className="text-[15px] leading-relaxed text-[#55574f]">
+            Enter the email {studioName} has on file. Open the secure link and confirm to sign in.
+          </p>
+          {returningLogin}
+        </section>
+        <section className="flex flex-col items-start gap-5 rounded-2xl border border-[#dedfd8] bg-[#eeefe9] p-6 md:p-8">
+          <h2 className="font-[var(--font-fraunces)] text-[28px] leading-tight tracking-tight">First visit?</h2>
+          <p className="text-[15px] leading-relaxed text-[#55574f]">
+            {waitlist ? "Leave your contact details so the studio can reach you when an appointment opens."
+              : consult ? "Choose a consultation time to discuss your goals and treatment plan."
+              : newClientAdmission === "closed" ? `${studioName} is only booking returning clients right now.`
+              : newClientAdmission === "unknown" ? "We couldn’t check availability for new clients. Please try again later."
+              : `Please contact ${studioName} to arrange your first consultation.`}
+          </p>
+          {(consult || waitlist) && (
+            <button type="button" onClick={() => setClientType("new")}
+              className={cx("mt-auto", CLIENT_PRIMARY)}>
+              {waitlist ? "New clients · Join the waitlist" : "New clients · Book a consultation"}
+            </button>
+          )}
+        </section>
+      </div>
+      </WithProgress>
+    );
+  }
 
   if (surface === "chooser") {
     return (
@@ -361,7 +463,7 @@ export function PublicBookForm({
   if (surface === "existing_portal" && !clientPortalEnabled) {
     return (
       <div className="flex flex-col gap-6">
-        <div className="flex items-baseline justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
             Booking as an{" "}
             <strong className="font-medium text-[#0A0A0A]">
@@ -372,8 +474,7 @@ export function PublicBookForm({
           <button
             type="button"
             onClick={() => setClientType(null)}
-            className="text-[13px] underline"
-            style={{ color: "#6B6B6B" }}
+            className={TEXT_BUTTON}
           >
             Change
           </button>
@@ -391,7 +492,7 @@ export function PublicBookForm({
   if (surface === "existing_portal") {
     return (
       <div className="flex flex-col gap-6">
-        <div className="flex items-baseline justify-between gap-3">
+        <div className="flex items-center justify-between gap-3">
           <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
             Booking as an{" "}
             <strong className="font-medium text-[#0A0A0A]">
@@ -402,18 +503,13 @@ export function PublicBookForm({
           <button
             type="button"
             onClick={() => setClientType(null)}
-            className="text-[13px] underline"
-            style={{ color: "#6B6B6B" }}
+            className={TEXT_BUTTON}
           >
             Change
           </button>
         </div>
         <div
-          className="flex flex-col gap-4 p-6"
-          style={{
-            backgroundColor: "#FAFAF7",
-            border: "1px solid #E5E2D9",
-          }}
+          className="flex flex-col gap-4 rounded-2xl border border-[#dedfd8] bg-white p-6"
         >
           <h2
             className="font-[var(--font-fraunces)] text-[22px] font-bold leading-tight md:text-[26px]"
@@ -425,17 +521,14 @@ export function PublicBookForm({
             Sign in to your secure client portal to manage your upcoming
             appointments.
           </p>
+          {returningLogin ?? (
           <a
             href={`/portal/login?studio=${encodeURIComponent(slug)}`}
-            className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-            style={{
-              backgroundColor: "#0A0A0A",
-              color: "#FAFAF7",
-              letterSpacing: "0.1em",
-            }}
+            className={cx("self-start", CLIENT_PRIMARY)}
           >
             Sign in to client portal
           </a>
+          )}
           <p className="text-[12px]" style={{ color: "#6B6B6B" }}>
             Use the email {studioName} has on file.
           </p>
@@ -453,7 +546,7 @@ export function PublicBookForm({
         <button
           type="button"
           onClick={() => setClientType("existing")}
-          className="self-start text-sm underline"
+          className={cx(TEXT_BUTTON, "self-start")}
         >
           I&rsquo;m already a client
         </button>
@@ -471,7 +564,7 @@ export function PublicBookForm({
         <button
           type="button"
           onClick={() => setClientType("existing")}
-          className="self-start text-sm underline"
+          className={cx(TEXT_BUTTON, "self-start")}
         >
           I&rsquo;m already a client
         </button>
@@ -503,8 +596,7 @@ export function PublicBookForm({
         <button
           type="button"
           onClick={() => setClientType(null)}
-          className="self-start text-[13px] underline"
-          style={{ color: "#6B6B6B" }}
+          className={cx(TEXT_BUTTON, "self-start")}
         >
           Change
         </button>
@@ -512,10 +604,26 @@ export function PublicBookForm({
     );
   }
 
+  if (verifyFirst && newClientAdmission === "open" && firstVisitSetup) {
+    return (
+      <FirstVisitBooking
+        slug={slug}
+        studioName={studioName}
+        services={consultationServices}
+        setup={firstVisitSetup}
+        defaultDate={defaultDate}
+        minDate={minDate}
+        maxDate={maxDate}
+        onChangeClientType={() => setClientType(null)}
+        portalEnabled={clientPortalEnabled}
+      />
+    );
+  }
+
   return (
     <form onSubmit={submit} className="flex flex-col gap-8">
       {progress && <BookingProgress progress={progress} />}
-      <div className="flex items-baseline justify-between gap-3">
+      <div className="flex items-center justify-between gap-3">
         <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
           Booking as a{" "}
           <strong className="font-medium text-[#0A0A0A]">
@@ -526,8 +634,7 @@ export function PublicBookForm({
         <button
           type="button"
           onClick={() => setClientType(null)}
-          className="text-[13px] underline"
-          style={{ color: "#6B6B6B" }}
+          className={TEXT_BUTTON}
         >
           Change
         </button>
@@ -535,10 +642,10 @@ export function PublicBookForm({
       <div className="grid gap-4 md:grid-cols-2">
         <Field label="Service" required>
           <select
+            disabled={findingNext || submitting}
             value={serviceId}
             onChange={(e) => onService(e.target.value)}
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className={FIELD}
           >
             {groups.map((group) =>
               groups.length === 1 && group.modality === null ? (
@@ -562,25 +669,60 @@ export function PublicBookForm({
         <Field label="Date" required>
           <input
             type="date"
+            disabled={findingNext || submitting}
             value={date}
             min={minDate}
             max={maxDate}
             onChange={(e) => onDate(e.target.value)}
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className={FIELD}
           />
         </Field>
       </div>
 
+      {loadingSlots && <WeekLoading />}
+      {!loadingSlots && !slotsFailed && days.length > 0 && (
+        <div role="group" aria-label="Week availability" className="flex flex-col gap-3">
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <button type="button" disabled={findingNext || submitting || weekStart <= minDate}
+              className={TEXT_BUTTON}
+              onClick={() => onDate(addDays(weekStart, -7) < minDate ? minDate : addDays(weekStart, -7))}>
+              Previous week
+            </button>
+            <span className="text-center text-[#62655b]">{timeZone?.replaceAll("_", " ") ?? "Studio time"}</span>
+            <button type="button" disabled={findingNext || submitting || addDays(weekStart, 7) > maxDate}
+              className={TEXT_BUTTON}
+              onClick={() => onDate(addDays(weekStart, 7))}>
+              Next week
+            </button>
+          </div>
+          <div className="grid grid-cols-7 gap-1 sm:gap-2">
+            {days.map((day) => (
+              <button type="button" key={day.date} aria-pressed={day.date === date}
+                aria-label={`${formatLocalDate(day.date)}, ${day.slots.length} times`}
+                disabled={findingNext || submitting}
+                className={cx("flex min-h-20 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-[#dedfd8] bg-white text-xs tabular-nums hover:border-[#8b8d84] aria-pressed:border-[#171914] aria-pressed:bg-[#171914] aria-pressed:text-white", !day.slots.length && "text-[#5F5F5A]", FOCUS_RING, UI_TRANSITION)}
+                onClick={() => onDate(day.date)}>
+                <span>{new Date(day.date + "T12:00:00Z").toLocaleDateString("en-CA", { weekday: "short", timeZone: "UTC" })}</span>
+                <span className="text-lg font-medium">{Number(day.date.slice(-2))}</span>
+                <span className={cx("text-[11px]", day.slots.length > 0 && "opacity-80")}>{day.slots.length || "None"}</span>
+              </button>
+            ))}
+          </div>
+          <span className="text-xs text-[#62655b]">The number under each day is how many times are open.</span>
+        </div>
+      )}
       <div className="flex flex-col gap-3">
         <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           {`Available times for ${formatLocalDate(date)}`}
         </span>
         {loadingSlots ? (
-          <p className="text-sm text-[#6B6B6B]">Loading slots…</p>
+          <div role="status" className={TIME_GRID}>
+            <span className="sr-only">Loading slots…</span>
+            {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-11 rounded-full" />)}
+          </div>
         ) : slotsFailed ? (
           <div className="flex flex-col gap-3" role="alert" data-testid="slots-load-failed">
             <p className="text-sm text-[#6B6B6B]">
@@ -589,13 +731,7 @@ export function PublicBookForm({
             <button
               type="button"
               onClick={() => setSlotsRetry((n) => n + 1)}
-              className="self-start px-3 py-1.5 text-xs font-medium uppercase"
-              style={{
-                border: "1px solid #0A0A0A",
-                backgroundColor: "transparent",
-                color: "#0A0A0A",
-                letterSpacing: "0.1em",
-              }}
+              className={cx("self-start", CLIENT_SECONDARY)}
             >
               Try again
             </button>
@@ -616,13 +752,7 @@ export function PublicBookForm({
                   type="button"
                   onClick={onFindNext}
                   disabled={findingNext}
-                  className="px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
-                  style={{
-                    border: "1px solid #0A0A0A",
-                    backgroundColor: "transparent",
-                    color: "#0A0A0A",
-                    letterSpacing: "0.1em",
-                  }}
+                  className={cx("self-start", CLIENT_SECONDARY)}
                 >
                   {findingNext ? "Finding…" : "Next available"}
                 </button>
@@ -638,13 +768,7 @@ export function PublicBookForm({
                 type="button"
                 onClick={onPrevious}
                 disabled={findingNext}
-                className="self-start px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
-                style={{
-                  border: "1px solid #0A0A0A",
-                  backgroundColor: "transparent",
-                  color: "#0A0A0A",
-                  letterSpacing: "0.1em",
-                }}
+                className={cx("self-start", CLIENT_SECONDARY)}
               >
                 Back to previous result
               </button>
@@ -652,7 +776,7 @@ export function PublicBookForm({
           </div>
         ) : (
           <div className="flex flex-col gap-3">
-            <div className="flex flex-wrap gap-2">
+            <div className={TIME_GRID}>
               {slots.map((s) => {
                 const sel = picked?.start === s.start;
                 return (
@@ -660,12 +784,8 @@ export function PublicBookForm({
                     key={s.start}
                     type="button"
                     onClick={() => setPicked(s)}
-                    className={`px-4 py-2 text-sm transition ${
-                      sel
-                        ? "bg-[#0A0A0A] text-[#FAFAF7]"
-                        : "bg-white text-[#0A0A0A] hover:bg-[#F5F2EB]"
-                    }`}
-                    style={{ border: "1px solid #0A0A0A" }}
+                    aria-pressed={sel}
+                    className={cx("min-h-11 cursor-pointer rounded-full border border-[#cfd0c8] bg-white px-2 py-2 text-sm font-medium tabular-nums text-[#171914] hover:border-[#8b8d84] aria-pressed:border-[#171914] aria-pressed:bg-[#171914] aria-pressed:text-white", FOCUS_RING, UI_TRANSITION)}
                   >
                     {s.startLabel}
                   </button>
@@ -687,13 +807,7 @@ export function PublicBookForm({
                   type="button"
                   onClick={onFindNext}
                   disabled={findingNext}
-                  className="self-start px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
-                  style={{
-                    border: "1px solid #0A0A0A",
-                    backgroundColor: "transparent",
-                    color: "#0A0A0A",
-                    letterSpacing: "0.1em",
-                  }}
+                  className={cx("self-start", CLIENT_SECONDARY)}
                 >
                   {findingNext ? "Finding next day..." : "Next available day"}
                 </button>
@@ -704,13 +818,7 @@ export function PublicBookForm({
                 type="button"
                 onClick={onPrevious}
                 disabled={findingNext}
-                className="self-start px-3 py-1.5 text-xs font-medium uppercase disabled:opacity-50"
-                style={{
-                  border: "1px solid #0A0A0A",
-                  backgroundColor: "transparent",
-                  color: "#0A0A0A",
-                  letterSpacing: "0.1em",
-                }}
+                className={cx("self-start", CLIENT_SECONDARY)}
               >
                 Back to previous result
               </button>
@@ -725,8 +833,7 @@ export function PublicBookForm({
             value={name}
             onChange={(e) => setName(e.target.value)}
             required
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className={FIELD}
           />
         </Field>
         <Field label="Email" required>
@@ -735,8 +842,7 @@ export function PublicBookForm({
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             required
-            className="w-full bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
+            className={FIELD}
           />
         </Field>
       </div>
@@ -747,98 +853,80 @@ export function PublicBookForm({
           value={phone}
           onChange={(e) => setPhone(e.target.value)}
           required
-          className="w-full bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+          className={FIELD}
         />
       </Field>
 
-      <AppointmentSmsConsent
-        studioName={studioName}
-        checked={smsConsent}
-        onChange={setSmsConsent}
-      />
-
-      <div className="text-[14px] leading-[1.5]">
-        <label className="flex items-start gap-3">
-          <input
-            type="checkbox"
-            checked={marketingConsent}
-            onChange={(e) => setMarketingConsent(e.target.checked)}
-            className="mt-1 h-4 w-4 flex-none"
-          />
-          <span>Optional: help this studio measure ad performance.</span>
-        </label>
-        <details className="ml-7 mt-1 text-[12px]" style={{ color: "#6B6B6B" }}>
-          <summary className="cursor-pointer">What does this mean?</summary>
-          <ul className="mt-1 flex list-disc flex-col gap-1 pl-4">
-            <li>
-              The studio may use privacy-safe marketing and analytics tools.
-            </li>
-            <li>Hone does not send clinical or treatment details.</li>
-            <li>You can book even if you leave this unchecked.</li>
-          </ul>
-        </details>
-      </div>
-
-      {clientType === "new" && (
-        <Field
-          label="What areas are you wanting treated?"
-          helperText="For example: upper lip, chin, underarms, bikini line."
-        >
-          <textarea
-            rows={2}
-            value={areasWanted}
-            onChange={(e) => setAreasWanted(e.target.value)}
-            className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-            style={{ borderBottom: "1px solid #0A0A0A" }}
-          />
-        </Field>
+      {!verifyFirst && (
+        <>
+          <AppointmentSmsConsent studioName={studioName} checked={smsConsent} onChange={setSmsConsent} />
+          <BookingMarketingConsent checked={marketingConsent} onChange={setMarketingConsent} />
+        </>
       )}
 
-      <Field label="Anything else?">
-        <textarea
-          rows={3}
-          value={notes}
-          onChange={(e) => setNotes(e.target.value)}
-          className="w-full resize-none bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
-        />
-      </Field>
+      {verifyFirst ? (
+        <p className="text-[13px] text-[#6B6B6B]">
+          You can add treatment areas and a note after verifying your email.
+        </p>
+      ) : (
+        <>
+          {isNewClient && (
+            <Field
+              label="What areas are you wanting treated?"
+              helperText="For example: upper lip, chin, underarms, bikini line."
+            >
+              <textarea
+                rows={2}
+                value={areasWanted}
+                onChange={(e) => setAreasWanted(e.target.value)}
+                className={cx(FIELD, "resize-none")}
+              />
+            </Field>
+          )}
+          <Field label="Anything else?">
+            <textarea
+              rows={3}
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              className={cx(FIELD, "resize-none")}
+            />
+          </Field>
+        </>
+      )}
 
-      <Field
-        label="How did you hear about us?"
-        helperText="Optional. Helps the studio understand where new clients come from."
-      >
-        <select
-          name="referral_source"
-          value={referralSource}
-          onChange={(e) => setReferralSource(e.target.value)}
-          className="w-full bg-transparent py-2 text-[16px] outline-none"
-          style={{ borderBottom: "1px solid #0A0A0A" }}
+      {!verifyFirst && (
+        <Field
+          label="How did you hear about us?"
+          helperText="Optional. Helps the studio understand where new clients come from."
         >
-          <option value="">Select an option (optional)</option>
-          {REFERRAL_SOURCE_OPTIONS.map((opt) => (
-            <option key={opt.value} value={opt.value}>
-              {opt.label}
-            </option>
-          ))}
-        </select>
-      </Field>
+          <select
+            name="referral_source"
+            value={referralSource}
+            onChange={(e) => setReferralSource(e.target.value)}
+            className={FIELD}
+          >
+            <option value="">Select an option (optional)</option>
+            {REFERRAL_SOURCE_OPTIONS.map((opt) => (
+              <option key={opt.value} value={opt.value}>
+                {opt.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      )}
 
       <div className="flex items-center gap-4">
         <button
           type="submit"
           disabled={submitting}
-          className="px-8 py-4 text-[14px] font-medium uppercase disabled:opacity-50"
-          style={{
-            backgroundColor: "#0A0A0A",
-            color: "#FAFAF7",
-            letterSpacing: "0.1em",
-          }}
+          aria-busy={submitting || undefined}
+          className={CLIENT_PRIMARY}
         >
-          {submitting ? "Booking…" : "Book appointment"}
+          {verifyFirst
+            ? submitting ? "Sending…" : "Continue with email"
+            : submitting ? "Booking…" : "Book appointment"}
         </button>
-        <span role="alert" data-testid="booking-error" className="text-[13px] text-red-600">
+        <span role="alert" data-testid="booking-error" className="text-sm text-danger-fg">
           {error ?? ""}
         </span>
       </div>
@@ -850,9 +938,9 @@ function BookingProgress({ progress }: { progress: PublicBookingProgress }) {
   return (
     <p
       data-testid="booking-progress"
-      className="text-[12px] font-medium uppercase"
-      style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+      className="flex flex-col gap-2 text-[13px] font-medium text-[#5F5F5A]"
     >
+      <StepBar step={progress.step} total={progress.total} className="max-w-[320px]" />
       {`Step ${progress.step} of ${progress.total}: ${progress.label}`}
     </p>
   );
@@ -900,24 +988,24 @@ function ClientTypeChooser({
         <button
           type="button"
           onClick={() => onChoose("new")}
-          className="flex flex-col items-start gap-1 border border-[#0A0A0A] bg-[#FAFAF7] px-6 py-4 text-left text-[#0A0A0A] transition hover:bg-[#0A0A0A] hover:text-[#FAFAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
+          className={cx("flex flex-1 flex-col items-start gap-1 rounded-2xl border border-[#cfd0c8] bg-white px-5 py-4 text-left text-[#0A0A0A]", INTERACTIVE_CARD)}
         >
-          <span className="text-[15px] font-medium uppercase tracking-[0.1em]">
+          <span className="text-[16px] font-medium">
             I&rsquo;m a new client
           </span>
-          <span className="text-[12px] opacity-80">
+          <span className="text-[13px] text-[#5F5F5A]">
             Start with a consultation.
           </span>
         </button>
         <button
           type="button"
           onClick={() => onChoose("existing")}
-          className="flex flex-col items-start gap-1 border border-[#0A0A0A] bg-[#FAFAF7] px-6 py-4 text-left text-[#0A0A0A] transition hover:bg-[#0A0A0A] hover:text-[#FAFAF7] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0A0A0A] focus-visible:ring-offset-2"
+          className={cx("flex flex-1 flex-col items-start gap-1 rounded-2xl border border-[#cfd0c8] bg-white px-5 py-4 text-left text-[#0A0A0A]", INTERACTIVE_CARD)}
         >
-          <span className="text-[15px] font-medium uppercase tracking-[0.1em]">
+          <span className="text-[16px] font-medium">
             I&rsquo;m an existing client
           </span>
-          <span className="text-[12px] opacity-80">
+          <span className="text-[13px] text-[#5F5F5A]">
             For returning {studioName} clients. Use the email {studioName}{" "}
             has on file.
           </span>
@@ -941,15 +1029,14 @@ function Field({
   return (
     <label className="flex flex-col gap-2">
       <span
-        className="text-[12px] font-medium uppercase"
-        style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+        className="text-[13px] font-medium"
+        style={{ color: "#6B6B6B" }}
       >
         {label}
         {required && (
           <span
             aria-hidden
-            className="ml-1 text-red-600 normal-case"
-            style={{ letterSpacing: "0" }}
+            className="ml-1 text-red-600"
           >
             *
           </span>
@@ -988,6 +1075,24 @@ function ConfirmationView({
   studioSlug: string;
   clientPortalEnabled: boolean;
 }) {
+  const [sending, startSending] = useTransition();
+  const [linkStatus, setLinkStatus] = useState<string | null>(null);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  function sendPortalLink() {
+    setLinkError(null);
+    const fields = new FormData();
+    fields.set("studio_slug", studioSlug);
+    fields.set("email", confirmation.email);
+    startSending(async () => {
+      try {
+        const result = await requestPortalMagicLinkAction(fields);
+        if (result.ok) setLinkStatus(result.message);
+        else setLinkError(result.error);
+      } catch {
+        setLinkError("We couldn’t request a secure link. Try again or contact the studio.");
+      }
+    });
+  }
   const formattedDate = formatLocalDate(confirmation.dateLocal);
   const serviceName = confirmation.service?.name ?? null;
   const durationMinutes =
@@ -1003,54 +1108,41 @@ function ConfirmationView({
   return (
     <div className="flex flex-col gap-8">
       <div>
-        <span
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
-        >
+        <p className="flex items-center gap-3 text-[15px] font-medium text-success-fg">
+          <DoneMark />
           Confirmed
-        </span>
+        </p>
         <h2
-          className="font-[var(--font-fraunces)] mt-3 text-[32px] font-bold leading-tight md:text-[40px]"
+          className="font-[var(--font-fraunces)] mt-4 text-[32px] font-bold leading-tight md:text-[40px]"
           style={{ letterSpacing: "-0.025em" }}
         >
           Your appointment is booked
         </h2>
       </div>
 
-      <dl
-        className="flex flex-col gap-3 p-6"
-        style={{
-          backgroundColor: "#FAFAF7",
-          border: "1px solid #E5E2D9",
-        }}
-      >
+      <VisitFacts>
         {serviceName && (
-          <ConfirmationRow label="Service">
+          <VisitFact label="Service">
             {serviceName}
-            {durationMinutes != null && (
-              <span style={{ color: "#6B6B6B" }}> · {durationMinutes} min</span>
-            )}
-          </ConfirmationRow>
+            {durationMinutes != null && <span className="text-[#5F5F5A]"> · {durationMinutes} min</span>}
+          </VisitFact>
         )}
-        <ConfirmationRow label="When">
-          <span className="font-medium">{formattedDate}</span>
-          <span style={{ color: "#6B6B6B" }}> · {confirmation.when}</span>
-        </ConfirmationRow>
-        <ConfirmationRow label="Where">
+        <VisitFact label="When" lead>{formattedDate} · {confirmation.when}</VisitFact>
+        <VisitFact label="Where">
           <span className="font-medium">{studioName}</span>
           {studioAddress && (
             <>
               <br />
-              <span style={{ color: "#6B6B6B" }}>{studioAddress}</span>
+              <span className="text-[#5F5F5A]">{studioAddress}</span>
             </>
           )}
-        </ConfirmationRow>
-      </dl>
+        </VisitFact>
+      </VisitFacts>
 
       <div className="flex flex-col gap-3">
         <h3
-          className="text-[12px] font-medium uppercase"
-          style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           What happens next
         </h3>
@@ -1065,12 +1157,7 @@ function ConfirmationView({
       <div className="flex flex-col gap-3">
         <a
           href={confirmation.manageUrl}
-          className="self-start px-6 py-3 text-[13px] font-medium uppercase"
-          style={{
-            backgroundColor: "#0A0A0A",
-            color: "#FAFAF7",
-            letterSpacing: "0.1em",
-          }}
+          className={cx("self-start", CLIENT_PRIMARY)}
         >
           {copy.manageLabel}
         </a>
@@ -1088,44 +1175,30 @@ function ConfirmationView({
       )}
 
       {clientPortalEnabled && (
-      <div className="flex flex-col gap-2">
-        <a
-          href={`/portal/login?studio=${encodeURIComponent(studioSlug)}`}
-          className="self-start text-[13px] underline"
-          style={{ color: "#6B6B6B" }}
-        >
-          Or sign in to your {studioName} client portal
-        </a>
-        <p className="text-[12px]" style={{ color: "#6B6B6B" }}>
-          Use the email you booked with. Your upcoming appointments are always
-          there.
-        </p>
-      </div>
+        <section className="flex flex-col items-start gap-3 rounded-2xl border border-[#dedfd8] bg-white p-6">
+          <h3 className="font-[var(--font-fraunces)] text-2xl">Prepare for your visit</h3>
+          <p className="text-sm leading-relaxed text-[#55574f]">
+            Sign in to check for forms, consent requests and payment details from {studioName}.
+            We’ll use {confirmation.email}.
+          </p>
+          {linkStatus ? (
+            <p role="status" className="text-sm">{linkStatus} Open it and confirm to continue.</p>
+          ) : (
+            <button type="button" disabled={sending} onClick={sendPortalLink}
+              className={CLIENT_SECONDARY}>
+              {sending ? "Sending…" : "Email me a secure portal link"}
+            </button>
+          )}
+          {linkError && <p role="alert" className="text-sm text-danger-fg">{linkError}</p>}
+          <a href={`/portal/login?studio=${encodeURIComponent(studioSlug)}`} className={TEXT_BUTTON}>
+            Sign in with a different email
+          </a>
+        </section>
       )}
 
       <p className="text-[13px]" style={{ color: "#6B6B6B" }}>
         No payment was collected for this booking.
       </p>
-    </div>
-  );
-}
-
-function ConfirmationRow({
-  label,
-  children,
-}: {
-  label: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="flex flex-col gap-1 sm:flex-row sm:items-baseline sm:gap-4">
-      <dt
-        className="flex-none text-[11px] font-medium uppercase sm:w-20"
-        style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
-      >
-        {label}
-      </dt>
-      <dd className="text-[15px] text-[#0A0A0A]">{children}</dd>
     </div>
   );
 }
