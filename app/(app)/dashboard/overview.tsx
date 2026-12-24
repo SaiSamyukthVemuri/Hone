@@ -39,7 +39,7 @@ export function OverviewToggle() {
         aria-expanded={shown}
         aria-controls={shown ? Object.values(PARTS).join(" ") : undefined}
         onClick={toggle}
-        className={buttonClasses({ variant: "quiet", className: "gap-1.5 max-sm:pl-0" })}
+        className={buttonClasses({ variant: "quiet", className: "gap-1.5 max-sm:px-0" })}
       >
         {shown ? "Hide overview" : "Show overview"}
         <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 fill-none stroke-current stroke-2", UI_TRANSITION, shown && "rotate-180")}>

@@ -705,6 +705,10 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       desktopPage.getByRole("link", { name: /^Notifications/ }),
     ).toBeVisible();
 
+    // The figures at the foot of the overview are the plain text this step clicks to dismiss what is open.
+    // Opened first, because the open search list lies over the button.
+    await showOverview(desktopPage);
+
     // Global search: input visible, finds the client, page shortcut
     // works, Escape and outside click close the dropdown.
     const search = desktopPage.getByRole("searchbox", { name: "Search Hone" });
@@ -716,8 +720,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(clientResult.first()).toBeVisible({ timeout: 15_000 });
     await desktopPage.keyboard.press("Escape");
     await expect(clientResult).toHaveCount(0);
-    // The figures at the foot of the overview are the plain text this step clicks to dismiss what is open.
-    await showOverview(desktopPage);
     // V2-A: a navigation result's subtitle is now the destination's own
     // description rather than the generic "Go to page".
     const gettingStarted = desktopPage.getByRole("link", {
