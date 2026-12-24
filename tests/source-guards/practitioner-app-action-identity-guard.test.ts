@@ -182,7 +182,7 @@ describe("HON-185: every staff resolver refuses a save from a tab rendered for a
     const readers = ["app", "lib", "components"]
       .flatMap((d) => files(path.join(REPO_ROOT, d)))
       .map((f) => path.relative(REPO_ROOT, f).split(path.sep).join("/"))
-      .filter((rel) => rel !== "lib/supabase/selected-studio.ts" && calls(sourceFile(rel)).includes("readSelectedStudioId"));
+      .filter((rel) => rel !== "lib/supabase/selected-studio.ts" && read(rel).includes("readSelectedStudioId") && calls(sourceFile(rel)).includes("readSelectedStudioId"));
     expect(readers.filter((rel) => !allowed.has(rel)), "new code reads the selected studio around the page-studio check").toEqual([]);
   });
 
