@@ -325,16 +325,17 @@ for (const device of [
       const first = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      await page.getByTestId("machine-select").selectOption(s.senior);
+      await page.getByTestId("machine-select").selectOption(s.junior);
       await expect(page.getByTestId("machine-chosen")).toBeVisible({ timeout: T });
       await page.getByRole("button", { name: "Chin", exact: true }).first().click({ timeout: T });
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       await expect.poll(async () => (await blocksOf(first)).length, { timeout: T }).toBe(1);
       await sql("update public.sessions set started_at=now()-interval '2 hours' where id=$1", [first]);
+      await sql("insert into public.studio_default_machine (studio_id, studio_machine_id) values ($1,$2)", [s.seed.studioId, s.senior]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      await expect(page.getByTestId("machine-select")).toHaveValue(s.senior, { timeout: T });
+      await expect(page.getByTestId("machine-select"), "the studio default, not the Junior of the earlier visit").toHaveValue(s.senior, { timeout: T });
       await expect(page.getByText("Machine frequency")).toHaveCount(0);
       await expect(page.getByTestId("save-status"), "an untouched form has nothing to lose").toHaveCount(0);
       expect((await blocksOf(next)).length).toBe(0);
@@ -373,7 +374,7 @@ for (const device of [
         expect((await blocksOf(sessionId)).length).toBe(1);
       });
     }
-    narrowOnly("a client last charted on xCell Pur starts the next session with no machine chosen; a second area in the same visit stays on it, and a studio that charts on it starts there", async ({ page }) => {
+    narrowOnly("a client last charted on xCell Pur starts the next session with no machine chosen; a second area in the same visit stays on it, and a studio that charts on it starts there once its Machines settings are on", async ({ page }) => {
       const s = await seedStudio();
       await loginByMagicLink(page, s.member.email);
       let next = await startSession(page, s.clientId);
@@ -405,6 +406,12 @@ for (const device of [
       await page.reload();
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
+      await expect(page.getByTestId("machine-select"), "without the Machines settings and a studio default she chooses, also after five visits").toHaveValue("", { timeout: T });
+      await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
+      await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [s.seed.studioId]);
+      await page.reload();
+      await page.getByTestId("add-settings-block-cta").click({ timeout: T });
+      await expect(page.getByTestId("machine-first-panel"), "with the Machines settings on, the panel opens by itself").toBeVisible({ timeout: T });
       await expect(page.getByTestId("machine-select"), "five visits on it: this studio charts on it").toHaveValue("legacy:xcell", { timeout: T });
       expect((await blocksOf(next)).length).toBe(0);
     });
