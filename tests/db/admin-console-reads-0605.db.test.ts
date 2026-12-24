@@ -85,12 +85,13 @@ describe("0605: payments that Hone holds", () => {
   it("are listed until somebody settles them", async () => {
     const user = randomUUID();
     await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
+    await verifyAuthUser(user);
     const attempt = (await one("select public.claim_hone_signup($1,'studio','Held studio','Test owner','CA') as a", [user])).a.id;
     const mine = async () => (await adminQuery("select * from public.hone_admin_held_purchases() where attempt_id=$1", [attempt])).rows;
     expect(await mine()).toEqual([]);
     await adminQuery("update public.hone_signup_attempts set held_at=now(), held_reason='ambiguous_studio', held_invoice='in_held', customer_id=$2, subscription_id=$3 where id=$1", [attempt, "cus_" + user, "sub_" + user]);
     expect(await mine()).toMatchObject([{ reason: "ambiguous_studio", plan: "studio", studio_name: "Held studio", owner_email: user + "@example.test", target_studio_id: null, customer_id: "cus_" + user }]);
-    await adminQuery("update public.hone_signup_attempts set held_resolution='release', held_resolved_by='Test', held_resolved_at=now() where id=$1", [attempt]);
+    expect((await one("select public.resolve_held_hone_signup($1,'release',null,'Test') as r", [attempt])).r).toBe("released");
     expect(await mine()).toEqual([]);
   });
 });
