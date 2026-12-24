@@ -4,6 +4,7 @@ import { randomUUID } from "node:crypto";
 
 import { seedE2eStudio, seedE2eDraftElectrolysisSession, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
+import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { fetchUpstreamOnce, totalRetries } from "./helpers/upstream-fetch";
 import { APILUS_3G_NATIVE_FIXTURES, APILUS_3G_TEXT_FIXTURES } from "../lib/machines/apilus-3g-fixtures";
 import { modeFields } from "../lib/machines/profile-contract";
@@ -94,29 +95,28 @@ async function registerMachine(studioId: string, displayName: string) {
      values ($1, $2, $3, $4, $5)`,
     [id, studioId, SYNTHETIC_PROFILE_ID, SYNTHETIC_VERSION, displayName],
   );
-  await sql(
-    `select public.sync_machine_profile_contract($1, $2, 'galvanic', $3, null, $4::jsonb)`,
-    [
-      SYNTHETIC_PROFILE_ID,
-      SYNTHETIC_VERSION,
-      SYNTHETIC_CHANNELS,
-      JSON.stringify([
-        { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
-        { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
-        {
-          field_key: "energy_shown",
-          native_unit: "device-display",
-          decimals: 2,
-          quantity: "energy-display",
-          // OPTIONAL in the real synthetic profile, and the command now
-          // refuses a capture missing a REQUIRED field (Codex, #860
-          // 4299434251). A fixture contract must describe the product it
-          // stands in for, not a stricter machine.
-          optional: true,
-        },
-      ]),
+  await publishMachineContractFixture({
+    p_machine_profile_id: SYNTHETIC_PROFILE_ID,
+    p_machine_profile_version: SYNTHETIC_VERSION,
+    p_mode_key: "galvanic",
+    p_channels_max: SYNTHETIC_CHANNELS,
+    p_requires_installed_option: null,
+    p_fields: [
+      { field_key: "current", native_unit: "µA", decimals: 0, quantity: "current" },
+      { field_key: "duration", native_unit: "s", decimals: 1, quantity: "duration" },
+      {
+        field_key: "energy_shown",
+        native_unit: "device-display",
+        decimals: 2,
+        quantity: "energy-display",
+        // OPTIONAL in the real synthetic profile, and the command now
+        // refuses a capture missing a REQUIRED field (Codex, #860
+        // 4299434251). A fixture contract must describe the product it
+        // stands in for, not a stricter machine.
+        optional: true,
+      },
     ],
-  );
+  });
   return id;
 }
 
@@ -1265,10 +1265,7 @@ for (const device of [
         const plan = planContractPublication([profile]);
         expect(plan.publish).toHaveLength(profile.modes.length);
         for (const contract of plan.publish) {
-          await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [
-            contract.p_machine_profile_id, contract.p_machine_profile_version, contract.p_mode_key,
-            contract.p_channels_max, contract.p_requires_installed_option, JSON.stringify(contract.p_fields),
-          ]);
+          await publishMachineContractFixture(contract);
         }
         const machineId = randomUUID();
         await sql(`insert into public.studio_machines
@@ -1589,10 +1586,7 @@ for (const profile of APILUS_3G_TEXT_FIXTURES) {
     const seed = await seedE2eStudio(undefined, { chartingView: "current" });
     const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     for (const contract of planContractPublication([profile]).publish) {
-      await sql("select public.sync_machine_profile_contract($1,$2,$3,$4,$5,$6::jsonb)", [
-        contract.p_machine_profile_id, contract.p_machine_profile_version, contract.p_mode_key,
-        contract.p_channels_max, contract.p_requires_installed_option, JSON.stringify(contract.p_fields),
-      ]);
+      await publishMachineContractFixture(contract);
     }
     const machineId = randomUUID();
     await sql(`insert into public.studio_machines

@@ -304,6 +304,18 @@ beforeAll(async () => {
   await adminQuery(
     `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
   );
+  // The Hone subscription record (0387-0389) for studio A, so the owner-only commands have a real paid row to reach and the four tables below hold a row.
+  const attemptId = randomUUID();
+  await adminQuery(
+    `insert into public.hone_signup_attempts (id, user_id, plan, studio_name, owner_name, owner_email, state, customer_id, subscription_id, studio_id, payment_country)
+     values ($1,$2,'studio','Surface studio','Surface owner','surface-owner@example.com','paid',$3,$4,$5,'US')`,
+    [attemptId, A.userId, `cus_surf_${attemptId.slice(0, 8)}`, `sub_surf_${attemptId.slice(0, 8)}`, A.studioId],
+  );
+  await adminQuery(`insert into public.hone_billing_events (id) values ($1)`, [`evt_surf_${attemptId.slice(0, 8)}`]);
+  await adminQuery(`insert into public.hone_renewal_invoices (invoice_id, attempt_id) values ($1,$2)`, [`in_surf_${attemptId.slice(0, 8)}`, attemptId]);
+  await adminQuery(`insert into public.hone_subscription_notices (attempt_id, invoice_id, kind) values ($1,$2,'receipt')`, [attemptId, `in_surf_${attemptId.slice(0, 8)}`]);
+  // 0430: studio A's owed Welcome to Hone email, so a receptionist's read, update and delete refusal is SHOWN on a real row.
+  await adminQuery(`insert into public.studio_welcome_emails (studio_id, plan, source) values ($1,'studio','paid') on conflict (studio_id) do nothing`, [A.studioId]);
   ids.recA = await authUser("surf-rec-a");
   ids.recB = await authUser("surf-rec-b");
   ids.inactive = await authUser("surf-rec-off");

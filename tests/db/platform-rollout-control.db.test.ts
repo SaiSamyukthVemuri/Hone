@@ -48,9 +48,9 @@ beforeAll(async () => {
   if (!have.rows[0].t) await adminQuery(readFileSync(SQL_PATH, "utf8"));
   original = await snapshot();
   expect(original).toBeDefined();
-  A = await seedStudio("rollout-a");
+  A = await seedStudio("rollout-a", { frontDesk: false });
   created.push(A.studioId);
-  B = await seedStudio("rollout-b");
+  B = await seedStudio("rollout-b", { frontDesk: false });
   created.push(B.studioId);
   await adminQuery(`update public.platform_rollouts set mode='off', updated_by=null where key=$1`, [KEY]);
 });
@@ -102,7 +102,7 @@ describe("the resolver (fails closed)", () => {
     await setMode("off");
   });
   it("deleting a pilot studio removes its membership (cascade)", async () => {
-    const S = await seedStudio("rollout-del");
+    const S = await seedStudio("rollout-del", { frontDesk: false });
     created.push(S.studioId);
     await setMode("pilot");
     await add(S.studioId);

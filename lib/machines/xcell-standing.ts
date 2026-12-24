@@ -43,6 +43,16 @@ export async function readMostlyOnXcell(studioId: string): Promise<boolean> {
   }
 }
 
+// Constraint: one stored area is enough here, because it only confirms an area of the visit that is open.
+export async function hasStoredXcellArea(studioId: string): Promise<boolean> {
+  try {
+    const saved = await latestAreas(await createClient(), studioId, false);
+    return !saved.error && Array.isArray(saved.data) && saved.data.length > 0;
+  } catch {
+    return false;
+  }
+}
+
 // Constraint: call only when no xCell Pur unit is live. `besideOthers` says that another machine is registered.
 export async function readXcellStanding(studioId: string, besideOthers: boolean): Promise<XcellStanding> {
   try {
