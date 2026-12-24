@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   log: vi.fn(async () => true),
 }));
 const STUDIO = "11111111-1111-4111-8111-111111111111", SESSION = "22222222-2222-4222-8222-222222222222";
-const rpc = (by: string) => async (fn: string, args: Args) => { h.calls.push({ by, fn, args }); return { error: null, ...(h.answers[fn] ?? { data: null }) }; };
+const rpc = (by: string) => async (fn: string, args: Args) => { h.calls.push({ by, fn, args }); if (h.answers[fn]?.error === "lost") throw new Error("lost"); return { error: null, ...(h.answers[fn] ?? { data: null }) }; };
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email: string } | null) => u?.email === "operator@example.test" }));
@@ -176,4 +176,6 @@ it("the line above every page appears only for a request or open access", async 
   expect(await html(OwnerSupportNotice({ studioId: "b", timeZone: "UTC" }))).toContain("See or stop it");
   h.answers.my_support_notice = { data: null, error: { code: "PGRST202" } };
   expect(await html(OwnerSupportNotice({ studioId: "c", timeZone: "UTC" }))).toBe("");
+  h.answers.my_support_notice = { data: null, error: "lost" };
+  expect(await html(OwnerSupportNotice({ studioId: "d", timeZone: "UTC" }))).toBe("");
 });
