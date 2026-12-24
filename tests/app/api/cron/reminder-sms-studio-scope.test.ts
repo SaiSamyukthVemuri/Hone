@@ -49,6 +49,7 @@ const h = vi.hoisted(() => {
       });
     };
     const answer = () => {
+      if (filters.some(([op, c]) => op === "eq" && /_email_fallback$/.test(String(c)))) return { data: [], error: null };
       if (table === "studios") {
         state.studioListReads += 1;
         const toggle = String(filters.find(([op]) => op === "eq")?.[1]);
@@ -74,7 +75,7 @@ const h = vi.hoisted(() => {
     b.or = (expr: string) => { ors.push(expr); return b; };
     b.not = (column: string, op: string, value: unknown) => { filters.push(["not", column, op, value]); return b; };
     b.filter = (column: string, op: string, value: unknown) => { filters.push([op, column, value]); return b; };
-    for (const op of ["eq", "is", "lt", "gte", "lte"]) b[op] = (column: string, value: unknown) => { filters.push([op, column, value]); return b; };
+    for (const op of ["eq", "is", "lt", "gt", "gte", "lte"]) b[op] = (column: string, value: unknown) => { filters.push([op, column, value]); return b; };
     b.maybeSingle = () => {
       const a = state.appts.find((x) => x.id === val("eq", "id"));
       if (!a) return Promise.resolve({ data: null, error: null });
