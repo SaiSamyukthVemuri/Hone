@@ -63,7 +63,11 @@ export function BookingHistory({
           })}
         </ol>
       )}
-      <p className="text-xs text-fg-muted">Names and roles are shown as they are now.</p>
+      <p className="text-xs text-fg-muted">
+        {attribution.storedNamesUnavailable
+          ? "Names are shown as they are now."
+          : "Names and roles are as they were at the time. Older entries show them as they are now."}
+      </p>
     </section>
   );
 }

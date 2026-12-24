@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readInChunks } from "@/lib/dashboard/in-chunks";
+import { chunkIds, readInChunks, ROW_CAP } from "@/lib/dashboard/in-chunks";
 import {
   attributeAppointment,
   MAX_RESCHEDULE_HOPS,
@@ -14,11 +14,30 @@ import {
 
 // Security: never select audit `details` whole; on a public booking it holds the client's email and notes.
 export const ATTRIBUTION_AUDIT_SELECT =
-  "appointment_id, action, actor_type, actor_practitioner_id, actor_receptionist_id, created_at, source:details->>source, reason:details->>reason, original_appointment_id:details->>original_appointment_id";
+  "id, appointment_id, action, actor_type, actor_role, actor_practitioner_id, actor_receptionist_id, created_at, source:details->>source, reason:details->>reason, original_appointment_id:details->>original_appointment_id";
 export const ATTRIBUTION_APPOINTMENT_SELECT =
   "id, created_at, created_by_practitioner_id, created_by_receptionist_id";
 
-type Db = Pick<SupabaseClient, "from">;
+type Db = Pick<SupabaseClient, "from" | "rpc">;
+
+const NAME_READ_LIMIT = 500;
+
+async function readStoredNames(db: Db, studioId: string, appointmentIds: readonly string[]): Promise<Map<string, string> | null> {
+  const names = new Map<string, string>();
+  for (const chunk of chunkIds(appointmentIds, NAME_READ_LIMIT)) {
+    for (let from = 0; ; from += ROW_CAP) {
+      const { data, error } = await db
+        .rpc("appointment_audit_actor_names", { p_studio_id: studioId, p_appointment_ids: chunk })
+        .order("audit_id")
+        .range(from, from + ROW_CAP - 1);
+      if (error) return null;
+      const rows = (data ?? []) as Array<{ audit_id: string; actor_display_name: string | null }>;
+      for (const row of rows) if (row.actor_display_name) names.set(row.audit_id, row.actor_display_name);
+      if (rows.length < ROW_CAP) break;
+    }
+  }
+  return names;
+}
 
 export type AttributionViewer = { practitionerId: string; role: string | null };
 
@@ -70,12 +89,16 @@ export async function loadBookingAttribution(
           && row.original_appointment_id && UUID.test(row.original_appointment_id)
           && !loaded.has(row.original_appointment_id) ? [row.original_appointment_id] : []))];
     }
-    const directory = await readDirectory(db, scope.studioId, scope.viewer);
+    const [directory, storedNames] = await Promise.all([
+      readDirectory(db, scope.studioId, scope.viewer),
+      readStoredNames(db, scope.studioId, [...loaded]),
+    ]);
     if (!directory) return null;
-    const input = { appointments, events, directory, viewerPractitionerId: scope.viewer.practitionerId };
+    const named = events.map((event) => ({ ...event, actor_display_name: event.id ? storedNames?.get(event.id) ?? null : null }));
+    const input = { appointments, events: named, directory, viewerPractitionerId: scope.viewer.practitionerId };
     for (const id of wanted) {
       const attribution = attributeAppointment(id, input);
-      if (attribution) result.set(id, attribution);
+      if (attribution) result.set(id, storedNames ? attribution : { ...attribution, storedNamesUnavailable: true });
     }
     return result;
   } catch {

@@ -24,7 +24,7 @@ const VIEWPORTS = [
 type Fixture = {
   seed: E2eSeed;
   clientId: string;
-  member: { email: string; displayName: string };
+  member: { email: string; displayName: string; practitionerId: string };
   ownerName: string;
   ids: { ownBooked: string; deskMoved: string; clientBooked: string; noEvidence: string; formerBooked: string };
 };
@@ -98,6 +98,8 @@ function rowFor(page: Page, appointmentId: string) {
 test.describe("HON-306 booking attribution", () => {
   test("owner: Sessions credits each booking and the details page shows the history", async ({ page }) => {
     const f = await fixture();
+    // 0519: a later rename does not rewrite the name stored on the audit row.
+    await sql("update public.practitioners set display_name = $2 where id = $1", [f.member.practitionerId, `Renamed Later ${f.seed.runId}`]);
     await loginAsOwner(page, f.seed);
 
     for (const viewport of VIEWPORTS) {
@@ -124,7 +126,7 @@ test.describe("HON-306 booking attribution", () => {
       await expect(history).toBeVisible({ timeout: T });
       await expect(history).toContainText(`Booked by Sarah Desk ${f.seed.runId} · Receptionist`);
       await expect(history.getByRole("list", { name: "Change history" })).toContainText(`Rescheduled by ${f.member.displayName} · Practitioner`);
-      await expect(history).toContainText("Names and roles are shown as they are now.");
+      await expect(history).toContainText("Names and roles are as they were at the time. Older entries show them as they are now.");
       expect(await history.innerText()).not.toMatch(UUID);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
       await history.scrollIntoViewIfNeeded();
