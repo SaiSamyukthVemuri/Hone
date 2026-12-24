@@ -614,3 +614,4 @@ test("outside the machine rollout, practitioners have their own view preference 
   await page.waitForURL(/\/no-access/, { timeout: 30_000 });
   await expect(page.getByTestId("charting-view-toggle")).toHaveCount(0);
 });
+});
