@@ -55,7 +55,7 @@ The S1 read-back ran from 23:19:26Z to 23:19:42Z. All four claim and helper chec
 
 ### Support access (0606, not applied)
 
-`0606_support_access.sql` adds two tables and eight commands: a Hone operator asks to look at named parts of one studio, its owner allows or refuses, the access ends by itself or when either side stops it, and each part that was opened is written down. No part returns a client, and no command writes into a studio. No existing object changes. It needs `0599` and goes before the application that calls it. Its rollback refuses while a request exists, because the history is a record the owner may read.
+`0606_support_access.sql` adds two tables and eight commands: a Hone operator asks to look at named parts of one studio, its owner allows or refuses, the access ends by itself or when either side stops it, and each part that was opened is written down. The history of both sides names who asked, answered and stopped, and when; the Admin audit list has the same. Nobody answers a request that they made themselves. No part reads a client record, and no command writes into a studio. No existing object changes. It needs `0599` and goes before the application that calls it. Its rollback refuses while a request exists, because the history is a record the owner may read.
 
 ### Paid subscription migrations waiting (not applied)
 

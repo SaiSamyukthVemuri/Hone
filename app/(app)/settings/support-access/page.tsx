@@ -22,7 +22,7 @@ export default async function SupportAccessPage({ searchParams }: { searchParams
     <div className="flex max-w-3xl flex-col gap-6">
       <PageHeader
         title="Support access" headingLevel={2} focusTitle
-        description="When you need help, Hone support can ask to look at parts of your studio. They can only look, never change anything. Client files and charts are never part of it. You can stop it at any time."
+        description="When you need help, Hone support can ask to look at parts of your studio. They can only look, never change anything, and they see no client records. Names you typed yourself, such as service names, appear as written. You can stop it at any time."
       />
       {history === null ? <ErrorState title="Support access could not be read" description="Reload the page to try again." /> : (
         <>

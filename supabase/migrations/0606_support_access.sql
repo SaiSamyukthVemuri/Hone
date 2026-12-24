@@ -6,8 +6,11 @@
 --      owner's yes, Stop and the end time, writes down that the part was opened, and returns it. Nothing has to close access.
 --   4. my_support_sessions, my_support_notice: what the owner reads. The whole history, with each part that was opened. The
 --      operator reads the same history through hone_support_history. No role reads or writes the two tables themselves.
--- The parts are the schedule, services and settings, and messages sent. No part returns a client: no name, no contact, no
--- client or visit id, no note, no chart, no form, no message text and no recipient. A client part does not exist here.
+-- The parts are the schedule, services and settings, and messages sent. No part reads a client record: no contact, no client
+-- or visit id, no note, no chart, no form, no message text and no recipient. A client part does not exist here. Two names
+-- come back as the studio typed them: a practitioner's in the schedule and a service's in the settings.
+-- Every request, answer and stop names its person, in the history of both sides and in admin_action_events. Nobody answers a
+-- request that they made themselves, also when they own the studio.
 -- No command writes anything into a studio. The operator gets no practitioner row and never acts as the owner.
 -- New objects only. No existing table, function or row changes.
 -- Rollback: supabase/rollbacks/0606_support_access.down.sql, only while no request exists: the history is kept.
@@ -28,14 +31,18 @@ create table public.hone_support_sessions (
   answer         text check (answer in ('allowed', 'refused')),
   answered_at    timestamptz,
   answered_by    uuid,
+  answered_by_email text,
   ends_at        timestamptz,
   stopped_at     timestamptz,
   stopped_by     uuid,
+  stopped_by_email text,
   stopped_side   text check (stopped_side in ('studio', 'hone')),
-  constraint hone_support_sessions_answered check ((answer is null) = (answered_at is null) and (answer is null) = (answered_by is null)),
+  constraint hone_support_sessions_answered check ((answer is null) = (answered_at is null) and (answer is null) = (answered_by is null)
+    and (answer is null) = (answered_by_email is null)),
   constraint hone_support_sessions_ends check (case when answer = 'allowed'
     then ends_at is not null and ends_at = answered_at + make_interval(mins => minutes) else ends_at is null end),
   constraint hone_support_sessions_stopped check ((stopped_at is null) = (stopped_by is null) and (stopped_at is null) = (stopped_side is null)
+    and (stopped_at is null) = (stopped_by_email is null)
     and (stopped_at is null or answer is distinct from 'refused'))
 );
 create index hone_support_sessions_studio on public.hone_support_sessions (studio_id, asked_at desc);
@@ -51,15 +58,15 @@ create index hone_support_views_session on public.hone_support_views (session_id
 create function public.hone_support_sessions_guard() returns trigger
 language plpgsql set search_path = pg_catalog, pg_temp as $$
 declare
-  answer_fields constant text[] := array['answer', 'answered_at', 'answered_by', 'ends_at'];
-  stop_fields constant text[] := array['stopped_at', 'stopped_by', 'stopped_side'];
+  answer_fields constant text[] := array['answer', 'answered_at', 'answered_by', 'answered_by_email', 'ends_at'];
+  stop_fields constant text[] := array['stopped_at', 'stopped_by', 'stopped_by_email', 'stopped_side'];
 begin
-  if tg_op = 'DELETE' then
+  if tg_op <> 'UPDATE' then
     raise exception 'hone_support_sessions: a request is never deleted' using errcode = '23514';
   end if;
   if to_jsonb(new) - answer_fields - stop_fields is distinct from to_jsonb(old) - answer_fields - stop_fields
-     or (old.answer is not null and (new.answer, new.answered_at, new.answered_by, new.ends_at)
-       is distinct from (old.answer, old.answered_at, old.answered_by, old.ends_at))
+     or (old.answer is not null and (new.answer, new.answered_at, new.answered_by, new.answered_by_email, new.ends_at)
+       is distinct from (old.answer, old.answered_at, old.answered_by, old.answered_by_email, old.ends_at))
      or old.stopped_at is not null then
     raise exception 'hone_support_sessions: a request, its answer and its end never change' using errcode = '23514';
   end if;
@@ -67,6 +74,8 @@ begin
 end $$;
 create trigger hone_support_sessions_guard before update or delete on public.hone_support_sessions
   for each row execute function public.hone_support_sessions_guard();
+create trigger hone_support_sessions_truncate_guard before truncate on public.hone_support_sessions
+  for each statement execute function public.hone_support_sessions_guard();
 
 create function public.hone_support_views_guard() returns trigger
 language plpgsql set search_path = pg_catalog, pg_temp as $$
@@ -75,6 +84,8 @@ begin
 end $$;
 create trigger hone_support_views_guard before update or delete on public.hone_support_views
   for each row execute function public.hone_support_views_guard();
+create trigger hone_support_views_truncate_guard before truncate on public.hone_support_views
+  for each statement execute function public.hone_support_views_guard();
 
 create function public.hone_support_state(s public.hone_support_sessions) returns text
 language sql stable set search_path = '' as $$
@@ -88,7 +99,21 @@ language sql stable set search_path = '' as $$
     else 'open' end;
 $$;
 
--- One request or open access for each studio at a time, so an owner never has two to weigh against each other.
+-- The sign-in address of the person calling, kept with what they did so that it stays readable.
+create function public.hone_support_my_email() returns text
+language sql stable security definer set search_path = '' as $$
+  select coalesce(nullif(btrim(u.email), ''), 'unknown address') from auth.users u where u.id = auth.uid();
+$$;
+
+create function public.hone_support_owner_audit(p_studio uuid, p_session uuid, p_action text) returns void
+language sql security definer set search_path = '' as $$
+  insert into public.admin_action_events(actor_user_id, actor_email, actor_role, studio_id, target_type, target_id, action, outcome, source, metadata)
+  values (auth.uid(), public.hone_support_my_email(), 'owner', p_studio, 'support_access', p_session::text, p_action, 'succeeded', 'studio',
+    jsonb_build_object('by', 'studio owner'));
+$$;
+
+-- One request or open access for each studio at a time, so an owner never has two to weigh against each other. An owner
+-- other than the operator has to exist, because nobody answers their own request.
 create function public.request_support_access(p_studio uuid, p_reason text, p_parts text[], p_minutes integer, p_actor uuid, p_actor_email text)
 returns jsonb language plpgsql security definer set search_path = '' as $$
 declare
@@ -96,7 +121,7 @@ declare
 begin
   perform public.platform_rollout_check_actor(p_actor, p_actor_email);
   perform pg_catalog.pg_advisory_xact_lock(pg_catalog.hashtextextended('hone_support_access:' || p_studio::text, 0));
-  if not exists (select 1 from public.practitioners p where p.studio_id = p_studio and p.role = 'owner' and p.active and p.user_id is not null) then
+  if not exists (select 1 from public.practitioners p where p.studio_id = p_studio and p.role = 'owner' and p.active and p.user_id <> p_actor) then
     return jsonb_build_object('status', 'no_owner');
   end if;
   if exists (select 1 from public.hone_support_sessions s where s.studio_id = p_studio and public.hone_support_state(s) in ('waiting', 'open')) then
@@ -122,8 +147,9 @@ begin
   if not found or public.hone_support_state(s) not in ('waiting', 'open') then
     return jsonb_build_object('status', 'changed');
   end if;
-  update public.hone_support_sessions set stopped_at = now(), stopped_by = p_actor, stopped_side = 'hone' where id = s.id;
-  perform public.hone_commercial_audit(p_actor, p_actor_email, p_studio, 'support_access', s.id::text, 'support_access_stopped', '{}'::jsonb);
+  update public.hone_support_sessions set stopped_at = now(), stopped_by = p_actor, stopped_by_email = p_actor_email, stopped_side = 'hone' where id = s.id;
+  perform public.hone_commercial_audit(p_actor, p_actor_email, p_studio, 'support_access', s.id::text,
+    case when s.answer is null then 'support_access_withdrawn' else 'support_access_stopped' end, '{}'::jsonb);
   return jsonb_build_object('status', 'stopped');
 end $$;
 
@@ -139,10 +165,12 @@ begin
   if not found or public.hone_support_state(s) <> 'waiting' then
     return jsonb_build_object('status', 'changed');
   end if;
+  if s.operator_id = auth.uid() then return jsonb_build_object('status', 'own_request'); end if;
   update public.hone_support_sessions
      set answer = case when p_allow then 'allowed' else 'refused' end, answered_at = now(), answered_by = auth.uid(),
-       ends_at = case when p_allow then now() + make_interval(mins => s.minutes) end
+       answered_by_email = public.hone_support_my_email(), ends_at = case when p_allow then now() + make_interval(mins => s.minutes) end
    where id = s.id;
+  perform public.hone_support_owner_audit(p_studio, s.id, case when p_allow then 'support_access_allowed' else 'support_access_refused' end);
   return jsonb_build_object('status', case when p_allow then 'allowed' else 'refused' end);
 end $$;
 
@@ -158,7 +186,9 @@ begin
   if not found or public.hone_support_state(s) <> 'open' then
     return jsonb_build_object('status', 'changed');
   end if;
-  update public.hone_support_sessions set stopped_at = now(), stopped_by = auth.uid(), stopped_side = 'studio' where id = s.id;
+  update public.hone_support_sessions set stopped_at = now(), stopped_by = auth.uid(), stopped_by_email = public.hone_support_my_email(), stopped_side = 'studio'
+   where id = s.id;
+  perform public.hone_support_owner_audit(p_studio, s.id, 'support_access_stopped');
   return jsonb_build_object('status', 'stopped');
 end $$;
 
@@ -184,10 +214,9 @@ begin
   if p_part = 'schedule' then
     day_from := (now() at time zone tz)::date - 7;
     select jsonb_build_object('rows', coalesce(jsonb_agg(to_jsonb(r) order by r.starts_at), '[]'::jsonb)) into v from (
-      select a.starts_at, a.ends_at, a.status, p.display_name as practitioner, x.name as service
+      select a.starts_at, a.ends_at, a.status, p.display_name as practitioner
         from public.appointments a
         left join public.practitioners p on p.id = a.practitioner_id and p.studio_id = a.studio_id
-        left join public.services x on x.id = a.service_id and x.studio_id = a.studio_id
        where a.studio_id = p_studio and a.starts_at >= day_from::timestamp at time zone tz
          and a.starts_at < (day_from + 36)::timestamp at time zone tz
        order by a.starts_at limit 1000) r;
@@ -220,7 +249,8 @@ returns jsonb language sql stable security definer set search_path = '' as $$
   select coalesce(jsonb_agg(jsonb_build_object(
       'id', s.id, 'operator', s.operator_email, 'reason', s.reason, 'parts', to_jsonb(s.parts), 'minutes', s.minutes,
       'state', public.hone_support_state(s), 'asked_at', s.asked_at, 'answer_by', s.answer_by, 'answered_at', s.answered_at,
-      'ends_at', s.ends_at, 'stopped_at', s.stopped_at, 'stopped_side', s.stopped_side,
+      'answered_by', s.answered_by_email, 'ends_at', s.ends_at, 'stopped_at', s.stopped_at, 'stopped_side', s.stopped_side,
+      'stopped_by', s.stopped_by_email,
       'views', (select coalesce(jsonb_agg(jsonb_build_object('part', w.part, 'at', w.viewed_at) order by w.viewed_at, w.id), '[]'::jsonb)
         from public.hone_support_views w where w.session_id = s.id)) order by s.asked_at desc), '[]'::jsonb)
   from (select x.* from public.hone_support_sessions x where x.studio_id = p_studio and (p_before is null or x.asked_at < p_before)
@@ -250,7 +280,7 @@ begin
     execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
   end loop;
   for f in select p.oid::regprocedure from pg_catalog.pg_proc p join pg_catalog.pg_namespace n on n.oid = p.pronamespace
-    where n.nspname = 'public' and p.proname in ('hone_support_sessions_guard', 'hone_support_views_guard', 'hone_support_state',
+    where n.nspname = 'public' and p.proname in ('hone_support_sessions_guard', 'hone_support_views_guard', 'hone_support_state', 'hone_support_my_email', 'hone_support_owner_audit',
       'request_support_access', 'stop_support_access', 'answer_support_request', 'stop_my_support_access', 'open_support_part',
       'hone_support_history', 'my_support_sessions', 'my_support_notice') loop
     execute format('revoke all on function %s from public, anon, authenticated, service_role', f);
@@ -266,7 +296,7 @@ grant execute on function public.my_support_sessions(uuid, timestamptz) to authe
 grant execute on function public.my_support_notice(uuid) to authenticated;
 
 comment on table public.hone_support_sessions is
-  '0606. Each time Hone asked to look at a studio: who, why, which parts, how long, what the owner answered and how it ended. Never changed or deleted.';
+  '0606. Each time Hone asked to look at a studio: who, why, which parts, how long, what was answered and by whom, how it ended and by whom. Never changed or deleted.';
 comment on table public.hone_support_views is '0606. Each part an operator opened, and when. Never changed or deleted.';
 
 commit;

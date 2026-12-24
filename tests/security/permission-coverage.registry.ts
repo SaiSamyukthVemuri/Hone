@@ -665,6 +665,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     requestSupportAction: "not_staff(platform_admin)",
     stopSupportAction: "not_staff(platform_admin)",
   },
+  "app/admin/studios/[id]/support/[session]/state/route.ts": {
+    GET: "not_staff(platform_admin)",
+  },
   "app/admin/studios/[id]/platform-fee-exemption-actions.ts": {
     setPlatformFeeExemptionAction: "not_staff(platform_admin)+admin",
   },

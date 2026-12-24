@@ -26,9 +26,9 @@ export function SupportRecord({ session: s, timeZone, children }: { session: Sup
         <Fact label="Parts">{partList(s.parts)}</Fact>
         <Fact label="Asked">{at(s.askedAt)}</Fact>
         {s.state === "waiting" ? <Fact label="Answer by">{at(s.answerBy)}</Fact> : null}
-        {s.state === "refused" && s.answeredAt ? <Fact label="Refused">{at(s.answeredAt)}</Fact> : null}
-        {s.endsAt && s.answeredAt ? <Fact label="Allowed">{at(s.answeredAt)}, for {SUPPORT_LENGTHS[s.minutes]}</Fact> : <Fact label="Length">{SUPPORT_LENGTHS[s.minutes]}{s.state === "waiting" ? ", from the moment it is allowed" : ""}</Fact>}
-        {s.stoppedAt ? <Fact label={s.state === "withdrawn" ? "Taken back" : "Stopped"}>{at(s.stoppedAt)}{s.state === "stopped" ? (s.stoppedBy === "studio" ? ", by the studio" : ", by Hone") : ""}</Fact>
+        {s.state === "refused" && s.answeredAt ? <Fact label="Refused">{at(s.answeredAt)}, by {s.answeredBy}</Fact> : null}
+        {s.endsAt && s.answeredAt ? <Fact label="Allowed">{at(s.answeredAt)}, by {s.answeredBy}, for {SUPPORT_LENGTHS[s.minutes]}</Fact> : <Fact label="Length">{SUPPORT_LENGTHS[s.minutes]}{s.state === "waiting" ? ", from the moment it is allowed" : ""}</Fact>}
+        {s.stoppedAt ? <Fact label={s.state === "withdrawn" ? "Taken back" : "Stopped"}>{at(s.stoppedAt)}, by {s.stoppedBy} for {s.stoppedSide === "studio" ? "the studio" : "Hone"}</Fact>
           : s.endsAt ? <Fact label={s.state === "open" ? "Ends" : "Ended"}>{at(s.endsAt)}</Fact> : null}
       </dl>
       {s.answeredAt && s.endsAt ? <Views session={s} at={at} /> : null}

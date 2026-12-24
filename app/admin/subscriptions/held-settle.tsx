@@ -7,8 +7,21 @@ import { fieldControlClass } from "@/components/ui/field";
 import { HELD_CHOICES, HELD_REASON_MAX, heldAnswerText, needsRecording, type HeldAnswer, type HeldChoice } from "@/lib/admin/held-choices";
 import { recordHeldAgainAction, settleHeldAction } from "./actions";
 
-export function HeldSettle({ attempt, studios, existing }: { attempt: string; studios: { id: string; name: string }[]; existing: boolean }) {
+export function HeldRecord({ attempt, first = null }: { attempt: string; first?: HeldAnswer | null }) {
   const router = useRouter();
+  const [answer, setAnswer] = useState(first);
+  const [pending, start] = useTransition();
+  const again = () => start(async () => setAnswer(await recordHeldAgainAction(attempt).catch((): HeldAnswer => ({ status: "unread" }))));
+  const done = answer !== null && "recorded" in answer && !needsRecording(answer);
+  return (
+    <div className="flex basis-full flex-wrap items-center gap-3">
+      {answer ? <p role="status" className="basis-full">{heldAnswerText(answer)}</p> : null}
+      {done ? <Button onClick={() => router.refresh()}>Update the list</Button> : <Button variant="primary" pending={pending} onClick={again}>Try again</Button>}
+    </div>
+  );
+}
+
+export function HeldSettle({ attempt, studios, existing }: { attempt: string; studios: { id: string; name: string }[]; existing: boolean }) {
   const [choice, setChoice] = useState<HeldChoice | null>(null);
   const [studio, setStudio] = useState(studios.length === 1 ? studios[0].id : "");
   const [reason, setReason] = useState("");
@@ -16,15 +29,7 @@ export function HeldSettle({ attempt, studios, existing }: { attempt: string; st
   const [pending, start] = useTransition();
   const choices = (Object.keys(HELD_CHOICES) as HeldChoice[]).filter((key) => key === "link" ? studios.length > 0 : key === "new" ? !existing : true);
   const run = (work: () => Promise<HeldAnswer>) => start(async () => setAnswer(await work().catch((): HeldAnswer => ({ status: "unread" }))));
-  if (answer && "recorded" in answer) {
-    return (
-      <div className="flex basis-full flex-wrap items-center gap-3">
-        <p role="status" className="basis-full">{heldAnswerText(answer)}</p>
-        {needsRecording(answer) ? <Button variant="primary" pending={pending} onClick={() => run(() => recordHeldAgainAction(attempt))}>Try again</Button>
-          : <Button onClick={() => router.refresh()}>Update the list</Button>}
-      </div>
-    );
-  }
+  if (answer && "recorded" in answer) return <HeldRecord attempt={attempt} first={answer} />;
   return (
     <details className="basis-full">
       <summary className="flex min-h-11 w-fit cursor-pointer items-center font-medium underline underline-offset-4">Settle this payment</summary>

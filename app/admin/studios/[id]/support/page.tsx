@@ -9,7 +9,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { readSupportHistory } from "@/lib/support-access/operator";
-import { SUPPORT_PARTS, isLive, readBefore } from "@/lib/support-access/support";
+import { SUPPORT_PARTS, TYPED_NAMES, isLive, readBefore } from "@/lib/support-access/support";
 import { LIST } from "../../../studio-parts";
 import { StopSupport, SupportRequestForm } from "./support-controls";
 
@@ -36,7 +36,7 @@ export default async function SupportPage({ params, searchParams }: { params: Pr
     <div className="flex max-w-3xl flex-col gap-8">
       <div>
         <Link href={`/admin/studios/${id}`} className="text-sm text-fg-muted hover:text-fg">{name}</Link>
-        <PageHeader className="mt-2" title="Support access" description="Look at parts of this studio after its owner says yes. You can only look, never change anything. The owner sees what you open. Client files and charts are never part of it." />
+        <PageHeader className="mt-2" title="Support access" description={`Look at parts of this studio after its owner says yes. You can only look, never change anything, and you see no client records. ${TYPED_NAMES} The owner sees what you open.`} />
       </div>
       {history === null || (before && newest === null) ? <ErrorState title="Support access could not be read" description="Reload the page to try again." /> : (
         <>

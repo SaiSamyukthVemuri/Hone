@@ -1,7 +1,7 @@
 "use server";
 
 import { readHeldPurchases } from "@/lib/admin/console-reads";
-import { settleHeld } from "@/lib/admin/held";
+import { readUnfinishedHeld, settleHeld } from "@/lib/admin/held";
 import { HELD_REASON_MAX, isHeldChoice, type HeldAnswer, type HeldChoice } from "@/lib/admin/held-choices";
 import { commercialOperator } from "@/lib/commercial/server";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
@@ -19,12 +19,14 @@ export async function settleHeldAction(input: { attempt: string; choice: HeldCho
   if (!list) return { status: "unread" };
   const held = list.find((one) => one.id === input.attempt);
   if (!held) return { status: "gone" };
-  return settleHeld(operator, { attempt: held.id, choice: input.choice, studio, subscription: held.subscription, reason });
+  return settleHeld(operator, { attempt: held.id, choice: input.choice, studio, subscription: held.subscription, reason, name: held.studioName });
 }
 
 export async function recordHeldAgainAction(attempt: string): Promise<HeldAnswer> {
   const operator = await commercialOperator("held_purchase_settled", null);
   if (!keySet()) return { status: "no_key" };
   if (!STUDIO_ID_SHAPE.test(attempt)) return { status: "invalid" };
-  return settleHeld(operator, { attempt, choice: "record", studio: null, subscription: null, reason: "Recording the state in Stripe again" });
+  const held = await readHeldPurchases(operator.admin);
+  const known = (await readUnfinishedHeld(operator.admin, held))?.find((one) => one.attempt === attempt);
+  return settleHeld(operator, { attempt, choice: "record", studio: known?.studioId ?? null, subscription: null, reason: "Recording the state in Stripe again", name: known?.name });
 }

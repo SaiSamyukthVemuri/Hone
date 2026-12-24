@@ -1,6 +1,7 @@
 import "server-only";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import type { Admin, Operator } from "@/lib/commercial/server";
+import { fetchAllRows } from "@/lib/export/paginate";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { isBillingLive } from "@/lib/subscriptions/billing-mode";
@@ -8,6 +9,7 @@ import { resolveHeldSignup, type HeldDeps, type HeldOptions } from "@/lib/subscr
 import type { HeldPurchase } from "./console-reads";
 import type { HeldAnswer, HeldChoice } from "./held-choices";
 
+const AUDIT = { targetType: "held_purchase", action: "held_purchase_settled" } as const;
 const ACTION = { link: "bind", new: "new_studio", release: "release" } as const;
 const SETTLED: Record<string, "linked" | "opened" | "released"> = { bound_existing: "linked", provisioned: "opened", released: "released" };
 const REFUSED: Record<string, "not_found_at_stripe" | "already_canceled" | "still_running" | "not_given_back"> = {
@@ -25,6 +27,24 @@ export async function studiosToLink(admin: Admin, held: HeldPurchase): Promise<s
   ]);
   if (owned.error || invited.error) return null;
   return [...new Set([...owned.data, ...invited.data].map((row) => row.studio_id as string))];
+}
+
+export type UnfinishedHeld = { attempt: string; name: string; studioId: string | null; since: string };
+type AuditRow = { id: string; target_id: string | null; studio_id: string | null; outcome: string; metadata: Record<string, unknown> | null; created_at: string };
+
+// Constraint: a settled payment leaves the hold list, so only the audit list still knows of a failed last step.
+export async function readUnfinishedHeld(admin: Admin, held: HeldPurchase[] | null): Promise<UnfinishedHeld[] | null> {
+  const { data, error } = await fetchAllRows<AuditRow>(async (from, to) => await admin.from("admin_action_events").select("id, target_id, studio_id, outcome, metadata, created_at")
+    .eq("target_type", AUDIT.targetType).eq("action", AUDIT.action).order("created_at", { ascending: false }).order("id").range(from, to), { rowKey: (row) => row.id });
+  if (error || !data || !held) return null;
+  const seen = new Set(held.map((one) => one.id)), list: UnfinishedHeld[] = [];
+  for (const { target_id: attempt, studio_id: studioId, outcome, metadata, created_at: since } of data) {
+    if (!attempt || seen.has(attempt)) continue;
+    seen.add(attempt);
+    if (metadata?.choice === "release" || (outcome !== "started" && metadata?.unfinished !== true)) continue;
+    list.push({ attempt, name: typeof metadata?.name === "string" ? metadata.name : "Name unknown", studioId, since });
+  }
+  return list;
 }
 
 function depsFor(admin: Admin, resolved: (outcome: string) => void): HeldDeps {
@@ -49,11 +69,11 @@ function depsFor(admin: Admin, resolved: (outcome: string) => void): HeldDeps {
   };
 }
 
-export async function settleHeld(operator: Operator, input: { attempt: string; choice: HeldChoice | "record"; studio: string | null; subscription: string | null; reason: string }): Promise<HeldAnswer> {
-  const { attempt, choice, studio, reason } = input;
-  const note = (outcome: "started" | "succeeded" | "failed", answer?: string) => logAdminAction({
-    actorUserId: operator.id, actorEmail: operator.email, targetType: "held_purchase", targetId: attempt, studioId: studio,
-    action: "held_purchase_settled", outcome, metadata: { choice, reason, answer },
+export async function settleHeld(operator: Operator, input: { attempt: string; choice: HeldChoice | "record"; studio: string | null; subscription: string | null; reason: string; name?: string }): Promise<HeldAnswer> {
+  const { attempt, choice, studio, reason, name } = input;
+  const note = (outcome: "started" | "succeeded" | "failed", rest: { answer?: string; unfinished?: boolean } = {}) => logAdminAction({
+    ...AUDIT, actorUserId: operator.id, actorEmail: operator.email, targetId: attempt, studioId: studio,
+    outcome, metadata: { choice, reason, name, ...rest },
   });
   if (!(await note("started"))) return { status: "unread" };
   const seen: { outcome?: string } = {};
@@ -68,6 +88,9 @@ export async function settleHeld(operator: Operator, input: { attempt: string; c
   const answer: HeldAnswer = settled ? { status: settled, recorded }
     : choice === "record" && result?.reconcile ? { status: "recorded", recorded }
     : result ? { status: REFUSED[result.outcome] ?? "refused" } : { status: "unread" };
-  await note(settled || recorded ? "succeeded" : "failed", result ? [result.outcome, result.reconcile].filter(Boolean).join(" ") : seen.outcome ?? "no_answer");
+  await note(recorded ? "succeeded" : "failed", {
+    answer: result ? [result.outcome, result.reconcile].filter(Boolean).join(" ") : seen.outcome ?? "no_answer",
+    unfinished: !recorded && Boolean(settled || choice === "record" || !result),
+  });
   return answer;
 }

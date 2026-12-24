@@ -26,7 +26,7 @@ export function SchedulePart({ data, timeZone }: { data: PartData["schedule"]; t
         <li key={i} className={ROW}>
           <span className="w-52"><FormattedDateTime iso={row.starts_at} timeZone={timeZone} /></span>
           <span className="w-16 text-fg-muted">{Math.round((Date.parse(row.ends_at) - Date.parse(row.starts_at)) / 60_000)} min</span>
-          <span className="min-w-0 flex-1 basis-40 break-words">{row.service ?? "No service"}{row.practitioner ? `, ${row.practitioner}` : ""}</span>
+          <span className="min-w-0 flex-1 basis-40 break-words">{row.practitioner ?? "No practitioner"}</span>
           <span>{VISIT[row.status] ?? plain(row.status)}</span>
         </li>
       ))}

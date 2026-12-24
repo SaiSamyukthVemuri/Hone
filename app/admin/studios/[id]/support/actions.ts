@@ -19,7 +19,7 @@ export async function requestSupportAction(input: { studioId: string; reason: st
   revalidatePath(`/admin/studios/${input.studioId}`, "layout");
   if (answer.status === "asked") return ACTION_OK;
   return actionFailed(answer.status === "already" ? "There is a request or open access already. Reload the page."
-    : answer.status === "no_owner" ? "This studio has no owner who can sign in, so nobody can allow it." : FAILED);
+    : answer.status === "no_owner" ? "This studio has no other owner who can sign in, so nobody can allow it." : FAILED);
 }
 
 export async function stopSupportAction(studioId: string, sessionId: string): Promise<ActionResult> {

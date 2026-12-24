@@ -1,6 +1,8 @@
 -- Rollback of 0606. Refuses while a request exists: what Hone asked for and opened is a record the owner may read.
 begin;
 set local lock_timeout = '5s';
+-- A request that is being written right now is waited for, so the check below sees it.
+lock table public.hone_support_sessions, public.hone_support_views in access exclusive mode;
 do $$
 begin
   if exists (select 1 from public.hone_support_sessions) then
@@ -15,6 +17,8 @@ drop function public.stop_my_support_access(uuid, uuid);
 drop function public.answer_support_request(uuid, uuid, boolean);
 drop function public.stop_support_access(uuid, uuid, uuid, text);
 drop function public.request_support_access(uuid, text, text[], integer, uuid, text);
+drop function public.hone_support_owner_audit(uuid, uuid, text);
+drop function public.hone_support_my_email();
 drop function public.hone_support_state(public.hone_support_sessions);
 drop table public.hone_support_views;
 drop table public.hone_support_sessions;

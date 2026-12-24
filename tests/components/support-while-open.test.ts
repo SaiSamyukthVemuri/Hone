@@ -11,7 +11,7 @@ import { WhileOpen } from "@/app/admin/studios/[id]/support/[session]/[part]/whi
 const answer = (open: boolean | null, status = 200) => ({ ok: status === 200, status, json: async () => ({ open }) });
 const fetched = vi.fn();
 let box: HTMLElement, root: Root;
-const show = (minutes = 30) => act(async () => root.render(createElement(WhileOpen, { at: new Date(Date.now() + minutes * 60_000).toISOString(), ask: "/ask", to: "/list" }, "Example Person")));
+const show = (minutes = 30) => act(async () => root.render(createElement(WhileOpen, { at: new Date(Date.now() + minutes * 60_000).toISOString(), ask: "/ask", to: "/list" } as Parameters<typeof WhileOpen>[0], "Example Person")));
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
 beforeEach(() => {

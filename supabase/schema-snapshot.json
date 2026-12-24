@@ -3,7 +3,7 @@
   "migrations": {
     "count": 396,
     "last": "0606_support_access.sql",
-    "sha256": "4e76ce4f2cdceef8098f3a9bc3e6c54fb004b73f913b1498a30403268951140a"
+    "sha256": "018da1a9abd107a674c406f4fd34a2c27427da0b17172c35e04afd70970b6ed3"
   },
   "public": {
     "tables": [
@@ -612,6 +612,8 @@
       "hone_studios_of_purchases",
       "hone_subscription_decides",
       "hone_support_history",
+      "hone_support_my_email",
+      "hone_support_owner_audit",
       "hone_support_sessions_guard",
       "hone_support_state",
       "hone_support_views_guard",

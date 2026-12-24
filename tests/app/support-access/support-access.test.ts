@@ -11,6 +11,8 @@ const h = vi.hoisted(() => ({
 }));
 const STUDIO = "11111111-1111-4111-8111-111111111111", SESSION = "22222222-2222-4222-8222-222222222222";
 const rpc = (by: string) => async (fn: string, args: Args) => { h.calls.push({ by, fn, args }); if (h.answers[fn]?.error === "lost") throw new Error("lost"); return { error: null, ...(h.answers[fn] ?? { data: null }) }; };
+// The real one writes the time only in the browser.
+vi.mock("@/components/formatted-date-time", () => ({ FormattedDateTime: ({ iso }: { iso: string }) => iso }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, useRouter: () => ({ refresh: vi.fn(), replace: vi.fn() }) }));
 vi.mock("@/lib/admin", () => ({ isAdmin: (u: { email: string } | null) => u?.email === "operator@example.test" }));
@@ -71,7 +73,7 @@ describe("the operator", () => {
 
   it("says why a request was not made", async () => {
     h.answers.request_support_access = { data: { status: "no_owner" } };
-    expect(await request()).toEqual({ ok: false, error: "This studio has no owner who can sign in, so nobody can allow it." });
+    expect(await request()).toEqual({ ok: false, error: "This studio has no other owner who can sign in, so nobody can allow it." });
     h.answers.request_support_access = { data: { status: "already" } };
     expect(await request()).toMatchObject({ error: expect.stringContaining("already") });
   });
@@ -141,8 +143,8 @@ describe("the owner", () => {
     h.answers = { my_support_sessions: { data: past }, hone_support_history: { data: past } };
     for (const page of [await ownerPage(), await adminPage()]) {
       const words = page.replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").replaceAll(" ,", ",");
-      for (const text of [/Allowed [^A-Z]*Dec 24[^@]*, by owner@example\.test, for 30 minutes/, /Stopped [^A-Z]*Dec 24[^@]*, by second-owner@example\.test for the studio/, /Stopped [^A-Z]*Dec 24[^@]*, by second@example\.test for Hone/,
-        /Refused [^A-Z]*Dec 24[^@]*, by refuser@example\.test/, /Taken back [^A-Z]*Dec 24[^@]*, by third@example\.test for Hone/]) expect(words).toMatch(text);
+      for (const text of [/Allowed 2026-12-24T10:05\S* ?, by owner@example\.test, for 30 minutes/, /Stopped 2026-12-24T10:20\S* ?, by second-owner@example\.test for the studio/, /Stopped 2026-12-24T10:21\S* ?, by second@example\.test for Hone/,
+        /Refused 2026-12-24T10:05\S* ?, by refuser@example\.test/, /Taken back 2026-12-24T10:06\S* ?, by third@example\.test for Hone/]) expect(words).toMatch(text);
     }
     expect(() => supportHistory([open({ answered_by: null })])).toThrow();
   });
@@ -152,7 +154,7 @@ describe("the owner", () => {
     for (const page of [await ownerPage(), await adminPage()]) {
       expect(page).toContain("no client records");
       expect(page).toContain("such as service names, appear as written");
-      expect(page).not.toMatch(/no client names/i);
+      expect(page).not.toMatch(/No client names\./);
     }
   });
 

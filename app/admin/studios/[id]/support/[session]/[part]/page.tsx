@@ -6,8 +6,8 @@ import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { openSupportPart, type OpenedPart, type PartData } from "@/lib/support-access/operator";
 import { SUPPORT_PARTS, isSupportPart } from "@/lib/support-access/support";
-import { LeaveAtEnd } from "./leave-at-end";
 import { MessagesPart, SchedulePart, SettingsPart } from "./parts";
+import { WhileOpen } from "./while-open";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Support access · Admin", robots: { index: false, follow: false } };
@@ -41,12 +41,11 @@ export default async function SupportPartPage({ params }: { params: Promise<{ id
         />
       </div>
       {opened.status !== "open" ? <p role="status" className="text-sm">{CLOSED[opened.status]}</p> : (
-        <>
-          <LeaveAtEnd at={opened.endsAt} to={back} />
+        <WhileOpen at={opened.endsAt} ask={`${back}/${session}/state`} to={back}>
           {part === "schedule" ? <SchedulePart data={opened.data as PartData["schedule"]} timeZone={opened.timezone} />
             : part === "settings" ? <SettingsPart data={opened.data as PartData["settings"]} />
             : <MessagesPart data={opened.data as PartData["messages"]} timeZone={opened.timezone} />}
-        </>
+        </WhileOpen>
       )}
     </div>
   );

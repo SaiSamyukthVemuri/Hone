@@ -4,7 +4,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { supportHistory, type SupportHistory, type SupportPart, type SupportState } from "./support";
 
-export type ScheduleRow = { starts_at: string; ends_at: string; status: string; practitioner: string | null; service: string | null };
+export type ScheduleRow = { starts_at: string; ends_at: string; status: string; practitioner: string | null };
 export type MessageRow = { channel: "email" | "text"; purpose: string; status: string; skip_reason: string | null; created_at: string };
 export type SettingsData = {
   services: { name: string; default_duration_minutes: number; price_cents: number | null; active: boolean }[];
@@ -28,6 +28,12 @@ export async function readSupportHistory(studioId: string, before: string | null
     failed("hone_support_history", dbErrorCode(reason));
     return null;
   }
+}
+
+// Constraint: null means unknown, never closed; a studio has one open access, so the newest page always has it.
+export async function supportStillOpen(studioId: string, sessionId: string): Promise<boolean | null> {
+  const history = await readSupportHistory(studioId, null);
+  return history && history.sessions.some((session) => session.id === sessionId && session.state === "open");
 }
 
 // Security: the command alone decides if a part may be read, and writes down that it was opened.

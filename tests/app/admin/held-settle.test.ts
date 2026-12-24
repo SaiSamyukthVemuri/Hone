@@ -95,6 +95,7 @@ describe("settling a payment on hold from Admin", () => {
   it("a failed last part is a failure in the audit list, stays listed after a reload, and leaves the list once repaired", async () => {
     h.recorded = new Error("no answer");
     await ask();
+    h.held = false;
     expect(h.audit.map((row) => row.outcome)).toEqual(["started", "failed"]);
     expect(await unfinished()).toEqual([expect.objectContaining({ attempt: ATTEMPT, name: "Example", studioId: STUDIO })]);
     await recordHeldAgainAction(ATTEMPT);

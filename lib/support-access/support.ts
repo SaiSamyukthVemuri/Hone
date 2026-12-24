@@ -1,10 +1,11 @@
 import type { StatusTone } from "@/components/ui/status-pill";
 
 export const SUPPORT_PARTS = {
-  schedule: { label: "Schedule", shows: "Appointment times, status, service and practitioner. No client names." },
+  schedule: { label: "Schedule", shows: "Appointment times, length, status and practitioner." },
   settings: { label: "Services and settings", shows: "Services, prices, opening hours, booking and message settings." },
   messages: { label: "Messages sent", shows: "What kind of email or text went out, when, and if it arrived. No recipients and no text." },
 } as const;
+export const TYPED_NAMES = "Names the studio typed itself, such as service names, appear as written.";
 export type SupportPart = keyof typeof SUPPORT_PARTS;
 export const PART_KEYS = Object.keys(SUPPORT_PARTS) as SupportPart[];
 export const isSupportPart = (value: unknown): value is SupportPart => typeof value === "string" && Object.hasOwn(SUPPORT_PARTS, value);
@@ -39,7 +40,9 @@ export type SupportSession = {
   answeredAt: string | null;
   endsAt: string | null;
   stoppedAt: string | null;
-  stoppedBy: "studio" | "hone" | null;
+  answeredBy: string | null;
+  stoppedBy: string | null;
+  stoppedSide: "studio" | "hone" | null;
   views: { part: SupportPart; at: string }[];
 };
 export type SupportHistory = { sessions: SupportSession[]; more: boolean };
@@ -55,10 +58,12 @@ export function supportHistory(data: unknown): SupportHistory {
     const id = text(row.id), operator = text(row.operator), reason = text(row.reason), askedAt = text(row.asked_at), answerBy = text(row.answer_by);
     if (!id || !operator || !reason || !askedAt || !answerBy || !isSupportLength(minutes) || !Object.hasOwn(SUPPORT_STATES, state)
       || !Array.isArray(parts) || !parts.every(isSupportPart) || !Array.isArray(views)) throw new Error("support_history_unreadable");
+    const answeredAt = text(row.answered_at), stoppedAt = text(row.stopped_at), answeredBy = text(row.answered_by), stoppedBy = text(row.stopped_by);
+    if (!answeredAt !== !answeredBy || !stoppedAt !== !stoppedBy) throw new Error("support_history_unreadable");
     return {
       id, operator, reason, askedAt, answerBy, minutes, parts, state: state as SupportState,
-      answeredAt: text(row.answered_at), endsAt: text(row.ends_at), stoppedAt: text(row.stopped_at),
-      stoppedBy: row.stopped_side === "studio" || row.stopped_side === "hone" ? row.stopped_side : null,
+      answeredAt, answeredBy, endsAt: text(row.ends_at), stoppedAt, stoppedBy,
+      stoppedSide: row.stopped_side === "studio" || row.stopped_side === "hone" ? row.stopped_side : null,
       views: (views as { part: SupportPart; at: string }[]).map(({ part, at }) => ({ part, at })),
     };
   });
