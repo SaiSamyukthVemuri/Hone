@@ -1,6 +1,6 @@
-// Constraint: DRAFT until the owner of Hone approves it; the version is stored with each acceptance.
+// Constraint: a name for the test site only; the wording is still a draft and this name never goes to main.
 // Constraint: shown to studio owners only, never on a client's price, portal or receipt.
-export const PLATFORM_FEE_WORDING_VERSION = "draft-2026-12-23";
+export const PLATFORM_FEE_WORDING_VERSION = "test-site-2026-12-24";
 export const PLATFORM_FEE_HEADING = "Hone's 0.5% transaction fee on card payments";
 export const platformFeeSummary = (currency: "usd" | "cad"): string =>
   `Your studio pays Hone 0.5% of each treatment payment it takes by card through Hone, including any tax on the treatment. For a payment of $100.00 ${currency.toUpperCase()}, that is $0.50 ${currency.toUpperCase()}.`;
