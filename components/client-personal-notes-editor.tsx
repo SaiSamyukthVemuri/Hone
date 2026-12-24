@@ -1,7 +1,9 @@
 "use client";
 
 import { useActionState, useRef, useState } from "react";
+import { unstable_rethrow } from "next/navigation";
 import { useFormStatus } from "react-dom";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import { PROFILE_TEXT_ACTION } from "@/components/profile-panel";
 import {
   insertBullet,
@@ -22,6 +24,9 @@ export type PersonalNotesActionState =
   | { status: "error"; message: string };
 
 const INITIAL_STATE: PersonalNotesActionState = { status: "idle" };
+
+// Constraint: React resets the form after every action, and its own onReset does not run then.
+const keepTypedText = (form: HTMLFormElement | null) => form?.addEventListener("reset", (event) => event.preventDefault());
 
 export function ClientPersonalNotesEditor({
   clientId,
@@ -57,8 +62,13 @@ export function ClientPersonalNotesEditor({
       if (!formData.has("private_warnings") && draft !== null) {
         formData.set("private_warnings", draft);
       }
-      const r = await action(formData);
-      if (!r.ok) return { status: "error", message: r.error };
+      try {
+        const r = await action(formData);
+        if (!r.ok) return { status: "error", message: r.error };
+      } catch (error) {
+        unstable_rethrow(error);
+        return { status: "error", message: actionFailureMessage(error, "The notes did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
+      }
       const sent = formData.get("personal_notes");
       if (typeof sent === "string") setSavedNotes(sent);
       setEditing(false);
@@ -105,6 +115,7 @@ export function ClientPersonalNotesEditor({
   return (
     <form
       action={formAction}
+      ref={keepTypedText}
       className="flex flex-col gap-4 rounded-lg border border-line bg-surface p-4 md:px-5 md:py-[18px]"
     >
       <input type="hidden" name="client_id" value={clientId} />

@@ -12,7 +12,8 @@ import { discardKey, latestDraft, subscribeSaved, type DraftActions } from "@/li
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, targetFor, type NoteDraftFields, type NoteDraftKey, type StoredNoteDraft } from "@/lib/note-drafts/types";
 import { useFormStatus } from "react-dom";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import { draftSavedElsewhere } from "@/lib/note-drafts/saved-elsewhere";
 import { formatClinicalDate } from "@/lib/clinical-notes/clinical-date";
 import { authorLabel } from "@/lib/attribution";
@@ -558,6 +559,9 @@ function NoteForm({
           return { status: "idle" };
         }
         return { status: "error", code: result.code, message: result.error };
+      } catch (error) {
+        unstable_rethrow(error);
+        return { status: "error", code: "unknown", message: actionFailureMessage(error, "The note did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
       } finally {
         draft.endOp();
         onBusy(false);
