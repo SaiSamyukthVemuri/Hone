@@ -108,8 +108,8 @@ describe("a NEW area saved on MultiPlex after Thermolysis was typed (M1, M2)", (
     expect((sent.areas as Array<{ area: string }>).map((a) => a.area), "the chosen area travels").toContain("Chin");
   });
 });
-describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioural)", () => {
-  it("a legacy pill click sets the draft's mode while the preference write is still settling (the kind is still native): the create still carries NO mode", async () => {
+describe("leaving MultiPlex by a legacy pill (M1, behavioural)", () => {
+  it("no preference write holds the switch any more (Sam, 17 Dec): Blend returns to the existing xCell workflow and the create is a consistent legacy one", async () => {
     await mount();
     await openPanel();
     await pick("legacy:xcell");
@@ -121,20 +121,15 @@ describe("Save pressed while the leave-MultiPlex request is HELD (M1, behavioura
     await setValue(delay!, "0.55");
     expect(delay!.value).toBe("0.55");
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "27.12 MHz")!);
-    actions.rememberMachineSelectionAction.mockImplementationOnce(() => new Promise(() => undefined) as never);
     await chooseMultiplex(host!);
     await click(pill("Blend"));
     await click(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent?.trim() === "Chin")!);
     await click(host!.querySelector('[data-testid="save-treatment-area"]'));
     expect(blockActions.createTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
-    const sent = (blockActions.createTreatmentAreaWithEntryAction.mock.calls[0] as unknown[])[0] as Record<string, unknown> & { readings: Record<string, unknown> };
-    expect(sent.mode, "M1: the held request cannot leak the legacy mode into a native create").toBeNull();
-    expect(sent.apilusModality).toBeNull();
-    expect(sent.machineFrequency, "the parked frequency restored by the Blend click is not sent under a native machine").toBeNull();
-    expect(sent.energyLevel).toBeNull();
-    expect(sent.readings.pulseDelaySeconds, "a typed non-default pulse delay is not sent under a native machine").toBeNull();
-    expect(sent.readings.pulseCount, "the raised pulse count is not sent under a native machine").toBeNull();
-    expect(sent.readings.thermolysisIntensityPercent).toBeNull();
+    const sent = (blockActions.createTreatmentAreaWithEntryAction.mock.calls[0] as unknown[])[0] as Record<string, unknown>;
+    expect(sent.machineIdentity, "the existing xCell workflow, no native unit").toEqual({ machineId: null, modeKey: null, profileId: "dectro-apilus:xcell" });
+    expect(sent.mode, "the legacy mode travels only with the legacy identity").toBe("blend");
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
   });
 });
 describe("what is parked belongs to ONE identity: unit, profile, version AND mode (M7, M9)", () => {

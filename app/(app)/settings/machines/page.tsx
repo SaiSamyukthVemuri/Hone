@@ -22,6 +22,9 @@ import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { isPublicationGated } from "@/lib/machines/published-offer";
 import { machineAvailability } from "@/lib/machines/studio-machines-draft";
 import type { StudioMachineRow } from "@/components/machines/studio-machines-form";
+import { StudioDefaultMachineForm, type DefaultMachineUnit } from "@/components/machines/studio-default-machine-form";
+import { readStudioDefaultUnit } from "@/lib/machines/studio-default-unit";
+import { saveStudioDefaultMachineAction } from "./default-machine-actions";
 
 export default async function MachineSettingsPage() {
   const { practitioner, studio } = await requirePractitionerWithStudio();
@@ -31,6 +34,7 @@ export default async function MachineSettingsPage() {
   }
 
   const switches = await readStudioMachineSwitches(studio.id, studioMachineRpc);
+  const defaultUnit = await readDefaultMachine(studio.id, switches.kind === "on" ? switches.settings.enabled : null);
 
   return (
     <div className="space-y-6">
@@ -46,13 +50,56 @@ export default async function MachineSettingsPage() {
           models={await studioMachineRows(studio.id)}
           initial={{ enabled: [...switches.settings.enabled], defaultModel: switches.settings.defaultModel }}
           save={saveStudioMachinesAction}
+          defaultUnitName={defaultUnit?.units?.find((u) => u.deviceId === defaultUnit.unitId)?.displayName ?? null}
         />
       ) : switches.kind === "failed" ? (
         <p className="text-sm text-red-700 dark:text-red-400" data-testid="studio-machines-unavailable">Your machine settings could not be loaded just now. Please reload the page.</p>
       ) : null}
 
       {switches.kind === "off" && await legacyRegistration(studio.id)}
+
+      {defaultUnit && <DefaultMachineSection {...defaultUnit} />}
     </div>
+  );
+}
+
+type DefaultMachine = { units: DefaultMachineUnit[] | null; unitId: string | null; unitName: string | null };
+
+async function readDefaultMachine(studioId: string, enabledModels: ReadonlyArray<string> | null): Promise<DefaultMachine | null> {
+  const read = await readStudioDefaultUnit(studioId, studioMachineRpc);
+  if (read.kind === "absent") return null;
+  const db = (await createClient()) as unknown as MachineDb;
+  const listed = await listStudioMachines(db, studioId);
+  if (read.kind === "failed" || !listed.ok) return { units: null, unitId: null, unitName: null };
+  const switched = new Set<string>(STUDIO_MACHINE_MODELS.map((m) => m.modelId));
+  const units = listed.value
+    .filter((m) => enabledModels === null || !switched.has(m.profileId) || enabledModels.includes(m.profileId))
+    .map((m) => ({ deviceId: m.deviceId, displayName: m.displayName }));
+  return { units, unitId: read.unitId, unitName: listed.value.find((m) => m.deviceId === read.unitId)?.displayName ?? null };
+}
+
+function DefaultMachineSection({ units, unitId, unitName }: DefaultMachine) {
+  return (
+    <section aria-labelledby="default-machine-heading" data-testid="studio-default-machine">
+      <h3 id="default-machine-heading" className="text-sm font-semibold">
+        Default machine
+      </h3>
+      <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+        New treatments open on this machine unless you chose another in this visit. Treatments already charted keep their machine.
+      </p>
+      {units === null ? (
+        <p className="mt-2 text-sm text-red-700 dark:text-red-400" data-testid="studio-default-machine-unavailable">
+          Your default machine could not be loaded just now. Please reload the page.
+        </p>
+      ) : (
+        <StudioDefaultMachineForm
+          units={units}
+          initial={unitId}
+          initialName={unitName}
+          save={saveStudioDefaultMachineAction}
+        />
+      )}
+    </section>
   );
 }
 

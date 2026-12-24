@@ -16,3 +16,7 @@ export function preselectOnlyChoice(
   if (legacyOffered) return null;
   return { kind: "native", deviceId: natives[0].device.deviceId };
 }
+
+export function newAreaPreselect(studioDefault: Preselect, sole: Preselect): Preselect {
+  return studioDefault ?? sole;
+}

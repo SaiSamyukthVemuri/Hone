@@ -50,8 +50,8 @@ describe("the connected layer hands the panel a preselect only when nothing else
   it("control: a new area in New view with one usable unit and nothing else chosen gets the unit", async () => {
     expect(await only({})).toEqual({ kind: "native", deviceId: "u1" });
   });
-  it("Current view: never", async () => {
-    expect(await only({ view: "current" })).toBeNull();
+  it("Current view: the sole machine is chosen too (Sam, 17 Dec: a sole eligible machine is used automatically)", async () => {
+    expect(await only({ view: "current" })).toEqual({ kind: "native", deviceId: "u1" });
   });
   it("a held area (the practitioner already typed charting values): never", async () => {
     expect(await only({ props: { holdAutoSelect: true } })).toBeNull();
