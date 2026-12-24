@@ -27,14 +27,15 @@ const transport = {
   },
 };
 
-let clientRow: { email: string | null; archived_at: string | null } | null;
+let clientRow: { email: string | null; pending_email?: string | null; archived_at: string | null } | null;
+let clientReadError: { code: string } | null = null;
 const filters: Array<[string, unknown]> = [];
 const admin = {
   from(table: string) {
     const chain = {
       select: () => chain,
       eq: (col: string, v: unknown) => { filters.push([col, v]); return chain; },
-      maybeSingle: async () => ({ data: table === "clients" ? clientRow : null, error: null }),
+      maybeSingle: async () => clientReadError ? { data: null, error: clientReadError } : { data: table === "clients" ? clientRow : null, error: null },
     };
     return chain;
   },
@@ -65,6 +66,7 @@ function run(env: NodeJS.ProcessEnv | undefined, over: Partial<Studio> = {}) {
 beforeEach(() => {
   sent = [];
   filters.length = 0;
+  clientReadError = null;
   clientRow = { email: "client@example.invalid", archived_at: null };
 });
 
@@ -119,6 +121,20 @@ describe("client self-cancel confirmation: when activated", () => {
     }
     clientRow = null;
     expect(await run(ON)).toBe("no_client");
+    expect(sent).toEqual([]);
+  });
+
+  it("a client whose address is still pending is emailed there, and a confirmed address wins", async () => {
+    clientRow = { email: null, pending_email: "pending@example.invalid", archived_at: null };
+    expect(await run(ON)).toBe("sent");
+    clientRow = { email: "client@example.invalid", pending_email: "pending@example.invalid", archived_at: null };
+    expect(await run(ON)).toBe("sent");
+    expect(sent.map((m) => m.to)).toEqual(["pending@example.invalid", "client@example.invalid"]);
+  });
+
+  it("an unreadable client row is reported as unconfirmed, not as no client", async () => {
+    clientReadError = { code: "57014" };
+    expect(await run(ON)).toBe("unconfirmed");
     expect(sent).toEqual([]);
   });
 

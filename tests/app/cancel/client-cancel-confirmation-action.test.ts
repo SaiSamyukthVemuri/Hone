@@ -128,7 +128,7 @@ const emails: Array<{ to: string }> = [];
 const failFor = new Set<string>();
 vi.mock("@/lib/email/send-appointment", () => ({ sendCancellationEmail: async (p: { to: string }) => { emails.push({ to: p.to }); return failFor.has(p.to) ? { ok: false, error: "x", retryable: true } : { ok: true }; } }));
 const confirmations: Array<Record<string, unknown>> = [];
-const confirm = { mode: "sent" as "sent" | "throw" | "refused" };
+const confirm = { mode: "sent" as "sent" | "throw" | "refused" | "unconfirmed" | "disabled" | "no_email" };
 vi.mock("@/lib/email/client-cancel-confirmation", () => ({
   sendClientSelfCancelConfirmation: async (a: Record<string, unknown>) => {
     confirmations.push(a);
@@ -182,6 +182,21 @@ describe("client self-cancel confirmation: wiring in the public cancel action", 
     expect(r).toEqual({ ok: true });
     expect(emails).toHaveLength(1);
     expect(JSON.stringify(alerts)).not.toMatch(/PRIVATE/);
+  });
+
+  it.each([["refused", "refused"], ["unconfirmed", "unconfirmed"], ["throw", "exception"]] as const)("a client confirmation that is %s raises one alert naming the appointment, and the cancel still succeeds", async (mode, outcome) => {
+    confirm.mode = mode;
+    expect(await publicCancelAppointmentAction(cancelForm())).toEqual({ ok: true });
+    expect(alerts).toEqual([expect.objectContaining({
+      severity: "warning", event: "client_cancel_confirmation_unconfirmed", studioId: STUDIO, appointmentId: APPT,
+      safeDetails: { channel: "email", recipient_role: "client", outcome },
+    })]);
+  });
+
+  it.each(["sent", "disabled", "no_email"] as const)("a client confirmation that is %s raises no alert", async (mode) => {
+    confirm.mode = mode;
+    await publicCancelAppointmentAction(cancelForm());
+    expect(alerts).toEqual([]);
   });
 
   it("the owner email failing does not stop the client confirmation", async () => {
