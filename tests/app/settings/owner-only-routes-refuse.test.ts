@@ -75,6 +75,8 @@ const loaders: Record<string, () => Promise<PageModule>> = {
   "import/page.tsx": () => import("@/app/(app)/settings/import/page"),
   "data/page.tsx": () => import("@/app/(app)/settings/data/page"),
   "calendar/display/page.tsx": () => import("@/app/(app)/settings/calendar/display/page"),
+  "messages/email-templates/page.tsx": () => import("@/app/(app)/settings/messages/email-templates/page"),
+  "messages/page.tsx": () => import("@/app/(app)/settings/messages/page"),
 };
 const ROOT = path.join(process.cwd(), "app/(app)/settings");
 const OWNER_ONLY_ROUTES: Record<string, string> = {
@@ -120,6 +122,8 @@ const OWNER_ONLY_ROUTES: Record<string, string> = {
   "/settings/import": "import/page.tsx",
   "/settings/data": "data/page.tsx",
   "/settings/calendar/display": "calendar/display/page.tsx",
+  "/settings/messages/email-templates": "messages/email-templates/page.tsx",
+  "/settings/messages": "messages/page.tsx",
 };
 const PRACTITIONER_ROUTES = [
   "settings/page.tsx",

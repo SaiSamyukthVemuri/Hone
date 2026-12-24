@@ -68,6 +68,7 @@ export type Studio = {
   postcare_review_prompt_text: string | null;
   postcare_contact_email: string | null;
   postcare_delivery_mode?: "manual" | "auto_on_complete";
+  email_templates_activated_at?: string | null;
   notify_practitioner_on_new_booking: boolean;
   cancellation_policy_text: string | null;
   no_show_policy_text: string | null;
@@ -307,6 +308,8 @@ export type Appointment = {
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;
   postcare_email_claimed_at: string | null;
+  postcare_override_text?: string | null;
+  postcare_skipped_at?: string | null;
   postcare_email_failed_at: string | null;
   postcare_email_last_error: string | null;
   postcare_email_last_attempt_at: string | null;

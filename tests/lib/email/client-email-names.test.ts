@@ -201,6 +201,10 @@ describe("every caller hands its existing admin client to the sender", () => {
     ["app/(app)/calendar/actions.ts", "sendCancellationEmail", 1], ["app/(app)/calendar/actions.ts", "sendBookingConfirmationToClient", 1], ["app/(app)/calendar/actions.ts", "sendBookingNotificationToPractitioner", 1],
     ["app/cancel/[token]/actions.ts", "sendCancellationEmail", 1], ["app/reschedule/[token]/actions.ts", "sendBookingConfirmationToClient", 1],
   ];
+  it("the reminder cron hands its admin client to the reminder sender", () => {
+    const src = code2("app/api/cron/appointment-reminders/route.ts");
+    expect([...src.matchAll(/result = await sendFn\(\{\s*nameReader: admin,/g)].length).toBe(1);
+  });
   for (const [file, fn, n] of CALLERS) {
     it(`${file}: ${fn}(...) passes nameReader`, () => {
       const src = code2(file);
@@ -209,3 +213,20 @@ describe("every caller hands its existing admin client to the sender", () => {
     });
   }
 });
+
+describe("intake and portal senders are handed the client to name", () => {
+  const strip = (p: string) => readFileSync(p, "utf8");
+  it("both intake request sends pass the client as recipient", () => {
+    const src = strip("app/(app)/clients/[id]/intake/actions.ts");
+    expect([...src.matchAll(/sendIntakeUpdateRequestToClient\(\{[^}]*recipient: \{ clientId: auth\.client\.id, storedName: auth\.client\.name, nameReader: createAdminClient\(\) \}/g)].length).toBe(2);
+  });
+  it("the reminder cron passes the client to the intake reminder", () => {
+    const src = strip("app/api/cron/appointment-reminders/route.ts");
+    expect(src).toMatch(/sendIntakeReminderToClient\(\{[^}]*recipient: \{ clientId: appt\.client_id, storedName: appt\.client\.name, nameReader: admin \}/);
+  });
+  it("the portal message passes the client", () => {
+    const src = strip("app/(app)/clients/[id]/portal-messages-actions.ts");
+    expect(src).toMatch(/portalMessageEmail\(studio, portalLoginUrl, undefined, \{ clientId, storedName: client\.name, nameReader: admin \}\)/);
+  });
+});
+

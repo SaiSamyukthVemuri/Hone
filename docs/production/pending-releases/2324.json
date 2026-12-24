@@ -1,0 +1,8 @@
+{
+  "pr": 2324,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0506_studio_email_templates.sql", "supabase/migrations/0511_aftercare_per_service_and_visit.sql"],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The template editor and the service and visit aftercare controls read and write what 0506 and 0511 add, so both must be applied before this deploys.",
+  "release_receipt": "01-ops/2324-release-receipt.json"
+}

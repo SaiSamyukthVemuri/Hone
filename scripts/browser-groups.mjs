@@ -213,6 +213,7 @@ export const BROWSER_GROUPS = {
       "quick-import.spec.ts",
       "welcome-email-admin.spec.ts",
       "consent-templates-feedback.spec.ts",
+      "email-template-two-tabs.spec.ts",
       "admin-nav-feedback.spec.ts",
       "availability-hours-editor.spec.ts",
       "availability-feedback.spec.ts",

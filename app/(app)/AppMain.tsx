@@ -12,7 +12,7 @@ export function AppMain({ children }: { children: React.ReactNode }) {
   const wide = calendarUsesFullWidth(pathname);
   const contained = path === "/clients"
     ? CLIENT_DIRECTORY_MAIN
-    : path === "/dashboard" || path === "/records" || path === WAITLIST_PATH
+    : path === "/dashboard" || path === "/records" || path === WAITLIST_PATH || path === EMAIL_TEMPLATES_PATH
     ? "mx-auto max-w-[86rem] px-4 py-6 md:px-8 md:py-8"
     : isClientProfilePath(path)
       ? CLIENT_PROFILE_MAIN
@@ -27,6 +27,9 @@ export function AppMain({ children }: { children: React.ReactNode }) {
     </>
   );
 }
+
+// Constraint: the email editor needs room for controls beside a full-width email preview.
+const EMAIL_TEMPLATES_PATH = "/settings/messages/email-templates";
 
 export const CLIENT_DIRECTORY_MAIN = "mx-auto max-w-[1290px] px-4 py-6 md:px-8 md:py-[34px]";
 

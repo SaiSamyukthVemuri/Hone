@@ -1,5 +1,6 @@
 import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
 import { NextResponse } from "next/server";
+import { clientDeliveryEmail } from "@/lib/clients/delivery-email";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
@@ -15,6 +16,7 @@ import {
   type ClaimableEmailType,
   type EmailSendResult,
 } from "@/lib/email/send-appointment";
+import { sendStudioContact } from "@/lib/email/render/send-data";
 import {
   generateIntakeLinkUrl,
   stampIntakeLinkIssued,
@@ -142,9 +144,8 @@ async function loadAppointmentsForWindow(opts: {
   }));
 }
 
-// Constraint: a first-visit client kept under pending_email (0471) is reminded at that address.
 function withDeliveryEmail(client: Joined["client"]): Joined["client"] {
-  return client && { ...client, email: client.email ?? client.pending_email ?? null };
+  return client && { ...client, email: clientDeliveryEmail(client) };
 }
 
 type RunStats = {
@@ -417,6 +418,7 @@ async function sendReminderPass(opts: {
     const sendFn =
       opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
     result = await sendFn({
+      nameReader: admin,
       appointment: appt,
       service: appt.service,
       studio: appt.studio,
@@ -431,12 +433,19 @@ async function sendReminderPass(opts: {
   } else {
     result = await sendIntakeReminderToClient({
       kind: opts.kind,
+      studioId: appt.studio_id,
       appointmentId: appt.id,
       clientEmail: appt.client.email,
       studioName: appt.studio.name,
+      studioContact: sendStudioContact(appt.studio),
       startsAt: new Date(appt.starts_at),
+      endsAt: new Date(appt.ends_at),
+      durationMinutes: appt.duration_minutes,
+      serviceName: appt.service?.name ?? null,
+      practitionerName: clientFacingPractitionerName(appt.practitioner),
       timezone: appt.studio.timezone,
       intakeUrl: intakeUrl as string,
+      recipient: { clientId: appt.client_id, storedName: appt.client.name, nameReader: admin },
     });
   }
 

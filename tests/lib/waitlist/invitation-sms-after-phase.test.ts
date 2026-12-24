@@ -186,3 +186,16 @@ describe("the invitation text and the Server Action's request phase", () => {
     });
   });
 });
+describe("the invitation email and the studio's location", () => {
+  it("hands the email the studio's address and who may see it, so a published address line can render", async () => {
+    getCurrentPractitionerWithStudio.mockResolvedValue({
+      practitioner: { role: "owner", user_id: "user-1" },
+      studio: { id: "studio-1", name: "Sample Studio", timezone: "America/Vancouver", slug: "sample", address: "12 Sample Lane", address_visibility: "both" },
+    });
+    sendWaitlistInvitationEmail.mockResolvedValue({ disposition: { delivered: "yes", providerAttempted: true }, log: {} });
+    const request = openRequest();
+    request.requestStore.phase = "action";
+    await request.run(() => invite());
+    expect(sendWaitlistInvitationEmail.mock.calls[0]![0].studio).toMatchObject({ address: "12 Sample Lane", address_visibility: "both" });
+  });
+});

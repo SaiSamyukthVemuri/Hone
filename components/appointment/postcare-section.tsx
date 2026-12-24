@@ -1,6 +1,8 @@
 import { buildPostcareEmail } from "@/lib/email/templates/postcare";
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import { PostcareSendButton } from "@/app/(app)/calendar/PostcareSendButton";
+import { VisitAftercareControl } from "@/components/appointment/visit-aftercare-control";
+import type { VisitAftercareView } from "@/lib/postcare/visit-aftercare";
 
 export function PostcareSection(props: {
   appointmentId: string;
@@ -24,6 +26,7 @@ export function PostcareSection(props: {
   isOwner: boolean;
   clientEmail?: string | null;
   appointmentStatus: string | null;
+  visit?: VisitAftercareView | null;
 }) {
   const preview = buildPostcareEmail({
     clientName: props.clientName,
@@ -58,6 +61,9 @@ export function PostcareSection(props: {
           Consultations sometimes include a short electrolysis test
           treatment. Send postcare only if treatment was performed.
         </p>
+      )}
+      {hasClientEmail && props.visit?.editable && !props.postcareEmailSentAt && (
+        <VisitAftercareControl appointmentId={props.appointmentId} view={props.visit} />
       )}
       {!hasClientEmail ? (
         <p
