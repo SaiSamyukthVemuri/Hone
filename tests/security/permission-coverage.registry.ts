@@ -232,6 +232,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     dismissAttentionAction: "staff",
     restoreAttentionAction: "staff",
   },
+  "app/(app)/dashboard/choice-actions.ts": {
+    chooseTodayViewAction: "staff",
+    chooseOverviewAction: "staff",
+    chooseAttentionAction: "staff",
+  },
   "app/(app)/dashboard/onboarding-actions.ts": {
     setOnboardingStepAction: "owner?(requireOnboardingOwner)",
     acknowledgeWelcomeAction: "owner?(requireOnboardingOwner)",
@@ -551,11 +556,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/admin/ops-alerts/actions.ts": {
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
     resolveOpsAlertAction: "not_staff(platform_admin)+admin",
-  },
-  "app/admin/rollouts/actions.ts": {
-    setRolloutModeAction: "not_staff(platform_admin)",
-    addPilotStudioAction: "not_staff(platform_admin)",
-    removePilotStudioAction: "not_staff(platform_admin)",
   },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
@@ -926,7 +926,6 @@ export const RPC_NAMES: readonly string[] = [
   "join_new_client_waitlist_with_phone_and_sms_answer",
   "latest_setup_for_client",
   "list_dismissed_attention",
-  "list_platform_rollout",
   "list_waitlist_times_feedback",
   "mark_appointment_complete",
   "mark_appointment_no_show",
@@ -1237,7 +1236,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   join_new_client_waitlist_with_phone_and_sms_answer: "--sD",
   latest_setup_for_client: "-u-I",
   list_dismissed_attention: "-u-D",
-  list_platform_rollout: "--sD",
   list_waitlist_times_feedback: "--sD",
   mark_appointment_complete: "--sD",
   mark_appointment_no_show: "--sD",
@@ -1413,7 +1411,6 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   // Read: runs as the SIGNED-IN user; the machine switches settings code (lib/machines/studio-machine-settings.ts) names get_studio_machine_choices / set_studio_machine_model / set_studio_machine_default through it, and the database re-checks an active owner (or practitioner for the read).
   "lib/machines/studio-machine-rpc.ts",
   "lib/platform-leads/alert-delivery.ts",
-  "lib/rollouts/admin-commands.ts",
   "lib/rollouts/charting-rollout.ts",
   "lib/waitlist/followups-owner.ts",
   "lib/waitlist/invitation-booking-summary-read.ts",

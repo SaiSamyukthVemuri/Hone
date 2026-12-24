@@ -13,6 +13,7 @@ import {
   sql,
 } from "../e2e/helpers/seed";
 import { ensureLastVisitDetailsOpen } from "../e2e/helpers/last-visit-details";
+import { openVisit } from "../e2e/helpers/today-row";
 
 // RECORDED ACCEPTANCE WALKTHROUGH for the dashboard visit workflow (#1775), on desktop and on a phone.
 // FAKE STRIPE LANE ONLY: this file lives under e2e-payment/, whose config starts the app with the server-only fake
@@ -89,7 +90,9 @@ for (const screen of SCREENS) {
       await expect(row(page)).toBeVisible();
 
       await test.step("1. Last visit details opens once and shows the settings and the notes", async () => {
-        await expect(row(page).getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for today ${PLAN}`);
+        await openVisit(row(page));
+        await expect(row(page).getByTestId("dashboard-prep-remember")).toBeVisible();
+        await expect(row(page).getByTestId("dashboard-prep-remember")).toHaveText(`From last visit, for this visit ${PLAN}`);
         const toggle = row(page).getByRole("button", { name: /^Last visit details for / });
         await ensureLastVisitDetailsOpen(toggle);
         const full = row(page).getByTestId("dashboard-memory-full");
@@ -162,6 +165,7 @@ for (const screen of SCREENS) {
       });
 
       await test.step("5. Rebook goes to the full calendar and returns to the same row with the next appointment", async () => {
+        await openVisit(row(page));
         await row(page).getByRole("link", { name: "Rebook", exact: true }).click();
         await expect(page).toHaveURL((u) => u.pathname === "/calendar" && u.searchParams.get("rebook") === appointmentId);
         const nextWeek = addDays(todayInTz(tz), 7);
@@ -190,6 +194,7 @@ for (const screen of SCREENS) {
         await expect(page).toHaveURL((u) => u.pathname === "/dashboard" && u.hash === `#appointment-${appointmentId}`);
         const visits = await getClientAppointmentsWithPractitioner(studio.studioId, clientId);
         const next = visits.find((v) => v.id !== appointmentId)!;
+        await openVisit(row(page));
         await expect(row(page).locator(`a[href="/calendar/${next.id}"]`)).toBeVisible();
         await shot(page, "5b-back-on-the-row");
 

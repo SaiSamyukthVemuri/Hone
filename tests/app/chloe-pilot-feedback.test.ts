@@ -160,11 +160,14 @@ describe("5. dashboard: worklist first", () => {
     // Part 2B: the four To-do sub-sections became one list.
     const attention = DASH.indexOf("<NeedsAttentionSection");
     const booking = DASH.indexOf("<BookingSetupCard");
-    const birthdays = DASH.indexOf("<BirthdaysThisMonth");
+    // Owner, 24 Dec 2026: birthdays stand in one row between the greeting and Today.
+    const birthdays = DASH.indexOf("<BirthdaysPlace");
     expect(today).toBeGreaterThan(-1);
-    for (const later of [snapshot, attention, booking, birthdays]) {
+    for (const later of [snapshot, attention, booking]) {
       expect(later).toBeGreaterThan(today);
     }
+    expect(birthdays).toBeGreaterThan(DASH.indexOf("<DashboardGreeting"));
+    expect(birthdays).toBeLessThan(today);
   });
 
   it("completed setup renders NOTHING; incomplete keeps the card", () => {
@@ -174,14 +177,17 @@ describe("5. dashboard: worklist first", () => {
     // AND still offers her the checklist — the footer IS that contradiction, so
     // the completed state now renders nothing at all. The derivation itself is
     // unchanged; only what a completed studio SEES changed.
-    expect(DASH).toMatch(/const setupComplete = isGettingStartedComplete\(gettingStarted\);/);
+    // Owner, 22 Dec 2026: the reminder stays only while setup is unfinished, and stands outside the overview.
+    expect(DASH).toMatch(/const stepsLeft = !onboardingV2On && signals\.nextStepSignalsAvailable && !isGettingStartedComplete\(steps\);/);
+    expect(DASH).toMatch(/if \(!bookingNeedsWords && !stepsLeft\) return null;/);
     expect(readFileSync(join(process.cwd(), "lib/onboarding/getting-started.ts"), "utf8")).toMatch(
       /return checklist\.autoTotal > 0 && checklist\.autoDone === checklist\.autoTotal;/,
     );
     // Onboarding v2 (migration 0140) supersedes this when its per-studio flag
     // is on, so the legacy card stays gated behind !onboardingV2On. On the
     // default OFF path an INCOMPLETE studio still gets its card, unchanged.
-    expect(DASH).toMatch(/\{isOwner && !onboardingV2On && !setupComplete && \(/);
+    expect(DASH).toMatch(/\{stepsLeft && \(/);
+    expect(DASH).toMatch(/\{isOwner && \(\s*<Suspense fallback=\{null\}>\s*<SetupReminders/);
     // ...and a COMPLETE one gets no footer, no card, no congratulation.
     // Comment-stripped: the page explains WHY the footer went away, and that
     // explanation quotes the retired copy. A whole-file grep would be satisfied
@@ -190,7 +196,7 @@ describe("5. dashboard: worklist first", () => {
       .filter((l) => !/^\s*\/\//.test(l))
       .join("\n")
       .replace(/\{\/\*[\s\S]*?\*\/\}/g, "");
-    expect(code).not.toMatch(/\{!onboardingV2On && setupComplete && \(/);
+    expect(code).not.toMatch(/\{!stepsLeft && \(/);
     expect(code).not.toMatch(/Setup complete\./);
     // Exactly one route link survives — the incomplete card's. The route stays
     // reachable regardless: AccountMenu and MobileMenu both link it (pinned in
@@ -204,7 +210,7 @@ describe("5. dashboard: worklist first", () => {
   it("the legacy incomplete card sits below Today; the onboarding-v2 surface sits above it", () => {
     const today = DASH.indexOf("{dayHeading(selectedDayLocal, todayLocal)}");
     // Legacy (flag-off) getting-started card is unchanged: still below Today.
-    const card = DASH.indexOf("{isOwner && !onboardingV2On && !setupComplete && (");
+    const card = DASH.indexOf("<SetupReminders");
     expect(card).toBeGreaterThan(today);
     // The onboarding-v2 pinned surface is above the fold (above Today).
     const v2 = DASH.indexOf("{onboarding && (");
