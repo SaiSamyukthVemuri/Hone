@@ -14,18 +14,27 @@ export const SUMMARY_MAX_IDS = 20;
 export const SEEN_MAX = 200;
 export const ARRIVALS_MAX = 50;
 
-export type Summary = { unread: number; ids: string[]; viewer: string };
+export const FRESH_MS = 120_000;
+
+export type FreshNotification = { id: string; type: string };
+export type Summary = { unread: number; ids: string[]; viewer: string; fresh: FreshNotification[] };
 const VIEWER = /^[0-9a-f]{16}$/;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+function parseFresh(value: unknown, ids: readonly string[]): FreshNotification[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is FreshNotification => typeof v === "object" && v !== null && ids.includes((v as FreshNotification).id) && typeof (v as FreshNotification).type === "string")
+    .map(({ id, type }) => ({ id, type }));
+}
+
 export function parseSummary(body: unknown): Summary | null {
   if (typeof body !== "object" || body === null) return null;
-  const { unread, ids, viewer } = body as { unread?: unknown; ids?: unknown; viewer?: unknown };
+  const { unread, ids, viewer, fresh } = body as { unread?: unknown; ids?: unknown; viewer?: unknown; fresh?: unknown };
   if (typeof viewer !== "string" || !VIEWER.test(viewer)) return null;
   if (typeof unread !== "number" || !Number.isInteger(unread) || unread < 0) return null;
   if (!Array.isArray(ids) || ids.length > SUMMARY_MAX_IDS || !ids.every((i) => typeof i === "string" && UUID.test(i))) return null;
-  return { unread, ids: [...new Set(ids as string[])], viewer };
+  return { unread, ids: [...new Set(ids as string[])], viewer, fresh: parseFresh(fresh, ids as string[]) };
 }
 
 export type ProbeResult =
@@ -56,7 +65,7 @@ export type LivePollerEvent =
   | { type: "baseline"; persistedUnread: number; revision: number }
   | { type: "probed"; nowMs: number; env: PollerEnv; result: ProbeResult; jitter: number; generation: number };
 
-export type LivePollerEffect = { type: "probe"; generation: number } | { type: "abort" };
+export type LivePollerEffect = { type: "probe"; generation: number } | { type: "abort" } | { type: "arrived"; viewer: string; notifications: FreshNotification[] };
 
 export function initialLivePollerState(
   persistedUnread: number,
@@ -134,7 +143,8 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
       const sameViewer = next.viewer === r.summary.viewer;
       const base = sameViewer ? next : { ...next, seen: [], arrivals: [], primed: false };
       const applied = applyIds(base, r.summary.ids);
-      return settle(
+      const arrived = r.summary.fresh.filter((n) => applied.fresh.includes(n.id));
+      const settled = settle(
         {
           ...next,
           consecutiveErrors: 0,
@@ -149,6 +159,7 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
         event.nowMs,
         event.env,
       );
+      return arrived.length ? { ...settled, effects: [...settled.effects, { type: "arrived", viewer: r.summary.viewer, notifications: arrived }] } : settled;
     }
   }
 }

@@ -1,10 +1,10 @@
-import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
-import { SUMMARY_MAX_IDS } from "@/lib/notifications/live-poller";
+import { notificationsViewer } from "@/lib/notifications/viewer";
+import { FRESH_MS, SUMMARY_MAX_IDS } from "@/lib/notifications/live-poller";
 
 export const dynamic = "force-dynamic";
 
@@ -36,7 +36,7 @@ export async function GET() {
     const { data, count, error } = await scopeNotificationsToViewer(
       supabase
         .from("practitioner_notifications")
-        .select("id", { count: "exact" })
+        .select("id, event_type, created_at", { count: "exact" })
         .eq("studio_id", identity.studio.id)
         .is("read_at", null)
         .order("created_at", { ascending: false })
@@ -45,8 +45,10 @@ export async function GET() {
       identity.practitioner.id,
     );
     if (error) return json(500, { error: "unavailable" });
-    const viewer = createHash("sha256").update(`notifications-viewer:${identity.studio.id}:${identity.practitioner.id}`).digest("hex").slice(0, 16);
-    return json(200, { unread: count ?? 0, ids: (data ?? []).map((r: { id: string }) => r.id), viewer });
+    const viewer = notificationsViewer(identity.studio.id, identity.practitioner.id);
+    const rows = (data ?? []) as { id: string; event_type: string; created_at: string }[];
+    const fresh = rows.filter((r) => Date.now() - Date.parse(r.created_at) < FRESH_MS).map((r) => ({ id: r.id, type: r.event_type }));
+    return json(200, { unread: count ?? 0, ids: rows.map((r) => r.id), viewer, fresh });
   } catch {
     return json(500, { error: "unavailable" });
   }
