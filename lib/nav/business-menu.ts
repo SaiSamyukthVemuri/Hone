@@ -7,8 +7,15 @@ export const BUSINESS_MENU_ITEMS = [
   { href: "/financials/books", label: "Books", testId: "nav-business-books", match: "section" },
 ] as const;
 
+export const COMMISSIONS_MENU_ITEM = { href: "/financials/commissions", label: "Commissions", testId: "nav-business-commissions", match: "section" } as const;
+
+export type CommissionLink = "studio" | "own" | null;
+export const MY_EARNINGS_ITEM = { href: "/earnings", label: "My earnings" } as const;
+
+export const businessMenuItems = (commissions: boolean) => (commissions ? [...BUSINESS_MENU_ITEMS, COMMISSIONS_MENU_ITEM] : BUSINESS_MENU_ITEMS);
+
 export function isBusinessPath(pathname: string | null): boolean {
   if (!pathname) return false;
   const p = pathname.length > 1 && pathname.endsWith("/") ? pathname.slice(0, -1) : pathname;
-  return p === "/dashboard/capacity" || p.startsWith("/dashboard/capacity/") || BUSINESS_MENU_ITEMS.some((i) => p === i.href || (i.match === "section" && p.startsWith(`${i.href}/`)));
+  return p === "/dashboard/capacity" || p.startsWith("/dashboard/capacity/") || businessMenuItems(true).some((i) => p === i.href || (i.match === "section" && p.startsWith(`${i.href}/`)));
 }

@@ -20,6 +20,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "studio/${studio.id}/",
   },
   {
+    path: "lib/commissions/own-source.ts",
+    purpose: "Read one practitioner's own commission records for their earnings page.",
+    why: "The records behind a shared visit can show what a colleague earns, so practitioners cannot read them through RLS. The server reads them for the signed-in person's own id only, the command checks the studio, the rollout, the owner's switch and that the person is active, and the page renders only that person's lines.",
+    scopeGuard: "signedInPractitionerId",
+  },
+  {
     path: "lib/supabase/invitation-destination.ts",
     purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
     why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",

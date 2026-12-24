@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { fileForVersion } from "./helpers/migration-state";
 
 // 0605: source contract. Behaviour is proved in tests/db/admin-console-reads-0605.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
@@ -12,7 +12,6 @@ const n = (sql: string) => normalizeSql(sql);
 const COMMANDS = ["public.hone_admin_subscriptions(uuid)", "public.hone_admin_held_purchases()", "public.hone_admin_studio_facts(uuid)"];
 
 describe("0605 what the operator's pages read", () => {
-  it("is the newest migration", () => expect(isRepoMax("0605")).toBe(true));
 
   it("both files run in their own transaction with a lock timeout", () => {
     for (const sql of [UP, DOWN]) {

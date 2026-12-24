@@ -10,6 +10,7 @@ export const GATE_RULES: readonly Rule[] = [
   [/^app\/api\/notifications|^app\/\(app\)\/notifications/, "own"],
   [/getting-started\/actions|^app\/\(app\)\/message-preview/, "settings-studio"],
   [/^app\/\(app\)\/getting-started/, "own"],
+  [/^app\/\(app\)\/earnings\//, "own"],
   [/^app\/api\/getting-started/, "settings-studio"],
 
   [/reassignOpenAppointmentAction|check-practitioner\/page|fetchEligiblePractitionersAction/, "calendar-override"],
