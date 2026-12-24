@@ -737,9 +737,13 @@ export function BlockSetupForm({
     attention: error !== null || kept.offer !== null,
     activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
   });
-  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
+  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number; keptCount: number } | null>(null);
   const [saveConfirmed, setSaveConfirmed] = useState(false);
-  useUnsavedGuard(leaveGuardArmed(dirty, saveConfirmed), (proceed, dirtyCount) => setLeaveAttempt({ proceed, dirtyCount }));
+  useUnsavedGuard(
+    leaveGuardArmed(dirty, saveConfirmed),
+    (proceed, dirtyCount, keptCount) => setLeaveAttempt({ proceed, dirtyCount, keptCount }),
+    () => kept.isKept() && (!draftRegistry.view.anyDraft || openReadings !== null),
+  );
 
   const hasSettingsToSend =
     machineDraft !== null && machineDraft.groups.length > 0;
@@ -1545,8 +1549,8 @@ export function BlockSetupForm({
     <div data-focus-editor="" className="flex flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
       <ConfirmDialog
         open={leaveAttempt !== null}
-        title={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).title}
-        description={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).description}
+        title={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).title}
+        description={leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).description}
         confirmLabel="Leave"
         cancelLabel="Stay"
         onConfirm={() => {

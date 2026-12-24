@@ -21,6 +21,7 @@ import { ChartingVisitSaveProvider, useVisitSave, type SectionResult } from "@/c
 import { EndIdentityForm } from "@/components/end-identity-form";
 import { BlockDraftScope } from "@/components/block-draft-scope";
 import { keptDraftLines } from "@/components/kept-block-draft";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { SessionBlocksView } from "@/app/(app)/clients/[id]/sessions/[sessionId]/session-blocks-view";
 import { endBlockDrafts, enterBlockDraftScope } from "@/lib/sessions/block-draft-scope";
 import { writeBlockDraft, type StoredBlockDraft } from "@/lib/sessions/block-draft-store";
@@ -364,5 +365,57 @@ describe("storage that cannot be used", () => {
     await type(TEXT);
     expect(window.location.href).not.toContain("Synthetic");
     expect(kept()[0]).not.toContain("Synthetic");
+  });
+});
+
+describe("what the leave dialog says about text this tab keeps", () => {
+  const LOST = /will be lost/;
+  const KEPT = /This tab keeps them until you come back/;
+  async function leaveDialog() {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/calendar";
+    await act(async () => { link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })); });
+    link.remove();
+    return document.querySelector('[data-testid="confirm-dialog"]')?.textContent ?? "";
+  }
+
+  it("a kept area: not saved to the chart, and what would lose it", async () => {
+    await open("new");
+    await type(TEXT);
+    const text = await leaveDialog();
+    expect(text).toMatch(/not saved to the chart/);
+    expect(text).toMatch(KEPT);
+    expect(text).toMatch(/close the tab or sign out/);
+    expect(text).not.toMatch(LOST);
+  });
+
+  it("text too long to keep will be lost, and so will text typed beside an undecided offer", async () => {
+    await open("new");
+    await type("x".repeat(120_000));
+    expect(await leaveDialog()).toMatch(LOST);
+    await leave();
+    await open("new");
+    await type(TEXT);
+    await leave();
+    await open("new");
+    await type("Newer text");
+    expect(q("kept-block-draft")).not.toBeNull();
+    expect(await leaveDialog()).toMatch(LOST);
+  });
+
+  it("a view that keeps nothing says the text will be lost", async () => {
+    await open("new", { scope: "" });
+    await type(TEXT);
+    expect(kept()).toHaveLength(0);
+    expect(await leaveDialog()).toMatch(LOST);
+  });
+
+  it("a kept area beside another unsaved entry: only the rest will be lost, whichever one asks", async () => {
+    await open("new", { extra: h(ChartLeaveGuard, { dirty: true }) });
+    await type(TEXT);
+    const text = await leaveDialog();
+    expect(text).toMatch(/2 places/);
+    expect(text).toMatch(/keeps the treatment area changes/);
+    expect(text).toMatch(/the rest will be lost/);
   });
 });

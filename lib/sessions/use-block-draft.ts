@@ -38,6 +38,7 @@ export function useBlockDraft({ key, saved, base, fields, machineKind, typed, re
   const dirty = typed || Boolean(readings?.edited);
   const [offer, setOffer] = useState<StoredBlockDraft | null | undefined>(undefined);
   const finished = useRef(false);
+  const written = useRef(false);
   const savedRef = useRef(saved);
   savedRef.current = saved;
   const keyJson = key ? JSON.stringify(key) : null;
@@ -55,14 +56,16 @@ export function useBlockDraft({ key, saved, base, fields, machineKind, typed, re
   const current = JSON.stringify({ base, machineKind, fields, ...(readings ? { readings: readings.readings, readingsOnly: !typed } : {}) });
   useEffect(() => {
     // Constraint: an offered draft stays as it was until the practitioner restores or discards it.
+    written.current = false;
     if (keyJson === null || offer !== null || finished.current) return;
     const k = JSON.parse(keyJson) as BlockDraftKey;
-    if (dirty) writeBlockDraft(k, { ...(JSON.parse(current) as Omit<StoredBlockDraft, "savedAt">), savedAt: new Date().toISOString() });
+    if (dirty) written.current = writeBlockDraft(k, { ...(JSON.parse(current) as Omit<StoredBlockDraft, "savedAt">), savedAt: new Date().toISOString() });
     else clearBlockDraft(k);
   }, [keyJson, offer, dirty, current]);
 
   return {
     offer: offer ?? null,
+    isKept: () => written.current,
     settleOffer: () => setOffer(null),
     finish: () => {
       if (!key || offer) return;

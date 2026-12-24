@@ -138,6 +138,20 @@ describe.each(CASES)("unsaved %s readings after a reload", (_, profile, mode, re
     expect(q("kept-block-draft"), "still kept until it is saved").not.toBeNull();
   });
 
+  it("the leave dialog says this tab keeps them", async () => {
+    box.ctx = context(profile, mode);
+    await open();
+    await chooseMachine();
+    await enterAll();
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/calendar";
+    await act(async () => { link.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 })); });
+    link.remove();
+    expect(kept()).toHaveLength(1);
+    expect(q("confirm-dialog")!.textContent).toMatch(/This tab keeps them until you come back/);
+    expect(q("confirm-dialog")!.textContent).not.toMatch(/will be lost/);
+  });
+
   it("on a saved area: restored into its reading form, saved only by its own Save", async () => {
     box.ctx = context(profile, mode);
     await open([block(mode)]);
