@@ -3,7 +3,7 @@
 import Link, { useLinkStatus } from "next/link";
 
 import { spinnerClasses } from "@/components/ui/spinner";
-import type { ComponentProps, ReactNode } from "react";
+import { useRef, type ComponentProps, type ReactNode } from "react";
 
 import { PRESS_TRANSITION, cx } from "./ui/control-base";
 
@@ -16,6 +16,7 @@ export type PendingLinkProps = Omit<LinkProps, "className" | "children"> & {
 };
 
 const MARK = spinnerClasses("sm");
+const ASK_AGAIN_MS = 8_000;
 
 function PendingStatus({
   pending,
@@ -58,7 +59,7 @@ function PendingLabel({
   );
 }
 
-function PendingScrim({ pendingLabel }: { pendingLabel: string }) {
+function PendingScrim({ pendingLabel, waitingMarkAt }: { pendingLabel: string; waitingMarkAt?: string }) {
   const { pending } = useLinkStatus();
   return (
     <>
@@ -67,9 +68,8 @@ function PendingScrim({ pendingLabel }: { pendingLabel: string }) {
           data-link-pending="true"
           aria-hidden="true"
           className={cx(
-            "pointer-events-none absolute inset-0 rounded-[inherit]",
-            "flex items-center justify-center",
-            "bg-white/60 dark:bg-neutral-950/60",
+            "pointer-events-none absolute flex items-center justify-center",
+            waitingMarkAt ?? "inset-0 rounded-[inherit] bg-white/60 dark:bg-neutral-950/60",
           )}
         >
           <span className={MARK} />
@@ -96,19 +96,32 @@ export function PendingLink({
   );
 }
 
+// Constraint: a link over clinical words sets waitingMarkAt, so nothing covers them while it opens.
 export function PendingContainerLink({
   children,
   className,
   pendingLabel = "Opening…",
+  waitingMarkAt,
+  onClick,
   ...rest
-}: PendingLinkProps) {
+}: PendingLinkProps & { waitingMarkAt?: string }) {
+  const askedAt = useRef(0);
   return (
     <Link
       {...rest}
+      // Constraint: Next answers a second press from a page fetched ahead, so the server is not asked again.
+      {...(waitingMarkAt && { prefetch: false })}
+      onClick={(event) => {
+        onClick?.(event);
+        if (!waitingMarkAt) return;
+        const waiting = event.currentTarget.querySelector("[data-link-pending]") !== null;
+        if (waiting && performance.now() - askedAt.current < ASK_AGAIN_MS) event.preventDefault();
+        else askedAt.current = performance.now();
+      }}
       className={cx("relative", className)}
     >
       {children}
-      <PendingScrim pendingLabel={pendingLabel} />
+      <PendingScrim pendingLabel={pendingLabel} waitingMarkAt={waitingMarkAt} />
     </Link>
   );
 }

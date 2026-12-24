@@ -2,6 +2,7 @@ import { test, expect, type Page } from "@playwright/test";
 import { seedE2eStudio, seedE2eDashboardMemoryClient } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen, closeLastVisitDetails } from "./helpers/last-visit-details";
+import { openVisit } from "./helpers/today-row";
 const T = 20_000;
 const SETTLE_MS = 3_500;
 function dashboardPath(page: Page): string {
@@ -24,6 +25,7 @@ test.describe("D1 — the Treatment Memory disclosure stays on the Dashboard", (
     ).toBeVisible({ timeout: T });
     const urlBefore = page.url();
     expect(dashboardPath(page)).toBe("/dashboard");
+    await openVisit(page.locator(`#appointment-${appointmentId}`));
     const toggle = page.getByTestId("dashboard-memory-toggle").first();
     await expect(toggle).toBeVisible({ timeout: T });
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
@@ -71,6 +73,7 @@ test.describe("D1 — the Treatment Memory disclosure stays on the Dashboard", (
     await page.goto("/dashboard");
     const row = page.locator(`#appointment-${appointmentId}`);
     const message = "Away in Ecuador February 1–28.";
+    await openVisit(row);
     await row.getByRole("button", { name: /^Add pinned note for / }).click();
     const input = row.getByRole("textbox", { name: /^Pinned note for / });
     await expect(input).toBeFocused();
