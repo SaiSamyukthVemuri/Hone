@@ -6,7 +6,7 @@ import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
 import { readBalancePreview } from "@/lib/billing/balance-preview";
-import { readOpeningPayments } from "@/lib/billing/opening-payment";
+import { readCorrectedOpenings, readOpeningPayments } from "@/lib/billing/opening-payment";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import type {
@@ -99,18 +99,6 @@ async function readBillTax(
   };
 }
 
-async function readCorrectedOpenings(supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, appointmentId: string): Promise<CorrectedRecord[] | null> {
-  const old = await supabase.from("appointment_settlements").select("id, method, amount_cents, recorded_at, superseded_by_settlement_id")
-    .eq("studio_id", studioId).eq("appointment_id", appointmentId).not("superseded_at", "is", null).order("recorded_at");
-  if (old.error) return null;
-  const rows = ((old.data ?? []) as Record<string, unknown>[]).filter((r) => String(r.method).startsWith("paid_") && num(r.amount_cents) !== null && (r.amount_cents as number) > 0);
-  if (rows.length === 0) return [];
-  const next = await supabase.from("appointment_settlements").select("id, supersede_reason").eq("studio_id", studioId).in("id", rows.map((r) => String(r.superseded_by_settlement_id)));
-  if (next.error) return null;
-  const why = new Map(((next.data ?? []) as Record<string, unknown>[]).map((r) => [String(r.id), String(r.supersede_reason ?? "")]));
-  return rows.map((r) => ({ id: String(r.id), method: r.method as ExternalMethod, amountCents: r.amount_cents as number, at: String(r.recorded_at), reason: why.get(String(r.superseded_by_settlement_id)) ?? "" }));
-}
-
 async function readFirstOpening(supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, appointmentId: string) {
   const first = await supabase.from("visit_bills").select("opening_settlement_id").eq("studio_id", studioId).eq("appointment_id", appointmentId).is("supersedes_id", null).maybeSingle();
   const id = (first.data as Record<string, unknown> | null)?.opening_settlement_id;
@@ -183,7 +171,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
       ext.push({
         kind: "external", id: r.id, method: r.method as ExternalMethod, amountCents: r.amount_cents as number,
-        state: r.state as LedgerExternal["state"], at: String(r.recorded_at), note: typeof r.note === "string" ? r.note : null,
+        state: r.state as LedgerExternal["state"], at: String(r.state === "confirmed" ? r.confirmed_at ?? r.recorded_at : r.recorded_at), note: typeof r.note === "string" ? r.note : null,
         ...(r.state === "voided" && typeof r.confirmed_at === "string" ? { correctedReason: String(r.void_reason ?? "") } : {}),
       });
     }

@@ -514,7 +514,7 @@ describe("the balance of a part payment, with split payments off", () => {
     results({ ensure_visit_balance_bill: "created", record_visit_external_payment: "recorded" });
     expect(await cash()).toMatchObject({ ok: true, code: "recorded" });
     expect(S.commandCalls.map((c) => c[0])).toEqual(["ensure_visit_balance_bill", "record_visit_external_payment"]);
-    expect(S.commandCalls[0][1]).toEqual({ p_studio_id: "11111111-1111-4111-8111-111111111111", p_appointment_id: APPT, p_expected_cents: 6300, p_livemode: false });
+    expect(S.commandCalls[0][1]).toEqual({ p_studio_id: "11111111-1111-4111-8111-111111111111", p_appointment_id: APPT, p_expected_cents: 6300, p_livemode: false, p_submission_id: SUB });
   });
   it("records nothing when the balance is no longer what was shown", async () => {
     results({ ensure_visit_balance_bill: "balance_changed" });
@@ -545,6 +545,13 @@ describe("the balance of a part payment, with split payments off", () => {
   it("refuses a card payment Stripe would refuse, before anything is prepared", async () => {
     expect(await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "0.49", submission_id: SUB, expected_currency: "cad", balance_cents: "6300" }))).toMatchObject({ ok: false, code: "card_minimum" });
     expect(S.commandCalls).toEqual([]);
+  });
+  it.each([999999, 1000000, 99999998])("sends the shown balance of %i cents with every later payment", async (cents) => {
+    results({ ensure_visit_balance_bill: "balance_changed" });
+    const out = await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "1.00", submission_id: SUB, balance_cents: String(cents) }));
+    expect(out.code).toBe("balance_changed");
+    expect(S.commandCalls).toHaveLength(1);
+    expect(S.commandCalls[0]).toEqual(["ensure_visit_balance_bill", expect.objectContaining({ p_expected_cents: cents, p_submission_id: SUB })]);
   });
   it("sends a correction once, with zero for a payment that never happened, and says what is wrong", async () => {
     results({ correct_visit_payment: "corrected" });

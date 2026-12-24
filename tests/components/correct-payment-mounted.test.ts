@@ -4,6 +4,8 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const sent: Record<string, string>[] = [];
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/app/(app)/appointment-settlement-actions", () => ({}));
 vi.mock("@/app/(app)/visit-payment-actions", () => Object.fromEntries([
   "confirmTransferAction", "sendSplitCardReceiptAction", "prepareSplitCardPaymentAction", "refundCardPaymentAction", "recordExternalPaymentAction", "refundExternalPaymentAction",
   "runSplitCardPaymentAction", "voidTransferAction", "cancelSplitCardAttemptAction", "recheckCardRefundAction", "resolveRefundReviewAction", "markRefundReviewedAction",
@@ -11,6 +13,7 @@ vi.mock("@/app/(app)/visit-payment-actions", () => Object.fromEntries([
   sent.push(Object.fromEntries(fd) as Record<string, string>);
   return { ok: true, code: "corrected", note: { tone: "ok", message: "Payment corrected." }, state: null };
 })]])));
+import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { visitBalance, type VisitLedger } from "@/lib/billing/visit-payments-core";
 
@@ -97,4 +100,33 @@ it("keeps a corrected record in the history with its reason, and counts it in no
   expect(text("split-history")).toContain("Corrected, not counted: Typed wrong");
   expect(text("split-history")).toContain("Corrected, not counted: Entered twice");
   expect(text("money-collected")).toContain("200.00");
+});
+
+it("before any later payment, the recorded payment can be corrected from the balance and from a visit marked paid", async () => {
+  mount(ledger({ externals: [], bill: { ...ledger().bill!, unsaved: true } }));
+  await click(button(/^Correct payment$/));
+  type("Amount the client really paid", "80");
+  expect(text("split-correct-effect")).toMatch(/becomes \$220\.00/);
+  act(() => root!.unmount()); document.body.innerHTML = "";
+  const host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+  const settled = (isOwner: boolean) => createElement(AppointmentSettlementControls, { appointmentId: "a", isOwner, settledMethod: "paid_cash", settledId: "s1", settledAmountCents: 30000, settledQuotedCents: 30000, currency: "cad" });
+  act(() => root!.render(settled(false)));
+  expect(button(/^Correct payment$/), "only the owner").toBeUndefined();
+  act(() => root!.render(settled(true)));
+  await click(button(/^Correct payment$/));
+  type("Amount the client really paid", "80");
+  expect(text("split-correct-effect")).toMatch(/becomes \$220\.00/);
+  type("Reason", "Typed 300 for 80");
+  await rest();
+  await click(document.querySelector('[data-testid="split-correct-save"]')!);
+  expect(sent.at(-1)).toMatchObject({ appointment_id: "a", payment_id: "s1", amount_dollars: "80", reason: "Typed 300 for 80" });
+});
+
+it("a waiting transfer has to be settled before a correction that needs its room", async () => {
+  mount(ledger({ externals: [{ kind: "external", id: "t", method: "paid_e_transfer", amountCents: 20000, state: "pending_confirmation", at: "2026-12-10T00:00:00Z", note: null }] }));
+  await click(button(/^Correct payment$/));
+  type("Amount the client really paid", "110");
+  type("Reason", "x");
+  expect(document.body.textContent).toContain("A transfer of $200.00 CAD is waiting. Confirm or cancel it first.");
+  expect(document.querySelector<HTMLButtonElement>('[data-testid="split-correct-save"]')!.disabled).toBe(true);
 });

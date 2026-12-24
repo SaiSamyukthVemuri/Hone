@@ -20,6 +20,8 @@ const CURRENT = [
   ["appointment_settlements_visit_bill_guard", "supabase/migrations/0394_visit_payment_commands.sql"],
   ["visit_external_payments_guard", "supabase/migrations/0393_visit_payment_ledger.sql"],
   ["visit_bill_reduction_tax", "supabase/migrations/0461_tax_reversal.sql"],
+  ["payment_refund_sale_tax", "supabase/migrations/0461_tax_reversal.sql"],
+  ["list_client_payment_receipts", "supabase/migrations/0501_payment_receipts.sql"],
 ] as const;
 
 describe("0622 part-paid balance release contract", () => {
@@ -43,11 +45,19 @@ describe("0622 part-paid balance release contract", () => {
     }
   });
 
-  it("changes only which fee a correction without a price adjustment keeps", () => {
-    const kept = "    else\n      new.quoted_amount_cents := coalesce(previous.quoted_amount_cents, new.quoted_amount_cents);\n";
-    const now = body(up, "preserve_settlement_fee_adjustment");
-    expect(now).toContain(kept);
-    expect(now.replace(kept, "")).toBe(body(read("supabase/migrations/0446_sale_tax.sql"), "preserve_settlement_fee_adjustment"));
+  it("changes three things about a corrected record: the fee it keeps, a payment that never happened, and the day it was received", () => {
+    let now = body(up, "preserve_settlement_fee_adjustment");
+    for (const [added, before] of [
+      ["    else\n      new.quoted_amount_cents := coalesce(previous.quoted_amount_cents, new.quoted_amount_cents);\n", ""],
+      ["\n       or new.received_at is distinct from old.received_at", ""],
+      ["      -- Zero is only ever a payment that never happened (correct_visit_payment).\n", ""],
+      ["v_amount < 0\n         or (v_amount = 0 and not (new.method like 'paid\\_%' and new.supersedes_id::text = coalesce(current_setting('hone.payment_correction', true), '')))", "v_amount <= 0"],
+      ["  if tg_op = 'INSERT' and new.received_at is not null\n     and (new.supersedes_id is null or new.supersedes_id::text is distinct from nullif(current_setting('hone.payment_correction', true), '')) then\n    raise exception 'appointment_settlements: received_at is written only by a correction' using errcode = 'check_violation';\n  end if;\n", ""],
+    ]) {
+      expect(now.split(added), added).toHaveLength(2);
+      now = now.replace(added, before);
+    }
+    expect(now).toBe(body(read("supabase/migrations/0446_sale_tax.sql"), "preserve_settlement_fee_adjustment"));
   });
 
   it("never writes a recorded payment, a studio setting or a rollout, and names every role it revokes", () => {
@@ -59,10 +69,10 @@ describe("0622 part-paid balance release contract", () => {
       "update public.visit_bills x set superseded_at = now(), superseded_by_id = v_new_bill where x.id = b.id;",
     ]);
     expect(sql).not.toMatch(/\b(update|insert into|delete from)\s+public\.(platform_rollouts|platform_rollout_studios|studios|studio_tax)/i);
-    expect(sql).toContain("revoke all privileges on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) from public, anon, service_role;");
+    expect(sql).toContain("revoke all privileges on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid) from public, anon, service_role;");
     expect(sql).toContain("revoke all privileges on function public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid) from public, anon, service_role;");
     expect(sql.match(/\bgrant\b[^;]*;/gi)).toEqual([
-      "grant execute on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) to authenticated;",
+      "grant execute on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid) to authenticated;",
       "grant execute on function public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid) to authenticated;",
     ]);
   });

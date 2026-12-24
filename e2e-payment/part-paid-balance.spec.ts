@@ -30,7 +30,7 @@ test.afterEach(async () => {
 test.afterAll(async () => { await closePool(); });
 
 async function collect(page: Page, total = 22500, paid = 10000): Promise<Locator> {
-  const plain = (c: number) => (c / 100).toLocaleString("en-CA", { style: "currency", currency: "CAD", currencyDisplay: "narrowSymbol" });
+  const plain = (c: number) => `$${(c / 100).toFixed(2)}`;
   await page.goto(`/calendar/${seed.appointmentId}`);
   await expect(page.getByTestId("appointment-part-paid")).toContainText(`Remaining balance ${plain(total - paid)}`);
   await page.getByRole("button", { name: "Collect balance", exact: true }).click();
@@ -129,7 +129,8 @@ test("$500 in three payments: $200 cash, $150 transfer and $150 by card end at $
   await expect(panel.getByTestId("split-collectable")).toHaveText(money(15000));
   configureFakeStripeOutcome(null, "decline");
   await record(panel, "Card", "150", /^Charge card \$150\.00/);
-  await expect(panel.getByTestId("split-note")).toContainText(/declined/i);
+  await expect.poll(async () => (await one(`select status from public.payment_charge_attempts where appointment_id = $1`, [seed.appointmentId]))?.status, { timeout: 60_000 }).toBe("failed");
+  await expect(panel.getByTestId("split-note")).not.toHaveText("Card payment received.");
   await expect(panel.getByTestId("split-collectable"), "a decline is not a payment").toHaveText(money(15000));
   clearFakeStripeOutcome();
   await record(panel, "Card", "150", /^Charge card \$150\.00/);

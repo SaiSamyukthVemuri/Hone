@@ -50,14 +50,15 @@ export async function getSplitStateAction(appointmentId: string): Promise<{ enab
 }
 
 // The balance of a part payment gets its bill with the first later payment, so opening checkout writes nothing.
-// Constraint: once the bill exists the first record can no longer be corrected, so a payment sure to be refused makes none.
+// Every later payment sends the balance its screen showed, so a second device with an old balance collects nothing.
 async function openBalanceBill(studioId: string, appointmentId: string, payingCents: number, formData: FormData): Promise<string | null> {
+  const submissionId = str(formData.get("submission_id"));
   const seen = str(formData.get("balance_cents"));
   if (seen === "") return null;
-  if (!/^\d{1,6}$/.test(seen)) return "invalid_input";
+  if (!/^\d{1,8}$/.test(seen)) return "invalid_input";
   if (payingCents > Number(seen)) return "exceeds_balance";
   const row = await callCommand("ensure_visit_balance_bill", {
-    p_studio_id: studioId, p_appointment_id: appointmentId, p_expected_cents: Number(seen), p_livemode: inferStripeLivemode(),
+    p_studio_id: studioId, p_appointment_id: appointmentId, p_expected_cents: Number(seen), p_livemode: inferStripeLivemode(), p_submission_id: submissionId,
   });
   return row.result === "created" || row.result === "exists" ? null : row.result;
 }
@@ -67,7 +68,7 @@ export async function startSplitBillAction(formData: FormData): Promise<SplitAct
   if (!who) return refuse("not_owner");
   const appointmentId = str(formData.get("appointment_id"));
   if (!UUID.test(appointmentId)) return refuse("invalid_input");
-  const seen = /^\d{1,7}$/.test(str(formData.get("reference_fee_cents"))) ? Number(str(formData.get("reference_fee_cents"))) : 0;
+  const seen = /^\d{1,8}$/.test(str(formData.get("reference_fee_cents"))) ? Number(str(formData.get("reference_fee_cents"))) : 0;
   if (seen <= 0) return refuse("invalid_input");
   if ((await resolveAppointmentQuotedAmountCents(who.studioId, appointmentId, who.timezone, who.isOwner)) !== seen) return refuse("fee_changed");
   const finalRaw = str(formData.get("final_amount_dollars"));

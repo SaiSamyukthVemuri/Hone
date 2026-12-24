@@ -2,6 +2,7 @@
 
 import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
+import { CorrectSettledPayment } from "@/components/correct-payment-form";
 import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
@@ -20,6 +21,7 @@ import {
 import {
   SETTLEMENT_ACTION_LABEL,
   SETTLEMENT_BADGE_LABEL,
+  isExternallyCollected,
   type SettlementMethod,
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
@@ -154,6 +156,11 @@ export function AppointmentSettlementControls({
             ? " Only the studio owner can correct this, and the original record is kept."
             : " Ask the studio owner if this needs correcting."}
         </p>
+        {isOwner && settledId && isExternallyCollected(settledMethod) && typeof settledAmountCents === "number" && settledAmountCents > 0 && !settledOtherCurrency && (
+          <CorrectSettledPayment appointmentId={appointmentId} settledId={settledId} method={settledMethod} amountCents={settledAmountCents} currency={currency ?? "cad"}
+            owedCents={typeof settledQuotedCents === "number" ? Math.max(0, settledQuotedCents + (settledFeeTax?.taxCents ?? 0) - settledAmountCents) : null}
+            onCorrected={async () => { router.refresh(); await onRecorded?.(); }} />
+        )}
         {isOwner && settledMethod === "still_owes" && settledId && (
           <ReceivedPaymentCorrection
             appointmentId={appointmentId}

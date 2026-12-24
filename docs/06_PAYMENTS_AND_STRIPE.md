@@ -182,7 +182,7 @@ What the row carries vs leaves null:
 | `appointment_id` | stamped when session is appointment-linked (always in v1 chargeability proxy) |
 | `session_id` | from URL path; required by `reason_shape_check` |
 | `created_by_practitioner_id` | server-resolved |
-| `amount_cents` | practitioner-confirmed; bounded `> 0 AND <= 200000` |
+| `amount_cents` | practitioner-confirmed; bounded `> 0 AND <= 99999999` since 0622 (0073's `200000` was a first estimate, not a Stripe rule) |
 | `currency` | `'cad'` |
 | `status` | `'ready'` |
 | `client_payment_method_id` | from active card row |
@@ -318,6 +318,19 @@ What this flow does NOT do (v1):
 - No SMS.
 - No client-portal refund surface.
 - No `manual_fee_charge_attempts` touch. The dormant 0032 `stripe_refunds` / `stripe_refund_attempts` tables stay dormant; PR #178 ships refund state ON `payment_charge_attempts` directly.
+
+## 4c-2. The rest of a part payment, and correcting a payment (0622)
+
+A visit recorded as part paid keeps its one record in `appointment_settlements`. What is left is collected on a **balance bill**: a `visit_bills` row whose `opening_settlement_id` names that record. Later payments are ordinary bill payments (cash, a transfer that waits for confirmation, or a card), so every existing rule on limits, retries and refunds applies to them. It does not depend on the `split_payments` switch.
+
+- **What is owed** = the fee recorded with the first payment, plus the tax recorded with it, less every confirmed payment. Tax is never worked out again from today's settings.
+- **Every payment sends the balance its screen showed.** If that is no longer the balance, nothing is collected (`balance_changed`). One submit is one payment, however often it is repeated.
+- **Limit.** One payment can be up to $999,999.99, the most Stripe takes in one payment, and never more than the balance. A card payment is at least $0.50.
+- **Correct payment** (`correct_visit_payment`, owner only, reason required) fixes a recorded cash or transfer payment: its amount, how it was paid, or that it never happened. The old record stays, with who changed it, when and why. The corrected one keeps the day the money was received (`appointment_settlements.received_at`, `visit_external_payments.confirmed_at`), so receipts keep their date. It waits while a card payment, refund or transfer is unfinished.
+- **A card payment is never corrected here.** Stripe holds that record, so it can only be refunded.
+- **Not possible yet:** refunding the first cash or transfer payment itself.
+
+`scripts/ops/balance-test-studio.sql` makes a studio with eight made-up examples on a test database. It refuses to run where a real card payment exists.
 
 ## 4d. Webhook reconciliation for payment_charge_attempts (PR #179, test mode only)
 

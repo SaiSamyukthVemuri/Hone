@@ -3,7 +3,7 @@
   "migrations": {
     "count": 362,
     "last": "0622_part_paid_balance.sql",
-    "sha256": "53ddb35147e73e6cfd4817fa6a2d87c88846a8f8e15c6668c9ab8cad587aa058"
+    "sha256": "90dc5373111281345d86197bbdfd301a531f94f953f2e4d35140adefa9f24fab"
   },
   "public": {
     "tables": [

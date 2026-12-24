@@ -16,7 +16,9 @@
 --     tax with no lines cannot be split, so no bill is made. The two parts add up to the tax on the whole fee.
 --   * a corrected record keeps the fee of the record it corrects, not today's price (preserve_settlement_fee_adjustment, 0446).
 --     Records corrected before this may hold a later price: a visit whose records disagree on its fee gets no bill (recorded_fee_changed).
---   * the owner's screen sends the balance it showed. A different balance is refused (balance_changed).
+--   * the owner's screen sends the balance it showed. A different balance is refused (balance_changed), for the first payment on the
+--     balance and for every later one, so a second device with an old balance collects nothing. A repeat of the same submit is let
+--     through, so it is answered as already recorded.
 --   * more than the balance is refused by the money rule every bill has (visit_payment_refusal), under the visit's own lock.
 --   * a visit with card money outside a bill, or a card payment already prepared, gets no balance bill.
 --
@@ -25,6 +27,7 @@
 --   * the first payment: its record is superseded, as 0187 always did, and the balance bill gets a new version for the new balance.
 --   * a later payment: it is voided with who, when and why, and the corrected payment names it (corrects_payment_id).
 --   * amount 0 means the payment never happened.
+--   * a corrected payment keeps the day the money was received (received_at, confirmed_at), so receipts and years stay right.
 --   * refused while a card payment or refund is in progress, when the payment was refunded, or when more than the visit costs
 --     would count as paid.
 --
@@ -32,9 +35,13 @@
 -- amount Stripe takes in one payment, $999,999.99, everywhere a visit's money is kept. The balance still bounds every payment.
 --
 -- GATES. The split_payments switch is not read for a balance bill and not changed. Every other visit keeps its behaviour:
--- the four functions replaced for it below differ from their current versions only where this bill is named.
+-- the functions replaced for it below differ from their current versions only where this bill is named.
 begin;
 set local lock_timeout = '5s';
+
+alter table public.appointment_settlements add column received_at timestamptz;
+comment on column public.appointment_settlements.received_at is
+  '0622. When the money was received, on a payment recorded again to correct it; recorded_at is when the correction was made. Null on every other record. Never edited.';
 
 alter table public.visit_bills add column opening_settlement_id uuid;
 alter table public.visit_bills add constraint visit_bills_opening_settlement_fk
@@ -94,7 +101,7 @@ revoke all privileges on function public.visit_takes_bill_payments(uuid, uuid) f
 comment on function public.visit_takes_bill_payments(uuid, uuid) is '0622. Whether this visit takes bill payments: split payments are on, or its bill is the balance of a part payment. Internal.';
 
 create function public.ensure_visit_balance_bill(
-  p_studio_id uuid, p_appointment_id uuid, p_expected_cents integer, p_livemode boolean
+  p_studio_id uuid, p_appointment_id uuid, p_expected_cents integer, p_livemode boolean, p_submission_id uuid default null
 ) returns table (result text, bill_id uuid, total_cents integer, currency text)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
@@ -108,6 +115,7 @@ declare
   v_tax integer;
   v_subtotal integer;
   v_total integer;
+  v_left integer;
   v_new uuid;
 begin
   actor := public.session_actor_practitioner(p_studio_id);
@@ -125,6 +133,14 @@ begin
   select * into v_live from public.visit_bills b
    where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id and b.superseded_at is null;
   if found then
+    if v_live.opening_settlement_id is not null
+       and not exists (select 1 from public.visit_external_payments e where e.studio_id = p_studio_id and e.submission_id = p_submission_id)
+       and not exists (select 1 from public.payment_charge_attempts a where a.studio_id = p_studio_id and a.submission_id = p_submission_id) then
+      select p.outstanding_cents into v_left from public.visit_payment_position(p_studio_id, p_appointment_id) p;
+      if v_left is distinct from p_expected_cents then
+        return query select 'balance_changed'::text, v_live.id, v_left, v_live.currency; return;
+      end if;
+    end if;
     return query select 'exists'::text, v_live.id, v_live.total_cents, v_live.currency; return;
   end if;
   select a.status into v_status from public.appointments a where a.id = p_appointment_id and a.studio_id = p_studio_id for share;
@@ -192,9 +208,9 @@ begin
   return query select 'created'::text, v_new, v_total, t.currency;
 end;
 $$;
-revoke all privileges on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) from public, anon, service_role;
-grant execute on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) to authenticated;
-comment on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) is
+revoke all privileges on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid) from public, anon, service_role;
+grant execute on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid) to authenticated;
+comment on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid) is
   '0622. Owner-only. Makes the one bill for the balance of a visit recorded as part paid; idempotent. The recorded payment is not changed.';
 
 -- 0446, and a correction keeps the fee first recorded for the visit.
@@ -206,7 +222,8 @@ declare
 begin
   if tg_op = 'UPDATE' then
     if new.reference_fee_cents is distinct from old.reference_fee_cents
-       or new.fee_adjustment_reason is distinct from old.fee_adjustment_reason then
+       or new.fee_adjustment_reason is distinct from old.fee_adjustment_reason
+       or new.received_at is distinct from old.received_at then
       raise exception 'Settlement fee evidence is immutable' using errcode = 'check_violation';
     end if;
   elsif new.supersedes_id is not null then
@@ -221,7 +238,9 @@ begin
         new.quoted_amount_cents := previous.quoted_amount_cents;
       end if;
       v_amount := coalesce(new.subtotal_cents, new.amount_cents);
-      if v_amount <= 0
+      -- Zero is only ever a payment that never happened (correct_visit_payment).
+      if v_amount < 0
+         or (v_amount = 0 and not (new.method like 'paid\_%' and new.supersedes_id::text = coalesce(current_setting('hone.payment_correction', true), '')))
          or (new.method <> 'waived' and v_amount > new.quoted_amount_cents)
          or (new.method = 'still_owes' and v_amount <> new.quoted_amount_cents)
          or (new.method = 'waived' and v_amount <> coalesce(nullif(new.quoted_amount_cents, 0), previous.reference_fee_cents)) then
@@ -231,9 +250,16 @@ begin
       new.quoted_amount_cents := coalesce(previous.quoted_amount_cents, new.quoted_amount_cents);
     end if;
   end if;
+  if tg_op = 'INSERT' and new.received_at is not null
+     and (new.supersedes_id is null or new.supersedes_id::text is distinct from nullif(current_setting('hone.payment_correction', true), '')) then
+    raise exception 'appointment_settlements: received_at is written only by a correction' using errcode = 'check_violation';
+  end if;
   return new;
 end;
 $$;
+drop trigger preserve_settlement_fee_adjustment on public.appointment_settlements;
+create trigger preserve_settlement_fee_adjustment before insert or update of reference_fee_cents, fee_adjustment_reason, received_at on public.appointment_settlements
+  for each row execute function public.preserve_settlement_fee_adjustment();
 
 -- 0394, with the gate also open for a balance bill.
 create or replace function public.record_visit_external_payment(
@@ -444,7 +470,7 @@ begin
     where e.id = p_payment_id and e.studio_id = p_studio_id;
   elsif p_source = 'settlement' then
     -- A waiver whose fee was set to $0.00 keeps the booked fee it forgave in reference_fee_cents.
-    select true, t.appointment_id, t.method, t.amount_cents, t.currency, t.recorded_at,
+    select true, t.appointment_id, t.method, t.amount_cents, t.currency, coalesce(t.received_at, t.recorded_at),
            'settlement', t.id, t.tax_settings_id, t.subtotal_cents, t.tax_cents, t.tax_date,
            case when t.method = 'waived' then coalesce(nullif(t.quoted_amount_cents, 0), t.reference_fee_cents, t.quoted_amount_cents) end
       into v_found, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date,
@@ -603,7 +629,11 @@ as $$
 begin
   if tg_op = 'INSERT' then
     new.recorded_at := now();
-    if new.state = 'confirmed' then new.confirmed_at := now(); end if;
+    -- A corrected payment keeps the moment the money was received.
+    if new.state = 'confirmed' then
+      new.confirmed_at := coalesce((select x.confirmed_at from public.visit_external_payments x
+                                     where x.id = new.corrects_payment_id and x.studio_id = new.studio_id and x.appointment_id = new.appointment_id), now());
+    end if;
     if new.state = 'voided' then
       raise exception 'visit_external_payments: a payment is never created voided' using errcode = '23514';
     end if;
@@ -684,6 +714,60 @@ begin
   v_step := greatest(0, least(v_covered - v_taken, s.tax_cents - v_taken, o.total_cents - p_new_total));
   return (s.tax_cents - v_taken - v_step)::integer;
 end;
+$$;
+
+-- 0461, with the same reading for the most tax that refunds of the visit can reverse.
+create or replace function public.payment_refund_sale_tax(p_attempt uuid, p_external uuid)
+returns table (sale_kind text, sale_id uuid, tax_cents integer)
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  with billed as (
+    -- 0622. A corrected first payment moved the balance's tax: the first version is read as if that payment had been recorded right.
+    select b.id as bill, s.id as sale,
+           s.tax_cents + coalesce((select coalesce(was.tax_cents, 0) - coalesce(now_.tax_cents, 0)
+                                     from public.visit_bills live
+                                     join public.appointment_settlements was on was.id = s.opening_settlement_id
+                                     join public.appointment_settlements now_ on now_.id = live.opening_settlement_id
+                                    where live.studio_id = b.studio_id and live.appointment_id = b.appointment_id and live.superseded_at is null), 0) as tax
+      from public.visit_bills b
+      join public.visit_bills s on s.studio_id = b.studio_id and s.appointment_id = b.appointment_id and s.supersedes_id is null
+  )
+  select case when s.sale is not null then 'bill' else 'attempt' end, coalesce(s.sale, a.id), coalesce(s.tax, a.tax_cents)
+    from public.payment_charge_attempts a
+    left join billed s on s.bill = a.visit_bill_id
+   where p_attempt is not null and a.id = p_attempt
+  union all
+  select 'bill', s.sale, s.tax
+    from public.visit_external_payments e
+    join billed s on s.bill = e.bill_id
+   where p_attempt is null and e.id = p_external;
+$$;
+
+-- 0501, dating a corrected first payment by the day the money was received.
+create or replace function public.list_client_payment_receipts(p_studio_id uuid, p_client_id uuid)
+returns table (source text, payment_id uuid, method text, amount_cents integer, currency text, paid_at timestamptz, livemode boolean)
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  with visits as (
+    select ap.id from public.appointments ap where ap.studio_id = p_studio_id and ap.client_id = p_client_id
+  )
+  select * from (
+    select 'charge_attempt'::text, a.id, 'card'::text, a.amount_cents, a.currency, a.charged_at, a.stripe_livemode
+    from public.payment_charge_attempts a
+    where a.studio_id = p_studio_id and a.client_id = p_client_id and a.status = 'succeeded'
+      and nullif(a.stripe_payment_intent_id, '') is not null and a.charged_at is not null
+    union all
+    select 'visit_external_payment', e.id, e.method, e.amount_cents, e.currency, coalesce(e.confirmed_at, e.recorded_at), null::boolean
+    from public.visit_external_payments e
+    where e.studio_id = p_studio_id and e.appointment_id in (select id from visits) and e.state = 'confirmed' and e.voided_at is null
+    union all
+    select 'settlement', t.id, t.method, case when t.method = 'waived' then 0 else t.amount_cents end, t.currency, coalesce(t.received_at, t.recorded_at), null::boolean
+    from public.appointment_settlements t
+    where t.studio_id = p_studio_id and t.appointment_id in (select id from visits) and t.superseded_at is null
+      and (t.method = 'waived' or (t.method in ('paid_cash', 'paid_e_transfer', 'paid_other_external') and t.amount_cents > 0))
+  ) rows (source, payment_id, method, amount_cents, currency, paid_at, livemode)
+  order by paid_at desc, payment_id desc
+  limit 500;
 $$;
 
 -- The owner corrects a recorded cash or transfer payment: its amount, how it was paid, or that it never happened (0).
@@ -797,8 +881,11 @@ begin
    where x.studio_id = p_studio_id and x.appointment_id = p_appointment_id and x.superseded_at is null for update;
   v_billed := found;
   if v_billed then
-    select p.outstanding_cents into v_room from public.visit_payment_position(p_studio_id, p_appointment_id) p;
+    select p.outstanding_cents, p.pending_cents into v_room, v_step from public.visit_payment_position(p_studio_id, p_appointment_id) p;
     if p_amount_cents - v_was > v_room then
+      if p_amount_cents - v_was <= v_room + v_step then
+        return query select 'reserved_for_pending_transfer'::text, null::uuid, null::text; return;
+      end if;
       return query select 'exceeds_visit_total'::text, null::uuid, null::text; return;
     end if;
   end if;
@@ -853,6 +940,13 @@ begin
   if v_billed then
     v_total := b.total_cents + v_was - p_amount_cents;
     v_bill_tax := b.tax_cents + coalesce(t.tax_cents, 0) - v_tax;
+    -- Splitting one tax over two amounts can round a cent past what the balance holds: that cent moves to the first payment.
+    v_step := case when v_bill_tax < 0 then v_bill_tax when v_bill_tax > v_total then v_bill_tax - v_total else 0 end;
+    if v_step <> 0 and abs(v_step) <= v_lines and v_tax + v_step between 0 and p_amount_cents then
+      v_tax := v_tax + v_step;
+      v_sub := v_sub - v_step;
+      v_bill_tax := v_bill_tax - v_step;
+    end if;
     if v_total not between 0 and 99999999 or v_bill_tax < 0 or v_bill_tax > v_total then
       return query select 'tax_unavailable'::text, null::uuid, null::text; return;
     end if;
@@ -861,8 +955,9 @@ begin
   perform set_config('hone.payment_correction', t.id::text, true);
   update public.appointment_settlements s set superseded_at = now(), superseded_by_settlement_id = v_new where s.id = t.id;
   insert into public.appointment_settlements (id, studio_id, appointment_id, method, amount_cents, quoted_amount_cents, recorded_by_practitioner_id, note,
-                                              supersedes_id, supersede_reason, tax_settings_id, tax_date, subtotal_cents, tax_cents)
-  values (v_new, p_studio_id, p_appointment_id, p_method, p_amount_cents, t.quoted_amount_cents, actor, t.note, t.id, v_reason, t.tax_settings_id, t.tax_date,
+                                              supersedes_id, supersede_reason, received_at, tax_settings_id, tax_date, subtotal_cents, tax_cents)
+  values (v_new, p_studio_id, p_appointment_id, p_method, p_amount_cents, t.quoted_amount_cents, actor, t.note, t.id, v_reason,
+          case when v_was > 0 then coalesce(t.received_at, t.recorded_at) end, t.tax_settings_id, t.tax_date,
           case when t.tax_settings_id is not null then v_sub end, case when t.tax_settings_id is not null then v_tax end);
   perform set_config('hone.payment_correction', '', true);
   -- Any cent the rounding leaves over goes to the first line, so the lines add up to the tax.
@@ -898,8 +993,8 @@ do $$
 begin
   if has_function_privilege('anon', 'public.correct_visit_payment(uuid,uuid,uuid,text,integer,text,uuid)', 'execute')
      or has_function_privilege('service_role', 'public.correct_visit_payment(uuid,uuid,uuid,text,integer,text,uuid)', 'execute')
-     or has_function_privilege('anon', 'public.ensure_visit_balance_bill(uuid,uuid,integer,boolean)', 'execute')
-     or has_function_privilege('service_role', 'public.ensure_visit_balance_bill(uuid,uuid,integer,boolean)', 'execute')
+     or has_function_privilege('anon', 'public.ensure_visit_balance_bill(uuid,uuid,integer,boolean,uuid)', 'execute')
+     or has_function_privilege('service_role', 'public.ensure_visit_balance_bill(uuid,uuid,integer,boolean,uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.visit_takes_bill_payments(uuid,uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.payment_receipt_snapshot(uuid,text,uuid)', 'execute')
      or has_function_privilege('anon', 'public.record_visit_external_payment(uuid,uuid,text,integer,uuid,text)', 'execute')

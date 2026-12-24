@@ -7,7 +7,8 @@ begin
   if exists (select 1 from public.visit_bills b where b.opening_settlement_id is not null) then
     raise exception '0622 rollback: balance bills exist, so this cannot be reversed without losing financial history' using errcode = '55000';
   end if;
-  if exists (select 1 from public.visit_external_payments e where e.corrects_payment_id is not null or (e.state = 'voided' and e.confirmed_at is not null)) then
+  if exists (select 1 from public.appointment_settlements s where s.received_at is not null)
+     or exists (select 1 from public.visit_external_payments e where e.corrects_payment_id is not null or (e.state = 'voided' and e.confirmed_at is not null)) then
     raise exception '0622 rollback: corrected payments exist, so this cannot be reversed without losing financial history' using errcode = '55000';
   end if;
   if exists (select 1 from public.payment_charge_attempts where amount_cents > 200000)
@@ -181,6 +182,49 @@ alter table public.visit_external_payments add constraint visit_external_payment
 drop index if exists public.visit_external_payments_one_correction;
 alter table public.visit_external_payments drop constraint if exists visit_external_payments_corrects_fk;
 alter table public.visit_external_payments drop column if exists corrects_payment_id;
+
+create or replace function public.payment_refund_sale_tax(p_attempt uuid, p_external uuid)
+returns table (sale_kind text, sale_id uuid, tax_cents integer)
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select case when s.id is not null then 'bill' else 'attempt' end, coalesce(s.id, a.id), coalesce(s.tax_cents, a.tax_cents)
+    from public.payment_charge_attempts a
+    left join public.visit_bills b on b.id = a.visit_bill_id
+    left join public.visit_bills s on s.studio_id = b.studio_id and s.appointment_id = b.appointment_id and s.supersedes_id is null
+   where p_attempt is not null and a.id = p_attempt
+  union all
+  select 'bill', s.id, s.tax_cents
+    from public.visit_external_payments e
+    join public.visit_bills b on b.id = e.bill_id
+    join public.visit_bills s on s.studio_id = b.studio_id and s.appointment_id = b.appointment_id and s.supersedes_id is null
+   where p_attempt is null and e.id = p_external;
+$$;
+
+create or replace function public.list_client_payment_receipts(p_studio_id uuid, p_client_id uuid)
+returns table (source text, payment_id uuid, method text, amount_cents integer, currency text, paid_at timestamptz, livemode boolean)
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  with visits as (
+    select ap.id from public.appointments ap where ap.studio_id = p_studio_id and ap.client_id = p_client_id
+  )
+  select * from (
+    select 'charge_attempt'::text, a.id, 'card'::text, a.amount_cents, a.currency, a.charged_at, a.stripe_livemode
+    from public.payment_charge_attempts a
+    where a.studio_id = p_studio_id and a.client_id = p_client_id and a.status = 'succeeded'
+      and nullif(a.stripe_payment_intent_id, '') is not null and a.charged_at is not null
+    union all
+    select 'visit_external_payment', e.id, e.method, e.amount_cents, e.currency, coalesce(e.confirmed_at, e.recorded_at), null::boolean
+    from public.visit_external_payments e
+    where e.studio_id = p_studio_id and e.appointment_id in (select id from visits) and e.state = 'confirmed' and e.voided_at is null
+    union all
+    select 'settlement', t.id, t.method, case when t.method = 'waived' then 0 else t.amount_cents end, t.currency, t.recorded_at, null::boolean
+    from public.appointment_settlements t
+    where t.studio_id = p_studio_id and t.appointment_id in (select id from visits) and t.superseded_at is null
+      and (t.method = 'waived' or (t.method in ('paid_cash', 'paid_e_transfer', 'paid_other_external') and t.amount_cents > 0))
+  ) rows (source, payment_id, method, amount_cents, currency, paid_at, livemode)
+  order by paid_at desc, payment_id desc
+  limit 500;
+$$;
 
 create or replace function public.record_visit_external_payment(
   p_studio_id uuid, p_appointment_id uuid, p_method text, p_amount_cents integer, p_submission_id uuid, p_note text
@@ -470,12 +514,16 @@ begin
   return new;
 end;
 $$;
+drop trigger preserve_settlement_fee_adjustment on public.appointment_settlements;
+create trigger preserve_settlement_fee_adjustment before insert or update of reference_fee_cents, fee_adjustment_reason on public.appointment_settlements
+  for each row execute function public.preserve_settlement_fee_adjustment();
 
-drop function if exists public.ensure_visit_balance_bill(uuid, uuid, integer, boolean);
+drop function if exists public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid);
 drop function if exists public.visit_takes_bill_payments(uuid, uuid);
 drop trigger if exists visit_bills_opening_guard_trg on public.visit_bills;
 drop function if exists public.visit_bills_opening_guard();
 drop index if exists public.visit_bills_opening_settlement_idx;
 alter table public.visit_bills drop constraint if exists visit_bills_opening_settlement_fk;
 alter table public.visit_bills drop column if exists opening_settlement_id;
+alter table public.appointment_settlements drop column if exists received_at;
 commit;
