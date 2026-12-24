@@ -277,9 +277,9 @@ export async function checkLostDisputes(now = new Date()): Promise<PlatformFeeCh
   const check = async (account: FeeAccount) => {
     try {
       // Constraint: noted before asking, so a run that is cut off goes on with the next account.
-      const asked = await admin.from("payment_charge_attempts").update({ platform_fee_disputes_asked_at: now.toISOString() }).eq("id", account.payment_id).eq("studio_id", account.studio_id);
+      const asked = await admin.from("payment_charge_attempts").update({ platform_fee_disputes_asked_at: now.toISOString() }).eq("id", account.payment_id).eq("studio_id", account.studio_id).select("stripe_livemode").single();
       if (asked.error) throw new Error(`platform_fee_mark_failed:${dbErrorCode(asked.error)}`);
-      const stripe = await getSessionPaymentStripe(account.studio_id, "existing_account", { accountId: account.stripe_account_id, livemode: inferStripeLivemode() });
+      const stripe = await getSessionPaymentStripe(account.studio_id, "existing_account", { accountId: account.stripe_account_id, livemode: asked.data.stripe_livemode });
       const disputes = await connectedDisputes(stripe, account.stripe_account_id, now);
       const charges = [...new Set(disputes.map((d) => idOf(d.charge)).filter((id): id is string => id !== null))];
       for (let i = 0; i < charges.length; i += 100) {
