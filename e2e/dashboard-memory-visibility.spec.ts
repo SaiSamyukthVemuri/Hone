@@ -1,5 +1,6 @@
 import { test, expect, type Page } from "@playwright/test";
-import { seedE2eStudio, seedE2eDashboardMemoryClient } from "./helpers/seed";
+import { randomUUID } from "node:crypto";
+import { seedE2eStudio, seedE2eDashboardMemoryClient, sql } from "./helpers/seed";
 import { loginAsOwner } from "./helpers/flows";
 import { ensureLastVisitDetailsOpen } from "./helpers/last-visit-details";
 
@@ -290,3 +291,60 @@ test.describe("the caution line at iPhone width", () => {
     expect(w.s).toBeLessThanOrEqual(w.c);
   });
 });
+
+// PD-P7B-01: a second caution sits behind "+1 more caution" on the row. The
+// row's appointment link covers the whole row, so the disclosure must open on
+// a real click, and the rest of the row must still open the appointment.
+for (const device of [
+  { viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false, minHeight: 24 },
+  { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, minHeight: 44 },
+]) {
+  test.describe(`more cautions on the Today row at ${device.viewport.width}px`, () => {
+    test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+
+    test(`"+1 more caution" opens in place and the row still opens the visit`, async ({ page }) => {
+      const seed = await seedE2eStudio();
+      const { clientId, appointmentId } = await seedE2eDashboardMemoryClient(seed, { cautionNote: "Latex allergy" });
+      const [prior] = await sql<{ id: string }>(
+        `select id from public.sessions where studio_id = $1 and client_id = $2 limit 1`,
+        [seed.studioId, clientId],
+      );
+      await sql(
+        `insert into public.session_blocks
+           (id, studio_id, session_id, sort_order, primary_area, side, mode, apilus_modality,
+            energy_level, minutes_performed, machine_frequency, probe_label,
+            caution_for_next_session, caution_note)
+         values ($1,$2,$3,2,'Chin','left','thermolysis','Synchro',
+            8, 10, '27.12 MHz', 'Ballet · Gold · Two-piece · F3 Short', true, 'Pacemaker')`,
+        [randomUUID(), seed.studioId, prior.id],
+      );
+      await loginAsOwner(page, seed);
+      await openDashboard(page);
+
+      const more = page.getByTestId("today-row-more-cautions").first();
+      const summary = more.locator("summary");
+      const second = more.getByText("Caution: Left Chin: Pacemaker");
+      await expect(summary).toHaveText("+1 more caution", { timeout: T });
+      expect((await summary.boundingBox())!.height).toBeGreaterThanOrEqual(device.minHeight);
+      const before = page.url();
+
+      if (device.hasTouch) await summary.tap();
+      else await summary.click();
+      await expect(more).toHaveAttribute("open", "");
+      await expect(second).toBeVisible();
+
+      await summary.focus();
+      await page.keyboard.press("Enter");
+      await expect(second).toBeHidden();
+      await page.keyboard.press("Enter");
+      await expect(second).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      expect(page.url(), "opening the cautions never opens the appointment").toBe(before);
+
+      const link = page.getByTestId("today-row-appointment-link").first();
+      const box = (await link.boundingBox())!;
+      await link.click({ position: { x: box.width - 4, y: box.height - 4 } });
+      await expect(page).toHaveURL(new RegExp(`/calendar/${appointmentId}`), { timeout: T });
+    });
+  });
+}

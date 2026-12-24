@@ -519,6 +519,7 @@ export default async function DashboardPage({
         hasHistory: preview?.hasHistory ?? false,
         nextVisitNote: preview?.nextVisitNote ?? null,
         cautionNote: preview?.cautionNote ?? null,
+        cautionNotes: preview?.cautionNotes ?? [],
         setupLine: preview?.setupLine ?? null,
         ...(() => {
           const l = memorySourceLabels(preview?.sources, nowIsoForLabels, studio.timezone);
@@ -998,6 +999,7 @@ function AppointmentRow({
               unavailable={workflow ? workflow.unavailable : prepSummary.unavailable}
               caution={workflow && !workflow.unavailable && workflow.hasHistory ? workflow.caution : null}
               cautionSource={workflow && !workflow.unavailable && workflow.hasHistory ? workflow.notesSourceLabel : null}
+              moreCautions={workflow && !workflow.unavailable && workflow.hasHistory ? workflow.cautions.slice(1) : []}
               lastTreatment={prepSummary.hasTreatment ? prepSummary.compactSummary : null}
             />
           </div>
