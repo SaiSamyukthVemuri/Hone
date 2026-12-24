@@ -23,8 +23,8 @@ describe("the registration form", () => {
 describe("the owner route stays reviewed-only and owner-only", () => {
   const page = read("app/(app)/settings/machines/page.tsx");
   it("lists only active runtime profiles for the signed-in studio", () => {
-    expect(page).toMatch(/switches\.kind === "off" && await legacyRegistration\(studio\.id\)/);
-    const legacy = page.slice(page.indexOf("async function legacyRegistration"));
+    expect(page).toMatch(/switches\.kind !== "failed" && await registration\(studio\.id, /);
+    const legacy = page.slice(page.indexOf("async function registration("));
     expect(legacy).toMatch(/const catalogue = catalogueForRuntime\(process\.env, studioId\);\s*const active = activeProfiles\(catalogue\);/);
     expect(legacy).toMatch(/listableProfiles\(active,/);
   });
@@ -127,13 +127,13 @@ describe("owner page state: reviewed-active models without a published contract 
     const senior = await load(SENIOR_MODES, true);
     expect(senior).not.toContain("studio-machine-lock-dectro-apilus:senior-3g");
   });
-  it("uses switches and the default picker without registration when the rollout is on", async () => {
+  it("uses switches and the default picker, with registration and the list below them, when the rollout is on", async () => {
     const html = await load(null, true);
     expect(html).toContain("Dectro");
     expect(html).toContain("1 of 4 enabled");
     expect(html).toContain("Default machine");
-    expect(html).not.toContain("Register a machine");
-    expect(html).not.toContain("Registered machines");
+    expect(html.indexOf("Register a machine")).toBeGreaterThan(html.indexOf("Default machine"));
+    expect(html.indexOf("Registered machines")).toBeGreaterThan(html.indexOf("Register a machine"));
     expect(html).not.toContain(OWNER_INPUT_REQUEST);
   });
   it("a failed contract read says 'could not check, try again', not 'not available'", async () => {

@@ -5,6 +5,8 @@ import { PinnedNoteDeleteButton, PinnedNoteField, pinnedNotePermissions } from "
 import type { ClientPinnedNote } from "@/lib/types/database";
 import { addClientPinnedNoteAction, editClientPinnedNoteAction, removeClientPinnedNoteAction } from "../clients/[id]/pinned-notes-actions";
 import { RowPinnedNotes } from "./row-safety-lines";
+import { useTodayRow } from "./today-context";
+import { RowDisclosure } from "./today-row";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { isActionFailure } from "@/lib/actions/action-result";
@@ -69,7 +71,7 @@ export function DashboardQuickPin({ clientId, clientName, pinnedNotes, viewer }:
   return (
     <div ref={noteGroup}>
       <RowPinnedNotes pinnedNotes={shown}
-        addNote={<DashboardPinEditor clientId={clientId} clientName={clientName} onSaved={remember} />}
+        addNote={<RowDisclosure><DashboardPinEditor clientId={clientId} clientName={clientName} onSaved={remember} /></RowDisclosure>}
         renderNote={note => {
           const { canEdit, canRemove } = pinnedNotePermissions(note, viewer);
           return canEdit ? (
@@ -103,6 +105,7 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
   const [pending, startTransition] = useTransition();
   const saving = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const rowIsOpen = useTodayRow().open;
 
   function open() {
     setOriginalText(note?.text ?? "");
@@ -164,10 +167,10 @@ function DashboardPinEditor({ clientId, clientName, note, onSaved, onRemove }: C
   ) : note ? (
     <div className="flex flex-wrap items-center justify-between gap-x-2">
       <span className="min-w-0 flex-1 whitespace-pre-wrap break-words">{note.text}</span>
-      <div className="flex shrink-0 items-center gap-0.5">
+      {rowIsOpen && <div className="flex shrink-0 items-center gap-0.5 pointer-fine:-my-1.5">
         <button type="button" ref={trigger} className={buttonClasses({ size: "sm", variant: "quiet" })} onClick={open}
           aria-label={`Edit pinned note for ${clientName}: ${note.text}`}>Edit</button>
-      </div>
+      </div>}
     </div>
   ) : (
     <button type="button" ref={trigger} className={buttonClasses({ size: "sm", variant: "quiet", className: "-ml-3" })} data-add-pin onClick={open}

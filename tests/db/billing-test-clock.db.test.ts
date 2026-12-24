@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import Stripe from "stripe";
+import type Stripe from "stripe";
+import { openStripeTestClient } from "../../scripts/lib/stripe-test-client.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { verifyAuthUser, adminQuery, closePool, userQuery } from "./helpers/harness";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
@@ -20,7 +21,7 @@ const STEP_MS = 6 * 60_000;
 type Route = (request: Request) => Promise<Response>;
 type Fixture = Awaited<ReturnType<typeof purchase>>;
 
-const stripe = new Stripe(KEY || "sk_test_unarmed", { apiVersion: BILLING_STRIPE_API_VERSION });
+const stripe = openStripeTestClient(KEY || "sk_test_unarmed", { apiVersion: BILLING_STRIPE_API_VERSION });
 const clocks: string[] = [];
 const savedEnv: Record<string, string | undefined> = {};
 let POST: Route;
