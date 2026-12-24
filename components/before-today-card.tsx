@@ -156,9 +156,9 @@ export function BeforeTodayCard({
                   <span className="capitalize">{last.modality}</span>
                 </Chip>
                 {setup?.frequency && <Chip>{setup.frequency}</Chip>}
+                {setup?.modeLabel && <Chip>{setup.modeLabel}</Chip>}
                 {setup?.probe && <Chip>{setup.probe}</Chip>}
                 {last.probeLot && <Chip>Lot {last.probeLot}</Chip>}
-                {setup?.modeLabel && <Chip>{setup.modeLabel}</Chip>}
                 {setup?.energyLevel != null && (
                   <Chip>EL {setup.energyLevel}</Chip>
                 )}
