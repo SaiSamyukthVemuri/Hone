@@ -48,6 +48,7 @@ const h = vi.hoisted(() => {
     handoverReads: 0,
     forceQuietWait: false,
     failOn: null as null | "due_read" | "handover_read" | "handover_stamp" | "preferences" | "throw",
+    stampFailuresLeft: 0,
     heartbeats: 0,
     alerts: [] as Array<{ event: string; severity: string; safeDetails?: Record<string, unknown> }>,
     freshClient,
@@ -234,6 +235,10 @@ const h = vi.hoisted(() => {
       }
       if (fn === "mark_reminder_email_fallback_due") {
         state.markArgs.push(args);
+        if (state.stampFailuresLeft > 0) {
+          state.stampFailuresLeft -= 1;
+          return Promise.resolve({ data: null, error: { code: "57014" } });
+        }
         if (state.failOn === "handover_stamp") return Promise.resolve({ data: null, error: { code: "57014" } });
         const fresh = args?.p_starts_at === APPT.starts_at && state.due24For !== APPT.starts_at;
         if (fresh) {
@@ -351,6 +356,7 @@ beforeEach(() => {
   s.handoverReads = 0;
   s.forceQuietWait = false;
   s.failOn = null;
+  s.stampFailuresLeft = 0;
   s.heartbeats = 0;
   s.alerts = [];
   h.APPT.starts_at = h.START;
@@ -786,5 +792,54 @@ describe("Codex finding: a run that could not finish the fallback work is not a 
     expect(h.state.emailSends).toEqual(["client@example.test"]);
     expect(h.state.heartbeats).toBe(1);
     expect(fallbackAlerts()).toEqual([]);
+  });
+});
+
+describe("Codex finding: a failed handover to email is not lost once the database recovers", () => {
+  const get = async () => GET(new Request("https://hone.care/api/cron/appointment-reminders"));
+
+  it("a number no text can reach is handed over before the claim, so the next run can still send the email", async () => {
+    h.state.client.phone = "+44 7700 900123";
+    h.state.failOn = "handover_stamp";
+    expect((await get()).status).toBe(500);
+    expect(h.state.rpcs).not.toContain("claim_reminder_sms_send");
+    expect(h.state.emailSends).toEqual([]);
+    h.state.failOn = null;
+    expect((await get()).status).toBe(200);
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("the same number still gets the email when the database recovers only after the email window closed", async () => {
+    h.APPT.starts_at = "2026-10-09T14:00:00.000Z";
+    vi.setSystemTime(new Date("2026-10-08T15:30:00.000Z"));
+    h.state.client.phone = "+44 7700 900123";
+    h.state.forceQuietWait = true;
+    h.state.failOn = "handover_stamp";
+    expect((await get()).status).toBe(500);
+    h.state.failOn = null;
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a text refused after the claim is handed over again in the same run when the first stamp fails", async () => {
+    delete process.env.TWILIO_ACCOUNT_SID;
+    h.state.stampFailuresLeft = 1;
+    await run();
+    expect(h.state.rpcs).toContain("claim_reminder_sms_send");
+    expect(h.state.markArgs).toHaveLength(2);
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(h.state.heartbeats).toBe(1);
+  });
+
+  it("control: a text the provider was asked about is never handed over by the retry", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 21211 }), { status: 400 })));
+    h.state.stampFailuresLeft = 1;
+    await run();
+    await run();
+    expect(h.state.markArgs).toEqual([]);
+    expect(h.state.emailSends).toEqual([]);
   });
 });
