@@ -88,8 +88,8 @@ export default async function AppLayout({
       <Suspense fallback={null}>
         <NavigationProgress />
       </Suspense>
-      <SignOutFlightProvider>
       <SoundsProvider key={viewer} viewer={viewer} initial={soundPreferences} saveAction={saveSoundPreferencesAction}>
+      <SignOutFlightProvider>
       <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white print:hidden dark:border-neutral-800 dark:bg-neutral-950">
@@ -169,10 +169,10 @@ export default async function AppLayout({
       </header>
       </SearchProvider>
       </NotificationsProvider>
-      </SoundsProvider>
       </SignOutFlightProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>
+      </SoundsProvider>
       <AppFooter />
       <SafeAnalytics />
     </div>
