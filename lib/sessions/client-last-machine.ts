@@ -10,13 +10,15 @@ export type ClientLastMachine = {
   profileId: string | null;
   deviceId: string | null;
   modeKey: string | null;
+  thisVisit?: true;
+  unnamed?: true;
 };
 
-export async function readClientLastMachine(clientId: string): Promise<ClientLastMachine | null> {
+export async function readClientLastMachine(clientId: string, sessionId?: string): Promise<ClientLastMachine | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("session_blocks")
-    .select("machine_profile_id, studio_machine_id, machine_mode_key, mode, sessions!inner(client_id)")
+    .select("machine_profile_id, studio_machine_id, machine_mode_key, mode, session_id, sessions!inner(client_id)")
     .eq("sessions.client_id", clientId)
     .is("sessions.deleted_at", null)
     .neq("sessions.record_status", "void")
@@ -24,27 +26,31 @@ export async function readClientLastMachine(clientId: string): Promise<ClientLas
     .or(`machine_profile_id.not.is.null,mode.in.(${LEGACY_MODES})`)
     .order("created_at", { ascending: false })
     .limit(1);
-  if (error) return error.code === "42703" ? readLegacyOnlyLastMachine(clientId) : null;
+  if (error) return error.code === "42703" ? readLegacyOnlyLastMachine(clientId, sessionId) : null;
   if (!Array.isArray(data) || data.length === 0) return null;
   const r = data[0] as {
     machine_profile_id: string | null;
     studio_machine_id: string | null;
     machine_mode_key: string | null;
     mode: string | null;
+    session_id: string;
   };
-  if (r.machine_profile_id == null) return legacyLast();
-  return { profileId: r.machine_profile_id, deviceId: r.studio_machine_id, modeKey: r.machine_mode_key };
+  const saved = r.machine_profile_id == null ? LEGACY_LAST : { profileId: r.machine_profile_id, deviceId: r.studio_machine_id, modeKey: r.machine_mode_key };
+  return markVisit(saved, r.session_id, sessionId);
 }
 
-function legacyLast(): ClientLastMachine {
-  return { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null };
+const LEGACY_LAST: ClientLastMachine = { profileId: LEGACY_MACHINE_PROFILE_ID, deviceId: null, modeKey: null };
+
+function markVisit(saved: ClientLastMachine, savedIn: string, sessionId?: string): ClientLastMachine {
+  if (!sessionId || savedIn !== sessionId) return saved;
+  return saved === LEGACY_LAST ? { ...saved, thisVisit: true, unnamed: true } : { ...saved, thisVisit: true };
 }
 
-async function readLegacyOnlyLastMachine(clientId: string): Promise<ClientLastMachine | null> {
+async function readLegacyOnlyLastMachine(clientId: string, sessionId?: string): Promise<ClientLastMachine | null> {
   const supabase = await createClient();
   const { data, error } = await supabase
     .from("session_blocks")
-    .select("mode, sessions!inner(client_id)")
+    .select("mode, session_id, sessions!inner(client_id)")
     .eq("sessions.client_id", clientId)
     .is("sessions.deleted_at", null)
     .neq("sessions.record_status", "void")
@@ -53,5 +59,5 @@ async function readLegacyOnlyLastMachine(clientId: string): Promise<ClientLastMa
     .order("created_at", { ascending: false })
     .limit(1);
   if (error || !Array.isArray(data) || data.length === 0) return null;
-  return legacyLast();
+  return markVisit(LEGACY_LAST, (data[0] as { session_id: string }).session_id, sessionId);
 }

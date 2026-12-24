@@ -63,6 +63,8 @@ test.describe("operator creates a studio + owner invitation", () => {
     await expect(page.locator("#timezone")).toHaveValue("");
     await page.locator("#timezone").selectOption("Pacific/Auckland");
     await page.getByLabel("Payment country and currency").selectOption("US");
+    await page.getByLabel("Billing arrangement").selectOption("pilot_agreement");
+    await page.getByLabel("Plan", { exact: true }).selectOption("solo");
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
       .click();
@@ -106,6 +108,9 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#owner_display_name").fill(`E2E Welcome Owner ${runId}`);
     await page.locator("#owner_email").fill(ownerEmail);
     await page.locator("#timezone").selectOption("America/Toronto");
+    await page.getByLabel("Payment country and currency").selectOption("CA");
+    await page.getByLabel("Billing arrangement").selectOption("complimentary");
+    await page.getByLabel("Plan", { exact: true }).selectOption("studio");
     await page.locator('input[name="enable_onboarding_v2"]').check();
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
@@ -113,7 +118,7 @@ test.describe("operator creates a studio + owner invitation", () => {
     await expect(
       page.getByRole("heading", { name: "Studio created", level: 1 }),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByText("Not set", { exact: true })).toBeVisible();
+    await expect(page.getByText("CA · CAD", { exact: true })).toBeVisible();
     await expect
       .poll(() => getWelcomeEmailStatusBySlug(slug), { timeout: 10_000 })
       .toBe("sent");
@@ -130,6 +135,9 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#slug").fill(slug);
     await page.locator("#owner_display_name").fill("T Owner");
     await page.locator("#owner_email").fill(`no-tz-${runId}@harness.local`);
+    await page.getByLabel("Payment country and currency").selectOption("US");
+    await page.getByLabel("Billing arrangement").selectOption("pilot_agreement");
+    await page.getByLabel("Plan", { exact: true }).selectOption("solo");
     await expect(page.locator("#timezone")).toHaveValue("");
     await page.locator("#timezone").evaluate((el: HTMLSelectElement) => el.removeAttribute("required"));
     await page
@@ -160,6 +168,9 @@ test.describe("operator creates a studio + owner invitation", () => {
     await page.locator("#owner_display_name").fill("R Owner");
     await page.locator("#owner_email").fill(`reserved-${runId}@harness.local`);
     await page.locator("#timezone").selectOption("Europe/London");
+    await page.getByLabel("Payment country and currency").selectOption("US");
+    await page.getByLabel("Billing arrangement").selectOption("pilot_agreement");
+    await page.getByLabel("Plan", { exact: true }).selectOption("solo");
     await page
       .getByRole("button", { name: /create studio & owner invitation/i })
       .click();

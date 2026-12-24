@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { parseNewStudioInput } from "@/lib/studios/new-studio";
 import { calendarLoadRange } from "@/lib/calendar/calendar-load-range";
 import { formatTimeForStudio, localDateString } from "@/lib/booking/tz";
+import { buildDaySlots } from "@/lib/booking/slots";
+import { planReminderSend } from "@/lib/sms/reminder-quiet-hours";
+import { windowInstants } from "@/lib/business-analytics/period";
+import { studioDayKey } from "@/lib/dashboard/memory-source-labels";
 
 function createStudio(timezone: string): string {
   const parsed = parseNewStudioInput({
@@ -72,5 +76,44 @@ describe("a studio set up in Asia/Kolkata (half-hour offset)", () => {
     const day = calendarLoadRange("day", "2026-12-15", tz);
     expect(day.startUtc.toISOString()).toBe("2026-12-14T18:30:00.000Z");
     expect(within(appointment, day)).toBe(true);
+  });
+});
+
+// Sunday 14 March 2027 is the North American spring-forward. New York moves its clocks at 02:00, so that day is 23 hours
+// long. British Columbia keeps UTC-7 all year from November 2026 (tzdata 2026e), so Vancouver's 14 March is an ordinary
+// 24-hour day. A studio that confirmed either zone gets each surface in that zone, not the America/Toronto default.
+describe.each([
+  { tz: "America/New_York", nineAm: "2027-03-14T13:00:00.000Z", dayStart: "2027-03-14T05:00:00.000Z", dayEnd: "2027-03-15T04:00:00.000Z", dayHours: 23 },
+  { tz: "America/Vancouver", nineAm: "2027-03-14T16:00:00.000Z", dayStart: "2027-03-14T07:00:00.000Z", dayEnd: "2027-03-15T07:00:00.000Z", dayHours: 24 },
+])("a studio set up in $tz on 14 March 2027", ({ tz, nineAm, dayStart, dayEnd, dayHours }) => {
+  const zone = createStudio(tz);
+
+  it("offers the morning's booking slots at the studio's local clock times", () => {
+    const slots = buildDaySlots({
+      dateStr: "2027-03-14", tz: zone, duration: 60, buffer: 0, openTime: "09:00", closeTime: "12:00", reservations: [],
+    });
+    expect(slots.map((s) => formatTimeForStudio(new Date(s.start), zone, "24h"))).toEqual(["09:00", "10:00", "11:00"]);
+    expect(slots[0].start).toBe(nineAm);
+    expect(Date.parse(slots[1].start) - Date.parse(slots[0].start)).toBe(3_600_000);
+  });
+
+  it("sends the 24-hour reminder for a Sunday 10:00 visit at 10:00 on the Saturday", () => {
+    const visit = Date.parse(nineAm) + 3_600_000;
+    expect(formatTimeForStudio(new Date(visit), zone, "24h")).toBe("10:00");
+    const plan = planReminderSend("24h", visit, zone)!;
+    expect(plan.reason).toBe("in_hours");
+    expect(localDateString(new Date(plan.plannedMs), zone)).toBe("2027-03-13");
+    expect(formatTimeForStudio(new Date(plan.plannedMs), zone, "24h")).toBe("10:00");
+    expect(visit - plan.plannedMs).toBe(dayHours * 3_600_000);
+  });
+
+  it("bounds a report's 14 March at the studio's local midnights", () => {
+    const w = windowInstants({ startLocal: "2027-03-14", endLocalExclusive: "2027-03-15" }, zone);
+    expect(w).toEqual({ startUtc: dayStart, endUtc: dayEnd });
+    expect(Date.parse(w.endUtc) - Date.parse(w.startUtc)).toBe(dayHours * 3_600_000);
+    const day = calendarLoadRange("day", "2027-03-14", zone);
+    expect([day.startUtc.toISOString(), day.endUtc.toISOString()]).toEqual([dayStart, dayEnd]);
+    expect(studioDayKey(new Date(Date.parse(dayEnd) - 60_000).toISOString(), zone)).toBe("2027-03-14");
+    expect(studioDayKey(dayEnd, zone)).toBe("2027-03-15");
   });
 });

@@ -3,6 +3,8 @@
 import { useEffect, useId, useState, useTransition, type RefObject, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { buttonClasses } from "@/components/ui/button";
+import { SuccessCheck } from "@/components/ui/success-check";
 import type { PressGuard } from "@/components/use-press-guard";
 import { markAppointmentCompleteAction } from "@/app/(app)/calendar/actions";
 
@@ -50,6 +52,7 @@ export function MarkAppointmentCompleteControl({
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [hint, setHint] = useState<string | null>(null);
+  const [done, setDone] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
 
   const startsAtMs = new Date(startsAt).getTime();
@@ -68,6 +71,7 @@ export function MarkAppointmentCompleteControl({
   function openConfirm() {
     setError(null);
     setHint(null);
+    setDone(null);
     checkout?.onOpen();
     setConfirming(true);
   }
@@ -108,7 +112,7 @@ export function MarkAppointmentCompleteControl({
             return;
           }
           setConfirming(false);
-          setHint(result.message);
+          setDone(result.message);
           checkout.onCompleted();
           router.refresh();
         } catch {
@@ -122,7 +126,7 @@ export function MarkAppointmentCompleteControl({
         return;
       }
       setConfirming(false);
-      setHint("Appointment marked completed.");
+      setDone("Appointment marked completed.");
       checkout?.onCompleted();
       router.refresh();
     });
@@ -143,20 +147,24 @@ export function MarkAppointmentCompleteControl({
         }
         className={
           buttonClassName ??
-          `inline-flex min-h-[44px] items-center justify-center rounded-md bg-neutral-900 px-3 py-1.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:opacity-50 dark:bg-white dark:text-neutral-900 ${
-            block ? "w-full" : ""
-          }`
+          buttonClasses({ variant: "primary", fullWidth: block })
         }
       >
         {checkout ? "Checkout" : label ?? "Mark completed"}
       </button>}
       {!externalTrigger && !canComplete && (
-        <p id={reasonId} data-testid="mark-complete-not-started" className="text-xs text-neutral-500">
+        <p id={reasonId} data-testid="mark-complete-not-started" className="text-xs text-fg-muted">
           {notStartedHint}
         </p>
       )}
-      {hint && <p className="text-xs text-green-600 dark:text-green-400">{hint}</p>}
-      {error && !confirming && <p className="text-xs text-red-700">{error}</p>}
+      {hint && <p role="status" className="text-sm text-fg-muted">{hint}</p>}
+      {done && (
+        <p role="status" className="flex items-center gap-1.5 text-sm font-medium">
+          <SuccessCheck />
+          {done}
+        </p>
+      )}
+      {error && !confirming && <p role="alert" className="text-sm text-danger-fg">{error}</p>}
 
       <ConfirmDialog
         open={confirming}

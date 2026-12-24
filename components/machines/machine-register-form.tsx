@@ -8,6 +8,7 @@ export type RegisterResult = { ok: boolean; error?: string };
 
 type Props = {
   models: ReadonlyArray<RegisterableModel>;
+  fixedNames?: Readonly<Record<string, string>>;
   contractCheckFailed?: boolean;
   register: (input: {
     profileId: string;
@@ -34,10 +35,12 @@ export function reconcileProfileId(chosen: string, models: ReadonlyArray<Registe
   return models.some((m) => m.profileId === chosen) ? chosen : (models[0]?.profileId ?? "");
 }
 
-export function MachineRegisterForm({ models, register, contractCheckFailed = false }: Props) {
+export function MachineRegisterForm({ models, fixedNames = {}, register, contractCheckFailed = false }: Props) {
   const [chosen, setProfileId] = useState(models[0]?.profileId ?? "");
   const profileId = reconcileProfileId(chosen, models);
   const [displayName, setDisplayName] = useState("");
+  const fixedName = fixedNames[profileId];
+  const name = fixedName ?? displayName.trim();
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(
     null,
   );
@@ -66,13 +69,13 @@ export function MachineRegisterForm({ models, register, contractCheckFailed = fa
   }
 
   function submit() {
-    const problem = registrationProblem(profileId, displayName, models);
+    const problem = registrationProblem(profileId, name, models);
     if (problem) {
       setMessage({ ok: false, text: problem });
       return;
     }
     startTransition(async () => {
-      const res = await register({ profileId, displayName: displayName.trim() });
+      const res = await register({ profileId, displayName: name });
       if (res.ok) {
         setMessage({ ok: true, text: "Machine registered." });
         setDisplayName("");
@@ -112,7 +115,7 @@ export function MachineRegisterForm({ models, register, contractCheckFailed = fa
           ))}
         </select>
       </div>
-      <div>
+      {fixedName === undefined ? <div>
         <label htmlFor="machine-name" className="block text-sm font-medium">
           Name for this unit
         </label>
@@ -125,7 +128,7 @@ export function MachineRegisterForm({ models, register, contractCheckFailed = fa
           placeholder="For example, the room it lives in"
           className="mt-1 w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
         />
-      </div>
+      </div> : null}
       <button
         type="submit"
         disabled={pending}
