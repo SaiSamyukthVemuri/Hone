@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import { PERFORMER_INPUT_ID } from "@/lib/record-keeping/detail-gaps";
 import type { PerformerOption } from "@/lib/sessions/performer-options";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
 
@@ -12,6 +13,7 @@ type Props = {
   storedPerformerId: string | null;
   performerName?: string | null;
   recordedByName?: string | null;
+  startEditing?: boolean;
   updatePerformerAction: (formData: FormData) => Promise<ActionResult>;
 };
 
@@ -23,11 +25,12 @@ export function SessionPerformerLine({
   storedPerformerId,
   performerName: initialPerformerName = null,
   recordedByName = null,
+  startEditing = false,
   updatePerformerAction,
 }: Props) {
   const [performerId, setPerformerId] = useState(initialPerformerId ?? "");
   const [base, setBase] = useState(storedPerformerId ?? "");
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(startEditing);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">(
     "idle",
   );
@@ -99,11 +102,11 @@ export function SessionPerformerLine({
 
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <label htmlFor="performer" className="text-neutral-500">
+      <label htmlFor={PERFORMER_INPUT_ID} className="text-neutral-500">
         Performed by
       </label>
       <select
-        id="performer"
+        id={PERFORMER_INPUT_ID}
         value={performerId}
         onChange={(e) => handlePerformerChange(e.target.value)}
         disabled={state === "saving"}

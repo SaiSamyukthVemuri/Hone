@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { SuccessCheck } from "@/components/ui/success-check";
 
 export const SAVED_VISIBLE_MS = 3000;
 
@@ -52,7 +53,8 @@ export function SaveStatus({ state, savedLabel = "Saved" }: { state: SaveFeedbac
     );
   }
   return (
-    <p role="status" aria-live="polite" className="min-h-5 text-sm text-neutral-600 dark:text-neutral-400">
+    <p role="status" aria-live="polite" className="flex min-h-5 items-center gap-1.5 text-sm text-neutral-600 dark:text-neutral-400">
+      {state.kind === "saved" && <SuccessCheck />}
       {state.kind === "saving" ? "Saving…" : state.kind === "saved" ? savedLabel : ""}
     </p>
   );

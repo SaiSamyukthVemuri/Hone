@@ -53,7 +53,7 @@ export default async function UpcomingPage() {
       </header>
 
       {rows.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
+        <div className="rounded-lg border border-neutral-200 bg-white px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
           Nothing booked in the next two weeks.
         </div>
       ) : (
