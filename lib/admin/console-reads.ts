@@ -26,8 +26,8 @@ export type StudioFacts = { lastActivityAt: string | null; newWorkStopsAt: strin
 
 const STATUSES: readonly string[] = ["active", "canceling", "past_due", "paused", "canceled"];
 
-function failed(read: string, error: unknown): null {
-  console.error(JSON.stringify({ event: "admin_console_read_failed", read, reason: dbErrorCode(error), timestamp: new Date().toISOString() }));
+function failed(read: string, reason: string): null {
+  console.error(JSON.stringify({ event: "admin_console_read_failed", read, reason, timestamp: new Date().toISOString() }));
   return null;
 }
 
@@ -41,9 +41,9 @@ async function readAll<Row>(admin: Admin, command: "hone_admin_subscriptions" | 
       const page = await ask().order(key).range(from, to);
       return { data: page.data as Row[] | null, error: page.error };
     }, { rowKey: (row) => String(row[key]) });
-    return data ?? failed(command, error);
+    return data ?? failed(command, dbErrorCode(error));
   } catch (error) {
-    return failed(command, error);
+    return failed(command, dbErrorCode(error));
   }
 }
 
