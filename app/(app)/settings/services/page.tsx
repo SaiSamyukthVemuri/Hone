@@ -26,6 +26,10 @@ export default async function ServicesSettingsPage() {
     getAllServices(studio.id), servicesHaveCalendarColor(studio.id), loadServicePractitionerChoices(studio.id),
   ]);
   const timeFormat = resolveTimeFormat(studio);
+  const onlineOnly = studio.practitioner_capacity_enabled !== true && (
+    studio.practitioner_hours_enabled === true
+    || (studio.public_practitioner_choice_enabled === true && studio.booking_steps_v6_enabled === true)
+  );
   const orderedServices = sortServicesForSettings(services);
   return (
     <section className="min-w-0 space-y-4">
@@ -58,6 +62,7 @@ export default async function ServicesSettingsPage() {
               serviceId={service.id}
               serviceName={service.name}
               practitioners={choices.practitioners}
+              onlineOnly={onlineOnly}
               eligibleIds={choices.eligibleByService[service.id] ?? choices.practitioners.map((p) => p.id)}
             />
           ) : null,

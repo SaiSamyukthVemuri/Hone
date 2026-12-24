@@ -8,12 +8,13 @@ import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/
 
 export type ServicePractitionerOption = { id: string; name: string; owner: boolean };
 
-export function ServicePractitionersForm({ action, serviceId, serviceName, practitioners, eligibleIds }: {
+export function ServicePractitionersForm({ action, serviceId, serviceName, practitioners, eligibleIds, onlineOnly = false }: {
   action: (formData: FormData) => Promise<ActionResult>;
   serviceId: string;
   serviceName: string;
   practitioners: ServicePractitionerOption[];
   eligibleIds: string[];
+  onlineOnly?: boolean;
 }) {
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(null);
   const [pending, setPending] = useState(false);
@@ -53,6 +54,7 @@ export function ServicePractitionersForm({ action, serviceId, serviceName, pract
       <input type="hidden" name="service_id" value={serviceId} />
       <fieldset disabled={pending} className="min-w-0 space-y-2">
         <legend><SectionLabel as="h4">Practitioners who offer this service</SectionLabel></legend>
+        {onlineOnly && <p className="text-xs text-fg-muted">This applies to online booking only.</p>}
         <ul className="space-y-1">
           {practitioners.map((p) => (
             <li key={p.id}>

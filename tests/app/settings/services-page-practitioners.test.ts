@@ -1,10 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const s = vi.hoisted(() => ({ choices: null as unknown }));
+const s = vi.hoisted(() => ({ choices: null as unknown, studio: {} as Record<string, boolean> }));
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams(), useRouter: () => ({ push: () => {} }) }));
 vi.mock("@/lib/supabase/queries", () => ({
-  requirePractitionerWithStudio: async () => ({ practitioner: { id: "owner-id", role: "owner" }, studio: { id: "studio-id" } }),
+  requirePractitionerWithStudio: async () => ({ practitioner: { id: "owner-id", role: "owner" }, studio: { id: "studio-id", ...s.studio } }),
 }));
 vi.mock("@/lib/booking/queries", () => ({
   getAllServices: async () => [{
@@ -33,7 +33,7 @@ async function markup() {
 const isChecked = (html: string, id: string) => new RegExp(`<input[^>]*type="checkbox"[^>]*>`, "g")[Symbol.match](html)!
   .find((tag) => tag.includes(`value="${id}"`))!.includes("checked");
 
-beforeEach(() => { s.choices = null; });
+beforeEach(() => { s.choices = null; s.studio = {}; });
 
 describe("who offers this service, on the service menu", () => {
   it("a failed read says so instead of hiding the list", async () => {
@@ -48,5 +48,16 @@ describe("who offers this service, on the service menu", () => {
     expect(isChecked(await markup(), "ana-id")).toBe(true);
     s.choices = { practitioners: team, eligibleByService: { "svc-id": ["owner-id"] } };
     expect(isChecked(await markup(), "ana-id")).toBe(false);
+  });
+  it.each([
+    [{ practitioner_hours_enabled: true }, true],
+    [{ public_practitioner_choice_enabled: true, booking_steps_v6_enabled: true }, true],
+    [{ public_practitioner_choice_enabled: true }, false],
+    [{}, false],
+    [{ practitioner_capacity_enabled: true, practitioner_hours_enabled: true, public_practitioner_choice_enabled: true, booking_steps_v6_enabled: true }, false],
+  ])("says the list covers online booking only when that is so: %o", async (studio, shown) => {
+    s.studio = studio;
+    s.choices = { practitioners: team, eligibleByService: {} };
+    expect((await markup()).includes("This applies to online booking only.")).toBe(shown);
   });
 });
