@@ -639,7 +639,7 @@ describe("what is excluded, and on what grounds", () => {
     expect(counts).toEqual({
       security: 7,
       platform: 18,
-      derived: 12, // 0501 payment_receipt_counters: the last issued receipt number, always the max in payment_receipts
+      derived: 13, // 0501 payment_receipt_counters: the last issued receipt number, always the max in payment_receipts
       deliberate_privacy: 3,
     });
     const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)
