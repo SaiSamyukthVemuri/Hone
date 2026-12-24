@@ -121,6 +121,17 @@ describe("marking as paid", () => {
     expect(h.pay.mock.calls[0].slice(0, 3)).toEqual(["st1", "2026-05-15", "e_transfer"]);
     expect(h.refresh).toHaveBeenCalledTimes(1);
   });
+  it("checks the payment date before making anything final", async () => {
+    await mount(createElement(MarkPaid, { ...props, period }));
+    await press("Mark $210.00 as paid");
+    for (const day of ["", "2026-05-16"]) {
+      await type("Paid on", day);
+      await confirm();
+      expect(alert()).toContain("Enter the day you paid. It can't be in the future.");
+    }
+    expect(h.finalize).not.toHaveBeenCalled();
+    expect(h.pay).not.toHaveBeenCalled();
+  });
   it("records nothing when the amounts changed since the page opened", async () => {
     h.finalize.mockResolvedValue({ ok: false, error: "Something changed since you opened this page." });
     await mount(createElement(MarkPaid, { ...props, period }));
