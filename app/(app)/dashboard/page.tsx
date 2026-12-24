@@ -1,21 +1,17 @@
 import { StaffWelcome } from "@/components/onboarding/staff-welcome";
 import { Suspense } from "react";
+import { cookies } from "next/headers";
 import { SummaryStrip } from "./summary-strip";
 import { dashboardRebookCalendarHref } from "@/lib/calendar/dashboard-rebook";
-import { getNextVisitsForRoster, type NextRosterVisit } from "@/lib/dashboard/next-visit-for-roster";
+import { getNextVisitsForRoster } from "@/lib/dashboard/next-visit-for-roster";
 import { computeTimeInsights, formatInsightHours, insightPeriod } from "@/lib/calendar/time-insights";
 import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
 import Link from "next/link";
 import { buttonClasses } from "@/components/ui/button";
-import { SectionLabel } from "@/components/ui/section-label";
-import {
-  PendingContainerLink,
-  PendingLink,
-} from "@/components/pending-link";
+import { cx } from "@/components/ui/control-base";
+import { PendingLink } from "@/components/pending-link";
 import { createClient } from "@/lib/supabase/server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
-import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
-import { checkoutChartOpenable } from "@/lib/billing/checkout-chart-rule";
 import {
   getAppointmentPaymentStates,
   isBilledVisit,
@@ -38,26 +34,22 @@ import {
   dashboardDayHref,
   dayHeading,
   daySubLabel,
+  shortDayLabel,
   emptyDayMessage,
   isViewingToday as isViewingTodayFn,
   nextDay,
   previousDay,
   resolveSelectedDay,
 } from "@/lib/dashboard/day-navigation";
-import { resolveDayNextAction } from "@/lib/dashboard/day-next-action";
 import { getClientBirthdaysForMonth } from "@/lib/clients/birthday-queries";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
 import {
   addDays,
-  formatTimeForStudio,
   localTimeString12h,
-  localLongDate,
-  localWeekdayDate,
   resolveTimeFormat,
   todayInTz,
   utcInstantFromLocal,
-  type TimeFormat,
 } from "@/lib/booking/tz";
 import {
   getNewClientReadiness,
@@ -66,10 +58,11 @@ import {
 import {
   SecondaryStack,
   NeedsAttentionSection,
-  DashboardBirthdays,
-  NeedsAttentionHeadingCount,
   NeedsAttentionSkeleton,
+  SetupReminders,
   SecondaryStackSkeleton,
+  AttentionCount,
+  loadAttentionCount,
 } from "./secondary-stack";
 import {
   getPracticeDashboardMetrics,
@@ -94,19 +87,13 @@ import {
   getBeforeTodayPreviews,
   type BeforeTodayPreview,
 } from "@/lib/dashboard/before-today-previews";
-import {
-  loadLastChartedTreatmentsForClients,
-  type AppointmentPrepLoad,
-} from "@/lib/sessions/last-treatment-loader";
+import { loadLastChartedTreatmentsForClients } from "@/lib/sessions/last-treatment-loader";
 import {
   buildAppointmentPrepMemory,
   prepMemoryInputFromTreatment,
-  type AppointmentPrepMemory,
 } from "@/lib/sessions/appointment-prep-memory";
-import { DashboardTreatmentMemory } from "./dashboard-treatment-memory";
 import {
   toDashboardPrepSummary,
-  toDisclosureSummary,
   type DashboardPrepSummary,
 } from "@/lib/dashboard/dashboard-prep-summary";
 import {
@@ -116,39 +103,35 @@ import {
   todayChartingState,
   type TodayIntake,
   type TodayWorkflowInput,
-  type TodayWorkflowItem,
 } from "@/lib/dashboard/today-workflow";
 import { memorySourceLabels } from "@/lib/dashboard/memory-source-labels";
 import {
-  resolveTodayIntakeAction,
   selectCurrentIntakeByClient,
   type TodayIntakeRow,
 } from "@/lib/dashboard/today-intake";
+import { OwnerTiles, PractitionerTiles } from "./dashboard-tiles";
+import { loadClientsWithNoNextBooking } from "@/lib/dashboard/no-next-visit";
+import { loadOpenTime } from "@/lib/dashboard/open-time";
+import { loadDaysAhead } from "@/lib/dashboard/tile-figures";
 import { UnfinishedVisitsNote } from "./unfinished-visits-note";
 import { RosterScopeToggle } from "./roster-scope-toggle";
 import {
-  filterByRosterScope,
   practitionerFilterForScope,
   resolveRosterScope,
   rosterInsightSelection,
   rosterScopeHrefs,
   rosterScopeParam,
+  rosterVisits,
 } from "@/lib/dashboard/roster-scope";
-import { UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
+import { countUnfinishedVisits, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { currentAppointmentIds } from "@/lib/dashboard/current-appointment";
+import { attentionCookieName, overviewCookieName, parseAttentionCollapsed, parseOverviewOpen } from "@/lib/dashboard/dashboard-choices";
 import {
   loadCardOnFileForStudio,
   resolveCardOnFileStatus,
-  shouldOfferPortalLink,
-  type CardOnFileStatus,
 } from "@/lib/payment-methods/card-on-file";
-import { CardOnFilePill, CurrentPill } from "./today-status-pills";
-import { DashboardQuickPin } from "./dashboard-quick-pin";
-import { NextSessionReminder, VISIT_ACTION_CLASS, VisitActionRow } from "./visit-actions";
 import { immediateVisitPlans } from "@/lib/dashboard/immediate-visit-plans";
-import { RowSafetyLines } from "./row-safety-lines";
-import { TodayPortalLinkButton } from "./TodayPortalLinkButton";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getExpiringSterileItems } from "@/lib/record-keeping/queries";
 import { getGettingStartedSignals } from "@/lib/onboarding/getting-started";
@@ -156,15 +139,18 @@ import { buildOnboardingModel } from "@/lib/onboarding/steps";
 import { getOnboardingSignals } from "@/lib/onboarding/signals";
 import { getOnboardingRow, toPersisted } from "@/lib/onboarding/state";
 import { OnboardingSurface } from "./onboarding/OnboardingSurface";
-import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import type {
-  Appointment,
   AppointmentStatus,
   Client,
   ClientIntakeForm,
-  ClientPinnedNote,
   Service,
 } from "@/lib/types/database";
+import type { TodayAppointment } from "./appointment-row";
+import { Overview, OverviewPart, OverviewToggle } from "./overview";
+import { AttentionPanel, DashboardPanels } from "./attention-collapse";
+import { BirthdaysRow } from "./birthdays-row";
+import { PanelScroller } from "./panel-scroller";
+import { TodaySection } from "./today-section";
 import { DashboardGreeting } from "./DashboardGreeting";
 import { dbErrorCode } from "@/lib/logging/error-class";
 
@@ -173,28 +159,15 @@ function truncate(text: string, max: number): string {
   return `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
-type TodayAppointment = Pick<
-  Appointment,
-  | "id"
-  | "starts_at"
-  | "ends_at"
-  | "duration_minutes"
-  | "status"
-  | "client_id"
-> & {
-  client: Pick<Client, "id" | "name" | "allergies" | "pronouns" | "email"> | null;
-  service: Pick<Service, "id" | "name" | "modality"> | null;
-  practitioner: { id: string; display_name: string | null; color: string } | null;
-};
-
 const DAY_NAV_GROUP =
   "inline-flex items-stretch overflow-hidden rounded-md border border-neutral-300 dark:border-neutral-700";
 const DAY_NAV_SEGMENT =
-  "inline-flex min-h-[44px] items-center px-3 text-sm hover:bg-neutral-50 dark:hover:bg-neutral-900";
+  "inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-3 text-sm hover:bg-neutral-50 dark:hover:bg-neutral-900";
 const DAY_NAV_SEGMENT_DISABLED =
-  "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm text-neutral-400 dark:text-neutral-600";
+  "inline-flex min-h-[44px] min-w-[44px] cursor-default items-center justify-center px-3 text-sm text-neutral-400 dark:text-neutral-600";
 const DAY_NAV_SEGMENT_CURRENT =
   "inline-flex min-h-[44px] cursor-default items-center px-3 text-sm bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-neutral-100";
+const DAY_NAV_WORD = "max-sm:sr-only lg:max-[87.5rem]:sr-only";
 const DAY_NAV_DIVIDE = " border-l border-neutral-300 dark:border-neutral-700";
 
 export default async function DashboardPage({
@@ -211,6 +184,10 @@ export default async function DashboardPage({
   const rosterScope = resolveRosterScope(sp.who, { isOwner });
   const whoParam = rosterScopeParam(rosterScope, { isOwner });
   const supabase = await createClient();
+  // Constraint: a read that only the overview shows starts only while the overview is open.
+  const saved = await cookies();
+  const overviewOpen = parseOverviewOpen(saved.get(overviewCookieName(practitioner.id))?.value);
+  const attentionCollapsed = parseAttentionCollapsed(saved.get(attentionCookieName(practitioner.id))?.value);
 
   const renderNow = new Date();
 
@@ -242,7 +219,7 @@ export default async function DashboardPage({
         })()
       : Promise.resolve(null),
   );
-  const birthdays = getClientBirthdaysForMonth(studio.id, Number(todayLocal.slice(5, 7)));
+  const birthdays = settleLater(getClientBirthdaysForMonth(studio.id, Number(todayLocal.slice(5, 7))));
   const todayBirthdayIds = viewingToday ? birthdays.then(
     rows => new Set(rows.filter(row => row.day === Number(todayLocal.slice(8))).map(row => row.id)),
     () => new Set<string>(),
@@ -252,7 +229,6 @@ export default async function DashboardPage({
       getIntakesAwaitingReview(supabase, studio.id).catch(() => CHECK_UNAVAILABLE),
       countActiveServices(studio.id),
       isOwner ? loadPaymentStatus(supabase, studio.id) : Promise.resolve(null),
-      birthdays,
     ] as const)),
   );
   const bookingReadinessPromise = settleLater(
@@ -267,14 +243,14 @@ export default async function DashboardPage({
     staffManagedReadPromise.then((v) => (v === STAFF_MANAGED_UNKNOWN ? false : v)),
   );
   const practiceMetricsPromise = settleLater(
-    isOwner
+    isOwner && overviewOpen
       ? timed("dashboard.practice-metrics", () => getPracticeDashboardMetrics(studio.id, studio.timezone, period, {
           viewerIsOwner: true,
         }))
       : Promise.resolve(null),
   );
   const procedureActionsPromise = settleLater(
-    (isOwner
+    (isOwner && overviewOpen
       ? practiceMetricsPromise.then((m) => m!.actions)
       : getProcedureActionMetrics(studio.id)
     ).then((actions) => withDisplayNamesOnDetailGaps(supabase, studio.id, actions)),
@@ -284,13 +260,20 @@ export default async function DashboardPage({
       () => CHECK_UNAVAILABLE,
     ),
   );
-  const personalChartingPromise = settleLater(
-    isOwner
-      ? Promise.resolve(null)
-      : timed("dashboard.personal-charting", () => getPersonalChartedWithin24h(studio.id, practitioner.id, renderNow.toISOString())).catch(
-          () => CHECK_UNAVAILABLE,
-        ),
-  );
+  const personalChartingPromise = isOwner || !overviewOpen
+    ? null
+    : timed("dashboard.personal-charting", () => getPersonalChartedWithin24h(studio.id, practitioner.id, renderNow.toISOString())).catch(
+        () => CHECK_UNAVAILABLE,
+      );
+  const tile = <T,>(read: Promise<T>): Promise<T | null> => read.catch(() => null);
+  // Security: a practitioner's tiles read their own work only, whatever the roster switch says.
+  const tilePractitionerId = isOwner ? practitionerFilterForScope(rosterScope, practitioner.id) : practitioner.id;
+  const daysAheadPromise = overviewOpen ? tile(loadDaysAhead(practitioner, studio, rosterScope, renderNow)) : null;
+  const unfinishedTilePromise = overviewOpen ? tile(countUnfinishedVisits(studio.id, renderNow.toISOString(), tilePractitionerId)) : null;
+  const openTimePromise = isOwner && overviewOpen ? tile(loadOpenTime(practitioner, studio, rosterScope, renderNow)) : null;
+  const noNextBookingPromise = isOwner && overviewOpen
+    ? tile(loadClientsWithNoNextBooking(practitioner, studio.id, renderNow.toISOString(), tilePractitionerId).then((rows) => rows?.length ?? null))
+    : null;
   const followUpAssistantPromise = settleLater(
     timed("dashboard.followups", () => getMissingRecordsAssistant(studio.id, renderNow.toISOString(), { practitionerId: practitionerFilterForScope(rosterScope, practitioner.id) })),
   );
@@ -305,12 +288,44 @@ export default async function DashboardPage({
     )),
   );
 
+  const unpaidHrefs = (() => {
+    const base = new URLSearchParams();
+    base.set("period", period);
+    if (selectedDayLocal !== todayLocal) base.set("day", selectedDayLocal);
+    if (whoParam) base.set("who", whoParam);
+    const recent = base.toString();
+    base.set("unpaid", "all");
+    return { all: `?${base.toString()}`, recent: recent === "" ? "?" : `?${recent}` };
+  })();
+  const needs = {
+    studioId: studio.id,
+    studioTimezone: studio.timezone,
+    unpaidAll: sp.unpaid === "all",
+    unpaidHrefs,
+    attentionSources: attentionSourcesPromise,
+    staffManaged: staffManagedPromise,
+    procedureActions: procedureActionsPromise,
+    upcomingVisitClients: upcomingVisitClientsPromise,
+    followUpAssistant: followUpAssistantPromise,
+    expiringSupplies: expiringSuppliesPromise,
+    isOwner,
+    todayLocal,
+    practitionerId: practitionerFilterForScope(rosterScope, practitioner.id),
+  };
+  const attentionCountPromise = isOwner && overviewOpen ? tile(loadAttentionCount(needs)) : null;
+  const tilePeople = tilePractitionerId ? `&people=${tilePractitionerId}` : "";
+  const tileLinks = {
+    clock: { now: renderNow, timezone: studio.timezone, timeFormat: resolveTimeFormat(studio) },
+    todayHref: `${rosterScopeHrefs({ day: todayLocal, todayLocal, period, isOwner })[isOwner ? rosterScope : "mine"]}#appointments`,
+    calendarHref: `/calendar?view=day&day=${todayLocal}${tilePeople}`,
+  };
+
   const startUtc = utcInstantFromLocal(selectedDayLocal, "00:00", studio.timezone);
   const endUtc = utcInstantFromLocal(selectedDayEndLocal, "00:00", studio.timezone);
 
-  const boundaryRowsPromise = timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(
-    () => null,
-  );
+  const boundaryRowsPromise = viewingToday || !overviewOpen
+    ? null
+    : timed("dashboard.boundary", () => getBoundaryCrossingAppointments(studio.id, startUtc)).catch(() => null);
 
   const { data: apptRows, error: apptErr } = await timed("dashboard.roster", () => readWithPreferredName((includePreferred) =>
     supabase
@@ -363,11 +378,7 @@ export default async function DashboardPage({
       : r.practitioner,
   }));
 
-  const visibleAppointments = filterByRosterScope(
-    dayAppointments.filter((a) => a.status !== "cancelled"),
-    rosterScope,
-    practitioner.id,
-  );
+  const visibleAppointments = rosterVisits(dayAppointments, rosterScope, practitioner.id);
 
   const selectedDayClientIds = Array.from(
     new Set(visibleAppointments.map((a) => a.client_id)),
@@ -519,6 +530,7 @@ export default async function DashboardPage({
         hasHistory: preview?.hasHistory ?? false,
         nextVisitNote: preview?.nextVisitNote ?? null,
         cautionNote: preview?.cautionNote ?? null,
+        cautionNotes: preview?.cautionNotes ?? [],
         setupLine: preview?.setupLine ?? null,
         ...(() => {
           const l = memorySourceLabels(preview?.sources, nowIsoForLabels, studio.timezone);
@@ -533,38 +545,36 @@ export default async function DashboardPage({
   const todayWorkflow = buildTodayWorkflow(todayWorkflowInputs);
   const workflowByAppointment = todayWorkflowByAppointment(todayWorkflow);
 
-  const unpaidHrefs = (() => {
-    const base = new URLSearchParams();
-    base.set("period", period);
-    if (selectedDayLocal !== todayLocal) base.set("day", selectedDayLocal);
-    if (whoParam) base.set("who", whoParam);
-    const recent = base.toString();
-    base.set("unpaid", "all");
-    return { all: `?${base.toString()}`, recent: recent === "" ? "?" : `?${recent}` };
-  })();
   const onboarding = await onboardingPromise;
 
+  const birthdayRows = await birthdays.catch(() => null);
+
   return (
+    <Overview open={overviewOpen}>
     <div className="flex flex-col gap-10">
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)] lg:items-start">
-      <header className="flex flex-wrap items-center justify-between gap-3 lg:order-first lg:col-span-2">
-        <div className="flex min-w-0 flex-col gap-1">
-          <SectionLabel as="p">
-            {localWeekdayDate(renderNow, studio.timezone)}
-          </SectionLabel>
-          <h1 className="text-3xl font-semibold tracking-tight">Dashboard</h1>
-          <DashboardGreeting displayName={practitioner.display_name} />
+      <DashboardPanels attentionCollapsed={attentionCollapsed} underBirthdays={birthdayRows?.length !== 0}>
+      <header className="flex flex-col gap-y-1 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-x-2 lg:order-first lg:col-span-2">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:contents">
+          <h1 className="min-w-0 text-3xl font-semibold tracking-tight">Dashboard</h1>
+          <Link
+            href={calendarHrefForDashboardDay({
+              selectedDay: selectedDayLocal,
+              todayLocal,
+            })}
+            className={buttonClasses({ variant: "primary", className: "sm:col-start-3 sm:row-span-2 sm:row-start-1" })}
+          >
+            Book appointment
+          </Link>
         </div>
-        <Link
-          href={calendarHrefForDashboardDay({
-            selectedDay: selectedDayLocal,
-            todayLocal,
-          })}
-          className={buttonClasses({ variant: "primary" })}
-        >
-          Book appointment
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-x-2 max-sm:-mr-4 sm:contents">
+          <DashboardGreeting displayName={practitioner.display_name} />
+          <div className="sm:col-start-2 sm:row-span-2 sm:row-start-1">
+            <OverviewToggle />
+          </div>
+        </div>
       </header>
+
+      <BirthdaysRow birthdays={birthdayRows} today={todayLocal} accentColor={studio.birthday_reminder_color} />
 
       {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
 
@@ -579,19 +589,65 @@ export default async function DashboardPage({
         </div>
       )}
 
-      <section aria-label="Appointments" className="flex min-w-0 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800">
-        <div className="flex min-h-[44px] flex-wrap items-center justify-between gap-3 px-4 py-3">
-          <div>
-            <h2 className="text-lg font-semibold tracking-tight">
-              {dayHeading(selectedDayLocal, todayLocal)}
-            </h2>
-            {daySubLabel(selectedDayLocal, todayLocal) && (
-              <p className="text-sm text-neutral-600 dark:text-neutral-400">
-                {daySubLabel(selectedDayLocal, todayLocal)}
-              </p>
-            )}
-          </div>
+      <OverviewPart part="tiles" className="min-w-0 lg:-order-2 lg:col-span-2">
+        {isOwner ? (
+          <OwnerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} {...tileLinks} mine={rosterScope === "mine"} ownCalendars={studio.practitioner_capacity_enabled === true} findTimeHref={`/calendar?find=1${studio.practitioner_capacity_enabled === true ? tilePeople : ""}`} ahead={daysAheadPromise} openTime={openTimePromise} unfinished={unfinishedTilePromise} attention={attentionCountPromise} noNextBooking={noNextBookingPromise} />
+        ) : (
+          <PractitionerTiles key={`tiles:${selectedDayLocal}:${period}:${rosterScope}`} {...tileLinks} ahead={daysAheadPromise} charting={personalChartingPromise} unfinished={unfinishedTilePromise} />
+        )}
+      </OverviewPart>
 
+      <TodaySection
+        studioId={studio.id}
+        practitionerId={practitioner.id}
+        day={selectedDayLocal}
+        scope={rosterScope}
+        isToday={viewingToday}
+        now={renderNow}
+        rows={visibleAppointments.map((appt) => ({
+          appt,
+          rebookHref: dashboardRebookCalendarHref(appt.id, selectedDayLocal, period),
+          todayBirthdayIds,
+          viewerId: practitioner.id,
+          nextVisit: nextVisits === null ? "unavailable" : nextVisits.get(appt.id) ?? null,
+          workflow: workflowByAppointment.get(appt.id) ?? null,
+          pinnedNotes: pinnedByClient.get(appt.client_id) ?? null,
+          intakeStatus: intakeByClient.get(appt.client_id) ?? null,
+          linkedSession: sessionByAppointment.get(appt.id) ?? null,
+          paymentState: paymentStates.get(appt.id) ?? "unavailable",
+          billed: isBilledVisit(paymentStates, appt.id),
+          refundReviewedNote: refundReviewedNote(paymentStates, appt.id),
+          isOwner,
+          portalEnabled: clientSelfServicePolicyFromStudio(studio).portal,
+          namesPractitioner: (rosterScope === "everyone" && practitioners.length > 1) || appt.practitioner?.id !== practitioner.id,
+          historyAsked: viewingToday,
+          isCurrent: currentAppointmentIdSet.has(appt.id),
+          hasEnded: new Date(appt.ends_at).getTime() <= renderNow.getTime(),
+          cardOnFile: resolveCardOnFileStatus(
+            cardOnFileLoad,
+            appt.client_id,
+          ),
+          prepSummary: prepSummaryByAppointment.get(appt.id) ??
+            toDashboardPrepSummary({
+              memory: null,
+              unavailable: false,
+              planNote: null,
+            }),
+          tz: studio.timezone,
+          timeFormat: resolveTimeFormat(studio),
+        }))}
+        title={
+          <h2 className="text-lg font-semibold tracking-tight">
+            {dayHeading(selectedDayLocal, todayLocal)}
+          </h2>
+        }
+        dateLabel={daySubLabel(selectedDayLocal, todayLocal) && (
+          <p className="text-sm text-neutral-600 dark:text-neutral-400">
+            <span className="xl:hidden">{shortDayLabel(selectedDayLocal)}</span>
+            <span className="max-xl:hidden">{daySubLabel(selectedDayLocal, todayLocal)}</span>
+          </p>
+        )}
+        dayNavigation={
           <nav aria-label="Change day" className={DAY_NAV_GROUP}>
             {canGoBack ? (
               <PendingLink
@@ -606,7 +662,7 @@ export default async function DashboardPage({
                 pendingLabel="Loading day…"
                 className={DAY_NAV_SEGMENT}
               >
-                ← Previous
+                ←{" "}<span className={DAY_NAV_WORD}>Previous</span>
               </PendingLink>
             ) : (
               <span
@@ -616,7 +672,7 @@ export default async function DashboardPage({
                 data-disabled="true"
                 className={DAY_NAV_SEGMENT_DISABLED}
               >
-                ← Previous
+                ←{" "}<span className={DAY_NAV_WORD}>Previous</span>
               </span>
             )}
             {viewingToday ? (
@@ -650,7 +706,7 @@ export default async function DashboardPage({
                 pendingLabel="Loading day…"
                 className={DAY_NAV_SEGMENT + DAY_NAV_DIVIDE}
               >
-                Next →
+                <span className={DAY_NAV_WORD}>Next</span> →
               </PendingLink>
             ) : (
               <span
@@ -660,507 +716,95 @@ export default async function DashboardPage({
                 data-disabled="true"
                 className={DAY_NAV_SEGMENT_DISABLED + DAY_NAV_DIVIDE}
               >
-                Next →
+                <span className={DAY_NAV_WORD}>Next</span> →
               </span>
             )}
           </nav>
-          {practitioners.length > 1 && (
-            <RosterScopeToggle
-              scope={rosterScope}
-              mineHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).mine}
-              everyoneHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).everyone}
-            />
-          )}
-
-        </div>
-
-        <SummaryStrip
-          appointmentCount={visibleAppointments.length}
-          clientCount={selectedDayClientIds.length}
-          bookedTime={
-            boundaryCrossers === null
-              ? "Unavailable"
-              : formatInsightHours(
-                  computeTimeInsights({
-                    appointments: [
-                      ...visibleAppointments.map((a) => ({ ...a, practitioner_id: a.practitioner?.id ?? null })),
-                      ...boundaryCrossers,
-                    ].map((a) => ({
-                      id: a.id,
-                      status: a.status,
-                      starts_at: a.starts_at,
-                      ends_at: a.ends_at,
-                      practitioner_id: a.practitioner_id,
-                    })),
-                    period: insightPeriod(startUtc, endUtc),
-                    selection: rosterInsightSelection(rosterScope, practitioner.id),
-                  }).minutes,
-                )
-          }
-        />
-
-        {visibleAppointments.length === 0 ? (
-          <EmptyDayState selectedDay={selectedDayLocal} todayLocal={todayLocal} />
-        ) : (
-          <ul className="divide-y divide-neutral-200 dark:divide-neutral-800">
-            {visibleAppointments.map((appt) => (
-              <li key={appt.id}>
-                <AppointmentRow
-                  appt={appt}
-                  rebookHref={dashboardRebookCalendarHref(appt.id, selectedDayLocal, period)}
-                  todayBirthdayIds={todayBirthdayIds}
-                  viewerId={practitioner.id}
-                  nextVisit={nextVisits === null ? "unavailable" : nextVisits.get(appt.id) ?? null}
-                  workflow={workflowByAppointment.get(appt.id) ?? null}
-                  pinnedNotes={pinnedByClient.get(appt.client_id) ?? null}
-                  intakeStatus={intakeByClient.get(appt.client_id) ?? null}
-                  linkedSession={sessionByAppointment.get(appt.id) ?? null}
-                  paymentState={paymentStates.get(appt.id) ?? "unavailable"}
-                  billed={isBilledVisit(paymentStates, appt.id)}
-                  refundReviewedNote={refundReviewedNote(paymentStates, appt.id)}
-                  isOwner={isOwner}
-                  portalEnabled={clientSelfServicePolicyFromStudio(studio).portal}
-                  historyAsked={viewingToday}
-                  isCurrent={currentAppointmentIdSet.has(appt.id)}
-                  hasEnded={new Date(appt.ends_at).getTime() <= renderNow.getTime()}
-                  cardOnFile={resolveCardOnFileStatus(
-                    cardOnFileLoad,
-                    appt.client_id,
-                  )}
-                  prepSummary={
-                    prepSummaryByAppointment.get(appt.id) ??
-                    toDashboardPrepSummary({
-                      memory: null,
-                      unavailable: false,
-                      planNote: null,
-                    })
-                  }
-                  tz={studio.timezone}
-                  timeFormat={resolveTimeFormat(studio)}
-                />
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-      <section aria-labelledby="needs-attention-heading" className="flex min-w-0 flex-col gap-3 rounded-xl border border-neutral-200 p-3 sm:p-4 dark:border-neutral-800">
-        <div className="flex min-h-[44px] items-center justify-between gap-3">
-          <h2 id="needs-attention-heading" className="text-lg font-semibold tracking-tight">
-            Needs attention
-          </h2>
-          <NeedsAttentionHeadingCount
-            key={`needs-count:${selectedDayLocal}:${period}:${rosterScope}`}
-            studioId={studio.id}
-            studioTimezone={studio.timezone}
-            unpaidAll={sp.unpaid === "all"}
-            unpaidHrefs={unpaidHrefs}
-            attentionSources={attentionSourcesPromise}
-            staffManaged={staffManagedPromise}
-            procedureActions={procedureActionsPromise}
-            upcomingVisitClients={upcomingVisitClientsPromise}
-            followUpAssistant={followUpAssistantPromise}
-            expiringSupplies={expiringSuppliesPromise}
-            isOwner={isOwner}
-            todayLocal={todayLocal}
-            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
+        }
+        scopeChoice={practitioners.length > 1 && (
+          <RosterScopeToggle
+            scope={rosterScope}
+            mineHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).mine}
+            everyoneHref={rosterScopeHrefs({ day: selectedDayLocal, todayLocal, period, isOwner }).everyone}
           />
-        </div>
-        <Suspense
-          key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}
-          fallback={<NeedsAttentionSkeleton />}
-        >
-          <UnfinishedVisitsNote studioId={studio.id} nowIso={renderNow.toISOString()} practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)} viewAllHref={whoParam ? `${UNFINISHED_VIEW_ALL_HREF}?who=${whoParam}` : UNFINISHED_VIEW_ALL_HREF} />
-          <NeedsAttentionSection
-            studioId={studio.id}
-            studioTimezone={studio.timezone}
-            unpaidAll={sp.unpaid === "all"}
-            unpaidHrefs={unpaidHrefs}
-            attentionSources={attentionSourcesPromise}
+        )}
+        daySummary={!viewingToday && (
+          <OverviewPart part="day">
+          <SummaryStrip
+            appointmentCount={visibleAppointments.length}
+            clientCount={selectedDayClientIds.length}
+            bookedTime={
+              !overviewOpen
+                ? null
+                : boundaryCrossers === null
+                ? "Unavailable"
+                : formatInsightHours(
+                    computeTimeInsights({
+                      appointments: [
+                        ...visibleAppointments.map((a) => ({ ...a, practitioner_id: a.practitioner?.id ?? null })),
+                        ...boundaryCrossers,
+                      ].map((a) => ({
+                        id: a.id,
+                        status: a.status,
+                        starts_at: a.starts_at,
+                        ends_at: a.ends_at,
+                        practitioner_id: a.practitioner_id,
+                      })),
+                      period: insightPeriod(startUtc, endUtc),
+                      selection: rosterInsightSelection(rosterScope, practitioner.id),
+                    }).minutes,
+                  )
+            }
+          />
+          </OverviewPart>
+        )}
+        emptyDay={<EmptyDayState selectedDay={selectedDayLocal} todayLocal={todayLocal} />}
+      />
+      <AttentionPanel count={<Suspense fallback={null}><AttentionCount count={loadAttentionCount(needs)} /></Suspense>}>
+        <PanelScroller testId="needs-attention-scroll" className="flex flex-col gap-3 p-4 page:pt-3">
+          <Suspense
+            key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}
+            fallback={<NeedsAttentionSkeleton />}
+          >
+            <UnfinishedVisitsNote studioId={studio.id} nowIso={renderNow.toISOString()} practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)} viewAllHref={whoParam ? `${UNFINISHED_VIEW_ALL_HREF}?who=${whoParam}` : UNFINISHED_VIEW_ALL_HREF} />
+            <NeedsAttentionSection {...needs} />
+          </Suspense>
+        </PanelScroller>
+      </AttentionPanel>
+      </DashboardPanels>
+
+      <OverviewPart part="more" className="empty:hidden">
+        {!isOwner ? null : !overviewOpen ? <SecondaryStackSkeleton /> : (
+          <Suspense
+            key={`${selectedDayLocal}:${period}:${rosterScope}`}
+            fallback={<SecondaryStackSkeleton />}
+          >
+            <SecondaryStack
+              staffManaged={staffManagedPromise}
+              staffManagedRead={staffManagedReadPromise}
+              practiceMetrics={practiceMetricsPromise}
+              todayLocal={todayLocal}
+              selectedDayLocal={selectedDayLocal}
+              who={whoParam}
+            />
+          </Suspense>
+        )}
+      </OverviewPart>
+
+      {isOwner && (
+        <Suspense fallback={null}>
+          <SetupReminders
+            studio={studio}
             staffManaged={staffManagedPromise}
-            procedureActions={procedureActionsPromise}
-            upcomingVisitClients={upcomingVisitClientsPromise}
-            followUpAssistant={followUpAssistantPromise}
-            expiringSupplies={expiringSuppliesPromise}
-            isOwner={isOwner}
-            todayLocal={todayLocal}
-            practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
+            bookingReadiness={bookingReadinessPromise}
+            gettingStartedSignals={gettingStartedSignalsPromise}
+            onboardingV2On={onboardingV2On}
           />
         </Suspense>
-      </section>
-      <DashboardBirthdays
-        key={`birthdays:${selectedDayLocal}:${period}:${rosterScope}`}
-        attentionSources={attentionSourcesPromise}
-        today={todayLocal}
-        accentColor={studio.birthday_reminder_color}
-      />
-      </div>
-
-      <Suspense
-        key={`${selectedDayLocal}:${period}:${rosterScope}`}
-        fallback={<SecondaryStackSkeleton />}
-      >
-        <SecondaryStack
-          attentionSources={attentionSourcesPromise}
-          staffManaged={staffManagedPromise}
-          staffManagedRead={staffManagedReadPromise}
-          personalCharting={personalChartingPromise}
-          bookingReadiness={bookingReadinessPromise}
-          practiceMetrics={practiceMetricsPromise}
-          gettingStartedSignals={gettingStartedSignalsPromise}
-          studio={studio}
-          isOwner={isOwner}
-          onboardingV2On={onboardingV2On}
-          todayLocal={todayLocal}
-          selectedDayLocal={selectedDayLocal}
-          who={whoParam}
-        />
-      </Suspense>
+      )}
     </div>
+    </Overview>
   );
-}
-
-async function BirthdayTodayBadge({ clientId, ids }: { clientId: string; ids: Promise<Set<string>> }) {
-  if (!(await ids).has(clientId)) return null;
-  return <span className="rounded-full bg-rose-50 px-2 py-1 font-medium text-rose-900 dark:bg-rose-950/50 dark:text-rose-200">Birthday today</span>;
-}
-
-function AppointmentRow({
-  appt,
-  todayBirthdayIds,
-  viewerId,
-  rebookHref,
-  nextVisit,
-  workflow,
-  pinnedNotes,
-  intakeStatus,
-  linkedSession,
-  paymentState,
-  billed,
-  refundReviewedNote,
-  isOwner,
-  portalEnabled,
-  prepSummary,
-  historyAsked,
-  isCurrent,
-  hasEnded,
-  cardOnFile,
-  tz,
-  timeFormat,
-}: {
-  appt: TodayAppointment;
-  viewerId: string;
-  todayBirthdayIds: Promise<Set<string>> | null;
-  rebookHref: string;
-  nextVisit: NextRosterVisit | "unavailable" | null;
-  workflow: TodayWorkflowItem | null;
-  pinnedNotes: ReadonlyArray<Pick<ClientPinnedNote, "id" | "text" | "created_by_practitioner_id">> | null;
-  intakeStatus: ClientIntakeForm["status"] | null;
-  linkedSession: { sessionId: string; hasChartedArea: boolean } | null;
-  paymentState: AppointmentPaymentState;
-  billed: boolean;
-  refundReviewedNote: string | null;
-  isOwner: boolean;
-  prepSummary: DashboardPrepSummary;
-  historyAsked: boolean;
-  isCurrent: boolean;
-  hasEnded: boolean;
-  cardOnFile: CardOnFileStatus | null;
-  portalEnabled: boolean;
-  tz: string;
-  timeFormat: TimeFormat;
-}) {
-  const nextAction = resolveDayNextAction({
-    status: appt.status,
-    clientId: appt.client_id,
-    appointmentId: appt.id,
-    history: !historyAsked
-      ? { asked: false }
-      : prepSummary.unavailable && !(workflow?.hasHistory ?? false)
-        ? { asked: false }
-        : {
-            asked: true,
-            hasHistory:
-              (workflow?.hasHistory ?? false) || prepSummary.hasTreatment,
-          },
-    sessionId: linkedSession?.sessionId ?? null,
-    hasChartedArea: linkedSession?.hasChartedArea ?? false,
-    hasEnded,
-  });
-  const intakeAction = resolveTodayIntakeAction({
-    status: intakeStatus,
-    clientId: appt.client_id,
-  });
-  const time = formatTimeForStudio(new Date(appt.starts_at), tz, timeFormat);
-  const endTime = formatTimeForStudio(new Date(appt.ends_at), tz, timeFormat);
-  const performerName = appt.practitioner?.display_name?.trim();
-  const performerColor = resolvePractitionerColor(appt.practitioner?.color);
-  const modality = appt.service?.modality
-    ? appt.service.modality
-    : null;
-  const serviceName = appt.service?.name ?? null;
-  const showAllergyFlag = !!appt.client?.allergies;
-  const chartHref = linkedSession
-    ? `/clients/${appt.client_id}/sessions/${linkedSession.sessionId}`
-    : appt.status === "confirmed" || appt.status === "completed"
-      ? `/clients/${appt.client_id}/sessions/new?appointment_id=${encodeURIComponent(appt.id)}`
-      : null;
-  const offerPortalLink = shouldOfferPortalLink(cardOnFile);
-
-  const clientLabel = appt.client ? clientDisplayName(appt.client) : "Client deleted";
-  return (
-    <div
-      id={`appointment-${appt.id}`}
-      tabIndex={-1}
-      data-testid={isCurrent ? "today-current-row" : undefined}
-      data-current={isCurrent ? "true" : undefined}
-      className={`group/visit scroll-mt-20 min-w-0 max-w-full flex flex-wrap items-start gap-x-3 gap-y-1 py-3 pr-4 ${
-        isCurrent
-          ? "border-l-4 border-l-accent bg-surface-sunken pl-3 dark:border-l-blue-400 dark:bg-blue-950/40 dark:hover:bg-blue-950/60"
-          : "pl-4 hover:bg-neutral-50 dark:hover:bg-neutral-900"
-      }`}
-    >
-        <div data-testid="today-row-body" className="relative isolate flex min-w-0 basis-full gap-3">
-          <div className="w-20 flex-none text-sm font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
-            <span>{time}</span>
-            <span className="block text-xs font-normal text-neutral-500" data-testid="today-row-end-time">
-              {endTime}
-            </span>
-          </div>
-          <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center gap-x-2 text-xs leading-4">
-              {appt.client ? (
-                <PendingLink
-                  href={`/clients/${appt.client.id}`}
-                  prefetch={false}
-                  pendingLabel="Opening client…"
-                  className="z-10 min-h-11 min-w-11 max-w-full truncate py-3 text-sm font-medium leading-5 pointer-fine:min-h-0 pointer-fine:min-w-0 pointer-fine:py-0 underline-offset-2 hover:underline"
-                  data-testid="today-row-client-name"
-                  title={clientLabel}
-                >
-                  <span className="block truncate">{clientLabel}</span>
-                </PendingLink>
-              ) : (
-                <span className="text-sm font-medium leading-5">{clientLabel}</span>
-              )}
-              {todayBirthdayIds && (
-                <Suspense fallback={null}>
-                  <BirthdayTodayBadge clientId={appt.client_id} ids={todayBirthdayIds} />
-                </Suspense>
-              )}
-              {isCurrent && <CurrentPill />}
-              <AppointmentStatusPill status={appt.status} />
-              {isOwner && <CardOnFilePill status={cardOnFile} />}
-              {nextAction.chip && (
-                <span
-                  className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium ${
-                    nextAction.chip === "Charting needed" || nextAction.chip === "Not finished"
-                      ? "bg-warning-surface text-warning-fg dark:bg-amber-900/40 dark:text-amber-200"
-                      : "bg-success-surface text-success-fg dark:bg-emerald-900/40 dark:text-emerald-200"
-                  }`}
-                >
-                  {nextAction.chip}
-                </span>
-              )}
-              <IntakePill status={intakeStatus} />
-            </div>
-            <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-sm leading-5 text-neutral-600 dark:text-neutral-400">
-              <span className="min-w-0 break-words [overflow-wrap:anywhere]">
-                {serviceName && <span>{serviceName}</span>}
-                {modality && <span>{serviceName ? " · " : ""}{modality}</span>}
-                <span>
-                  {(serviceName || modality) ? " · " : ""}
-                  {appt.duration_minutes} min
-                </span>
-              </span>
-              {performerName ? (
-                <span className="flex items-center gap-1.5">
-                  <span
-                    aria-hidden
-                    className={`inline-block h-2 w-2 rounded-full ${performerColor.bg}`}
-                  />
-                  <span className="text-neutral-600 dark:text-neutral-400">
-                    {performerName}
-                  </span>
-                </span>
-              ) : (
-                <span className="text-neutral-400 dark:text-neutral-500">
-                  Unassigned
-                </span>
-              )}
-              {showAllergyFlag && (
-                <span className="inline-flex items-center rounded-full bg-rose-100 px-2 py-0.5 font-medium text-rose-900 dark:bg-rose-900/40 dark:text-rose-200">
-                  Allergies
-                </span>
-              )}
-            </div>
-            <RowSafetyLines
-              pinnedNotes={appt.client ? null : pinnedNotes}
-              unavailable={workflow ? workflow.unavailable : prepSummary.unavailable}
-              caution={workflow && !workflow.unavailable && workflow.hasHistory ? workflow.caution : null}
-              cautionSource={workflow && !workflow.unavailable && workflow.hasHistory ? workflow.notesSourceLabel : null}
-              lastTreatment={prepSummary.hasTreatment ? prepSummary.compactSummary : null}
-            />
-          </div>
-          <PendingContainerLink
-            href={`/calendar/${appt.id}`}
-            pendingLabel="Opening appointment…"
-            data-testid="today-row-appointment-link"
-            className="absolute! inset-0 rounded-sm"
-          >
-            <span className="sr-only">Open appointment for {clientLabel} at {time}</span>
-          </PendingContainerLink>
-        </div>
-        {appt.client && (
-          <div className="order-1 ml-[5.75rem] min-w-0 basis-full">
-            <DashboardQuickPin
-              clientId={appt.client_id}
-              clientName={clientLabel}
-              pinnedNotes={(pinnedNotes ?? []).map(({ id, text, created_by_practitioner_id }) => ({ id, text, created_by_practitioner_id }))}
-              viewer={{ isOwner, practitionerId: viewerId }}
-            />
-          </div>
-        )}
-        <VisitActionRow
-          checkout={isOwner ? (
-            <AppointmentCheckoutCell
-              appointmentId={appt.id}
-              status={appt.status}
-              paymentState={paymentState}
-              billed={billed}
-              refundReviewedNote={refundReviewedNote}
-              dashboardStartsAt={appt.starts_at}
-              dashboardVisitLabel={[clientLabel, serviceName, time].filter(Boolean).join(" · ")}
-              dashboardCardOnFile={cardOnFile}
-              dashboardChartOpenable={checkoutChartOpenable({ clientId: appt.client_id, practitionerId: appt.practitioner?.id, modality: appt.service?.modality }, viewerId)}
-              buttonClassName={VISIT_ACTION_CLASS}
-            />
-          ) : null}
-          rebookHref={rebookHref}
-          chartHref={chartHref}
-          clientHref={appt.client ? `/clients/${appt.client_id}` : undefined}
-          nextAction={nextAction.href !== chartHref || nextAction.label === "Finish visit" ? nextAction : null}
-          consultation={{
-            href: `/clients/${appt.client_id}?tab=notes`,
-            label: "Notes",
-          }}
-          intake={intakeAction}
-        />
-        <div className="order-1 ml-[5.75rem] mt-1 basis-full text-xs leading-5 text-neutral-600 dark:text-neutral-400">
-          <span className="font-medium">Upcoming session</span>{" · "}
-          {nextVisit === "unavailable" ? "Couldn’t load upcoming sessions" : nextVisit ? (
-            <PendingLink href={`/calendar/${nextVisit.id}`} pendingLabel="Opening appointment…" className="underline underline-offset-2">
-              {localLongDate(new Date(nextVisit.starts_at), tz)} · {formatTimeForStudio(new Date(nextVisit.starts_at), tz, timeFormat)}
-              <span className="block text-fg-muted">
-                {[nextVisit.service?.name, `${nextVisit.duration_minutes} min`, nextVisit.practitioner?.display_name].filter(Boolean).join(" · ")}
-              </span>
-            </PendingLink>
-          ) : "No upcoming session booked"}
-        </div>
-        <div data-testid="today-row-details" className="order-2 min-w-0 basis-full pl-1 sm:pl-[5.75rem]">
-          {prepSummary.remember && <NextSessionReminder note={prepSummary.remember} />}
-          {workflow && !workflow.unavailable && !workflow.hasHistory && !prepSummary.hasTreatment && !prepSummary.unavailable && (
-            <p className="text-xs text-neutral-500">New client · No charted history yet</p>
-          )}
-          <div className="text-xs">
-            {(prepSummary.hasTreatment || prepSummary.unavailable) && (
-              <DashboardTreatmentMemory
-                appointmentId={appt.id}
-                clientId={appt.client_id}
-                clientName={appt.client ? clientDisplayName(appt.client) : "this client"}
-                timeZone={tz}
-                summary={toDisclosureSummary(prepSummary)}
-              />
-            )}
-          </div>
-          {workflow && workflow.missingRecords.length > 0 && (
-            <div className="mt-1 flex flex-wrap gap-1">
-              {workflow.missingRecords.map(r => (
-                <span key={r} data-testid="missing-record-chip" className="rounded-full bg-neutral-100 px-2 py-0.5 text-[11px] text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">{r}</span>
-              ))}
-            </div>
-          )}
-          <div className="flex flex-wrap items-center justify-start gap-x-3 gap-y-1">
-            {offerPortalLink && (
-              <TodayPortalLinkButton
-                clientId={appt.client_id}
-                clientHasEmail={!!appt.client?.email?.trim()}
-                portalEnabled={portalEnabled}
-              />
-            )}
-          </div>
-        </div>
-
-    </div>
-  );
-}
-
-function AppointmentStatusPill({ status }: { status: AppointmentStatus }) {
-  if (status === "confirmed") return null;
-  const variant: Record<
-    "completed" | "no_show" | "cancelled",
-    { label: string; classes: string }
-  > = {
-    completed: {
-      label: "Completed",
-      classes:
-        "bg-status-neutral-surface text-status-neutral-fg dark:bg-neutral-800 dark:text-neutral-300",
-    },
-    no_show: {
-      label: "No-show",
-      classes:
-        "bg-warning-surface text-warning-fg dark:bg-amber-900/40 dark:text-amber-200",
-    },
-    cancelled: {
-      label: "Cancelled",
-      classes:
-        "bg-status-neutral-surface text-status-neutral-fg dark:bg-neutral-800 dark:text-neutral-300",
-    },
-  };
-  const v = variant[status as "completed" | "no_show" | "cancelled"];
-  if (!v) return null;
-  return (
-    <span
-      className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] leading-4 font-medium ${v.classes}`}
-    >
-      {v.label}
-    </span>
-  );
-}
-
-function IntakePill({
-  status,
-}: {
-  status: ClientIntakeForm["status"] | null;
-}) {
-  if (!status) {
-    return (
-      <span className="font-medium text-warning-fg dark:text-amber-400">
-        No intake on file
-      </span>
-    );
-  }
-  if (status === "reviewed") {
-    return (
-      <span className="text-success-fg dark:text-emerald-400">
-        Intake reviewed
-      </span>
-    );
-  }
-  if (status === "submitted") {
-    return (
-      <span className="font-medium text-warning-fg dark:text-amber-400">
-        Intake awaiting review
-      </span>
-    );
-  }
-  if (status === "in_progress") {
-    return (
-      <span className="font-medium text-warning-fg dark:text-amber-400">
-        Intake in progress
-      </span>
-    );
-  }
-  return null;
 }
 
 function EmptyDayState({
@@ -1171,7 +815,7 @@ function EmptyDayState({
   todayLocal: string;
 }) {
   return (
-    <div data-testid="dashboard-empty-day" className="flex flex-col items-start gap-3 rounded-lg border border-neutral-200 bg-white px-5 py-10 dark:border-neutral-700 dark:bg-neutral-900">
+    <div data-testid="dashboard-empty-day" className="flex flex-col items-start gap-3 rounded-b-xl bg-white px-5 py-10 dark:bg-neutral-900">
       <p className="text-lg font-medium">
         {emptyDayMessage(selectedDay, todayLocal)}
       </p>

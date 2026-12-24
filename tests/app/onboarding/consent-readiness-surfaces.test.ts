@@ -169,6 +169,28 @@ function jsxAttributeExpression(
   return found;
 }
 
+/** The value of one property of the `const` object literal that `<element {...name}>` spreads. An attribute written out wins. */
+function propertyExpression(sf: ts.SourceFile, bindings: Map<string, Binding>, element: string, property: string): ts.Expression | null {
+  const written = jsxAttributeExpression(sf, element, property);
+  if (written) return written;
+  let found: ts.Expression | null = null;
+  const visit = (node: ts.Node): void => {
+    if (ts.isJsxOpeningLikeElement(node) && ts.isIdentifier(node.tagName) && node.tagName.text === element) {
+      for (const attr of node.attributes.properties) {
+        if (!ts.isJsxSpreadAttribute(attr) || !ts.isIdentifier(attr.expression)) continue;
+        const binding = bindings.get(attr.expression.text);
+        if (!binding?.isConst || !binding.init || !ts.isObjectLiteralExpression(binding.init)) continue;
+        for (const p of binding.init.properties) {
+          if (ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === property) found = p.initializer;
+        }
+      }
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return found;
+}
+
 /**
  * Every identifier an expression depends on, following `const` declarations only.
  *
@@ -389,7 +411,8 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     const bindings = localBindings(sf);
     const reassigned = reassignedNames(sf);
     const readiness = readinessPromiseNames(bindings);
-    const expr = jsxAttributeExpression(sf, "SecondaryStack", "attentionSources");
+    // Owner, 22 Dec 2026: Needs attention stands beside Today, so it takes the bundle, not the stack below it.
+    const expr = propertyExpression(sf, bindings, "NeedsAttentionSection", "attentionSources");
     if (!expr) return { ok: false as const, reason: "no attentionSources prop", readiness };
     const { names, refusals } = dependencyClosure(expr, bindings, reassigned);
     return { ok: true as const, names, refusals, readiness };
@@ -401,7 +424,7 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     // `bookingReadinessPromise`: the readiness promise is identified by the
     // declaration that CALLS the canonical authority, so a rename is not an escape.
     const t = traceAttentionSources(DASHBOARD_PAGE, "page.tsx");
-    expect(t.ok, "SecondaryStack has no attentionSources prop").toBe(true);
+    expect(t.ok, "NeedsAttentionSection has no attentionSources prop").toBe(true);
     if (!t.ok) return;
 
     // THE ANCHOR, PROVED FIRST. Empty means every negative below would pass on
@@ -438,7 +461,7 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     const R = "const r = settleLater(getNewClientReadiness(studio));";
     const B = "const bundle = settleLater(Promise.all([countX()] as const));";
     const EL = (expr: string) =>
-      `const el = <SecondaryStack attentionSources={${expr}} bookingReadiness={r} />;`;
+      `const el = <NeedsAttentionSection attentionSources={${expr}} />;`;
 
     type Expect = "coupled" | "clean" | "refused";
     const cases: Array<[string, string, Expect]> = [
@@ -453,6 +476,8 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
       ["var", `${R} ${B} var g = bundle; ${EL("g")}`, "refused"],
       // --- and the production shape must be CLEAN -----------------------------
       ["production shape", `${R} ${B} ${EL("bundle")}`, "clean"],
+      ["spread props", `${R} ${B} const needs = { attentionSources: bundle }; const el = <NeedsAttentionSection {...needs} />;`, "clean"],
+      ["spread props, coupled", `${R} ${B} const g = Promise.all([bundle, r]); const needs = { attentionSources: g }; const el = <NeedsAttentionSection {...needs} />;`, "coupled"],
     ];
 
     for (const [label, code, want] of cases) {
@@ -478,7 +503,7 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
 
   it("compound assignment and ++/-- also refuse", () => {
     const R = "const r = settleLater(getNewClientReadiness(studio));";
-    const EL = "const el = <SecondaryStack attentionSources={n} bookingReadiness={r} />;";
+    const EL = "const el = <NeedsAttentionSection attentionSources={n} />;";
     for (const [label, mutation] of [
       ["compound assignment", "n += 1;"],
       ["postfix increment", "n++;"],
@@ -494,8 +519,8 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     const bindings = localBindings(sf);
     const reassigned = reassignedNames(sf);
     const readiness = readinessPromiseNames(bindings);
-    const expr = jsxAttributeExpression(sf, "SecondaryStack", "bookingReadiness");
-    expect(expr, "SecondaryStack has no bookingReadiness prop").not.toBeNull();
+    const expr = jsxAttributeExpression(sf, "SetupReminders", "bookingReadiness");
+    expect(expr, "SetupReminders has no bookingReadiness prop").not.toBeNull();
     const { names, refusals } = dependencyClosure(expr!, bindings, reassigned);
     expect(refusals, `the readiness prop's own trace is incomplete: ${refusals.join("; ")}`).toEqual([]);
     // It IS the readiness promise, and it does not drag the bundle in behind it.
@@ -512,10 +537,12 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     expect(open, "the bundle's opening delimiter is missing").toBeGreaterThan(-1);
     const close = PAGE_CODE.indexOf("] as const)", open);
     expect(close, "the bundle's closing delimiter is missing").toBeGreaterThan(open);
-    const read = PAGE_CODE.match(/const (\w+) = getClientBirthdaysForMonth\(/);
+    const read = PAGE_CODE.match(/const (\w+) = [^;\n]*getClientBirthdaysForMonth\(/);
     expect(read, "the shared birthday read is missing").not.toBeNull();
     expect(PAGE_CODE.match(/getClientBirthdaysForMonth\(/g)).toHaveLength(1);
-    expect(PAGE_CODE.slice(open, close)).toMatch(new RegExp(`\\b${read![1]}\\b`));
+    // Birthdays belong to the overview and the badge on a visit. Outside the bundle, a failed birthday read cannot take
+    // Needs attention down.
+    expect(PAGE_CODE.slice(open, close)).not.toMatch(new RegExp(`\\b${read![1]}\\b`));
     expect(PAGE_CODE).not.toContain("getAvailabilityDefaults");
     expect(STACK_CODE).not.toContain("availabilityDefaults");
   });
@@ -524,13 +551,13 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     // ==========================================================================
     // THE SCOPE OF THE UNKNOWN GUARANTEE, so no future reader over-reads it.
     //
-    // ONB-03 PROMISES: when `SecondaryStack` renders, the verdict it renders is
+    // ONB-03 PROMISES: when `SetupReminders` renders, the verdict it renders is
     // the canonical one, and `unknown` is shown truthfully as unknown — never
     // collapsed into `ready` (which would assert readiness nobody proved) nor
     // into an empty blocker list (which reads as "nothing left to do").
     //
     // ONB-03 DOES NOT PROMISE that the card survives an exception which prevents
-    // `SecondaryStack` from rendering at all. Route-level error handling remains
+    // `SetupReminders` from rendering at all. Route-level error handling remains
     // the existing architecture: a rejected attention-source read reaches
     // `app/(app)/error.tsx`, exactly as before this slice. No second Suspense or
     // error-isolation architecture was introduced, by owner decision.
@@ -541,13 +568,15 @@ describe("ONB-03 — the DASHBOARD consumes the canonical authority", () => {
     // nothing on the page consumed — is gone.
     // ==========================================================================
     expect(STACK_CODE).toContain("await bookingReadiness");
-    expect(STACK_CODE).toContain('readiness.status !== "ready"');
+    // Unfinished setup and a check that could not run each show the card. Ready shows none.
+    expect(STACK_CODE).toMatch(/\(setupCard\.kind === "incomplete" \|\| setupCard\.kind === "unknown"\) && readiness && <BookingSetupCard/);
     expect(CARD_CODE).toContain('readiness.status === "unknown"');
     // Readiness and attention have separate top-level boundaries. A birthday
     // badge inside an individual row streams independently of both regions.
     const dashboard = PAGE_CODE.slice(0, PAGE_CODE.indexOf("async function BirthdayTodayBadge"));
-    expect(dashboard.match(/<Suspense\b/g)).toHaveLength(2);
-    expect(dashboard).toMatch(/<Suspense[^>]*>[\s\S]*?<SecondaryStack[\s\S]*?bookingReadiness=\{bookingReadinessPromise\}/);
+    // Needs attention, the overview below it, and the setup reminders that stay outside the overview.
+    expect(dashboard.match(/<Suspense\b/g)).toHaveLength(3);
+    expect(dashboard).toMatch(/<Suspense[^>]*>[\s\S]*?<SetupReminders[\s\S]*?bookingReadiness=\{bookingReadinessPromise\}/);
     expect(existsSync(join(process.cwd(), "app/(app)/error.tsx"))).toBe(true);
   });
 
