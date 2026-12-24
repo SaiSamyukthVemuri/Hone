@@ -50,7 +50,7 @@ const LABELS: Label[] = [
   { label: "Pinned notes, read only", file: "components/pinned-notes-readonly.tsx", words: "Pinned notes\n", minPx: 12 },
   { label: "Pinned notes, dashboard row", file: "app/(app)/dashboard/row-safety-lines.tsx", words: ">Pinned notes<", minPx: 12 },
   { label: "Pinned notes, chart", file: `${CHART}/page.tsx`, words: ">Pinned notes<", minPx: 14, levels: 2 },
-  { label: "From last visit, for today", file: "app/(app)/dashboard/visit-actions.tsx", words: ">From last visit, for today<", minPx: 10 },
+  { label: "From last visit, for this visit", file: "app/(app)/dashboard/visit-actions.tsx", words: ">From last visit, for this visit<", minPx: 10 },
   { label: "Unassigned entries", file: `${CHART}/session-blocks-view.tsx`, words: "Unassigned entries", minPx: 14 },
   { label: "Overdue", file: "app/(app)/notifications/page.tsx", words: "Overdue\n", minPx: 10 },
 ];
@@ -72,9 +72,9 @@ describe("warning labels keep their strength", () => {
   });
 
   it("the Needs attention label, which also says Unpaid and Reaction / watch", () => {
-    const badge = read("app/(app)/dashboard/needs-attention-panel.tsx").match(/const BADGE_CLASS =\s*"([^"]*)"/)?.[1].split(/\s+/) ?? [];
-    expect(badge).toEqual(expect.arrayContaining(["border", "border-neutral-300", "font-medium", "text-neutral-700"]));
-    expect(sizeOf(badge)).toBeGreaterThanOrEqual(11);
+    const label = classesOf("app/(app)/dashboard/needs-attention-panel.tsx", "{item.label}\n");
+    expect(label).toContain("text-fg");
+    expect(sizeOf(label)).toBeGreaterThanOrEqual(14);
   });
 
   it("payment due and the visit state on the chart", () => {

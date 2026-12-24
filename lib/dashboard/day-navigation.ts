@@ -103,6 +103,15 @@ export function formatSelectedDayLabel(day: string): string {
   }).format(new Date(Date.UTC(y, m - 1, d)));
 }
 
+export function shortDayLabel(day: string): string {
+  return new Intl.DateTimeFormat("en-US", {
+    timeZone: "UTC",
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+  }).format(new Date(`${day}T00:00:00Z`));
+}
+
 export function dayRelativeName(
   selectedDay: string,
   todayLocal: string,
