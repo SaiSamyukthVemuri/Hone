@@ -156,12 +156,12 @@ export async function bookDeskOpeningAction(input: {
     return { ok: false, error: "Choose a client, service and practitioner." };
   }
   if (!instant(input.start) || !instant(input.end) || Date.parse(input.start) <= Date.now() || Date.parse(input.end) <= Date.parse(input.start)) return staleOpening;
-  const sameDay = await checkDeskSameDay(studioId, input);
-  if (sameDay.kind === "warn") return { ok: false, error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
   const verification = await verifyDeskBookingCard(identity, input);
   if (!verification) {
     return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
   }
+  const sameDay = await checkDeskSameDay(studioId, input);
+  if (sameDay.kind === "warn") return { ok: false, error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
   const db = await createClient();
   try {
     const command = db.rpc("receptionist_book_opening", {

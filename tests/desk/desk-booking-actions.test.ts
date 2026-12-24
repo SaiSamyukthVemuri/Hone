@@ -149,7 +149,7 @@ describe("receptionist booking", () => {
     });
     const created = { data: [{ result: "created", appointment_id: id(9) }], error: null };
 
-    it("warns with that client's visits only, before the card check and the write", async () => {
+    it("warns with that client's visits only, before the write", async () => {
       schedule.mockResolvedValue({ error: null, data: [visit({ appointment_id: id(21), client_id: id(5), service_name: "OTHER CLIENT" }), visit()] });
       const result = await bookDeskOpeningAction(request);
       expect(result).toMatchObject({ ok: false, sameDay: {
@@ -158,8 +158,13 @@ describe("receptionist booking", () => {
       } });
       expect(JSON.stringify(result)).not.toMatch(/OTHER CLIENT|Avery/);
       expect(schedule).toHaveBeenCalledExactlyOnceWith({ p_studio_id: studioId, p_from: "2099-01-04T17:00:00.000Z", p_to: "2099-01-06T19:00:00.000Z" });
-      expect(card).not.toHaveBeenCalled();
       expect(rpc).not.toHaveBeenCalled();
+    });
+    it("refuses for the card before asking about the same day", async () => {
+      card.mockResolvedValue(false);
+      schedule.mockResolvedValue({ error: null, data: [visit()] });
+      expect(await bookDeskOpeningAction(request)).toMatchObject({ ok: false, error: expect.stringContaining("Could not verify an authorized card") });
+      expect(schedule).not.toHaveBeenCalled();
     });
     it("books the repeat visit once the receptionist keeps both", async () => {
       schedule.mockResolvedValue({ error: null, data: [visit()] });
