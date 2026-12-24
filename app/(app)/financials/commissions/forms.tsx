@@ -9,6 +9,7 @@ import { FieldLabel, fieldControlClass } from "@/components/ui/field";
 import type { PaymentMethod } from "@/lib/commissions/book";
 import { moneyText } from "@/lib/commissions/input";
 import type { Currency } from "@/lib/commissions/money";
+import { isDay } from "@/lib/commissions/periods";
 import { COMMISSIONS_PATH, PAID_BY_LABEL } from "@/lib/commissions/words";
 import { addAdjustmentAction, finalizeStatementAction, recordPaymentAction, voidPaymentAction } from "./actions";
 
@@ -139,6 +140,7 @@ export function MarkPaid({ statement, period, name, amount, label, today, primar
         confirmLabel="Mark as paid" busyLabel="Saving…" pending={pending} error={error} onCancel={close}
         onConfirm={() => run(async () => {
           setError(null);
+          if (!isDay(paidOn) || paidOn > today) { setError("Enter the day you paid. It can't be in the future."); return; }
           let id = final;
           if (!id && period) {
             const f = await finalizeStatementAction({ who: period.who, currency: period.currency, start: period.start, end: period.end, fingerprint: period.fingerprint, due: period.due, request: requests.final });
