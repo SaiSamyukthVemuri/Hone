@@ -1,9 +1,14 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const alerts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: Record<string, unknown>) => { alerts.push(a); } }));
+
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import {
   CARD_DECLINED_SUPPRESS_SECONDS,
   CARD_DECLINED_TEMPLATE_KEY,
   notifyClientOfCardDecline,
+  notifyClientOfCardDeclineSafely,
   type CardDeclineDeps,
   type CardDeclineSignal,
 } from "@/lib/billing/card-declined-email";
@@ -25,6 +30,8 @@ function makeState() {
     client: { id: "cli_1", name: "Robin Example", preferred_name: null, email: "robin@client.example", archived_at: null } as Row,
     appointment: { id: "appt_1", starts_at: "2026-12-18T17:30:00Z" } as Row,
     readError: null as unknown,
+    readErrorTable: null as string | null,
+    ledger: null as Row,
     claim: "claimed" as unknown,
     claimError: null as unknown,
     rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
@@ -48,13 +55,14 @@ function fakeAdmin() {
         eq: (c: string, v: unknown) => { filters.push([c, v]); return q; },
         maybeSingle: async () => {
           s.reads.push({ table, filters });
-          if (s.readError) return { data: null, error: s.readError };
+          if (s.readError && (!s.readErrorTable || s.readErrorTable === table)) return { data: null, error: s.readError };
           if (table === "studios" && missingStudioColumn && cols.includes(missingStudioColumn)) {
             return { data: null, error: { code: "42703", message: `column studios.${missingStudioColumn} does not exist` } };
           }
           const data = table === "payment_charge_attempts" ? s.attempt
             : table === "studios" && s.studio ? Object.fromEntries(Object.entries(s.studio).filter(([k]) => cols.split(",").map((c) => c.trim()).includes(k)))
             : table === "clients" ? s.client
+            : table === "client_email_sends" ? s.ledger
             : table === "appointments" ? s.appointment : null;
           return { data, error: null };
         },
@@ -91,7 +99,7 @@ const decline = (over: Record<string, unknown> = {}): CardDeclineSignal => ({
   },
 });
 
-beforeEach(() => { s = makeState(); missingStudioColumn = null; });
+beforeEach(() => { s = makeState(); missingStudioColumn = null; alerts.length = 0; });
 
 describe("notifyClientOfCardDecline: when it sends", () => {
   it("claims, sends one email to the client and records it as sent", async () => {
@@ -257,5 +265,51 @@ describe("notifyClientOfCardDecline: failures never escape", () => {
     s.sendThrows = true;
     expect(await notifyClientOfCardDecline(decline(), deps())).toBe("send_failed");
     expect(s.rpcCalls[1]).toMatchObject({ name: "record_client_email_result", args: { p_sent: false } });
+  });
+});
+
+describe("a decline email that a brief database error or a refusal stops", () => {
+  const notify = () => notifyClientOfCardDeclineSafely(decline(), deps());
+
+  it.each(["payment_charge_attempts", "studios", "clients"])("a temporary failure reading %s asks Stripe to come back, with no alert", async (table) => {
+    s.readError = { code: "57014", message: "canceling statement due to statement timeout" };
+    s.readErrorTable = table;
+    expect(await notify()).toBe("send_retry");
+    expect(s.sends).toHaveLength(0);
+    expect(alerts).toEqual([]);
+  });
+
+  it.each([{ code: "57014", message: "timeout" }, { code: "", message: "TypeError: fetch failed" }])("a temporary claim failure %j asks Stripe to come back", async (error) => {
+    s.claimError = error;
+    expect(await notify()).toBe("send_retry");
+    expect(s.sends).toHaveLength(0);
+  });
+
+  it("a refusal raises one alert that names the payment and no client", async () => {
+    s.sendResult = { ok: false, error: "provider_rejected", retryable: false };
+    expect(await notify()).toBe("send_failed");
+    expect(alerts).toEqual([expect.objectContaining({
+      severity: "warning", event: "client_payment_email_not_sent", studioId: "stud_1",
+      safeDetails: { email_template: CARD_DECLINED_TEMPLATE_KEY, payment_reference: "att_1", outcome: "send_failed" },
+    })]);
+    expect(JSON.stringify(alerts)).not.toContain("robin");
+  });
+
+  it("an email 0514 no longer retries is reported as not sent; one already sent stays a quiet duplicate", async () => {
+    s.claim = "duplicate";
+    s.ledger = { status: "failed" };
+    expect(await notify()).toBe("send_failed");
+    expect(alerts).toHaveLength(1);
+    s.ledger = { status: "sent" };
+    expect(await notify()).toBe("duplicate");
+    expect(alerts).toHaveLength(1);
+  });
+
+  it("a studio with the email off raises no alert", async () => {
+    s.studio = { ...s.studio, send_card_declined_email: false } as Row;
+    expect(await notify()).toBe("studio_switch_off");
+    s.readError = { code: "42501", message: "denied" };
+    expect(await notify()).toBe("read_failed");
+    expect(alerts).toEqual([]);
   });
 });
