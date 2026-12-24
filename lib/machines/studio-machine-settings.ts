@@ -3,8 +3,8 @@ import { isMissingCommand } from "./save-attempt";
 export const XCELL_PRO_PROFILE_ID = "dectro-apilus:xcell-pro";
 
 export const STUDIO_MACHINE_MODELS = [
-  { modelId: "dectro-apilus:xcell-pur", family: "Dectro", name: "Apilus XCell Pur", fields: "xcell", chartable: true },
-  { modelId: XCELL_PRO_PROFILE_ID, family: "Dectro", name: "Apilus XCell Pro", fields: "xcell", chartable: false },
+  { modelId: "dectro-apilus:xcell-pur", family: "Dectro", name: "Apilus xCell Pur", fields: "xcell", chartable: true },
+  { modelId: XCELL_PRO_PROFILE_ID, family: "Dectro", name: "Apilus xCell Pro", fields: "xcell", chartable: false },
   { modelId: "dectro-apilus:senior-3g", family: "Dectro", name: "Apilus Senior 3G", fields: "dectro-apilus:senior-3g", chartable: true },
   { modelId: "dectro-apilus:junior-3g", family: "Dectro", name: "Apilus Junior 3G", fields: "dectro-apilus:junior-3g", chartable: true },
 ] as const;

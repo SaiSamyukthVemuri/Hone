@@ -19,6 +19,8 @@ import { getPublishedPortalPresentation } from "@/lib/portal/presentation-server
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { MarkdownLiteBlock } from "@/app/_components/MarkdownLiteBlock";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
 import { PortalRebookCard } from "./PortalRebookCard";
@@ -272,11 +274,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         {contactHref && (
           <a
             href={contactHref}
-            className="px-5 py-2 text-[12px] font-medium uppercase"
+            className="inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
             style={{
               border: "1px solid #0A0A0A",
               color: "#0A0A0A",
-              letterSpacing: "0.1em",
             }}
           >
             Email {studio.name}
@@ -336,8 +337,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       {hasNeedsYou ? (
         <section className="flex flex-col gap-5">
           <h2
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Needs you
           </h2>
@@ -357,11 +358,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               {intake.kind === "outstanding" && (
                 <Link
                   href={intake.url}
-                  className="self-start px-5 py-2 text-[12px] font-medium uppercase"
+                  className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
                   style={{
                     backgroundColor: "#0A0A0A",
                     color: "#FAFAF7",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   Open intake form
@@ -447,9 +447,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                                 }}
                               >
                                 <p
-                                  className="text-[11px] font-medium uppercase"
+                                  className="text-[13px] font-medium"
                                   style={{
-                                    letterSpacing: "0.18em",
                                     color: "#6B6B6B",
                                   }}
                                 >
@@ -500,11 +499,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               </p>
               <a
                 href="#forms-to-sign"
-                className="self-start text-[12px] font-medium uppercase"
+                className="self-start text-[13px] font-medium"
                 style={{
                   backgroundColor: "#0A0A0A",
                   color: "#FAFAF7",
-                  letterSpacing: "0.1em",
                   padding: "10px 20px",
                 }}
               >
@@ -535,11 +533,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               </p>
               <a
                 href="#forms-to-sign"
-                className="self-start text-[12px] font-medium uppercase"
+                className="self-start text-[13px] font-medium"
                 style={{
                   backgroundColor: "#0A0A0A",
                   color: "#FAFAF7",
-                  letterSpacing: "0.1em",
                   padding: "10px 20px",
                 }}
               >
@@ -565,11 +562,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               <a
                 data-portal-nav
                 href="/portal?view=payments#portal-payment"
-                className="self-start text-[12px] font-medium uppercase"
+                className="self-start text-[13px] font-medium"
                 style={{
                   backgroundColor: "#0A0A0A",
                   color: "#FAFAF7",
-                  letterSpacing: "0.1em",
                   padding: "10px 20px",
                 }}
               >
@@ -592,15 +588,15 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   const classicAppointments = (
     <section className="flex flex-col gap-2">
       <h2
-        className="text-[12px] font-medium uppercase"
-        style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+        className="text-[13px] font-medium"
+        style={{ color: "#6B6B6B" }}
       >
         Appointments
       </h2>
       <section className="flex flex-col gap-2">
         <h3
-          className="text-[11px] font-medium uppercase"
-          style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+          className="text-[13px] font-medium"
+          style={{ color: "#6B6B6B" }}
         >
           Next appointment
         </h3>
@@ -638,11 +634,10 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
               {nextAppointment.manageToken && (
                 <Link
                   href={`/manage/${nextAppointment.manageToken}`}
-                  className="self-start px-5 py-2 text-[12px] font-medium uppercase"
+                  className="self-start inline-flex min-h-11 items-center justify-center rounded-full px-5 py-2 text-[14px] font-medium"
                   style={{
                     border: "1px solid #0A0A0A",
                     color: "#0A0A0A",
-                    letterSpacing: "0.1em",
                   }}
                 >
                   Manage
@@ -711,16 +706,15 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       {showCareSection && (
         <section className="flex flex-col gap-2">
           <h2
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Care instructions
           </h2>
           <details open className="flex flex-col gap-2">
             <summary
-              className="cursor-pointer text-[11px] font-medium uppercase"
+              className="cursor-pointer text-[13px] font-medium"
               style={{
-                letterSpacing: "0.18em",
                 color: "#6B6B6B",
               }}
             >
@@ -736,9 +730,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                   }}
                 >
                   <h4
-                    className="text-[11px] font-medium uppercase"
+                    className="text-[13px] font-medium"
                     style={{
-                      letterSpacing: "0.18em",
                       color: "#6B6B6B",
                     }}
                   >
@@ -771,9 +764,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                   }}
                 >
                   <h4
-                    className="text-[11px] font-medium uppercase"
+                    className="text-[13px] font-medium"
                     style={{
-                      letterSpacing: "0.18em",
                       color: "#6B6B6B",
                     }}
                   >
@@ -809,8 +801,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
       {reviewedMessages.length > 0 && (
         <section className="flex flex-col gap-5">
           <h2
-            className="text-[12px] font-medium uppercase"
-            style={{ letterSpacing: "0.2em", color: "#6B6B6B" }}
+            className="text-[13px] font-medium"
+            style={{ color: "#6B6B6B" }}
           >
             Forms and records
           </h2>
@@ -818,8 +810,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           {reviewedMessages.length > 0 && (
             <section className="flex flex-col gap-2">
               <h3
-                className="text-[11px] font-medium uppercase"
-              style={{ letterSpacing: "0.18em", color: "#6B6B6B" }}
+                className="text-[13px] font-medium"
+              style={{ color: "#6B6B6B" }}
             >
               Past messages
             </h3>
@@ -845,9 +837,8 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
                     </p>
                   </div>
                   <p
-                    className="text-[11px] font-medium uppercase"
+                    className="text-[13px] font-medium"
                     style={{
-                      letterSpacing: "0.18em",
                       color: "#6B6B6B",
                     }}
                   >
@@ -961,6 +952,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   );
   if (presentation) {
     return (
+      <StudioClockProvider clock={studioClockTable(studio.timezone)}>
       <PortalHomeLayout
         presentation={presentation}
         profile={profile}
@@ -999,10 +991,12 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         cancellationPolicy={studio.cancellationPolicyText}
         noShowPolicy={studio.noShowPolicyText}
       />
+      </StudioClockProvider>
     );
   }
 
   return (
+    <StudioClockProvider clock={studioClockTable(studio.timezone)}>
     <main
       style={{
         backgroundColor: PALETTE.bg,
@@ -1028,12 +1022,13 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           {notifications}
           <p className="text-[12px]" style={{ color: "#6B6B6B" }}>
             Session expires{" "}
-            <FormattedDateTime iso={session.expiresAt} />. Sign out at
+            <FormattedDateTime iso={session.expiresAt} clock="device" />. Sign out at
             any time to revoke this session.
           </p>
         </div>
       </section>
       <MarketingFooter />
     </main>
+    </StudioClockProvider>
   );
 }

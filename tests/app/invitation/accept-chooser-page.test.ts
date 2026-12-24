@@ -25,7 +25,7 @@ vi.mock("@/app/(auth)/accept-invitation/actions", () => ({
   acceptChosenInvitationAction: async () => null,
 }));
 const { default: AcceptInvitationPage } = await import("@/app/(auth)/accept-invitation/page");
-const render = async () => renderToStaticMarkup(await AcceptInvitationPage());
+const render = async () => renderToStaticMarkup(await AcceptInvitationPage({}));
 beforeEach(() => {
   ctx.single = { status: "ambiguous" };
   ctx.list = [

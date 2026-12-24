@@ -9,6 +9,8 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { deriveConnectCapability } from "@/lib/payments/payment-status-presenter";
 import type { Studio } from "@/lib/types/database";
 import { getNewClientReadiness } from "@/lib/booking/new-client-readiness";
+import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
+import { studioTimezoneChoices } from "@/lib/studios/studio-timezone";
 import { deriveBookingSignals } from "./booking-signals";
 import type { OnboardingSignals } from "./steps";
 
@@ -29,7 +31,7 @@ export async function getOnboardingSignals(
 ): Promise<OnboardingSignals> {
   const supabase = await createClient();
 
-  const [services, availabilityDefaults, payment, readiness] = await Promise.all([
+  const [services, availabilityDefaults, payment, readiness, jurisdiction] = await Promise.all([
     getActiveServices(studio.id),
     getAvailabilityDefaults(studio.id),
     supabase.rpc("get_studio_payment_settings_display", {
@@ -37,6 +39,7 @@ export async function getOnboardingSignals(
       p_stripe_livemode: inferStripeLivemode(),
     }),
     getNewClientReadiness(studio).catch(() => null),
+    getStudioPaymentJurisdiction(studio.id),
   ]);
 
   const booking = deriveBookingSignals({
@@ -71,5 +74,7 @@ export async function getOnboardingSignals(
     studioName: studio.name,
     ...booking,
     paymentsReady: capability === "ready",
+    studioTimezone: studio.timezone,
+    timezoneChoices: studioTimezoneChoices(jurisdiction.ok ? jurisdiction.jurisdiction.country : null),
   };
 }

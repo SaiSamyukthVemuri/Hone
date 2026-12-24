@@ -3,6 +3,7 @@ import { isRecordUuid } from "@/lib/record-keeping/disinfectant-focus";
 import { getSessionBlockAreasByBlockIds } from "@/lib/supabase/queries";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { blockAreasLabel } from "@/lib/sessions/block-areas";
+import { hasLiveLaserEntry } from "@/lib/sessions/charted-session";
 import {
   normalizeProbeLabel,
   chartedLifecycleStatus,
@@ -353,6 +354,7 @@ export async function getExposureIncidentRecords(
 export type ClientProcedureRecord = {
   sessionId: string;
   clientId: string;
+  clientRead: boolean;
   startedAt: string;
   modality: string;
   clientName: string;
@@ -361,9 +363,12 @@ export type ClientProcedureRecord = {
   phone: string | null;
   email: string | null;
   address: string | null;
+  operatorId: string | null;
   operatorName: string | null;
   practitionerId?: string | null;
   aftercareExplainedAt: string | null;
+  readOnly: boolean;
+  laserCharted?: boolean;
   areas: Array<{
     name: string;
     probeLabel: string | null;
@@ -450,7 +455,7 @@ export async function getClientProcedureRecords(
   let query = supabase
     .from("sessions")
     .select(
-      "id, started_at, modality, practitioner_id, performed_by_practitioner_id, aftercare_and_risks_explained_at, clients(id, name, preferred_name, date_of_birth, phone, email, address)",
+      "id, client_id, started_at, modality, record_status, practitioner_id, performed_by_practitioner_id, aftercare_and_risks_explained_at, laser_entries(deleted_at), clients(id, name, preferred_name, date_of_birth, phone, email, address)",
     )
     .eq("studio_id", studioId)
     .is("deleted_at", null);
@@ -536,7 +541,8 @@ export async function getClientProcedureRecords(
       (s.practitioner_id as string | null);
     return {
       sessionId: s.id as string,
-      clientId: (client?.id as string | undefined) ?? "",
+      clientId: s.client_id as string,
+      clientRead: client != null,
       startedAt: s.started_at as string,
       modality: s.modality as string,
       clientName: client?.name ?? "",
@@ -545,12 +551,15 @@ export async function getClientProcedureRecords(
       phone: client?.phone ?? null,
       email: client?.email ?? null,
       address: client?.address ?? null,
+      operatorId,
       operatorName: operatorId
         ? (practitionerName.get(operatorId) ?? null)
         : null,
       practitionerId: (s.practitioner_id as string | null) ?? null,
       aftercareExplainedAt:
         (s.aftercare_and_risks_explained_at as string | null) ?? null,
+      readOnly: s.record_status === "finalized" || s.record_status === "void",
+      laserCharted: hasLiveLaserEntry((s as { laser_entries?: Array<{ deleted_at: string | null }> | null }).laser_entries),
       areas: blocksBySession.get(s.id as string) ?? [],
     };
   });
