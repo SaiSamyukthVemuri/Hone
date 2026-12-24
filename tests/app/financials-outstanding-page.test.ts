@@ -12,7 +12,7 @@ describe("/financials/outstanding", () => {
   });
   it("collects through the existing checkout modal, in place, and links to the existing payment history", () => {
     expect(page).toContain('import { CheckoutButton } from "@/components/checkout-button";');
-    expect(page).toMatch(/<CheckoutButton[^>]*appointmentId=\{v\.appointmentId\}[^>]*status="completed"[^>]*label="Collect"/);
+    expect(page).toMatch(/<CheckoutButton[^>]*appointmentId=\{v\.appointmentId\}[^>]*status="completed"[^>]*label=\{v\.partPaid \? COLLECT_BALANCE_LABEL : "Collect"\}/);
     expect(page).not.toMatch(/>\s*Collect\s*<\/Link>/);
     expect(page).toContain("?tab=billing");
     expect(page).toContain("/financials/statements/");

@@ -120,6 +120,12 @@ export const PART_PAID_SCENARIOS: Scenario[] = [
     rows: { ...afterPartPayment, visit_external_payments: [cash(4000)],
       visit_bills: [balanceBill({ superseded_at: "2026-10-02T00:00:00Z" }), balanceBill({ id: "b2", supersedes_id: "b1", total_cents: 5170, subtotal_cents: 4575, tax_cents: 595 })],
       payment_refunds: [{ ...returned(1130), kind: "price_reduction" }] } },
+  { name: "$50 recorded first and corrected to $40, with $20 more that was entered twice", owed: 5300, collected: 6000, tax: "Service $100.00 + HST $13.00, less $60.00 already settled", part: { total: 11300, paid: 6000, owed: 5300, text: "Total $113.00 · Paid $60.00 · Remaining balance $53.00" },
+    rows: {
+      appointment_settlements: [taxed("paid_cash", 4425, 575, { superseded_at: "2026-10-09T00:00:00Z", superseded_by_settlement_id: "st2" }), taxed("paid_cash", 3540, 460, { id: "st2", supersedes_id: "st1", supersede_reason: "It was $40" })],
+      visit_bills: [balanceBill({ superseded_at: "2026-10-09T00:00:00Z" }), balanceBill({ id: "b2", supersedes_id: "b1", opening_settlement_id: "st2", total_cents: 7300, subtotal_cents: 6460, tax_cents: 840 })],
+      sale_tax_lines: [line(575), line(460, { id: "l3", sale_id: "st2" }), line(725, { id: "l2", sale_kind: "visit_bill", sale_id: "b1" }), line(840, { id: "l4", sale_kind: "visit_bill", sale_id: "b2" })],
+      visit_external_payments: [cash(2000), cash(2000, { id: "x3", state: "voided", confirmed_at: "2026-10-05T00:00:00Z", voided_at: "2026-10-09T00:00:00Z", void_reason: "Entered twice" })] } },
   { name: "$50 of an untaxed $113 fee recorded first, then $20 cash", owed: 4300, collected: 7000, tax: null, part: { total: 11300, paid: 7000, owed: 4300, text: "Total $113.00 · Paid $70.00 · Remaining balance $43.00" },
     rows: { appointment_settlements: [settled("paid_cash", 5000, { quoted_amount_cents: 11300 })], visit_external_payments: [cash(2000)],
       visit_bills: [balanceBill({ tax_settings_id: null, subtotal_cents: null, tax_cents: null })] } },

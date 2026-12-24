@@ -41,6 +41,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     recordExternalPaymentAction: "owner?(owner)+admin",
     confirmTransferAction: "owner?(owner)",
     voidTransferAction: "owner?(owner)",
+    correctPaymentAction: "owner?(owner)+admin",
     cancelSplitCardAttemptAction: "owner?(owner)",
     refundExternalPaymentAction: "owner?(owner)",
     prepareSplitCardPaymentAction: "owner?(owner)+admin",

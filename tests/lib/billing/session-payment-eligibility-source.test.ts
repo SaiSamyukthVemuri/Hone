@@ -170,8 +170,8 @@ describe("getSessionPaymentEligibility: duplicate attempt check", () => {
 });
 
 describe("session-payment-types: constants and shape", () => {
-  it("amount ceiling is 200_000 cents ($2,000 CAD), matching the table CHECK", () => {
-    expect(TYPES).toMatch(/SESSION_PAYMENT_AMOUNT_CEILING_CENTS = 200_000/);
+  it("amount ceiling is Stripe's largest single payment, matching the table CHECK (0622)", () => {
+    expect(TYPES).toMatch(/SESSION_PAYMENT_AMOUNT_CEILING_CENTS = 99_999_999;/);
   });
 
   it("internal note ceiling is 1000 characters", () => {
