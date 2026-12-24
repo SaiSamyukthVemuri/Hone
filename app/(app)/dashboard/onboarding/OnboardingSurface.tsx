@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { OnboardingModel } from "@/lib/onboarding/steps";
 import { timezoneLabel } from "@/lib/studios/timezone-labels";
 import {
@@ -39,9 +39,9 @@ export function OnboardingSurface({
   }, []);
   const [completedLocally, setCompletedLocally] = useState(false);
   const [wizardKey, setWizardKey] = useState(0);
-  const lastModel = useRef(model);
-  if (lastModel.current !== model) {
-    lastModel.current = model;
+  const [lastModel, setLastModel] = useState(model);
+  if (lastModel !== model) {
+    setLastModel(model);
     if (completedLocally) setCompletedLocally(false);
   }
 
