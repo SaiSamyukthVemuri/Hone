@@ -23,6 +23,8 @@ else
 fi
 # Hone's own design skill (owner directive, 23 Dec 2026): a reminder only, it never blocks.
 MSG="${MSG} If this task plans, changes or reviews anything a person sees (page, component, style, email or its words, also through shell edits), first read .claude/skills/hone-design/SKILL.md unless you have read it since the last compaction, and name it in every brief for such work. Skip it for backend-only work."
+# Hone's verification skill (owner directive, 24 Dec 2026): a reminder only, it never blocks.
+MSG="${MSG} Before you plan how to prove a change, and before you report any change done, read .claude/skills/verify/SKILL.md unless you have read it since the last compaction, size the checks to the risk, and name it in every engineering brief."
 if [ -n "$INSTALLED" ] && [ "$EVENT" = "SessionStart" ] && [ "$SOURCE" = "compact" ]; then
   if [ -n "${HONE_NOW_DIR:-}" ]; then NOWS="${HONE_NOW_DIR}/OPS.md, then your lane's file in ${HONE_NOW_DIR}/"; else NOWS="the OPS NOW file, then your lane's NOW file (paths in your brief)"; fi
   MSG="${MSG} After this compaction, recover in this order and stop when you have enough: (1) the authority and safety rules in CLAUDE.md (merge authority, test-stack isolation, production) and the binding rules in MEMORY.md (both are reloaded); (2) read ${NOWS}; (3) re-read the pstack entry point and adapter as step (1) above requires, then only the pstack playbook you named; (4) reconcile Linear, GitHub and release state where the next action needs it; (5) continue from the next action. Do not re-read the whole handoff history or every review. Never take merge authorization, production state or an exact-head review decision from the compaction summary or a NOW file: re-read it from its authority."
