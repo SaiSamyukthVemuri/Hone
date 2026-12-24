@@ -55,7 +55,6 @@ type Props = {
   defaultAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   onRecorded?: () => void | Promise<void>;
-  // The button that collects a balance, given outside checkout. Without it, a part payment here cannot take the rest.
   collectBalance?: ReactNode;
 };
 

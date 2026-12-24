@@ -9,11 +9,10 @@ import { createClient } from "@/lib/supabase/server";
 import { isExternallyCollected } from "@/lib/billing/settlement-types";
 import type { EarlierCardPayment, ExternalMethod, LedgerBill } from "@/lib/billing/visit-payments-core";
 
-// A Stripe TEST payment is no money once the studio takes live cards, as in the database.
+// Constraint: a Stripe TEST payment is no money once the studio takes live cards, as in the database.
 const keptByCard = (c: EarlierCardPayment) => !(c.test === true && inferStripeLivemode()) && (c.refundStatus !== "succeeded" || (c.refundAmountCents ?? 0) < c.amountCents);
 
-// What the balance bill of a part-paid visit will say. ensure_visit_balance_bill (0622) works the same amounts out again
-// and refuses any other balance, so this only decides what the owner is shown.
+// Constraint: display only; ensure_visit_balance_bill (0622) works it out again and refuses another.
 export async function readBalancePreview(studioId: string, appointmentId: string, earlier: readonly EarlierCardPayment[]): Promise<{ ok: true; bill: LedgerBill | null } | { ok: false }> {
   const none = { ok: true, bill: null } as const;
   const load = await getAppointmentSettlements(studioId, [appointmentId], true);

@@ -7,7 +7,6 @@ export const PART_PAID_LABEL = "Part paid";
 export const PAYMENT_NOT_CONFIRMED_LABEL = "Payment not confirmed";
 export const BALANCE_OWING_LABEL = "Remaining balance";
 export const COLLECT_BALANCE_LABEL = "Collect balance";
-// Shown only where the balance cannot get its own bill, such as a visit that also holds a card payment.
 export const NO_SECOND_PAYMENT_NOTE = "Hone cannot record another payment for this visit yet.";
 
 export type PartPaid = {

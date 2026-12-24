@@ -151,7 +151,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         const corrected = await readCorrectedOpenings(supabase, studioId, appointmentId);
         if (!corrected) return { ok: false };
         bill.opening = { id: opening.id, method: opening.method, amountCents: opening.amountCents, at: opening.recordedAt, taxCents: opening.tax?.taxCents ?? 0, ...(corrected.length > 0 ? { corrected } : {}) };
-        // Constraint: a corrected first payment moves the balance, so the first bill version is read as if it had been right (0622).
+        // Constraint: the first bill version is read as if the first payment had been right (0622).
         const first = bill.tax ? await readFirstOpening(supabase, studioId, appointmentId) : null;
         if (bill.tax && first && first.id !== opening.id) {
           bill.tax = {

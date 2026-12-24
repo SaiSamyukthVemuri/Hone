@@ -80,7 +80,6 @@ export function CorrectForm(props: {
   );
 }
 
-// A visit recorded as paid with no later payment: its one record can be corrected from the settled card.
 export function CorrectSettledPayment(props: { appointmentId: string; settledId: string; method: ExternalMethod; amountCents: number; owedCents: number | null; currency: VisitCurrency; onCorrected: () => void | Promise<void> }) {
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);

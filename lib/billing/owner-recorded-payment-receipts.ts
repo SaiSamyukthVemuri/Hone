@@ -167,7 +167,7 @@ async function readComplete<T extends { id: string }>(
     : { ok: true, rows: data };
 }
 
-// A corrected first payment moved tax between it and the balance (0622): how much more the balance holds than its first version says.
+// Constraint: a corrected first payment moves tax to or from the balance (0622).
 async function taxMovedByCorrection(supabase: SignedInClient, studioId: string, appointmentId: string, firstOpeningId: string): Promise<number | null> {
   const live = await supabase.from("visit_bills").select("opening_settlement_id")
     .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle();

@@ -24,9 +24,8 @@ export type LedgerBill = {
   // Constraint: no bill is stored yet; the first later payment makes it, so looking changes nothing.
   unsaved?: true;
 };
-// The recorded part payment a balance bill follows: it counts in the visit's total and in what was paid.
 export type LedgerOpening = { id: string; method: ExternalMethod; amountCents: number; at: string; taxCents: number; corrected?: CorrectedRecord[] };
-// What a corrected payment said before. It stays in the history and counts in no total.
+// Constraint: a corrected record stays in the history and counts in no total.
 export type CorrectedRecord = { id: string; method: ExternalMethod; amountCents: number; at: string; reason: string };
 export type LedgerCard = {
   kind: "card"; id: string; amountCents: number; status: "ready" | "pending_stripe" | "succeeded" | "failed" | string; at: string;
@@ -37,7 +36,6 @@ export type LedgerCard = {
 };
 export type LedgerExternal = {
   kind: "external"; id: string; method: ExternalMethod; amountCents: number; state: "confirmed" | "pending_confirmation" | "voided"; at: string; note: string | null;
-  // A received payment the owner corrected: why. A transfer cancelled before it arrived has none.
   correctedReason?: string;
 };
 export type LedgerRefund = {
@@ -203,7 +201,7 @@ export const historyStatusText = (l: HistoryLine) => (l.reviewed ? refundReviewe
 
 export type CorrectablePayment = { id: string; method: ExternalMethod; label: string; amountCents: number };
 
-// Constraint: only recorded cash and transfers. A card payment is Stripe's record, and a refunded payment has history of its own.
+// Constraint: only cash and transfers with no refund; a card payment is Stripe's record.
 export function correctablePayments(l: VisitLedger): CorrectablePayment[] {
   const opening = l.bill?.opening;
   const refunded = new Set(l.refunds.filter((r) => r.status !== "failed").map((r) => r.externalPaymentId));
@@ -213,7 +211,6 @@ export function correctablePayments(l: VisitLedger): CorrectablePayment[] {
   ];
 }
 
-// Why a correction has to wait, or null. The database refuses the same cases.
 export function correctionBlocked(l: VisitLedger): string | null {
   if (l.cards.some((c) => (c.status === "ready" || c.status === "pending_stripe") && c.expired !== true)) return commandNote("payment_in_progress").message;
   if (l.reviewOpen === true || (l.reviews ?? []).length > 0) return commandNote("review_open").message;
@@ -449,7 +446,7 @@ export type BilledVisitRows = {
   refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
   cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
   reviewOpen?: boolean;
-  // A recorded part payment before this bill; `totalCents` is then the balance after it, and `tax` is the whole visit's.
+  // Constraint: with an opening, `totalCents` is the balance after it and `tax` is the whole visit's.
   openingCents?: number;
 };
 

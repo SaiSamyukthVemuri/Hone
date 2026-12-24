@@ -49,8 +49,7 @@ export async function getSplitStateAction(appointmentId: string): Promise<{ enab
   return { enabled, state };
 }
 
-// The balance of a part payment gets its bill with the first later payment, so opening checkout writes nothing.
-// Every later payment sends the balance its screen showed, so a second device with an old balance collects nothing.
+// Constraint: a payment sends the balance its screen showed, so an outdated second device takes nothing.
 async function openBalanceBill(studioId: string, appointmentId: string, payingCents: number, formData: FormData): Promise<string | null> {
   const submissionId = str(formData.get("submission_id"));
   const seen = str(formData.get("balance_cents"));
@@ -103,7 +102,7 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
-// The owner fixes a recorded cash or transfer payment. Zero means it never happened. Card payments are refunded instead.
+// Constraint: zero means the payment never happened; a card payment is refunded, never corrected.
 export async function correctPaymentAction(formData: FormData): Promise<SplitActionResult> {
   const who = await owner();
   if (!who) return refuse("not_owner");

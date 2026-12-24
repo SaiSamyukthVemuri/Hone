@@ -28,7 +28,6 @@ export async function readOpeningPayments(supabase: SupabaseClient, studioId: st
   return { ok: true, byId };
 }
 
-// What the first payment said before the owner corrected it, oldest first. Null when it cannot be read.
 export async function readCorrectedOpenings(supabase: SupabaseClient, studioId: string, appointmentId: string): Promise<CorrectedRecord[] | null> {
   const old = await supabase.from("appointment_settlements").select("id, method, amount_cents, recorded_at, received_at, superseded_by_settlement_id")
     .eq("studio_id", studioId).eq("appointment_id", appointmentId).not("superseded_at", "is", null).order("recorded_at");
@@ -41,7 +40,6 @@ export async function readCorrectedOpenings(supabase: SupabaseClient, studioId: 
   return rows.map((r) => ({ id: String(r.id), method: r.method as ExternalMethod, amountCents: r.amount_cents as number, at: String(r.received_at ?? r.recorded_at), reason: why.get(String(r.superseded_by_settlement_id)) ?? "" }));
 }
 
-// The whole visit's recorded tax: the first payment's part plus the balance's part.
 export function visitTaxWithOpening(opening: Pick<OpeningPayment, "tax">, balance: RecordedTax | null | undefined): RecordedTax | null {
   if (!opening.tax || !balance) return null;
   const lines = new Map<string, number>();
@@ -53,7 +51,7 @@ export function visitTaxWithOpening(opening: Pick<OpeningPayment, "tax">, balanc
   };
 }
 
-// Constraint: a recorded payment and bill payments on one visit are one visit's money only when the live bill names that payment.
+// Constraint: a recorded payment and a bill share one visit's money only when the bill names it.
 export async function balanceBillsFollow(supabase: SupabaseClient, studioId: string, settlementByVisit: ReadonlyMap<string, string>): Promise<boolean> {
   if (settlementByVisit.size === 0) return true;
   const bills = await readInChunks<{ appointment_id: string; opening_settlement_id: string | null }>([...settlementByVisit.keys()], (chunk) =>
