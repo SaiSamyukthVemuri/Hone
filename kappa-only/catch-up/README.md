@@ -7,7 +7,7 @@ Never merge this branch to main and never run these files in production. OPS run
 | `0506_catch_up.sql` | #2324 | Any time. Works with the current app and the new one |
 | `0490_catch_up.sql` | #2270 | With the app build that holds #2270. The old app cannot save photo details after it |
 | `0514_catch_up.sql` | #2325 | Any time. The current app treats the new `in_flight` answer as "claim failed" and sends nothing |
-| `0501_catch_up.sql` | #2313 | Any time. The current app has no receipt screens |
+| `0501_catch_up.sql` | #2313 | Any time. The current app keeps working: it ignores the two extra receipt fields |
 
 Each script first checks that the functions it replaces are exactly the ones in `b80b5a422`. If not, it stops and changes nothing, so a second run is refused. Each `.down.sql` is the way back and checks the same way.
 
