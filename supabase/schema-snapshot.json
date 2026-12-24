@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 358,
+    "count": 359,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "bc5b800580ce09bc8c251ae011e0d8e476fd5d0911a2c7a02fb9bfd66387d23e"
+    "sha256": "04e6bb4bbb5aaf482636a8ae3c73868400fbb6def4241c56b6a9cf065c69e4ba"
   },
   "public": {
     "tables": [
@@ -142,6 +142,7 @@
       "studio_cancellation_fee_rules",
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
+      "studio_default_machine",
       "studio_front_desk_seats",
       "studio_intake_questions",
       "studio_legal_name_access",
@@ -318,6 +319,7 @@
       "claim_waitlist_invitation_sms",
       "claim_waitlist_join_ack_sms",
       "claim_welcome_email_attempt",
+      "clear_studio_default_machine",
       "client_booking_steps_pending",
       "client_budget_context_immutable_fields",
       "client_budget_context_server_timestamps",
@@ -469,6 +471,7 @@
       "get_payment_refund_failure_reviews",
       "get_refunds_for_appointment",
       "get_releasable_studio_sms_claim",
+      "get_studio_default_machine",
       "get_studio_machine_choices",
       "get_studio_payment_settings_display",
       "get_visit_payment_position",
@@ -805,6 +808,7 @@
       "set_session_price",
       "set_session_treatment_plan",
       "set_sterile_item_used_up",
+      "set_studio_default_machine",
       "set_studio_machine_default",
       "set_studio_machine_model",
       "set_studio_onboarding_updated_at",
@@ -848,6 +852,7 @@
       "studio_has_gone_live",
       "studio_machine_setting_events_guard",
       "studio_machine_setting_events_truncate_guard",
+      "studio_machines_clear_default_on_retire",
       "studio_machines_enable_model_trigger",
       "studio_membership_kind_lock",
       "studio_named_stripe_accounts",

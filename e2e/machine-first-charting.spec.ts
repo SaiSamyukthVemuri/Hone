@@ -594,7 +594,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     ]);
   });
 
-  await test.step("8: RELOAD — the remembered machine survives a fresh page load", async () => {
+  await test.step("8: RELOAD — the area's saved machine survives a fresh page load, and no preference is stored", async () => {
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
     await page.getByTestId(/^edit-area-/).first().click({ timeout: T });
     await openMachinePanel(page);
@@ -614,7 +614,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
         where p.studio_id = $1 and p.role = 'owner'`,
       [seed.studioId],
     );
-    expect(remembered[0]?.default_machine_id).toBe(machineId);
+    expect(remembered[0]?.default_machine_id, "a pick is never stored as a preference").toBeNull();
   });
 
   await test.step("9: NEXT-VISIT RETRIEVAL — the prior setup is shown on a new visit", async () => {
@@ -830,16 +830,7 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
     await expect(prior).toContainText("80");
   });
 
-  await test.step("11: a FAILED selection write is reported, and changes nothing stored", async () => {
-    // THE MOUNTED PROOF of the status line that was wrong twice. It claimed a
-    // selection was remembered when the write had failed, because it was
-    // reading the optimistic selection rather than the stored fact.
-    //
-    // The failure is induced the way it would really happen: the machine is
-    // retired behind an already-rendered page, so the browser's list is stale
-    // and the server refuses the write the client thinks is routine. Nothing
-    // is stubbed, and the refusal comes from 0223's own command.
-    //
+  await test.step("11: a REFUSED selection is reported, and changes nothing stored", async () => {
     // LAST STEP DELIBERATELY: it retires the machine, so no later assertion
     // can depend on it.
     await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
@@ -849,54 +840,21 @@ test("machine-first: no real model is ever offered, and the synthetic workflow r
       timeout: T,
     });
 
-    // POSITIVE CONTROL: the clear path genuinely works, so the refusal proved
-    // below is the retirement and not a broken selection path.
-    // CLEARING IS THE EMPTY OPTION now; the "Change machine" link is gone
-    // because the dropdown never disappears.
     await page.getByTestId("machine-select").selectOption("");
-    await expect(page.getByTestId("machine-select")).toBeVisible({ timeout: T });
-    await expect(page.getByTestId("machine-first-status")).toContainText(
-      "nothing yet",
+    await expect(page.getByTestId("machine-selection-not-remembered")).toContainText(
+      "A saved machine cannot be cleared",
       { timeout: T },
     );
-    const cleared = await sql<{ default_machine_id: string | null }>(
-      `select p.default_machine_id from public.practitioners p
-        where p.studio_id = $1 and p.role = 'owner'`,
-      [seed.studioId],
+    await expect(page.getByTestId("machine-select")).toHaveValue(machineId, { timeout: T });
+    const stored = await sql<{ studio_machine_id: string | null }>(
+      `select studio_machine_id from public.session_blocks where id = $1`,
+      [blockId],
     );
-    expect(cleared[0]?.default_machine_id, "the clear really persisted").toBeNull();
+    expect(stored[0]?.studio_machine_id, "a refused clear must leave the saved machine alone").toBe(machineId);
 
-    // Now retire it, behind the rendered page.
     await sql(`update public.studio_machines set retired_at = now() where id = $1`, [
       machineId,
     ]);
-
-    // The stale OPTION is still in the dropdown - the page was rendered
-    // before the retirement - and selecting it is an ordinary action.
-    await page.getByTestId("machine-select").selectOption(machineId);
-
-    // THE NOTE MUST BE VISIBLE. It used to render only inside the
-    // chosen-machine block, so the message a practitioner most needed could be
-    // the one most reliably hidden.
-    await expect(page.getByTestId("machine-selection-not-remembered")).toBeVisible({
-      timeout: T,
-    });
-
-    // AND THE STORED FACT MUST NOT HAVE MOVED - in the UI...
-    await expect(page.getByTestId("machine-first-status")).toContainText(
-      "nothing yet",
-      { timeout: T },
-    );
-    // ...and in the database, which is the only authority on it.
-    const after = await sql<{ default_machine_id: string | null }>(
-      `select p.default_machine_id from public.practitioners p
-        where p.studio_id = $1 and p.role = 'owner'`,
-      [seed.studioId],
-    );
-    expect(
-      after[0]?.default_machine_id,
-      "a refused write must leave the stored selection alone",
-    ).toBeNull();
   });
 
   await test.step("12: the RETIRED unit is still NAMED in next-visit guidance", async () => {

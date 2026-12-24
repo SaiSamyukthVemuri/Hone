@@ -24,6 +24,7 @@ export const BROWSER_GROUPS = {
       "multiplex-new-area-ipad.spec.ts",
       "multiplex-copied-area-ipad.spec.ts",
       "machine-switches-senior-ipad.spec.ts",
+      "default-machine-unit.spec.ts",
       "machine-mode-then-save.spec.ts",
       "machine-initial-save-retry.spec.ts",
       "copy-settings-machine-readings.spec.ts",

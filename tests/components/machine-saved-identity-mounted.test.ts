@@ -139,7 +139,7 @@ describe("a saved machine identity, through the connected wrapper", () => {
     const sel = host!.querySelector<HTMLSelectElement>('[data-testid="machine-select"]')!;
     expect(sel.value).toBe("legacy:xcell");
   });
-  it("picking on a SAVED area writes the area's own record, apart from the remembered preference", async () => {
+  it("picking on a SAVED area writes the area's own record and never stores the pick as a preference (Sam, 17 Dec)", async () => {
     await mount({
       blockId: "b1",
       savedIdentity: { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null },
@@ -153,9 +153,7 @@ describe("a saved machine identity, through the connected wrapper", () => {
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(
       expect.objectContaining({ blockId: "b1", deviceId: "room-9", profileId: null }),
     );
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(
-      expect.objectContaining({ deviceId: "room-9" }),
-    );
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
   });
   it("choosing the existing workflow saves the model and leaves the remembered preference alone", async () => {
     await mount({ blockId: "b1", savedIdentity: { profileId: "fixture:mounted", deviceId: "room-9", modeKey: "galvanic" } });
@@ -579,11 +577,10 @@ describe("an existing area's reading entry reports its unsaved draft to the host
     expect(actions.recordSetupSubmissionAction).toHaveBeenCalledTimes(1);
   });
   const saveButton = () => host!.querySelector<HTMLButtonElement>('[data-testid="machine-reading-save"]')!;
-  it("while an identity change is pending (identity landed, preference not yet) the old entry cannot submit; it works again once the change settles", async () => {
+  it("while an identity change is pending the old entry cannot submit; it works again once the change settles", async () => {
     actions.recordSetupSubmissionAction.mockClear();
-    actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true } as never);
     let settlePreference!: (v: unknown) => void;
-    actions.rememberMachineSelectionAction.mockImplementationOnce((() => new Promise((r) => (settlePreference = r))) as never);
+    actions.recordBlockMachineIdentityAction.mockImplementationOnce((() => new Promise((r) => (settlePreference = r))) as never);
     await mountExisting();
     for (const [i, el] of fields().entries()) await type(el, String(10 + i));
     expect(saveButton().disabled, "ready to save before the change").toBe(false);
@@ -899,21 +896,13 @@ describe("a saved area that already holds xCell Pur readings takes no native mac
     expect(sel.value).toBe("legacy:xcell");
     expect(host!.textContent).toContain("already holds xCell Pur readings");
   });
-  it("when the PREFERENCE write fails after the RECORD was written, the record stands and the panel keeps the pick, saying so", async () => {
-    actions.rememberMachineSelectionAction.mockResolvedValueOnce({ ok: false, error: "The preference did not save." } as never);
-    await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });
-    const sel = await choose("room-9");
-    expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledWith(expect.objectContaining({ blockId: "b1", deviceId: "room-9" }));
-    expect(sel.value, "the area's own record was written, so the panel is on that machine").toBe("room-9");
-    expect(host!.textContent).toContain("The preference did not save.");
-  });
-  it("a preference request that THROWS after the record was committed keeps the committed choice and shows a quiet note", async () => {
-    actions.rememberMachineSelectionAction.mockRejectedValueOnce(new Error("network down") as never);
+  it("a pick on a saved area writes only the area's record: no preference request is made, so none can fail", async () => {
     await mount({ blockId: "b1", savedIdentity: SAVED_LEGACY, legacyReadingsLocked: false });
     const sel = await choose("room-9");
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
-    expect(sel.value, "the record was committed, so the panel stays on that machine").toBe("room-9");
-    expect(host!.textContent).toContain("not remembered for your next visit");
+    expect(sel.value).toBe("room-9");
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
+    expect(host!.textContent).not.toContain("not remembered for your next visit");
   });
   it("NEGATIVE CONTROL: a throw from the RECORD itself (nothing committed) still does not leave the panel on the new machine", async () => {
     actions.recordBlockMachineIdentityAction.mockRejectedValueOnce(new Error("network down") as never);
@@ -1105,7 +1094,7 @@ describe("a lost identity-write answer is recovered by its key", () => {
   });
   const REAL_NATIVE = (modeKey: string) => ({ profileId: "fixture:mounted", deviceId: "room-9", modeKey });
   const SETTLED_DIFFERENT = /already settled as a different machine/i;
-  it("REALISTIC REPLY: a native unit change succeeds, says nothing about a different machine, and remembers the unit once", async () => {
+  it("REALISTIC REPLY: a native unit change succeeds, says nothing about a different machine, and stores no preference", async () => {
     actions.recordBlockMachineIdentityAction.mockReset();
     actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2", identity: REAL_NATIVE("galvanic") } as never);
     actions.rememberMachineSelectionAction.mockClear();
@@ -1113,10 +1102,9 @@ describe("a lost identity-write answer is recovered by its key", () => {
     await pickValue("room-9");
     expect(host!.textContent).not.toMatch(SETTLED_DIFFERENT);
     expect(shown()).toBe("room-9");
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledTimes(1);
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "room-9" }));
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
   });
-  it("REALISTIC REPLY: a native MODE change succeeds, says nothing about a different machine, and remembers the mode once", async () => {
+  it("REALISTIC REPLY: a native MODE change succeeds, says nothing about a different machine, and stores no preference", async () => {
     actions.recordBlockMachineIdentityAction.mockReset();
     actions.recordBlockMachineIdentityAction.mockResolvedValueOnce({ ok: true, updatedAt: "v2", identity: REAL_NATIVE("second") } as never);
     actions.rememberMachineSelectionAction.mockClear();
@@ -1126,8 +1114,7 @@ describe("a lost identity-write answer is recovered by its key", () => {
     });
     expect(host!.textContent).not.toMatch(SETTLED_DIFFERENT);
     expect(actions.recordBlockMachineIdentityAction).toHaveBeenCalledTimes(1);
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledTimes(1);
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledWith(expect.objectContaining({ deviceId: "room-9", modeKey: "second" }));
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
   });
   it("REALISTIC REPLY on the lost-answer recovery: B recovered with its real profile, then C picked and succeeds with no message", async () => {
     actions.recordBlockMachineIdentityAction.mockReset();
@@ -1143,7 +1130,7 @@ describe("a lost identity-write answer is recovered by its key", () => {
     await pickValue("room-9");
     expect(host!.textContent).not.toMatch(SETTLED_DIFFERENT);
     expect(shown()).toBe("room-9");
-    expect(actions.rememberMachineSelectionAction).toHaveBeenCalledTimes(1);
+    expect(actions.rememberMachineSelectionAction).not.toHaveBeenCalled();
   });
   it("a GENUINELY different settled identity still shows the message, shows what is saved, and does not remember the unasked unit", async () => {
     actions.recordBlockMachineIdentityAction.mockReset();

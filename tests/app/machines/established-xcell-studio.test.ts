@@ -106,7 +106,8 @@ for (const s of STUDIOS) {
       it("starts new areas on its xCell, for a returning client and for a new one, and offers MultiPlex on the same machine", async () => {
         const returning = await actions.loadMachineSetupContext(NEW);
         expect(returning.legacyMachine).toMatchObject({ profileId: XCELL });
-        expect(returning.clientLastMachine).toEqual({ deviceId: null, modeKey: null, legacy: true });
+        expect(returning.clientLastMachine, "an earlier visit's machine is not carried").toBeNull();
+        expect(start(returning)).toEqual({ kind: "legacy" });
         expect(returning.multiplexRoute).toMatchObject({ modeKey: "multiplex", ...s.route });
         expect(returning.manualMachineOnly ?? false).toBe(false);
       });
