@@ -760,7 +760,7 @@ export default async function DashboardPage({
         )}
         emptyDay={<EmptyDayState selectedDay={selectedDayLocal} todayLocal={todayLocal} />}
       />
-      <AttentionPanel count={<Suspense fallback={null}><AttentionCount count={loadAttentionCount(needs)} /></Suspense>}>
+      <AttentionPanel count={<Suspense fallback={null}><AttentionCount count={settleLater(loadAttentionCount(needs))} /></Suspense>}>
         <PanelScroller testId="needs-attention-scroll" className="flex flex-col gap-3 p-4 page:pt-3">
           <Suspense
             key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}

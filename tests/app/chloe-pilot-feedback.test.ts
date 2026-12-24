@@ -160,11 +160,14 @@ describe("5. dashboard: worklist first", () => {
     // Part 2B: the four To-do sub-sections became one list.
     const attention = DASH.indexOf("<NeedsAttentionSection");
     const booking = DASH.indexOf("<BookingSetupCard");
-    const birthdays = DASH.indexOf("<BirthdaysThisMonth");
+    // Owner, 24 Dec 2026: birthdays stand in one row between the greeting and Today.
+    const birthdays = DASH.indexOf("<BirthdaysRow");
     expect(today).toBeGreaterThan(-1);
-    for (const later of [snapshot, attention, booking, birthdays]) {
+    for (const later of [snapshot, attention, booking]) {
       expect(later).toBeGreaterThan(today);
     }
+    expect(birthdays).toBeGreaterThan(DASH.indexOf("<DashboardGreeting"));
+    expect(birthdays).toBeLessThan(today);
   });
 
   it("completed setup renders NOTHING; incomplete keeps the card", () => {

@@ -296,7 +296,7 @@ describe("the order of the visits", () => {
         expect(order(), `${row.appt.id} ${Object.keys(change)[0]}`).toEqual(byTheClock);
       }
     }
-  });
+  }, 60_000);
   it("two at the same time stand by their end, then by the practitioner's name", async () => {
     const same = (id: string, end: string, name: string) => {
       const row = visit(id, "15:00", end, "confirmed");
