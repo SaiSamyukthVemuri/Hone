@@ -44,12 +44,6 @@ export default async function AdminLayout({
               New studio
             </Link>
             <Link
-              href="/admin/rollouts"
-              className={ADMIN_NAV_ROW}
-            >
-              Rollouts
-            </Link>
-            <Link
               href="/admin/ops-alerts"
               className={ADMIN_NAV_ROW}
             >

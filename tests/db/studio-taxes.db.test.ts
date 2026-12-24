@@ -1,7 +1,11 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
+import { useTaxPilot } from "./helpers/tax-pilot";
+
+let restoreTaxMode: () => Promise<void>;
+beforeAll(async () => { restoreTaxMode = await useTaxPilot(); });
 const ACTOR = randomUUID();
 const EMAIL = "support@example.test";
 const REG = "123456789RT0001";
@@ -15,7 +19,6 @@ async function studio(opts: { pilot?: boolean } = {}): Promise<PaymentScenario &
   });
   created.push(s.studioId);
   if (opts.pilot !== false) {
-    await adminQuery(`update public.platform_rollouts set mode = 'pilot' where key = 'studio_taxes' and mode = 'off'`);
     await adminQuery(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('studio_taxes', $1) on conflict do nothing`, [s.studioId]);
   }
   return s as PaymentScenario & { serviceId: string };
@@ -23,6 +26,7 @@ async function studio(opts: { pilot?: boolean } = {}): Promise<PaymentScenario &
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key = 'studio_taxes' and studio_id = any($1::uuid[])`, [created]).catch(() => undefined);
+  await restoreTaxMode();
   await closePool();
 });
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
