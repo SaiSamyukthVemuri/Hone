@@ -1,4 +1,4 @@
-import { workOut, type Line, type LineDetail, type Review, type Visit } from "./engine";
+import { workOut, type Kept, type Line, type LineDetail, type Review, type Visit } from "./engine";
 import type { Currency } from "./money";
 import { addDays, type Period, type PeriodKind } from "./periods";
 import type { Agreement } from "./rules";
@@ -37,7 +37,8 @@ const lane = (practitioner: string, currency: Currency) => `${practitioner}|${cu
 
 // Constraint: finalized lines never change; a later difference becomes a correction on the first open day.
 export function openBook(source: Source): Book {
-  const { lines, reviews } = workOut({ visits: source.visits, agreements: source.agreements, currency: source.currency, today: source.today });
+  const records = { visits: source.visits, agreements: source.agreements, currency: source.currency, today: source.today };
+  const { lines, reviews } = workOut(records);
   const closedThrough = new Map<string, string>();
   const frozen = new Map<string, { practitioner: string; currency: Currency; amount: number; qualifying: number; last: FrozenLine }>();
   const entries: Entry[] = [];
@@ -52,16 +53,12 @@ export function openBook(source: Source): Book {
     }
   }
 
-  const now: Entry[] = [
-    ...lines.map((l: Line): Entry => ({ key: l.key, practitioner: l.practitioner, on: l.on, at: l.at, currency: l.currency, kind: l.kind, visit: l.visit, agreement: l.agreement, qualifying: l.qualifying, amount: l.amount, detail: l.detail, pending: l.pending, statement: null })),
-    ...source.adjustments.map((a): Entry => ({ key: `adjustment:${a.id}|${a.practitioner_id}`, practitioner: a.practitioner_id, on: a.on, at: a.created_at, currency: a.currency, kind: a.kind, visit: null, agreement: null, qualifying: 0, amount: a.amount_cents, detail: { reason: a.reason }, pending: false, statement: null })),
-  ];
   const correction = (e: Entry, was: number, wasQualifying: number, amount: number, qualifying: number, closed: string): Entry =>
     ({ ...e, on: addDays(closed, 1), kind: "correction", amount: amount - was, qualifying: qualifying - wasQualifying, statement: null, pending: false, detail: { ...e.detail, was, now: amount, first_on: e.on } });
 
   // Constraint: only the owner's own word moves finalized pay to someone else.
   const paidFor = new Map<string, Set<string>>();
-  for (const f of frozen.values()) if (f.last.visit && f.amount !== 0) paidFor.set(f.last.visit, (paidFor.get(f.last.visit) ?? new Set()).add(f.practitioner));
+  for (const f of frozen.values()) if (f.last.visit && (f.amount !== 0 || f.qualifying !== 0)) paidFor.set(f.last.visit, (paidFor.get(f.last.visit) ?? new Set()).add(f.practitioner));
   const stated = new Set(source.visits.filter((v) => v.set).map((v) => v.id));
   const inReview = new Set(reviews.map((r) => r.visit));
   const held = new Set([...inReview].filter((v) => paidFor.has(v)));
@@ -74,6 +71,13 @@ export function openBook(source: Source): Book {
     reviews.push({ visit: l.visit, reason });
   }
 
+  const kept = new Map<string, Kept[]>([...held].map((v) => [v, []]));
+  for (const [k, f] of frozen) if (f.last.visit && f.qualifying !== 0 && !f.last.detail.pool) kept.get(f.last.visit)?.push({ key: k.slice(f.currency.length + 1), who: f.practitioner, currency: f.currency, on: f.last.on, qualifying: f.qualifying });
+
+  const now: Entry[] = [
+    ...(held.size ? workOut({ ...records, kept }).lines : lines).map((l: Line): Entry => ({ key: l.key, practitioner: l.practitioner, on: l.on, at: l.at, currency: l.currency, kind: l.kind, visit: l.visit, agreement: l.agreement, qualifying: l.qualifying, amount: l.amount, detail: l.detail, pending: l.pending, statement: null })),
+    ...source.adjustments.map((a): Entry => ({ key: `adjustment:${a.id}|${a.practitioner_id}`, practitioner: a.practitioner_id, on: a.on, at: a.created_at, currency: a.currency, kind: a.kind, visit: null, agreement: null, qualifying: 0, amount: a.amount_cents, detail: { reason: a.reason }, pending: false, statement: null })),
+  ];
   const live = new Set<string>();
   for (const e of now) {
     if (e.visit && held.has(e.visit)) continue;
