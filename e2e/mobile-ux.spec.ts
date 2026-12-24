@@ -1103,6 +1103,7 @@ for (const width of HOSTILE_WIDTHS) {
         return {
           timeLineBoxes: rg.getClientRects().length,
           bodyX: +textCol.getBoundingClientRect().x.toFixed(1),
+          timeX: timeCell.getBoundingClientRect().x,
           acts,
           dueStepsX: contentX(dueSteps),
           cardRight: +card.right.toFixed(1),
@@ -1110,7 +1111,7 @@ for (const width of HOSTILE_WIDTHS) {
       });
       expect(geo).not.toBeNull();
       expect(geo!.timeLineBoxes, "time still one line").toBe(1);
-      expect(geo!.dueStepsX, "due steps aligned to body").toBeCloseTo(geo!.bodyX, 0);
+      expect(geo!.dueStepsX, "due steps under the name, or at the card's edge on a narrow phone").toBeCloseTo(width < 390 ? geo!.timeX : geo!.bodyX, 0);
       expect(geo!.acts.length).toBeGreaterThanOrEqual(4);
       for (const a of geo!.acts) {
         expect(a.x, "action inside its group").toBeGreaterThanOrEqual(a.groupX - 1);
