@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { existsSync, globSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, globSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { observe } from "../../scripts/verify-observer.mjs";
+import { makeTmpDir } from "../helpers/tmp-dir";
 const ROOT = path.resolve(__dirname, "../..");
 const SKILL = ".claude/skills/verify";
 const read = (p: string) => readFileSync(path.join(ROOT, p), "utf8");
@@ -43,19 +43,17 @@ describe("the observer", () => {
     expect(observe([use("Bash", { command: "vitest" }), use("REPL", { code: "await edit(W+'/lib/a.ts', 'x', 'y')" })])).toMatchObject({ codeEdits: 1, checksAfterLastEdit: [] });
   });
   it("as a hook it prints nothing and exits 0, with a log, without one and with broken input", () => {
-    const dir = mkdtempSync(path.join(tmpdir(), "verify-observer-"));
-    try {
-      const transcript = path.join(dir, "t.jsonl");
-      const log = path.join(dir, "log.jsonl");
-      writeFileSync(transcript, use("Write", { file_path: "/x/a.ts" }));
-      const run = (input: string, env: Record<string, string> = {}) =>
-        execFileSync("node", [path.join(ROOT, "scripts/verify-observer.mjs")], { input, encoding: "utf8", env: { ...process.env, HONE_VERIFY_LOG: "", ...env } });
-      const event = JSON.stringify({ hook_event_name: "SubagentStop", agent_transcript_path: transcript });
-      expect(run(event)).toBe("");
-      expect(run("broken", { HONE_VERIFY_LOG: log })).toBe("");
-      expect(existsSync(log)).toBe(false);
-      expect(run(event, { HONE_VERIFY_LOG: log })).toBe("");
-      expect(JSON.parse(readFileSync(log, "utf8"))).toMatchObject({ skillRead: false, codeEdits: 1, checksAfterLastEdit: [] });
-    } finally { rmSync(dir, { recursive: true, force: true }); }
+    const dir = makeTmpDir("verify-observer-");
+    const transcript = path.join(dir, "t.jsonl");
+    const log = path.join(dir, "log.jsonl");
+    writeFileSync(transcript, use("Write", { file_path: "/x/a.ts" }));
+    const run = (input: string, env: Record<string, string> = {}) =>
+      execFileSync("node", [path.join(ROOT, "scripts/verify-observer.mjs")], { input, encoding: "utf8", env: { ...process.env, HONE_VERIFY_LOG: "", ...env } });
+    const event = JSON.stringify({ hook_event_name: "SubagentStop", agent_transcript_path: transcript });
+    expect(run(event)).toBe("");
+    expect(run("broken", { HONE_VERIFY_LOG: log })).toBe("");
+    expect(existsSync(log)).toBe(false);
+    expect(run(event, { HONE_VERIFY_LOG: log })).toBe("");
+    expect(JSON.parse(readFileSync(log, "utf8"))).toMatchObject({ skillRead: false, codeEdits: 1, checksAfterLastEdit: [] });
   });
 });
