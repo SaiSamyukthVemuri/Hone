@@ -86,7 +86,7 @@ test("the owner says who did a visit, splits a shared one and the amounts follow
   await page.goto("/financials/commissions/review");
   await expect(page.getByTestId("review-people").locator("> li")).toHaveCount(3);
   await shot(page, info, "review");
-  const shared = page.getByTestId("review-people").locator("> li").filter({ hasText: "Charted by Ava Test (60 min) and Ben Test (30 min)" });
+  const shared = page.getByTestId("review-people").locator("> li").filter({ hasText: "Ava Test (60 min)" }).filter({ hasText: "Ben Test (30 min)" });
   await shared.getByRole("button", { name: "Change" }).click();
   await shared.getByLabel("Commission rate").selectOption("pool");
   await shared.getByLabel("Shared pool (% of the payment)").fill("140");
