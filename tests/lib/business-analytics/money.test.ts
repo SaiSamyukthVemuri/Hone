@@ -157,6 +157,13 @@ describe("average paid per visit: one visit set for both sides", () => {
     expect(r).toMatchObject({ numeratorCents: 16000, denominatorVisits: 2, completedVisits: 4, averageCents: { known: true, value: 8000 } });
     expect(averagePaidPerVisit([pv("2", "adjusted", 0, { waivedCents: 8000 })]).averageCents).toEqual({ known: false, reason: "Every completed visit was waived or refunded in full." });
   });
+  it("a visit waived in part with the rest unpaid counts at $0, like a visit wholly unpaid", () => {
+    const r = averagePaidPerVisit([pv("1", "paid", 10000), pv("2", "confirmed_unpaid", 0, { waivedCents: 4000 }), pv("3", "confirmed_unpaid", 0)]);
+    expect(r).toMatchObject({ numeratorCents: 10000, denominatorVisits: 3, averageCents: { known: true, value: 3333 } });
+  });
+  it("a visit refunded in full stays out, also when a new bill is unpaid", () => {
+    expect(averagePaidPerVisit([pv("1", "paid", 10000), pv("2", "confirmed_unpaid", 0, { refundedCents: 8000 })])).toMatchObject({ denominatorVisits: 1 });
+  });
   it("rounds half up to a whole cent, and a repeated id counts once", () => {
     expect(averagePaidPerVisit([pv("1", "paid", 1), pv("2", "paid", 2)]).averageCents).toEqual({ known: true, value: 2 });
     expect(averagePaidPerVisit([pv("1", "paid", 100), pv("1", "paid", 100)]).denominatorVisits).toBe(1);

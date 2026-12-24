@@ -45,6 +45,10 @@ describe("kept money through the real money read", () => {
     const v = await keptFor({ payment_charge_attempts: [card({ refund_status: "succeeded", refund_amount_cents: 10000 })], visit_external_payments: [cash(10000)], payment_refunds: [split(4000)] });
     expect(v.numeratorCents).toBe(6000);
   });
+  it("a $100 bill with $40 waived and nothing paid is an unpaid visit at $0, not a waived one", async () => {
+    const v = await keptFor({ appointment_settlements: [{ appointment_id: A, method: "waived", amount_cents: 4000, currency: "cad", quoted_amount_cents: 10000 }] });
+    expect(v).toMatchObject({ denominatorVisits: 1, averageCents: { known: true, value: 0 } });
+  });
   it("a full cash refund reads $0 kept, not $100", async () => {
     const v = await keptFor({ visit_external_payments: [cash(10000)], payment_refunds: [split(10000)] });
     expect(v.numeratorCents).toBe(0);
