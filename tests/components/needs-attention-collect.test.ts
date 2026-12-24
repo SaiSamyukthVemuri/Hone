@@ -14,23 +14,23 @@ const { applyDismissals } = await import("@/lib/dashboard/needs-attention-visibi
 const { buildMissingRecordsAssistant } = await import("@/lib/dashboard/missing-records-assistant");
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const needsWith = (ids: string[]) =>
+const needsWith = (ids: string[], blocked: string[] = []) =>
   buildNeedsAttention({
     assistant: buildMissingRecordsAssistant({ unchartedAppointments: [], incompleteIntakes: [], sessions: [] }),
     intakesAwaitingReview: [],
     todo: { items: [], hasItems: false, moreCount: 0 },
-    unpaid: ids.map((id) => ({ appointmentId: id, clientId: `client-${id}`, clientName: `Client ${id}`, endsAt: "2026-12-10T15:00:00.000Z", balance: { kind: "owed" as const } })),
+    unpaid: ids.map((id) => ({ appointmentId: id, clientId: `client-${id}`, clientName: `Client ${id}`, endsAt: "2026-12-10T15:00:00.000Z", balance: { kind: "owed" as const }, secondPaymentBlocked: blocked.includes(id) })),
   });
 
 let root: Root | null = null;
 let host: HTMLElement | null = null;
 afterEach(() => { act(() => root?.unmount()); host?.remove(); root = host = null; });
-const render = async (ids: string[]) => {
+const render = async (ids: string[], blocked: string[] = []) => {
   if (!root) {
     host = document.body.appendChild(document.createElement("div"));
     root = createRoot(host);
   }
-  await act(async () => root!.render(createElement(NeedsAttentionPanel, { needs: needsWith(ids), isOwner: true })));
+  await act(async () => root!.render(createElement(NeedsAttentionPanel, { needs: needsWith(ids, blocked), isOwner: true })));
 };
 const collect = () => [...host!.querySelectorAll("button")].filter((b) => b.textContent === "Collect");
 const dialog = () => host!.querySelector<HTMLElement>('[role="dialog"]');
@@ -60,6 +60,15 @@ describe("Needs attention: Collect", () => {
   it("Collect is a full touch target where the pointer is not fine", async () => {
     await render(["a1"]);
     expect(collect()[0].className).toContain("min-h-[44px]");
+  });
+
+  it("a visit where checkout cannot take another payment links to the appointment instead", async () => {
+    await render(["a1", "a2"], ["a1"]);
+    expect(collect()).toHaveLength(1);
+    const link = [...host!.querySelectorAll("a")].find((a) => a.textContent === "Open appointment");
+    expect(link?.getAttribute("href")).toBe("/calendar/a1");
+    expect(host!.textContent).toContain("Visit not fully paid");
+    expect(host!.textContent).not.toMatch(/\$/);
   });
 
   it("a dismissed unpaid visit links to the appointment and says so, not Collect", () => {
