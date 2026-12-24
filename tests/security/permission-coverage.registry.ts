@@ -463,6 +463,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     openRealFormAction: "owner?(setupForOwner)",
     readRealAccountAction: "owner?(setupForOwner)",
   },
+  "app/(app)/settings/sounds/kappa-event-actions.ts": {
+    sendTestNotificationAction: "owner(self)",
+  },
   "app/(app)/settings/integrations/text-messaging/simulator-actions.ts": {
     answerSimulatedReviewAction: "owner?(simulatorOwner)",
     openSimulatedConsentAction: "owner?(simulatorOwner)",

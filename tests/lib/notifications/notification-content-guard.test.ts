@@ -7,6 +7,7 @@ export type Sources = Record<string, string>;
 const FN_NAMES = ["recordPractitionerNotification", "recordPractitionerNotificationAndWait", "ensurePractitionerNotification"];
 const TABLE = "practitioner_notifications";
 const REVIEWED_WRITERS = [
+  "app/(app)/settings/sounds/kappa-event-actions.ts",
   "app/book/[slug]/actions.ts",
   "app/intake/[token]/actions.ts",
   "app/portal/rebook-actions.ts",

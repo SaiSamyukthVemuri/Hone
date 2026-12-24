@@ -45,6 +45,7 @@ export const GATE_RULES: readonly Rule[] = [
   [/settings\/data\//, "settings-download"],
   [/settings\/team\//, "settings-team"],
   [/chooseDestinationMode|EventScopeUpgrade|provisionDedicated|OwnedCalendar|designateSelf/, "settings-studio"],
+  [/settings\/sounds\/kappa-event-actions/, "settings-studio"],
   [/settings\/(profile\/|sounds\/|calendar\/(page|\[view\]))/, "settings-own"],
   [/^app\/\(app\)\/(settings|dashboard\/onboarding-actions)/, "settings-studio"],
 ];

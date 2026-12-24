@@ -130,6 +130,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   completeStaffWelcome: () => [["practitioner", IDS.practitioner]],
   answerSimulatedReviewAction: () => [["number", "Approved"]],
   sendSimulatedTextAction: () => [[{ appointmentId: IDS.record, kind: "confirmation", carrier: "accepts" }]],
+  sendTestNotificationAction: () => [["new_booking"]],
   simulateDeliveryAction: () => [["not-a-receipt", "delivered"]],
   simulateReplyAction: () => [[IDS.record, "STOP"]],
   answerSharedNumberReviewAction: () => [["approved"]],
@@ -137,6 +138,7 @@ const INPUT: Record<string, () => unknown[][]> = {
 
 // Some actions refuse everybody unless the build is set up for them, and two of these setups exclude each other.
 const SETUPS: readonly (readonly [RegExp, Record<string, string>])[] = [
+  [/settings\/sounds\/kappa-event-actions/, { KAPPA_OWNER_ACCEPTANCE: "true" }],
   [/text-messaging\/simulator-actions/, { KAPPA_OWNER_ACCEPTANCE: "true" }],
   [/text-messaging\/kappa-real-form-actions/, {
     KAPPA_OWNER_ACCEPTANCE: "true",
