@@ -18,7 +18,6 @@ import {
   type DisinfectantNotice,
 } from "@/lib/notifications/disinfectant-alerts";
 import { StatusPill } from "@/components/ui/status-pill";
-import { cx } from "@/components/ui/control-base";
 import { markAllNotificationsAsReadAction } from "./actions";
 import type { PractitionerNotification } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";

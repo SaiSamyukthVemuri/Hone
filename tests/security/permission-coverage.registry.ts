@@ -465,7 +465,6 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/studio/sms-settings-actions.ts": {
     setStudioSmsSettingsAction: "owner(self)",
   },
-  "app/(app)/settings/messages/actions.ts": { setMessageEmailSwitchAction: "owner(self)" },
   "app/(app)/settings/messages/actions.ts": { setMessageEmailSwitchAction: "owner(self)", setMessageChannelModeAction: "owner(self)" },
   "app/(app)/settings/messages/email-templates/actions.ts": { sendTestEmailAction: "owner(self)" },
   // 0506 commands. Each action refuses a non-owner at the top of its body, and each command re-checks ownership

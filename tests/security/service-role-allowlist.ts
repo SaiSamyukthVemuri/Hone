@@ -32,14 +32,10 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "p_client_id: session.clientId",
   },
   {
-  },
-  {
     path: "lib/portal/part-paid.ts",
     purpose: "Show the signed-in portal client what they paid and what is left on their own part-paid visits.",
     why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the visit bills, external payments or refunds. The studio and client come only from the validated portal session; there is no browser input. The one read is list_client_part_paid_visits (0585), a read-only SQL command granted to service_role only, which scopes to that client of that studio and returns nothing for an archived client or a studio whose portal is off. Nothing is written.",
     scopeGuard: "p_client_id: session.clientId",
-  },
-  {
   },
   {
     path: "app/(app)/settings/messages/email-templates/logo-actions.ts",

@@ -454,7 +454,7 @@ async function sendReminderPass(opts: {
       practitionerName: clientFacingPractitionerName(appt.practitioner),
       timezone: studio.timezone,
       intakeUrl: intakeUrl as string,
-      recipient: { clientId: appt.client_id, storedName: appt.client.name, nameReader: admin },
+      recipient: { clientId: appt.client_id, storedName: clientName, nameReader: admin },
     });
   }
 
