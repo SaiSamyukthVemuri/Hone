@@ -7,6 +7,7 @@ export type StatementAppointment = {
 };
 
 export type MoneyVia = "card" | "cash" | "e_transfer" | "other";
+export type RefundOf = "fee" | "treatment";
 
 export type StatementCardRow = CollectedMoneyRow & { appointmentId: string; inBill?: boolean; reference?: string | null; refundReference?: string | null };
 
@@ -19,6 +20,7 @@ export type StatementSettlementRow = {
   pendingCents?: number;
   reference?: string | null;
   via?: MoneyVia;
+  refundOf?: RefundOf;
 };
 
 export type StatementLegacyFeeRow = {
@@ -88,6 +90,7 @@ export type StatementMoneyLine = {
   reference?: string;
   refundReference?: string;
   via?: MoneyVia;
+  refundOf?: RefundOf;
 };
 export type StatementVisit = {
   appointmentId: string;
@@ -163,6 +166,26 @@ export function classifyLegacyFeeRow(row: StatementLegacyFeeRow, studioCurrency:
   return { kind: "unresolved", cents: a };
 }
 
+export type TreatmentMoney = { keptCents: number | null; refundedCents: number; feeRefundedCents: number };
+
+// Constraint: a refund nobody can place beside both a fee and a treatment leaves keptCents null.
+export function treatmentMoney(lines: readonly Pick<StatementMoneyLine, "kind" | "cents" | "refundOf">[]): TreatmentMoney {
+  const sum = (match: (l: Pick<StatementMoneyLine, "kind" | "refundOf">) => boolean) =>
+    lines.reduce((n, l) => (match(l) && typeof l.cents === "number" && Number.isInteger(l.cents) && l.cents > 0 ? n + l.cents : n), 0);
+  const isFee = (k: StatementKind) => k === "collected_card_fee" || k === "refunded_card_fee";
+  const hasFee = lines.some((l) => isFee(l.kind));
+  const hasTreatment = lines.some((l) => l.kind === "refunded_card_session" || (COLLECTED_KINDS.includes(l.kind) && !isFee(l.kind)));
+  const unplaced = sum((l) => l.kind === "refunded_partial" && l.refundOf === undefined);
+  const partOf = (of: RefundOf) => sum((l) => l.kind === "refunded_partial" && l.refundOf === of);
+  const treatmentPart = partOf("treatment") + (hasFee ? 0 : unplaced);
+  const known = unplaced === 0 || !(hasFee && hasTreatment);
+  return {
+    keptCents: known ? sum((l) => COLLECTED_KINDS.includes(l.kind) && !isFee(l.kind)) - treatmentPart : null,
+    refundedCents: sum((l) => l.kind === "refunded_card_session") + treatmentPart,
+    feeRefundedCents: sum((l) => l.kind === "refunded_card_fee") + partOf("fee") + (hasFee && !hasTreatment ? unplaced : 0),
+  };
+}
+
 export function buildStatement(input: {
   studioCurrency: string;
   appointments: readonly StatementAppointment[];
@@ -181,7 +204,7 @@ export function buildStatement(input: {
     appointmentId: string,
     source: StatementMoneyLine["source"],
     c: { kind: StatementKind; cents: number | null },
-    extra?: { reducedCents?: number; pendingCents?: number; preBill?: boolean; reference?: string | null; refundReference?: string | null; via?: MoneyVia },
+    extra?: { reducedCents?: number; pendingCents?: number; preBill?: boolean; reference?: string | null; refundReference?: string | null; via?: MoneyVia; refundOf?: RefundOf },
   ): void => {
     rowsIn += 1;
     const appt = apptById.get(appointmentId);
@@ -194,12 +217,12 @@ export function buildStatement(input: {
     if (appt) {
       let v = visitMap.get(appt.id);
       if (!v) visitMap.set(appt.id, (v = { appointmentId: appt.id, startsAt: appt.startsAt, practitionerId: pid, lines: [] }));
-      v.lines.push({ kind: c.kind, cents: AMOUNT_KINDS.includes(c.kind) ? c.cents : null, source, ...(extra?.preBill ? { preBill: true } : {}), ...(c.kind === "bill_note" && extra?.reducedCents ? { reducedCents: extra.reducedCents } : {}), ...(c.kind === "unresolved" && extra?.pendingCents ? { pendingCents: extra.pendingCents } : {}), ...(extra?.reference ? { reference: extra.reference } : {}), ...(extra?.refundReference ? { refundReference: extra.refundReference } : {}), ...(extra?.via ? { via: extra.via } : {}) });
+      v.lines.push({ kind: c.kind, cents: AMOUNT_KINDS.includes(c.kind) ? c.cents : null, source, ...(extra?.preBill ? { preBill: true } : {}), ...(c.kind === "bill_note" && extra?.reducedCents ? { reducedCents: extra.reducedCents } : {}), ...(c.kind === "unresolved" && extra?.pendingCents ? { pendingCents: extra.pendingCents } : {}), ...(extra?.reference ? { reference: extra.reference } : {}), ...(extra?.refundReference ? { refundReference: extra.refundReference } : {}), ...(extra?.via ? { via: extra.via } : {}), ...(c.kind === "refunded_partial" && extra?.refundOf ? { refundOf: extra.refundOf } : {}) });
     }
   };
 
   for (const r of input.cardRows) place(r.appointmentId, "card", classifyCardRow(r, input.studioCurrency), { preBill: r.inBill === false, reference: r.reference, refundReference: r.refundReference });
-  for (const r of input.settlementRows) place(r.appointmentId, "settlement", classifySettlementRow(r, input.studioCurrency), { reducedCents: r.reducedCents, pendingCents: r.pendingCents, reference: r.reference, via: r.via });
+  for (const r of input.settlementRows) place(r.appointmentId, "settlement", classifySettlementRow(r, input.studioCurrency), { reducedCents: r.reducedCents, pendingCents: r.pendingCents, reference: r.reference, via: r.via, refundOf: r.refundOf });
   for (const r of input.legacyFeeRows) place(r.appointmentId, "legacy_fee", classifyLegacyFeeRow(r, input.studioCurrency));
 
   const byPractitioner = [...per.entries()]

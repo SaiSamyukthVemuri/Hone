@@ -1,5 +1,5 @@
 import { known, unknown, type Fact } from "@/lib/dashboard/owner-capacity-model";
-import { COLLECTED_KINDS, type Statement, type StatementKind } from "@/lib/finance/statement";
+import { COLLECTED_KINDS, type Statement, type StatementKind, type TreatmentMoney } from "@/lib/finance/statement";
 import type { AssembleResult } from "@/lib/finance/statement-document-assemble";
 import type { VisitState } from "@/lib/finance/statement-document";
 
@@ -92,7 +92,7 @@ export function collectedCaveats(statement: Statement): CollectedCaveats {
   };
 }
 
-export type PaidVisit = { appointmentId: string; state: VisitState; paidCents: number; refundedCents: number; waivedCents: number };
+export type PaidVisit = { appointmentId: string; state: VisitState; paidCents: number; refundedCents: number; waivedCents: number; treatment?: Pick<TreatmentMoney, "keptCents" | "refundedCents"> };
 
 export type AveragePaid = {
   averageCents: Fact<number>;
@@ -103,7 +103,9 @@ export type AveragePaid = {
 };
 
 // Constraint: a visit waived or refunded in full is not a paid visit, the same rule Books uses.
-const keptNothing = (v: PaidVisit) => v.paidCents === 0 && (v.refundedCents > 0 || (v.waivedCents > 0 && v.state !== "confirmed_unpaid"));
+const keptNothing = (v: PaidVisit) =>
+  (v.paidCents === 0 && (v.refundedCents > 0 || (v.waivedCents > 0 && v.state !== "confirmed_unpaid"))) ||
+  (v.treatment !== undefined && v.treatment.keptCents !== null && v.treatment.keptCents <= 0 && v.treatment.refundedCents > 0);
 
 export function averagePaidPerVisit(visits: readonly PaidVisit[]): AveragePaid {
   const seen = new Set<string>();
