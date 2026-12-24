@@ -11,12 +11,20 @@ export function overviewCookieName(practitionerId: string): string {
   return `hone_overview_${practitionerId}`;
 }
 
+export function attentionCookieName(practitionerId: string): string {
+  return `hone_attention_${practitionerId}`;
+}
+
 export function parseTodayView(value: unknown): TodayView {
   return value === "detailed" ? "detailed" : "compact";
 }
 
 export function parseOverviewOpen(value: string | undefined): boolean {
   return value === "open";
+}
+
+export function parseAttentionCollapsed(value: string | undefined): boolean {
+  return value === "collapsed";
 }
 
 // Constraint: only the server sets it, because Safari drops a cookie written by a page after seven days.

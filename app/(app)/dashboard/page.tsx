@@ -58,10 +58,10 @@ import {
 import {
   SecondaryStack,
   NeedsAttentionSection,
-  DashboardBirthdays,
   NeedsAttentionSkeleton,
   SetupReminders,
   SecondaryStackSkeleton,
+  AttentionCount,
   loadAttentionCount,
 } from "./secondary-stack";
 import {
@@ -127,7 +127,7 @@ import {
 import { countUnfinishedVisits, UNFINISHED_VIEW_ALL_HREF } from "@/lib/dashboard/unfinished-visits";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { currentAppointmentIds } from "@/lib/dashboard/current-appointment";
-import { overviewCookieName, parseOverviewOpen } from "@/lib/dashboard/dashboard-choices";
+import { attentionCookieName, overviewCookieName, parseAttentionCollapsed, parseOverviewOpen } from "@/lib/dashboard/dashboard-choices";
 import {
   loadCardOnFileForStudio,
   resolveCardOnFileStatus,
@@ -149,7 +149,8 @@ import type {
 } from "@/lib/types/database";
 import type { TodayAppointment } from "./appointment-row";
 import { Overview, OverviewPart, OverviewToggle } from "./overview";
-import { PANEL_HEIGHT } from "./panel-height";
+import { AttentionPanel, DashboardPanels } from "./attention-collapse";
+import { BirthdaysRow } from "./birthdays-row";
 import { PanelScroller } from "./panel-scroller";
 import { TodaySection } from "./today-section";
 import { DashboardGreeting } from "./DashboardGreeting";
@@ -186,7 +187,9 @@ export default async function DashboardPage({
   const whoParam = rosterScopeParam(rosterScope, { isOwner });
   const supabase = await createClient();
   // Constraint: a read that only the overview shows starts only while the overview is open.
-  const overviewOpen = parseOverviewOpen((await cookies()).get(overviewCookieName(practitioner.id))?.value);
+  const saved = await cookies();
+  const overviewOpen = parseOverviewOpen(saved.get(overviewCookieName(practitioner.id))?.value);
+  const attentionCollapsed = parseAttentionCollapsed(saved.get(attentionCookieName(practitioner.id))?.value);
 
   const renderNow = new Date();
 
@@ -218,8 +221,8 @@ export default async function DashboardPage({
         })()
       : Promise.resolve(null),
   );
-  const birthdays = overviewOpen || viewingToday ? settleLater(getClientBirthdaysForMonth(studio.id, Number(todayLocal.slice(5, 7)))) : null;
-  const todayBirthdayIds = viewingToday && birthdays ? birthdays.then(
+  const birthdays = settleLater(getClientBirthdaysForMonth(studio.id, Number(todayLocal.slice(5, 7))));
+  const todayBirthdayIds = viewingToday ? birthdays.then(
     rows => new Set(rows.filter(row => row.day === Number(todayLocal.slice(8))).map(row => row.id)),
     () => new Set<string>(),
   ) : null;
@@ -550,19 +553,12 @@ export default async function DashboardPage({
 
   const onboarding = await onboardingPromise;
 
-  const birthdaysCard = overviewOpen && birthdays && (
-    <DashboardBirthdays
-      key={`birthdays:${selectedDayLocal}:${period}:${rosterScope}`}
-      birthdays={birthdays}
-      today={todayLocal}
-      accentColor={studio.birthday_reminder_color}
-    />
-  );
+  const birthdayRows = await birthdays.catch(() => null);
 
   return (
     <Overview open={overviewOpen}>
     <div className="flex flex-col gap-10">
-      <div className="grid grid-cols-1 gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]">
+      <DashboardPanels attentionCollapsed={attentionCollapsed} underBirthdays={birthdayRows?.length !== 0}>
       <header className="flex flex-col gap-y-1 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center sm:gap-x-2 lg:order-first lg:col-span-2">
         <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sm:contents">
           <h1 className="min-w-0 text-3xl font-semibold tracking-tight">Dashboard</h1>
@@ -583,6 +579,8 @@ export default async function DashboardPage({
           </div>
         </div>
       </header>
+
+      <BirthdaysRow birthdays={birthdayRows} today={todayLocal} accentColor={studio.birthday_reminder_color} />
 
       {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
 
@@ -775,12 +773,7 @@ export default async function DashboardPage({
         )}
         emptyDay={<EmptyDayState selectedDay={selectedDayLocal} todayLocal={todayLocal} />}
       />
-      <section id="needs-attention" aria-labelledby="needs-attention-heading" className={cx("flex min-w-0 scroll-mt-20 flex-col rounded-xl border border-neutral-200 dark:border-neutral-800", PANEL_HEIGHT)}>
-        <div className="flex min-h-[44px] flex-none flex-wrap items-center justify-between gap-x-3 gap-y-1 px-4 pt-3 panel:border-b panel:border-line panel:py-2">
-          <h2 id="needs-attention-heading" className="text-lg font-semibold tracking-tight">
-            Needs attention
-          </h2>
-        </div>
+      <AttentionPanel count={<Suspense fallback={null}><AttentionCount count={loadAttentionCount(needs)} /></Suspense>}>
         <PanelScroller testId="needs-attention-scroll" className="flex flex-col gap-3 p-4 page:pt-3">
           <Suspense
             key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}
@@ -790,17 +783,16 @@ export default async function DashboardPage({
             <NeedsAttentionSection {...needs} />
           </Suspense>
         </PanelScroller>
-      </section>
-      </div>
+      </AttentionPanel>
+      </DashboardPanels>
 
       <OverviewPart part="more" className="empty:hidden">
-        {!isOwner ? birthdaysCard : !overviewOpen ? <SecondaryStackSkeleton /> : (
+        {!isOwner ? null : !overviewOpen ? <SecondaryStackSkeleton /> : (
           <Suspense
             key={`${selectedDayLocal}:${period}:${rosterScope}`}
             fallback={<SecondaryStackSkeleton />}
           >
             <SecondaryStack
-              birthdays={birthdaysCard}
               staffManaged={staffManagedPromise}
               staffManagedRead={staffManagedReadPromise}
               practiceMetrics={practiceMetricsPromise}

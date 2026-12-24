@@ -1,4 +1,3 @@
-import { Suspense, type ReactNode } from "react";
 import Link from "next/link";
 import { PendingContainerLink } from "@/components/pending-link";
 
@@ -9,9 +8,7 @@ import { SetupGuideCard } from "@/components/onboarding/setup-guide";
 import { loadDashboardSetupGuide } from "@/lib/onboarding/setup-guide-read";
 import { buildSetupCardState } from "@/lib/dashboard/setup-card-model";
 import { STAFF_MANAGED_UNKNOWN } from "@/lib/dashboard/staff-managed";
-import { getClientBirthdaysForMonth } from "@/lib/clients/birthday-queries";
-import { resolveBirthdayColor } from "@/lib/birthday-colors";
-import type { BirthdayReminderColor, Studio } from "@/lib/types/database";
+import type { Studio } from "@/lib/types/database";
 import { ChartedWithin24hCard, PracticeSnapshot } from "./practice-snapshot";
 import {
   getPracticeDashboardMetrics,
@@ -41,7 +38,7 @@ import {
   getGettingStartedSignals,
 } from "@/lib/onboarding/getting-started";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { DISCLOSURE_CHEVRON, INTERACTIVE_CARD, cx } from "@/components/ui/control-base";
+import { INTERACTIVE_CARD, cx } from "@/components/ui/control-base";
 import { Skeleton } from "@/components/ui/skeleton";
 
 type AttentionSources = readonly [
@@ -50,10 +47,8 @@ type AttentionSources = readonly [
   | Parameters<typeof buildDashboardTodo>[0]["studio"]["paymentStatus"]
   | typeof CHECK_UNAVAILABLE,
 ];
-type Birthdays = Awaited<ReturnType<typeof getClientBirthdaysForMonth>>;
 
 type Props = {
-  birthdays: ReactNode;
   staffManaged: Promise<boolean>;
   staffManagedRead: Promise<boolean | typeof STAFF_MANAGED_UNKNOWN>;
   practiceMetrics: Promise<Awaited<
@@ -86,20 +81,6 @@ export function SecondaryStackSkeleton() {
         <Skeleton className="h-10 w-full" />
       </section>
     </div>
-  );
-}
-
-type BirthdaysProps = { birthdays: Promise<Birthdays>; today: string; accentColor: BirthdayReminderColor };
-
-async function LoadedBirthdays({ birthdays, ...shown }: BirthdaysProps) {
-  return <BirthdaysThisMonth birthdays={await birthdays} {...shown} />;
-}
-
-export function DashboardBirthdays(props: BirthdaysProps) {
-  return (
-    <Suspense fallback={null}>
-      <LoadedBirthdays {...props} />
-    </Suspense>
   );
 }
 
@@ -151,7 +132,6 @@ export async function SetupReminders({
 }
 
 export async function SecondaryStack({
-  birthdays,
   staffManaged: staffManagedPromise,
   staffManagedRead: staffManagedReadPromise,
   practiceMetrics: practiceMetricsPromise,
@@ -206,100 +186,11 @@ export async function SecondaryStack({
           items (such as late cancellations) that your settings would hide.
         </p>
       )}
-      {birthdays}
-
       <div data-testid="dashboard-lower-row" className="grid grid-cols-1 gap-4 lg:grid-cols-2 lg:items-start">
         {practiceMetrics && <ChartedWithin24hCard metrics={practiceMetrics} />}
       </div>
     </div>
   );
-}
-
-function BirthdaysThisMonth({
-  birthdays,
-  today,
-  accentColor,
-}: {
-  birthdays: ReadonlyArray<{ id: string; name: string; month: number; day: number }>;
-  today: string;
-  accentColor: BirthdayReminderColor;
-}) {
-  if (birthdays.length === 0) return null;
-
-  const todayDay = parseInt(today.slice(8, 10), 10);
-  const accent = resolveBirthdayColor(accentColor);
-
-  const ordered = [
-    ...birthdays.filter((b) => b.day === todayDay),
-    ...birthdays.filter((b) => b.day !== todayDay),
-  ];
-  const VISIBLE = 4;
-  const rest = ordered.slice(VISIBLE);
-  const chip = (b: (typeof birthdays)[number]) => {
-    const isToday = b.day === todayDay;
-    return (
-      <li
-        key={b.id}
-        className={`flex min-w-0 max-w-full items-center gap-x-2 rounded-md border px-2.5 py-1 ${accent.card}`}
-      >
-        <Link
-          href={`/clients/${b.id}?tab=personal`}
-          className="min-w-0 flex-1 text-sm font-medium [overflow-wrap:anywhere] hover:underline"
-        >
-          {b.name}
-        </Link>
-        <span className={`text-xs tabular-nums ${accent.mutedText}`}>
-          {formatMonthDay(b.month, b.day)}
-        </span>
-        {isToday && (
-          <span
-            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${accent.badge}`}
-          >
-            Today
-          </span>
-        )}
-      </li>
-    );
-  };
-  return (
-    <section data-testid="dashboard-birthdays" className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 rounded-xl border border-line bg-surface px-4 py-2.5">
-      <h2 className="text-sm font-semibold">Birthdays this month</h2>
-      {rest.length > 0 && (
-        <details className="group peer ml-auto">
-          <summary aria-controls="dashboard-birthday-list" className="flex min-h-11 cursor-pointer list-none items-center gap-2 rounded-md px-2 text-sm font-medium hover:bg-surface-sunken focus-visible:outline-2 [&::-webkit-details-marker]:hidden">
-            <span className="group-open:hidden">Show {rest.length} more</span>
-            <span className="hidden group-open:inline">Show fewer</span>
-            <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 fill-none stroke-current stroke-2", DISCLOSURE_CHEVRON)}>
-              <path d="m4 6 4 4 4-4" />
-            </svg>
-          </summary>
-        </details>
-      )}
-      <ul id="dashboard-birthday-list" className="grid w-full min-w-0 grid-cols-[repeat(auto-fit,minmax(min(100%,13rem),1fr))] gap-2 [&>li:nth-child(n+5)]:hidden peer-open:[&>li:nth-child(n+5)]:flex">
-        {ordered.map(chip)}
-      </ul>
-    </section>
-  );
-}
-
-const MONTH_NAMES: ReadonlyArray<string> = [
-  "January",
-  "February",
-  "March",
-  "April",
-  "May",
-  "June",
-  "July",
-  "August",
-  "September",
-  "October",
-  "November",
-  "December",
-];
-
-function formatMonthDay(month: number, day: number): string {
-  const name = MONTH_NAMES[month - 1] ?? "";
-  return `${name.slice(0, 3)} ${day}`;
 }
 
 type NeedsAttentionInputs = {
@@ -495,6 +386,17 @@ export async function loadAttentionCount(props: OwnerNeedsInputs): Promise<{ cli
   if (!v.countKnown) return null;
   const { clients, items } = headingCount(v.shown);
   return { clients, items };
+}
+
+export async function AttentionCount({ count }: { count: Promise<{ clients: number; items: number } | null> }) {
+  const found = await count.catch(() => null);
+  if (found?.items === 0) return null;
+  return (
+    <span data-testid="needs-attention-count" className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-xs font-medium tabular-nums text-fg">
+      <span aria-hidden="true">{found ? found.items : "?"}</span>
+      <span className="sr-only">{found ? `${found.items} ${found.items === 1 ? "item" : "items"} waiting` : "Could not be counted just now"}</span>
+    </span>
+  );
 }
 
 export function NeedsAttentionSkeleton() {
