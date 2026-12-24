@@ -13,6 +13,7 @@ import type { ElectrolysisEntry } from "@/lib/types/database";
 import { resolveBlockAreas } from "@/lib/sessions/block-areas";
 import { blockAreaTitle } from "@/lib/sessions/area-title";
 import { recordedForReuse, reuseSources, type NativeReadings, type RecordedForReuse, type ReuseSource } from "@/lib/sessions/reuse-settings";
+import { useOpenForKeptDraft } from "@/lib/sessions/use-block-draft";
 import type {
   SessionBlockWithEntries,
   TreatmentParams,
@@ -30,7 +31,7 @@ import { MachineRecordedSetups } from "@/components/machines/machine-recorded-se
 import { MACHINE_CATALOGUE } from "@/lib/machines/catalogue";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import type { RecordedReading } from "@/lib/machines/machine-queries";
-import { BlockSetupForm, type OpenForm, type OpenForms } from "./block-setup-form";
+import { BlockSetupForm, savedAreaOf, type OpenForm, type OpenForms } from "./block-setup-form";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { Movable } from "./movable";
 import { RecordedCard, RecordedHeading } from "./recorded-card";
@@ -70,6 +71,7 @@ type Props = {
   probeLotInventory?: ProbeLotOption[];
   autoEditBlockId?: string | null;
   startAdding?: boolean;
+  draftScope?: string | null;
 };
 
 export function SessionBlocksView({
@@ -94,6 +96,7 @@ export function SessionBlocksView({
   probeLotInventory = [],
   autoEditBlockId = null,
   startAdding = false,
+  draftScope = null,
 }: Props) {
   const view = useChartingView();
   const opensReady = blocks.length === 0 || (!chartFinished && !autoEditBlockId);
@@ -118,6 +121,19 @@ export function SessionBlocksView({
   // Constraint: in the New view one form is open for typing. An open form with changes stays, and says so.
   const openForms = useRef(new Set<OpenForm>());
   const closeOthers = useCallback(() => view !== "new" || [...openForms.current].every((form) => form.close()), [view]);
+  const keptOpened = useRef(Boolean(autoEditBlockId));
+  const openKept = (open: () => void) => {
+    if (view === "new") {
+      if (keptOpened.current || !closeOthers()) return;
+      keptOpened.current = true;
+    }
+    open();
+  };
+  useOpenForKeptDraft(
+    draftScope ? { scope: draftScope, clientId, sessionId, blockId: null } : null,
+    blocks.map((b) => savedAreaOf(b, nativeReadings)),
+    () => { if (!adding) openKept(() => setAdding(true)); },
+  );
   const reuseFromCard = (source: ReuseSource) => {
     if ([...openForms.current].some((form) => form.take(source)) || !closeOthers()) return;
     setReuseFrom(null);
@@ -262,6 +278,8 @@ export function SessionBlocksView({
           reuseOffer={offer}
           sources={sources.filter((s) => s.blockId === block.id)}
           onReuse={reuseFromCard}
+          draftScope={draftScope}
+          openKept={openKept}
         />
       ))}
 
@@ -318,6 +336,8 @@ export function SessionBlocksView({
           openMachineForNewArea={openMachineForNewArea}
           soleMachine={soleMachine}
           openForms={openForms}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setAdding(false)}
           onSavedAddAnother={() => {
             setReuseSource(null);
@@ -359,7 +379,11 @@ function BlockSection({
   reuseOffer,
   sources,
   onReuse,
+  draftScope = null,
+  openKept,
 }: {
+  draftScope?: string | null;
+  openKept: (open: () => void) => void;
   slot: HTMLElement | null;
   onSlotted: Dispatch<SetStateAction<{ id: string; name: string } | null>>;
   reuseOffer: ReuseOffer;
@@ -400,6 +424,11 @@ function BlockSection({
     if (autoEdit && !wasEditing.current && closeOthers()) setEditing(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoEdit]);
+  useOpenForKeptDraft(
+    draftScope ? { scope: draftScope, clientId, sessionId, blockId: block.id } : null,
+    [{ ...savedAreaOf(block, nativeReadings), version: block.updated_at ?? "" }],
+    () => { if (!editing) openKept(() => setEditing(true)); },
+  );
   const [addingPass, setAddingPass] = useState(false);
 
   const params: TreatmentParams = useMemo(
@@ -526,6 +555,8 @@ function BlockSection({
           multiplexConvertOffer={multiplexConvertOffer}
           newAreaOpen={newAreaOpen}
           openForms={openForms}
+          draftScope={draftScope}
+          nativeReadings={nativeReadings}
           onCancel={() => setEditing(false)}
         />
         </Movable>

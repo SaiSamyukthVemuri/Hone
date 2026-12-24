@@ -69,6 +69,7 @@ import { RemovePassButton } from "@/components/remove-pass-button";
 import { previousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { recordedForReuse } from "@/lib/sessions/reuse-settings";
 import { SessionBlocksView } from "./session-blocks-view";
+import { draftScope } from "@/lib/note-drafts/scope";
 import { isNativeMachineBlock } from "@/lib/machines/legacy-machine";
 import { loadMultiplexOffer } from "@/lib/machines/multiplex-offer";
 import { readSoleMachine } from "@/lib/machines/sole-machine";
@@ -785,6 +786,7 @@ export default async function SessionDetailPage({
           openMachineForNewArea={machineSwitches !== null}
           soleMachine={electrolysisContext?.soleMachine ?? null}
           machineSwitches={machineSwitches}
+          draftScope={isFinalized ? null : draftScope(practitioner.id, studio.id)}
         />
       ) : (
         <>

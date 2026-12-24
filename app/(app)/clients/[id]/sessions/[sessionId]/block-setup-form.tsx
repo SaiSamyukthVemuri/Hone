@@ -94,6 +94,11 @@ import {
   clearAreaOperationParamIfOwned,
   syncAreaOperationParam,
 } from "@/lib/machines/area-operation";
+import { useBlockDraft } from "@/lib/sessions/use-block-draft";
+import { draftStillCurrent, type SavedArea } from "@/lib/sessions/block-draft-store";
+import { KeptBlockDraft } from "@/components/kept-block-draft";
+import { KeptReadingsContext, type KeptReadingsApi, type OpenReadings } from "@/components/machines/kept-readings";
+import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
 import { AreaPicker } from "@/components/area-picker";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { BodyMapAreaPicker } from "@/components/body-map-area-picker";
@@ -162,6 +167,8 @@ const EMPTY_NEXT_BLOCK = "The last block is saved. Choose an area for this one f
 const NUMBING_SHORT = { "": "Not recorded", none: "None", used: "Used" } as const;
 const MULTIPLEX_MODALITY = "Multiplex";
 
+const KEPT_DRAFT_UNDECIDED = "This area has unsaved text from earlier. Restore or discard it at the top of the area, then save.";
+
 const EDIT_SAVE_UNCONFIRMED =
   "The connection failed, so whether your changes were saved is not known. Your edits are still here: press Save to try again, or reload the page to see what is saved.";
 
@@ -222,6 +229,8 @@ type Props = {
   newAreaOpen?: boolean;
   openForms?: OpenForms;
   copyLandingId?: string | null;
+  draftScope?: string | null;
+  nativeReadings?: NativeReadingsByBlock;
 };
 export type OpenForm = { close: () => boolean; take: (source: ReuseSource) => boolean };
 export type OpenForms = RefObject<Set<OpenForm>>;
@@ -319,6 +328,16 @@ function initialDraft(
   };
 }
 
+export type NativeReadingsByBlock = Record<string, { readings: RecordedReading[]; unavailable: boolean }>;
+
+const recordedOf = (blockId: string, native: NativeReadingsByBlock = {}) =>
+  native[blockId]?.unavailable ? undefined : (native[blockId]?.readings ?? []);
+
+export function savedAreaOf(b: SessionBlockWithEntries, native?: NativeReadingsByBlock): SavedArea {
+  const areas = resolveBlockAreas(b.structured_areas ?? [], { primary_area: b.primary_area, side: b.side });
+  return { version: b.id, fields: initialDraft(b, firstLiveEntry(b.electrolysis_entries), null, null, areas), recorded: recordedOf(b.id, native) };
+}
+
 type LotStatus = ProbeLotAutofillResult["kind"] | "manual" | "copied" | null;
 
 export function BlockSetupForm({
@@ -351,6 +370,8 @@ export function BlockSetupForm({
   newAreaOpen = false,
   openForms,
   copyLandingId = null,
+  draftScope = null,
+  nativeReadings,
 }: Props) {
   const isEdit = !!block;
   const isNewView = useChartingView() === "new";
@@ -607,6 +628,7 @@ export function BlockSetupForm({
   const draftFrozen = pending || saveUnresolved;
 
   const closeForm = () => {
+    kept.finish();
     if (!isEdit && !resumeOwnsKey) {
       clearAreaOperationParamIfOwned(resume.state === "saved" ? resumedSaveKey : pendingSaveKey);
     }
@@ -695,25 +717,87 @@ export function BlockSetupForm({
   }, [retainKey, retainedBaseline, setRetainedBaseline]);
   const createAttemptOpen = !block && (pending || saveUnresolved);
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
-  const dirty =
-    reuse !== null ||
-    JSON.stringify(draft) !== initialDraftJson.current ||
-    draftRegistry.view.anyDraft;
+  const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
+  const blockVersion = block ? heldVersion : null;
+  // Constraint: after a lost answer the new area may exist, so its text must not restore beside it.
+  const savedAreaIds = useRef<string[]>([]);
+  if (!saveUnresolved && !pending) savedAreaIds.current = (savedBlocks ?? []).map((b) => b.id);
+  const savedAreas: SavedArea[] = block
+    ? [{ version: blockVersion ?? "", fields: initialDraft(block, firstEntry, null, null, initialAreas), recorded: recordedOf(block.id, nativeReadings) }]
+    : (savedBlocks ?? []).map((b) => savedAreaOf(b, nativeReadings));
+  const typed = JSON.stringify(draft) !== initialDraftJson.current;
+  const dirty = reuse !== null || typed || draftRegistry.view.anyDraft;
   const readingsTyped = Boolean(block) && draftRegistry.view.anyDraft;
   const [pressedReadings, setPressedReadings] = useState(false);
   if (pressedReadings && (!readingsTyped || draftRegistry.view.anyUnresolved)) setPressedReadings(false);
   const readingsNotice = pressedReadings && readingsTyped ? READINGS_NOT_SAVED : null;
+  const [openReadings, setOpenReadings] = useState<OpenReadings | null>(null);
+  const [readingsFit, setReadingsFit] = useState<KeptReadingsFit>("choose");
+  const putBackReadings = useRef<KeptReadingsApi["putBack"]["current"]>(null);
+  const kept = useBlockDraft({
+    key: draftScope ? { scope: draftScope, clientId, sessionId, blockId: block?.id ?? null } : null,
+    saved: savedAreas,
+    base: block ? [blockVersion ?? ""] : savedAreaIds.current,
+    fields: draft,
+    machineKind,
+    typed: typed || reuse !== null,
+    readings: openReadings,
+  });
+  const offeredReadings = kept.offer?.readings ?? null;
+  const keptReadingsApi = useMemo<KeptReadingsApi>(
+    () => ({ offer: offeredReadings, onFit: setReadingsFit, onOpenReadings: setOpenReadings, putBack: putBackReadings }),
+    [offeredReadings],
+  );
+  const [restoredNotice, setRestoredNotice] = useState<string | null>(null);
+  function restoreKept(withReadings: boolean) {
+    if (!kept.offer) return;
+    const { fields, machineKind: keptKind, readings } = kept.offer;
+    if (readings && withReadings && !putBackReadings.current?.(readings)) {
+      setError("The machine or mode changed, so nothing was restored. Choose the machine and mode named above, then press Restore again.");
+      return;
+    }
+    const putBack = Boolean(readings && withReadings);
+    parkedLegacyRef.current = null;
+    setDraft((d) => ({ ...d, ...fields }));
+    if (reuse && !putBack) {
+      initialDraftJson.current = JSON.stringify(initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas));
+      setReuse(null);
+      clearMachineChoice("none");
+    } else {
+      if (reuse) setReuse({ ...reuse, reselected: null, settingsUnavailable: false });
+      if (machineKind === "native" && keptKind !== "native") onKindChange("native");
+    }
+    setCopyMessage(null);
+    setReselectResult(null);
+    setReselectHint(null);
+    setLotOwnerProbeKey(fields.probeKey);
+    setLotStatus(null);
+    setError(null);
+    kept.settleOffer();
+    const back = !readings || !withReadings ? "text is" : kept.offer.readingsOnly ? "machine readings are" : "text and machine readings are";
+    setRestoredNotice(readings && !withReadings
+      ? "Your text is back and not saved yet. The machine readings were not put back."
+      : `Your ${back} back and not saved yet. Check the machine and its readings before you save.`);
+  }
+  function discardKept() {
+    setError(null);
+    kept.settleOffer();
+  }
   const [chosenModel, setChosenModel] = useState<string | null>(null);
   useReportVisitDraft(`block:${block?.id ?? "new"}`, {
     machine: visitMachineLine(chosenModel, draft.machineFrequency),
     draftAreas: block ? [] : draft.areas.map(formatAreaLabel),
-    unsaved: dirty,
-    attention: error !== null || readingsNotice !== null,
+    unsaved: dirty || kept.offer !== null,
+    attention: error !== null || readingsNotice !== null || kept.offer !== null,
     activity: `${JSON.stringify(draft)}|${chosenModel ?? ""}`,
   });
-  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number; discard?: boolean } | null>(null);
+  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number; keptCount?: number; discard?: boolean } | null>(null);
   const [saveConfirmed, setSaveConfirmed] = useState(false);
-  useUnsavedGuard(leaveGuardArmed(dirty, saveConfirmed), (proceed, dirtyCount) => setLeaveAttempt({ proceed, dirtyCount }));
+  useUnsavedGuard(
+    leaveGuardArmed(dirty, saveConfirmed),
+    (proceed, dirtyCount, keptCount) => setLeaveAttempt({ proceed, dirtyCount, keptCount }),
+    () => kept.isKept() && (!draftRegistry.view.anyDraft || openReadings !== null),
+  );
   const discardPress = usePressGuard(leaveAttempt?.discard ? "Discard" : "", false);
   const cancelForm = () => {
     if (isNewView && dirty) setLeaveAttempt({ proceed: closeForm, dirtyCount: 1, discard: true });
@@ -923,6 +1007,12 @@ export function BlockSetupForm({
   const [askedReuse, setAskedReuse] = useState<ReuseSource | null>(null);
   const settingsEntered = blockSettingsEntered(draft, isEdit ? null : defaultMachineFrequency) || machineDraftHasEntries(machineDraft) || identityDirty;
   const reuseHeld = draftFrozen || multiplexLoad === "loading" || revisionUnresolved || identityWritePending || resume.state === "checking" || resume.state === "saved" || resumeChoicePending;
+  function clearMachineChoice(kind: "none" | "legacy" | "native") {
+    setMachineKind(kind);
+    setMachineDraft(null);
+    onIdentityDraft(null, true);
+    dispatchMultiplex({ t: "legacy" });
+  }
   function reuseSettings(source: ReuseSource) {
     if (reuseHeld) return;
     parkedLegacyRef.current = null;
@@ -933,10 +1023,7 @@ export function BlockSetupForm({
     setReselectHint(null);
     setCopyMessage(reuseNote(source));
     if (block) return;
-    setMachineKind(source.kind);
-    setMachineDraft(null);
-    onIdentityDraft(null, true);
-    dispatchMultiplex({ t: "legacy" });
+    clearMachineChoice(source.kind);
     setReuse((before) => appliedReuse(source, (before?.seq ?? 0) + 1));
   }
   const savedNative = Boolean(block) && (machineKind === "native" || multiplexSaved);
@@ -951,8 +1038,6 @@ export function BlockSetupForm({
     };
   });
 
-  const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
-  const blockVersion = block ? heldVersion : null;
   const saveBlocked =
     pending ||
     multiplexLoad === "loading" ||
@@ -966,7 +1051,7 @@ export function BlockSetupForm({
     Boolean(reuse?.settingsUnavailable || (reuse?.machine.identity && !draftMachineSelected));
 
   const lastLanding = useRef(copyLandingId);
-  const pristineCreate = !block && !reuse && !saveBlocked && !resumeOwnsKey &&
+  const pristineCreate = !block && !reuse && !saveBlocked && !resumeOwnsKey && !kept.offer &&
     !resumedSaveKey && !pendingSaveKey && !hasSettingsToSend && !machineDraft?.blocking &&
     blockNothingToSave({ dirty, identityDirty, error, saveUnresolved });
   useEffect(() => {
@@ -982,8 +1067,14 @@ export function BlockSetupForm({
 
   const heldMessage = multiplexLoad === "loading" ? MULTIPLEX_LOADING_MESSAGE : "This area is not ready to save.";
 
+  function holdForKept(): Promise<SaveOutcome> {
+    setError(KEPT_DRAFT_UNDECIDED);
+    return Promise.resolve({ status: "held", message: KEPT_DRAFT_UNDECIDED });
+  }
+
   function runSave(): Promise<SaveOutcome> {
     if (saveBlocked) return Promise.resolve({ status: "held", message: heldMessage });
+    if (kept.offer) return holdForKept();
     if (readingsTyped) {
       setPressedReadings(true);
       formRef.current?.querySelector('[data-testid="machine-reading-save"]')?.scrollIntoView({ block: "center" });
@@ -1238,6 +1329,7 @@ export function BlockSetupForm({
       setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
     }
+    if (kept.offer) return holdForKept();
     if (blockNothingToSave({ dirty, identityDirty, error, saveUnresolved })) return Promise.resolve<SaveOutcome>({ status: "nothing" });
     let p!: Promise<SaveOutcome>;
     startTransition(async () => {
@@ -1437,6 +1529,7 @@ export function BlockSetupForm({
     <Fragment key="machine">
 
       <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
+      <KeptReadingsContext.Provider value={keptReadingsApi}>
       <MachineFirstSetupConnected
         blockId={block?.id ?? null}
         clientId={clientId}
@@ -1479,6 +1572,7 @@ export function BlockSetupForm({
           if (block) setHeldVersion(token);
         }}
       />
+      </KeptReadingsContext.Provider>
       </DraftRegistryProvider>
 
       {copyMessage && !isNewView && (
@@ -1743,8 +1837,8 @@ export function BlockSetupForm({
     <div ref={formRef} data-focus-editor="" className="flex scroll-mt-28 flex-col gap-5 rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-950">
       <ConfirmDialog
         open={leaveAttempt !== null}
-        title={leaveAttempt?.discard ? "Discard this block?" : leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).title}
-        description={leaveAttempt?.discard ? "What you changed here is not saved and will be lost." : leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1).description}
+        title={leaveAttempt?.discard ? "Discard this block?" : leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).title}
+        description={leaveAttempt?.discard ? "What you changed here is not saved and will be lost." : leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1, leaveAttempt?.keptCount).description}
         confirmLabel={leaveAttempt?.discard ? "Discard" : "Leave"}
         cancelLabel={leaveAttempt?.discard ? "Keep editing" : "Stay"}
         confirmProps={leaveAttempt?.discard ? discardPress.buttonProps : undefined}
@@ -1795,6 +1889,23 @@ export function BlockSetupForm({
       </div>
       {isNewView && copyMessage && (
         <p data-copy-note="" role="status" className="text-sm text-fg-muted">{copyMessage}</p>
+      )}
+      {kept.offer && (
+        <KeptBlockDraft
+          offer={kept.offer}
+          current={draftStillCurrent(kept.offer, savedAreas)}
+          isEdit={isEdit}
+          replaces={reuse ? "copied" : typed || (offeredReadings && openReadings?.edited) ? "typed" : null}
+          readingsFit={readingsFit}
+          busy={draftFrozen}
+          onRestore={restoreKept}
+          onDiscard={discardKept}
+        />
+      )}
+      {restoredNotice && (
+        <p role="status" data-testid="kept-block-draft-restored" className="text-sm text-neutral-700 dark:text-neutral-300">
+          {restoredNotice}
+        </p>
       )}
 
       {isNewView

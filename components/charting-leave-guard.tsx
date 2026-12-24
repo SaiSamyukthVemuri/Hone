@@ -7,10 +7,10 @@ import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
 import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 
 export function ChartLeaveGuard({ dirty }: { dirty: boolean }) {
-  const [attempt, setAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
-  useUnsavedGuard(dirty, (proceed, dirtyCount) => setAttempt({ proceed, dirtyCount }));
+  const [attempt, setAttempt] = useState<{ proceed: () => void; dirtyCount: number; keptCount: number } | null>(null);
+  useUnsavedGuard(dirty, (proceed, dirtyCount, keptCount) => setAttempt({ proceed, dirtyCount, keptCount }));
   if (attempt === null) return null;
-  const copy = leaveDialogCopy(attempt.dirtyCount);
+  const copy = leaveDialogCopy(attempt.dirtyCount, attempt.keptCount);
   return createPortal(
     <ConfirmDialog
       open
