@@ -29,6 +29,8 @@ export const STUDIO_SETTINGS = {
   confirmation_email_fallback: { default: false, kind: "preference", readAt: "send-time" },
   reminder_24h_email_fallback: { default: false, kind: "preference", readAt: "send-time" },
   reminder_2h_email_fallback: { default: false, kind: "preference", readAt: "send-time" },
+  send_waitlist_invitation_reminder_email: { default: false, kind: "preference", readAt: "send-time" },
+  send_waitlist_withdrawn_email: { default: false, kind: "preference", readAt: "send-time" },
   client_cancellation_enabled: { default: true, kind: "preference", readAt: "action" },
   client_reschedule_enabled: { default: true, kind: "preference", readAt: "action" },
   practitioner_capacity_enabled: { default: false, kind: "preference", readAt: "action" },

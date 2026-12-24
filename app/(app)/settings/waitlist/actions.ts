@@ -9,6 +9,7 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { readEntryStatus } from "@/lib/waitlist/entry-status-readback";
+import { sendWaitlistWithdrawnNoticeSafely } from "@/lib/waitlist/client-notices";
 import {
   LIFECYCLE_NOTICE_COOKIE,
   LIFECYCLE_NOTICE_MAX_AGE_SECONDS,
@@ -62,6 +63,7 @@ export async function removeWaitlistEntryAction(formData: FormData): Promise<voi
   });
 
   if (!error && data === "removed") {
+    await sendWaitlistWithdrawnNoticeSafely({ studioId: studio.id, entryId, action: "remove" });
     revalidatePath(WAITLIST_PATH);
     await redirectWithNotice("remove.removed");
   }
@@ -202,6 +204,10 @@ async function runEntryLifecycleCommand(options: {
         }),
       );
     }
+  }
+
+  if (options.rpc === "release_new_client_waitlist_entry") {
+    await sendWaitlistWithdrawnNoticeSafely({ studioId: studio.id, entryId: options.entryId, action: "release" });
   }
 
   revalidatePath(WAITLIST_PATH);

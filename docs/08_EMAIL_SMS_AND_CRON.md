@@ -279,6 +279,7 @@ A new waitlist invitation is **also texted** to an eligible prospect, beside its
 | `/api/cron/sms-campaign-binding-sync` | **No schedule yet.** On the test site it runs only by hand; its production release adds the entry. |
 | `/api/cron/sms-test-verification-purge` | **No schedule yet.** On the test site it runs only by hand; its production release adds the entry. |
 | `/api/cron/no-show-check` | **intentionally NOT scheduled** (disabled, non-mutating stub). |
+| `/api/cron/waitlist-invitation-reminders` | **intentionally NOT scheduled** (HON-311). Both emails are off for every studio, and scheduling the route is part of the owner's activation decision. |
 
 ### Reminder scheduler: RUNTIME OPERATION PROVEN 2026-08-12 · HUMAN OWNERSHIP still OPEN
 

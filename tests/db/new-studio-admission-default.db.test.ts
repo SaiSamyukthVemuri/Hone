@@ -287,6 +287,11 @@ describe("the shipped column comments are what the catalog actually holds", () =
       "5072f67f7da1b173d33f0c1a0c133a940cc0e7eafdab97596e59c51622124ac4",
     send_intake_reminders:
       "8b925c11f89dd93809b01711a25199fa3526ee61ac9ffeeb2c38d6fe5d616cf6",
+    // HON-311 (0522): the owner's switches for the two waitlist client emails.
+    send_waitlist_invitation_reminder_email:
+      "2e7d4d519d32e32c7a7208f4ee571bc8042ae7c5bf8ad9000f40cc025156901e",
+    send_waitlist_withdrawn_email:
+      "0a3da716b2c5a2bf538b9d3d8f703dbd9a532acfdd4b74e59d4095cf400a1658",
     time_format_preference:
       "bb4f8a9f352072719fa9155f9301c0b59c5171de48e8913eedad7a70d65a8f0a",
   };
