@@ -8,6 +8,7 @@ import { fieldControlClass } from "@/components/ui/field";
 import { WaitlistNavLink } from "@/components/waitlist/waitlist-nav-link";
 import { useInviteOutcomePending } from "@/components/waitlist/invite-pending-context";
 import { WAITLIST_PATH, WAITLIST_SEARCH_PATH } from "@/lib/waitlist/paths";
+import { FOLLOW_UP_ANCHOR, FOLLOW_UP_ANCHOR_PREFIX } from "@/lib/waitlist/follow-up-anchor";
 import { workspaceView, type WorkspaceView } from "@/lib/waitlist/workspace-view";
 import styles from "./workspace-queue.module.css";
 
@@ -39,10 +40,13 @@ export function WorkspaceQueue({ initialView, waiting, invited, responses, respo
       const id = window.location.hash.slice(1);
       const target = document.getElementById(id);
       const section = target?.closest<HTMLElement>("[data-workspace-section]")?.dataset.workspaceSection;
-      if (id === "follow-up") setView("responses");
+      const reply = id === FOLLOW_UP_ANCHOR || id.startsWith(FOLLOW_UP_ANCHOR_PREFIX);
+      if (reply) setView("responses");
       else if (id.startsWith("entry-") && section) setView(workspaceView({ section }));
       else setView(initialView);
-      if (target && (id === "follow-up" || id.startsWith("entry-"))) {
+      if (target && (reply || id.startsWith("entry-"))) {
+        const closed = target.closest("details");
+        if (closed) closed.open = true;
         frame = requestAnimationFrame(() => target.scrollIntoView({ block: "start" }));
       }
     }

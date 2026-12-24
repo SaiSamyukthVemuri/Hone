@@ -1,4 +1,4 @@
-import { WAITLIST_ARCHIVED_PATH, WAITLIST_PATH, WAITLIST_RELEASED_PATH, WAITLIST_REPLIES_PATH } from "@/lib/waitlist/paths";
+import { WAITLIST_ARCHIVED_PATH, WAITLIST_PATH, WAITLIST_RELEASED_PATH, WAITLIST_REPLIES_PATH, WAITLIST_SECTION_PAGE_SIZE as SECTION_PAGE_SIZE } from "@/lib/waitlist/paths";
 import { LazyDetails } from "@/components/waitlist/lazy-details";
 import { InviteComposer } from "@/components/waitlist/invite-composer";
 import { allowanceHeadline } from "@/lib/waitlist/consultation-capacity";
@@ -102,8 +102,6 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { OwnerOnlyNotice } from "@/components/settings/view-heading";
 import { PendingButton } from "@/components/pending-button";
 const EXPIRY_SUMMARY_PAGE = 1000;
-
-const SECTION_PAGE_SIZE = 100;
 
 const QUEUE_PATH = WAITLIST_PATH;
 

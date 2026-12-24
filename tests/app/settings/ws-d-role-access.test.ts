@@ -107,8 +107,10 @@ describe("owner-only pages and surfaces refuse before any read", () => {
     const allowed = new Set([
       "app/(app)/layout.tsx",
       "app/(app)/notifications/page.tsx",
+      "app/(app)/notifications/[id]/page.tsx",
       "app/(app)/notifications/actions.ts",
       "app/api/notifications/summary/route.ts",
+      "app/api/notifications/recent/route.ts",
       "lib/export/resource-registry.ts",
       "lib/notifications/practitioner-notifications.ts",
       "lib/notifications/owner-only-events.ts",

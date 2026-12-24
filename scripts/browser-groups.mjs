@@ -150,6 +150,7 @@ export const BROWSER_GROUPS = {
       "calendar-day-layout-single.spec.ts",
       "team-day-view.spec.ts",
       "notifications-live-bell.spec.ts",
+      "personal-sounds.spec.ts",
       "hon48-five-user-booking.spec.ts",
       "hon48-five-user-moves-blocks.spec.ts",
       "hon48-five-user-denial.spec.ts",

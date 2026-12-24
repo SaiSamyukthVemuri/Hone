@@ -16,6 +16,7 @@ vi.mock("@/lib/supabase/queries", () => ({
     practitioner: { id: "owner", role: "owner", display_name: "Owner" }, studio: { id: "studio", name: "Studio", timezone: VANCOUVER },
   }),
   getRequestAuthUser: async () => null,
+  getRequestUserMetadata: async () => ({}),
   listActiveStudioMemberships: async () => [],
 }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => { throw new Error("no database in this test"); } }));
