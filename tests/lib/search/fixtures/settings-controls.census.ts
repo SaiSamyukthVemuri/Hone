@@ -656,6 +656,13 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-data-delete",
   },
   {
+    page: "/settings/support-access",
+    label: "Support access",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-support-access",
+  },
+  {
     page: "/settings/launch",
     label: "Ready for booking checklist",
     role: "owner",

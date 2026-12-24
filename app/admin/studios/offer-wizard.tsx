@@ -9,7 +9,7 @@ import { fieldControlClass } from "@/components/ui/field";
 import { Option, OptionGroup } from "@/components/ui/option";
 import { SwitchRow } from "@/components/ui/switch";
 import {
-  ARRANGEMENT_KEYS, ARRANGEMENTS, INVITATION_DAYS, LATER_ARRANGEMENTS, parseStudioForm, planSeats, STEPS, stepOf, suggestSlug,
+  ARRANGEMENT_KEYS, ARRANGEMENTS, INVITATION_DAYS, lastFreeDay, LATER_ARRANGEMENTS, parseStudioForm, planSeats, STEPS, stepOf, suggestSlug,
   type FieldErrors, type StudioField, type StudioForm,
   CHECKOUT_OPEN,
 } from "@/lib/commercial/offer";
@@ -366,10 +366,26 @@ function ArrangementStep({ heading, ...props }: FieldsProps) {
       {form.arrangement === "free_until" ? (
         <div className={cx(GRID, "mt-5")}>
           <Field {...props} field="freeThrough" label="Last free day" type="date" hint="In the studio's own timezone. You can extend it later." />
+          <FreeDays timezone={form.timezone} onDay={(day) => set("freeThrough", day)} />
         </div>
       ) : null}
       <p className="mt-5 border-t border-line pt-3 text-xs text-fg-muted">Not available yet: {LATER_ARRANGEMENTS}.</p>
     </>
+  );
+}
+
+function FreeDays({ timezone, onDay }: { timezone: string; onDay: (day: string) => void }) {
+  const [days, setDays] = useState("");
+  return (
+    <label className="flex flex-col gap-1.5 text-sm font-medium">
+      Or a number of days
+      <input inputMode="numeric" value={days} maxLength={4} className={fieldControlClass()} onChange={(event) => {
+        setDays(event.target.value);
+        const day = lastFreeDay(event.target.value.trim(), timezone, new Date());
+        if (day) onDay(day);
+      }} />
+      <span className="text-xs font-normal text-fg-muted">Counted from tomorrow. It fills in the last free day.</span>
+    </label>
   );
 }
 

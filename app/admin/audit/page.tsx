@@ -39,8 +39,8 @@ export default async function AdminAuditPage() {
       <div>
         <h1 className="text-lg font-semibold">Admin action audit</h1>
         <p className="mt-1 text-sm text-fg-muted">
-          The {events.length} most recent operator actions (append-only). Records
-          who did what, to which studio/resource, when, and the outcome. Safe
+          The {events.length} most recent operator actions (append-only), with
+          each studio owner&apos;s answer to a support request. Records who did what, to which studio/resource, when, and the outcome. Safe
           metadata only, no tokens, secrets, card data, URLs, or clinical/intake
           content.
         </p>
