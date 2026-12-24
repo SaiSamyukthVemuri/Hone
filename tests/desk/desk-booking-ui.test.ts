@@ -134,4 +134,32 @@ describe("booking from the receptionist desk", () => {
     expect(el.querySelector('p[role="status"]')?.textContent).toMatch(/couldn.t confirm/);
     expect(el.querySelector('p[role="status"] svg')).toBeNull();
   });
+  describe("when the client is already booked that day", () => {
+    const sameDay = {
+      localDate: "2099-07-23", timezone: "America/Toronto", proposed: { startsAt: slot.start, durationMinutes: 45 },
+      existing: [{ startsAt: "2099-07-23T14:00:00.000Z", durationMinutes: 30, serviceName: "Laser" }], ack: "ack-1",
+    };
+    const dialog = () => el.querySelector('[role="alertdialog"]');
+    beforeEach(async () => {
+      api.bookDeskOpeningAction.mockResolvedValueOnce({ ok: false, error: "x", sameDay });
+      await chooseTime();
+      await chooseClient();
+      await click(/^Book appointment for/);
+    });
+    it("shows both times and books the repeat visit on Keep both", async () => {
+      expect(dialog()?.textContent).toContain("This client already has an appointment on Thursday, July 23");
+      expect(dialog()?.textContent).toContain("10:00 AM · 30 minLaser");
+      expect(el.querySelector('[role="alert"]')).toBeNull();
+      await click(/^Keep both appointments$/);
+      expect(api.bookDeskOpeningAction).toHaveBeenCalledTimes(2);
+      expect(api.bookDeskOpeningAction).toHaveBeenLastCalledWith(expect.objectContaining({ clientId: "c1", start: slot.start, sameDayAck: "ack-1" }));
+      expect(el.textContent).toContain("No booking confirmation was sent");
+    });
+    it("returns to the openings already found on Choose another time, and books nothing", async () => {
+      await click(/^Choose another time$/);
+      expect(dialog()).toBeNull();
+      expect(el.textContent).toMatch(/1:30 PM · Maya/);
+      expect(api.bookDeskOpeningAction).toHaveBeenCalledTimes(1);
+    });
+  });
 });

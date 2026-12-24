@@ -13,7 +13,7 @@ import {
   getOwnerPractitionerId,
   type E2eSeed,
 } from "./helpers/seed";
-import { loginByMagicLink } from "./helpers/flows";
+import { keepBothSameDay, loginByMagicLink } from "./helpers/flows";
 test.describe.configure({ mode: "serial" });
 let seed: E2eSeed;
 let serviceId: string;
@@ -63,6 +63,7 @@ test("owner books A, then B — distinct practitioner assignments", async ({ pag
   await slotB.last().click();
   await expect(page.getByTestId("assigned-practitioner")).toContainText(B.displayName);
   await page.getByRole("button", { name: /^Confirm$/ }).click();
+  await keepBothSameDay(page);
   await page.waitForURL(/\/calendar\//, { timeout: 20_000 });
   const appts = await getClientAppointmentsWithPractitioner(seed.studioId, clientId);
   const pracIds = appts.map((a) => a.practitioner_id);
@@ -89,6 +90,7 @@ test("member sees no selector and books only themselves", async ({ page }) => {
   await expect(slot.first()).toBeVisible({ timeout: 20_000 });
   await slot.last().click();
   await page.getByRole("button", { name: /^Confirm$/ }).click();
+  await keepBothSameDay(page);
   await page.waitForURL(/\/calendar\//, { timeout: 20_000 });
   const appts = await getClientAppointmentsWithPractitioner(seed.studioId, clientId);
   expect(appts.some((a) => a.practitioner_id === A.practitionerId)).toBe(true);

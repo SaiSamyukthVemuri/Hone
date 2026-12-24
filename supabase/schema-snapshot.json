@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 400,
+    "count": 404,
     "last": "0605_admin_console_reads.sql",
-    "sha256": "178935a5616eb324952073130a757028c12813d4acd225bfa82bbb42fbbce7c5"
+    "sha256": "cf1cc7981b3326e52d8c693080bc575bd22a2d242a2af079d4558b7dcb93f19b"
   },
   "public": {
     "tables": [
@@ -454,6 +454,7 @@
       "create_public_appointment_v2",
       "create_public_booking_hold",
       "create_recurring_break_rule_and_materialize",
+      "create_recurring_break_rule_as",
       "create_session_block_with_areas",
       "create_studio_care_shortcut",
       "create_studio_from_draft",
@@ -476,6 +477,7 @@
       "delete_availability_day_locked",
       "delete_availability_override_locked",
       "delete_recurring_break_rule",
+      "delete_recurring_break_rule_as",
       "delivery_concerns_identity_guard",
       "delivery_concerns_server_defaults",
       "discard_client_note_draft",
@@ -651,6 +653,7 @@
       "lock_appointment_for_command",
       "lock_structural_calendar_source_mutation",
       "lock_studio_and_assert_owner",
+      "lock_studio_and_assert_schedule_editor",
       "log_refused_platform_rollout_attempt",
       "lookup_payment_recovery_token",
       "mark_appointment_complete",
@@ -950,6 +953,8 @@
       "save_studio_draft",
       "save_studio_email_branding",
       "save_weekly_availability",
+      "save_weekly_availability_as",
+      "schedule_editor_allowed",
       "seed_studio_machine_settings",
       "send_studio_offer",
       "service_is_bookable_by_new_client",
@@ -973,9 +978,11 @@
       "set_postcare_visit_override",
       "set_practice_stripe_fees_from",
       "set_practitioner_active_locked",
+      "set_practitioner_hours_enabled",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",
       "set_service_practitioner_eligibility_locked",
+      "set_service_practitioners_locked",
       "set_session_aftercare_explained",
       "set_session_performer",
       "set_session_price",
@@ -1060,6 +1067,7 @@
       "studio_payment_jurisdictions_platform_fee_guard",
       "studio_payment_trace",
       "studio_platform_fee_settings_guard",
+      "studio_practitioner_hours_on",
       "studio_price_write_jurisdiction_lock",
       "studio_receptionists_front_desk_guard",
       "studio_receptionists_membership_guard",
@@ -1113,6 +1121,7 @@
       "update_client_profile_if_unchanged",
       "update_own_practitioner_profile",
       "update_recurring_break_rule_and_rematerialize",
+      "update_recurring_break_rule_as",
       "update_session_block_with_areas",
       "upsert_availability_day_locked",
       "upsert_availability_override_locked",

@@ -1,3 +1,4 @@
+import { practitionerHoursOn } from "./practitioner-hours";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   localMinutesSinceMidnight,
@@ -58,6 +59,7 @@ type StudioRow = {
   default_appointment_duration_minutes: number;
   buffer_minutes: number;
   practitioner_capacity_enabled?: boolean;
+  practitioner_hours_enabled?: boolean;
 };
 
 export type DefaultRow = {
@@ -185,6 +187,10 @@ export async function evaluateAvailableSlots(
   options?: SlotPackingOptions,
 ): Promise<DayEvaluation> {
   const tz = studio.timezone;
+  const hoursOn =
+    practitionerHoursOn(studio) &&
+    practitionerId !== undefined &&
+    practitionerId !== null;
   const capacityOn =
     studio.practitioner_capacity_enabled === true &&
     practitionerId !== undefined &&
@@ -217,7 +223,7 @@ export async function evaluateAvailableSlots(
     return data as AvailabilityWindowRow | null;
   };
 
-  if (capacityOn) {
+  if (hoursOn) {
     const pOverride = await readWindow(
       supabase
         .from("studio_availability_overrides")

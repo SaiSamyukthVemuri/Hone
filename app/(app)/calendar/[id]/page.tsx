@@ -631,7 +631,7 @@ export default async function AppointmentDetailPage({
               Edit the service, length, time or notes. It stays the same appointment.
             </p>
             {(isOwner || data.practitioner_id === practitioner.id) && (
-              <EditAppointmentButton appointmentId={id} variant="primary" />
+              <EditAppointmentButton appointmentId={id} variant="primary" showPrices />
             )}
             <MoveAppointmentButton
               appointment={{

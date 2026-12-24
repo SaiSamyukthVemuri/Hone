@@ -21,7 +21,10 @@ import {
 } from "@/lib/portal/queries";
 import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { deliverConfirmation } from "@/lib/messages/channel-mode";
-import { getAvailableSlots, type Slot } from "@/lib/booking/slots";
+import { newBookingEmailRecipients, type StaffRecipient } from "@/lib/booking/new-booking-recipients";
+import { getPublicSlots } from "@/lib/booking/public-slots";
+import type { Slot } from "@/lib/booking/slots";
+import { anyAvailableWithoutHoldServiceId } from "@/lib/booking/any-available";
 import { anyAvailableUnionServiceId, loadPublicSlotsByDate } from "@/lib/booking/public-slot-range";
 import {
   horizonRangeInStudioTz,
@@ -273,22 +276,12 @@ async function resolvePortalService(
 }
 
 // Constraint: the union is offered only where confirmation resolves it under the hold lock.
-function holdPathServiceId(
+function anyAvailableServiceId(
   ctx: { studio: Studio; scopedFirstVisit: boolean },
   serviceId: string,
 ): string | null {
   const holdPath = ctx.studio.booking_steps_v6_enabled === true || ctx.scopedFirstVisit;
-  return holdPath ? anyAvailableUnionServiceId(ctx.studio, serviceId) : null;
-}
-
-function publicStudioShape(studio: Studio) {
-  return {
-    id: studio.id,
-    timezone: studio.timezone,
-    default_appointment_duration_minutes:
-      studio.default_appointment_duration_minutes,
-    buffer_minutes: studio.buffer_minutes,
-  };
+  return holdPath ? anyAvailableUnionServiceId(ctx.studio, serviceId) : anyAvailableWithoutHoldServiceId(ctx.studio, serviceId);
 }
 
 export async function loadPortalRebookSlotsAction(params: {
@@ -318,7 +311,9 @@ export async function loadPortalRebookSlotsAction(params: {
     bufferMinutes: studio.buffer_minutes,
     serviceDurationMinutes: service.service.default_duration_minutes,
     practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
-    anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
+    practitionerHoursEnabled: studio.practitioner_hours_enabled === true,
+    practitionerChoiceEnabled: studio.public_practitioner_choice_enabled === true,
+    anyAvailableServiceId: anyAvailableServiceId(resolved.ctx, service.service.id),
   }, [params.date]);
   if (!range.ok) {
     logRebookError("portal_rebook_slot_read_failed", { studioId: studio.id });
@@ -364,7 +359,9 @@ export async function loadPortalRebookNextAvailableAction(params: {
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
-      anyAvailableServiceId: holdPathServiceId(resolved.ctx, service.service.id),
+      practitionerHoursEnabled: studio.practitioner_hours_enabled === true,
+      practitionerChoiceEnabled: studio.public_practitioner_choice_enabled === true,
+      anyAvailableServiceId: anyAvailableServiceId(resolved.ctx, service.service.id),
     },
     dates,
     new Date(),
@@ -419,6 +416,8 @@ export async function loadPortalVisitWeekAction(params: {
       bufferMinutes: studio.buffer_minutes,
       serviceDurationMinutes: service.service.default_duration_minutes,
       practitionerCapacityEnabled: studio.practitioner_capacity_enabled === true,
+      practitionerHoursEnabled: studio.practitioner_hours_enabled === true,
+      practitionerChoiceEnabled: studio.public_practitioner_choice_enabled === true,
       anyAvailableServiceId: anyAvailableUnionServiceId(studio, service.service.id),
     },
     dates,
@@ -522,6 +521,7 @@ export async function bookAnotherAppointmentAction(
   const holdId = trimmed(formData.get("holdId"));
   let serviceId = trimmed(formData.get("serviceId"));
   let startsAtRaw = trimmed(formData.get("startsAt"));
+  let chosenPractitionerId: string | null = null;
   const notes = nullable(formData.get("notes"));
   if (resolved.ctx.scopedFirstVisit && holdId !== resolved.ctx.firstVisitHoldId) {
     return refuse("session_expired", PORTAL_REBOOK_SESSION_EXPIRED);
@@ -536,6 +536,7 @@ export async function bookAnotherAppointmentAction(
     if (!steps.steps.complete) return refuse("steps_pending", PORTAL_BOOKING_STEPS_PENDING);
     serviceId = held.hold.serviceId;
     startsAtRaw = held.hold.startsAt;
+    chosenPractitionerId = held.hold.practitionerId;
   }
   if (!serviceId || !startsAtRaw) {
     return refuse("unavailable", PORTAL_REBOOK_GENERIC_REFUSAL);
@@ -596,12 +597,8 @@ export async function bookAnotherAppointmentAction(
   }
 
   if (!stepsRequired) try {
-    const slots = await getAvailableSlots(
-      admin,
-      publicStudioShape(studio),
-      localDateString(start, studio.timezone),
-      service.service.default_duration_minutes,
-    );
+    const slots = await getPublicSlots(admin, studio, localDateString(start, studio.timezone), service.service);
+
     const offered = slots.some(
       (s) => new Date(s.start).getTime() === start.getTime(),
     );
@@ -679,6 +676,7 @@ export async function bookAnotherAppointmentAction(
       "studio_closed",
       "invalid_time",
       "not_a_public_slot",
+      "no_practitioner_available",
     ]);
     if (collided || (commandResult != null && SLOT_CODES.has(commandResult))) {
       logRebookError("portal_rebook_slot_rejected", {
@@ -736,11 +734,7 @@ export async function bookAnotherAppointmentAction(
 
   const assignedPractitionerId =
     (commandRow?.practitioner_id as string | null | undefined) ?? null;
-  type AssignedPractitioner = {
-    id: string;
-    display_name: string | null;
-    email: string | null;
-  };
+  type AssignedPractitioner = StaffRecipient;
   const assignedPractitioner = assignedPractitionerId
     ? await postCommit<AssignedPractitioner | null>(
         "portal_rebook_practitioner_lookup_threw",
@@ -923,29 +917,36 @@ export async function bookAnotherAppointmentAction(
   );
   await deliverConfirmation({ fallback, sendEmail, sendSms });
 
-  if (
-    assignedPractitioner?.email &&
-    studio.notify_practitioner_on_new_booking !== false
-  ) {
-    await postCommit("portal_rebook_practitioner_email_threw", undefined, () =>
-      sendBookingNotificationToPractitioner({
-      nameReader: admin,
-        appointment: created,
-        service: service.service,
-        studio,
-        practitionerName:
-          assignedPractitioner.display_name?.trim() ||
-          assignedPractitioner.email ||
-          "Practitioner",
-        practitionerEmail: assignedPractitioner.email as string,
-        clientName,
-        clientEmail: clientEmail ?? "",
-        clientPhone,
-        notes,
-        appointmentUrl: `${appOrigin}/calendar/${createdId}`,
-        referralSourceLabel: null,
+  if (studio.notify_practitioner_on_new_booking !== false) {
+    const recipients = await postCommit<StaffRecipient[]>("portal_rebook_recipients_threw", assignedPractitioner?.email ? [assignedPractitioner] : [], () =>
+      newBookingEmailRecipients(admin, {
+        studioId: studio.id,
+        assigned: assignedPractitioner,
+        assignedByHone: studio.practitioner_capacity_enabled !== true && chosenPractitionerId === null &&
+          anyAvailableServiceId(resolved.ctx, service.service.id) !== null,
       }),
     );
+    for (const recipient of recipients) {
+      await postCommit("portal_rebook_practitioner_email_threw", undefined, () =>
+        sendBookingNotificationToPractitioner({
+        nameReader: admin,
+          appointment: created,
+          service: service.service,
+          studio,
+          practitionerName:
+            recipient.display_name?.trim() ||
+            recipient.email ||
+            "Practitioner",
+          practitionerEmail: recipient.email as string,
+          clientName,
+          clientEmail: clientEmail ?? "",
+          clientPhone,
+          notes,
+          appointmentUrl: `${appOrigin}/calendar/${createdId}`,
+          referralSourceLabel: null,
+        }),
+      );
+    }
   }
 
   await postCommit("portal_rebook_revalidate_threw", undefined, () => {

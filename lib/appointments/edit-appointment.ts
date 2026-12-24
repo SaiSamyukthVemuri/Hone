@@ -47,6 +47,15 @@ export function editServiceReady(p: {
   return p.originalServiceId === null && p.duration === p.originalDuration;
 }
 
+export function editPractitionerReady(p: {
+  originalPractitionerId: string | null;
+  practitionerId: string;
+  practitionerRequired: boolean;
+}): boolean {
+  if (p.practitionerId) return true;
+  return p.originalPractitionerId === null && !p.practitionerRequired;
+}
+
 export function editDurationOptions(p: { current: number; serviceDefault: number | null; canOverride: boolean }): number[] {
   const set = new Set<number>([p.current]);
   if (p.serviceDefault != null) set.add(p.serviceDefault);

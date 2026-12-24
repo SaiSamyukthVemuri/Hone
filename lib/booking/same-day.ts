@@ -148,6 +148,52 @@ export async function checkHeldSameDay(
   }
 }
 
+const DAY_MARGIN_MS = 25 * 3_600_000;
+
+type DeskVisit = { appointment_id: string; client_id: string; starts_at: string; duration_minutes: number; status: string; service_name: string | null; studio_timezone: string };
+
+// Security: only the chosen client's visits are returned; the receptionist can already read this schedule.
+export async function checkDeskSameDay(
+  db: Pick<SupabaseClient, "rpc">,
+  input: { studioId: string; clientId: string; startsAt: string; endsAt: string; ack: string | null },
+): Promise<SameDayDecision> {
+  const start = Date.parse(input.startsAt);
+  try {
+    const { data, error } = await db.rpc("receptionist_calendar_v2", {
+      p_studio_id: input.studioId,
+      p_from: new Date(start - DAY_MARGIN_MS).toISOString(),
+      p_to: new Date(start + DAY_MARGIN_MS).toISOString(),
+    });
+    if (error || !Array.isArray(data)) {
+      logSameDayReadFailure(input.studioId, error ? dbErrorCode(error) : "unexpected_shape");
+      return { kind: "proceed" };
+    }
+    const visits = (data as DeskVisit[]).filter((v) => v.client_id === input.clientId);
+    if (visits.length === 0) return { kind: "proceed" };
+    return decideSameDay(
+      visits.map((v) => ({
+        id: v.appointment_id,
+        starts_at: v.starts_at,
+        duration_minutes: v.duration_minutes,
+        status: v.status,
+        service: { name: v.service_name },
+      })),
+      {
+        studioId: input.studioId,
+        clientId: input.clientId,
+        timezone: visits[0].studio_timezone,
+        proposedStart: new Date(start),
+        durationMinutes: Math.round((Date.parse(input.endsAt) - start) / 60_000),
+        ack: input.ack,
+        audience: "staff",
+      },
+    );
+  } catch (err) {
+    logSameDayReadFailure(input.studioId, err instanceof Error ? err.name : "unknown");
+    return { kind: "proceed" };
+  }
+}
+
 // Constraint: advisory only; a failed read books as before and logs no client data.
 function logSameDayReadFailure(studioId: string, code: string | null | undefined) {
   console.error(

@@ -72,6 +72,7 @@ function studioRow(studio: {
   default_appointment_duration_minutes: number;
   buffer_minutes: number;
   practitioner_capacity_enabled?: boolean;
+  practitioner_hours_enabled?: boolean;
 }) {
   return {
     id: studio.id,
@@ -79,6 +80,7 @@ function studioRow(studio: {
     default_appointment_duration_minutes: studio.default_appointment_duration_minutes,
     buffer_minutes: studio.buffer_minutes,
     practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+    practitioner_hours_enabled: studio.practitioner_hours_enabled,
   };
 }
 

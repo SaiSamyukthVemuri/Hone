@@ -1,19 +1,8 @@
 import "server-only";
+import { checkSameDay, type SameDayDecision, type SameDayInput } from "@/lib/booking/same-day";
+import { createClient } from "@/lib/supabase/server";
 
-export type EditSameDayGateInput = {
-  studioId: string;
-  clientId: string;
-  timezone: string;
-  proposedStart: Date;
-  durationMinutes: number;
-  excludeAppointmentId: string;
-  ack: string | null;
-};
-
-export type EditSameDayGate = { kind: "proceed" } | { kind: "warn"; warning: unknown };
-
-// Constraint: HON-301 replaces this body with checkSameDay(createClient(), { ...input, audience: "staff" }).
-export async function editSameDayGate(input: EditSameDayGateInput): Promise<EditSameDayGate> {
-  void input;
-  return { kind: "proceed" };
+export async function editSameDayGate(input: Omit<SameDayInput, "audience">): Promise<SameDayDecision> {
+  const db = await createClient().catch(() => null);
+  return db ? checkSameDay(db, { ...input, audience: "staff" }) : { kind: "proceed" };
 }

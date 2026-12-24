@@ -1,3 +1,5 @@
+import { formatInZone } from "./tz";
+
 export const SAME_DAY_ACK_FIELD = "same_day_ack";
 export const SAME_DAY_CODE = "same_day";
 export const SAME_DAY_FALLBACK_ERROR =
@@ -30,7 +32,7 @@ function formatDuration(minutes: number): string {
 
 export function describeSameDay(warning: SameDayWarning, audience: SameDayAudience) {
   const time = (iso: string) =>
-    new Intl.DateTimeFormat("en-US", { timeZone: warning.timezone, hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+    formatInZone(new Date(iso), warning.timezone, "en-US", { hour: "numeric", minute: "2-digit" });
   const day = new Intl.DateTimeFormat("en-US", {
     timeZone: "UTC",
     weekday: "long",

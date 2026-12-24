@@ -209,6 +209,7 @@ export async function bookAppointmentForClientAction(
             studio.default_appointment_duration_minutes,
           buffer_minutes: studio.buffer_minutes,
           practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+          practitioner_hours_enabled: studio.practitioner_hours_enabled,
         },
         dateStr,
         service.default_duration_minutes,
@@ -249,6 +250,20 @@ export async function bookAppointmentForClientAction(
   if (studio.booking_all_card_mode != null && !await verifySavedBookingCard(studio.id, clientId, studio.booking_all_card_mode)) {
     return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
   }
+
+  const sameDay = await checkSameDay(supabase, {
+    studioId: studio.id,
+    clientId,
+    timezone: studio.timezone,
+    proposedStart: start,
+    durationMinutes: effectiveDurationMinutes,
+    ack: sameDayAckFrom(formData),
+    audience: "staff",
+  });
+  if (sameDay.kind === "warn") {
+    return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
+  }
+
   const appointmentToken = generateAppointmentToken();
   const admin = createAdminClient();
   const { data: rpcRows, error: rpcErr } = await admin.rpc(
