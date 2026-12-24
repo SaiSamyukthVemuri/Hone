@@ -619,6 +619,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/terms-notice/page.tsx",
+    purpose: "Admin Terms notice: who gets the email about new Terms, who does not and why, and what happened to each email.",
+    why: "Owners of every studio and Hone's outbox are read across studios, and no studio login may read them; the page refuses anybody who is not a platform admin first.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "app/admin/texting-requests/page.tsx",
     purpose: "Operator-only list of shared-number requests waiting for Hone: studio name, the name used in texts, the studio's public support contact, and when it asked.",
     why: "No practitioner session; the requests are cross-studio by nature and their tables grant clients nothing. Gated by the platform-admin check on the page (and the layout); it reads no client data and never the owner's own contact.",
@@ -730,6 +736,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/admin/studios/[id]/offer/page.tsx",
     purpose: "Operator-only page that changes an offer the owner has not accepted.",
     why: "No practitioner session; gated by the platform admin check. It reads one studio's name, address, timezone and owner email to fill the form.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/studios/[id]/support/page.tsx",
+    purpose: "Operator-only page that asks a studio's owner for support access and shows its history.",
+    why: "No practitioner session; gated by the platform admin check. It reads one studio's name and timezone; the history comes from a service-role-only command.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/support-access/operator.ts",
+    purpose: "Operator-only reads of support access: its history, and a part the owner allowed.",
+    why: "No practitioner session; both functions call the platform admin check before a service client exists. open_support_part itself checks the studio, the operator, the part, the owner's yes, Stop and the end time, and records the view (0606).",
     scopeGuard: "requirePlatformAdmin",
   },
   {

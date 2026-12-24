@@ -2,10 +2,9 @@ import { notFound, redirect } from "next/navigation";
 import { PageHeader } from "@/components/ui/page-header";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
-import { EMPTY_FORM, type StudioForm } from "@/lib/commercial/offer";
+import { EMPTY_FORM, offerFields, type StudioForm } from "@/lib/commercial/offer";
 import { loadStudioCommercial, ownersChoosePlans } from "@/lib/commercial/server";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
-import { PLANS } from "@/lib/subscriptions/plans";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 import { OfferWizard } from "../../offer-wizard";
@@ -27,13 +26,10 @@ export default async function ChangeOfferPage({ params }: { params: Promise<{ id
   const account = commercial?.account;
   if (!open || !account || commercial.inForce) redirect(`/admin/studios/${id}`);
 
-  const seats = PLANS[open.plan];
   const initial: StudioForm = {
     ...EMPTY_FORM, name: studio.name, slug: studio.slug ?? "", timezone: studio.timezone, ownerEmail: studio.owner_email, ownerFirstName: account.firstName,
     ownerLastName: account.lastName, ownerPhone: account.phone ?? "", country: account.country, region: account.region, expectedGoLive: account.expectedGoLive ?? "",
-    acquisitionSource: account.source ?? "", internalNotes: account.notes ?? "", plan: open.plan,
-    customSeats: open.practitioners !== seats.practitionerLimit || open.receptionists !== seats.receptionistLimit,
-    practitioners: String(open.practitioners), receptionists: String(open.receptionists), arrangement: open.arrangement, freeThrough: open.freeThrough ?? "",
+    acquisitionSource: account.source ?? "", internalNotes: account.notes ?? "", ...offerFields(open),
   };
   return (
     <div className="flex flex-col gap-6">
