@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const h = vi.hoisted(() => ({
   studio: { id: "s", name: "S", postcare_contact_email: null, owner_email: null } as unknown,
-  deliveries: [] as { recipientEmail: string; recipientName?: string | null; studio?: unknown }[],
+  deliveries: [] as { recipientEmail: string; recipientName?: string | null; expiresAt: Date; studio: { timezone?: string | null } }[],
   deliverState: "accepted" as string,
   readerCalls: [] as string[],
   retryDeliver: [] as unknown[],
@@ -23,12 +23,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   },
 }));
 vi.mock("@/lib/waitlist/invite-to-book-adapter", () => ({
-  deliverInvitation: async (a: { recipientEmail: string; recipientName?: string | null }) => {
+  deliverInvitation: async (a: { recipientEmail: string; recipientName?: string | null; expiresAt: Date; studio: { timezone?: string | null } }) => {
     h.deliveries.push(a);
     return { state: h.deliverState };
   },
   recordObservedDelivery: async () => {},
 }));
+const { invitationExpiryLabel } = await import("@/lib/waitlist/invitation-deadline");
 const { deliverIssued } = await import("@/lib/waitlist/over-invite-deliver");
 const issued = (deliveryEmail: string | null, deliveryName: string | null = null) => ({ invitationId: "inv", rawToken: "tok", issuedAt: new Date("2026-01-01T00:00:00Z"), expiresAt: new Date("2026-01-02T00:00:00Z"), deliveryEmail, deliveryName });
 const reader = (answer: { data: unknown; error: unknown }) => {
@@ -43,6 +44,12 @@ describe("deliverIssued: where the recipient address comes from", () => {
     expect(await deliverIssued("s", issued("a@b.co"), "e", reader({ data: { email: "other@b.co" }, error: null }))).toBe("accepted");
     expect(h.deliveries.map((d) => d.recipientEmail)).toEqual(["a@b.co"]);
     expect(h.readerCalls).toEqual([]);
+  });
+  it("passes the studio's time zone, so an evening deadline names the studio's own day", async () => {
+    h.studio = { id: "s", name: "S", timezone: "America/Toronto", postcare_contact_email: null, owner_email: null };
+    await deliverIssued("s", { ...issued("a@b.co"), expiresAt: new Date("2027-01-10T02:00:00Z") }, "e");
+    const [sent] = h.deliveries;
+    expect(invitationExpiryLabel(sent!.expiresAt, sent!.studio.timezone ?? null)).toContain("Saturday, January 9, 2027 at 9:00 PM");
   });
   it("with no returned address (a retry), falls back to the owner's own session reader", async () => {
     expect(await deliverIssued("s", issued(null), "e", reader({ data: { email: "stored@b.co" }, error: null }))).toBe("accepted");
