@@ -81,7 +81,7 @@ const OPEN_OFFER = {
 // fields, so any privileged read that reached a response body would show it.
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
-  const own: Record<string, unknown> = table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent" }
+  const own: Record<string, unknown> = table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent", recipient: "owner@studio.test" }
     : table === "hone_access_endings" ? { last_day: "2027-04-30", ends_at: "2027-05-01T07:00:00Z", hone_studio_messages: { state: "sent", recipient: "owner@studio.test" } } : {};
   return {
     id: `${PRIVILEGED}-${table}`,
@@ -135,7 +135,8 @@ function privilegedClient() {
   };
   const waiting = { state: "awaiting_approval", request_id: `${PRIVILEGED}-request`, requested_at: "2026-10-24T00:00:00Z" };
   const schedule = { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-10-24T00:00:00Z", ends_at: "2026-10-24T01:00:00Z", status: "confirmed", practitioner: PRIVILEGED, service: PRIVILEGED }] } };
-  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], open_support_part: schedule };
+  const studios = [{ id: STUDIO_B, name: PRIVILEGED, arrangement: null, invited: false, owners: [] }];
+  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], open_support_part: schedule, terms_notice_studios: studios };
   return { from, rpc: (fn: string) => (h.tables.push("rpc:" + fn), Promise.resolve({ data: answers[fn] ?? null, error: null })) };
 }
 
@@ -270,6 +271,12 @@ const PAGES: PageCase[] = [
     path: "/admin/rollouts",
     load: () => import("@/app/admin/rollouts/page") as never,
     props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/terms-notice",
+    load: () => import("@/app/admin/terms-notice/page") as never,
+    props: () => ({}),
     refusal: "not-found",
   },
   {

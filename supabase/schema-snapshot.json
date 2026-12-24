@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 396,
-    "last": "0606_support_access.sql",
-    "sha256": "018da1a9abd107a674c406f4fd34a2c27427da0b17172c35e04afd70970b6ed3"
+    "count": 397,
+    "last": "0607_terms_notice.sql",
+    "sha256": "fa086819008c014ddf34cc7577f1d4497e12238f3e9c96cd4530dd0b3c2570d8"
   },
   "public": {
     "tables": [
@@ -82,6 +82,7 @@
       "hone_subscription_notices",
       "hone_support_sessions",
       "hone_support_views",
+      "hone_terms_notice_choices",
       "import_batches",
       "imported_treatment_memories",
       "imported_treatment_memory_audit_events",
@@ -337,6 +338,7 @@
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
       "check_hone_new_work_allowed",
+      "choose_terms_notice",
       "claim_appointment_reminder_v2",
       "claim_calendar_sync_op",
       "claim_client_email_send",
@@ -775,6 +777,7 @@
       "publish_email_template_draft",
       "purge_abandoned_hone_signups",
       "purge_expired_studio_sms_test_verifications",
+      "queue_terms_notices",
       "read_hone_billing_provider_ids",
       "read_hone_paid_signup_content",
       "read_hone_renewal_invoices_to_reconcile",
@@ -863,6 +866,7 @@
       "record_studio_sms_sender_registration",
       "record_studio_sms_stop_preflight",
       "record_studio_tax_rules",
+      "record_terms_notice_delivery",
       "record_treatment_setup_group",
       "record_treatment_setup_submission",
       "record_visit_external_payment",
@@ -1102,6 +1106,9 @@
       "sync_scoped_calendar_reservation",
       "sync_studio_account_status",
       "sync_timed_block_to_calendar_reservation",
+      "terms_notice_accepted_on",
+      "terms_notice_mailbox",
+      "terms_notice_studios",
       "tg_client_payment_methods_set_updated_at",
       "tg_client_portal_message_replies_set_updated_at",
       "tg_client_portal_messages_set_updated_at",

@@ -1097,6 +1097,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/admin/taxes/new",
     reason: "Starts tax collection on Hone's own subscriptions, cross-studio.",
   },
+  {
+    route: "/admin/terms-notice",
+    reason: "Hone's own email to studio owners about new Terms, cross-studio.",
+  },
 ];
 
 export const NON_SEARCHABLE_RECORD_SECTIONS: ReadonlyArray<{

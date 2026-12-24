@@ -329,6 +329,22 @@ If the test-mode manual fee charge action needs to be quickly disabled:
       and status    = 'ready';
    ```
 
+
+## Telling owners about new Terms
+
+Admin, **Terms notice** sends one email to each owner who had a Hone account before the publish day, about the version that is published (`POLICY_PUBLISHED_ON`). Migration `0607` must be applied.
+The words, the recipients and the day each need the approval of Hone's owner first.
+
+1. On the publish day, after the new Terms and Privacy pages are live, open the four links in the email. Sending is possible on that day and the day after (Toronto time); later the 30 days would be too short, and a new publish day is needed.
+2. Check both lists. Hone leaves out: a studio without an active owner (closed, or not joined yet), an agreement marked internal, an address on `ADMIN_EMAILS` or at hone.care, a test address, a blocked or never confirmed login. An owner who accepted on or after the publish day stands in a list of their own and gets nothing until you tick "Include". Hone knows the day, not which version they saw, so check each one. Include whoever had the older version or an older studio: somebody who joined that day before the new pages were live, a new owner of an older studio, an owner who came back. Addresses that differ only after a plus sign count as one person and only the first gets it; if they are two people, write to the other one by hand. **A studio from before agreements carries no mark that it is Hone's own.** One whose name says demo, test, sandbox, sample or internal starts as "Leave out"; tick every other one by hand. Each tick is saved at once, and stays after loading the page again and for a later publish day, until somebody clears it.
+3. Do the dry run and compare the number with the approved one.
+4. Set `HONE_TERMS_NOTICE_ENABLED=true` in Vercel and redeploy. This sends nothing.
+5. Choose **Send**, type the words on the screen, send once. After a break, load the page again first. If the publish day has moved, whoever may already have the email for the earlier day is marked and skipped; tick "Also send" only when a second email is wanted.
+6. Some minutes later press **Check delivery**. It needs a mail key that may read emails; with a key that may only send, look in Resend.
+7. Take the setting away again and redeploy.
+
+**Sent** means the provider accepted it. **Not sent yet** can be sent again, also after the owner changed the address or name. **Refused**, **Bounced** and **Unknown** are never sent again for this version: write to those owners by hand, after looking in Resend for an unknown one. Before the first sending, check in Resend that open and click tracking are off for the domain, because the provider would add them.
+
 ## Ops alerts (PR #153)
 
 **Operator surface: `/admin/ops-alerts` + critical-alert email + SQL/logs.** Durable `ops_alerts` rows are the source of truth, surfaced on the admin dashboard (PR #193) and via the SQL recipes below. The alerts helper avoids importing `lib/email/send-appointment.ts` to keep a clean separation from the email subsystem it observes. **Critical** alerts additionally email the recipients in **`OPS_ALERT_EMAILS`** via the standalone `lib/ops/alert-email.ts` (bare Resend client, after the durable row, never throws). Since #828 G-24 it carries **no record ids**: just the event slug, the redacted message with any UUID or Stripe id replaced, the time, the environment and the link. **Open `/admin/ops-alerts` for the studio, appointment, client and Stripe ids**. **`OPS_ALERT_EMAILS` is REQUIRED in production (PR #291):** the production env gate (`scripts/check-production-env-gates.mjs`, wired into `npm run build`) fails the production build if it does not list ≥1 recipient, so a deploy cannot silently ship with critical-alert email disabled. If it is unset/empty at runtime the email is a no-op (once-per-instance warning) and the row + dashboard still work. **Operator action: set `OPS_ALERT_EMAILS` in the Vercel Production environment.**

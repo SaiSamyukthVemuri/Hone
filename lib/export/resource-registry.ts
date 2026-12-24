@@ -2246,6 +2246,11 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Migrations 0387 to 0389 (paid studio signup). The owner's own signup and subscription record with Hone: the chosen plan, the owner and studio names and the owner's email, the provider customer, subscription and checkout ids, the paid, canceled and pending-change state and the seat revision. It holds no client data. Whether and how the owner gets this record in the export is decided with the other operational records; it is not exported yet, and the provider ids must not be dumped raw.",
   },
+  hone_terms_notice_choices: {
+    kind: "excluded",
+    category: "platform",
+    reason: "Migration 0607. Hone's own note of which owner an operator leaves out of the email about new Terms, and who decided it. It holds no client data, and no API role except the server can read it.",
+  },
   hone_studio_accounts: {
     kind: "excluded",
     category: "platform",
@@ -2266,7 +2271,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
   hone_studio_messages: {
     kind: "excluded",
     category: "platform",
-    reason: "Migration 0599. Hone's outbox of invitation emails to a studio's owner, with the delivery state. It holds no client data, and no API role except the server can read it.",
+    reason: "Migrations 0599 and 0607. Hone's outbox of emails to a studio's owner (invitation, end of free access, new Terms), with the delivery state. It holds no client data, and no API role except the server can read it.",
   },
   hone_support_sessions: {
     kind: "pending",

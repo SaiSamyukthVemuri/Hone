@@ -606,6 +606,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/terms-notice/page.tsx",
+    purpose: "Admin Terms notice: who gets the email about new Terms, who does not and why, and what happened to each email.",
+    why: "Owners of every studio and Hone's outbox are read across studios, and no studio login may read them; the page refuses anybody who is not a platform admin first.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "app/admin/texting-requests/page.tsx",
     purpose: "Operator-only list of shared-number requests waiting for Hone: studio name, the name used in texts, the studio's public support contact, and when it asked.",
     why: "No practitioner session; the requests are cross-studio by nature and their tables grant clients nothing. Gated by the platform-admin check on the page (and the layout); it reads no client data and never the owner's own contact.",

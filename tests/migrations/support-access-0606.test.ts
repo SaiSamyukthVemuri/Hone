@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 // 0606: source contract. Behaviour is proved in tests/db/support-access-0606.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync(path, "utf8")));
@@ -13,7 +13,7 @@ const SERVER = ["request_support_access(uuid, text, text[], integer, uuid, text)
 const OWNER = ["answer_support_request(uuid, uuid, boolean)", "stop_my_support_access(uuid, uuid)", "my_support_sessions(uuid, timestamptz)", "my_support_notice(uuid)"];
 
 describe("0606 support access", () => {
-  it("is the newest migration", () => expect(isRepoMax("0606")).toBe(true));
+  it("exists once", () => expect(countVersion("0606")).toBe(1));
 
   it("both files run in their own transaction with a lock timeout", () => {
     for (const sql of [UP, DOWN]) {
