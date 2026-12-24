@@ -20,6 +20,8 @@ describe("who can meet the platform fee", () => {
       "app/(app)/settings/payments/actions.ts",
       "app/(app)/settings/payments/platform-fee-actions.ts",
       "app/(app)/settings/payments/refresh/page.tsx",
+      "app/admin/revenue/exempt-studios.tsx",
+      "app/admin/revenue/page.tsx",
       "app/admin/studios/[id]/page.tsx",
       "app/admin/studios/[id]/platform-fee-exemption-actions.ts",
       "app/admin/studios/[id]/platform-fee-exemption-control.tsx",

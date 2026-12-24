@@ -1,6 +1,9 @@
+import Link from "next/link";
 import { readHoneRevenue, sumHoneFees, type HoneFeeSum } from "@/lib/admin/hone-revenue";
+import { loadExemptStudios } from "@/lib/admin/platform-fee";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
+import { ExemptStudios } from "./exempt-studios";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +42,8 @@ function FeeTable({ title, lead, rows }: { title: string; lead: string[]; rows: 
 
 export default async function RevenuePage() {
   await requirePlatformAdmin();
-  const revenue = await readHoneRevenue(createAdminClient());
+  const admin = createAdminClient();
+  const [revenue, exempt] = await Promise.all([readHoneRevenue(admin), loadExemptStudios(admin)]);
   const by = (keyOf: Parameters<typeof sumHoneFees>[1]) => (revenue.kind === "ok" ? sumHoneFees(revenue.fees, keyOf) : []);
   const studio = (id: string) => (revenue.kind === "ok" ? revenue.studios.get(id) : undefined) ?? { name: "Removed studio", country: "Not set" };
   return (
@@ -62,9 +66,10 @@ export default async function RevenuePage() {
           <p className="text-sm text-neutral-600 dark:text-neutral-400">A returned fee counts in the month of its payment. Currencies are never added together. Not known: the payment hasn&apos;t been compared with Stripe yet, or a person has to look at it. Hone compares once a day.</p>
         </>
       )}
+      <ExemptStudios exempt={exempt} />
       <section>
         <h2 className="text-lg font-semibold">Subscriptions</h2>
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">Hone doesn&apos;t store subscription amounts, only whether an invoice was paid. The amounts are in Stripe.</p>
+        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">What studios pay for their plan is on <Link href="/admin/subscriptions" className="underline">Subscriptions</Link>.</p>
       </section>
     </div>
   );

@@ -27,6 +27,7 @@ beforeEach(() => {
   DB.tables = {
     payment_charge_attempts: ok([fee("1", { platform_fee_cents: 5_000, platform_fee_refunded_cents: 1_250 }), fee("2", { created_at: "2026-12-01T00:00:00Z" }), fee("3", { studio_id: "s-us", currency: "usd", platform_fee_cents: 75 })]),
     studios: ok([{ id: "s-ca", name: "Maple Studio" }, { id: "s-us", name: "Oak Studio" }]),
+    studio_platform_fee_exemptions: ok([]),
     studio_payment_jurisdictions: ok([{ studio_id: "s-ca", payment_country: "CA" }, { studio_id: "s-us", payment_country: "US" }]),
   };
 });
@@ -75,7 +76,24 @@ describe("Hone's own revenue in Admin", () => {
   it("never names treatment money, and says where subscription money is", async () => {
     const text = (await render()).body.textContent!;
     expect(text).toContain("What clients pay studios is not Hone's revenue and is not shown here.");
-    expect(text).toContain("Hone doesn't store subscription amounts");
+    expect(text).toContain("What studios pay for their plan is on Subscriptions.");
+  });
+
+  it("lists who is exempt from the fee by the newest record of each studio, and never reads a failure as nobody", async () => {
+    const entry = (id: string, studio_id: string, exempt: boolean, reason: string) => ({ id, studio_id, exempt, reason, actor: "operator@example.test", recorded_at: "2026-12-01T12:00:00Z", studios: { name: { a: "Maple Studio", b: "Oak Studio" }[studio_id] } });
+    const part = async () => (await render()).querySelector('section[aria-label="Exempt from the fee"]');
+    DB.tables.studio_platform_fee_exemptions = ok([entry("1", "a", true, "first"), entry("2", "b", true, "agreement 7"), entry("3", "a", false, "ended")]);
+    const rows = [...(await part())!.querySelectorAll("li")];
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.textContent).toContain("Oak Studio");
+    expect(rows[0]!.textContent).toContain("agreement 7");
+    expect(rows[0]!.querySelector("a")!.getAttribute("href")).toBe("/admin/studios/b");
+    DB.tables.studio_platform_fee_exemptions = ok([]);
+    expect((await part())!.textContent).toContain("No studio is exempt.");
+    DB.tables.studio_platform_fee_exemptions = { data: null, error: { code: "57014", message: "timeout" } };
+    expect((await part())!.textContent).toContain("couldn't be read");
+    DB.tables.studio_platform_fee_exemptions = { data: null, error: { code: "42P01", message: "no table" } };
+    expect(await part()).toBeNull();
   });
 
   it("says not available before the fee columns exist, an error when a read fails, and nothing taken when empty", async () => {

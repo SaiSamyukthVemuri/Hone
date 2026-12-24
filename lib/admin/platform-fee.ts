@@ -1,4 +1,5 @@
 import "server-only";
+import { fetchAllRows } from "@/lib/export/paginate";
 import type { createAdminClient } from "@/lib/supabase/admin-server";
 import { platformFeeNotInstalled, platformFeeOn } from "@/lib/billing/platform-fee";
 
@@ -11,6 +12,29 @@ export type StudioPlatformFee =
   | { state: "not_installed" }
   | { state: "unreadable" }
   | { state: "ok"; exemption: FeeExemptionEntry | null; history: FeeExemptionEntry[]; fee: StudioFeeState; totals: FeeTotals[] };
+
+export type ExemptStudio = { studioId: string; name: string; reason: string; actor: string; since: string };
+export type ExemptStudios = { state: "not_installed" } | { state: "unreadable" } | { state: "ok"; studios: ExemptStudio[] };
+type ExemptionRow = { id: string; exempt: boolean; reason: string; actor: string; recorded_at: string; studio_id: string; studios: { name: string } | null };
+
+// Security: the caller has checked the platform admin.
+export async function loadExemptStudios(admin: ReturnType<typeof createAdminClient>): Promise<ExemptStudios> {
+  let missing = false;
+  const { data } = await fetchAllRows<ExemptionRow>(async (from, to) => {
+    const page = await admin.from("studio_platform_fee_exemptions").select<string, ExemptionRow>("id, exempt, reason, actor, recorded_at, studio_id, studios(name)").order("position").range(from, to);
+    missing ||= platformFeeNotInstalled(page.error);
+    return page;
+  }, { rowKey: (row) => row.id });
+  if (missing) return { state: "not_installed" };
+  if (!data) return { state: "unreadable" };
+  const newest = new Map(data.map((row) => [row.studio_id, row]));
+  return {
+    state: "ok",
+    studios: [...newest.values()].filter((row) => row.exempt)
+      .map((row) => ({ studioId: row.studio_id, name: row.studios?.name ?? "Name unknown", reason: row.reason, actor: row.actor, since: row.recorded_at }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
 
 // Security: the caller has checked the platform admin. Totals only, never a client's payment.
 export async function loadStudioPlatformFee(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<StudioPlatformFee> {
