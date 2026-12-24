@@ -1,0 +1,8 @@
+{
+  "pr": 2404,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0561_care_shortcuts.sql"],
+  "release_receipt": "01-ops/2404-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Care provided on the chart and Settings › Care shortcuts call the 0561 commands and read its tables, which exist only once 0561 is applied."
+}

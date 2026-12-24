@@ -147,6 +147,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     markPortalReplySeenAction: "staff+admin",
     archivePortalMessageAction: "staff+admin",
   },
+  "app/(app)/clients/[id]/sessions/[sessionId]/care-actions.ts": {
+    saveCareProvidedAction: "staff",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/actions.ts": {
     addElectrolysisEntryAction: "staff",
     addLaserEntryAction: "staff",
@@ -174,6 +177,12 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     convertAreaToMultiplexAction: "staff",
     areaPhotoCountAction: "staff",
     finishMultiplexSwitchAction: "staff",
+  },
+  "app/(app)/settings/care-shortcuts/actions.ts": {
+    createCareShortcutAction: "owner(self)",
+    renameCareShortcutAction: "owner(self)",
+    reorderCareShortcutsAction: "owner(self)",
+    setCareShortcutArchivedAction: "owner(self)",
   },
   "app/(app)/settings/machines/switch-actions.ts": {
     saveStudioMachinesAction: "owner(self)",
@@ -1260,6 +1269,11 @@ export const RPC_NAMES: readonly string[] = [
   "waive_appointment_fee",
   "whole_session_copy_source_descriptor",
   "write_intake_revision",
+  "create_studio_care_shortcut",
+  "record_session_care_actions",
+  "rename_studio_care_shortcut",
+  "reorder_studio_care_shortcuts",
+  "set_studio_care_shortcut_archived",
   "consume_portal_signup_link",
   "create_public_booking_hold",
   "release_public_booking_hold",
@@ -1648,6 +1662,11 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   waive_appointment_fee: "-u-D",
   whole_session_copy_source_descriptor: "-usD",
   write_intake_revision: "--sD",
+  create_studio_care_shortcut: "-u-D",
+  record_session_care_actions: "-u-D",
+  rename_studio_care_shortcut: "-u-D",
+  reorder_studio_care_shortcuts: "-u-D",
+  set_studio_care_shortcut_archived: "-u-D",
   // 0430 (#1878): revoked from every role, then granted to service_role only.
   claim_studio_welcome_email: "--sD",
   finish_hone_cancel_change: "--sD",

@@ -373,6 +373,21 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
       "A read-only list of units already registered, with nothing to configure. Reached through the Machines entry, so a second destination would only duplicate it.",
   },
   {
+    page: "/settings/care-shortcuts",
+    label: "New shortcut",
+    role: "owner",
+    decision: "searchable",
+    entryId: "settings-care-shortcuts",
+  },
+  {
+    page: "/settings/care-shortcuts",
+    label: "Archive",
+    role: "owner",
+    decision: "excluded",
+    reason:
+      "Per-row action on one shortcut, repeated once per row with no single destination to advertise. Reached through the Care shortcuts entry.",
+  },
+  {
     page: "/settings/team",
     label: "Invite a practitioner",
     role: "owner",

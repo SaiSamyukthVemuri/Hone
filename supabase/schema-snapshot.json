@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 399,
+    "count": 400,
     "last": "0605_admin_console_reads.sql",
-    "sha256": "32d8a338acde2a110601aa884667978f50b7edf4e39337e60c4faeef8b7bf8c9"
+    "sha256": "0b9adc1ed91be3d784bf5aefa18a9353b520c6110386e3e4adca5359ab20aee4"
   },
   "public": {
     "tables": [
@@ -133,6 +133,8 @@
       "session_audit",
       "session_block_areas",
       "session_blocks",
+      "session_care_action_requests",
+      "session_care_actions",
       "session_chart_events",
       "session_copy_operations",
       "sessions",
@@ -162,6 +164,7 @@
       "studio_calendar_reservations",
       "studio_cancellation_fee_rule_changes",
       "studio_cancellation_fee_rules",
+      "studio_care_shortcuts",
       "studio_client_id_photo_settings",
       "studio_client_id_photo_switch_log",
       "studio_default_machine",
@@ -452,6 +455,7 @@
       "create_public_booking_hold",
       "create_recurring_break_rule_and_materialize",
       "create_session_block_with_areas",
+      "create_studio_care_shortcut",
       "create_studio_from_draft",
       "create_studio_tax",
       "create_taxed_session_charge_attempt",
@@ -552,6 +556,7 @@
       "guard_appointment_audit_append_only",
       "guard_availability_practitioner_scope",
       "guard_capacity_flag_activation",
+      "guard_care_shortcut_writer",
       "guard_clearable_clinical_lineage",
       "guard_email_templates_activation",
       "guard_finalized_clinical_write",
@@ -836,6 +841,7 @@
       "record_platform_lead_alerts_unconfigured",
       "record_practice_stripe_records",
       "record_refund_sent",
+      "record_session_care_actions",
       "record_setup_group_in_scope",
       "record_setup_submission_with_identity",
       "record_sms_consent",
@@ -889,8 +895,10 @@
       "remove_client_id_photo",
       "remove_new_client_waitlist_entry",
       "remove_platform_rollout_studio",
+      "rename_studio_care_shortcut",
       "renew_studio_sms_lease",
       "reopen_session_chart",
+      "reorder_studio_care_shortcuts",
       "reorder_studio_service",
       "repair_bump_appointment_sync_version",
       "repair_enqueue_orphan_link_delete",
@@ -973,6 +981,7 @@
       "set_session_price",
       "set_session_treatment_plan",
       "set_sterile_item_used_up",
+      "set_studio_care_shortcut_archived",
       "set_studio_default_machine",
       "set_studio_email_templates_activation",
       "set_studio_machine_default",

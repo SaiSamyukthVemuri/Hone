@@ -63,6 +63,10 @@ import { EditSessionStartedAt } from "./EditSessionStartedAt";
 import { SessionEditHistory } from "./SessionEditHistory";
 import { DeleteSessionForm } from "./DeleteSessionForm";
 import { NextVisitNoteForm } from "./NextVisitNoteForm";
+import { saveCareProvidedAction } from "./care-actions";
+import { CareProvided } from "@/components/care-provided";
+import { getCareProvided } from "@/lib/sessions/care-provided";
+import { loadCareProvidedLabels } from "@/lib/sessions/care-provided-history";
 import { CopyPreviousAreasPanel } from "./CopyPreviousAreasPanel";
 import { ChartRailProvider } from "./chart-rail";
 import { RemovePassButton } from "@/components/remove-pass-button";
@@ -467,6 +471,9 @@ export default async function SessionDetailPage({
         }
       : null;
   };
+  const lastCare = lastTreatment
+    ? ((await loadCareProvidedLabels(studio.id, [lastTreatment.session.id]).catch(() => null))?.get(lastTreatment.session.id) ?? null)
+    : null;
   const pointOfCareMemory = lastTreatment
     ? buildPointOfCareMemory({
         session: {
@@ -480,6 +487,7 @@ export default async function SessionDetailPage({
         skinHairNote: noteHead("skin_hair_analysis"),
         planAlreadyShown: fromLastVisit,
         supersededByEmptySession: lastTreatment.supersededByEmptySession,
+        careProvided: lastCare,
         hasLiveElectrolysisEntries:
           (lastTreatment.session.electrolysis_entries ?? []).some(
             (e) => e.deleted_at == null,
@@ -522,6 +530,7 @@ export default async function SessionDetailPage({
           timeFormat: resolveTimeFormat(studio),
         })
       : [];
+  const careProvided = await getCareProvided(studio.id, session.id).catch(() => "unavailable" as const);
 
   const [chartingInitialView, pinned, chartPayment] = await Promise.all([
     chartingViewForPage(async () => {
@@ -829,6 +838,28 @@ export default async function SessionDetailPage({
         )}
         <SessionPhotos clientId={id} photos={sessionPhotos} />
       </div>
+
+      {careProvided === "unavailable" && (
+        <section className="flex flex-col gap-1 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+          <h3 className="text-sm font-medium">Care provided</h3>
+          <p className="text-sm text-red-700 dark:text-red-400" role="alert" data-testid="care-provided-unavailable">
+            Care provided could not be loaded. Reload the page.
+          </p>
+        </section>
+      )}
+
+      {careProvided !== "unavailable" && (careProvided.shortcuts.length > 0 || careProvided.actions.length > 0) && (
+        <section className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
+          <CareProvided
+            sessionId={session.id}
+            clientId={id}
+            shortcuts={careProvided.shortcuts}
+            actions={careProvided.actions}
+            action={saveCareProvidedAction}
+            readOnly={isFinalized}
+          />
+        </section>
+      )}
 
       <section id="chart-next" className="flex flex-col gap-3 rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
         <div>
