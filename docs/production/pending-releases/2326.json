@@ -1,0 +1,8 @@
+{
+  "pr": 2326,
+  "runtime": true,
+  "migrations": ["supabase/migrations/0516_link_chart_to_appointment.sql"],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The chart screen change that calls link_chart_to_appointment needs 0516 applied first and includes the runtime link action.",
+  "release_receipt": "01-ops/2326-release-receipt.json"
+}

@@ -194,6 +194,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     listSelectableForCaller: "staff",
     lookupAreaCreateClaimAction: "staff",
   },
+  // Links a walk-in chart to a visit. The inline owner check runs before the command, and the command
+  // (link_chart_to_appointment, 0516) re-checks the owner in the server-derived studio.
+  "app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions.ts": {
+    linkChartToVisitAction: "owner(self)",
+  },
   "app/(app)/clients/[id]/sessions/[sessionId]/payment-actions.ts": {
     prepareSessionPaymentChargeAction: "owner(self)+admin",
     executeSessionPaymentChargeAction: "owner(self)+admin",
@@ -926,6 +931,7 @@ export const RPC_NAMES: readonly string[] = [
   "reconcile_bound_payment_event",
   "reconcile_my_pending_invitation",
   "record_adjusted_appointment_settlement",
+  "link_chart_to_appointment",
   "record_appointment_settlement",
   "record_block_machine_identity",
   "record_calendar_sync_result",
@@ -1229,6 +1235,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   reconcile_bound_payment_event: "--sD",
   reconcile_my_pending_invitation: "-usD,-u-D",
   record_adjusted_appointment_settlement: "-u-D",
+  link_chart_to_appointment: "-u-D",
   record_appointment_settlement: "-u-D",
   record_block_machine_identity: "-u-D",
   record_calendar_sync_result: "--sD",

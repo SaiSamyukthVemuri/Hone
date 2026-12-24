@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 358,
+    "count": 359,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "bc5b800580ce09bc8c251ae011e0d8e476fd5d0911a2c7a02fb9bfd66387d23e"
+    "sha256": "97357868816fbb477feff6e6bd20c95d0229f2a20747704ca2997f8260f2e467"
   },
   "public": {
     "tables": [
@@ -530,6 +530,7 @@
       "join_new_client_waitlist_with_sms_answer",
       "keep_waitlist_withdrawal",
       "latest_setup_for_client",
+      "link_chart_to_appointment",
       "link_first_visit_to_verified_client",
       "link_invited_membership",
       "link_waitlist_followup_appointment",
