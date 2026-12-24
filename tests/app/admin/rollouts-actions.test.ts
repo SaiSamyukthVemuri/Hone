@@ -138,8 +138,6 @@ describe("gates and render path", () => {
     const src = readFileSync("lib/rollouts/charting-rollout.ts", "utf8").replace(/\/\/.*$/gm, "");
     expect([...src.matchAll(/rpc\("(\w+)"/g)].map((m) => m[1])).toEqual(["platform_rollout_enabled_for"]);
     expect(src).not.toMatch(/\.(insert|update|upsert|delete)\(|set_platform_rollout|add_platform_rollout|remove_platform_rollout/);
-    const gate = readFileSync("lib/machines/xcell-registration-gate.ts", "utf8");
-    expect(gate).not.toMatch(/\.(insert|update|upsert|delete)\(|registerStudioMachine/);
   });
 });
 

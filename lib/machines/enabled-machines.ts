@@ -113,7 +113,9 @@ export function disabledInSettings(block: RecordedMachine, settings: StudioMachi
   return !settings.enabled.includes(model as StudioMachineSettings["enabled"][number]);
 }
 
+export const NO_MACHINE_READY = "This studio has no machine ready for charting yet.";
+
 export function machinePickerHint(input: { selectableCount: number; chosen: boolean; singleText: string | null; inventoryReason: string | null; legacyOffered: boolean }): string | undefined {
   if (input.legacyOffered || input.singleText !== null || input.selectableCount > 0 || input.chosen) return undefined;
-  return input.inventoryReason ?? "No verified machine is available for this studio yet.";
+  return input.inventoryReason ?? NO_MACHINE_READY;
 }

@@ -114,13 +114,7 @@ vi.mock("@/lib/machines/studio-machine-settings", async (orig) => ({
     };
   },
 }));
-const UNIT_DEFAULT = vi.hoisted(() => ({ value: null as string | null, failed: false }));
-vi.mock("@/lib/machines/studio-machine-rpc", () => ({
-  studioMachineRpc: async (fn: string) =>
-    fn !== "get_studio_default_machine" ? { data: null, error: null }
-      : UNIT_DEFAULT.failed ? { data: null, error: { code: "57014" } }
-      : { data: UNIT_DEFAULT.value ? [{ studio_id: "studio-fett", studio_machine_id: UNIT_DEFAULT.value }] : [], error: null },
-}));
+vi.mock("@/lib/machines/studio-machine-rpc", () => ({ studioMachineRpc: async () => ({ data: null, error: null }) }));
 const revalidatePathMock = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -246,8 +240,6 @@ beforeEach(() => {
   CLIENT_LAST.value = null;
   CLIENT_LAST.earlierVisit = false;
   CLIENT_LAST.namesNoMachine = false;
-  UNIT_DEFAULT.value = null;
-  UNIT_DEFAULT.failed = false;
   DB.rpcError = null;
   DB.selectError = null;
   DB.rowsFor = {};
@@ -304,7 +296,6 @@ describe("ownership cannot be submitted", () => {
   });
 
   it("each write action takes only what is being written", () => {
-    expect(actions.registerMachineAction.length).toBe(1);
     expect(actions.recordReadingsAction.length).toBe(1);
     expect(actions.retireMachineAction.length).toBe(1);
   });
@@ -384,13 +375,13 @@ describe("identity comes from the session, per call", () => {
     expect(ctx.remembered).toBeNull();
     expect(ctx.rememberedUnavailable).toBeNull();
     // And the inventory read failing is reported as unreadable, not as empty.
-    expect(ctx.inventoryReason).toMatch(/do not add a\s+duplicate/i);
+    expect(ctx.inventoryReason).toMatch(/reload the page to try again/i);
   });
 
   it("an empty studio is reported as empty, not unreadable", async () => {
     signIn("studio-fett", "pract-owner-a");
     const ctx = await actions.loadMachineSetupContext(ROUTE);
-    expect(ctx.inventoryReason).toMatch(/no machine registered yet/i);
+    expect(ctx.inventoryReason).toMatch(/no machine ready for charting yet/i);
   });
 
   it("only an owner may manage machines", async () => {
@@ -399,252 +390,6 @@ describe("identity comes from the session, per call", () => {
     signIn("studio-fett", "pract-owner-a", "owner");
     expect((await actions.loadMachineSetupContext(ROUTE)).canManageMachines).toBe(true);
   });
-});
-
-describe("registration refuses a profile the server does not offer", () => {
-  it("refuses an unauthenticated caller", async () => {
-    const r = await actions.registerMachineAction({
-      profileId: "synthetic:demo-multineedle",
-      displayName: "Room 1",
-    });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.code).toBe("unauthenticated");
-  });
-
-  it("refuses a BLOCKED real profile, so no model is activated by registering it", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    for (const id of [
-      "silhouettone:evolution-st-350",
-      "permanence-gemm:gemm-16",
-      "dectro-apilus:xcell",
-    ]) {
-      const r = await actions.registerMachineAction({
-        profileId: id,
-        displayName: "Room 1",
-      });
-      expect(r.ok, `${id} must not be registerable`).toBe(false);
-      if (!r.ok) expect(r.error).toMatch(/after its evidence review/i);
-    }
-    // Nothing reached the database.
-    expect(DB.calls).toEqual([]);
-  });
-
-  it("refuses an invented profile id", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    const r = await actions.registerMachineAction({
-      profileId: "acme:whatever",
-      displayName: "Room 1",
-    });
-    expect(r.ok).toBe(false);
-    expect(DB.calls).toEqual([]);
-  });
-
-  it("refuses an empty or over-long name before any write", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    for (const name of ["", "   ", "x".repeat(81)]) {
-      const r = await actions.registerMachineAction({
-        profileId: "synthetic:demo-multineedle",
-        displayName: name,
-      });
-      expect(r.ok).toBe(false);
-    }
-    expect(DB.calls).toEqual([]);
-  });
-
-  it("takes the contract VERSION from the server catalogue, never the client", () => {
-    // A client-supplied version could register a unit against a contract that
-    // does not exist, and every later reading would cite it.
-    const body = CODE.slice(CODE.indexOf("export async function registerMachineAction"));
-    expect(body).toContain("profileVersion: profile.version");
-    expect(body).not.toMatch(/profileVersion: input\./);
-  });
-});
-
-describe("the studio's one xCell: registration of the xCell Pur unit (HON-71)", () => {
-  const PUR = "dectro-apilus:xcell-pur";
-  const published = (modes: string[]) => modes.map((m) => ({ mode_key: m, machine_profile_version: 1 }));
-  const purRow = (over: Record<string, unknown> = {}) => ({
-    id: "22222222-2222-4222-8222-222222222222", studio_id: "studio-fett", machine_profile_id: PUR, machine_profile_version: 1,
-    display_name: "Dectro xCell", installed_options: [], retired_at: null, ...over,
-  });
-  const wrote = () => DB.calls.some((c) => c.fn === "register_studio_machine");
-  const LISTED_STUDIO = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"; // synthetic
-  const OTHER_STUDIO = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"; // synthetic
-  beforeEach(() => { ROLLOUT.value = "on"; }); // the cases below are about the registration rules; the gate cases set their own value
-
-  it("registers it through the existing owner command once its contract is published and the studio has none", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "33333333-3333-4333-8333-333333333333";
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: true, machineId: "33333333-3333-4333-8333-333333333333" });
-    expect(wrote()).toBe(true);
-  });
-
-  it("UNPUBLISHED stays unregisterable: no contract rows, no write", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = [];
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/No published field contract/);
-    expect(wrote()).toBe(false);
-  });
-
-  it("a SECOND registration is refused with a clear message, and nothing is written", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [purRow()];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "xCell second room" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/already has its Apilus xCell Pur registered/);
-    expect(wrote()).toBe(false);
-  });
-
-  it("an unreadable inventory refuses too (it cannot be shown that none exists)", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.errorFor.studio_machines = { message: "connection reset" };
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    expect(wrote()).toBe(false);
-  });
-
-  it("a RETIRED xCell does not block a new one (the inventory read excludes retired units)", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = []; // listStudioMachines filters retired units in SQL
-    DB.rpcResult = "44444444-4444-4444-8444-444444444444";
-    expect((await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" })).ok).toBe(true);
-  });
-
-  it("the guard is specific to the xCell: another model's registration is not blocked by an existing xCell", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]).map((r) => ({ ...r, machine_profile_version: 3 }));
-    DB.rowsFor.studio_machines = [purRow()];
-    DB.rpcResult = "55555555-5555-4555-8555-555555555555";
-    const r = await actions.registerMachineAction({ profileId: "dectro-apilus:senior-3g", displayName: "Room 2" });
-    expect(r.ok).toBe(true);
-  });
-
-  it("the xCell's name is FIXED: a posted name is ignored, so the unique name index is the atomic one-per-studio guarantee", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "88888888-8888-4888-8888-888888888888";
-    expect((await actions.registerMachineAction({ profileId: PUR, displayName: "Room 4 laser" })).ok).toBe(true);
-    const call = DB.calls.find((c) => c.fn === "register_studio_machine");
-    expect(call?.args.p_display_name).toBe("Dectro xCell");
-  });
-  it("RACE: two owner tabs both pass the inventory read; the second insert hits the unique name index and gets the same clear message", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = []; // both tabs saw none
-    DB.rpcError = { message: 'duplicate key value violates unique constraint "studio_machines_studio_display_name_uniq"', code: "23505" };
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "rejected", error: "This studio already has its Apilus xCell Pur registered." });
-  });
-  it("RACE: an UNRELATED unique violation (23505 on another constraint) or a matching message without the code is NOT disguised", async () => {
-    for (const err of [
-      { message: 'duplicate key value violates unique constraint "some_other_uniq"', code: "23505" },
-      { message: 'duplicate key value violates unique constraint "studio_machines_studio_display_name_uniq"', code: "42501" },
-      { message: "already exists" },
-    ]) {
-      signIn("studio-fett", "pract-owner-a");
-      DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-      DB.rowsFor.studio_machines = [];
-      DB.rpcError = err;
-      const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-      expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.error).not.toBe("This studio already has its Apilus xCell Pur registered.");
-    }
-  });
-  it("RACE: another database error on the xCell is NOT disguised as 'already registered'", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcError = { message: "Only the studio owner may register a machine.", code: "42501" };
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/Only the studio owner/);
-  });
-  it("a non-xCell model keeps the name the owner typed", async () => {
-    signIn("studio-fett", "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]).map((r) => ({ ...r, machine_profile_version: 3 }));
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "99999999-9999-4999-8999-999999999999";
-    await actions.registerMachineAction({ profileId: "dectro-apilus:senior-3g", displayName: "Room 2" });
-    expect(DB.calls.find((c) => c.fn === "register_studio_machine")?.args.p_display_name).toBe("Room 2");
-  });
-  it("ROLLOUT GATE: off means nobody, and the refusal is the generic one, before any contract or inventory read", async () => {
-    ROLLOUT.value = "off";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = []; // unpublished too: the generic gate message must win, so the gate ran first
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) {
-      expect(r.error).toMatch(/not offered yet/);
-      expect(r.error).not.toMatch(/No published field contract|allowlist|studio/i);
-    }
-    expect(wrote()).toBe(false);
-  });
-  it("ROLLOUT GATE: a studio the rollout is OFF for is refused by the action even though the form was forged and the contract is published", async () => {
-    ROLLOUT.value = "off";
-    signIn(OTHER_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/not offered yet/);
-    expect(wrote()).toBe(false);
-  });
-  it("ROLLOUT GATE: a studio the rollout is ON for may register it", async () => {
-    ROLLOUT.value = "on";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "66666666-6666-4666-8666-666666666666";
-    expect((await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" })).ok).toBe(true);
-  });
-  it("ROLLOUT GATE: an unpublished contract is refused even when the rollout is on", async () => {
-    ROLLOUT.value = "on";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = [];
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r.ok).toBe(false);
-    if (!r.ok) expect(r.error).toMatch(/No published field contract/);
-  });
-  it("ROLLOUT GATE: another model is not affected by the gate (3G registers with the gate unset)", async () => {
-    ROLLOUT.value = "off";
-    signIn(OTHER_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["flash", "microflash", "multiplex", "blend", "omniblend", "multiblend", "electrolysis"]).map((r) => ({ ...r, machine_profile_version: 3 }));
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "77777777-7777-4777-8777-777777777777";
-    expect((await actions.registerMachineAction({ profileId: "dectro-apilus:senior-3g", displayName: "Room 2" })).ok).toBe(true);
-  });
-  it("ROLLOUT OFF: the xCell is refused with the generic not-offered message and nothing is written", async () => {
-    ROLLOUT.value = "off";
-    signIn(OTHER_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "rejected" });
-    if (!r.ok) expect(r.error).toMatch(/not offered yet/);
-    expect(wrote()).toBe(false);
-  });
-  it("ROLLOUT READ FAILED: a retryable refusal that is NOT 'not offered', and nothing is written", async () => {
-    ROLLOUT.value = "error";
-    signIn(LISTED_STUDIO, "pract-owner-a");
-    DB.rowsFor.machine_profile_mode_contract = published(["multiplex"]);
-    DB.rowsFor.studio_machines = [];
-    const r = await actions.registerMachineAction({ profileId: PUR, displayName: "Dectro xCell" });
-    expect(r).toMatchObject({ ok: false, code: "unknown" });
-    if (!r.ok) expect(r.error).toMatch(/try again/i);
-    expect(wrote()).toBe(false);
-  });
-
 });
 
 describe("the prior-setup read is scoped to the ROUTE CLIENT, not the studio", () => {
@@ -782,26 +527,6 @@ describe("a 3G first-slice mode is offered, and saved, only once its contract is
     expect(juniorModes(ctx)).toEqual([]);
     const pur = (c: readonly { profileId: string }[]) => c.filter((p) => p.profileId === "dectro-apilus:xcell-pur");
     expect(pur(ctx.catalogue)).toEqual(pur(synthetic.catalogueForRuntime()));
-  });
-
-  it("REGISTRATION before publication: a Junior registers on its three published modes; with none published, or a failed read, it is refused", async () => {
-    // The code is live before the two new Junior contracts (published-offer.ts), so registration must not demand them (Codex P2 on #1780).
-    const register = () => actions.registerMachineAction({ profileId: JUN, displayName: "Room 3" });
-    const wrote = () => DB.calls.filter((c) => c.fn === "register_studio_machine");
-    signIn("studio-fett", "pract-owner-a", "owner");
-    DB.rowsFor.studio_machines = [];
-    DB.rpcResult = "88888888-8888-4888-8888-888888888888";
-    contract("blend", "electrolysis", "flash");
-    const ok = await register();
-    expect(ok.ok, ok.ok ? "" : ok.error).toBe(true);
-    expect(wrote()).toHaveLength(1);
-    contract();
-    const none = await register();
-    expect(none.ok).toBe(false);
-    expect(none.ok ? "" : none.error).toMatch(/No published field contract covers/);
-    DB.errorFor.machine_profile_mode_contract = { message: "read failed" };
-    expect((await register()).ok).toBe(false);
-    expect(wrote(), "neither refusal reached the database").toHaveLength(1);
   });
 
   it("the SAVE path refuses an unpublished mode before anything is sent, and sends once it is published", async () => {
@@ -2833,9 +2558,6 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       SWITCH.value = { available: true, enabled: true };
       const xcellDefault = await actions.loadMachineSetupContext(NEW_SETUP);
       expect([xcellDefault.defaultMachine, xcellDefault.manualMachineOnly], "with the xCell default, nothing is chosen in its place").toEqual([null, true]);
-      UNIT_DEFAULT.value = SENIOR_ID;
-      const stored = await actions.loadMachineSetupContext(NEW_SETUP);
-      expect([stored.defaultMachine, stored.manualMachineOnly], "a stored Senior never outranks the xCell default").toEqual([null, true]);
     });
     it("no registered unit: new areas start on xCell Pur, for a new studio, one with xCell areas and one whose older areas stored only a mode", async () => {
       for (const [standing, last] of [["none", null], ["used", null], ["none", { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }]] as const) {
@@ -2891,24 +2613,11 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, null, true]);
       expect((await actions.loadMachineSetupContext(EXISTING)).manualMachineOnly).toBe(false);
     });
-    it("two Seniors of the default model: the stored unit decides, and without a readable one the practitioner chooses", async () => {
-      const ROOM_1 = "11111111-1111-4111-8111-111111111111";
-      arrange([seniorRow({ id: ROOM_1, display_name: "Room 1 Senior" }), seniorRow()]);
+    it("two Seniors of the default model: the practitioner chooses", async () => {
+      arrange([seniorRow({ id: "11111111-1111-4111-8111-111111111111", display_name: "Room 1 Senior" }), seniorRow()]);
       SWITCH.value = { available: true, enabled: true, seniorDefault: true };
-      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "nothing stored").toBeNull();
-      UNIT_DEFAULT.value = SENIOR_ID;
-      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toEqual(SENIOR);
-      expect((await actions.loadMachineSetupContext(EXISTING)).defaultMachine, "an existing area takes no default").toBeNull();
-      UNIT_DEFAULT.failed = true;
-      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine).toBeNull();
-      UNIT_DEFAULT.failed = false;
-      arrange([purRow(), seniorRow({ id: ROOM_1, display_name: "Room 1 Senior" }), seniorRow()]);
-      SWITCH.value = { available: true, enabled: true, seniorDefault: true };
-      UNIT_DEFAULT.value = PUR_UNIT_ID;
-      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "a stored unit of another model decides nothing").toBeNull();
-      SWITCH.value = { available: false };
-      UNIT_DEFAULT.value = SENIOR_ID;
-      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "without the switches there is no default model").toBeNull();
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, false]);
     });
     it("an xCell area charted earlier in this visit carries to the next area, also beside a registered Senior", async () => {
       arrange([seniorRow()]);
@@ -2930,27 +2639,17 @@ describe("loadMachineSetupContext and the platform rollout", () => {
     });
   });
 
-  it("two xCell Pur units with the xCell as default: the ordinary xCell choice opens and MultiPlex binds the stored unit, not the lower id (HON-129)", async () => {
+  it("two xCell Pur units: the ordinary xCell choice opens and MultiPlex stays on the unit already used in this visit", async () => {
     signIn("studio-fett", "pract-owner-a");
     HISTORY.value = true; ROLLOUT.value = "on";
     const ROOM_2 = "33333333-3333-4333-8333-333333333333";
     DB.rowsFor.machine_profile_mode_contract = [{ mode_key: "multiplex", machine_profile_version: 1 }];
     DB.rowsFor.studio_machines = [purRow(), purRow({ id: ROOM_2, display_name: "Room 2 xCell" })];
-    UNIT_DEFAULT.value = ROOM_2;
-    for (const [sw, bound] of [[{ available: false }, PUR_UNIT_ID], [{ available: true, enabled: true }, ROOM_2]] as const) {
-      SWITCH.value = sw;
-      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
-      expect(ctx.legacyMachine).not.toBeNull();
-      expect(ctx.defaultMachine, "a native xCell pick is hidden from the picker and has no mode controls").toEqual({ kind: "legacy" });
-      expect(ctx.multiplexRoute).toEqual({ deviceId: bound, modeKey: "multiplex", unspecified: false });
-    }
-    CLIENT_LAST.value = { profileId: "dectro-apilus:xcell-pur", deviceId: PUR_UNIT_ID, modeKey: "multiplex" };
-    expect((await actions.loadMachineSetupContext(NEW_SETUP)).multiplexRoute?.deviceId, "a unit already used in this visit stays the visit's unit").toBe(PUR_UNIT_ID);
-    CLIENT_LAST.value = null;
-    HISTORY.value = false; SWITCH.value = { available: false };
-    const native = await actions.loadMachineSetupContext(NEW_SETUP);
-    expect(native.legacyMachine).toBeNull();
-    expect(native.defaultMachine, "without the switches there is no default model, so nothing is stored for it").toBeNull();
+    SWITCH.value = { available: true, enabled: true };
+    const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+    expect(ctx.defaultMachine, "a native xCell pick is hidden from the picker and has no mode controls").toEqual({ kind: "legacy" });
+    CLIENT_LAST.value = { profileId: "dectro-apilus:xcell-pur", deviceId: ROOM_2, modeKey: "multiplex" };
+    expect((await actions.loadMachineSetupContext(NEW_SETUP)).multiplexRoute).toEqual({ deviceId: ROOM_2, modeKey: "multiplex", unspecified: false });
   });
 
   it("a FAILED rollout read for a studio with legacy history gives no route, withholds the legacy offer and returns the retryable message", async () => {

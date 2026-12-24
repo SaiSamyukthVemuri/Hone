@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  PICK_ANOTHER_DEFAULT,
+  NO_DEFAULT,
   chooseDefault,
   draftsEqual,
   machineAvailability,
@@ -13,18 +13,17 @@ const SEN = "dectro-apilus:senior-3g";
 const JUN = "dectro-apilus:junior-3g";
 
 describe("the Machines draft", () => {
-  it("turning off the default is refused with 'Pick another default first' and changes nothing; the default never moves on its own", () => {
-    const d = { enabled: [PUR, SEN], defaultModel: SEN };
-    const r = toggleMachine(d, SEN, false);
-    expect(r.refused).toBe(PICK_ANOTHER_DEFAULT);
-    expect(PICK_ANOTHER_DEFAULT).toBe("Pick another default first.");
-    expect(r.draft).toEqual(d);
+  it("turning off the default leaves no default; no other machine is ever chosen for the owner", () => {
+    const off = toggleMachine({ enabled: [PUR, SEN], defaultModel: SEN }, SEN, false, SEN);
+    expect(off).toEqual({ enabled: [PUR], defaultModel: NO_DEFAULT });
+    expect(toggleMachine(off, JUN, true, SEN), "turning on another machine does not make it the default").toEqual({ enabled: [PUR, JUN], defaultModel: NO_DEFAULT });
+    expect(toggleMachine(off, SEN, true, SEN), "turning the saved default back on undoes the change").toEqual({ enabled: [PUR, SEN], defaultModel: SEN });
   });
   it("turning a machine that is not the default on or off changes only its switch", () => {
     const d = { enabled: [PUR], defaultModel: PUR };
-    const on = toggleMachine(d, SEN, true);
-    expect(on).toEqual({ draft: { enabled: [PUR, SEN], defaultModel: PUR }, refused: null });
-    expect(toggleMachine(on.draft, SEN, false)).toEqual({ draft: d, refused: null });
+    const on = toggleMachine(d, SEN, true, PUR);
+    expect(on).toEqual({ enabled: [PUR, SEN], defaultModel: PUR });
+    expect(toggleMachine(on, SEN, false, PUR)).toEqual(d);
   });
   it("the default can only be a machine that is on", () => {
     const d = { enabled: [PUR, SEN], defaultModel: PUR };

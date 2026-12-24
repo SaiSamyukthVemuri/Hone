@@ -9,8 +9,6 @@ const ALLOWED = new Set([
   "tests/app/charting-view-actions.test.ts",
   "tests/app/sessions/charting-view-page-wiring.test.ts",
   "tests/lib/charting/page-view.test.ts",
-  "lib/machines/xcell-registration-gate.ts",
-  "tests/lib/machines/xcell-registration-gate.test.ts",
   "tests/app/machines/machine-setup-actions.test.ts",
 ]);
 const IMPORTERS = new Set([

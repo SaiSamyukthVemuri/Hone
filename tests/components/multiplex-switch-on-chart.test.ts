@@ -257,3 +257,46 @@ describe("an area that is MultiPlex by its saved label only", () => {
     expect(area.updateTreatmentAreaWithEntryAction.mock.calls[0][0]).toMatchObject({ mode: "thermo", apilusModality: "Multiplex", energyLevel: 10, readings: { comments: "Label note", thermolysisIntensityPercent: 40 } });
   });
 });
+
+describe("what the leave question says after a machine was picked by hand", () => {
+  const ask = async () => {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/clients/c1";
+    await press(link);
+    link.remove();
+    return document.querySelector('[data-testid="confirm-dialog"]')?.textContent ?? "";
+  };
+
+  it("kept text is not called lost, and only the machine is to be chosen again", async () => {
+    await open([]);
+    await enter(notes(), "Synthetic note");
+    expect(await ask()).not.toMatch(/choose the machine again/);
+    await press(q("confirm-dialog-cancel"));
+    await press(q("machine-first-open"));
+    await enter(q("machine-select"), "legacy:xcell");
+    expect(q<HTMLSelectElement>("machine-select")!.value).toBe("legacy:xcell");
+    const text = await ask();
+    expect(text).toMatch(/This tab keeps them until you come back.*choose the machine again/);
+    expect(text).not.toMatch(/will be lost/);
+  });
+
+  it("while a save is unanswered the text is not called kept", async () => {
+    await open([]);
+    await enter(notes(), "Synthetic note");
+    await press(q("machine-first-open"));
+    await enter(q("machine-select"), "legacy:xcell");
+    area.createTreatmentAreaWithEntryAction.mockReturnValue(new Promise(() => undefined));
+    await press([...host.querySelectorAll("button")].find((b) => b.textContent === "Upper lip"));
+    await save();
+    expect(area.createTreatmentAreaWithEntryAction).toHaveBeenCalledTimes(1);
+    expect(await ask()).toMatch(/will be lost/);
+  });
+
+  it("a machine picked with nothing typed is not kept, so it is called lost", async () => {
+    await open([]);
+    await press(q("machine-first-open"));
+    await enter(q("machine-select"), "legacy:xcell");
+    expect(stored()).toEqual([]);
+    expect(await ask()).toMatch(/will be lost/);
+  });
+});

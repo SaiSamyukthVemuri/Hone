@@ -1,6 +1,5 @@
 "use server";
 
-import { machineModelLabel, XCELL_ONE_CHOICE_LABEL } from "@/lib/machines/display-name";
 import { revalidatePath } from "next/cache";
 import { readClientLastMachine } from "@/lib/sessions/client-last-machine";
 import { validateClientLastMachine } from "@/lib/machines/client-last-machine";
@@ -23,7 +22,6 @@ import { guardXcellRollout, submissionReceiptLookup } from "@/lib/machines/xcell
 import { validateSubmittedReadings } from "@/lib/machines/validate-submitted-readings";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
 import { gatedProfilesFor, offerPublishedModesOnly } from "@/lib/machines/published-offer";
-import { modesRequiredToRegister } from "@/lib/machines/listable-profiles";
 import {
   isMissingCommand,
   MACHINE_CHOICE_NOT_STORABLE_YET,
@@ -39,7 +37,6 @@ import { withholdXcellUnits } from "@/lib/machines/xcell-withhold";
 import { resolveXcellMultiplexOffer, type XcellModelSwitch, type XcellMultiplexRoute } from "@/lib/machines/xcell-route";
 import { readStudioMachineSwitches, type StudioMachineSettings } from "@/lib/machines/studio-machine-settings";
 import { applyEnabledMachines, enabledUnits, hasRegisteredUnit } from "@/lib/machines/enabled-machines";
-import { readStudioDefaultUnit, resolveStudioDefault, severalOfDefaultModel } from "@/lib/machines/studio-default-unit";
 import type { Preselect } from "@/lib/machines/preselect";
 import { listUnspecifiedMachines, unspecifiedDeviceFor } from "@/lib/machines/unspecified-machine";
 import {
@@ -58,7 +55,6 @@ import {
   recordSetupGroup,
   recordSetupSubmission,
   setupSubmissionExists,
-  registerStudioMachine,
   retireStudioMachine,
   type MachineDb,
   type ReadingInputRow,
@@ -77,9 +73,8 @@ import {
   type PersistenceCapability,
 } from "@/lib/machines/selection-store";
 import { listStudioDevices } from "@/lib/machines/studio-devices";
-import { xcellRegistrationState } from "@/lib/machines/xcell-registration-gate";
 import { readChartingRollout, ROLLOUT_UNAVAILABLE_MESSAGE, xcellRouteDecision } from "@/lib/rollouts/charting-rollout";
-import { listStudioMachines, machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
+import { machinesByIds, recordBlockMachineIdentity } from "@/lib/machines/machine-queries";
 import {
   assertSessionForClient,
   SessionLineageError,
@@ -237,14 +232,6 @@ export async function loadMachineSetupContext(input: {
     switches = null;
     switchesUnreadable = true;
   }
-  const defaultModel = switches?.defaultModel ?? null;
-  let defaultUnitId: string | null = null;
-  if (!input.blockId && severalOfDefaultModel(inventory.devices, defaultModel)) {
-    const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
-    const read = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
-    const stored = read.kind === "ok" ? read.unitId : null;
-    defaultUnitId = inventory.devices.find((d) => d.deviceId === stored && d.profileId === defaultModel)?.deviceId ?? null;
-  }
   const xcellSwitch: XcellModelSwitch = switches ? { available: true, enabled: switches.enabled.includes(XCELL_PUR_PROFILE_ID) } : { available: false };
   if (xcellSwitch.available && xcellSwitch.enabled && !legacyMachine) legacyMachine = legacyMachineOffer(catalogue);
   const xcellOffForNewArea = xcellSwitch.available && !xcellSwitch.enabled && !input.blockId;
@@ -297,7 +284,7 @@ export async function loadMachineSetupContext(input: {
     multiplexRoute = resolveXcellMultiplexOffer({
       switchState: xcellSwitch,
       clientLastUnitId,
-      designatedUnitIds: input.blockId ? [] : [visitLastMachine?.deviceId ?? null, defaultUnitId],
+      designatedUnitIds: input.blockId ? [] : [visitLastMachine?.deviceId ?? null],
       route: {
         savedUnitId,
         legacyOffered: legacyMachine !== null,
@@ -362,15 +349,6 @@ export async function loadMachineSetupContext(input: {
     isSelectable: (d) => selectableIds.has(d.deviceId),
   });
   if (!enabledOnly.legacyOffered) legacyMachine = null;
-  const defaultMachine = resolveStudioDefault({
-    creating: !input.blockId && !unreadable,
-    unitId: defaultUnitId,
-    defaultModel,
-    legacyOffered: legacyMachine !== null,
-    devices: enabledOnly.devices,
-    isSelectable: (d) => selectableIds.has(d.deviceId),
-    modelDefault: enabledOnly.defaultMachine,
-  });
 
   return {
     scope,
@@ -389,11 +367,11 @@ export async function loadMachineSetupContext(input: {
     unitNames,
     suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
-    manualMachineOnly: enabledOnly.manualOnly && defaultMachine === null,
+    manualMachineOnly: enabledOnly.manualOnly,
     legacyMachine,
     multiplexRoute,
     clientLastMachine: enabledOnly.clientLastMachine,
-    defaultMachine,
+    defaultMachine: enabledOnly.defaultMachine,
   };
 }
 
@@ -490,91 +468,6 @@ export async function recordBlockMachineIdentityAction(input: {
   }
 }
 
-const XCELL_ALREADY_REGISTERED = "This studio already has its Apilus xCell Pur registered.";
-
-export async function registerMachineAction(input: {
-  profileId: string;
-  displayName: string;
-  installedOptions?: string[];
-}): Promise<ActionResult & { machineId?: string }> {
-  const scope = await identity();
-  if (!scope) {
-    return { ok: false, code: "unauthenticated", error: "Sign in first." };
-  }
-
-  const profile = currentProfile(catalogueForRuntime(process.env, scope.studioId), input.profileId);
-  if (!profile || profile.availability !== "active") {
-    return {
-      ok: false,
-      code: "rejected",
-      error:
-        "That machine model is not offered yet. A model becomes available only after its evidence review.",
-    };
-  }
-
-  if (profile.profileId === XCELL_PUR_PROFILE_ID) {
-    const rollout = await xcellRegistrationState(scope.studioId);
-    if (rollout === "error") return { ok: false, code: "unknown", error: ROLLOUT_UNAVAILABLE_MESSAGE };
-    if (rollout !== "on") return { ok: false, code: "rejected", error: "That machine model is not offered yet. A model becomes available only after its evidence review." };
-  }
-
-  const name = input.displayName.trim();
-  if (name.length === 0 || name.length > 80) {
-    return {
-      ok: false,
-      code: "rejected",
-      error: "Give the machine a name between 1 and 80 characters.",
-    };
-  }
-
-  const db = await machineDb();
-
-  const published = await publishedModesFor(
-    db,
-    profile.profileId,
-    profile.version,
-  );
-  if (!published.ok) {
-    return { ok: false, code: "rejected", error: published.error };
-  }
-  const wanted = modesRequiredToRegister(profile, published.value);
-  const missing = wanted.length === 0 ? activeModes(profile).map((m) => m.key) : wanted.filter((m) => !published.value.includes(m));
-  if (missing.length > 0) {
-    return {
-      ok: false,
-      code: "rejected",
-      error:
-        `No published field contract covers ${machineModelLabel(profile)} ` +
-        `version ${profile.version} (${missing.join(", ")}). A machine cannot be ` +
-        `registered until its contract is published, because its settings could ` +
-        `not then be recorded.`,
-    };
-  }
-
-  if (profile.profileId === XCELL_PUR_PROFILE_ID) {
-    const existing = await listStudioMachines(db, scope.studioId);
-    if (!existing.ok) return { ok: false, code: "rejected", error: existing.error };
-    if (existing.value.some((m) => m.profileId === XCELL_PUR_PROFILE_ID)) {
-      return { ok: false, code: "rejected", error: XCELL_ALREADY_REGISTERED };
-    }
-  }
-
-  const isXcell = profile.profileId === XCELL_PUR_PROFILE_ID;
-  const made = await registerStudioMachine(db, {
-    studioId: scope.studioId,
-    profileId: profile.profileId,
-    profileVersion: profile.version,
-    displayName: isXcell ? XCELL_ONE_CHOICE_LABEL : name,
-    installedOptions: input.installedOptions ?? [],
-  });
-  if (!made.ok) {
-    if (isXcell && made.dbCode === "23505" && made.error.includes("studio_machines_studio_display_name_uniq")) return { ok: false, code: "rejected", error: XCELL_ALREADY_REGISTERED };
-    return { ok: false, code: "rejected", error: made.error };
-  }
-
-  return { ok: true, machineId: made.value };
-}
-
 export async function retireMachineAction(
   machineId: string,
 ): Promise<ActionResult> {
@@ -616,7 +509,7 @@ export async function recordReadingsAction(input: {
     return {
       ok: false,
       code: "rejected",
-      error: "That machine is not registered to this studio.",
+      error: "That machine is not available in this studio.",
     };
   }
   const rolloutOk = await guardXcellRollout(db, {
@@ -732,7 +625,7 @@ export async function recordSetupSubmissionAction(input: {
     return {
       ok: false,
       code: "rejected",
-      error: "That machine is not registered to this studio.",
+      error: "That machine is not available in this studio.",
     };
   }
   const rolloutOk = await guardXcellRollout(db, {

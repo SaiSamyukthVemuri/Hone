@@ -152,7 +152,7 @@ test("ONE tap goes from repeat-client chart to typing today's facts; setup copie
 test("a double tap on the fast path does not duplicate the copied setup @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);
@@ -172,7 +172,7 @@ test("a double tap on the fast path does not duplicate the copied setup @390px",
 test("the fast path refuses a source that changed under it, and writes nothing @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId, previousSessionId } =
     await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
@@ -209,7 +209,7 @@ test("the fast path refuses a source that changed under it, and writes nothing @
 test("a LOST COMMIT RESPONSE replays the same governed request instead of re-reading the target @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${todaySessionId}`;
@@ -286,7 +286,7 @@ test("a LOST COMMIT RESPONSE replays the same governed request instead of re-rea
 test("the retained Preview route still reviews and commits, and also lands in the editor @390px", async ({
   page,
 }) => {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { chartingView: "current" });
   const { clientId, todaySessionId } = await seedE2eRepeatClientTwoAreas(seed);
   await loginAsOwner(page, seed);
   await page.goto(`/clients/${clientId}/sessions/${todaySessionId}`);

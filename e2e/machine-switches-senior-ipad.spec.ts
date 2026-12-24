@@ -54,7 +54,9 @@ test("owner enables Senior 3G, makes it the default, charts and reopens it, then
   await saveMachines(page);
   expect((await sql(`select model_id from public.studio_machine_default where studio_id=$1`, [seed.studioId]))[0]).toEqual({ model_id: SEN });
   await toggle(page, SEN).click();
-  await expect(page.getByTestId("studio-machines-default-refusal"), "the default cannot be switched off").toHaveText("Pick another default first.");
+  await expect(page.getByTestId("studio-machines-default-needed")).toHaveText("Choose another default machine before saving.");
+  await expect(page.getByTestId("studio-machines-save")).toBeDisabled();
+  await page.getByTestId("studio-machines-discard").click();
   await expect(page.getByTestId(`studio-machine-switch-${SEN}`)).toBeChecked();
   await openNewArea(page, clientId, sessionId);
   await expect(page.getByTestId("machine-chosen")).toContainText("Apilus Senior 3G", { timeout: T });
