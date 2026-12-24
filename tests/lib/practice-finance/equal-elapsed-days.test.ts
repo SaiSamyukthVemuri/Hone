@@ -97,6 +97,21 @@ describe("the Books overview on 24 December", () => {
     expect(later.revenueChangeBp).toBe(-669);
   });
 
+  it("hides last year and says which month is the reason when a month is only known as a whole", () => {
+    const wholeOnly = (month: string) => ({ months: revenue.months.map((m) => (m.month === month ? { ...m, status: "month_only" as const } : m)), entries: revenue.entries.filter((e) => !e.date.startsWith(month)) });
+    const running = ok({ revenue: wholeOnly("2026-12") });
+    expect(running.current.netRevenueCents).toBe(747000);
+    expect(running).toMatchObject({ elapsed: null, lastYear: null, revenueYoyBp: null, knownWholeOnly: ["2026-12"] });
+    expect(running.trend[1]).toMatchObject({ revenueCents: 747000, lastYearRevenueCents: 500000, later: { after: today, cents: null } });
+    expect(ok({ revenue: wholeOnly("2025-12") })).toMatchObject({ lastYear: null, knownWholeOnly: ["2025-12"] });
+    expect(ok().knownWholeOnly).toEqual([]);
+  });
+
+  it("hides last year when the days so far and the whole month have different tax bases", () => {
+    const entries = [...revenue.entries.map((e) => ({ ...e, taxCollectedCents: e.date.startsWith("2026-12") ? 0 : null })), paid("2026-12-29", 100000)];
+    expect(ok({ revenue: { ...revenue, entries } })).toMatchObject({ elapsed: null, lastYear: null, revenueYoyBp: null });
+  });
+
   it("gives no percentage when the earlier month has only a whole-month figure", () => {
     const months = revenue.months.map((m) => (m.month === "2026-11" ? { ...m, status: "month_only" as const } : m));
     const o = ok({ revenue: { months, entries: revenue.entries.filter((e) => !e.date.startsWith("2026-11")) } });
