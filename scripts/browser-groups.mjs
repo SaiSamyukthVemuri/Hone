@@ -54,6 +54,7 @@ export const BROWSER_GROUPS = {
       "dashboard-selected-day-prep.spec.ts",
       "dashboard-all-pinned-notes.spec.ts",
       "dashboard-closed-row.spec.ts",
+      "dashboard-panels-and-birthdays.spec.ts",
       "dashboard-last-treatment-closed.spec.ts",
       "dashboard-visit-card-actions.spec.ts",
       "dashboard-phone-overflow.spec.ts",
