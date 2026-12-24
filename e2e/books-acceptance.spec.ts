@@ -241,7 +241,10 @@ test("the business figures agree: equal days beside last year, waived visits out
   await visit(first, "11:00", null, "waived", 8000);
   await visit(last, "09:00", service!.id, "paid_cash", 40000);
   await visit(lastYear(first), "09:00", service!.id, "paid_cash", 50000);
-  await visit(monthEnd(lastYear(first).slice(0, 7)), "09:00", service!.id, "paid_cash", 30000);
+  const lastYearEnd = monthEnd(lastYear(first).slice(0, 7));
+  // Constraint: on 28 February of a leap year, last year's month has no later day to leave out.
+  const sameWholeMonth = lastYear(today) === lastYearEnd;
+  if (!sameWholeMonth) await visit(lastYearEnd, "09:00", service!.id, "paid_cash", 30000);
   const days = rangeText({ start: first, end: today });
   const daysLastYear = rangeText({ start: lastYear(first), end: lastYear(today) });
   const main = page.locator("main");
@@ -259,7 +262,7 @@ test("the business figures agree: equal days beside last year, waived visits out
   await noHorizontalScroll(page, "Year over year");
 
   await tab(page, "Profit and loss");
-  await expect(page.locator("thead th")).toHaveText(["Line", "Total", `Up to today${days}`, `Same days last year${daysLastYear}`]);
+  await expect(page.locator("thead th")).toHaveText(["Line", "Total", `Up to today${days}`, `${sameWholeMonth ? "Same period last year" : "Same days last year"}${daysLastYear}`]);
   await expect(page.locator("tbody tr").filter({ hasText: /^Net revenue/ }).locator("td")).toHaveText(["$900.00", "$500.00", "$500.00"]);
   await noHorizontalScroll(page, "Profit and loss");
   await axe(page, "Profit and loss with equal days");
