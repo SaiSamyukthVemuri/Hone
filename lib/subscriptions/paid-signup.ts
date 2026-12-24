@@ -1,13 +1,16 @@
 import {
   planForPriceId,
   PLANS,
+  resolvePlanPriceId,
   type SubscriptionEnv,
 } from "./plans";
 import { isUserId, decideBillingEvent } from "./webhook";
 import { matchesBillingMode } from "./billing-mode";
 import type { BillingStripeClient, createBillingStripeClient } from "./billing-client";
-import type { BillingOperatorAlert, UnappliedInvoiceReason } from "./paid-studio-alert";
+import { checkInvoice, type InvoiceRefusal } from "./invoice-check";
+import { invoiceRefusalAlert, taxConcernAlert, type BillingOperatorAlert, type UnappliedInvoiceReason } from "./paid-studio-alert";
 import type { RenewalVoidScope } from "./renewal-voids";
+import { acceptTaxEvent, checkFirstTaxWasAnnounced, isTaxEvent, keepTaxOn, type TaxWatch } from "./tax-watch";
 
 type Client = ReturnType<typeof createBillingStripeClient>;
 export type PaidInvoiceCommand = {
@@ -45,6 +48,7 @@ export type BillingInvoiceHooks = {
   recordSchedule?: (command: ScheduleCommand) => Promise<boolean>;
   reportUnrecognized?: (alert: BillingOperatorAlert) => Promise<boolean>;
   reconcileVoids?: (scope: RenewalVoidScope) => Promise<void>;
+  tax?: TaxWatch;
 };
 
 export async function acceptBillingInvoice(
@@ -56,7 +60,7 @@ export async function acceptBillingInvoice(
   apply: (command: PaidInvoiceCommand) => Promise<string>,
   hooks: BillingInvoiceHooks = {},
 ): Promise<number> {
-  const { recordCancellation, recordSchedule, reportUnrecognized, reconcileVoids } = hooks;
+  const { recordCancellation, recordSchedule, reportUnrecognized, reconcileVoids, tax } = hooks;
   let event;
   try {
     event = client.constructEvent(raw, signature);
@@ -99,6 +103,11 @@ export async function acceptBillingInvoice(
       });
       if (recorded === false) unmatched("billing_cancel_schedule_unmatched", attempt, sub.id);
     }
+    if (tax && sub.id === event.object.id && sub.automatic_tax.disabled_reason) await keepTaxOn(sub, event.id, tax);
+    return 200;
+  }
+  if (tax && isTaxEvent(event)) {
+    await acceptTaxEvent(event, tax);
     return 200;
   }
   if (event.type !== "invoice.paid" && event.type !== "invoice.payment_failed")
@@ -116,37 +125,29 @@ export async function acceptBillingInvoice(
   const subscription = await client.retrieveSubscription(invoice.subscription);
   const attempt = subscription.metadata.hone_attempt_id;
   const plan = planForPriceId(invoice.price ?? "", env);
-  const firstOrRenewal = invoice.reason === "subscription_create" || invoice.reason === "subscription_cycle";
-  // Constraint: a paid invoice Hone does not apply leaves no row, so the stored alert is its only record.
-  const acknowledge = async (reason: UnappliedInvoiceReason): Promise<number> => {
-    if (invoice.status !== "paid" || !firstOrRenewal || !reportUnrecognized) return 200;
-    const stored = await reportUnrecognized({
-      event: "paid_invoice_not_applied_for_operator",
-      stripeEventId: event.id,
-      details: { attempt_id: attempt && isUserId(attempt) ? attempt : null, subscription_id: subscription.id, invoice_id: invoice.id, reason },
-    });
+  const failedRenewal =
+    event.type === "invoice.payment_failed" &&
+    invoice.reason === "subscription_cycle" &&
+    (invoice.status === "open" || invoice.status === "uncollectible");
+  const paidByOwner =
+    invoice.status === "paid" && (invoice.reason === "subscription_create" || invoice.reason === "subscription_cycle");
+  // Constraint: an invoice Hone does not apply leaves no row, so the stored alert is its only record.
+  const refuse = async (reason: InvoiceRefusal | UnappliedInvoiceReason): Promise<number> => {
+    if (!reportUnrecognized || !(paidByOwner || failedRenewal)) return 200;
+    const stored = await reportUnrecognized(invoiceRefusalAlert(event.id, reason, failedRenewal, {
+      attempt_id: attempt && isUserId(attempt) ? attempt : null, subscription_id: subscription.id, invoice_id: invoice.id,
+    }));
     return stored ? 200 : 503;
   };
-  if (
-    !attempt ||
-    !isUserId(attempt) ||
-    subscription.id !== invoice.subscription ||
-    !invoice.customer ||
-    subscription.customer !== invoice.customer
-  )
-    return plan || (attempt && isUserId(attempt)) ? acknowledge("subscription_not_recognized") : 200;
-  const unrecognized = !plan ? "unrecognized_price" : invoice.currency !== "usd" ? "unrecognized_currency"
-    : invoice.total !== PLANS[plan].unitAmount ? "unrecognized_amount" : null;
-  if (unrecognized) {
-    if (invoice.status !== "paid" || !firstOrRenewal || !reportUnrecognized) return 200;
-    const stored = await reportUnrecognized({
-      event: "paid_invoice_unrecognized_for_operator",
-      stripeEventId: event.id,
-      details: { attempt_id: attempt, subscription_id: subscription.id, invoice_id: invoice.id, reason: unrecognized },
-    });
-    return stored ? 200 : 503;
-  }
-  if (!plan) return 200;
+  if (!attempt || !isUserId(attempt)) return plan ? refuse("subscription_not_recognized") : 200;
+  const verdict = checkInvoice(invoice, {
+    live: event.livemode,
+    subscription: subscription.id,
+    customer: subscription.customer,
+    terms: plan && { price: resolvePlanPriceId(plan, env) ?? "", currency: PLANS[plan].currency, amount: PLANS[plan].unitAmount, discount: 0 },
+  });
+  if (!verdict.ok) return refuse(verdict.reason);
+  if (!plan || !invoice.customer) return 200;
   const decision = decideBillingEvent({
     event,
     subscription,
@@ -159,11 +160,8 @@ export async function acceptBillingInvoice(
   });
   if (decision.kind !== "apply" || !matchesBillingMode(env, subscription.items[0].price.livemode) ||
       (invoice.reason === "subscription_create" && decision.entitlement.plan !== plan))
-    return acknowledge("subscription_not_recognized");
-  const paid =
-    invoice.status === "paid" &&
-    invoice.amountPaid === invoice.total &&
-    invoice.collected === invoice.total;
+    return refuse("subscription_not_recognized");
+  const paid = verdict.settled;
   let kind: PaidInvoiceCommand["p_kind"];
   if (
     invoice.reason === "subscription_create" &&
@@ -173,16 +171,12 @@ export async function acceptBillingInvoice(
     kind = "initial_paid";
   else if (invoice.reason === "subscription_cycle" && paid)
     kind = "renewal_paid";
-  else if (
-    invoice.reason === "subscription_cycle" &&
-    (invoice.status === "open" || invoice.status === "uncollectible") &&
-    event.type === "invoice.payment_failed"
-  )
+  else if (failedRenewal)
     kind = "renewal_failed";
   else if (invoice.reason === "subscription_create" && paid && subscription.status === "incomplete") return 503;
-  else return acknowledge(paid ? "subscription_status" : "not_fully_collected");
+  else return refuse(paid ? "subscription_status" : "not_fully_collected");
   const restart = subscription.metadata.hone_restart_id;
-  if (restart && !isUserId(restart)) return acknowledge("restart_not_recognized");
+  if (restart && !isUserId(restart)) return refuse("restart_not_recognized");
   const result = await apply({
     ...(restart ? { p_restart: restart } : {}),
     p_event: event.id,
@@ -196,11 +190,21 @@ export async function acceptBillingInvoice(
     p_event_at: new Date(event.created * 1000).toISOString(),
   });
   if (result === "retry_after_initial") return 503;
-  // Constraint: a "duplicate" can be a retry that failed after the renewal was stored, so run this again.
+  // Constraint: also for a "duplicate" (a retry), and before tax, because this can unlock a paid studio.
   if (reconcileVoids && kind !== "initial_paid" && (result === "recorded" || result === "duplicate")) {
     await reconcileVoids({
       attempt, subscription: subscription.id, customer: invoice.customer, eventId: event.id, live: invoice.live,
     });
+  }
+  if (verdict.concern && kind !== "renewal_failed" && reportUnrecognized) {
+    const noted = await reportUnrecognized(taxConcernAlert(event, verdict.concern, {
+      attempt_id: attempt, subscription_id: subscription.id, invoice_id: invoice.id,
+    }));
+    if (!noted) return 503;
+  }
+  if (tax && verdict.concern?.kind === "tax_off" && kind !== "renewal_failed") await keepTaxOn(subscription, event.id, tax);
+  if (tax && kind === "renewal_paid" && (result === "recorded" || result === "duplicate")) {
+    await checkFirstTaxWasAnnounced(invoice, attempt, event.id, tax);
   }
   if (kind === "initial_paid" && (recordSchedule || recordCancellation)) {
     const current = await client.retrieveSubscription(subscription.id);

@@ -8,6 +8,7 @@ import type {
   BillingSubscription,
   CreateCheckoutSessionParams,
 } from "@/lib/subscriptions/billing-client";
+import type { BillingInvoice } from "@/lib/subscriptions/invoice-check";
 import type { SubscriptionEnv } from "@/lib/subscriptions/plans";
 
 export const SOLO_PRICE = "price_testSolo123";
@@ -31,7 +32,35 @@ export function price(over: Partial<BillingPrice> = {}): BillingPrice {
     livemode: false,
     recurring: { interval: "month", interval_count: 1 },
     currency_options: ["usd"],
+    tax_behavior: "exclusive",
+    product_tax_code: "txcd_10103001",
     ...over,
+  };
+}
+
+/** What Stripe puts on an invoice with one price, no discount and no credit, in a place without sales tax. */
+export function untaxed(subtotal = 4900) {
+  return {
+    subtotal, discount: 0, taxes: [{ amount: 0, behavior: "exclusive", reason: "not_subject_to_tax" }] as BillingInvoice["taxes"],
+    total: subtotal,
+    automaticTax: { enabled: true, status: "complete" } as BillingInvoice["automaticTax"],
+    place: { country: "US", state: "OR" } as BillingInvoice["place"],
+    creditUsed: 0, creditNotes: 0, amountPaid: subtotal, collected: subtotal,
+  };
+}
+
+/** The same invoice after automatic tax was switched off for the subscription. */
+export function taxOff(subtotal = 4900) {
+  return { ...untaxed(subtotal), taxes: [], automaticTax: { enabled: false, status: null } };
+}
+
+/** The same invoice with tax on top: one exclusive tax line per amount, paid in full. */
+export function taxed(subtotal: number, amounts: number[], reason = "standard_rated") {
+  const total = subtotal + amounts.reduce((sum, part) => sum + part, 0);
+  return {
+    ...untaxed(subtotal), total, amountPaid: total, collected: total,
+    taxes: amounts.map((amount) => ({ amount, behavior: "exclusive", reason })),
+    place: { country: "CA", state: "ON" },
   };
 }
 
@@ -48,6 +77,8 @@ export function subscription(
     cancel_at_period_end: false,
     cancel_at: null,
     cancellation_reason: null,
+    automatic_tax: { enabled: true, disabled_reason: null },
+    latest_invoice: "in_last",
     metadata: { hone_user_id: "11111111-1111-4111-8111-111111111111", hone_plan: "solo" },
     items: [
       {

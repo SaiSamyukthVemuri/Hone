@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 import { unstable_doesMiddlewareMatch } from "next/experimental/testing/server";
+import { createRequire } from "node:module";
 import { renderToReadableStream } from "react-dom/server";
-import type { ReactElement } from "react";
+import { createElement, type ReactElement } from "react";
+import type { AppRouterInstance } from "next/dist/shared/lib/app-router-context.shared-runtime";
 
 // SEC-002 request level: a document request and an RSC request for every
 // /admin page that reads through the service-role client, for an ordinary
@@ -25,6 +27,10 @@ import type { ReactElement } from "react";
 // response it produces must not contain the marker. The admin control proves
 // the counter and the marker are live (both observed on the same harness).
 
+// Next's own require hook, loaded by the middleware helper, answers this path with the context that useRouter reads.
+const { AppRouterContext } = createRequire(import.meta.url)("next/dist/shared/lib/app-router-context.shared-runtime") as
+  typeof import("next/dist/shared/lib/app-router-context.shared-runtime");
+
 const PRIVILEGED = "PRIVILEGED-SENTINEL-7f3a";
 
 const h = vi.hoisted(() => ({
@@ -45,6 +51,21 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   },
 }));
 
+// The Taxes pages read Stripe with Hone's own key: that client counts as privileged too, and what it serves carries the marker.
+vi.mock("@/lib/subscriptions/billing-client", async (original) => ({
+  ...(await original<typeof import("@/lib/subscriptions/billing-client")>()),
+  createBillingStripeClient: () => {
+    h.adminConstructions += 1;
+    const read = <T,>(what: string, value: T) => async () => (h.tables.push("stripe:" + what), value);
+    return {
+      taxSettings: read("settings", { ready: true, missing: [], office: { country: "US", state: "CO" }, code: PRIVILEGED, behavior: "exclusive" }),
+      taxRegistrations: read("registrations", [{ id: "taxreg_sec002", place: taxPlace("US-TX"), label: PRIVILEGED, kind: null, state: "active", from: 1, until: null }]),
+      subscribers: read("subscribers", { list: [], more: false }),
+    };
+  },
+}));
+
+import { taxPlace } from "@/lib/subscriptions/tax-places";
 import { config as middlewareConfig, middleware } from "@/middleware";
 import AdminLayout from "@/app/admin/layout";
 
@@ -234,6 +255,24 @@ const PAGES: PageCase[] = [
     props: () => ({}),
     refusal: "not-found",
   },
+  {
+    path: "/admin/taxes",
+    load: () => import("@/app/admin/taxes/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/new",
+    load: () => import("@/app/admin/taxes/new/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/taxreg_sec002",
+    load: () => import("@/app/admin/taxes/[registration]/page") as never,
+    props: () => ({ params: Promise.resolve({ registration: "taxreg_sec002" }) }),
+    refusal: "not-found",
+  },
 ];
 
 type Kind = "document" | "rsc";
@@ -328,7 +367,9 @@ async function serve(kind: Kind, page: PageCase): Promise<Outcome> {
     status: 200,
     location: null,
     // Include streamed sections and finish this request before simulating revocation.
-    body: await new Response(await renderToReadableStream(pageResult.value)).text(),
+    body: await new Response(await renderToReadableStream(
+      createElement(AppRouterContext.Provider, { value: {} as AppRouterInstance }, pageResult.value),
+    )).text(),
   };
 }
 
@@ -366,6 +407,8 @@ beforeEach(() => {
   vi.stubEnv("ADMIN_EMAILS", `${OPERATOR},second-operator@platform.test`);
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_URL", "https://supabase.invalid");
   vi.stubEnv("NEXT_PUBLIC_SUPABASE_ANON_KEY", "anon-key-not-used");
+  vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_not_used");
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
   consoleError = vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -466,7 +509,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     }
   }
 
-  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`])(
+  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`, "/admin/taxes"])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
       signIn(ADMIN);
@@ -562,7 +605,7 @@ describe("SEC-002 request level: a session minted while operator is refused afte
     };
     walk(root);
     const covered = PAGES.map((p) => {
-      const route = p.path.split("?")[0].replace(`/${STUDIO_B}`, "/[id]").replace(/^\/admin\/?/, "");
+      const route = p.path.split("?")[0].replace(`/${STUDIO_B}`, "/[id]").replace("/taxreg_sec002", "/[registration]").replace(/^\/admin\/?/, "");
       return route === "" ? "." : route;
     });
     expect([...new Set(covered)].sort()).toEqual(onDisk.sort());

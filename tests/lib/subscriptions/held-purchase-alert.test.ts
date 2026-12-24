@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, subscription } from "./helpers/fake-billing-client";
+import { ENV_ON, subscription, untaxed } from "./helpers/fake-billing-client";
 
 // Synthetic ids only. A buyer who pays but is put on hold (apply_hone_billing_invoice answers "held") has no studio until
 // an operator acts, within three days. The alert must be a stored ops_alerts row, once per purchase.
@@ -61,7 +61,7 @@ vi.mock("@/lib/subscriptions/billing-client", () => ({
     }),
     readInvoice: async () => ({
       id: "in_held", subscription: "sub_held", customer: "cus_held", reason: "subscription_create", status: "paid",
-      currency: "usd", total: 4900, amountPaid: 4900, collected: 4900, live: false, price: ENV_ON.HONE_STRIPE_PRICE_SOLO,
+      currency: "usd", ...untaxed(), live: false, price: ENV_ON.HONE_STRIPE_PRICE_SOLO,
     }),
     retrieveSubscription: async () => subscription({
       id: "sub_held", customer: "cus_held", metadata: { hone_attempt_id: ATTEMPT, hone_user_id: USER, hone_plan: "solo" },

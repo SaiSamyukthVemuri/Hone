@@ -5,6 +5,8 @@ export type InvoiceRow = {
   id: string;
   date: number;
   total: number;
+  tax: number;
+  credited: number;
   currency: string;
   status: "paid" | "open" | "uncollectible" | "void";
   pdf: string | null;
@@ -79,6 +81,8 @@ export async function readBillingInvoices(stripe: Stripe, customer: string, subs
     if (!invoice.status || invoice.status === "draft") continue;
     rows.push({
       id: invoice.id, date: invoice.effective_at ?? invoice.created, total: invoice.total,
+      tax: (invoice.total_taxes ?? []).reduce((sum, line) => sum + line.amount, 0),
+      credited: invoice.pre_payment_credit_notes_amount + invoice.post_payment_credit_notes_amount,
       currency: invoice.currency, status: invoice.status, pdf: invoicePdfUrl(invoice.invoice_pdf ?? null),
       hosted: hostedInvoiceUrl(invoice.hosted_invoice_url ?? null),
       payable: isPayable(invoice),

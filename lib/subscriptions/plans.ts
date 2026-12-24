@@ -52,8 +52,12 @@ export function teamAllowance(plan: PlanKey): string {
   return `${practitioners} · ${reception}`;
 }
 
+export function planAmountLabel(plan: PlanKey): string {
+  return `$${PLANS[plan].unitAmount / 100} USD`;
+}
+
 export function planPriceLabel(plan: PlanKey): string {
-  return `$${PLANS[plan].unitAmount / 100} USD/month`;
+  return planAmountLabel(plan) + "/month";
 }
 
 export function subscriptionMoney(cents: number, currency = "usd"): string {

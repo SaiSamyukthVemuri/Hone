@@ -59,7 +59,7 @@ export async function recoverWrittenOffRenewal(opts, deps) {
     if (!later) return { outcome: "no_later_paid_renewal", exitCode: 1 };
     action = "record_void";
     paidInvoice = later.id;
-  } else if (invoice.status === "paid" && invoice.amountPaid >= invoice.total) {
+  } else if (invoice.status === "paid" && invoice.amountPaid + invoice.credit >= invoice.total) {
     action = "record_paid";
   } else {
     return { outcome: "refused_status", status: invoice.status, exitCode: 1 };
@@ -92,6 +92,7 @@ function normaliseInvoice(inv) {
     customer: typeof inv.customer === "string" ? inv.customer : inv.customer?.id ?? null,
     subscription: typeof sub === "string" ? sub : sub?.id ?? null,
     total: inv.total, amountPaid: inv.amount_paid,
+    credit: (inv.ending_balance ?? inv.starting_balance) - inv.starting_balance + inv.pre_payment_credit_notes_amount,
   };
 }
 

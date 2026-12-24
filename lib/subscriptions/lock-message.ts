@@ -6,6 +6,8 @@ export const BILLING_LOCK_OWNER_MESSAGE =
 export const BILLING_LOCK_OWNER_CANCELED_MESSAGE =
   "New bookings and chart entries are paused because your Hone subscription was canceled. Open Settings, Subscription to restart it.";
 
+export const RECORDS_KEPT = "You can still view, edit and export your records, and chart visits booked before the pause.";
+
 type LockError = { message?: string | null } | null | undefined;
 
 export function billingLockOwnerMessage(error: LockError): string {

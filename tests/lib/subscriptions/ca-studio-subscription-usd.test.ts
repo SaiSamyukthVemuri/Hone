@@ -47,7 +47,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
   rpc: (fn: string, args: unknown) => h.status(fn, args),
 }) }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxId: async () => false }),
+  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxDetails: async () => false }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => { throw new Error("redirect " + url); },

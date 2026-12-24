@@ -1059,6 +1059,14 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     route: "/admin/texting-requests",
     reason: "Platform review of shared-number requests, cross-studio.",
   },
+  {
+    route: "/admin/taxes",
+    reason: "Where Hone collects tax on its own subscriptions, cross-studio.",
+  },
+  {
+    route: "/admin/taxes/new",
+    reason: "Starts tax collection on Hone's own subscriptions, cross-studio.",
+  },
 ];
 
 export const NON_SEARCHABLE_RECORD_SECTIONS: ReadonlyArray<{

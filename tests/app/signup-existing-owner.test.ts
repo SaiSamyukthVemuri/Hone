@@ -208,7 +208,7 @@ describe("/signup: create another studio", () => {
     ["confirming-payment", "We’re confirming your payment. Your new studio appears here once it’s ready; refresh to check."],
     ["checkout-open", "You already have an open checkout for another plan or country. Resume it or try again after it expires."],
     ["checkout-unavailable", "Checkout is temporarily unavailable. Please try again."],
-    ["checkout-expired", "Your previous checkout expired. Choose your plan again."],
+    ["checkout-expired", "Your previous checkout has ended. Choose your plan again."],
     ["checkout-country", "Choose whether your studio is in Canada or the United States."],
   ])("explains the %s return on the choice", async (reason, text) => {
     S.memberships = [{ studioId: "s1", studioName: "Twin Studio", role: "owner" }];

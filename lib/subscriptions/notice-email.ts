@@ -5,13 +5,14 @@ import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import type { createBillingStripeClient } from "./billing-client";
 import { isBillingLive } from "./billing-mode";
 import { formatBillingDeadline } from "./billing-deadline";
-import { hostedInvoiceUrl } from "./hosted-invoice-url";
+import { RECORDS_KEPT } from "./lock-message";
+import { hostedInvoiceUrl, withoutReadTime } from "./hosted-invoice-url";
 import { parsePlanKey, planForPriceId, PLANS, subscriptionMoney, type SubscriptionEnv } from "./plans";
 
 export type Notice = {
   id: string;
   lease: string;
-  kind: "receipt" | "warning" | "paused" | "cancel_scheduled" | "payment_canceled";
+  kind: "receipt" | "warning" | "paused" | "cancel_scheduled" | "payment_canceled" | "tax_start" | "tax_address";
   invoice_id: string;
   customer_id: string;
   subscription_id: string;
@@ -28,9 +29,9 @@ export function noticeBillingUrl(origin: string, studioId: unknown): string {
     ? openStudioPath(studioId.toLowerCase(), "/settings/subscription")
     : "/settings/subscription");
 }
-type Invoice = Awaited<
-  ReturnType<ReturnType<typeof createBillingStripeClient>["readNoticeInvoice"]>
->;
+type BillingClient = ReturnType<typeof createBillingStripeClient>;
+type Invoice = Awaited<ReturnType<BillingClient["readNoticeInvoice"]>>;
+type NextInvoice = Awaited<ReturnType<BillingClient["readRenewalPreview"]>>;
 type Mail = {
   from: string;
   to: string;
@@ -58,6 +59,7 @@ export function subscriptionEmail(
   const live = isBillingLive(env);
   if (notice.kind === "cancel_scheduled") return cancellationEmail(notice, billingUrl, from, live);
   if (notice.kind === "payment_canceled") return paymentCancellationEmail(notice, billingUrl, from, live);
+  if (notice.kind === "tax_address") return taxAddressEmail(notice, billingUrl, from, live);
   if (
     !invoice ||
     invoice.live !== live ||
@@ -74,18 +76,15 @@ export function subscriptionEmail(
   let action: string;
   let details: string[];
   if (notice.kind === "receipt") {
-    if (invoice.status !== "paid" || invoice.amountPaid <= 0 || !invoice.paidAt)
+    if (invoice.status !== "paid" || invoice.amountPaid + invoice.credit <= 0 || !invoice.paidAt)
       throw new Error("Paid invoice unavailable");
     const plan = planForPriceId(invoice.price ?? "", env);
     if (!plan || !invoice.period || !invoice.number)
       throw new Error("Invoice details unavailable");
     subject = "Your Hone subscription receipt";
-    intro =
-      "We received your payment of " +
-      money(invoice.amountPaid) +
-      " for Hone " +
-      PLANS[plan].label +
-      ".";
+    intro = invoice.amountPaid > 0
+      ? "We received your payment of " + money(invoice.amountPaid) + " for Hone " + PLANS[plan].label + "."
+      : "Your credit with Hone paid for Hone " + PLANS[plan].label + ". Your card was not charged.";
     details = [
       "Invoice " + invoice.number,
       "Paid on " + date(new Date(invoice.paidAt * 1000), zone),
@@ -96,6 +95,7 @@ export function subscriptionEmail(
       "Subtotal: " + money(invoice.subtotal),
       "Tax: " + money(invoice.tax),
       "Total: " + money(invoice.total),
+      ...(invoice.credit === 0 ? [] : [(invoice.credit > 0 ? "Credit used: " : "Earlier balance: ") + money(Math.abs(invoice.credit))]),
       "Amount paid: " + money(invoice.amountPaid),
     ];
     action = hosted
@@ -125,7 +125,7 @@ export function subscriptionEmail(
         deadline +
         " with an unpaid subscription invoice.";
       details = [
-        "You can still view your records and manage billing. Pay your outstanding subscription invoices to resume new bookings and chart entries in the same studio.",
+        RECORDS_KEPT + " Pay your outstanding subscription invoices to resume new bookings and chart entries in the same studio.",
       ];
     }
     details.push(
@@ -149,9 +149,40 @@ function cancellationEmail(notice: Notice, billingUrl: string, from: string, liv
   const details = [
     "No further renewals will be charged.",
     "Changed your mind? You can undo the cancellation in Settings → Subscription before " + ends + ".",
-    "Your records stay in Hone after the subscription ends, and you can still download your invoices.",
+    "After " + ends + ", new bookings and new charts stop. You can still view, edit and export your records, chart visits booked before then, and download your invoices.",
   ];
   return render(notice.recipient, subject, intro, details, "Manage subscription", billingUrl, billingUrl, from, live);
+}
+
+// Constraint: the amounts are Stripe's own, read when the email is sent, never worked out here.
+export function firstTaxEmail(notice: Notice, next: NextInvoice, env: SubscriptionEnv, billingUrl: string, from: string): Mail | null {
+  const live = isBillingLive(env);
+  if (next.live !== live || next.customer !== notice.customer_id || next.subscription !== notice.subscription_id || !notice.deadline) {
+    throw new Error("Unexpected next invoice");
+  }
+  if (next.tax <= 0) return null;
+  const day = date(new Date(notice.deadline), notice.timezone || "UTC");
+  const plan = parsePlanKey(notice.plan);
+  const money = (cents: number) => subscriptionMoney(cents, next.currency);
+  const intro = "From your next payment on " + day + ", tax is added to your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription.";
+  const details = [
+    "The price of your plan stays the same. The tax comes from the billing address on your account.",
+    "Subtotal: " + money(next.subtotal),
+    "Expected tax: " + money(next.tax),
+    "Expected total: " + money(next.total),
+    "Your receipt will show the final amounts. If your billing address is wrong or you have a tax ID, please correct it before " + day + ".",
+  ];
+  return render(notice.recipient, "Your next Hone payment will include tax", intro, details, "Check billing details", billingUrl, billingUrl, from, live);
+}
+
+function taxAddressEmail(notice: Notice, billingUrl: string, from: string, live: boolean): Mail {
+  if (!notice.deadline) throw new Error("Renewal date unavailable");
+  const intro = "The billing address for your Hone subscription is missing or incomplete, so we can’t work out the tax on your payments.";
+  const details = [
+    "Please correct it before your next payment on " + date(new Date(notice.deadline), notice.timezone || "UTC") + ".",
+    "Your studio stays open. Nothing is paused.",
+  ];
+  return render(notice.recipient, "Please check your Hone billing address", intro, details, "Correct billing address", billingUrl, billingUrl, from, live);
 }
 
 function paymentCancellationEmail(notice: Notice, billingUrl: string, from: string, live: boolean): Mail {
@@ -162,7 +193,7 @@ function paymentCancellationEmail(notice: Notice, billingUrl: string, from: stri
   const intro = "Your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription was canceled on " + ended +
     " because we couldn’t collect your subscription payment after several attempts.";
   const details = [
-    "New bookings and new unscheduled sessions are no longer accepted. Sessions already under way can still be finished.",
+    "New bookings and new charts are paused. You can still finish charts you already started, and chart visits booked before the pause.",
     "Your existing records stay in Hone: you can still view, edit and export them, and Settings → Subscription stays available.",
     "To reactivate, open Settings → Subscription and choose Restart. Your studio, team, appointments and records are kept.",
   ];
@@ -202,10 +233,14 @@ ${live ? "" : '<p style="margin:24px 0 0;color:#62625f;font-size:12px">Sandbox b
   };
 }
 
+const WITHOUT_INVOICE: ReadonlySet<Notice["kind"]> = new Set(["cancel_scheduled", "payment_canceled", "tax_address"]);
+
 export async function deliverSubscriptionNotice(
   notice: Notice,
   input: {
     readInvoice: (id: string) => Promise<Invoice>;
+    readNext: (subscription: string) => Promise<NextInvoice>;
+    hasTaxPlace: (customer: string) => Promise<boolean>;
     authorize: (hash: string) => Promise<boolean>;
     finish: () => Promise<boolean>;
     send: (
@@ -217,17 +252,28 @@ export async function deliverSubscriptionNotice(
     from: string;
   },
 ) {
-  const mail = subscriptionEmail(
-    notice,
-    notice.kind === "cancel_scheduled" || notice.kind === "payment_canceled" ? null : await input.readInvoice(notice.invoice_id),
-    input.env,
-    input.billingUrl,
-    input.from,
-  );
+  // Constraint: the owner may have corrected the address after this email was owed.
+  if (notice.kind === "tax_address" && (await input.hasTaxPlace(notice.customer_id))) return "skipped";
+  let mail: Mail | null;
+  let compared: Mail | null;
+  if (notice.kind === "tax_start") {
+    const next = await input.readNext(notice.subscription_id);
+    const email = (value: NextInvoice) => firstTaxEmail(notice, value, input.env, input.billingUrl, input.from);
+    mail = email(next);
+    // Constraint: Stripe works the amounts out again for a second try, so the hash leaves them out as well.
+    compared = email({ ...next, subtotal: 0, tax: 1, total: 1 });
+  } else {
+    const invoice = WITHOUT_INVOICE.has(notice.kind) ? null : await input.readInvoice(notice.invoice_id);
+    const email = (value: Invoice | null) => subscriptionEmail(notice, value, input.env, input.billingUrl, input.from);
+    mail = email(invoice);
+    // Constraint: a second try is allowed only for the same email, so the hash leaves out the link's read time.
+    compared = email(invoice && { ...invoice, hostedUrl: withoutReadTime(hostedInvoiceUrl(invoice.hostedUrl)) });
+  }
   if (!mail) return "skipped";
-  const hash = createHash("sha256").update(JSON.stringify(mail)).digest("hex");
+  const hash = createHash("sha256").update(JSON.stringify(compared)).digest("hex");
   if (!(await input.authorize(hash))) return "skipped";
   const result = await input.send(mail, "hone-subscription/" + notice.id);
+  if ((result.error as { name?: unknown } | null)?.name === "invalid_idempotent_request") return "unclear";
   if (result.error || !result.data?.id || !(await input.finish()))
     throw new Error("Billing mail unconfirmed");
   return "accepted";

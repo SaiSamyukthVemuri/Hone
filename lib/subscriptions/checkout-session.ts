@@ -1,3 +1,4 @@
+import { stripeErrorFields } from "@/lib/logging/error-class";
 import type { BillingPrice, BillingStripeClient } from "./billing-client";
 import { isBillingLive } from "./billing-mode";
 import {
@@ -28,7 +29,9 @@ export type CheckoutRefusal =
   | "price_interval"
   | "price_amount"
   | "price_mode_mismatch"
-  | "price_currency_options";
+  | "price_currency_options"
+  | "price_tax_behavior"
+  | "product_tax_code";
 
 export type CheckoutResult =
   | { ok: true; sessionId: string; url: string; reused: boolean }
@@ -47,6 +50,8 @@ export interface ExistingCheckoutState {
 export const CHECKOUT_SESSION_TTL_SECONDS = 31 * 60;
 
 export const CHECKOUT_LEASE_SECONDS = 120;
+
+export const SAAS_BUSINESS_TAX_CODE = "txcd_10103001";
 
 export interface CheckoutRequest {
   client: BillingStripeClient;
@@ -84,6 +89,9 @@ export function priceRefusal(
   }
   if (price.unit_amount !== plan.unitAmount) return "price_amount";
   if (price.livemode !== live) return "price_mode_mismatch";
+  // Constraint: any other setting lets Stripe put the tax inside the price, so Hone would earn less than agreed.
+  if (price.tax_behavior !== "exclusive") return "price_tax_behavior";
+  if (price.product_tax_code !== SAAS_BUSINESS_TAX_CODE) return "product_tax_code";
   return null;
 }
 
@@ -95,6 +103,11 @@ function cleanOrigin(origin: string): string | null {
   } catch {
     return null;
   }
+}
+
+function refused(reason: CheckoutRefusal, stripeFields: ReturnType<typeof stripeErrorFields> = {}): CheckoutResult {
+  console.error(JSON.stringify({ event: "billing_checkout_refused", reason, ...stripeFields, timestamp: new Date().toISOString() }));
+  return { ok: false, reason };
 }
 
 export async function createSubscriptionCheckout(
@@ -134,8 +147,8 @@ export async function createSubscriptionCheckout(
   let price: BillingPrice;
   try {
     price = await req.client.retrievePrice(priceId);
-  } catch {
-    return { ok: false, reason: "price_unavailable" };
+  } catch (error) {
+    return refused("price_unavailable", stripeErrorFields(error));
   }
   let live: boolean;
   try {
@@ -144,7 +157,7 @@ export async function createSubscriptionCheckout(
     return { ok: false, reason: "checkout_unavailable" };
   }
   const refusal = priceRefusal(price, priceId, plan, live);
-  if (refusal) return { ok: false, reason: refusal };
+  if (refusal) return refused(refusal);
 
   const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}), ...(req.country ? { hone_payment_country: req.country } : {}) };
   let session: { id: string; url: string | null };
@@ -161,8 +174,8 @@ export async function createSubscriptionCheckout(
       cancelUrl: origin + (req.restart ? "/settings/subscription" : req.returnPaths?.cancel ?? "/no-access?plan=" + planKey),
       expiresAt: now + CHECKOUT_SESSION_TTL_SECONDS,
     });
-  } catch {
-    return { ok: false, reason: "checkout_unavailable" };
+  } catch (error) {
+    return refused("checkout_unavailable", stripeErrorFields(error));
   }
   if (!session.url) return { ok: false, reason: "price_unavailable" };
   return { ok: true, sessionId: session.id, url: session.url, reused: false };

@@ -37,6 +37,7 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "stripe_refund_attempts", form: "appointment-level refund attempt", handling: "not_checked", note: "RLS on, no policy", plain: "card refunds that were attempted for an appointment" },
   { table: "stripe_refunds", form: "appointment-level refund", handling: "not_checked", note: "RLS on, no policy", plain: "card refunds recorded against an appointment" },
   { table: "stripe_disputes", form: "dispute or chargeback", handling: "not_checked", note: "RLS on, no policy; the label does not claim a final balance", plain: "card disputes and chargebacks" },
+  { table: "hone_checkout_consents", form: "the monthly price an owner agreed to pay Hone (0602)", handling: "not_money", note: "the studio's own Hone subscription, never a visit or a client" },
   { table: "stripe_payment_audit", form: "audit copy of the four above", handling: "not_money", note: "no independent amount" },
   { table: "pending_booking_payment_sessions", form: "quoted price snapshot, card setup", handling: "not_money", note: "a card on file and a quote; no charge" },
   { table: "studios", form: "late_cancel_fee_cents / no_show_fee_cents", handling: "not_money", note: "policy amounts, not payments" },

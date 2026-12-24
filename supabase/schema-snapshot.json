@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 386,
-    "last": "0576_studio_sms_shared_number_requests.sql",
-    "sha256": "d5fcae4f5634a245299506b52c9db9b49b020b6899dd69b74945abb6c74ea175"
+    "count": 387,
+    "last": "0602_subscription_tax_and_consent.sql",
+    "sha256": "8c8f72115b0fcb12cc1b516d713a6bbd1fc3f79d1ceb158a4b8789e4a05c4f38"
   },
   "public": {
     "tables": [
@@ -71,6 +71,7 @@
       "first_visit_card_attempts",
       "google_oauth_states",
       "hone_billing_events",
+      "hone_checkout_consents",
       "hone_renewal_invoices",
       "hone_signup_attempts",
       "hone_subscription_notices",
@@ -550,6 +551,7 @@
       "handle_new_user",
       "hone_admin_invite_studio_owner",
       "hone_before_user_created",
+      "hone_consents_keep_payment_ids",
       "hone_finish_paid_attempt",
       "hone_lock_owner_signup",
       "hone_owe_booking_page_review",
@@ -564,8 +566,10 @@
       "hone_stuck_email_counts",
       "hone_studio_name_is_reserved",
       "hone_studio_slug_is_reserved",
+      "hone_studios_of_purchases",
       "hone_sync_included_desk",
       "hone_sync_included_desk_trg",
+      "hone_tax_start_was_sent",
       "hone_team_seat_counts",
       "import_legacy_waitlist_entry",
       "imported_treatment_memory_audit_row",
@@ -639,6 +643,7 @@
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
+      "owe_hone_tax_notice",
       "owe_studio_welcome_email",
       "own_practitioner_in_studio",
       "owner_delivery_concerns",
@@ -755,6 +760,8 @@
       "record_email_result",
       "record_email_sweep_run",
       "record_hone_cancel_schedule",
+      "record_hone_checkout_consents",
+      "record_hone_plan_change_consent",
       "record_hone_renewal_invoice_voided",
       "record_hone_renewal_invoice_written_off",
       "record_hone_subscription_canceled",

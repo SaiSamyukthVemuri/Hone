@@ -10,7 +10,7 @@ const method = { type: "card", customer: "cus_1", livemode: false,
 const sub = { id: "sub_1", customer: "cus_1", livemode: false, default_payment_method: method,
   status: "active", items: { data: [{ current_period_end: 1900000000 }] }, collection_method: "charge_automatically" };
 const invoice = { id: "in_1", customer: "cus_1", livemode: false, parent: { subscription_details: { subscription: "sub_1" } },
-  currency: "usd", total: 4900, amount_remaining: 0, status: "paid", created: 1800000000, effective_at: null,
+  currency: "usd", total: 4900, total_taxes: [], pre_payment_credit_notes_amount: 0, post_payment_credit_notes_amount: 0, amount_remaining: 0, status: "paid", created: 1800000000, effective_at: null,
   invoice_pdf: "https://pay.stripe.com/invoice/demo/pdf", hosted_invoice_url: "https://invoice.stripe.com/i/demo" };
 
 describe("owner billing overview", () => {
@@ -46,13 +46,19 @@ describe("owner billing overview", () => {
     const page = await readBillingInvoices(stripe, customer.id, sub.id, false, "in_last");
     expect(list).toHaveBeenCalledWith({ customer: "cus_1", subscription: "sub_1", starting_after: "in_last", limit: 6 });
     expect(page.rows.map(row => row.id)).toEqual(["in_1", "in_3"]);
-    expect(page.rows[0].pdf).toBe(invoice.invoice_pdf);
+    expect(page.rows[0]).toMatchObject({ pdf: invoice.invoice_pdf, total: 4900, tax: 0, credited: 0 });
     expect(page.rows[1]).toMatchObject({ pdf: null, payable: true });
     expect(page.next).toBe("in_3");
     for (const patch of [{ livemode: true }, { customer: "cus_other" }, { parent: { subscription_details: { subscription: "sub_other" } } }]) {
       list.mockResolvedValue({ data: [{ ...invoice, ...patch }], has_more: false });
       await expect(readBillingInvoices(stripe, customer.id, sub.id, false)).rejects.toThrow();
     }
+  });
+
+  it("passes on Stripe's own tax and credited amounts", async () => {
+    vi.mocked(Object.getPrototypeOf(stripe.invoices).list).mockResolvedValue({ data: [{ ...invoice, total: 5537, total_taxes: [{ amount: 245 }, { amount: 392 }],
+      pre_payment_credit_notes_amount: 100, post_payment_credit_notes_amount: 5437 }], has_more: false });
+    expect((await readBillingInvoices(stripe, customer.id, sub.id, false)).rows[0]).toMatchObject({ total: 5537, tax: 637, credited: 5537 });
   });
 
   describe("the renewal invoice that failed", () => {

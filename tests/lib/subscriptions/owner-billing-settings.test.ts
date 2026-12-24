@@ -20,7 +20,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
 // The raw Stripe ids come only from the server-side command, never from the signed-in status call.
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: (fn: string, args: unknown) => h.ids(fn, args) }) }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ ownerPortal: h.portal, readNoticeInvoice: h.invoice, billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxId: h.taxEdit, paymentRecovery: h.recovery }),
+  createBillingStripeClient: () => ({ ownerPortal: h.portal, readNoticeInvoice: h.invoice, billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxDetails: h.taxEdit, paymentRecovery: h.recovery }),
 }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => { throw new Error("redirect " + url); },
@@ -178,7 +178,7 @@ it("shows the renewal, masked card, editable tax ID and real invoice links for a
   h.invoices.mockResolvedValue({ rows: [{ id: "in_paid", date: 1795600000, total: 9900, currency: "usd",
     status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false }], next: "in_paid" });
   const html = await page();
-  for (const label of ["Renews December", "4242", "12/2030", "Add tax ID", "$99.00 USD", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
+  for (const label of ["Renews December", "4242", "12/2030", "Billing address and tax ID", "Your billing address decides the tax on your subscription.", "Update address or tax ID", "$99.00 USD", "Download PDF", "Load more", "Change tier", "Cancel at end of billing period", "Test staff", "pending@example.test", "Invitations Hone will revoke"]) expect(html).toContain(label);
   h.profile.mockResolvedValue({ hasMethod: false, taxIds: [], renews: null, ends: 1798200000 });
   h.taxEdit.mockResolvedValue(false);
   const ending = await page();
@@ -186,7 +186,7 @@ it("shows the renewal, masked card, editable tax ID and real invoice links for a
   expect(ending).toContain("Add card");
   expect(ending).toContain("Cancel at end of billing period");
   expect(ending).not.toContain("Change tier");
-  expect(ending).not.toContain("Add tax ID");
+  expect(ending).not.toContain("Update address or tax ID");
 });
 
 it("keeps billing recovery reachable if Stripe's inline details fail independently", async () => {
@@ -223,7 +223,7 @@ it("replaces the single Stripe item at renewal pricing, scoped to its owner and 
   const retrieve = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"retrieve").mockResolvedValue(sub);
   const cancelNow = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"cancel");
   const update = vi.spyOn(Object.getPrototypeOf(sdk.subscriptions),"update").mockResolvedValue({...sub,metadata:{...metadata,hone_plan:"studio"},items:{data:[{price:{id:"price_studio"}}]}});
-  const price = vi.spyOn(Object.getPrototypeOf(sdk.prices),"retrieve").mockResolvedValue({id:"price_studio",livemode:false,active:true,currency:"usd",type:"recurring",unit_amount:9900,recurring:{interval:"month",interval_count:1}});
+  const price = vi.spyOn(Object.getPrototypeOf(sdk.prices),"retrieve").mockResolvedValue({id:"price_studio",livemode:false,active:true,currency:"usd",type:"recurring",unit_amount:9900,recurring:{interval:"month",interval_count:1},tax_behavior:"exclusive",product:{tax_code:"txcd_10103001"}});
   try {
     expect(await client.applyOwnerChange(change)).toBe("applied");
     expect(update).toHaveBeenCalledWith("sub_1",{items:[{id:"si_1",quantity:1,price:"price_studio"}],metadata:{hone_plan:"studio"},proration_behavior:"none",payment_behavior:"error_if_incomplete"},{idempotencyKey:"hone-tier-op_1"});

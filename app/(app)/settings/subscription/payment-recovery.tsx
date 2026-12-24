@@ -3,10 +3,10 @@ import { PendingButton } from "@/components/pending-button";
 import { buttonClasses } from "@/components/ui/button";
 import { formatBillingDeadline } from "@/lib/subscriptions/billing-deadline";
 import type { PaymentRecovery } from "@/lib/subscriptions/billing-overview";
+import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
 import type { OwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { subscriptionMoney } from "@/lib/subscriptions/plans";
 
-export const RECORDS_KEPT = "You can still view, edit and export your records, and chart visits booked before the pause.";
 const panel = "mt-6 space-y-4 rounded-xl border border-line bg-surface-sunken p-4 text-sm sm:p-5";
 const title = "text-base font-semibold tracking-tight";
 const link = "inline-flex min-h-11 items-center font-medium underline decoration-line-strong underline-offset-4 hover:decoration-current";

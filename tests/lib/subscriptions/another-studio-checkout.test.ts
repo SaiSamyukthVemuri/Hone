@@ -8,6 +8,7 @@ import { fakeBilling, price, SOLO_PRICE, STUDIO_PRICE, ENV_ON } from "./helpers/
 
 const hooks = vi.hoisted(() => ({
   rpc: vi.fn(),
+  consents: vi.fn(),
   user: vi.fn(),
   billing: vi.fn(),
   receptionistRows: vi.fn(),
@@ -24,11 +25,14 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: hooks.rpc }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({ rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+}));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: hooks.billing }));
 
 import { beginAnotherStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
+import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 
 const user = {
   id: "00000000-0000-4000-8000-000000000001",
@@ -44,13 +48,15 @@ const attempt = (over: Record<string, unknown> = {}) => ({
 });
 function submit(fields: Record<string, string> = {}) {
   const form = new FormData();
-  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, consent: "on", country: "US", ...fields })) form.set(k, v);
+  const charge_consent = chargeConsentValue(fields.plan === "studio" ? "studio" : "solo");
+  for (const [k, v] of Object.entries({ plan: "solo", confirm_another: "yes", request: TOKEN, charge_consent, consent: "on", country: "US", ...fields })) form.set(k, v);
   return beginAnotherStudioCheckout(form);
 }
 
 beforeEach(() => {
   vi.resetAllMocks();
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
+  hooks.consents.mockResolvedValue({ data: true, error: null });
   hooks.user.mockResolvedValue({ data: { user } });
   hooks.receptionistRows.mockResolvedValue({ data: [], error: null });
   hooks.invitation.mockResolvedValue({ data: { status: "no_invitation" }, error: null });
@@ -81,6 +87,17 @@ describe("create another studio: intentional only", () => {
     },
   );
 
+  it.each([["no charge box", { charge_consent: "" }], ["the box of the other plan", { charge_consent: chargeConsentValue("studio") }]])(
+    "%s: nothing is claimed and Stripe is never called",
+    async (_label, fields) => {
+      const stripe = fakeBilling();
+      hooks.billing.mockReturnValue(stripe);
+      await expect(submit(fields)).rejects.toThrow("redirect /signup?plan=solo&reason=checkout-charge");
+      expect(hooks.rpc).not.toHaveBeenCalled();
+      expect(stripe.calls.createCheckoutSession).toHaveLength(0);
+    },
+  );
+
   it("a receptionist is never sent into payment", async () => {
     hooks.receptionistRows.mockResolvedValue({ data: [{ id: "r1" }], error: null });
     await expect(submit()).rejects.toThrow("redirect /no-access");
@@ -96,6 +113,8 @@ describe("create another studio: intentional only", () => {
       .mockResolvedValueOnce({ data: true });
     await expect(submit({ plan: "studio" })).rejects.toThrow("redirect " + checkoutUrl);
     expect(hooks.rpc.mock.calls.map((c) => c[0])).toEqual(["claim_hone_another_studio", "claim_hone_checkout_generation", "bind_hone_checkout"]);
+    expect(hooks.consents.mock.calls).toEqual([[expect.objectContaining({
+      p_attempt: attempt().id, p_user: user.id, p_restart: null, p_plan: "studio", p_price_minor: 9900, p_price_currency: "usd" })]]);
     expect(hooks.rpc.mock.calls[0][1]).toEqual({
       p_user: user.id, p_plan: "studio", p_request: TOKEN, p_studio: "Avery Example's new studio", p_owner: "Avery Example", p_country: "US",
     });
@@ -107,8 +126,10 @@ describe("create another studio: intentional only", () => {
     });
   });
 
+  const openCheckout = () => fakeBilling({ prior: { id: "cs_test", status: "open", url: checkoutUrl, expires_at: Math.floor(Date.now() / 1000) + 20 * 60 } });
+
   it("a retry or a return reuses the bound Checkout: no second purchase", async () => {
-    const stripe = fakeBilling();
+    const stripe = openCheckout();
     hooks.billing.mockReturnValue(stripe);
     hooks.rpc.mockResolvedValue({ data: attempt({ session: "cs_test", url: checkoutUrl }) });
     await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
@@ -123,7 +144,7 @@ describe("create another studio: intentional only", () => {
   });
 
   it("another plan's open Checkout, an ineligible account, or a store failure each stay on the signup choice", async () => {
-    hooks.billing.mockReturnValue(fakeBilling());
+    hooks.billing.mockReturnValue(openCheckout());
     hooks.rpc.mockResolvedValue({ data: attempt({ plan: "studio", session: "cs_test", url: checkoutUrl }) });
     await expect(submit()).rejects.toThrow("redirect /signup?plan=solo&reason=checkout-open");
     hooks.rpc.mockResolvedValue({ data: { state: "ineligible" } });
@@ -142,6 +163,7 @@ describe("create another studio: intentional only", () => {
     const { beginStudioCheckout } = await import("@/app/(auth)/no-access/checkout-action");
     const form = new FormData();
     form.set("plan", "solo");
+    form.set("charge_consent", chargeConsentValue("solo"));
     form.set("consent", "on");
     form.set("country", "US");
     await expect(beginStudioCheckout(form)).rejects.toThrow("redirect " + checkoutUrl);

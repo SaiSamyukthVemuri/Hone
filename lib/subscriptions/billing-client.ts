@@ -4,6 +4,8 @@ import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
 import { readBillingInvoices, readBillingProfile, readPaymentRecovery } from "./billing-overview";
 import { isBillingLive } from "./billing-mode";
+import type { BillingInvoice } from "./invoice-check";
+import { addTaxRegistration, endTaxRegistration, readTaxRegistrations, readTaxSettings, type NewTaxRegistration, type TaxEnd } from "./tax-registrations";
 
 export interface BillingPrice {
   id: string;
@@ -14,12 +16,15 @@ export interface BillingPrice {
   livemode: boolean;
   recurring: { interval: string; interval_count: number } | null;
   currency_options: string[];
+  tax_behavior: string | null;
+  product_tax_code: string | null;
 }
 
-// Constraint: Stripe's default price read hides currency_options, so every billing price read expands them.
-const PRICE_READ = { expand: ["currency_options"] };
+// Constraint: Stripe's default price read hides currency_options and the product, so every price read expands both.
+const PRICE_READ = { expand: ["currency_options", "product"] };
 
 function billingPrice(p: Stripe.Price): BillingPrice {
+  const product = typeof p.product === "object" && !p.product.deleted ? p.product : null;
   return {
     id: p.id,
     active: p.active,
@@ -29,6 +34,8 @@ function billingPrice(p: Stripe.Price): BillingPrice {
     livemode: p.livemode,
     recurring: p.recurring ? { interval: p.recurring.interval, interval_count: p.recurring.interval_count } : null,
     currency_options: Object.keys(p.currency_options ?? {}),
+    tax_behavior: p.tax_behavior,
+    product_tax_code: idOf(product?.tax_code),
   };
 }
 
@@ -52,8 +59,47 @@ export interface BillingSubscription {
   cancel_at_period_end: boolean;
   cancel_at: number | null;
   cancellation_reason: string | null;
+  automatic_tax: { enabled: boolean; disabled_reason: string | null };
+  latest_invoice: string | null;
   metadata: Record<string, string>;
   items: BillingSubscriptionItem[];
+}
+
+export interface Subscriber {
+  subscription: BillingSubscription;
+  country: string | null;
+  state: string | null;
+  renewedAt: number | null;
+  anchor: number;
+  invoice: { id: string; status: string | null; taxOn: boolean; tax: number; unfinished: boolean } | null;
+}
+
+function billingSubscription(s: Stripe.Subscription): BillingSubscription {
+  return {
+    id: s.id,
+    status: s.status,
+    customer: idOf(s.customer) ?? "",
+    livemode: s.livemode,
+    cancel_at_period_end: s.cancel_at_period_end,
+    cancel_at: s.cancel_at ?? null,
+    cancellation_reason: s.cancellation_details?.reason ?? null,
+    automatic_tax: { enabled: s.automatic_tax.enabled, disabled_reason: s.automatic_tax.disabled_reason },
+    latest_invoice: idOf(s.latest_invoice),
+    metadata: stringMap(s.metadata),
+    items: s.items.data.map((item) => ({
+      price: {
+        id: item.price.id,
+        currency: item.price.currency,
+        unit_amount: item.price.unit_amount,
+        livemode: item.price.livemode,
+        recurring: item.price.recurring
+          ? { interval: item.price.recurring.interval, interval_count: item.price.recurring.interval_count }
+          : null,
+      },
+      quantity: item.quantity ?? null,
+      current_period_end: item.current_period_end ?? null,
+    })),
+  };
 }
 
 export interface BillingEvent {
@@ -119,6 +165,10 @@ function stringMap(value: unknown): Record<string, string> {
   return out;
 }
 
+function creditFromBalance(invoice: Stripe.Invoice): number {
+  return (invoice.ending_balance ?? invoice.starting_balance) - invoice.starting_balance;
+}
+
 function subscriptionRefOf(obj: Record<string, unknown>): string | null {
   const direct = idOf(obj.subscription);
   if (direct) return direct;
@@ -162,8 +212,15 @@ export function createBillingStripeClient(
     maxNetworkRetries: BILLING_STRIPE_MAX_NETWORK_RETRIES,
   });
 
-  function updateSubscription(id: string, params: Stripe.SubscriptionUpdateParams, key: string) {
-    return stripe.subscriptions.update(id, params, { idempotencyKey: key });
+  function updateSubscription(id: string, params: Stripe.SubscriptionUpdateParams, key?: string) {
+    return stripe.subscriptions.update(id, params, key ? { idempotencyKey: key } : undefined);
+  }
+
+  // Constraint: only Stripe's two final states count; in every other state the first payment can still open a studio.
+  async function withEnd(session: Stripe.Checkout.Session) {
+    const id = session.status === "complete" ? idOf(session.subscription) : null;
+    const purchaseEnded = id !== null && ["canceled", "incomplete_expired"].includes((await stripe.subscriptions.retrieve(id)).status);
+    return { ...session, purchaseEnded };
   }
 
   async function ownedSubscription(change: TierChange | CancelChange) {
@@ -231,13 +288,14 @@ export function createBillingStripeClient(
       return { outcome: "resumed", cancelAt: null };
     },
 
-    async canEditTaxId(configuration: string) {
+    async canEditTaxDetails(configuration: string) {
       const config = await stripe.billingPortal.configurations.retrieve(configuration);
       const feature = config.features.customer_update;
-      return config.active && config.livemode === live && feature.enabled && feature.allowed_updates.includes("tax_id");
+      return config.active && config.livemode === live && feature.enabled &&
+        feature.allowed_updates.some((update) => update === "address" || update === "tax_id");
     },
 
-    async readInvoice(id: string) {
+    async readInvoice(id: string): Promise<BillingInvoice> {
       const inv = await stripe.invoices.retrieve(id, { expand: ["payments"] });
       return {
         id: inv.id,
@@ -246,9 +304,20 @@ export function createBillingStripeClient(
         customer: idOf(inv.customer),
         reason: inv.billing_reason,
         status: inv.status,
+        finalizationError: inv.last_finalization_error?.code ?? null,
         created: inv.created,
+        periodStart: inv.lines.data[0]?.period?.start ?? null,
         currency: inv.currency,
+        subtotal: inv.subtotal,
+        discount: (inv.total_discount_amounts ?? []).reduce((sum, part) => sum + part.amount, 0),
+        taxes: (inv.total_taxes ?? []).map((line) => ({
+          amount: line.amount, behavior: line.tax_behavior, reason: line.taxability_reason ?? null,
+        })),
         total: inv.total,
+        automaticTax: { enabled: inv.automatic_tax.enabled, status: inv.automatic_tax.status },
+        place: { country: inv.customer_address?.country ?? null, state: inv.customer_address?.state ?? null },
+        creditUsed: creditFromBalance(inv),
+        creditNotes: inv.pre_payment_credit_notes_amount,
         amountPaid: inv.amount_paid,
         price:
           inv.lines.data.length === 1 && !inv.lines.has_more
@@ -277,6 +346,7 @@ export function createBillingStripeClient(
         number: invoice.number,
         currency: invoice.currency,
         amountPaid: invoice.amount_paid,
+        credit: creditFromBalance(invoice) + invoice.pre_payment_credit_notes_amount,
         amountRemaining: invoice.amount_remaining,
         total: invoice.total,
         subtotal: invoice.subtotal,
@@ -295,13 +365,13 @@ export function createBillingStripeClient(
       customer?: string | null;
     }) {
       if (attempt.session)
-        return stripe.checkout.sessions.retrieve(attempt.session);
+        return withEnd(await stripe.checkout.sessions.retrieve(attempt.session));
       for await (const session of stripe.checkout.sessions.list({
         created: { gte: attempt.created - 60 },
         ...(attempt.customer ? { customer: attempt.customer } : {}),
         limit: 100,
       })) {
-        if ((session.metadata?.hone_restart_id ?? session.metadata?.hone_attempt_id) === attempt.id) return session;
+        if ((session.metadata?.hone_restart_id ?? session.metadata?.hone_attempt_id) === attempt.id) return withEnd(session);
       }
       return null;
     },
@@ -340,33 +410,76 @@ export function createBillingStripeClient(
     },
 
     async retrieveSubscription(subscriptionId: string) {
-      const s = await stripe.subscriptions.retrieve(subscriptionId);
+      return billingSubscription(await stripe.subscriptions.retrieve(subscriptionId));
+    },
+
+    async customerSubscriptions(customer: string) {
+      return (await stripe.subscriptions.list({ customer, limit: 100 })).data.map(billingSubscription);
+    },
+
+    async turnTaxOn(subscription: string): Promise<"on" | "no_place"> {
+      try {
+        // Constraint: no key here, because Stripe would repeat an old refusal after the address was corrected.
+        const updated = await updateSubscription(subscription, { automatic_tax: { enabled: true } });
+        if (updated.id !== subscription || !updated.automatic_tax.enabled) throw new Error("Automatic tax unconfirmed");
+        return "on";
+      } catch (error) {
+        if (error instanceof Stripe.errors.StripeError && error.code === "customer_tax_location_invalid") return "no_place";
+        throw error;
+      }
+    },
+
+    async hasTaxPlace(customer: string): Promise<boolean> {
+      const found = await stripe.customers.retrieve(customer, { expand: ["tax"] });
+      const place = found.deleted ? undefined : found.tax?.automatic_tax;
+      if (!place || place === "failed") throw new Error("Tax location unconfirmed");
+      return place !== "unrecognized_location";
+    },
+
+    async readRenewalPreview(subscription: string) {
+      const next = await stripe.invoices.createPreview({ subscription });
       return {
-        id: s.id,
-        status: s.status,
-        customer: idOf(s.customer) ?? "",
-        livemode: s.livemode,
-        cancel_at_period_end: s.cancel_at_period_end,
-        cancel_at: s.cancel_at ?? null,
-        cancellation_reason: s.cancellation_details?.reason ?? null,
-        metadata: stringMap(s.metadata),
-        items: s.items.data.map((item) => ({
-          price: {
-            id: item.price.id,
-            currency: item.price.currency,
-            unit_amount: item.price.unit_amount,
-            livemode: item.price.livemode,
-            recurring: item.price.recurring
-              ? {
-                  interval: item.price.recurring.interval,
-                  interval_count: item.price.recurring.interval_count,
-                }
-              : null,
-          },
-          quantity: item.quantity ?? null,
-          current_period_end: item.current_period_end ?? null,
-        })),
+        live: next.livemode,
+        customer: idOf(next.customer),
+        subscription: idOf(next.parent?.subscription_details?.subscription),
+        currency: next.currency,
+        subtotal: next.subtotal,
+        tax: (next.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0),
+        total: next.total,
       };
+    },
+
+    async taxOfInvoiceBefore(subscription: string, created: number): Promise<number | null> {
+      const [before] = (await stripe.invoices.list({ subscription, created: { lt: created }, limit: 1 })).data;
+      return before ? (before.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0) : null;
+    },
+
+    taxSettings: () => readTaxSettings(stripe, live),
+    taxRegistrations: () => readTaxRegistrations(stripe, live),
+    addTaxRegistration: (entry: NewTaxRegistration, key: string) => addTaxRegistration(stripe, live, entry, key),
+    endTaxRegistration: (id: string, at: TaxEnd, key: string) => endTaxRegistration(stripe, live, id, at, key),
+
+    async subscribers(limit: number): Promise<{ list: Subscriber[]; more: boolean }> {
+      const list: Subscriber[] = [];
+      for await (const sub of stripe.subscriptions.list({ limit: 100, expand: ["data.customer", "data.latest_invoice"] })) {
+        if (list.length === limit) return { list, more: true };
+        const customer = typeof sub.customer === "object" && !sub.customer.deleted ? sub.customer : null;
+        const invoice = typeof sub.latest_invoice === "object" ? sub.latest_invoice : null;
+        const periodStart = sub.items.data[0]?.current_period_start ?? sub.start_date;
+        list.push({
+          subscription: billingSubscription(sub),
+          country: customer?.address?.country ?? null,
+          state: customer?.address?.state ?? null,
+          renewedAt: periodStart > sub.start_date ? periodStart : null,
+          anchor: sub.billing_cycle_anchor,
+          invoice: invoice && {
+            id: invoice.id, status: invoice.status, taxOn: invoice.automatic_tax.enabled,
+            tax: (invoice.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0),
+            unfinished: invoice.last_finalization_error !== null,
+          },
+        });
+      }
+      return { list, more: false };
     },
 
     async createCheckoutSession(params: CreateCheckoutSessionParams) {
@@ -378,12 +491,15 @@ export function createBillingStripeClient(
           ...(params.customer ? { customer: params.customer } : params.customerEmail
             ? { customer_email: params.customerEmail }
             : {}),
+          ...(params.customer ? { customer_update: { address: "auto", name: "auto" } } : {}),
           metadata: params.metadata,
           subscription_data: { metadata: params.metadata },
           success_url: params.successUrl,
           cancel_url: params.cancelUrl,
           expires_at: params.expiresAt,
-          automatic_tax: { enabled: false },
+          automatic_tax: { enabled: true },
+          billing_address_collection: "required",
+          tax_id_collection: { enabled: true },
           payment_method_types: ["card"],
           adaptive_pricing: { enabled: false },
           wallet_options: { link: { display: "never" } },

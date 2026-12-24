@@ -2,6 +2,7 @@ import { escapeHtml } from "@/lib/email/escape-html";
 import type { SignupAlertMessage, SignupAlertSummary } from "@/lib/platform-alerts/signup-alert";
 import { PLANS, parsePlanKey, subscriptionMoney } from "./plans";
 import type { PaidInvoiceCommand } from "./paid-signup";
+import type { InvoiceRefusal, InvoiceTaxConcern } from "./invoice-check";
 
 export type PaidSignupAlertClaim = { attempt: string; studio: string; plan: string; created: string };
 export type PaidSignupAlertStore = {
@@ -68,6 +69,8 @@ export async function drainPaidSignupAlert(attempt: string | null, deps: PaidSig
 
 export type UnappliedInvoiceReason = "subscription_not_recognized" | "restart_not_recognized" | "subscription_status" | "not_fully_collected";
 
+type InvoiceRef = { attempt_id: string | null; subscription_id: string; invoice_id: string };
+
 export type BillingOperatorAlert =
   | {
       event: "paid_invoice_refused_for_operator";
@@ -77,15 +80,40 @@ export type BillingOperatorAlert =
   | {
       event: "paid_invoice_unrecognized_for_operator";
       stripeEventId: string;
-      details: { attempt_id: string; subscription_id: string; invoice_id: string; reason: "unrecognized_price" | "unrecognized_currency" | "unrecognized_amount" };
+      details: InvoiceRef & { reason: InvoiceRefusal };
     }
   | {
       event: "paid_invoice_not_applied_for_operator";
       stripeEventId: string;
-      details: { attempt_id: string | null; subscription_id: string; invoice_id: string; reason: UnappliedInvoiceReason };
+      details: InvoiceRef & { reason: UnappliedInvoiceReason };
     }
   | {
       event: "failed_renewal_refused_for_operator";
+      stripeEventId: string;
+      details: InvoiceRef & { reason?: InvoiceRefusal | UnappliedInvoiceReason };
+    }
+  | {
+      event: "subscription_tax_off_for_operator";
+      stripeEventId: string;
+      details: InvoiceRef & { tax_status: string };
+    }
+  | {
+      event: "subscription_tax_not_collected_for_operator";
+      stripeEventId: null;
+      details: { country: string | null; state: string | null; tax_reason: string; month: string };
+    }
+  | {
+      event: "subscription_tax_address_for_operator";
+      stripeEventId: string;
+      details: { attempt_id: string; subscription_id: string; renews_at: string };
+    }
+  | {
+      event: "subscription_invoice_unfinished_for_operator";
+      stripeEventId: string;
+      details: InvoiceRef & { code: string };
+    }
+  | {
+      event: "first_tax_without_email_for_operator";
       stripeEventId: string;
       details: { attempt_id: string; subscription_id: string; invoice_id: string };
     }
@@ -94,6 +122,36 @@ export type BillingOperatorAlert =
       stripeEventId: string;
       details: { attempt_id: string; subscription_id: string; invoice_id: string };
     };
+
+const UNAPPLIED: ReadonlySet<string> = new Set<UnappliedInvoiceReason>([
+  "subscription_not_recognized", "restart_not_recognized", "subscription_status", "not_fully_collected",
+]);
+const isUnapplied = (reason: InvoiceRefusal | UnappliedInvoiceReason): reason is UnappliedInvoiceReason => UNAPPLIED.has(reason);
+
+export function invoiceRefusalAlert(
+  stripeEventId: string,
+  reason: InvoiceRefusal | UnappliedInvoiceReason,
+  failedRenewal: boolean,
+  ref: InvoiceRef,
+): BillingOperatorAlert {
+  if (failedRenewal) return { event: "failed_renewal_refused_for_operator", stripeEventId, details: { ...ref, reason } };
+  if (isUnapplied(reason)) return { event: "paid_invoice_not_applied_for_operator", stripeEventId, details: { ...ref, reason } };
+  return { event: "paid_invoice_unrecognized_for_operator", stripeEventId, details: { ...ref, reason } };
+}
+
+export function taxConcernAlert(
+  event: { id: string; created: number },
+  concern: InvoiceTaxConcern,
+  ref: InvoiceRef,
+): BillingOperatorAlert {
+  if (concern.kind === "tax_off") return { event: "subscription_tax_off_for_operator", stripeEventId: event.id, details: { ...ref, tax_status: concern.status } };
+  // Constraint: a place without tax names no customer, so this alert carries no Stripe or purchase id.
+  return {
+    event: "subscription_tax_not_collected_for_operator",
+    stripeEventId: null,
+    details: { country: concern.country, state: concern.state, tax_reason: concern.reason, month: new Date(event.created * 1000).toISOString().slice(0, 7) },
+  };
+}
 
 // Constraint: an unstored alert must fail the delivery; the retry answers "duplicate", so askAgain is read.
 export async function alertAfterBillingApply(

@@ -17,7 +17,8 @@ Only the database run proves that new bookings are open or closed, by trying a r
 
 - One studio, however many times the owner pressed Pay or Stripe sent the news.
 - The listed charges and no other. A repeated Stripe request with the same key is answered from the first one, as Stripe does.
-- One receipt for each charge, matched by invoice number, one welcome email, and one signup email to the operator.
+- The plan's price and the tax on it in every charge, receipt and unpaid notice. Every story runs once with 13% tax and once in a place without sales tax.
+- One receipt for each charge, also when a credit paid all of it, matched by invoice number, one welcome email, and one signup email to the operator.
 - The listed owner emails and no other, the right plan and status, and new bookings open or closed as listed.
 - No operator alert.
 
@@ -28,6 +29,7 @@ Only the database run proves that new bookings are open or closed, by trying a r
 | First purchase | signs up and pays | 1: first plan | none | active | yes |
 | Pay pressed twice | presses Pay twice, returns, and pays | 1: first plan | none | active | yes |
 | Renewal | signs up and pays, renews | 2: first plan, first plan | none | active | yes |
+| Renewals paid from credit | signs up and pays, gets a month of credit, renews, gets $10 of credit, renews | 3: first plan, first plan (all from credit), first plan ($10 from credit) | none | active | yes |
 | Failed renewal | signs up and pays, renewal is declined, is declined again | 1: first plan | payment failed | past_due | yes |
 | Failed renewal, unpaid for a week | signs up and pays, renewal is declined, seven days pass, is declined again | 1: first plan | payment failed, bookings paused | paused | no |
 | Recovery in the first week | signs up and pays, renewal is declined, card is fixed | 2: first plan, first plan | payment failed | active | yes |
@@ -50,9 +52,11 @@ Only the database run proves that new bookings are open or closed, by trying a r
 
 An owner needs a studio to act in Hone, so before a plan change or a cancellation the purchase has always arrived. Where a renewal follows the purchase directly, out of order brings the renewal's news before the first payment. Hone must refuse a renewal's news until the studio exists and lose none of it.
 
-A refused event is sent again, as Stripe does. In the two late deliveries a "payment failed" email is not sent when the card was fixed, or the subscription ended, before the news arrived. The database run uses "repeated" and "out of order".
+A refused event is sent again, as Stripe does. In the two late deliveries a "payment failed" email is not sent when the card was fixed, or the subscription ended, before the news arrived. The database run uses "repeated" without tax and "out of order" with tax.
 
 Each story is then followed by every old event being sent once more. Nothing may change, and no operator alert may be stored except the known false ones below. Both runs check the exact list.
+
+One more story has its own test in both runs: a first payment that Hone refused because its own price setting was wrong. The setting is corrected, Stripe sends the same event again, and the owner ends with one studio, one charge, one receipt and one welcome email.
 
 ## Known defect: false operator alarms
 

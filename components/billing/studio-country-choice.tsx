@@ -3,7 +3,7 @@ import { STUDIO_COUNTRY_OPTIONS } from "@/lib/billing/signup-country";
 export function StudioCountryChoice() {
   return (
     <fieldset className="grid gap-2">
-      <legend className="font-medium">Where is your studio?</legend>
+      <legend className="mb-2 font-medium">Where is your studio?</legend>
       {STUDIO_COUNTRY_OPTIONS.map(({ country, label, currency }) => (
         <label key={country} className="flex items-start gap-2 rounded border p-3">
           <input type="radio" name="country" value={country} required className="mt-1" />

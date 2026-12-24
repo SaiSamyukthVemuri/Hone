@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { beginAnotherStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
+import { ChargeConsentCheckbox } from "@/components/billing/charge-consent";
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
 import { Button } from "@/components/ui/button";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { planPriceLabel, PLANS, type PlanKey } from "@/lib/subscriptions/plans";
+import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
 import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
@@ -18,8 +20,9 @@ const REASONS: Record<string, string> = {
   "checkout-input": "Choose Solo or Studio.",
   "checkout-open": "You already have an open checkout for another plan or country. Resume it or try again after it expires.",
   "checkout-unavailable": "Checkout is temporarily unavailable. Please try again.",
-  "checkout-expired": "Your previous checkout expired. Choose your plan again.",
+  "checkout-expired": "Your previous checkout has ended. Choose your plan again.",
   "checkout-consent": POLICY_CONSENT_REQUIRED,
+  "checkout-charge": CHARGE_CONSENT_REQUIRED,
   "checkout-country": STUDIO_COUNTRY_REQUIRED,
 };
 
@@ -86,10 +89,11 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
           <input type="hidden" name="plan" value={plan} />
           <input type="hidden" name="request" value={request} />
           <label className="flex items-start gap-2 text-sm">
-            <input type="checkbox" name="confirm_another" value="yes" required />
+            <input type="checkbox" name="confirm_another" value="yes" required className="mt-0.5 h-4 w-4 shrink-0" />
             <span>I want a separate, additional studio on the {label} plan, with its own subscription.</span>
           </label>
           <StudioCountryChoice />
+          <ChargeConsentCheckbox plan={plan} />
           <PolicyConsentCheckbox />
           <Button type="submit">Continue to payment for a new studio</Button>
         </form>

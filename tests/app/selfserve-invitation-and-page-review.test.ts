@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 
 // Sam, 7 Dec. AUD1878-06: a pending invitation does not block a self-serve purchase (the database side is
 // tests/db/paid-signup-team-invitations-0437.db.test.ts). AUD1878-07: a self-serve studio's booking page is noindex
@@ -102,6 +103,7 @@ async function checkout(): Promise<string> {
   const { beginStudioCheckout } = await import("@/app/(auth)/no-access/checkout-action");
   const f = new FormData();
   f.set("plan", "solo");
+  f.set("charge_consent", chargeConsentValue("solo"));
   f.set("consent", "on");
   f.set("country", "US");
   try {

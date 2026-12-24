@@ -9,9 +9,15 @@ import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
 import { readOwnerBilling, readOwnerProviderIds, readSoloImpact, type ProviderIds } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled, parsePlanKey, planPriceLabel, PLANS, teamAllowance } from "@/lib/subscriptions/plans";
 import { changeSubscription, openOwnerBilling, payOutstandingInvoice, restartSubscription, updateBillingCard } from "./actions";
+import { ChargeConsentCheckbox } from "@/components/billing/charge-consent";
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
+import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
 import { InvoiceHistory } from "./invoice-history";
-import { PaymentRecoveryPanel, RECORDS_KEPT } from "./payment-recovery";
+import { formatBillingDate } from "@/lib/subscriptions/billing-deadline";
+import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
+import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
+import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import { PaymentRecoveryPanel } from "./payment-recovery";
 
 export const maxDuration = 45;
 
@@ -34,7 +40,7 @@ async function stripeOverview({ customer, subscription, invoice }: ProviderIds) 
     const [profile, invoices, editTax, recovery] = await Promise.all([
       stripe.billingProfile(customer, subscription).catch(() => null),
       stripe.billingInvoices(customer, subscription).catch(() => null),
-      config ? stripe.canEditTaxId(config).catch(() => false) : false,
+      config ? stripe.canEditTaxDetails(config).catch(() => false) : false,
       invoice ? stripe.paymentRecovery(customer, subscription, invoice).catch(() => null) : null,
     ]);
     return { profile, invoices, editTax, recovery, invoice };
@@ -49,7 +55,7 @@ async function ownerOverview(studioId: string, owed: boolean) {
 }
 
 export default async function SubscriptionPage({ searchParams }: {
-  searchParams: Promise<{ error?: string; notice?: string; plan?: string }>;
+  searchParams: Promise<{ error?: string; notice?: string; plan?: string; to?: string }>;
 }) {
   const { practitioner, studio } = await requirePractitionerWithStudio();
   if (!billingRuntimeEnabled(process.env)) notFound();
@@ -71,8 +77,10 @@ export default async function SubscriptionPage({ searchParams }: {
   const plan = PLANS[billing.plan];
   const state = states[billing.status];
   const query = await searchParams;
+  const unsaved = query.error === "unsaved";
   const tz = studio.timezone || "UTC";
-  const formatDate = (seconds: number) => new Date(seconds * 1000).toLocaleDateString("en-US", { timeZone: tz, dateStyle: "long" });
+  const formatDate = (seconds: number) => formatBillingDate(seconds, tz);
+  const periodEnd = profile?.renews ? formatDate(profile.renews) : null;
   const cancelAt = !terminal && billing.cancel_at ? new Date(billing.cancel_at) : null;
   const endsOn = cancelAt ? formatDate(cancelAt.getTime() / 1000) : null;
   const canUndo = cancelAt !== null && !billing.pending && cancelAt.getTime() > Date.now();
@@ -81,14 +89,17 @@ export default async function SubscriptionPage({ searchParams }: {
   const pay = payOutstandingInvoice.bind(null, studio.id);
   return <section className="mx-auto w-full max-w-4xl">
     <div>{heading}</div>
-    {query.error && <p role="alert" className="my-4 text-sm text-danger-fg">{query.error === "invoice"
+    {query.error && !(unsaved && query.to === billing.plan) && <p role="alert" className="my-4 text-sm text-danger-fg">{query.error === "invoice"
       ? "We couldn’t open that invoice for payment. Check your invoice history or try again."
       : query.error === "restart" ? "We couldn’t open a restart checkout. Sign in as the subscribing owner and try again."
+      : query.error === "charge" ? CHARGE_CONSENT_REQUIRED
+      : query.error === "consent" ? POLICY_CONSENT_REQUIRED
       : query.error === "team_changed" ? "Your team changed. Open Change tier to review who will lose access."
       : query.error === "billing_owner" ? "Only the subscription owner can switch this studio to Solo."
       : query.error === "stale" ? "Your subscription changed. Review the current details before trying again."
       : query.error === "overdue" ? "Pay outstanding invoices before changing tiers."
       : query.error === "cancel_scheduled" ? "Undo the scheduled cancellation before changing tiers."
+      : unsaved ? "We couldn’t save your confirmation, so your plan was not changed. Please try again."
       : query.error === "change" ? "We couldn’t complete that change. Review your billing details and try again."
       : "We couldn’t open billing. Please try again."}</p>}
     {query.notice === "restarting" && billing.status === "active" && <p role="status" className="my-4">Your studio is open. <a href="/dashboard" className="underline">Open dashboard</a></p>}
@@ -106,12 +117,12 @@ export default async function SubscriptionPage({ searchParams }: {
               : billing.status === "active" && profile?.renews ? <p className={secondary}>Renews {formatDate(profile.renews)}.</p> : null}
           </div>
         </div>
-        {billing.status === "active" && !billing.pending && !profile?.ends && <SubscriptionControls kind="tier" {...controls} proposed={parsePlanKey(query.plan)} />}
+        {billing.status === "active" && !billing.pending && !profile?.ends && <SubscriptionControls kind="tier" {...controls} periodEnd={periodEnd} proposed={parsePlanKey(query.plan)} />}
       </div>
-      {billing.pending && !terminal && <p role="status" className="mt-4 text-sm">{billing.pending === "cancel"
+      {billing.pending && !terminal && !(unsaved && query.to === billing.pending) && <p role="status" className="mt-4 text-sm">{billing.pending === "cancel"
         ? "We’re scheduling your cancellation with Stripe. Refresh this page to check its status."
         : billing.pending === "resume" ? "We’re undoing your cancellation with Stripe. Refresh this page to check its status."
-        : "Your tier change is processing. Refresh this page to check its status."}</p>}
+        : "Your tier change is processing. Refresh this page to check its status. If this message goes away and your plan is the same, the change was not made and you can try again."}</p>}
       {!terminal && <p className="mt-5 text-sm text-fg-muted">{teamAllowance(billing.plan)}. The owner uses one practitioner seat.</p>}
       {(terminal || endsOn) && <div className="mt-4 space-y-3 rounded-lg border border-line bg-surface-sunken p-4 text-sm">
         {terminal && <p role="status">Your subscription is canceled. New bookings and chart entries are paused. {RECORDS_KEPT}</p>}
@@ -119,7 +130,7 @@ export default async function SubscriptionPage({ searchParams }: {
         {canUndo && <form action={undo}><input type="hidden" name="target" value="resume"/><Button type="submit">Undo cancellation</Button></form>}
         {billing.status === "canceled" && (query.notice === "restarting"
           ? <div><p>Waiting for payment confirmation to reopen {studio.name}.</p><PaymentConfirmation /></div>
-          : <form action={restartSubscription.bind(null, studio.id)}><PendingButton variant="primary" busyLabel="Opening checkout…">{"Restart " + plan.label + " · " + planPriceLabel(plan.key)}</PendingButton></form>)}
+          : <form action={restartSubscription.bind(null, studio.id)} className="grid max-w-prose gap-3"><ChargeConsentCheckbox plan={plan.key} /><PolicyConsentCheckbox /><PendingButton variant="primary" busyLabel="Opening checkout…">{"Restart " + plan.label + " · " + planPriceLabel(plan.key)}</PendingButton></form>)}
         {terminal && billing.overdue && <div className="space-y-2 border-t border-line pt-3"><p>Paying an old invoice does not reopen the studio. Restarting does.</p>
           <form action={pay}><PendingButton busyLabel="Opening invoice…">Pay outstanding invoice</PendingButton></form></div>}
       </div>}
@@ -140,10 +151,11 @@ export default async function SubscriptionPage({ searchParams }: {
       {owed && <p className={secondary}>Stripe opens. Add the new card and choose it for your Hone plan, then come back here. Stripe uses it for later payments.</p>}
     </section>
     <section aria-labelledby="billing-tax" className={section}>
-      <div className={split}><div className="space-y-1"><h3 id="billing-tax" className={sectionTitle}>Tax ID</h3>
+      <div className={split}><div className="space-y-1"><h3 id="billing-tax" className={sectionTitle}>Billing address and tax ID</h3>
+        <p className={secondary}>Your billing address decides the tax on your subscription.</p>
         {profile?.taxIds ? profile.taxIds.length ? profile.taxIds.map((tax, i) => <p key={i} className={secondary}>{tax.type} ending in {tax.last4}</p>) : <p className={secondary}>No tax ID on file.</p>
           : <p className={secondary}>Tax ID details are temporarily unavailable.</p>}</div>
-        {editTax && <form action={portal}><Button size="sm" type="submit">{profile?.taxIds?.length === 0 ? "Add tax ID" : "Manage tax IDs"}</Button></form>}
+        {editTax && <form action={portal}><Button size="sm" type="submit">Update address or tax ID</Button></form>}
       </div>
     </section>
     <section aria-labelledby="billing-invoices" className={section}>
@@ -157,7 +169,7 @@ export default async function SubscriptionPage({ searchParams }: {
       <div className={split}><div className="space-y-1"><h3 id="billing-cancel" className={sectionTitle}>Cancellation</h3>
         <p className={secondary}>Cancel to stop future renewals. {owed ? "You can undo it until the end of the current billing period."
           : "Your whole team keeps access until the end of the current billing period, and you can undo it until then."}</p></div>
-        <SubscriptionControls kind="cancel" {...controls} owed={owed} periodEnd={profile?.renews ? formatDate(profile.renews) : null}/></div>
+        <SubscriptionControls kind="cancel" {...controls} owed={owed} periodEnd={periodEnd}/></div>
     </section>}
   </section>;
 }

@@ -68,7 +68,7 @@ describe("sanitizeAdminAuditMetadata — allowlist + redaction", () => {
   });
 });
 describe("logAdminAction — fail-soft (never throws)", () => {
-  it("resolves without throwing even when the admin client / insert is unavailable", async () => {
+  it("never throws when the admin client / insert is unavailable, and says that nothing was saved", async () => {
     await expect(
       logAdminAction({
         actorUserId: "u1",
@@ -78,7 +78,7 @@ describe("logAdminAction — fail-soft (never throws)", () => {
         outcome: "succeeded",
         metadata: { slug: "willow" },
       }),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
   });
 });
 describe("admin actions are wired to the audit log (source pins)", () => {

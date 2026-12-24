@@ -158,6 +158,29 @@ describe("with self-serve checkout on, an active receptionist never sees the pai
     expect(form).toContain('href="/privacy"');
   });
 
+  it.each([["solo", "$49", "Solo", "$99"], ["studio", "$99", "Studio", "$49"]])(
+    "the monthly charge has its own unchecked, required box for the chosen plan only (%s)", async (plan, amount, label, other) => {
+      const html = await render({ plan });
+      const form = html.slice(html.lastIndexOf("<form", html.indexOf("Continue to Stripe")), html.indexOf("Continue to Stripe"));
+      const box = form.match(/<input[^>]*name="charge_consent"[^>]*>/)?.[0] ?? "";
+      expect(box).toMatch(/type="checkbox"/);
+      expect(box).toMatch(/required/);
+      expect(box).not.toMatch(/checked/);
+      const words = textOf(form).slice(textOf(form).indexOf("I authorize"));
+      expect(words).toBe(
+        `I authorize Hone to charge my card ${amount} USD every month for the ${label} plan, plus any tax that applies, until I cancel.` +
+          "Any tax that applies is added at checkout. Your subscription renews automatically every month, and we charge your card " +
+          "each time, until you cancel. You can cancel at any time in Settings, Subscription, and keep full access until the end " +
+          "of your current paid billing period.I agree to the current Terms of Service and Privacy Policy.",
+      );
+      expect(words).not.toContain(other);
+    });
+
+  it("asks for no charge before a plan is chosen, and says why a purchase was refused", async () => {
+    expect(await render()).not.toContain('name="charge_consent"');
+    expect(await render({ plan: "solo", reason: "checkout-charge" })).toContain("Please confirm the monthly charge for your plan.");
+  });
+
   // HON-89 (Sam, 7 Dec): the studio's country is a required choice with no default and no guess from location.
   it("the purchase form asks Canada or United States, required, with neither chosen", async () => {
     const html = await render({ plan: "solo" });

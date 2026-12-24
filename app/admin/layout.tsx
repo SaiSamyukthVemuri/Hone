@@ -68,6 +68,12 @@ export default async function AdminLayout({
               Job health
             </Link>
             <Link
+              href="/admin/taxes"
+              className={ADMIN_NAV_ROW}
+            >
+              Taxes
+            </Link>
+            <Link
               href="/dashboard"
               className={ADMIN_NAV_ROW}
             >

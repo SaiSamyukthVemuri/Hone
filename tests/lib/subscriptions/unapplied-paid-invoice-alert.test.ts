@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, SOLO_PRICE, subscription } from "./helpers/fake-billing-client";
+import { ENV_ON, SOLO_PRICE, subscription, taxed, untaxed } from "./helpers/fake-billing-client";
 
-// Synthetic ids only. A paid first or renewal invoice that Hone does not apply (for example a renewal partly covered by a
-// Stripe credit) left no row and no alert, so the studio could lock although Stripe shows the invoice paid. It must leave
-// one stored alert, through the real webhook route.
+// Synthetic ids only. A paid first or renewal invoice that Hone does not apply (for example one marked paid outside Stripe)
+// left no row and no alert, so the studio could lock although Stripe shows the invoice paid. It must leave one stored
+// alert, through the real webhook route.
 
 const ATTEMPT = "22222222-2222-4222-8222-222222222222";
 const USER = "11111111-1111-4111-8111-111111111111";
@@ -68,7 +68,7 @@ beforeEach(() => {
   S.email.mockClear();
   S.invoice = {
     id: "in_a", subscription: "sub_a", customer: "cus_a", reason: "subscription_cycle", status: "paid", currency: "usd",
-    total: 4900, amountPaid: 4900, collected: 4900, live: false, price: SOLO_PRICE,
+    ...untaxed(), live: false, price: SOLO_PRICE,
   };
   S.sub = { ...subscription({ id: "sub_a", customer: "cus_a", metadata }) };
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
@@ -81,8 +81,9 @@ afterEach(() => {
 
 describe("a paid Hone invoice that is not applied leaves one stored alert", () => {
   it.each([
-    ["partly covered by a credit", { amountPaid: 2900, collected: 2900 }],
-    ["fully covered by a credit", { amountPaid: 0, collected: 0 }],
+    ["short of the total, with no credit that explains it", { amountPaid: 2900, collected: 2900 }],
+    ["paid with nothing, with no credit that explains it", { amountPaid: 0, collected: 0 }],
+    ["short of the total by more than the credit used", { creditUsed: 1900, amountPaid: 2900, collected: 2900 }],
     ["marked paid outside Stripe", { collected: 0 }],
   ])("a renewal %s", async (_label, over) => {
     Object.assign(S.invoice, over);
@@ -96,7 +97,19 @@ describe("a paid Hone invoice that is not applied leaves one stored alert", () =
     expect(JSON.stringify(S.rows[0])).not.toMatch(new RegExp(`@|cus_a|${USER}`));
   });
 
-  it("a restart's first invoice partly covered by a credit", async () => {
+  it.each([
+    ["part of the total", { creditUsed: 2000, amountPaid: 2900, collected: 2900 }],
+    ["the whole total", { creditUsed: 4900, amountPaid: 0, collected: 0 }],
+    ["a credit note given before payment", { creditNotes: 1000, amountPaid: 3900, collected: 3900 }],
+    ["an earlier debt collected on this invoice", { creditUsed: -700, amountPaid: 5600, collected: 5600 }],
+  ])("CONTROL: a renewal is applied when Stripe's own credit explains the difference: %s", async (_label, over) => {
+    Object.assign(S.invoice, over);
+    expect((await deliver()).status).toBe(200);
+    expect(S.rpcs).toContain("apply_hone_billing_invoice");
+    expect(S.rows).toEqual([]);
+  });
+
+  it("a restart's first invoice short of the total", async () => {
     Object.assign(S.invoice, { reason: "subscription_create", amountPaid: 2900, collected: 2900 });
     await deliver();
     expect(S.rows.map((r) => r.event)).toEqual([EVENT]);

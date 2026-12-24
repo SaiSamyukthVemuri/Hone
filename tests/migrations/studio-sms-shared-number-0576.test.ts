@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0576")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0576_studio_sms_shared_number_requests.down.sql", "utf8");
@@ -19,7 +19,6 @@ describe("0576 a Canadian studio's request for Hone's shared number", () => {
   it("has a unique version and the expected filename, and opens its own transaction with lock_timeout inside it, up and down", () => {
     expect(fileForVersion("0576")).toBe("0576_studio_sms_shared_number_requests.sql");
     expect(countVersion("0576")).toBe(1);
-    expect(isRepoMax("0576")).toBe(true);
     for (const f of [UP, DOWN]) {
       expect(f).toMatch(/^begin;$/m);
       expect(f.trimEnd().endsWith("commit;")).toBe(true);

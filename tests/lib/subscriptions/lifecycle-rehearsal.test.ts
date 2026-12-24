@@ -6,7 +6,8 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryStore } from "./rehearsal/memory-store";
-import { expectNothingNew, expectOnce, loadShippedCode, Rehearsal } from "./rehearsal/rehearsal";
+import { expectNothingNew, expectOnce, expectOneStudioAfterStartingAgain, expectOneStudioAfterTheCorrection, loadShippedCode, Rehearsal } from "./rehearsal/rehearsal";
+import { TAX_PLACES, type TaxPlace } from "./rehearsal/fake-stripe";
 import { DELIVERIES, DELIVERY_NAMES, FALSE_ALARM_ON_OLD_EVENTS, PLANS, SCENARIOS, scenarioTable } from "./rehearsal/scenarios";
 
 let store: MemoryStore;
@@ -23,9 +24,12 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
+const PLACES = Object.keys(TAX_PLACES) as TaxPlace[];
+const RUNS = PLACES.flatMap((place) => PLANS.flatMap((plan) => DELIVERY_NAMES.map((delivery) => ({ place, plan, delivery }))));
+
 describe.each(SCENARIOS)("$name", (scenario) => {
-  it.each(PLANS.flatMap((plan) => DELIVERY_NAMES.map((delivery) => ({ plan, delivery }))))("$plan, events $delivery", async ({ plan, delivery }) => {
-    expectOnce(await new Rehearsal(store, plan, delivery).run(scenario.steps), scenario, plan, delivery);
+  it.each(RUNS)("$plan, $place, events $delivery", async ({ place, plan, delivery }) => {
+    expectOnce(await new Rehearsal(store, plan, delivery, place).run(scenario.steps), scenario, plan, delivery, place);
   });
 
   it.each(PLANS)("%s: every old event sent once more changes no studio, charge, email or status", async (plan) => {
@@ -43,6 +47,14 @@ describe.each(SCENARIOS)("$name", (scenario) => {
     await rehearsal.send(rehearsal.history);
     expect((await rehearsal.outcome()).ending.operatorAlerts).toEqual([]);
   });
+});
+
+it.each(PLANS)("%s: a first payment that Hone refused, sent again from Stripe after the correction, opens exactly one studio", async (plan) => {
+  await expectOneStudioAfterTheCorrection(new Rehearsal(store, plan, "repeated"), plan);
+});
+
+it.each(PLANS)("%s: a first payment that was refused, refunded and canceled in Stripe lets the same buyer start again, once", async (plan) => {
+  await expectOneStudioAfterStartingAgain(new Rehearsal(store, plan, "repeated"), plan);
 });
 
 describe("the rehearsal notices when something happens twice or is lost", () => {

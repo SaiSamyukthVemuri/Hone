@@ -18,25 +18,41 @@ const OPERATOR_ALERT_MESSAGES: Record<BillingOperatorAlert["event"], string> = {
   paid_invoice_refused_for_operator:
     "A paid Hone subscription invoice was refused. Look at the customer in Stripe first: if this invoice belongs to an ended subscription and a newer one is active, Stripe sent an old event again and nothing is wrong, so do not refund it. Otherwise review the subscription; cancel and refund it if it is not wanted.",
   paid_invoice_unrecognized_for_operator:
-    "A paid Hone subscription invoice has a price, currency or total Hone does not recognise and was not applied. Review it in Stripe.",
+    "A paid Hone subscription invoice failed Hone's check and was not applied. If it is a first payment, the buyer has paid and has no studio. The reason in the details names the part that is wrong. If a setting in Hone is wrong, for example a plan's price id, correct it. Then open the invoice.paid event in Stripe within 15 days and press Resend: Hone checks the invoice again and opens the studio. A paid invoice cannot be changed, so if the invoice itself is wrong, cancel the subscription and refund the payment in Stripe.",
   paid_invoice_not_applied_for_operator:
     "A paid Hone subscription invoice was not applied. If it is the studio's first invoice and the studio is open, Stripe sent an old event again and nothing is wrong. Otherwise Hone may not have recorded it and the studio can be paused: review the invoice in Stripe. The reason is in the details.",
   failed_renewal_refused_for_operator:
     "A failed renewal of a Hone subscription was refused, so no unpaid warning or lock follows. If that invoice was paid since, or the subscription ended, nothing is wrong. Otherwise review the subscription in Stripe.",
+  subscription_tax_off_for_operator:
+    "A Hone subscription was paid while Stripe's automatic tax was off or not finished, so this payment may carry no tax. The payment was accepted and the studio is open. Hone turns automatic tax on again for the next payment; if the billing address gives no place, a second alert says so. Check with the accountant if tax is owed on this payment.",
+  subscription_tax_not_collected_for_operator:
+    "Hone subscriptions were paid with no tax in this place, because Stripe Tax has no registration there or gave no usable answer. Stripe's reason is in the details. Check with the accountant if Hone must register there.",
+  subscription_tax_address_for_operator:
+    "Stripe turned automatic tax off for a Hone subscription, because the billing address gives no place. This is not a failed payment and the studio stays open. The owner gets one email with a link to correct the address. Hone turns tax on again as soon as Stripe reports the new address. If the renewal date in the details comes first, that payment carries no tax.",
+  subscription_invoice_unfinished_for_operator:
+    "Stripe could not finish a Hone subscription invoice, so nobody was charged. This is not a failed payment and nothing is locked. The code in the details says why. Put that right in Stripe, then finalize the draft invoice there. If the billing address is the reason, the owner gets an email to correct it.",
+  first_tax_without_email_for_operator:
+    "A Hone subscription was charged tax for the first time and the owner got no email about it before. The payment was accepted. Write to the owner. Then check in Stripe that the webhook sends invoice.upcoming, and look for a failed subscription email.",
   paid_signup_held_for_operator:
     "A paid Hone signup is on hold: the buyer has paid and has no studio. Resolve it within three days by linking a studio, creating a new one, or releasing the purchase after a refund.",
 };
 
+function alertKey(alert: BillingOperatorAlert): string {
+  if (alert.event === "paid_signup_held_for_operator") return alert.details.attempt_id;
+  if (alert.event === "subscription_tax_not_collected_for_operator") return Object.values(alert.details).join(":");
+  if (alert.event === "subscription_tax_address_for_operator") return `${alert.details.subscription_id}:${alert.details.renews_at}`;
+  return "reason" in alert.details ? `${alert.details.invoice_id}:${alert.details.reason}` : alert.details.invoice_id;
+}
+
 function recordBillingOperatorAlert(alert: BillingOperatorAlert): Promise<boolean> {
   return recordOpsAlertDurably({
-    severity: "critical",
+    severity: alert.event === "subscription_tax_not_collected_for_operator" ? "warning" : "critical",
     event: alert.event,
     message: OPERATOR_ALERT_MESSAGES[alert.event],
     stripeEventId: alert.stripeEventId,
     route: "/api/billing/webhook",
     safeDetails: alert.details,
-    dedupeKey: alert.event === "paid_signup_held_for_operator" ? alert.details.attempt_id
-      : "reason" in alert.details ? `${alert.details.invoice_id}:${alert.details.reason}` : alert.details.invoice_id,
+    dedupeKey: alertKey(alert),
   });
 }
 
@@ -118,6 +134,21 @@ export async function POST(request: Request): Promise<Response> {
         },
         reportUnrecognized: recordBillingOperatorAlert,
         reconcileVoids,
+        tax: {
+          client: billing,
+          env: process.env,
+          report: recordBillingOperatorAlert,
+          owe: async (command) => {
+            const { data, error } = await createAdminClient().rpc("owe_hone_tax_notice", command);
+            if (error) throw new Error("billing_store_unavailable");
+            return data === true;
+          },
+          startWasSent: async (attempt, renewsAt) => {
+            const { data, error } = await createAdminClient().rpc("hone_tax_start_was_sent", { p_attempt: attempt, p_renews_at: renewsAt });
+            if (error) throw new Error("billing_store_unavailable");
+            return data === true;
+          },
+        },
       },
     );
     return new Response(null, { status });

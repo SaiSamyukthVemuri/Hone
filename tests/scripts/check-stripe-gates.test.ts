@@ -85,7 +85,7 @@ describe("check-stripe-gates: money-movement gate stays 1/1/0/0 (PR #309; checko
   });
 });
 describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () => {
-  it("all six non-money writes PASS with exactly-one, in their allowlisted file", () => {
+  it("all eight non-money writes PASS with exactly-one, in their allowlisted file", () => {
     const result = spawnSync("node", [SCRIPT_PATH], {
       cwd: REPO_ROOT,
       encoding: "utf8",
@@ -97,6 +97,8 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
     expect(stdout).toMatch(/^PASS accounts\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
     expect(stdout).toMatch(/^PASS accountLinks\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
     expect(stdout).toMatch(/^PASS accounts\.createLoginLink: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS tax\.registrations\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/tax-registrations\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS tax\.registrations\.update: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/tax-registrations\.ts:1$/m);
     expect(stdout).toMatch(/^PASS confirmSetup \(browser\): 1 occurrence\(s\), all in allowlisted file\(s\): app\/portal\/PortalPaymentMethodForm\.tsx:1$/m);
   });
   it("each non-money rule is exactly-count pinned to exactly one file (source shape)", () => {
@@ -106,6 +108,8 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
       ["accounts.create", "lib/stripe/account.ts"],
       ["accountLinks.create", "lib/stripe/account.ts"],
       ["accounts.createLoginLink", "lib/stripe/account.ts"],
+      ["tax.registrations.create", "lib/subscriptions/tax-registrations.ts"],
+      ["tax.registrations.update", "lib/subscriptions/tax-registrations.ts"],
       ["confirmSetup (browser)", "app/portal/PortalPaymentMethodForm.tsx"],
     ] as const) {
       const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");

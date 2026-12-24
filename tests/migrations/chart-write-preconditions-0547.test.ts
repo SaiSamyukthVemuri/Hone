@@ -15,7 +15,7 @@ const FORMS = [
 describe("0547 chart write preconditions", () => {
   it("has exactly the expected successors on the integrated branch", () => {
     expect(countVersion("0547")).toBe(1);
-    expect(versionsAbove("0547").sort()).toEqual(["0558", "0569", "0570", "0571", "0572", "0573", "0576"]);
+    expect(versionsAbove("0547").sort()).toEqual(["0558", "0569", "0570", "0571", "0572", "0573", "0576", "0602"]);
   });
 
   it("opens its own transaction with a lock timeout in both directions, and ships before the app", () => {

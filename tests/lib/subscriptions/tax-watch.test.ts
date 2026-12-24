@@ -1,0 +1,265 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { BillingEvent } from "@/lib/subscriptions/billing-client";
+import { ENV_ON, SOLO_PRICE, subscription, taxed, taxOff, untaxed } from "./helpers/fake-billing-client";
+
+// Synthetic ids only. Stripe turns automatic tax off without a word when an address gives no place. Hone turns it on again,
+// asks the owner for the address, tells the operator, and never treats any of it as a failed payment. An owner hears about
+// the first charge with tax before it is made.
+const ATTEMPT = "22222222-2222-4222-8222-222222222222";
+const USER = "11111111-1111-4111-8111-111111111111";
+const RENEWS = 1_802_592_000;
+const RENEWS_AT = new Date(RENEWS * 1000).toISOString();
+
+type Row = { id: string; event: string; severity: string; message: string; safe_details: Record<string, unknown> };
+const S = vi.hoisted(() => ({
+  rows: [] as Row[], calls: [] as [string, Record<string, unknown>][], turned: [] as string[], type: "", object: {} as Record<string, unknown>,
+  sub: {} as Record<string, unknown>, invoice: {} as Record<string, unknown>, place: true, next: 0, before: 0 as number | null, sent: false,
+  owed: true as unknown, insertFails: false, stripeDown: false,
+  renewals: [] as unknown[], older: null as Record<string, unknown> | null,
+}));
+vi.mock("@/lib/ops/alert-email", () => ({ notifyCriticalOpsAlert: async () => undefined }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    rpc: async (fn: string, args: Record<string, unknown>) => {
+      S.calls.push([fn, args]);
+      const answers: Record<string, unknown> = {
+        apply_hone_billing_invoice: "recorded", read_hone_renewal_invoices_to_reconcile: S.renewals, record_hone_renewal_invoice_voided: "voided", owe_hone_tax_notice: S.owed,
+        hone_tax_start_was_sent: S.sent, record_hone_cancel_schedule: true,
+      };
+      return S.owed === "error" && fn === "owe_hone_tax_notice" ? { data: null, error: { message: "x" } } : { data: answers[fn] ?? null, error: null };
+    },
+    from: () => ({
+      insert: async (row: Row) => {
+        if (S.insertFails) return { error: { code: "57014" } };
+        if (S.rows.some((r) => r.id === row.id)) return { error: { code: "23505" } };
+        S.rows.push(row);
+        return { error: null };
+      },
+    }),
+  }),
+}));
+vi.mock("@/lib/subscriptions/billing-client", () => ({
+  createBillingStripeClient: () => ({
+    constructEvent: (raw: string): BillingEvent => ({
+      id: raw, type: S.type, created: 1_800_000_000, livemode: false,
+      object: { id: null, mode: null, client_reference_id: null, subscription: null, metadata: {}, ...S.object },
+    }),
+    readInvoice: async (id: string) => (S.older?.id === id ? S.older : S.invoice),
+    retrieveSubscription: async () => S.sub,
+    customerSubscriptions: async () => [S.sub],
+    turnTaxOn: async (id: string) => {
+      if (S.stripeDown) throw new Error("Stripe is away");
+      S.turned.push(id);
+      return S.place ? "on" : "no_place";
+    },
+    readRenewalPreview: async () => ({ tax: S.next }),
+    taxOfInvoiceBefore: async () => S.before,
+  }),
+}));
+
+const { POST } = await import("@/app/api/billing/webhook/route");
+const deliver = async (type: string, object: Record<string, unknown>, id = "evt_a") => {
+  Object.assign(S, { type, object });
+  return (await POST(new Request("http://localhost/api/billing/webhook", { method: "POST", headers: { "stripe-signature": "t=1,v1=x" }, body: id }))).status;
+};
+const sub = (over: Parameters<typeof subscription>[0] = {}) => ({ ...subscription(
+  { id: "sub_a", customer: "cus_a", metadata: { hone_attempt_id: ATTEMPT, hone_user_id: USER, hone_plan: "solo" }, ...over }, {}, { current_period_end: RENEWS },
+) });
+const off = (disabled_reason: string | null = "requires_location_inputs") => ({ automatic_tax: { enabled: false, disabled_reason } });
+const invoice = (over: Record<string, unknown> = {}) => ({
+  id: "in_a", subscription: "sub_a", customer: "cus_a", reason: "subscription_cycle", status: "paid", currency: "usd", live: false, price: SOLO_PRICE,
+  created: RENEWS + 3600, periodStart: RENEWS, finalizationError: null, ...taxed(4900, [637]), ...over,
+});
+const notices = () => S.calls.filter(([fn]) => fn === "owe_hone_tax_notice").map(([, args]) => args);
+const notice = (kind: string) => ({ p_attempt: ATTEMPT, p_subscription: "sub_a", p_kind: kind, p_renews_at: RENEWS_AT });
+const applied = () => S.calls.filter(([fn]) => fn === "apply_hone_billing_invoice").map(([, args]) => args.p_kind);
+const locked = () => S.calls.filter(([fn]) => /canceled|ended|apply_/.test(fn));
+
+let logs: ReturnType<typeof vi.spyOn>;
+beforeEach(() => {
+  for (const list of [S.rows, S.calls, S.turned]) list.length = 0;
+  Object.assign(S, { sub: sub(), invoice: invoice(untaxed()), place: true, next: 0, before: 0, sent: false, owed: true, insertFails: false, stripeDown: false, renewals: [], older: null });
+  for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
+  vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+  logs = vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+afterEach(() => {
+  logs.mockRestore();
+  vi.unstubAllEnvs();
+});
+
+const SAYS_OFF = [
+  ["Stripe says it turned tax off", "customer.subscription.updated", { id: "sub_a" }],
+  ["the renewal is near", "invoice.upcoming", { subscription: "sub_a" }],
+  ["the address was changed", "customer.updated", { id: "cus_a" }],
+] as const;
+
+describe("automatic tax that Stripe turned off", () => {
+  it.each(SAYS_OFF)("is turned on again when %s, and nobody is bothered", async (_when, type, object) => {
+    S.sub = sub(off());
+    expect(await deliver(type, object)).toBe(200);
+    expect(S.turned).toEqual(["sub_a"]);
+    expect(notices()).toEqual([]);
+    expect(S.rows).toEqual([]);
+    expect(locked()).toEqual([]);
+  });
+
+  it.each(SAYS_OFF)("stays off without a usable address when %s: one email owed, one alert, access untouched", async (_when, type, object) => {
+    S.sub = sub(off());
+    S.place = false;
+    expect(await deliver(type, object)).toBe(200);
+    expect(await deliver(type, object, "evt_b")).toBe(200);
+    expect(notices()).toEqual([notice("tax_address"), notice("tax_address")]);
+    expect(S.rows.map((r) => [r.event, r.severity, r.safe_details])).toEqual([
+      ["subscription_tax_address_for_operator", "critical", { attempt_id: ATTEMPT, subscription_id: "sub_a", renews_at: RENEWS_AT }],
+    ]);
+    expect(S.rows[0].message).toContain("This is not a failed payment and the studio stays open.");
+    expect(locked()).toEqual([]);
+  });
+
+  it("is turned on again after a payment without tax, so it cannot stay off", async () => {
+    S.sub = sub(off(null));
+    S.invoice = invoice(taxOff());
+    expect(await deliver("invoice.paid", { id: "in_a", subscription: "sub_a" })).toBe(200);
+    expect(applied()).toEqual(["renewal_paid"]);
+    expect(S.turned).toEqual(["sub_a"]);
+    expect(S.rows.map((r) => r.event)).toEqual(["subscription_tax_off_for_operator"]);
+  });
+
+  it("never keeps a paid studio locked: an older voided invoice is cleared even while Stripe refuses to turn tax on", async () => {
+    Object.assign(S, {
+      sub: sub(off(null)), invoice: invoice(taxOff()), stripeDown: true, renewals: [{ invoice_id: "in_old", paid: false }, { invoice_id: "in_a", paid: true }],
+      older: { ...invoice(untaxed()), id: "in_old", status: "void", created: RENEWS - 3600 },
+    });
+    expect(await deliver("invoice.paid", { id: "in_a", subscription: "sub_a" })).toBe(503);
+    expect(applied()).toEqual(["renewal_paid"]);
+    expect(S.calls.filter(([fn]) => fn === "record_hone_renewal_invoice_voided").map(([, args]) => args)).toEqual([
+      { p_attempt: ATTEMPT, p_invoice: "in_old", p_paid_invoice: "in_a", p_event: "evt_a" },
+    ]);
+  });
+
+  it("is left to that payment while a renewal has only failed: the owner gets the payment warning and nothing about tax", async () => {
+    S.sub = sub({ ...off(null), status: "past_due" });
+    S.invoice = invoice({ ...taxOff(), status: "open", amountPaid: 0, collected: 0 });
+    expect(await deliver("invoice.payment_failed", { id: "in_a", subscription: "sub_a" })).toBe(200);
+    expect(applied()).toEqual(["renewal_failed"]);
+    expect([S.turned, notices(), S.rows]).toEqual([[], [], []]);
+  });
+
+  it("is asked of Stripe again when Stripe, the queue or the alert store does not answer", async () => {
+    S.sub = sub(off());
+    S.stripeDown = true;
+    expect(await deliver("invoice.upcoming", { subscription: "sub_a" })).toBe(503);
+    Object.assign(S, { stripeDown: false, place: false, owed: "error" });
+    expect(await deliver("invoice.upcoming", { subscription: "sub_a" })).toBe(503);
+    Object.assign(S, { owed: true, insertFails: true });
+    expect(await deliver("invoice.upcoming", { subscription: "sub_a" })).toBe(503);
+  });
+
+  it.each([
+    ["ended", { status: "canceled" }], ["never finished", { status: "incomplete" }], ["ends with this period", { cancel_at_period_end: true }],
+    ["ends on a set day", { cancel_at: RENEWS }], ["not one of Hone's", { metadata: {} }], ["in the other mode", { livemode: true }],
+  ])("is left alone for a subscription that is %s", async (_what, over) => {
+    S.sub = sub({ ...off(), ...over });
+    for (const [, type, object] of SAYS_OFF) expect(await deliver(type, object)).toBe(200);
+    expect([S.turned, notices(), S.rows]).toEqual([[], [], []]);
+  });
+});
+
+describe("the email before the first charge with tax", () => {
+  const upcoming = () => deliver("invoice.upcoming", { subscription: "sub_a" });
+
+  it("is owed when the next invoice has tax and the last one had none", async () => {
+    S.next = 637;
+    expect(await upcoming()).toBe(200);
+    expect(notices()).toEqual([notice("tax_start")]);
+    expect(S.turned).toEqual([]);
+  });
+
+  it("is owed too when tax had to be turned on first", async () => {
+    Object.assign(S, { sub: sub(off(null)), next: 637 });
+    expect(await upcoming()).toBe(200);
+    expect(S.turned).toEqual(["sub_a"]);
+    expect(notices()).toEqual([notice("tax_start")]);
+  });
+
+  it("is not owed when the last payment already had tax, or when the next one has none", async () => {
+    Object.assign(S, { next: 637, invoice: invoice() });
+    expect(await upcoming()).toBe(200);
+    Object.assign(S, { next: 0, invoice: invoice(untaxed()) });
+    expect(await upcoming()).toBe(200);
+    expect(notices()).toEqual([]);
+  });
+
+  it.each([[7, [notice("tax_start")]], [9, []]])("a move to a taxed place %i days before the renewal: looked at once when Stripe's own notice is already past", async (days, owed) => {
+    vi.useFakeTimers({ now: (RENEWS - days * 86_400) * 1000, toFake: ["Date"] });
+    try {
+      S.next = 637;
+      expect(await deliver("customer.updated", { id: "cus_a" })).toBe(200);
+      expect(await deliver("customer.updated", { id: "cus_a" }, "evt_b")).toBe(200);
+      expect(notices()).toEqual(owed.flatMap((one) => [one, one]));
+      expect([S.rows, S.turned]).toEqual([[], []]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  const paid = () => deliver("invoice.paid", { id: "in_a", subscription: "sub_a" });
+  it("a first charge with tax that nobody announced is told to the operator, once", async () => {
+    S.invoice = invoice();
+    expect(await paid()).toBe(200);
+    expect(await paid()).toBe(200);
+    expect(S.calls).toContainEqual(["hone_tax_start_was_sent", { p_attempt: ATTEMPT, p_renews_at: RENEWS_AT }]);
+    expect(S.rows.map((r) => [r.event, r.severity])).toEqual([["first_tax_without_email_for_operator", "critical"]]);
+  });
+
+  it.each([
+    ["the email was sent", { sent: true }], ["the payment before had tax too", { before: 637 }], ["there was no payment before", { before: null }],
+    ["there is no tax", { invoice: invoice(untaxed()) }],
+  ])("no such alert when %s", async (_when, state) => {
+    Object.assign(S, { invoice: invoice() }, state);
+    expect(await paid()).toBe(200);
+    expect(S.rows).toEqual([]);
+  });
+});
+
+describe("an invoice Stripe could not finish", () => {
+  const failed = () => deliver("invoice.finalization_failed", { id: "in_a", subscription: "sub_a" });
+
+  it("is told to the operator and is not a failed payment", async () => {
+    S.invoice = invoice({ status: "draft", finalizationError: "tax_calculation_failed", amountPaid: 0, collected: 0 });
+    expect(await failed()).toBe(200);
+    expect(await failed()).toBe(200);
+    expect(S.rows.map((r) => [r.event, r.safe_details])).toEqual([["subscription_invoice_unfinished_for_operator", {
+      attempt_id: ATTEMPT, subscription_id: "sub_a", invoice_id: "in_a", code: "tax_calculation_failed",
+    }]]);
+    expect(notices()).toEqual([]);
+    expect(locked()).toEqual([]);
+  });
+
+  it("asks the owner for the address when that is the reason, and is quiet once the invoice is finished", async () => {
+    S.invoice = invoice({ status: "draft", finalizationError: "customer_tax_location_invalid" });
+    expect(await failed()).toBe(200);
+    expect(notices()).toEqual([notice("tax_address")]);
+    S.rows.length = 0;
+    S.invoice = invoice();
+    expect(await failed()).toBe(200);
+    expect(S.rows).toEqual([]);
+  });
+
+  const broken = { status: "draft", finalizationError: "customer_tax_location_invalid", amountPaid: 0, collected: 0 };
+  it("bothers nobody when the invoice is for something else that this Stripe account sells", async () => {
+    Object.assign(S, { sub: sub({ metadata: {} }), invoice: invoice({ ...broken, price: "price_somethingElse" }) });
+    expect(await failed()).toBe(200);
+    expect([S.rows, notices()]).toEqual([[], []]);
+  });
+
+  it.each([
+    ["at Hone's price but without Hone's own details", { metadata: {} }, null], ["that has just ended", { status: "canceled" }, ATTEMPT],
+  ])("is told to the operator, and no email is owed, for a subscription %s", async (_what, over, attempt_id) => {
+    Object.assign(S, { sub: sub(over), invoice: invoice(broken) });
+    expect(await failed()).toBe(200);
+    expect(S.rows.map((r) => [r.event, (r.safe_details as { attempt_id: unknown }).attempt_id])).toEqual([["subscription_invoice_unfinished_for_operator", attempt_id]]);
+    expect(notices()).toEqual([]);
+  });
+});

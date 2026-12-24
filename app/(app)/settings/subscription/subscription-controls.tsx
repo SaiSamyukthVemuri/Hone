@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { Button } from "@/components/ui/button";
+import { ChargeConsentBox } from "@/components/billing/charge-consent";
+import { costsMore, PLAN_CHANGE_DETAILS, planChangeConsentLabel, planChangeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { planPriceLabel, PLANS, PLAN_KEYS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
 import type { SoloImpact } from "@/lib/subscriptions/owner-billing";
 import { changeSubscription } from "./actions";
@@ -30,6 +32,9 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
   const cancel = kind === "cancel";
   const downgrading = !cancel && current === "studio" && selected === "solo";
   const affectsTeam = downgrading && soloImpact && (soloImpact.members.length > 0 || soloImpact.invitations.length > 0);
+  const changing = !cancel && selected !== current;
+  const consent = changing && periodEnd
+    ? { value: planChangeConsentValue(selected, periodEnd), label: planChangeConsentLabel(current, selected, periodEnd) } : null;
   const confirmLabel = cancel ? "Cancel at end of billing period" : affectsTeam ? "Remove team access and switch to Solo" : "Switch to " + PLANS[selected].label;
   return <div>
     <Button size="sm" variant={cancel ? "danger" : undefined} onClick={() => { setSelected(current); dialog.current?.showModal(); }}>{cancel ? "Cancel subscription" : "Change tier"}</Button>
@@ -65,10 +70,16 @@ export function SubscriptionControls({ kind, studioId, studioName, current, vers
             {!soloImpact.can_confirm && <p>Only the subscription owner can confirm this change.</p>}
           </> : <p>Refresh this page to load the team affected by this change.</p>}
         </div>}
-        <p className="text-sm text-fg-muted">{cancel ? "Your records stay in Hone, and you can still download invoices after the subscription ends." : "Seat limits change when the tier switch succeeds. The new monthly price starts at your next renewal. There is no charge or credit today."}</p>
+        {changing && !consent && <p role="alert" className="text-sm">We couldn’t load your renewal date. Refresh this page before you change your tier.</p>}
+        {consent && (costsMore(current, selected) ? <ChargeConsentBox {...consent} details={PLAN_CHANGE_DETAILS}/> : <div className="space-y-2 text-sm">
+          <input type="hidden" name="charge_consent" value={consent.value}/>
+          <p className="font-medium">{consent.label}</p>
+          <p>{PLAN_CHANGE_DETAILS}</p>
+        </div>)}
+        <p className="text-sm text-fg-muted">{cancel ? "Your records stay in Hone, and you can still download invoices after the subscription ends." : "Seat limits change when the tier switch succeeds."}</p>
         <div className="flex flex-wrap justify-end gap-2">
           <Button onClick={() => dialog.current?.close()}>{cancel ? "Keep subscription" : "Back"}</Button>
-          <Confirm cancel={cancel} disabled={(!cancel && selected === current) || (downgrading && !soloImpact?.can_confirm)} label={confirmLabel}/>
+          <Confirm cancel={cancel} disabled={(!cancel && (!changing || !periodEnd)) || (downgrading && !soloImpact?.can_confirm)} label={confirmLabel}/>
         </div>
       </form>
     </dialog>

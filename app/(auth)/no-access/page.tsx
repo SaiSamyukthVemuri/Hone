@@ -1,17 +1,15 @@
 import { PaymentConfirmation } from "@/components/billing/payment-confirmation";
 import { beginStudioCheckout } from "./checkout-action";
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
+import { PlanChoice } from "@/components/billing/plan-choice";
+import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
 import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
 import {
   checkoutAllowedFor,
   isSelfServeCheckoutEnabled,
-  PLAN_KEYS,
   parsePlanKey,
-  planPriceLabel,
-  PLANS,
-  teamAllowance,
 } from "@/lib/subscriptions/plans";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -100,10 +98,11 @@ export default async function NoAccessPage({
     "checkout-open":
       "You already have an open checkout for another plan or country. Resume it or try again after it expires.",
     "checkout-expired":
-      "Your previous checkout expired. Choose your plan again.",
+      "Your previous checkout has ended. Choose your plan again.",
     "checkout-unavailable":
       "Checkout is temporarily unavailable. Please try again.",
     "checkout-consent": POLICY_CONSENT_REQUIRED,
+    "checkout-charge": CHARGE_CONSENT_REQUIRED,
     "checkout-country": STUDIO_COUNTRY_REQUIRED,
     "another-ineligible": gate?.ownerInvitationStudio
       ? `You have an invitation to ${gate.ownerInvitationStudio}, so this account can’t buy a new studio. Accept your invitation to open it.`
@@ -179,21 +178,9 @@ export default async function NoAccessPage({
             action={beginStudioCheckout}
             className="mb-8 grid gap-4 text-left"
           >
-            <fieldset className="grid gap-2">
-              <legend className="font-medium">Your plan</legend>
-              {PLAN_KEYS.map((key) => (
-                <label key={key} className="flex items-start gap-2 rounded border p-3">
-                  <input type="radio" name="plan" value={key} defaultChecked={plan === key} required />
-                  <span>
-                    <strong>
-                      {PLANS[key].label} · {planPriceLabel(key)}
-                    </strong>
-                    <span className="block text-sm">{teamAllowance(key)}</span>
-                  </span>
-                </label>
-              ))}
-            </fieldset>
-            <StudioCountryChoice />
+            <PlanChoice plan={plan}>
+              <StudioCountryChoice />
+            </PlanChoice>
             <PolicyConsentCheckbox />
             {reason && checkoutMessage[reason] && (
               <p role="alert">{checkoutMessage[reason]}</p>
@@ -253,8 +240,9 @@ export default async function NoAccessPage({
               type="submit"
               className="w-full px-7 py-3 text-[14px] font-medium uppercase transition-opacity hover:opacity-90 sm:w-auto"
               style={{
-                backgroundColor: PALETTE.ink,
-                color: PALETTE.bg,
+                border: `1px solid ${PALETTE.ink}`,
+                backgroundColor: purchase || readyStudio !== null ? "transparent" : PALETTE.ink,
+                color: purchase || readyStudio !== null ? PALETTE.ink : PALETTE.bg,
                 letterSpacing: "0.12em",
               }}
             >

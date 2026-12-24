@@ -4,6 +4,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { beginAnotherStudioCheckout, beginStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
 import { parseStudioCountry } from "@/lib/billing/signup-country";
+import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { fakeBilling, price, SOLO_PRICE, ENV_ON } from "./helpers/fake-billing-client";
 
 const hooks = vi.hoisted(() => ({ rpc: vi.fn(), user: vi.fn(), billing: vi.fn() }));
@@ -22,7 +23,11 @@ vi.mock("@/lib/supabase/server", () => ({
     },
   }),
 }));
-vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: hooks.rpc }) }));
+vi.mock("@/lib/supabase/admin-server", () => ({
+  createAdminClient: () => ({
+    rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? { data: true, error: null } : hooks.rpc(fn, args)),
+  }),
+}));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: hooks.billing }));
 
@@ -38,6 +43,7 @@ type Path = "first" | "another";
 function submit(path: Path, country: string | null) {
   const form = new FormData();
   form.set("plan", "solo");
+  form.set("charge_consent", chargeConsentValue("solo"));
   form.set("consent", "on");
   if (country !== null) form.set("country", country);
   if (path === "another") {

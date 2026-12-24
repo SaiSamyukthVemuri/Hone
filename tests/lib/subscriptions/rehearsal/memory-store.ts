@@ -14,9 +14,9 @@ type Notice = {
 type Renewal = { attempt: Attempt; failedAt: number | null; paid: boolean; settledAt: number | null; former: string | null };
 type Queued = { status: "pending" | "sending" | "sent"; key: string; token: string | null; payload: unknown };
 type Attempt = {
-  id: string; user: string; plan: Plan; email: string; created: number; state: "open" | "paid"; session: string | null; url: string | null;
+  id: string; user: string; plan: Plan; email: string; created: number; state: "open" | "paid" | "expired"; session: string | null; url: string | null;
   generation: number; claimedAt: number | null; customer: string | null; subscription: string | null; studio: string | null;
-  alertDue: number | null; changeId: string | null; changeTarget: string | null; retryChangeAt: number | null; canceledAt: number | null;
+  alertDue: number | null; changeId: string | null; changeTarget: string | null; confirmedChange: string | null; retryChangeAt: number | null; canceledAt: number | null;
   cancelAt: number | null; cancelStateAt: number | null; scheduleId: string | null; restartId: string | null; restartStartedAt: number | null;
 };
 
@@ -73,7 +73,7 @@ export class MemoryStore implements RehearsalStore {
     return {
       studios: [...this.studios].filter(([, s]) => s.owner === owner.id).map(([id]) => id),
       plan: a.plan, status, newBookings: null,
-      operatorAlerts: [...this.opsAlerts.values()].filter((alert) => alert.attempt === a.id).map((alert) => alert.event),
+      operatorAlerts: [...this.opsAlerts.values()].filter((alert) => this.attempts.get(String(alert.attempt))?.user === owner.id).map((alert) => alert.event),
     };
   }
 
@@ -100,16 +100,23 @@ export class MemoryStore implements RehearsalStore {
       case "claim_hone_signup": {
         const user = String(args.p_user);
         if ([...this.studios.values()].some((s) => s.owner === user)) return { state: "ineligible" };
-        let a = [...this.attempts.values()].find((x) => x.user === user);
+        let a = [...this.attempts.values()].find((x) => x.user === user && x.state !== "expired");
         if (!a) {
           a = {
             id: randomUUID(), user, plan: args.p_plan as Plan, email: this.owners.get(user)!.email, created: now, state: "open", session: null, url: null,
-            generation: 0, claimedAt: null, customer: null, subscription: null, studio: null, alertDue: null, changeId: null, changeTarget: null,
+            generation: 0, claimedAt: null, customer: null, subscription: null, studio: null, alertDue: null, changeId: null, changeTarget: null, confirmedChange: null,
             retryChangeAt: null, canceledAt: null, cancelAt: null, cancelStateAt: null, scheduleId: null, restartId: null, restartStartedAt: null,
           };
           this.attempts.set(a.id, a);
         }
         return { id: a.id, state: a.state, plan: a.plan, country: args.p_country, email: a.email, created: Math.floor(a.created / 1000), session: a.session, url: a.url };
+      }
+      case "record_hone_checkout_consents":
+        return mine?.plan === args.p_plan && (args.p_restart === null ? mine!.state === "open" : mine!.canceledAt !== null && mine!.restartId === args.p_restart);
+      case "record_hone_plan_change_consent": {
+        const a = [...this.attempts.values()].find((x) => x.changeId === args.p_change && x.changeTarget === args.p_plan && x.user === args.p_user && x.canceledAt === null);
+        if (a) a.confirmedChange = a.changeId;
+        return a !== undefined;
       }
       case "claim_hone_checkout_generation":
         if (!mine || mine.state !== "open" || mine.session || (mine.claimedAt !== null && mine.claimedAt >= now - 2 * MINUTE)) return null;
@@ -122,6 +129,10 @@ export class MemoryStore implements RehearsalStore {
       case "bind_hone_checkout":
         if (!mine || mine.state !== "open" || (mine.session && mine.session !== args.p_session)) return false;
         Object.assign(mine, { session: args.p_session, url: args.p_url });
+        return true;
+      case "expire_hone_checkout":
+        if (!mine || mine.state !== "open" || mine.session !== args.p_session) return false;
+        Object.assign(mine, { state: "expired", url: null, claimedAt: null });
         return true;
       case "apply_hone_billing_invoice": return this.applyInvoice(mine, args);
       case "apply_hone_restart_invoice": return this.applyRestart(mine, args);
@@ -151,6 +162,7 @@ export class MemoryStore implements RehearsalStore {
       case "claim_hone_subscription_change": {
         const a = [...this.attempts.values()].find((x) => x.changeTarget && (args.p_id === null || x.changeId === args.p_id) && x.retryChangeAt! <= now);
         if (!a) return null;
+        if (a.changeTarget!.startsWith("s") && a.confirmedChange !== a.changeId) throw new Error("a plan change without its saved consent");
         a.retryChangeAt = now + MINUTE;
         return { id: a.changeId, target: a.changeTarget, plan: a.plan, user: a.user, attempt: a.id, subscription: a.subscription, customer: a.customer };
       }
@@ -169,6 +181,7 @@ export class MemoryStore implements RehearsalStore {
         if (!a.restartId || (args.p_expired === a.restartId && a.restartStartedAt! + 2 * MINUTE <= now)) Object.assign(a, { restartId: randomUUID(), restartStartedAt: now });
         return { id: a.restartId, created: Math.floor(a.restartStartedAt! / 1000), attempt: a.id, customer: a.customer, plan: a.plan };
       }
+      case "hone_tax_start_was_sent": return false;
       case "claim_hone_subscription_notice": {
         const n = this.notices.find((x) => this.due(x) && this.owners.get(x.attempt.user)!.email === args.p_recipient && x.retryAt <= now);
         if (!n) return null;
@@ -250,7 +263,7 @@ export class MemoryStore implements RehearsalStore {
 
   private applyInvoice(a: Attempt | undefined, args: Args): string {
     const first = args.p_kind === "initial_paid";
-    if (!a || (first && a.state !== "paid" && a.plan !== args.p_plan) || (a.customer && a.customer !== args.p_customer) ||
+    if (!a || a.state === "expired" || (first && a.state !== "paid" && a.plan !== args.p_plan) || (a.customer && a.customer !== args.p_customer) ||
         (a.subscription && a.subscription !== args.p_subscription)) return "refused";
     if (!first && a.state !== "paid") return "retry_after_initial";
     if (!this.isNewEvent(args.p_event)) return "duplicate";

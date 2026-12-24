@@ -14,7 +14,7 @@ import { acceptBillingInvoice, type PaidInvoiceCommand } from "@/lib/subscriptio
 import { decideBillingEvent, handleBillingWebhook, type KnownState } from "@/lib/subscriptions/webhook";
 import { PLANS } from "@/lib/subscriptions/plans";
 import type { BillingEvent } from "@/lib/subscriptions/billing-client";
-import { ENV_ON, SOLO_PRICE, event, fakeBilling, price, subscription } from "./helpers/fake-billing-client";
+import { ENV_ON, SOLO_PRICE, event, fakeBilling, price, subscription, untaxed } from "./helpers/fake-billing-client";
 
 const TEST = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture" };
 const LIVE = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture" };
@@ -153,7 +153,7 @@ describe("paid invoice provisioning", () => {
     );
     const invoice = {
       id: "in_a", subscription: "sub_a", customer: "cus_a", reason: "subscription_create", status: "paid", currency: "usd",
-      total: 4900, amountPaid: 4900, collected: 4900, live, price: SOLO_PRICE as string | null,
+      ...untaxed(), live, price: SOLO_PRICE as string | null,
     };
     const evt: BillingEvent = {
       id: "evt_a", type: "invoice.paid", created: 1_800_000_000, livemode: live,

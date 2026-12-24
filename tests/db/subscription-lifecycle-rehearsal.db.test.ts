@@ -7,7 +7,7 @@ import { randomUUID } from "node:crypto";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, it, vi } from "vitest";
 import { adminQuery, adminTx, asUser, closePool, userQuery, verifyAuthUser } from "./helpers/harness";
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
-import { expectNothingNew, expectOnce, loadShippedCode, Rehearsal, type Owner, type RehearsalStore, type SignedInClient } from "../lib/subscriptions/rehearsal/rehearsal";
+import { expectNothingNew, expectOnce, expectOneStudioAfterStartingAgain, expectOneStudioAfterTheCorrection, loadShippedCode, Rehearsal, type Owner, type RehearsalStore, type SignedInClient } from "../lib/subscriptions/rehearsal/rehearsal";
 import { PLANS, SCENARIOS, type Plan, type Status } from "../lib/subscriptions/rehearsal/scenarios";
 
 const answer = async (work: Promise<unknown>) => work.then((data) => ({ data, error: null }), (error: unknown) => ({ data: null, error }));
@@ -66,7 +66,7 @@ const store: RehearsalStore = {
     const studios = (await adminQuery("select id from public.studios where owner_email=$1", [owner.email])).rows.map((r) => r.id as string);
     const status = (await userQuery(owner.id, "select public.my_hone_billing_status($1) as s", [studios[0]])).rows[0].s as { plan: Plan; status: Status };
     const alerts = await adminQuery(
-      "select o.event from public.ops_alerts o join public.hone_signup_attempts a on a.id::text=o.safe_details->>'attempt_id' where a.user_id=$1", [owner.id],
+      "select o.event from public.ops_alerts o join public.hone_signup_attempts a on a.id::text=o.safe_details->>'attempt_id' where a.user_id=$1 order by o.created_at", [owner.id],
     );
     return { studios, plan: status.plan, status: status.status, newBookings: await canBook(studios[0], owner), operatorAlerts: alerts.rows.map((r) => r.event as string) };
   },
@@ -96,6 +96,14 @@ describe("subscription lifecycle rehearsal on the real database", () => {
   });
   afterAll(closePool);
 
+  it.each(PLANS)("%s: a first payment that Hone refused, sent again from Stripe after the correction, opens exactly one studio", async (plan) => {
+    await expectOneStudioAfterTheCorrection(new Rehearsal(store, plan, "repeated"), plan);
+  });
+
+  it.each(PLANS)("%s: a first payment that was refused, refunded and canceled in Stripe lets the same buyer start again, once", async (plan) => {
+    await expectOneStudioAfterStartingAgain(new Rehearsal(store, plan, "repeated"), plan);
+  });
+
   describe.each(SCENARIOS)("$name", (scenario) => {
     it.each(PLANS)("%s, events repeated, then every old event once more", async (plan) => {
       const rehearsal = new Rehearsal(store, plan, "repeated");
@@ -105,8 +113,8 @@ describe("subscription lifecycle rehearsal on the real database", () => {
       expectNothingNew(await rehearsal.outcome(), outcome, scenario);
     });
 
-    it.each(PLANS)("%s, events out of order", async (plan) => {
-      expectOnce(await new Rehearsal(store, plan, "out of order").run(scenario.steps), scenario, plan, "out of order");
+    it.each(PLANS)("%s with 13%% tax, events out of order", async (plan) => {
+      expectOnce(await new Rehearsal(store, plan, "out of order", "13% tax").run(scenario.steps), scenario, plan, "out of order", "13% tax");
     });
   });
 });

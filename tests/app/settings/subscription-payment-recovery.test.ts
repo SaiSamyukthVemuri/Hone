@@ -16,7 +16,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
 }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: (fn: string, args: unknown) => h.ids(fn, args) }) }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxId: async () => false,
+  createBillingStripeClient: () => ({ billingProfile: h.profile, billingInvoices: h.invoices, canEditTaxDetails: async () => false,
     paymentRecovery: h.recovery, ownerPortal: h.portal, readNoticeInvoice: h.invoice }),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -121,12 +121,21 @@ describe("a failed renewal inside the seven days", () => {
   });
 
   it("tells the owner when another invoice is unpaid too", async () => {
-    const row = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: null, payable: true };
+    const row = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: null, payable: true, tax: 0, credited: 0 };
     h.invoices.mockResolvedValue({ rows: [row], next: null });
     expect(text(await html())).not.toContain("more than one unpaid invoice");
     h.invoices.mockResolvedValue({ rows: [{ ...row, id: "in_2" }, row], next: null });
     expect(text(await html())).toContain("You have more than one unpaid invoice.");
   });
+});
+
+it("each invoice shows its tax and what was credited, and nothing extra without them", async () => {
+  const paid = { id: "in_1", date: RETRY, total: 4900, currency: "usd", status: "paid", pdf: null, hosted: null, payable: false, tax: 0, credited: 0 };
+  h.invoices.mockResolvedValue({ rows: [paid], next: null });
+  expect(text(await html())).not.toMatch(/USD plus|credited/);
+  h.invoices.mockResolvedValue({ rows: [{ ...paid, total: 5537, tax: 637, credited: 5537 }], next: null });
+  const shown = text(await html());
+  expect(shown.match(/\$55\.37 USD ?\$49\.00 USD plus \$6\.37 USD tax ?\$55\.37 USD credited/g)).toHaveLength(2);
 });
 
 it("after the seven days, says what stopped, what still works and how to resume", async () => {
@@ -143,7 +152,7 @@ it("after the seven days, says what stopped, what still works and how to resume"
 describe("the failed invoice was voided at Stripe", () => {
   const paused = { ...pastDue, status: "paused", deadline: "2026-12-08T19:40:00Z" };
   const newer = { id: "in_2", amount: 4900, currency: "usd", nextAttempt: null, hosted: "https://invoice.stripe.com/i/newer" };
-  const row = { id: "in_2", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: newer.hosted, payable: true };
+  const row = { id: "in_2", date: RETRY, total: 4900, currency: "usd", status: "open", pdf: null, hosted: newer.hosted, payable: true, tax: 0, credited: 0 };
   const waiting = /Hone is updating|usually takes a minute|Check payment status/;
 
   it("with a newer unpaid invoice, paying that one is the main action", async () => {

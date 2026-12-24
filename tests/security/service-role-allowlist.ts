@@ -594,6 +594,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
+    path: "lib/subscriptions/tax-admin.ts",
+    purpose: "Operator-only Admin page Taxes: studio NAMES for Hone's own subscriptions, the history of tax changes, and the owner email owed before a first charge with tax.",
+    why: "No practitioner session, and the billing tables have no client grant: the names and the owed email go through service-role-only database functions. The only callers are the three Taxes pages, behind requirePlatformAdmin, and their actions, which re-check isAdmin and pass the actor from the session.",
+    scopeGuard: "p_attempts",
+  },
+  {
     path: "lib/rollouts/admin-commands.ts",
     purpose: "Operator-only platform rollout commands (set mode, add or remove a pilot studio, log a blocked attempt).",
     why: "The commands are service-role-only database functions that audit every change in the same transaction. The only callers are the admin server actions, which re-check isAdmin and pass the actor taken from the authenticated session.",

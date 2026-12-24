@@ -1,3 +1,7 @@
+export function formatInZone(d: Date, tz: string, locale: string | undefined, options: Omit<Intl.DateTimeFormatOptions, "timeZone">): string {
+  return new Intl.DateTimeFormat(locale, { ...options, timeZone: tz }).format(d);
+}
+
 function partsInTz(date: Date, tz: string): Record<string, string> {
   const f = new Intl.DateTimeFormat("en-CA", {
     timeZone: tz,

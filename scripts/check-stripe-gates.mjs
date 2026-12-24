@@ -167,6 +167,20 @@ const RULES = [
     stripComments: true,
   },
   {
+    name: "tax.registrations.create",
+    pattern: /tax\.registrations\.create\b/g,
+    allowlist: ["lib/subscriptions/tax-registrations.ts"],
+    exactly: 1,
+    stripComments: true,
+  },
+  {
+    name: "tax.registrations.update",
+    pattern: /tax\.registrations\.update\b/g,
+    allowlist: ["lib/subscriptions/tax-registrations.ts"],
+    exactly: 1,
+    stripComments: true,
+  },
+  {
     name: "set_studio_require_card_on_file",
     pattern: /set_studio_require_card_on_file/g,
     allowlist: [],
@@ -325,6 +339,7 @@ const CLASSIFIED_WRITE_PATTERNS = [
   /accounts\.createLoginLink/,
   /accounts\.create\b/,
   /accountLinks\.create/,
+  /^stripe\.tax\.registrations\.(?:create|update)$/,
   /confirmSetup\s*\(/,
 ];
 

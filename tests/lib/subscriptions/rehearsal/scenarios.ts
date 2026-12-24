@@ -14,6 +14,8 @@ export type Step =
   | "undoes the cancellation"
   | "paid period ends"
   | "Stripe gives up"
+  | "gets a month of credit"
+  | "gets $10 of credit"
   | "comes back and pays";
 
 /** Steps the owner takes inside Hone. Stripe's waiting events have always arrived by then. */
@@ -26,11 +28,14 @@ export type OwnerEmail =
 
 export type Status = "active" | "past_due" | "paused" | "canceling" | "canceled";
 
+/** The price a charge was made at, and how much of it a credit paid instead of the card. */
+export type PaidAt = "first plan" | "other plan" | "first plan (all from credit)" | "first plan ($10 from credit)";
+
 export type Scenario = {
   name: string;
   steps: readonly Step[];
   /** Every charge, in order, by the price it was made at: the plan first bought, or the one changed to. */
-  charges: readonly ("first plan" | "other plan")[];
+  charges: readonly PaidAt[];
   /** Owner emails besides the receipts: there is always exactly one receipt per charge and one welcome. */
   emails: readonly Exclude<OwnerEmail, "receipt">[];
   /** Emails that are rightly not sent when the news arrives only after it stopped being true. */
@@ -48,6 +53,10 @@ export const SCENARIOS: readonly Scenario[] = [
     charges: ["first plan"], emails: [], status: "active", newBookings: true,
   },
   { name: "Renewal", steps: [BUY, "renews"], charges: ["first plan", "first plan"], emails: [], status: "active", newBookings: true },
+  {
+    name: "Renewals paid from credit", steps: [BUY, "gets a month of credit", "renews", "gets $10 of credit", "renews"],
+    charges: ["first plan", "first plan (all from credit)", "first plan ($10 from credit)"], emails: [], status: "active", newBookings: true,
+  },
   {
     name: "Failed renewal", steps: [BUY, "renewal is declined", "is declined again"],
     charges: ["first plan"], emails: ["payment failed"], status: "past_due", newBookings: true,
