@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 362,
+    "count": 364,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "3b28f496f21e07ad6292067c891706c1051645972f19e88515d003f31aff2820"
+    "sha256": "06755ccc4a49eb0e8bfb10d1aa7eef95fdba636557afcf38ae3f5a11ee699ce2"
   },
   "public": {
     "tables": [
@@ -11,6 +11,7 @@
       "appointment_audit",
       "appointment_payments",
       "appointment_policy_acknowledgements",
+      "appointment_reminder_deliveries",
       "appointment_settlements",
       "appointments",
       "audit_logs",
@@ -238,6 +239,7 @@
       "appointment_has_live_card_money",
       "appointment_participates_in_capacity",
       "appointment_quoted_amount_cents",
+      "appointment_reminder_claim_is_current",
       "appointment_sale_tax_rate",
       "appointment_settlement_lock_key",
       "appointment_settlements_append_only",
@@ -284,6 +286,7 @@
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
       "check_hone_new_work_allowed",
+      "claim_appointment_reminder_v2",
       "claim_calendar_sync_op",
       "claim_conversion_delivery",
       "claim_due_signup_alerts",
@@ -414,6 +417,7 @@
       "delivery_concerns_server_defaults",
       "discard_client_note_draft",
       "dismiss_attention_item",
+      "edit_appointment",
       "edit_client_pinned_note",
       "edit_session_started_at",
       "edit_studio_portal_presentation",
@@ -641,6 +645,7 @@
       "read_waitlist_followup_status",
       "read_waitlist_followups",
       "reading_write_share_lock_block",
+      "rearm_appointment_reminders",
       "rebuild_blockout_reservations_for_studio_tz",
       "rebuild_recurring_break_occurrences_for_studio_tz",
       "receptionist_actor_id",
@@ -671,6 +676,7 @@
       "reconcile_refund_event",
       "reconcile_setup_intent_succeeded",
       "record_adjusted_appointment_settlement",
+      "record_appointment_reminder_v2",
       "record_appointment_settlement",
       "record_block_machine_identity",
       "record_calendar_sync_result",

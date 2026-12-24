@@ -8,6 +8,8 @@ import { bookingClient, deskText, instant, validDeskId, type DeskBookingClient, 
 import { requireReceptionistWithStudio } from "@/lib/desk/guard";
 import { isUsableTimeZone } from "@/lib/desk/time";
 import { createClient } from "@/lib/supabase/server";
+import { decideSameDay, logSameDayReadFailure, SAME_DAY_FALLBACK_ERROR, type SameDayDecision, type SameDayWarning } from "@/lib/booking/same-day";
+import { dbErrorCode } from "@/lib/logging/error-class";
 
 const studioChanged = { ok: false, error: "Your selected studio changed. Reload the desk before continuing." } as const;
 const staleOpening = { ok: false, error: "That opening is no longer available. Search for another time." } as const;
@@ -113,9 +115,40 @@ const refusalMessages: Record<string, string> = {
   opening_unavailable: staleOpening.error,
 };
 
+const DAY_MARGIN_MS = 25 * 3_600_000;
+
+// Security: only the chosen client's visits are returned.
+async function checkDeskSameDay(studioId: string, input: { clientId: string; start: string; end: string; sameDayAck?: string | null }): Promise<SameDayDecision> {
+  const start = Date.parse(input.start);
+  try {
+    const db = await createClient();
+    const { data, error } = await db.rpc("receptionist_calendar_v2", {
+      p_studio_id: studioId, p_from: new Date(start - DAY_MARGIN_MS).toISOString(), p_to: new Date(start + DAY_MARGIN_MS).toISOString(),
+    });
+    if (error || !Array.isArray(data)) {
+      logSameDayReadFailure(studioId, error ? dbErrorCode(error) : "unexpected_shape");
+      return { kind: "proceed" };
+    }
+    const rows = data.filter(row => row.client_id === input.clientId);
+    const timezone = rows[0]?.studio_timezone;
+    if (!isUsableTimeZone(timezone)) return { kind: "proceed" };
+    return decideSameDay(
+      rows.map(row => ({ id: row.appointment_id, starts_at: row.starts_at, duration_minutes: row.duration_minutes, status: row.status, service: { name: row.service_name } })),
+      {
+        studioId, clientId: input.clientId, timezone, proposedStart: new Date(start),
+        durationMinutes: Math.round((Date.parse(input.end) - start) / 60_000),
+        ack: typeof input.sameDayAck === "string" ? input.sameDayAck : null, audience: "staff",
+      },
+    );
+  } catch (err) {
+    logSameDayReadFailure(studioId, err instanceof Error ? err.name : "unknown");
+    return { kind: "proceed" };
+  }
+}
+
 export async function bookDeskOpeningAction(input: {
-  studioId: string; clientId: string; serviceId: string; practitionerId: string; start: string; end: string;
-}): Promise<DeskResult<object>> {
+  studioId: string; clientId: string; serviceId: string; practitionerId: string; start: string; end: string; sameDayAck?: string | null;
+}): Promise<DeskResult<object> | { ok: false; error: string; sameDay: SameDayWarning }> {
   const identity = await requireReceptionistWithStudio();
   const { studioId } = identity;
   if (input?.studioId !== studioId) return studioChanged;
@@ -127,6 +160,8 @@ export async function bookDeskOpeningAction(input: {
   if (!verification) {
     return { ok: false, error: "Could not verify an authorized card. Ask the client to check their card in the portal before booking." };
   }
+  const sameDay = await checkDeskSameDay(studioId, input);
+  if (sameDay.kind === "warn") return { ok: false, error: SAME_DAY_FALLBACK_ERROR, sameDay: sameDay.warning };
   const db = await createClient();
   try {
     const command = db.rpc("receptionist_book_opening", {

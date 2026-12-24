@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: false }) }));
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
@@ -162,8 +163,9 @@ const h = vi.hoisted(() => {
     from: (table: string) => query(table),
     rpc: (fn: string, args?: Record<string, unknown>) => {
       state.rpcs.push(fn);
-      if (fn === "claim_reminder_sms_send") {
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: START }], error: null });
+      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+      if (fn === "claim_appointment_reminder_v2") {
+        return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: START })], error: null });
       }
       if (fn === "begin_appointment_sms_message") {
         return Promise.resolve({ data: "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10", error: null });
@@ -191,6 +193,7 @@ vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
+vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/send-appointment")>();
   return {

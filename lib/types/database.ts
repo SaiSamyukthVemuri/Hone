@@ -30,6 +30,7 @@ export type Studio = {
   google_calendar_inbound_busy_enabled?: boolean;
   google_calendar_two_way_updates_enabled?: boolean;
   practitioner_capacity_enabled?: boolean;
+  appointment_edit_notice_enabled?: boolean;
   practitioner_capacity_booking_enabled?: boolean;
   practitioner_hours_enabled?: boolean;
   onboarding_v2_enabled?: boolean;
@@ -304,6 +305,7 @@ export type Appointment = {
   confirmation_send_attempts: number;
   reminder_24h_send_attempts: number;
   reminder_2h_send_attempts: number;
+  reminder_generation: number;
   no_show_email_send_attempts: number;
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;

@@ -2,6 +2,7 @@ import { StaffWelcome } from "@/components/onboarding/staff-welcome";
 import { Suspense } from "react";
 import { SummaryStrip } from "./summary-strip";
 import { dashboardRebookCalendarHref } from "@/lib/calendar/dashboard-rebook";
+import { EditAppointmentButton } from "@/app/(app)/calendar/EditAppointmentButton";
 import { getNextVisitsForRoster, type NextRosterVisit } from "@/lib/dashboard/next-visit-for-roster";
 import { computeTimeInsights, formatInsightHours, insightPeriod } from "@/lib/calendar/time-insights";
 import { getBoundaryCrossingAppointments } from "@/lib/calendar/boundary-appointments";
@@ -723,6 +724,11 @@ export default async function DashboardPage({
                   historyAsked={viewingToday}
                   isCurrent={currentAppointmentIdSet.has(appt.id)}
                   hasEnded={new Date(appt.ends_at).getTime() <= renderNow.getTime()}
+                  canEdit={
+                    appt.status === "confirmed" &&
+                    new Date(appt.starts_at).getTime() > renderNow.getTime() &&
+                    (isOwner || appt.practitioner?.id === practitioner.id)
+                  }
                   cardOnFile={resolveCardOnFileStatus(
                     cardOnFileLoad,
                     appt.client_id,
@@ -843,6 +849,7 @@ function AppointmentRow({
   historyAsked,
   isCurrent,
   hasEnded,
+  canEdit,
   cardOnFile,
   tz,
   timeFormat,
@@ -864,6 +871,7 @@ function AppointmentRow({
   historyAsked: boolean;
   isCurrent: boolean;
   hasEnded: boolean;
+  canEdit: boolean;
   cardOnFile: CardOnFileStatus | null;
   portalEnabled: boolean;
   tz: string;
@@ -1044,6 +1052,11 @@ function AppointmentRow({
             label: "Notes",
           }}
           intake={intakeAction}
+          edit={
+            canEdit ? (
+              <EditAppointmentButton appointmentId={appt.id} label="Edit" size="sm" />
+            ) : null
+          }
         />
         <div className="order-1 ml-[5.75rem] mt-1 basis-full text-xs leading-5 text-neutral-600 dark:text-neutral-400">
           <span className="font-medium">Upcoming session</span>{" · "}

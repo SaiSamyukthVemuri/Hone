@@ -1,8 +1,10 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const { guard, rpc, refresh, card } = vi.hoisted(() => ({ card: vi.fn(), guard: vi.fn(), rpc: vi.fn(), refresh: vi.fn() }));
+const { guard, rpc, refresh, card, schedule } = vi.hoisted(() => ({ schedule: vi.fn(), card: vi.fn(), guard: vi.fn(), rpc: vi.fn(), refresh: vi.fn() }));
 vi.mock("@/lib/booking/verify-saved-card", () => ({ verifyDeskBookingCard: card }));
 vi.mock("@/lib/desk/guard", () => ({ requireReceptionistWithStudio: guard }));
-vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ rpc }) }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({
+  rpc: (name: string, args?: unknown) => name === "receptionist_calendar_v2" ? schedule(args) : args === undefined ? rpc(name) : rpc(name, args),
+}) }));
 vi.mock("next/cache", () => ({ revalidatePath: refresh }));
 import {
   bookDeskOpeningAction, findDeskOpeningsAction, getDeskBookingOptionsAction, searchDeskBookingClientsAction,
@@ -19,6 +21,7 @@ const dates = { studioId, serviceId, practitionerIds: [practitionerId], earliest
 beforeEach(() => {
   vi.resetAllMocks();
   card.mockResolvedValue(true);
+  schedule.mockResolvedValue({ data: [], error: null });
   guard.mockResolvedValue({ studioId, receptionistId: id(6) });
 });
 describe("receptionist booking", () => {
@@ -138,5 +141,55 @@ describe("receptionist booking", () => {
     }
     expect(guard).toHaveBeenCalledTimes(4);
     expect(rpc).not.toHaveBeenCalled();
+  });
+  describe("a client already booked that day", () => {
+    const visit = (over: object = {}) => ({
+      appointment_id: id(20), client_id: clientId, status: "confirmed", starts_at: "2099-01-05T14:00:00+00:00",
+      duration_minutes: 30, service_name: "Laser", display_name: "Avery Rowan", studio_timezone: "America/Toronto", ...over,
+    });
+    const created = { data: [{ result: "created", appointment_id: id(9) }], error: null };
+
+    it("warns with that client's visits only, before the write", async () => {
+      schedule.mockResolvedValue({ error: null, data: [visit({ appointment_id: id(21), client_id: id(5), service_name: "OTHER CLIENT" }), visit()] });
+      const result = await bookDeskOpeningAction(request);
+      expect(result).toMatchObject({ ok: false, sameDay: {
+        localDate: "2099-01-05", timezone: "America/Toronto", proposed: { startsAt: start, durationMinutes: 45 },
+        existing: [{ startsAt: "2099-01-05T14:00:00.000Z", durationMinutes: 30, serviceName: "Laser" }],
+      } });
+      expect(JSON.stringify(result)).not.toMatch(/OTHER CLIENT|Avery/);
+      expect(schedule).toHaveBeenCalledExactlyOnceWith({ p_studio_id: studioId, p_from: "2099-01-04T17:00:00.000Z", p_to: "2099-01-06T19:00:00.000Z" });
+      expect(rpc).not.toHaveBeenCalled();
+    });
+    it("refuses for the card before asking about the same day", async () => {
+      card.mockResolvedValue(false);
+      schedule.mockResolvedValue({ error: null, data: [visit()] });
+      expect(await bookDeskOpeningAction(request)).toMatchObject({ ok: false, error: expect.stringContaining("Could not verify an authorized card") });
+      expect(schedule).not.toHaveBeenCalled();
+    });
+    it("books the repeat visit once the receptionist keeps both", async () => {
+      schedule.mockResolvedValue({ error: null, data: [visit()] });
+      rpc.mockResolvedValue(created);
+      const warned = await bookDeskOpeningAction(request);
+      const ack = "sameDay" in warned ? warned.sameDay.ack : "";
+      expect(await bookDeskOpeningAction({ ...request, sameDayAck: ack })).toEqual({ ok: true });
+      expect(rpc).toHaveBeenCalledTimes(1);
+    });
+    it("books without a warning when the other visit is cancelled, on another studio day, or another client's", async () => {
+      rpc.mockResolvedValue(created);
+      schedule.mockResolvedValue({ error: null, data: [
+        visit({ status: "cancelled" }), visit({ starts_at: "2099-01-06T14:00:00+00:00" }), visit({ client_id: id(5) }),
+      ] });
+      expect(await bookDeskOpeningAction(request)).toEqual({ ok: true });
+    });
+    it("books as before when the schedule cannot be read", async () => {
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      rpc.mockResolvedValue(created);
+      schedule.mockResolvedValueOnce({ data: null, error: { code: "57014", message: "PRIVATE" } }).mockRejectedValueOnce(new Error("PRIVATE"));
+      expect(await bookDeskOpeningAction(request)).toEqual({ ok: true });
+      expect(await bookDeskOpeningAction(request)).toEqual({ ok: true });
+      expect(JSON.stringify(log.mock.calls)).toContain("same_day_check_read_failed");
+      expect(JSON.stringify(log.mock.calls)).not.toContain("PRIVATE");
+      log.mockRestore();
+    });
   });
 });

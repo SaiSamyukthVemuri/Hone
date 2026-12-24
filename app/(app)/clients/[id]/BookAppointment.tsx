@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import { SAME_DAY_ACK_FIELD, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import type { Service } from "@/lib/types/database";
 import {
@@ -57,6 +59,9 @@ export function BookAppointment({
   const [error, setError] = useState<string | null>(null);
   const [loading, startLoading] = useTransition();
   const [booking, startBooking] = useTransition();
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  // Constraint: Keep both books exactly what the warning describes, not what the form says by then.
+  const askedRef = useRef<FormData | null>(null);
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideTime, setOverrideTime] = useState("");
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
@@ -148,6 +153,12 @@ export function BookAppointment({
     setOpen(true);
     if (serviceId && date) loadForService(serviceId, date);
   }
+  function handleClose() {
+    if (booking) return;
+    askedRef.current = null;
+    setSameDay(null);
+    setOpen(false);
+  }
   function handleService(v: string) {
     setServiceId(v);
     if (v && date) loadForService(v, date);
@@ -188,8 +199,26 @@ export function BookAppointment({
       if (!pickedSlot) return;
       fd.set("starts_at", pickedSlot.start);
     }
+    send(fd);
+  }
+
+  function keepBoth(ack: string) {
+    const fd = askedRef.current;
+    if (!fd) return;
+    setError(null);
+    fd.set(SAME_DAY_ACK_FIELD, ack);
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
+      if (!r.ok && "sameDay" in r) {
+        askedRef.current = fd;
+        setSameDay(r.sameDay);
+        return;
+      }
+      setSameDay(null);
       if (!r.ok) {
         setError(r.error);
         return;
@@ -228,8 +257,9 @@ export function BookAppointment({
         <h3 className="text-base font-medium">Book appointment</h3>
         <button
           type="button"
-          onClick={() => setOpen(false)}
-          className="text-xs text-neutral-500 hover:underline"
+          onClick={handleClose}
+          disabled={booking}
+          className="text-xs text-neutral-500 hover:underline disabled:opacity-50"
         >
           Close
         </button>
@@ -407,7 +437,7 @@ export function BookAppointment({
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={handleConfirm}
+            onClick={() => handleConfirm()}
             disabled={!canConfirm || booking}
             className="rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
@@ -418,6 +448,16 @@ export function BookAppointment({
           )}
         </div>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        audience="staff"
+        pending={booking}
+        onKeepBoth={keepBoth}
+        onChooseAnother={() => {
+          setSameDay(null);
+          setPickedSlot(null);
+        }}
+      />
     </div>
   );
 }

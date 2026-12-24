@@ -78,3 +78,42 @@ it("binds the success screen's portal link to the NEW appointment's token", () =
   const source = readFileSync("app/reschedule/[token]/actions.ts", "utf8");
   expect(source).toMatch(/portalUrl: portalLinkForAppointment\(newToken, [^)]*, "appointments"\)/);
 });
+
+it("HON-301: a same-day warning offers Keep both, which resends with the acknowledgement", async () => {
+  fake.reschedule.mockResolvedValueOnce({
+    ok: false,
+    code: "same_day",
+    error: "fallback",
+    sameDay: {
+      localDate: "2030-01-08",
+      timezone: "America/Toronto",
+      proposed: { startsAt: "2030-01-08T15:00:00.000Z", durationMinutes: 30 },
+      existing: [{ startsAt: "2030-01-08T20:00:00.000Z", durationMinutes: 45 }],
+      ack: "synthetic-ack",
+    },
+  });
+  fake.reschedule.mockResolvedValueOnce({ ok: true, newAppointmentId: "new", manageUrl: "/manage/next", confirmationEmailStatus: "sent" });
+  await pickAndConfirm();
+  expect(host.textContent).toContain("10:00 AM · 30 min");
+  expect(host.textContent).toContain("3:00 PM · 45 min");
+  expect(host.textContent).not.toContain("fallback");
+  const keep = [...host.querySelectorAll("button")].find((b) => b.textContent === "Keep both appointments")!;
+  await act(async () => { keep.click(); });
+  expect((fake.reschedule.mock.calls[1][0] as FormData).get("same_day_ack")).toBe("synthetic-ack");
+  expect((fake.reschedule.mock.calls[1][0] as FormData).get("starts_at")).toBe("2030-01-08T15:00:00.000Z");
+  expect(host.textContent).toContain("You’re rescheduled.");
+});
+
+it("HON-301: Choose another time closes the warning without rescheduling", async () => {
+  fake.reschedule.mockResolvedValueOnce({
+    ok: false,
+    code: "same_day",
+    error: "fallback",
+    sameDay: { localDate: "2030-01-08", timezone: "America/Toronto", proposed: { startsAt: "2030-01-08T15:00:00.000Z", durationMinutes: 30 }, existing: [{ startsAt: "2030-01-08T20:00:00.000Z", durationMinutes: 45 }], ack: "a" },
+  });
+  await pickAndConfirm();
+  const choose = [...host.querySelectorAll("button")].find((b) => b.textContent === "Choose another time")!;
+  await act(async () => { choose.click(); });
+  expect(host.querySelector('[data-testid="same-day-warning"]')).toBeNull();
+  expect(fake.reschedule).toHaveBeenCalledTimes(1);
+});

@@ -25,8 +25,9 @@ const SLUG = "waitlisted-studio";
 const FREE_CONSULT_ID = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const PAID_CONSULT_ID = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
 const NAMED_FREE_CONSULT_ID = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
-const START = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000);
-START.setUTCSeconds(0, 0);
+// Constraint: noon UTC ten days out, so START - 2h and START + 1h stay on START's day (the studio is UTC) whatever the clock.
+const TODAY = new Date();
+const START = new Date(Date.UTC(TODAY.getUTCFullYear(), TODAY.getUTCMonth(), TODAY.getUTCDate() + 10, 12));
 const START_ISO = START.toISOString();
 type Session = { id: string; studioId: string; clientId: string; expiresAt: string };
 type Read = { table: string; filters: Record<string, unknown> };
@@ -76,7 +77,10 @@ const scenario = {
   admissionMode: null as string | null,
   admissionSetAt: null as string | null,
   admissionReadError: null as { code: string } | null,
-  visits: [] as Array<{ id: string; status: string; starts_at: string }>,
+  visits: [] as Array<{ id: string; status: string; starts_at: string; duration_minutes?: number }>,
+  capability: null as { studioId: string; clientId: string; holdId: string } | null,
+  holdServiceId: null as string | null,
+  stepsComplete: false,
   historyReadError: null as { code: string } | null,
   notifyPractitioner: true,
   serviceReadError: null as { code: string } | null,
@@ -231,7 +235,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
     return {
       data: {
         id: HOLD_ID, studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT,
-        service_id: SERVICE_ID, practitioner_id: scenario.holdPractitioner,
+        service_id: scenario.holdServiceId ?? SERVICE_ID, practitioner_id: scenario.holdPractitioner,
         starts_at: START_ISO, ends_at: new Date(START.getTime() + 45 * 60_000).toISOString(),
         expires_at: new Date(Date.now() + 20 * 60_000).toISOString(),
       },
@@ -311,6 +315,10 @@ function makeChain(table: string) {
       return chain;
     },
     gt: self,
+    gte: (col: string, val: unknown) => {
+      filters[`${col} >=`] = val;
+      return chain;
+    },
     lte: (col: string, val: unknown) => {
       filters[`${col} <=`] = val;
       return chain;
@@ -375,7 +383,17 @@ const admin = {
   },
 };
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => admin }));
-vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => null }));
+vi.mock("@/lib/booking/required-steps", async (orig) => {
+  const real = await orig<typeof import("@/lib/booking/required-steps")>();
+  return {
+    ...real,
+    loadPendingBookingSteps: (studioId: string, clientId: string) =>
+      scenario.stepsComplete
+        ? Promise.resolve({ ok: true as const, steps: { complete: true, intake: false, consents: [], card: false } as never })
+        : real.loadPendingBookingSteps(studioId, clientId),
+  };
+});
+vi.mock("@/lib/booking/first-visit-capability", () => ({ getFirstVisitCapability: async () => scenario.capability }));
 vi.mock("@/lib/portal/session", () => ({
   getCurrentPortalSession: async () => scenario.session,
   requirePortalSessionForAction: async (expired: string) => {
@@ -587,6 +605,9 @@ beforeEach(() => {
     admissionSetAt: null,
     admissionReadError: null,
     visits: [],
+    capability: null,
+    holdServiceId: null,
+    stepsComplete: false,
     historyReadError: null,
     notifyPractitioner: true,
     serviceReadError: null,
@@ -1540,6 +1561,85 @@ describe("HON-142: a studio that does not ask for the intake online", () => {
     await bookAnotherAppointmentAction(form());
     expect(intakesIssued).toBe(1);
     expect(confirmationPayloads.map((p) => p.intakeUrl)).toEqual(["https://studio.example.test/intake/abc"]);
+  });
+});
+
+describe("HON-301: a second same-day appointment warns before booking", () => {
+  const SAME_DAY_EARLIER = new Date(START.getTime() - 2 * 3_600_000).toISOString();
+  const OTHER_DAY = new Date(START.getTime() + 26 * 3_600_000).toISOString();
+  const existing = (id: string, startsAt: string, status = "confirmed") => ({ id, status, starts_at: startsAt, duration_minutes: 60 });
+  const holdCommits = () => rpcs.filter((r) => r.fn === "confirm_public_booking_hold_with_policy");
+
+  it("portal booking: returns the warning with both times and durations and does not book", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const out = await bookAnotherAppointmentAction(form());
+    expect(out).toMatchObject({ ok: false, code: "same_day" });
+    if (out.ok || out.code !== "same_day") throw new Error("unreachable");
+    expect(out.sameDay.proposed).toEqual({ startsAt: START_ISO, durationMinutes: 45 });
+    expect(out.sameDay.existing).toEqual([{ startsAt: SAME_DAY_EARLIER, durationMinutes: 60 }]);
+    expect(commits()).toHaveLength(0);
+  });
+
+  it("Keep both books with the acknowledgement the warning issued", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const warned = await bookAnotherAppointmentAction(form());
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    const out = await bookAnotherAppointmentAction(form({ same_day_ack: warned.sameDay.ack }));
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
+    expect(commits()).toHaveLength(1);
+  });
+
+  it("a same-day appointment booked concurrently after Keep both warns again instead of booking", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const warned = await bookAnotherAppointmentAction(form());
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    scenario.visits.push(existing("e2222222-2222-4222-8222-222222222222", new Date(START.getTime() + 3_600_000).toISOString()));
+    const out = await bookAnotherAppointmentAction(form({ same_day_ack: warned.sameDay.ack }));
+    expect(out).toMatchObject({ ok: false, code: "same_day" });
+    if (out.ok || out.code !== "same_day") throw new Error("unreachable");
+    expect(out.sameDay.existing).toHaveLength(2);
+    expect(commits()).toHaveLength(0);
+  });
+
+  it("cancelled appointments and other days never warn", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER, "cancelled"), existing("e3333333-3333-4333-8333-333333333333", OTHER_DAY)];
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: true });
+  });
+
+  it("held V6 booking: warns before confirming the hold, and Keep both confirms it", async () => {
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const warned = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }));
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    expect(holdCommits()).toHaveLength(0);
+    expect(await bookAnotherAppointmentAction(form({ holdId: HOLD_ID, same_day_ack: warned.sameDay.ack }))).toMatchObject({ ok: true });
+    expect(holdCommits()).toHaveLength(1);
+  });
+
+  it("the slot check still runs first: a taken slot is refused as before, without a warning", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    scenario.slotOffered = false;
+    expect(await bookAnotherAppointmentAction(form())).toMatchObject({ ok: false, code: "slot_taken" });
+  });
+
+  it("a first-visit booking capability gets no check at all: no read of appointments, no warning", async () => {
+    scenario.session = null;
+    scenario.firstVisit = true;
+    scenario.policyFlags = { booking_steps_v6_enabled: true };
+    scenario.capability = { studioId: SESSION_STUDIO, clientId: SESSION_CLIENT, holdId: HOLD_ID };
+    scenario.holdServiceId = FREE_CONSULT_ID;
+    scenario.stepsComplete = true;
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    const out = await bookAnotherAppointmentAction(form({ holdId: HOLD_ID }));
+    expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
+    expect(reads.some((r) => r.table === "appointments" && r.filters["starts_at >="] !== undefined)).toBe(false);
+  });
+
+  it("reads only the signed-in client's appointments in the signed-in studio", async () => {
+    scenario.visits = [existing("e1111111-1111-4111-8111-111111111111", SAME_DAY_EARLIER)];
+    await bookAnotherAppointmentAction(form({ clientId: FORGED_CLIENT, studioId: OTHER_STUDIO }));
+    const read = reads.find((r) => r.table === "appointments" && r.filters["starts_at >="] !== undefined);
+    expect(read?.filters).toMatchObject({ studio_id: SESSION_STUDIO, client_id: SESSION_CLIENT, status: "confirmed" });
   });
 });
 
