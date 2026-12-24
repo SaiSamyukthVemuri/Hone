@@ -48,7 +48,7 @@ export default async function SubscriptionsPage() {
         <section>
           <div className="mb-3 flex flex-wrap items-baseline gap-x-6 gap-y-1">
             <h2 className="text-lg font-semibold tracking-tight">{running} running</h2>
-            <p className="text-sm text-fg-muted">{total === null ? "Monthly total unknown" : `${subscriptionMoney(total)} a month before tax and discounts`}</p>
+            <p className="text-sm text-fg-muted">{total === null ? "Monthly total unknown" : `${subscriptionMoney(total)} a month before tax and discounts, unpaid ones included`}</p>
           </div>
           {list.length === 0 ? <EmptyState title="No subscriptions yet" description="A studio appears here once its first payment went through." /> : (
             <ul className={LIST}>{list.map((s) => <Row key={s.studioId} subscription={s} name={s.name} renewal={renewals?.of.get(s.subscription)} live={live} linked={stripe !== null} />)}</ul>

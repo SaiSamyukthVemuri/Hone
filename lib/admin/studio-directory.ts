@@ -1,19 +1,22 @@
-import type { StudioClass } from "@/lib/commercial/agreement";
 import { LIFECYCLES, type LifecycleKey } from "./lifecycle";
 import type { StudioRecord } from "./studios";
 
-export const PLAN_GROUPS = { paid: "Paying", free: "Free access", canceled: "Canceled", none: "No plan", unknown: "Unknown" } as const;
+export const PLAN_GROUPS = { paid: "Paying", unpaid: "Paused, unpaid", free: "Free access", ended: "Free access ended", canceled: "Canceled", none: "No plan", unknown: "Unknown" } as const;
 export type PlanGroup = keyof typeof PLAN_GROUPS;
 export const SORTS = { name: "Name", newest: "Newest", activity: "Last work" } as const;
 export type Sort = keyof typeof SORTS;
 export const PAGE_SIZE = 50;
 
-export function planGroup(kind: StudioClass["key"]): PlanGroup {
-  switch (kind) {
-    case "paid": case "canceled": return kind;
+// Constraint: without a known lifecycle nobody counts as paying or free.
+export function planGroup({ kind, lifecycle }: Pick<StudioRecord, "kind" | "lifecycle">): PlanGroup {
+  const holds = lifecycle.key !== "unknown";
+  switch (kind.key) {
+    case "canceled": return "canceled";
+    case "paid": return !holds ? "unknown" : lifecycle.key === "paused" ? "unpaid" : "paid";
     case "none": case "offer": return "none";
     case "unreadable": return "unknown";
-    case "ending": case "complimentary": case "grandfathered": case "internal": case "free_until": return "free";
+    case "ending": case "complimentary": case "grandfathered": case "internal": case "free_until":
+      return !holds ? "unknown" : lifecycle.key === "ended" ? "ended" : "free";
   }
 }
 
@@ -54,7 +57,7 @@ export function findStudios(studios: readonly StudioRecord[], query: DirectoryQu
   const words = query.q.toLowerCase().split(/\s+/).filter(Boolean);
   const found = studios.filter((s) => {
     const text = [s.name, s.slug, s.ownerName, s.ownerEmail].join(" ").toLowerCase();
-    return words.every((word) => text.includes(word)) && (!query.status || s.lifecycle.key === query.status) && (!query.plan || planGroup(s.kind.key) === query.plan);
+    return words.every((word) => text.includes(word)) && (!query.status || s.lifecycle.key === query.status) && (!query.plan || planGroup(s) === query.plan);
   }).sort(ORDER[query.sort]);
   const pages = Math.max(1, Math.ceil(found.length / PAGE_SIZE));
   const page = Math.min(query.page, pages);

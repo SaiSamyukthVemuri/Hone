@@ -6,6 +6,7 @@ import { loadUnsentEndings } from "@/lib/commercial/server";
 import { computeReminderSchedulerStatus, readReminderHeartbeat } from "@/lib/cron/reminder-heartbeat";
 import { fetchAllRows } from "@/lib/export/paginate";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { leadAlertConfigurationStatus } from "@/lib/platform-leads/alert-delivery";
 import { listWaitingSharedNumberRequests } from "@/lib/sms/shared-number-requests";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { attentionList, type Attention, type AttentionInput } from "./attention";
@@ -59,6 +60,7 @@ export async function loadOverview(): Promise<{ studios: StudioRecord[]; attenti
   ]);
   const input: AttentionInput = {
     studios: records.studios, held, invitationMail, unsentEndings, stuckPayments, demoRequests, failedLeadAlerts, textingRequests,
+    leadEmailsOff: leadAlertConfigurationStatus().state === "blocked",
     alerts: critical === null || warning === null ? null : { critical, warning },
     scheduler: computeReminderSchedulerStatus(heartbeat, now),
   };

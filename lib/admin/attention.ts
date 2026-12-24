@@ -16,6 +16,7 @@ export type AttentionInput = {
   scheduler: Pick<ReminderSchedulerStatus, "status" | "lastSuccessAt">;
   demoRequests: number | null;
   failedLeadAlerts: number | null;
+  leadEmailsOff: boolean;
   textingRequests: number | null;
 };
 
@@ -41,6 +42,9 @@ function studioAttention(s: StudioRecord, input: AttentionInput, now: number): A
   if (s.lifecycle.key === "ending" && s.lifecycle.stopsAt && Date.parse(s.lifecycle.stopsAt) - now <= SOON_DAYS * DAY) {
     list.push(item("ending", "warning", [{ text: "Access ends", at: s.lifecycle.stopsAt }]));
   }
+  if (s.lifecycle.key === "ended" && s.lifecycle.stopsAt && now - Date.parse(s.lifecycle.stopsAt) <= SOON_DAYS * DAY) {
+    list.push(item("ended", "warning", [{ text: "Access ended, new bookings stopped", at: s.lifecycle.stopsAt }]));
+  }
   if (input.unsentEndings?.includes(s.id)) list.push(item("notice", "warning", [{ text: "The notice that access ends was not sent" }]));
   if (s.joined) return list;
   const mail = s.invitedUntil ? MAIL[input.invitationMail?.get(s.id) ?? "sent"] : undefined;
@@ -52,7 +56,7 @@ function studioAttention(s: StudioRecord, input: AttentionInput, now: number): A
 
 // Constraint: an unread source adds nothing here; the caller names it.
 export function attentionList(input: AttentionInput, now: number): Attention[] {
-  const { held, alerts, stuckPayments, scheduler, demoRequests, failedLeadAlerts, textingRequests } = input;
+  const { held, alerts, stuckPayments, scheduler, demoRequests, failedLeadAlerts, leadEmailsOff, textingRequests } = input;
   const list: Attention[] = (held ?? []).map((h) => ({
     key: "held" + h.id, tone: "danger", title: h.studioName, facts: [{ text: "Paid, but on hold without a studio", at: h.heldAt }], href: "/admin/subscriptions#held",
   }));
@@ -64,6 +68,7 @@ export function attentionList(input: AttentionInput, now: number): Attention[] {
   }
   for (const studio of input.studios) list.push(...studioAttention(studio, input, now));
   if (alerts?.warning) list.push({ key: "warnings", tone: "warning", title: count(alerts.warning, "warning", "warnings"), facts: [], href: "/admin/ops-alerts" });
+  if (leadEmailsOff) list.push({ key: "lead-mail-off", tone: "warning", title: "Emails about new leads are not being sent", facts: [], href: "/admin/leads#lead-alerts" });
   if (failedLeadAlerts) list.push({ key: "lead-mail", tone: "warning", title: count(failedLeadAlerts, "email about a new lead failed", "emails about new leads failed"), facts: [], href: "/admin/leads#lead-alerts" });
   if (textingRequests) list.push({ key: "texting", tone: "info", title: count(textingRequests, "studio waits for texting", "studios wait for texting"), facts: [], href: "/admin/texting-requests" });
   if (demoRequests) list.push({ key: "demo", tone: "info", title: count(demoRequests, "demo request to answer", "demo requests to answer"), facts: [], href: "/admin/leads#demo-requests" });

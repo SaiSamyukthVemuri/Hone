@@ -30,31 +30,41 @@ type DemoRequestRow = {
   created_at: string;
 };
 
+const OPEN_SHOWN = 100;
+const DEMO_COLUMNS = "id, name, email, practice_name, location, practice_type, practitioner_count, current_tool, status, created_at";
+
 async function loadLeads() {
   const admin = createAdminClient();
-  const [waitlist, demo] = await Promise.all([
+  const [waitlist, open, answered] = await Promise.all([
     admin.from("waitlist").select("id, email, practice_name, created_at", { count: "exact" }).order("created_at", { ascending: false }).limit(20),
-    admin.from("demo_requests")
-      .select("id, name, email, practice_name, location, practice_type, practitioner_count, current_tool, status, created_at")
-      .order("created_at", { ascending: false }).limit(20),
+    // Constraint: the same rule as the number on Overview, so every counted request can be answered here.
+    admin.from("demo_requests").select(DEMO_COLUMNS, { count: "exact" }).or("status.is.null,status.neq.contacted").order("created_at", { ascending: false }).limit(OPEN_SHOWN),
+    admin.from("demo_requests").select(DEMO_COLUMNS).eq("status", "contacted").order("created_at", { ascending: false }).limit(20),
   ]);
-  for (const { error } of [waitlist, demo]) if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
-  return { waitlist: (waitlist.data ?? []) as WaitlistRow[], total: waitlist.count ?? 0, demoRequests: (demo.data ?? []) as DemoRequestRow[] };
+  for (const { error } of [waitlist, open, answered]) if (error) throw new Error(`db_error:${dbErrorCode(error)}`);
+  return { waitlist: (waitlist.data ?? []) as WaitlistRow[], total: waitlist.count ?? 0, open: (open.data ?? []) as DemoRequestRow[], openTotal: open.count ?? 0, answered: (answered.data ?? []) as DemoRequestRow[] };
 }
 
 export default async function LeadsPage({ searchParams }: { searchParams?: Promise<Record<string, string | string[] | undefined>> }) {
   await requirePlatformAdmin();
   const params = (await searchParams) ?? {};
-  const { waitlist, total, demoRequests } = await loadLeads();
+  const { waitlist, total, open, openTotal, answered } = await loadLeads();
+  const demoRequests = [...open, ...answered];
   const alerts = await loadLeadAlerts(createAdminClient, demoRequests.map((r) => r.id), waitlist.map((r) => r.id), failedPageFrom(params.leadAlertsFailedPage));
   return (
     <div className="flex flex-col gap-10">
       <PageHeader title="Leads" description="Demo requests and early-access signups from the website." />
       <LeadAlertsCard config={leadAlertConfigurationStatus()} view={alerts} retryNotice={leadAlertRetryNoticeFrom(params.leadAlertRetry)} />
-      <DemoRequestsSection rows={demoRequests} alerts={alerts} />
+      <DemoRequestsSection rows={demoRequests} subtitle={demoSubtitle(open.length, openTotal, answered.length)} alerts={alerts} />
       <WaitlistSection rows={waitlist} total={total} alerts={alerts} />
     </div>
   );
+}
+
+function demoSubtitle(shown: number, total: number, answered: number): string {
+  if (shown + answered === 0) return "No requests yet.";
+  const open = total === 0 ? "None to answer." : total > shown ? `${total} to answer. The newest ${shown} are shown.` : `${total} to answer.`;
+  return answered > 0 ? `${open} The latest answered ones follow.` : open;
 }
 
 function SectionShell({
@@ -127,13 +137,15 @@ function WaitlistSection({
 
 function DemoRequestsSection({
   rows,
+  subtitle,
   alerts,
 }: {
   rows: DemoRequestRow[];
+  subtitle: string;
   alerts: LeadAlertsView;
 }) {
   return (
-    <SectionShell id="demo-requests" title="Demo requests" subtitle={rows.length === 0 ? "No requests yet." : `Latest ${rows.length} shown.`}>
+    <SectionShell id="demo-requests" title="Demo requests" subtitle={subtitle}>
       <div hidden={rows.length === 0} className="overflow-x-auto rounded-lg border border-line bg-surface">
         <table className="min-w-full text-sm">
           <thead className="bg-surface-sunken text-left text-xs uppercase tracking-wider text-fg-muted">

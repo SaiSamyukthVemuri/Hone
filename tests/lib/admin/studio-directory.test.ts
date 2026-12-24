@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { directoryHref, directoryQuery, findStudios, PAGE_SIZE, planGroup } from "@/lib/admin/studio-directory";
+import type { LifecycleKey } from "@/lib/admin/lifecycle";
+import type { StudioRecord } from "@/lib/admin/studios";
 import { inDays, record } from "./fixtures";
 
 const studios = [
@@ -8,6 +10,9 @@ const studios = [
   record({ id: "c", name: "Cedar studio", lastActivityAt: "unknown", createdAt: inDays(-5), kind: { key: "paid", label: "Solo, paid", tone: "success", detail: null } }),
 ];
 const found = (params: Record<string, string>) => findStudios(studios, directoryQuery(params)).shown.map((s) => s.id);
+
+const group = (kind: StudioRecord["kind"]["key"], lifecycle: LifecycleKey = "active") =>
+  planGroup(record({ kind: { key: kind, label: "", tone: "neutral", detail: null }, lifecycle: { key: lifecycle, stopsAt: null } }));
 
 describe("the studio directory", () => {
   it("finds by name, booking address, owner and email, with every word", () => {
@@ -35,8 +40,15 @@ describe("the studio directory", () => {
     expect(directoryHref(directoryQuery({ q: "a b", status: "active", page: "2" }))).toBe("/admin/studios?q=a+b&status=active&page=2");
   });
   it("an unread plan is unknown, not no plan", () => {
-    expect(planGroup("unreadable")).toBe("unknown");
-    expect(planGroup("ending")).toBe("free");
-    expect(planGroup("offer")).toBe("none");
+    expect(group("unreadable")).toBe("unknown");
+    expect(group("ending")).toBe("free");
+    expect(group("offer")).toBe("none");
+  });
+  it("counts a studio as paying or free only while that holds", () => {
+    expect(group("paid")).toBe("paid");
+    expect(group("paid", "paused")).toBe("unpaid");
+    for (const kind of ["ending", "free_until"] as const) expect(group(kind, "ended")).toBe("ended");
+    for (const kind of ["paid", "complimentary"] as const) expect(group(kind, "unknown")).toBe("unknown");
+    expect(found({ plan: "unpaid" })).toEqual([]);
   });
 });

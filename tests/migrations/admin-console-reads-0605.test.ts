@@ -32,6 +32,15 @@ describe("0605 what the operator's pages read", () => {
     expect(UP).not.toMatch(/\b(or replace|alter|drop|insert into|update public|delete from|create (table|view|index|trigger|policy))\b/);
   });
 
+  it("reads each large table once for all studios, and only its own rows for one", () => {
+    const reads = [["appointments", "updated_at"], ["sessions", "created_at"], ["session_blocks", "updated_at"]];
+    for (const [table, column] of reads) {
+      expect(UP).toMatch(new RegExp(`max\\(x\\.${column}\\)( ?as at)? ?from public\\.${table} x where p_studio is null group by x\\.studio_id`));
+      expect(UP).toContain(`from public.${table} x where x.studio_id = p_studio group by x.studio_id`);
+      expect(UP.split(`from public.${table} x`)).toHaveLength(3);
+    }
+  });
+
   it("no client, visit or amount is in an answer", () => {
     for (const answer of UP.match(/returns table ?\([^)]*\)/g)!) expect(answer).not.toMatch(/client|appointment_id|session|notes|amount|cents/);
   });
