@@ -20,7 +20,14 @@ const arrive = async (id: string) => {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
 };
 
+const asked = vi.fn();
+let answer: () => Promise<Response>;
+const settle = () => act(async () => { await new Promise((r) => setTimeout(r, 0)); });
+
 beforeEach(() => {
+  asked.mockClear();
+  answer = async () => Response.json({ treating: false });
+  vi.stubGlobal("fetch", (url: string) => (asked(url), answer()));
   localStorage.clear();
   saves.length = 0;
   player.ready = false;
@@ -29,7 +36,7 @@ beforeEach(() => {
   root = createRoot(host);
   act(() => root.render(createElement(SoundsProvider, { viewer: "v", initial: { ...defaultSoundPreferences(), on: true }, saveAction: () => new Promise<{ ok: boolean }>((done) => saves.push(done)) } as never, createElement(SoundsForm, { events: ["new_booking"] }))));
 });
-afterEach(() => { act(() => root.unmount()); host.remove(); });
+afterEach(() => { act(() => root.unmount()); host.remove(); vi.unstubAllGlobals(); });
 
 it("a tab that cannot play yet leaves the arrival for one that can", async () => {
   await arrive("1");
@@ -39,6 +46,58 @@ it("a tab that cannot play yet leaves the arrival for one that can", async () =>
   expect(player.playSound).toHaveBeenCalledTimes(1);
   await arrive("1");
   expect(player.playSound).toHaveBeenCalledTimes(1);
+});
+
+const quiet = () => host.querySelector<HTMLInputElement>('section[aria-labelledby="sounds-Treatment"] input')!;
+
+it("during treatment a notification makes no sound and does not sound later", async () => {
+  player.ready = true;
+  answer = async () => Response.json({ treating: true });
+  await arrive("1");
+  answer = async () => Response.json({ treating: false });
+  await arrive("1");
+  expect(player.playSound).not.toHaveBeenCalled();
+  await arrive("2");
+  expect(player.playSound).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["no connection", async () => { throw new Error("offline"); }],
+  ["an error", async () => new Response("{}", { status: 503 })],
+  ["an odd answer", async () => Response.json({ treating: "yes" })],
+] as [string, () => Promise<Response>][])("plays as normal when the treatment check gives %s", async (_name, reply) => {
+  player.ready = true;
+  answer = reply;
+  await arrive("1");
+  expect(player.playSound).toHaveBeenCalledTimes(1);
+});
+
+it("asks only when a sound is about to play: never on load, while muted, or with the choice off", async () => {
+  await settle();
+  expect(asked).not.toHaveBeenCalled();
+  player.ready = true;
+  const master = host.querySelector<HTMLInputElement>('input[type="checkbox"]')!;
+  await act(async () => master.click());
+  await arrive("1");
+  await act(async () => master.click());
+  await act(async () => quiet().click());
+  await arrive("2");
+  expect(asked).not.toHaveBeenCalled();
+  expect(player.playSound).toHaveBeenCalledTimes(1);
+  await act(async () => quiet().click());
+  await arrive("3");
+  expect(asked.mock.calls).toEqual([["/api/sounds/treating"]]);
+});
+
+it("a mute pressed while the treatment check is on its way wins", async () => {
+  player.ready = true;
+  let reply = (_: Response) => {};
+  answer = () => new Promise((done) => { reply = done; });
+  await arrive("1");
+  await act(async () => host.querySelector<HTMLInputElement>('input[type="checkbox"]')!.click());
+  await act(async () => reply(Response.json({ treating: false })));
+  await settle();
+  expect(player.playSound).not.toHaveBeenCalled();
 });
 
 it("the signed-in page itself is inside the provider, so the Sounds page shows its controls", () => {

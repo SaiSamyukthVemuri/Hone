@@ -81,6 +81,10 @@ export function SoundsForm({ events }: { events: readonly SoundEvent[] }) {
           </ul>
         </section>
       ))}
+      <section aria-labelledby="sounds-Treatment">
+        <h3 id="sounds-Treatment" className="border-b border-line pb-2 text-sm font-semibold text-fg">Treatment</h3>
+        <SwitchRow label="Mute notifications during treatment" description="From starting a session until you finish the chart or the visit is over." checked={p.quietInTreatment} onChange={(e) => void save({ ...p, quietInTreatment: e.target.checked })} />
+      </section>
       {changed ? (
         <div><Button onClick={() => void save({ ...p, events: Object.fromEntries(Object.entries(p.events).map(([id, e]) => [id, { ...e, sound: SOUND_EVENTS[id as SoundEvent].sound }])) as SoundPreferences["events"] })}>Restore recommended sounds</Button></div>
       ) : null}

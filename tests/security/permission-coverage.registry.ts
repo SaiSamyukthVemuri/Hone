@@ -626,6 +626,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/api/notifications/recent/route.ts": {
     GET: "staff",
   },
+  "app/api/sounds/treating/route.ts": {
+    GET: "staff",
+  },
   "app/(desk)/desk/booking-actions.ts": {
     bookDeskOpeningAction: "receptionist(selected_studio)",
     findDeskOpeningsAction: "receptionist(selected_studio)",
