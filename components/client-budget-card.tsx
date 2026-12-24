@@ -5,7 +5,9 @@ import { latestDraft, type DraftActions } from "@/lib/note-drafts/draft-registry
 import { useNoteDraft } from "@/lib/note-drafts/use-note-draft";
 import { NoteDraftStatus, NoteDraftsUnavailableNotice } from "@/components/note-draft-status";
 import { DRAFT_COPY, type NoteDraftFields, type NoteDraftKey, type NoteDraftSaveResult, type StoredNoteDraft } from "@/lib/note-drafts/types";
+import { unstable_rethrow } from "next/navigation";
 import { useFormStatus } from "react-dom";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 import { PROFILE_TEXT_ACTION, ProfileKeyValue } from "@/components/profile-panel";
 import {
@@ -50,6 +52,9 @@ export function ClientBudgetCardUnavailable({ draft = null }: { draft?: StoredNo
     </section>
   );
 }
+
+// Constraint: React resets the form after every action, and its own onReset does not run then.
+const keepTypedText = (form: HTMLFormElement | null) => form?.addEventListener("reset", (event) => event.preventDefault());
 
 export function ClientBudgetCard({
   clientId,
@@ -130,6 +135,9 @@ export function ClientBudgetCard({
         resetBudgetText(savedNotes);
         setEditing(false);
         return { status: "saved", at: Date.now() };
+      } catch (error) {
+        unstable_rethrow(error);
+        return { status: "error", message: actionFailureMessage(error, "The budget did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
       } finally {
         draft.endOp();
         setBusy(false);
@@ -141,6 +149,7 @@ export function ClientBudgetCard({
   return (
     <form
       action={formAction}
+      ref={keepTypedText}
       onSubmit={() => {
         draft.beginOp();
         setBusy(true);
