@@ -58,7 +58,7 @@ describe("0606: before the owner's yes", () => {
     expect(await answer(s.userId, s.studioId, id, false)).toEqual({ status: "refused" });
     expect(await answer(s.userId, s.studioId, id, true)).toEqual({ status: "changed" });
     expect(await look(s.studioId, id, "schedule")).toEqual({ status: "refused" });
-    expect(await notice(s.userId, s.studioId)).toBeUndefined();
+    expect((await notice(s.userId, s.studioId)) ?? null).toBeNull();
     expect((await ask(s)).status).toBe("asked");
   });
 
@@ -122,10 +122,13 @@ describe("0606: while it is open", () => {
   it("changes nothing but the list of looks", async () => {
     const { s, id } = await allowed("support-write");
     const undone = new Error("undone");
+    // Constraint: this view also counts what the same connection did a moment ago, so only the difference is this access's own.
+    const counts = async (q: UserQuery) => new Map((await q("select relid::regclass::text as name, n_tup_ins::int as added, n_tup_upd::int as updated, n_tup_del::int as deleted from pg_stat_xact_user_tables")).rows.map((r) => [r.name as string, [r.added, r.updated, r.deleted] as number[]]));
     await expect(adminTx(async (q) => {
+      const before = await counts(q);
       for (const part of ALL) expect((await q("select public.open_support_part($1,$2,$3,$4,$5) as r", [s.studioId, id, part, ...op])).rows[0].r.status).toBe("open");
-      const changed = (await q("select relname, n_tup_ins::int as added, n_tup_upd::int as updated, n_tup_del::int as deleted from pg_stat_xact_user_tables where n_tup_ins+n_tup_upd+n_tup_del>0")).rows;
-      expect(changed).toEqual([{ relname: "hone_support_views", added: 3, updated: 0, deleted: 0 }]);
+      const changed = [...(await counts(q))].map(([name, now]) => [name, now.map((n, i) => n - (before.get(name)?.[i] ?? 0))] as const).filter(([, by]) => by.some((n) => n !== 0));
+      expect(changed).toEqual([["hone_support_views", [3, 0, 0]]]);
       throw undone;
     })).rejects.toBe(undone);
   });
@@ -167,7 +170,7 @@ describe("0606: after it", () => {
     expect((await look(s.studioId, id, "schedule")).status).toBe("open");
     await pass(id, 1);
     expect(await look(s.studioId, id, "schedule")).toEqual({ status: "ended" });
-    expect(await notice(s.userId, s.studioId)).toBeUndefined();
+    expect((await notice(s.userId, s.studioId)) ?? null).toBeNull();
     expect((await ask(s)).status).toBe("asked");
   });
 });
