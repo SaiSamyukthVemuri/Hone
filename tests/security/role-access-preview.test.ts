@@ -4,6 +4,8 @@ import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { ACCESS_AREAS, type AccessItemId, type AccessLevel, type RoleAccessByRole } from "@/lib/team/role-access";
 import { draftScope } from "@/lib/note-drafts/scope";
+import { notificationsViewer } from "@/lib/notifications/viewer";
+import { defaultSoundPreferences } from "@/lib/sounds/preferences";
 import { COMPOSER_FIELD_NAMES as INVITE } from "@/lib/waitlist/b4-invitation-draft";
 import { DESK_GATES, GATE_RULES, itemForGate } from "@/tests/helpers/role-access-gates";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
@@ -80,6 +82,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   moveAppointmentAction: () => [[move()]],
   createCalendarTimedBlockAction: () => [[timeBlock()]],
   setChartingViewAction: () => [["new"]],
+  saveSoundPreferencesAction: () => [[notificationsViewer(IDS.studio, IDS.practitioner), defaultSoundPreferences()]],
   addClientPricingAction: () => [[form({ price: "85.50" })]],
   updateClientBudgetContextAction: () => [[form({ budget_level: "" })]],
   addClinicalNoteAction: () => [[clinicalNote()]],

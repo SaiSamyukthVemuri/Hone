@@ -6,7 +6,7 @@ type Rule = readonly [RegExp, AccessItemId | "own"];
 
 export const GATE_RULES: readonly Rule[] = [
   [/^components\/onboarding\/staff-welcome-action/, "own"],
-  [/^app\/\(app\)\/(e2e-fault|page-studio-actions|charting-view-actions|dashboard\/choice-actions|open-record-in-studio)/, "own"],
+  [/^app\/\(app\)\/(e2e-fault|page-studio-actions|charting-view-actions|sound-actions|dashboard\/choice-actions|open-record-in-studio)/, "own"],
   [/^app\/api\/notifications|^app\/\(app\)\/notifications/, "own"],
   [/getting-started\/actions|^app\/\(app\)\/message-preview/, "settings-studio"],
   [/^app\/\(app\)\/getting-started/, "own"],
@@ -45,7 +45,7 @@ export const GATE_RULES: readonly Rule[] = [
   [/settings\/data\//, "settings-download"],
   [/settings\/team\//, "settings-team"],
   [/chooseDestinationMode|EventScopeUpgrade|provisionDedicated|OwnedCalendar|designateSelf/, "settings-studio"],
-  [/settings\/(profile\/|calendar\/(page|\[view\]))/, "settings-own"],
+  [/settings\/(profile\/|sounds\/|calendar\/(page|\[view\]))/, "settings-own"],
   [/^app\/\(app\)\/(settings|dashboard\/onboarding-actions)/, "settings-studio"],
 ];
 
