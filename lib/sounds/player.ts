@@ -31,6 +31,8 @@ export async function readyFromPress(): Promise<boolean> {
   return ctx.state === "running";
 }
 
+export const canPlay = (): boolean => context?.state === "running";
+
 export function stopSound(): void {
   latest++;
   try { playing?.stop(); } catch { playing = null; }

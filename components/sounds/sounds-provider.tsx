@@ -5,7 +5,7 @@ import { onCheckoutComplete } from "@/lib/sounds/checkout";
 import { claimForSound } from "@/lib/sounds/claim";
 import { soundForNotifications } from "@/lib/sounds/choose";
 import { onFreshNotifications } from "@/lib/sounds/fresh-notifications";
-import { playSound, readyFromPress, stopSound } from "@/lib/sounds/player";
+import { canPlay, playSound, readyFromPress, stopSound } from "@/lib/sounds/player";
 import { parseSoundPreferences, type SoundPreferences } from "@/lib/sounds/preferences";
 
 type Save = (viewer: string, preferences: SoundPreferences) => Promise<{ ok: boolean }>;
@@ -35,7 +35,8 @@ export function SoundsProvider({ viewer, initial, saveAction, children }: { view
     channel.current = tabs;
     if (tabs) tabs.onmessage = (event: MessageEvent<unknown>) => { const next = parseSoundPreferences(event.data); if (next) show(next); };
     const off = onFreshNotifications((fresh) => {
-      if (fresh.viewer !== viewer) return;
+      // Constraint: a tab nobody has pressed yet is silent, so it must not claim the sound from one that can play.
+      if (fresh.viewer !== viewer || !canPlay()) return;
       void claimForSound(fresh.notifications.map((n) => n.id)).then((won) => {
         const sound = soundForNotifications(now.current, fresh.notifications.filter((n) => won.includes(n.id)).map((n) => n.type));
         if (sound) void playSound(sound, now.current.volume);

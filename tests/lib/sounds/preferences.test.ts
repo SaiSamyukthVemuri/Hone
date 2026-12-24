@@ -45,7 +45,7 @@ describe("sound preferences", () => {
   it("come back exactly as saved, for that studio only, and leave other settings alone", () => {
     const p = defaultSoundPreferences();
     p.on = true; p.volume = 0; p.events.new_booking = { on: true, sound: "knock" }; p.events.notification.on = false;
-    const first = withSoundPreferences({ charting_view: "new" }, A, p);
+    const first = withSoundPreferences({ other_choice: "kept" }, A, p);
     expect(Object.keys(first)).toEqual(["sounds"]);
     expect(readSoundPreferences(first, A)).toEqual(p);
     expect(readSoundPreferences(first, B)).toEqual(defaultSoundPreferences());
