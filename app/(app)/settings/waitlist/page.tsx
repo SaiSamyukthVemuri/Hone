@@ -58,6 +58,8 @@ import { EntryAvailability } from "@/components/waitlist/entry-availability";
 import { OverInviteLink } from "@/components/waitlist/over-invite-link";
 import { WaitlistWorkspaceHeader } from "@/components/waitlist/workspace-header";
 import { WaitlistTextsSetting } from "@/components/waitlist/waitlist-texts-setting";
+import { TextsBeingPrepared } from "@/components/sms/TextsBeingPrepared";
+import { showTextsBeingPrepared } from "@/lib/sms/new-studio-texts";
 import { WaitlistClientEmailsSetting } from "@/components/waitlist/waitlist-client-emails-setting";
 import { waitlistClientEmailsActivated } from "@/lib/waitlist/client-notices";
 import { EntrySmsConsent, type SmsConsentView } from "@/components/waitlist/entry-sms-consent";
@@ -608,7 +610,7 @@ export default async function WaitlistSettingsPage({
       <WaitlistWorkspaceHeader
         settings={
           <div className="flex flex-col gap-3">
-            <WaitlistTextsSetting initial={studio.send_waitlist_invitation_sms === true} />
+            {showTextsBeingPrepared(studio) ? <TextsBeingPrepared /> : <WaitlistTextsSetting initial={studio.send_waitlist_invitation_sms === true} />}
             <WaitlistClientEmailsSetting
               reminder={studio.send_waitlist_invitation_reminder_email === true}
               withdrawn={studio.send_waitlist_withdrawn_email === true}

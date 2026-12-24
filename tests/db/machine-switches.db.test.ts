@@ -81,7 +81,7 @@ afterAll(async () => {
   await closePool();
 });
 describe("the seed: once, by a trigger on studios, never re-run", () => {
-  it("a studio created by ANY path is seeded with xCell Pur ON and the default, and XCell Pro, Senior and Junior off (no unit yet)", async () => {
+  it("a studio created by ANY path is seeded with xCell Pur ON and the default, and xCell Pro, Senior and Junior off (no unit yet)", async () => {
     const R = await seedStudio("sw-rawseed");
     expect(await models(R.studioId)).toEqual({ [PUR]: true, [PRO]: false, [SEN]: false, [JUN]: false });
     expect(await dflt(R.studioId)).toBe(PUR);
@@ -110,7 +110,7 @@ describe("the seed: once, by a trigger on studios, never re-run", () => {
     expect(await dflt(S.studioId)).toBe(JUN);
     expect(await models(S.studioId)).toEqual({ [PUR]: false, [PRO]: false, [SEN]: true, [JUN]: true });
   });
-  it("Senior and Junior are seeded ON exactly where the studio already has a live unit of that model; XCell Pro is seeded OFF everywhere", async () => {
+  it("Senior and Junior are seeded ON exactly where the studio already has a live unit of that model; xCell Pro is seeded OFF everywhere", async () => {
     const S = await seedOn("sw-seedunits");
     await unitOf(S.studioId, SEN, 3);
     const retired = await unitOf(S.studioId, JUN, 3);
@@ -294,7 +294,7 @@ describe("owner commands", () => {
     }).catch((e) => { if (e !== ROLLBACK) throw e; });
     expect(seen).toEqual({ answer: "unpublished", on: false, units: 0, events: 0 });
   });
-  it("XCell Pro cannot be switched on while it has no published contract (nothing could chart it); switching it off, or xCell Pur on, creates no unit", async () => {
+  it("xCell Pro cannot be switched on while it has no published contract (nothing could chart it); switching it off, or xCell Pur on, creates no unit", async () => {
     const S = await seedOn("sw-pro");
     expect(await setModel(S.userId, S.studioId, PRO, true)).toBe("unpublished");
     expect((await models(S.studioId))[PRO]).toBe(false);
