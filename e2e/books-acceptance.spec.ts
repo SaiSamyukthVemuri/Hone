@@ -224,7 +224,8 @@ test("the business figures agree: equal days beside last year, waived visits out
   const today = localDateString(new Date(), "America/Toronto");
   const first = `${today.slice(0, 8)}01`;
   const last = monthEnd(today.slice(0, 7));
-  test.skip(today === last, "On the last day of a month nothing can be dated later in it.");
+  // Constraint: on the last day of a month nothing can be dated later in it, so those checks are left out.
+  const laterDays = today !== last;
   const lastYear = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace(/-02-29$/, "-02-28");
   const s = await studio("CA", "cad", false);
   const { clientId } = await seedE2eDashboardClient(s, { label: "Business figures", withEmail: false });
@@ -239,7 +240,7 @@ test("the business figures agree: equal days beside last year, waived visits out
   };
   await visit(first, "09:00", service!.id, "paid_cash", 50000);
   await visit(first, "11:00", null, "waived", 8000);
-  await visit(last, "09:00", service!.id, "paid_cash", 40000);
+  if (laterDays) await visit(last, "09:00", service!.id, "paid_cash", 40000);
   await visit(lastYear(first), "09:00", service!.id, "paid_cash", 50000);
   const lastYearEnd = monthEnd(lastYear(first).slice(0, 7));
   // Constraint: on 28 February of a leap year, last year's month has no later day to leave out.
@@ -252,18 +253,19 @@ test("the business figures agree: equal days beside last year, waived visits out
   await loginAsOwner(page, s);
   await books(page);
   await expect(main).toContainText(`Changes compare ${days} with`);
-  await expect(page.getByRole("button", { name: /^Money in/ }).first()).toContainText("$900.00");
+  await expect(page.getByRole("button", { name: /^Money in/ }).first()).toContainText(laterDays ? "$900.00" : "$500.00");
   const activity = (label: string) => main.locator("dl > div").filter({ hasText: label }).locator("dd");
-  await expect(activity("Paid visits")).toHaveText("2");
-  await expect(activity("Average visit")).toHaveText("$450.00");
+  await expect(activity("Paid visits")).toHaveText(laterDays ? "2" : "1");
+  await expect(activity("Average visit")).toHaveText(laterDays ? "$450.00" : "$500.00");
   await page.getByRole("button", { name: "Year over year" }).click();
   await expect(main).toContainText(`${days} against ${daysLastYear}: No change`);
-  await expect(main).toContainText(`The ${monthLabel(today.slice(0, 7))} bar includes $400.00 dated after ${shortDate(today)}.`);
+  if (laterDays) await expect(main).toContainText(`The ${monthLabel(today.slice(0, 7))} bar includes $400.00 dated after ${shortDate(today)}.`);
+  else await expect(main).not.toContainText("dated after");
   await noHorizontalScroll(page, "Year over year");
 
   await tab(page, "Profit and loss");
-  await expect(page.locator("thead th")).toHaveText(["Line", "Total", `Up to today${days}`, `${sameWholeMonth ? "Same period last year" : "Same days last year"}${daysLastYear}`]);
-  await expect(page.locator("tbody tr").filter({ hasText: /^Net revenue/ }).locator("td")).toHaveText(["$900.00", "$500.00", "$500.00"]);
+  await expect(page.locator("thead th")).toHaveText(["Line", "Total", ...(laterDays ? [`Up to today${days}`] : []), `${sameWholeMonth ? "Same period last year" : "Same days last year"}${daysLastYear}`]);
+  await expect(page.locator("tbody tr").filter({ hasText: /^Net revenue/ }).locator("td")).toHaveText(laterDays ? ["$900.00", "$500.00", "$500.00"] : ["$500.00", "$500.00"]);
   await noHorizontalScroll(page, "Profit and loss");
   await axe(page, "Profit and loss with equal days");
   await page.locator("#pf-period").selectOption("last-month");
