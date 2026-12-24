@@ -1,5 +1,7 @@
 import type { ReactNode } from "react";
 import { AddPricingForm } from "@/components/add-pricing-form";
+import { CheckoutButton } from "@/components/checkout-button";
+import { COLLECT_BALANCE_LABEL } from "@/lib/billing/part-paid";
 import { PaymentMethodCard } from "@/components/payment-method-card";
 import { PendingButton } from "@/components/pending-button";
 import { PendingLink } from "@/components/pending-link";
@@ -112,6 +114,7 @@ function PaymentHistory({ clientId, billing }: { clientId: string; billing: Bill
                       <time dateTime={r.localDate}>{r.dateLabel}</time>
                     </div>
                     {r.balance && <div data-testid="billing-row-balance" className="text-xs tabular-nums text-fg">{r.balance}</div>}
+                    {r.balance && <CheckoutButton appointmentId={r.appointmentId} status="completed" label={COLLECT_BALANCE_LABEL} variant="compact" />}
                   </td>
                   <td className="border-b border-line px-[5px] py-2.5 align-middle md:px-[9px] md:py-3">{r.method}</td>
                   <td className="border-b border-line px-[5px] py-2.5 align-middle md:px-[9px] md:py-3">

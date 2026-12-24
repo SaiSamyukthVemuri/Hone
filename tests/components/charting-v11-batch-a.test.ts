@@ -113,7 +113,7 @@ describe("Charting V11 batch A", () => {
     expect(chartPaymentBadge("chargeable", true)).toBe("Part paid");
     expect(chartPaymentBadge("payment_not_confirmed")).toBe("Payment not confirmed");
     const state = (paymentBadge: string | null, partOwedCents: number | null) => visitStates({ appointmentStatus: "completed", chartedCount: 1, chartUnit: "block", paymentBadge, amountDue: null, partOwedCents }).payment;
-    expect(state("Part paid", 6300)).toEqual({ done: false, label: "Part paid · Balance owing $63.00" });
+    expect(state("Part paid", 6300)).toEqual({ done: false, label: "Part paid · Remaining balance $63.00" });
     expect(state("Payment not confirmed", null)).toEqual({ done: false, label: "Payment not confirmed" });
   });
 

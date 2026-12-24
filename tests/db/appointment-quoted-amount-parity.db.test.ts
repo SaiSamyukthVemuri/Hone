@@ -340,13 +340,13 @@ describe("the DB snapshot and the pure resolver agree on the price law", () => {
 });
 
 describe("a resolved price outside the snapshot's domain is a CLOSED refusal", () => {
-  // appointment_settlements.quoted_amount_cents is bounded 0..200000, but
+  // appointment_settlements.quoted_amount_cents is bounded 0..99999999 (0622), but
   // services.price_cents and client_pricing.price_cents are bounded only by
-  // >= 0. So a studio can legitimately record a $2,500 service, the helper
+  // >= 0. So a studio can legitimately record a $1,000,000 service, the helper
   // resolves it perfectly well, and the INSERT then trips the CHECK — which
   // surfaced to the practitioner as an authorization failure.
   //
-  // NOT CLAMPED to 200000: that would fabricate the service value in the number
+  // NOT CLAMPED to it: that would fabricate the service value in the number
   // FIN-01A divides by. NOT nulled: NULL means the price could not be resolved,
   // and this one resolved fine. A closed business result instead, decided
   // BEFORE any write.
@@ -368,9 +368,9 @@ describe("a resolved price outside the snapshot's domain is a CLOSED refusal", (
       )
     ).rows[0].n as number;
 
-  it("exactly 200000 is ACCEPTED and stored", async () => {
+  it("exactly 99999999 is ACCEPTED and stored", async () => {
     const s = await studio("bound-ok");
-    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 200000 });
+    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 99999999 });
     expect((await settle(s, appointmentId)).result).toBe("recorded");
     const row = (
       await adminQuery(
@@ -378,21 +378,21 @@ describe("a resolved price outside the snapshot's domain is a CLOSED refusal", (
         [s.studioId],
       )
     ).rows[0];
-    expect(row.quoted_amount_cents).toBe(200000);
+    expect(row.quoted_amount_cents).toBe(99999999);
   });
 
-  it("200001 is a closed refusal, with zero rows written", async () => {
+  it("100000000 is a closed refusal, with zero rows written", async () => {
     const s = await studio("bound-over-1");
-    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 200001 });
+    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 100000000 });
     expect((await settle(s, appointmentId)).result).toBe("invalid_input");
     expect(await settlementCount(s.studioId)).toBe(0);
   });
 
-  it("250000 is a closed refusal, not a CHECK error", async () => {
+  it("150000000 is a closed refusal, not a CHECK error", async () => {
     const s = await studio("bound-over-2");
-    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 250000 });
+    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 150000000 });
     // The point is that this RESOLVES and is then refused in business terms.
-    expect(await dbQuoted(s.studioId, appointmentId)).toBe(250000);
+    expect(await dbQuoted(s.studioId, appointmentId)).toBe(150000000);
     expect((await settle(s, appointmentId)).result).toBe("invalid_input");
     expect(await settlementCount(s.studioId)).toBe(0);
   });
@@ -401,7 +401,7 @@ describe("a resolved price outside the snapshot's domain is a CLOSED refusal", (
     const s = await studio("bound-custom");
     const { appointmentId, serviceName } = await seedAppointment(s, { servicePriceCents: 9000 });
     const today = await studioToday(s.studioId);
-    await addPricing(s, serviceName!, 300000, isoDaysFromToday(today, -1));
+    await addPricing(s, serviceName!, 100000001, isoDaysFromToday(today, -1));
     expect((await settle(s, appointmentId)).result).toBe("invalid_input");
     expect(await settlementCount(s.studioId)).toBe(0);
   });
@@ -410,7 +410,7 @@ describe("a resolved price outside the snapshot's domain is a CLOSED refusal", (
     // The refusal is decided before retirement, so a practitioner is never left
     // with a cancelled charge AND no settlement.
     const s = await studio("bound-ready");
-    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 250000 });
+    const { appointmentId } = await seedAppointment(s, { servicePriceCents: 150000000 });
     const sessionId = randomUUID();
     const attemptId = randomUUID();
     await adminQuery(

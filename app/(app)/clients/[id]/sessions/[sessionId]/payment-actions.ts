@@ -67,9 +67,7 @@ const OWNER_ONLY_REFUND_ERROR =
 const NOTE_TOO_LONG_ERROR =
   `Internal note must be under ${SESSION_PAYMENT_INTERNAL_NOTE_MAX_LENGTH} characters.`;
 const AUTHORITATIVE_AMOUNT_TOO_LARGE_ERROR =
-  `This configured price is above the supported session-payment limit of $${(
-    SESSION_PAYMENT_AMOUNT_CEILING_CENTS / 100
-  ).toFixed(0)}. Review the pricing before preparing payment.`;
+  "This price is above $999,999.99, the most Stripe takes in one card payment. Check the price before preparing payment.";
 const CURRENCY_CHANGED_ERROR =
   "The currency shown for this charge no longer matches the studio's verified currency. Refresh the page, check the amount and currency, and try again.";
 const CURRENCY_UNVERIFIED_ERROR =

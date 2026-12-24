@@ -17,6 +17,9 @@ const CURRENT = [
   ["appointment_has_blocking_settlement", "supabase/migrations/0187_appointment_settlement.sql"],
   ["payment_receipt_snapshot", "supabase/migrations/0501_payment_receipts.sql"],
   ["preserve_settlement_fee_adjustment", "supabase/migrations/0446_sale_tax.sql"],
+  ["appointment_settlements_visit_bill_guard", "supabase/migrations/0394_visit_payment_commands.sql"],
+  ["visit_external_payments_guard", "supabase/migrations/0393_visit_payment_ledger.sql"],
+  ["visit_bill_reduction_tax", "supabase/migrations/0461_tax_reversal.sql"],
 ] as const;
 
 describe("0622 part-paid balance release contract", () => {
@@ -31,7 +34,7 @@ describe("0622 part-paid balance release contract", () => {
   });
 
   it.each(CURRENT)("the undo puts %s back exactly as it was", (name, file) => {
-    expect(body(down, name)).toBe(body(read(file), name));
+    expect(body(down, name).replace(/^create or replace/, "create")).toBe(body(read(file), name).replace(/^create or replace/, "create"));
   });
 
   it("changes only the split-payments gate in the two commands", () => {
@@ -49,9 +52,28 @@ describe("0622 part-paid balance release contract", () => {
 
   it("never writes a recorded payment, a studio setting or a rollout, and names every role it revokes", () => {
     const sql = code(up);
-    expect(sql).not.toMatch(/\b(update|insert into|delete from)\s+public\.(appointment_settlements|platform_rollouts|platform_rollout_studios|studios|studio_tax)/i);
+    expect(sql).not.toMatch(/\bdelete from\b/i);
+    expect(sql.match(/\bupdate public\.(appointment_settlements|visit_external_payments|visit_bills)\b[^;]*;/g)).toEqual([
+      "update public.visit_external_payments x set state = 'voided', voided_by_practitioner_id = actor, void_reason = v_reason where x.id = e.id;",
+      "update public.appointment_settlements s set superseded_at = now(), superseded_by_settlement_id = v_new where s.id = t.id;",
+      "update public.visit_bills x set superseded_at = now(), superseded_by_id = v_new_bill where x.id = b.id;",
+    ]);
+    expect(sql).not.toMatch(/\b(update|insert into|delete from)\s+public\.(platform_rollouts|platform_rollout_studios|studios|studio_tax)/i);
     expect(sql).toContain("revoke all privileges on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) from public, anon, service_role;");
-    expect(sql.match(/\bgrant\b[^;]*;/gi)).toEqual(["grant execute on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) to authenticated;"]);
+    expect(sql).toContain("revoke all privileges on function public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid) from public, anon, service_role;");
+    expect(sql.match(/\bgrant\b[^;]*;/gi)).toEqual([
+      "grant execute on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean) to authenticated;",
+      "grant execute on function public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid) to authenticated;",
+    ]);
+  });
+
+  it("raises one limit, to Stripe's largest payment, in the same places the undo lowers it", () => {
+    const names = (sql: string) => sql.match(/v_names text\[\] := array\[([\s\S]*?)\];/)![1].match(/'(\w+)'/g);
+    expect(names(up)).toEqual(names(down));
+    expect(code(up).match(/drop constraint \w+_(amount|amount_cents|total|reference|quoted_amount|taxable_cents|adjustment)\w*;/g)).toHaveLength(10);
+    expect(up).toContain("replace(pg_get_functiondef(f.oid), '200000', '99999999')");
+    expect(down).toContain("replace(pg_get_functiondef(f.oid), '99999999', '200000')");
+    expect(down).toContain("0622 rollback: amounts above $2,000 exist");
   });
 
   it("the undo refuses while a balance bill exists", () => {

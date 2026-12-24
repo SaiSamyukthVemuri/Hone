@@ -7,8 +7,180 @@ begin
   if exists (select 1 from public.visit_bills b where b.opening_settlement_id is not null) then
     raise exception '0622 rollback: balance bills exist, so this cannot be reversed without losing financial history' using errcode = '55000';
   end if;
+  if exists (select 1 from public.visit_external_payments e where e.corrects_payment_id is not null or (e.state = 'voided' and e.confirmed_at is not null)) then
+    raise exception '0622 rollback: corrected payments exist, so this cannot be reversed without losing financial history' using errcode = '55000';
+  end if;
+  if exists (select 1 from public.payment_charge_attempts where amount_cents > 200000)
+     or exists (select 1 from public.appointment_settlements where greatest(amount_cents, quoted_amount_cents, reference_fee_cents) > 200000)
+     or exists (select 1 from public.visit_bills where greatest(total_cents, reference_fee_cents) > 200000)
+     or exists (select 1 from public.visit_external_payments where amount_cents > 200000)
+     or exists (select 1 from public.payment_refunds where amount_cents > 200000)
+     or exists (select 1 from public.payment_refund_reviews where amount_cents > 200000)
+     or exists (select 1 from public.sale_tax_lines where taxable_cents > 200000) then
+    raise exception '0622 rollback: amounts above $2,000 exist, so the old limit cannot come back' using errcode = '55000';
+  end if;
 end;
 $$;
+
+do $$
+declare
+  f record;
+  v_names text[] := array[
+    'create_taxed_session_charge_attempt', 'ensure_visit_bill', 'finish_payment_refund',
+    'flag_payment_refund_review', 'record_adjusted_appointment_settlement', 'record_appointment_settlement',
+    'record_visit_external_payment', 'request_payment_refund', 'supersede_appointment_settlement',
+    'waive_appointment_fee'];
+  v_done integer := 0;
+begin
+  for f in select p.oid, p.proname from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname = any (v_names) loop
+    if position('99999999' in pg_get_functiondef(f.oid)) = 0 then
+      raise exception '0622: % does not hold the limit this changes', f.proname using errcode = '55000';
+    end if;
+    execute replace(pg_get_functiondef(f.oid), '99999999', '200000');
+    v_done := v_done + 1;
+  end loop;
+  if v_done <> cardinality(v_names) then
+    raise exception '0622: expected % functions with the limit, found %', cardinality(v_names), v_done using errcode = '55000';
+  end if;
+end;
+$$;
+alter table public.payment_charge_attempts drop constraint payment_charge_attempts_amount_cents_check;
+alter table public.payment_charge_attempts add constraint payment_charge_attempts_amount_cents_check check (
+    amount_cents > 0 and amount_cents <= 200000);
+alter table public.appointment_settlements drop constraint appointment_settlements_amount_check;
+alter table public.appointment_settlements add constraint appointment_settlements_amount_check check (
+    amount_cents >= 0 and amount_cents <= 200000);
+alter table public.appointment_settlements drop constraint appointment_settlements_quoted_amount_check;
+alter table public.appointment_settlements add constraint appointment_settlements_quoted_amount_check check (
+    quoted_amount_cents is null or (quoted_amount_cents >= 0 and quoted_amount_cents <= 200000));
+alter table public.appointment_settlements drop constraint appointment_settlements_adjustment_evidence;
+alter table public.appointment_settlements add constraint appointment_settlements_adjustment_evidence check (
+    (reference_fee_cents is null and fee_adjustment_reason is null)
+    or (reference_fee_cents is not null and reference_fee_cents between 1 and 200000 and quoted_amount_cents is not null
+        and (quoted_amount_cents <> reference_fee_cents or supersedes_id is not null)
+        and fee_adjustment_reason is not null and length(btrim(fee_adjustment_reason)) between 1 and 200));
+alter table public.visit_bills drop constraint visit_bills_total_check;
+alter table public.visit_bills add constraint visit_bills_total_check check (
+    total_cents between 0 and 200000);
+alter table public.visit_bills drop constraint visit_bills_reference_check;
+alter table public.visit_bills add constraint visit_bills_reference_check check (
+    (reference_fee_cents is null and fee_adjustment_reason is null)
+    or (reference_fee_cents between 1 and 200000 and char_length(btrim(coalesce(fee_adjustment_reason, ''))) between 1 and 200));
+alter table public.visit_external_payments drop constraint visit_external_payments_amount_check;
+alter table public.visit_external_payments add constraint visit_external_payments_amount_check check (
+    amount_cents between 1 and 200000);
+alter table public.payment_refunds drop constraint payment_refunds_amount_check;
+alter table public.payment_refunds add constraint payment_refunds_amount_check check (
+    amount_cents between 1 and 200000);
+alter table public.payment_refund_reviews drop constraint payment_refund_reviews_amount_check;
+alter table public.payment_refund_reviews add constraint payment_refund_reviews_amount_check check (
+    amount_cents between 1 and 200000);
+alter table public.sale_tax_lines drop constraint sale_tax_lines_taxable_cents_check;
+alter table public.sale_tax_lines add constraint sale_tax_lines_taxable_cents_check check (
+    taxable_cents between 0 and 200000);
+drop function if exists public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid);
+create or replace function public.appointment_settlements_visit_bill_guard() returns trigger
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+begin
+  perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(new.appointment_id));
+  if exists (select 1 from public.visit_bills b where b.studio_id = new.studio_id and b.appointment_id = new.appointment_id) then
+    raise exception 'visit_is_billed: this visit is paid through split payments, so a single payment outcome cannot be recorded for it' using errcode = 'PY004';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.visit_external_payments_guard() returns trigger
+language plpgsql volatile set search_path = pg_catalog, pg_temp
+as $$
+begin
+  if tg_op = 'INSERT' then
+    new.recorded_at := now();
+    if new.state = 'confirmed' then new.confirmed_at := now(); end if;
+    if new.state = 'voided' then
+      raise exception 'visit_external_payments: a payment is never created voided' using errcode = '23514';
+    end if;
+    -- Defence in depth: the payment must sit on a live bill of the same studio, visit and currency.
+    if not exists (select 1 from public.visit_bills b where b.id = new.bill_id and b.studio_id = new.studio_id and b.appointment_id = new.appointment_id
+                      and b.currency = new.currency and b.superseded_at is null) then
+      raise exception 'visit_external_payments: the payment does not match the live bill (studio, visit or currency)' using errcode = '23514';
+    end if;
+    return new;
+  end if;
+  if tg_op = 'DELETE' then
+    raise exception 'visit_external_payments: financial history is never deleted' using errcode = '23514';
+  end if;
+  if new.id is distinct from old.id or new.studio_id is distinct from old.studio_id or new.appointment_id is distinct from old.appointment_id
+     or new.bill_id is distinct from old.bill_id or new.method is distinct from old.method
+     or new.amount_cents is distinct from old.amount_cents or new.currency is distinct from old.currency
+     or new.submission_id is distinct from old.submission_id or new.recorded_by_practitioner_id is distinct from old.recorded_by_practitioner_id
+     or new.recorded_at is distinct from old.recorded_at or new.note is distinct from old.note then
+    raise exception 'visit_external_payments: a payment is never edited' using errcode = '23514';
+  end if;
+  -- The only moves: pending -> confirmed, pending -> voided. A confirmed payment is final (money returned is a refund).
+  if old.state is distinct from new.state then
+    if not (old.state = 'pending_confirmation' and new.state in ('confirmed', 'voided')) then
+      raise exception 'visit_external_payments: % -> % is not allowed', old.state, new.state using errcode = '23514';
+    end if;
+    if new.state = 'confirmed' then new.confirmed_at := now(); end if;
+    if new.state = 'voided' then new.voided_at := now(); end if;
+  elsif new.confirmed_at is distinct from old.confirmed_at or new.confirmed_by_practitioner_id is distinct from old.confirmed_by_practitioner_id
+        or new.voided_at is distinct from old.voided_at or new.voided_by_practitioner_id is distinct from old.voided_by_practitioner_id
+        or new.void_reason is distinct from old.void_reason then
+    raise exception 'visit_external_payments: confirmation and void evidence is written once, with the state move' using errcode = '23514';
+  end if;
+  return new;
+end;
+$$;
+
+create or replace function public.visit_bill_reduction_tax(p_bill uuid, p_new_total integer)
+returns integer
+language plpgsql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+declare
+  o public.visit_bills%rowtype;
+  s public.visit_bills%rowtype;
+  v_taken bigint;
+  v_reduced bigint;
+  v_covered bigint;
+  v_step bigint;
+begin
+  select * into o from public.visit_bills b where b.id = p_bill;
+  if not found or o.tax_settings_id is null then
+    return null;
+  end if;
+  select * into s from public.visit_bills b where b.studio_id = o.studio_id and b.appointment_id = o.appointment_id and b.supersedes_id is null;
+  if not found or s.tax_settings_id is null then
+    raise exception 'visit_bills: the bill''s first version carries no tax' using errcode = '23514';
+  end if;
+  select coalesce(sum(r.reversed_tax_cents), 0) into v_taken
+    from public.payment_refunds r
+   where r.studio_id = o.studio_id and r.appointment_id = o.appointment_id and r.kind = 'price_reduction'
+     and r.status <> 'failed' and r.reversed_tax_cents is not null;
+  if p_new_total >= o.total_cents then
+    return s.tax_cents - v_taken;
+  end if;
+  v_reduced := least(greatest(s.total_cents - p_new_total, 0), s.total_cents);
+  v_covered := case when s.total_cents = 0 then 0 else (2 * v_reduced * s.tax_cents + s.total_cents) / (2 * s.total_cents::bigint) end;
+  v_step := greatest(0, least(v_covered - v_taken, s.tax_cents - v_taken, o.total_cents - p_new_total));
+  return (s.tax_cents - v_taken - v_step)::integer;
+end;
+$$;
+
+alter table public.visit_external_payments drop constraint visit_external_payments_cash_check;
+alter table public.visit_external_payments add constraint visit_external_payments_cash_check check (method <> 'paid_cash' or state = 'confirmed');
+alter table public.visit_external_payments drop constraint visit_external_payments_state_evidence_check;
+alter table public.visit_external_payments add constraint visit_external_payments_state_evidence_check check (
+    (state = 'pending_confirmation' and confirmed_at is null and confirmed_by_practitioner_id is null
+      and voided_at is null and voided_by_practitioner_id is null and void_reason is null)
+    or (state = 'confirmed' and confirmed_at is not null and confirmed_by_practitioner_id is not null
+      and voided_at is null and voided_by_practitioner_id is null and void_reason is null)
+    or (state = 'voided' and confirmed_at is null and confirmed_by_practitioner_id is null
+      and voided_at is not null and voided_by_practitioner_id is not null and char_length(btrim(coalesce(void_reason, ''))) between 1 and 500));
+drop index if exists public.visit_external_payments_one_correction;
+alter table public.visit_external_payments drop constraint if exists visit_external_payments_corrects_fk;
+alter table public.visit_external_payments drop column if exists corrects_payment_id;
 
 create or replace function public.record_visit_external_payment(
   p_studio_id uuid, p_appointment_id uuid, p_method text, p_amount_cents integer, p_submission_id uuid, p_note text

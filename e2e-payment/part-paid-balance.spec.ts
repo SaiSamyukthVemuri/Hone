@@ -29,7 +29,7 @@ test.afterAll(async () => { await closePool(); });
 
 async function collect(page: Page): Promise<Locator> {
   await page.goto(`/calendar/${seed.appointmentId}`);
-  await expect(page.getByTestId("appointment-part-paid")).toHaveText(/Total \$225\.00 · Paid \$100\.00 · Balance owing \$125\.00/);
+  await expect(page.getByTestId("appointment-part-paid")).toHaveText(/Total \$225\.00 · Paid \$100\.00 · Remaining balance \$125\.00/);
   await page.getByRole("button", { name: "Collect balance", exact: true }).click();
   const panel = page.getByTestId("quick-checkout-modal").getByTestId("split-visit-payments");
   await expect(panel.getByTestId("split-collectable")).toHaveText(money(12500));

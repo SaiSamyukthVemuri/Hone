@@ -4,11 +4,12 @@ import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import { TAX_REDUCTION_UNSUPPORTED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
 import { REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
+import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 
 export type VisitCurrency = "cad" | "usd";
 export type ExternalMethod = "paid_cash" | "paid_e_transfer" | "paid_other_external";
 
-export function parseDollarsToCents(raw: unknown, maxCents = 200_000): number | null {
+export function parseDollarsToCents(raw: unknown, maxCents = SESSION_PAYMENT_AMOUNT_CEILING_CENTS): number | null {
   if (typeof raw !== "string") return null;
   const m = /^(\d{1,6})(?:\.(\d{1,2}))?$/.exec(raw.trim());
   if (!m) return null;
@@ -24,7 +25,9 @@ export type LedgerBill = {
   unsaved?: true;
 };
 // The recorded part payment a balance bill follows: it counts in the visit's total and in what was paid.
-export type LedgerOpening = { id: string; method: ExternalMethod; amountCents: number; at: string; taxCents: number };
+export type LedgerOpening = { id: string; method: ExternalMethod; amountCents: number; at: string; taxCents: number; corrected?: CorrectedRecord[] };
+// What a corrected payment said before. It stays in the history and counts in no total.
+export type CorrectedRecord = { id: string; method: ExternalMethod; amountCents: number; at: string; reason: string };
 export type LedgerCard = {
   kind: "card"; id: string; amountCents: number; status: "ready" | "pending_stripe" | "succeeded" | "failed" | string; at: string;
   platformFeeCents: number | null;
@@ -34,6 +37,8 @@ export type LedgerCard = {
 };
 export type LedgerExternal = {
   kind: "external"; id: string; method: ExternalMethod; amountCents: number; state: "confirmed" | "pending_confirmation" | "voided"; at: string; note: string | null;
+  // A received payment the owner corrected: why. A transfer cancelled before it arrived has none.
+  correctedReason?: string;
 };
 export type LedgerRefund = {
   id: string; amountCents: number; kind: "price_reduction" | "payment_reversal"; status: "pending_stripe" | "succeeded" | "failed";
@@ -114,8 +119,9 @@ export type HistoryLine = {
   label: string;
   amountCents: number;
   direction: "in" | "out";
-  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "refund_needs_review" | "refund_reviewed" | "not_sent" | "cancelled" | "expired";
+  status: "received" | "pending" | "voided" | "failed" | "in_progress" | "refund_in_progress" | "refund_needs_review" | "refund_reviewed" | "not_sent" | "cancelled" | "expired" | "corrected";
   at: string;
+  reason?: string;
   test?: boolean;
   reviewed?: RefundReviewMark;
 };
@@ -159,6 +165,9 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
   if (opening && opening.amountCents > 0) {
     lines.push({ key: `opening:${opening.id}`, label: methodLabel(opening.method), amountCents: opening.amountCents, direction: "in", at: opening.at, status: "received" });
   }
+  for (const c of opening?.corrected ?? []) {
+    lines.push({ key: `corrected:${c.id}`, label: methodLabel(c.method), amountCents: c.amountCents, direction: "in", at: c.at, status: "corrected", reason: c.reason });
+  }
   for (const c of l.cards) {
     lines.push({
       key: `card:${c.id}`, label: c.test ? TEST_PAYMENT_LABEL : "Card", test: c.test === true, amountCents: c.amountCents, direction: "in", at: c.at,
@@ -168,7 +177,8 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
   for (const e of l.externals) {
     lines.push({
       key: `ext:${e.id}`, label: methodLabel(e.method), amountCents: e.amountCents, direction: "in", at: e.at,
-      status: e.state === "confirmed" ? "received" : e.state === "pending_confirmation" ? "pending" : "voided",
+      status: e.state === "confirmed" ? "received" : e.state === "pending_confirmation" ? "pending" : e.correctedReason ? "corrected" : "voided",
+      ...(e.correctedReason ? { reason: e.correctedReason } : {}),
     });
   }
   const needsReview = refundsNeedingReview(l.refunds, (r) => r.test !== true);
@@ -186,10 +196,30 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
 }
 
 export const STATUS_LABEL: Record<HistoryLine["status"], string> = {
-  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", refund_needs_review: REFUND_REVIEW_HEADING, refund_reviewed: "Refund reviewed", in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled", expired: "Expired",
+  received: "Received", pending: "Waiting for confirmation", voided: "Voided", failed: "Failed", refund_needs_review: REFUND_REVIEW_HEADING, refund_reviewed: "Refund reviewed", in_progress: "Checking payment status", refund_in_progress: "Checking refund status", not_sent: "Prepared, not charged (holds this amount)", cancelled: "Cancelled", expired: "Expired", corrected: "Corrected, not counted",
 };
 
-export const historyStatusText = (l: HistoryLine) => (l.reviewed ? refundReviewedLabel(l.reviewed) : STATUS_LABEL[l.status]);
+export const historyStatusText = (l: HistoryLine) => (l.reviewed ? refundReviewedLabel(l.reviewed) : l.reason ? `${STATUS_LABEL[l.status]}: ${l.reason}` : STATUS_LABEL[l.status]);
+
+export type CorrectablePayment = { id: string; method: ExternalMethod; label: string; amountCents: number };
+
+// Constraint: only recorded cash and transfers. A card payment is Stripe's record, and a refunded payment has history of its own.
+export function correctablePayments(l: VisitLedger): CorrectablePayment[] {
+  const opening = l.bill?.opening;
+  const refunded = new Set(l.refunds.filter((r) => r.status !== "failed").map((r) => r.externalPaymentId));
+  return [
+    ...(opening ? [{ id: opening.id, method: opening.method, label: `First payment, ${methodLabel(opening.method).toLowerCase()}`, amountCents: opening.amountCents }] : []),
+    ...l.externals.filter((e) => e.state === "confirmed" && !refunded.has(e.id)).map((e) => ({ id: e.id, method: e.method, label: methodLabel(e.method), amountCents: e.amountCents })),
+  ];
+}
+
+// Why a correction has to wait, or null. The database refuses the same cases.
+export function correctionBlocked(l: VisitLedger): string | null {
+  if (l.cards.some((c) => (c.status === "ready" || c.status === "pending_stripe") && c.expired !== true)) return commandNote("payment_in_progress").message;
+  if (l.reviewOpen === true || (l.reviews ?? []).length > 0) return commandNote("review_open").message;
+  if (l.refunds.some((r) => r.status === "pending_stripe")) return commandNote("refund_pending").message;
+  return null;
+}
 
 export type CommandNote = { tone: "ok" | "info" | "blocked"; message: string };
 
@@ -224,6 +254,17 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "already_cancelled": return { tone: "info", message: "That card payment was already cancelled." };
     case "not_cancellable": return { tone: "blocked", message: "That card payment has already been sent, so it cannot be cancelled. Reload the page to see where it stands." };
     case "card_payment_exists": return { tone: "blocked", message: "This visit already has a card payment, so it cannot be split." };
+    case "corrected": return { tone: "ok", message: "Payment corrected. The old record stays in the payment history." };
+    case "already_corrected": return { tone: "info", message: "That payment was already corrected, so nothing more was changed." };
+    case "transfer_pending": return { tone: "blocked", message: "That transfer is still waiting for confirmation. Confirm it or cancel it instead." };
+    case "payment_changed": return { tone: "blocked", message: "That payment was changed on another screen. Reload the page and check the payment history." };
+    case "not_a_payment": return { tone: "blocked", message: "That record is not a payment that was received. Reload the page." };
+    case "card_payment_not_corrected": return { tone: "blocked", message: "A card payment cannot be edited, because Stripe holds the record. To give money back, use Refund payment." };
+    case "nothing_to_correct": return { tone: "blocked", message: "That is what the record already says. Change the amount or how it was paid." };
+    case "payment_in_progress": return { tone: "blocked", message: "A card payment for this visit has not finished. Wait for it, or cancel it if it was not charged, then correct the payment." };
+    case "payment_refunded": return { tone: "blocked", message: "Part of that payment was refunded, so its record cannot be changed. Record the difference as another refund or payment." };
+    case "exceeds_visit_total": return { tone: "blocked", message: "That would count more than this visit costs. If the client paid too much, give the extra back and record only what you kept." };
+    case "card_minimum": return { tone: "blocked", message: "A card payment must be at least $0.50. Record cash or a transfer instead." };
     case "no_part_payment": return { tone: "blocked", message: "This visit has no part payment left to collect on. Reload the page." };
     case "recorded_fee_changed": return { tone: "blocked", message: "This visit's payment records hold different prices, so the balance cannot be worked out. Nothing was collected." };
     case "balance_changed": return { tone: "blocked", message: "The balance changed while checkout was open. Reload the page, check the amount, and try again." };
@@ -301,6 +342,7 @@ export function cardReduce(s: CardPhase, e: CardEvent): CardPhase {
 export type Submissions = Readonly<Record<string, string>>;
 export const chargeFingerprint = (a: { tender: string; cents: number | null; currency: string }) => `charge|${a.tender}|${a.cents ?? "x"}|${a.currency}`;
 export const refundFingerprint = (a: { paymentId: string; cents: number | null; kind: string; reason: string }) => `refund|${a.paymentId}|${a.cents ?? "x"}|${a.kind}|${a.reason.trim()}`;
+export const correctionFingerprint = (a: { paymentId: string; cents: number | null; method: string; reason: string }) => `correct|${a.paymentId}|${a.cents ?? "x"}|${a.method}|${a.reason.trim()}`;
 export function submissionFor(subs: Submissions, fingerprint: string, mint: () => string): { id: string; next: Submissions } {
   const held = subs[fingerprint];
   if (held) return { id: held, next: subs };
@@ -316,6 +358,7 @@ export function settleSubmission(subs: Submissions, fingerprint: string): Submis
 export const SUCCESS_CODES = [
   "created", "exists", "recorded", "already_recorded", "confirmed", "already_confirmed", "voided", "already_voided",
   "requested", "already_requested", "cancelled", "already_cancelled", "resolved", "already_resolved", "already_covered", "reviewed", "already_reviewed",
+  "corrected", "already_corrected",
 ] as const;
 export const RELEASE_ANY_CODES = ["refund_failed", "submission_reused"] as const;
 export const KEEP_CODES = [
@@ -323,6 +366,7 @@ export const KEEP_CODES = [
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
   "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported", "no_part_payment", "balance_changed", "recorded_fee_changed", "currency_changed",
+  "transfer_pending", "payment_changed", "not_a_payment", "card_payment_not_corrected", "nothing_to_correct", "payment_in_progress", "payment_refunded", "exceeds_visit_total", "card_minimum",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -331,7 +375,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
   switch (code) {
     case "created": case "exists": case "recorded": case "already_recorded": case "confirmed": case "already_confirmed": case "voided": case "already_voided":
     case "requested": case "already_requested": case "cancelled": case "already_cancelled": case "resolved": case "already_resolved": case "already_covered":
-    case "reviewed": case "already_reviewed":
+    case "reviewed": case "already_reviewed": case "corrected": case "already_corrected":
       return ok ? "release" : "keep";
     case "refund_failed": case "submission_reused":
       return "release";
@@ -341,6 +385,8 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
     case "not_failed":
     case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported": case "no_part_payment": case "balance_changed": case "recorded_fee_changed": case "currency_changed":
+    case "transfer_pending": case "payment_changed": case "not_a_payment": case "card_payment_not_corrected": case "nothing_to_correct":
+    case "payment_in_progress": case "payment_refunded": case "exceeds_visit_total": case "card_minimum":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }

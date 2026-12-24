@@ -69,7 +69,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 import {
-  confirmTransferAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
+  confirmTransferAction, correctPaymentAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
   getSplitStateAction, startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction,
 } from "@/app/(app)/visit-payment-actions";
 import { commandNote } from "@/lib/billing/visit-payments-core";
@@ -541,6 +541,23 @@ describe("the balance of a part payment, with split payments off", () => {
     S.prior = { id: PAY, status: "ready", currency: "cad" };
     expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "succeeded" });
     expect(S.executeCalls).toBe(1);
+  });
+  it("refuses a card payment Stripe would refuse, before anything is prepared", async () => {
+    expect(await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "0.49", submission_id: SUB, expected_currency: "cad", balance_cents: "6300" }))).toMatchObject({ ok: false, code: "card_minimum" });
+    expect(S.commandCalls).toEqual([]);
+  });
+  it("sends a correction once, with zero for a payment that never happened, and says what is wrong", async () => {
+    results({ correct_visit_payment: "corrected" });
+    const fix = (over: Record<string, string> = {}) => correctPaymentAction(form({ appointment_id: APPT, payment_id: PAY, method: "paid_cash", amount_dollars: "80.00", reason: " Typed wrong ", submission_id: SUB, ...over }));
+    expect(await fix()).toMatchObject({ ok: true, code: "corrected" });
+    expect(S.commandCalls.at(-1)).toEqual(["correct_visit_payment", { p_studio_id: "11111111-1111-4111-8111-111111111111", p_appointment_id: APPT, p_payment_id: PAY, p_method: "paid_cash", p_amount_cents: 8000, p_reason: "Typed wrong", p_submission_id: SUB }]);
+    await fix({ never_happened: "true", amount_dollars: "" });
+    expect(S.commandCalls.at(-1)![1]).toMatchObject({ p_amount_cents: 0 });
+    const sent = S.commandCalls.length;
+    for (const bad of [{ amount_dollars: "0" }, { amount_dollars: "-5" }, { reason: " " }, { method: "card" }, { payment_id: "x" }]) expect((await fix(bad as Record<string, string>)).code).toBe("invalid_input");
+    expect(S.commandCalls).toHaveLength(sent);
+    results({ correct_visit_payment: "exceeds_visit_total" });
+    expect((await fix()).note.message).toMatch(/more than this visit costs/);
   });
   it("an ordinary bill in the same studio is still refused", async () => {
     S.ledger = { bill: { id: "b", totalCents: 6300, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };

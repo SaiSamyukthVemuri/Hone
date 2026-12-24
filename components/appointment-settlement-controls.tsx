@@ -1,5 +1,6 @@
 "use client";
 
+import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
 import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
@@ -21,7 +22,7 @@ import {
   type SettlementMethod,
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
-import { formatCadFromCents } from "@/lib/billing/cad-amount";
+import { parseCadAmountToCents, formatCadFromCents } from "@/lib/billing/cad-amount";
 import { balanceOwingText, NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL, settledPayment } from "@/lib/billing/part-paid";
 import { formatRecordedTax, type RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
@@ -322,12 +323,8 @@ export function AppointmentSettlementControls({
 }
 
 function parseAmountToCents(raw: string): number | null {
-  const text = raw.trim();
-  if (!/^\d{1,5}(\.\d{1,2})?$/.test(text)) return null;
-  const cents = Math.round(Number.parseFloat(text) * 100);
-  return Number.isSafeInteger(cents) && cents >= 0 && cents <= 200000
-    ? cents
-    : null;
+  const parsed = parseCadAmountToCents(raw, SESSION_PAYMENT_AMOUNT_CEILING_CENTS);
+  return parsed.ok ? parsed.cents : null;
 }
 
 const RECEIVED_METHODS = ["paid_cash", "paid_e_transfer", "paid_other_external"] as const;

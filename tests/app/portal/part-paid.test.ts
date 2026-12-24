@@ -26,13 +26,13 @@ describe("part-paid visits in the client portal", () => {
     const html = await render();
     expect(h.rpc.mock.calls).toEqual([["list_client_part_paid_visits", { p_studio_id: "studio", p_client_id: "client" }]]);
     expect(html).toContain("Part paid");
-    expect(amounts(html)).toEqual(["Total $113.00 CAD", "Paid $50.00 CAD", "Balance owing $63.00 CAD"]);
+    expect(amounts(html)).toEqual(["Total $113.00 CAD", "Paid $50.00 CAD", "Remaining balance $63.00 CAD"]);
     expect(html).toContain("Mar 20, 2026");
   });
 
   it("shows money no one has confirmed beside the balance, never inside Paid", async () => {
     h.rows = [row({ unconfirmed_cents: 6300 })];
-    expect(amounts(await render())).toEqual(["Total $113.00 CAD", "Paid $50.00 CAD", "Balance owing $63.00 CAD", "Payment not confirmed $63.00 CAD"]);
+    expect(amounts(await render())).toEqual(["Total $113.00 CAD", "Paid $50.00 CAD", "Remaining balance $63.00 CAD", "Payment not confirmed $63.00 CAD"]);
   });
 
   it("calls a visit whose only payment is unconfirmed Payment not confirmed, not Part paid", async () => {
@@ -40,7 +40,7 @@ describe("part-paid visits in the client portal", () => {
     const html = await render();
     expect(html).not.toContain("Part paid");
     expect(html).toContain("Payment not confirmed");
-    expect(amounts(html)).toEqual(["Total $113.00 CAD", "Paid $0.00 CAD", "Balance owing $113.00 CAD", "Payment not confirmed $50.00 CAD"]);
+    expect(amounts(html)).toEqual(["Total $113.00 CAD", "Paid $0.00 CAD", "Remaining balance $113.00 CAD", "Payment not confirmed $50.00 CAD"]);
   });
 
   it("shows money that was returned as its own line", async () => {

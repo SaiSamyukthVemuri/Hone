@@ -1,5 +1,6 @@
 "use server";
 
+import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
@@ -100,9 +101,9 @@ function freezeCollected(studioId: string, method: SettlementMethod, amountCents
 
 function parseAmountCents(raw: FormDataEntryValue | null): number | null {
   const text = typeof raw === "string" ? raw.trim() : "";
-  if (!/^\d{1,7}$/.test(text)) return null;
+  if (!/^\d{1,8}$/.test(text)) return null;
   const n = Number.parseInt(text, 10);
-  return Number.isSafeInteger(n) && n >= 0 && n <= 200000 ? n : null;
+  return n <= SESSION_PAYMENT_AMOUNT_CEILING_CENTS ? n : null;
 }
 
 function parseNote(raw: FormDataEntryValue | null): string | null {

@@ -4,6 +4,7 @@ import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { CARD_PAYMENT_MINIMUM_CENTS } from "@/lib/billing/session-payment-types";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
 import { callCommand, loadVisitLedger, readRefundRow, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
@@ -101,6 +102,26 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
+// The owner fixes a recorded cash or transfer payment. Zero means it never happened. Card payments are refunded instead.
+export async function correctPaymentAction(formData: FormData): Promise<SplitActionResult> {
+  const who = await owner();
+  if (!who) return refuse("not_owner");
+  const appointmentId = str(formData.get("appointment_id"));
+  const paymentId = str(formData.get("payment_id"));
+  const method = str(formData.get("method")) as ExternalMethod;
+  const submissionId = str(formData.get("submission_id"));
+  const reason = str(formData.get("reason"));
+  const never = str(formData.get("never_happened")) === "true";
+  const cents = never ? 0 : parseDollarsToCents(str(formData.get("amount_dollars")));
+  if (!UUID.test(appointmentId) || !UUID.test(paymentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null || reason === "" || reason.length > 500) return refuse("invalid_input");
+  await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
+  const row = await callCommand("correct_visit_payment", {
+    p_studio_id: who.studioId, p_appointment_id: appointmentId, p_payment_id: paymentId, p_method: method, p_amount_cents: cents, p_reason: reason, p_submission_id: submissionId,
+  });
+  if (row.result === "corrected" && row.id && cents > 0) freezeReceiptOnceRecorded(who.studioId, { source: row.source === "settlement" ? "settlement" : "visit_external_payment", id: row.id });
+  return finish(who.studioId, appointmentId, row.result, row.id);
+}
+
 export async function confirmTransferAction(formData: FormData): Promise<SplitActionResult> {
   const who = await owner();
   if (!who) return refuse("not_owner");
@@ -175,6 +196,7 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || cents === null) return splitFail(who.studioId, appointmentId, "invalid_input");
+  if (cents < CARD_PAYMENT_MINIMUM_CENTS) return splitFail(who.studioId, appointmentId, "card_minimum");
   const load = await loadVisitLedger(who.studioId, appointmentId);
   if (!load.ok) return splitFail(who.studioId, appointmentId, "unavailable");
   if (!load.ledger.bill?.opening && !(await splitPaymentsEnabled(who.studioId))) return splitFail(who.studioId, appointmentId, "split_payments_off");

@@ -84,7 +84,7 @@ describe("the visits and the card", () => {
     expect(collected).toEqual(["$60.00", "$60.00", "$60.00"]);
     const breakdown = out.slice(out.indexOf("Full payment breakdown"), out.indexOf('aria-labelledby="cs-visits"'));
     expect(breakdown).toContain("Card (Hone-verified): session payments");
-    expect(breakdown).toMatch(/Balance owing/);
+    expect(breakdown).toMatch(/Remaining balance/);
     expect(breakdown).toContain("Net collected is money recorded as collected and kept");
     const card = out.slice(out.indexOf('aria-labelledby="cs-summary"'), out.indexOf("Full payment breakdown"));
     expect(card).not.toContain("Net collected is money recorded");
@@ -215,8 +215,8 @@ describe("the print paper follows the approved hierarchy and keeps what must sta
     expect(out).toContain("Refunded $0.00 · Net collected $60.00");
     expect(out).toMatch(/>1 visit awaiting payment confirmation</);
     expect(out).not.toMatch(/\$60\.00( CAD)? paid/);
-    expect(out).toMatch(/Balance owing is not shown yet/);
-    expect(out).not.toMatch(/Balance owing \$/);
+    expect(out).toMatch(/Remaining balance is not shown yet/);
+    expect(out).not.toMatch(/Remaining balance \$/);
     expect(out).toMatch(/Nov 19, 2026 · \$60\.00( CAD)? agreed fee · No payment recorded/);
   });
   it("G1: the paper's Paid cell is EXACTLY the money collected on that visit: one line, split lines summed, and refunded, waived, still-owing and unresolved lines never added", () => {

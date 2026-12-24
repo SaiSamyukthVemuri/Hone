@@ -1,6 +1,9 @@
 import type { PaymentCurrency, StudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction";
 
-export const SESSION_PAYMENT_AMOUNT_CEILING_CENTS = 200_000;
+// Constraint: the most Stripe takes in one CAD or USD payment ($999,999.99). The database holds the same limit (0622).
+export const SESSION_PAYMENT_AMOUNT_CEILING_CENTS = 99_999_999;
+// Constraint: Stripe refuses a CAD or USD card payment under 50 cents.
+export const CARD_PAYMENT_MINIMUM_CENTS = 50;
 
 export const SESSION_PAYMENT_INTERNAL_NOTE_MAX_LENGTH = 1000;
 

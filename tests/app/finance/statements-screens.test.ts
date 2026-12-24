@@ -293,9 +293,9 @@ describe("a client's statement", () => {
     const out = html(createElement(ClientStatementView, stmtProps(docFor([visit(), unpaid]))));
     expect(out).toMatch(/Gross collected \$60\.00 · Refunded \$0\.00 · Net collected \$60\.00 · 1 visit awaiting payment confirmation/);
     expect(out).toMatch(/Nov 19, 2026 · \$60\.00 agreed fee · No payment recorded/);
-    expect(out).toMatch(/Balance owing is not shown yet/);
+    expect(out).toMatch(/Remaining balance is not shown yet/);
     expect(out).toMatch(/waived, or noted as still owed/);
-    expect(out).not.toMatch(/Balance owing \$/);
+    expect(out).not.toMatch(/Remaining balance \$/);
   });
   it("names what each amount IS: 'Agreed fee' only with price evidence, 'Charged' for a payment-derived amount; the basis wording sits in the row's expander", () => {
     const card = visit({ appointmentId: "a2", localDate: "2026-11-04", feeCandidates: [{ source: "card_attempt" as const, cents: 7000 }] });

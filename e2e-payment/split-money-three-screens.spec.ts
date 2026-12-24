@@ -79,7 +79,7 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   await panel.getByRole("button", { name: `Record transfer ${money(7500)}`, exact: true }).click();
   await expect(panel.getByTestId("split-pending-transfer")).toBeVisible();
 
-  await panel.getByRole("button", { name: "Refund or reduce a payment" }).click();
+  await panel.getByRole("button", { name: "Refund payment" }).click();
   const form = panel.getByTestId("split-refund-form");
   await form.getByRole("combobox").selectOption({ index: 0 });
   await form.getByLabel("Refund amount").fill("40.00");
@@ -87,7 +87,7 @@ test("the $225 / $40 / $185 case reads the same on checkout, the visit page and 
   // The refund confirmation states the TRUE effect before staff confirm: the visit's balance is not reopened.
   const effect = form.getByTestId("split-refund-effect");
   await expect(effect).toContainText("Refund $40.00 CAD to the card.");
-  await expect(effect).toContainText("Balance owing stays");
+  await expect(effect).toContainText("Remaining balance stays");
   await expect(effect).not.toContainText(/owe|reopen/i);
   await shots(page, "0-refund-confirmation", form);
   await form.getByRole("button", { name: `Record ${money(4000)} refund`, exact: true }).click();
@@ -196,7 +196,7 @@ test("a genuinely unpaid bill still shows what is owed: $225 bill, $185 received
 
   await page.goto(`/financials/statements/${seed.clientId}`);
   await expect(page.getByTestId("statement-money-net")).toHaveText("$185.00");
-  await expect(page.locator("main")).toContainText("Balance owing $40.00");
+  await expect(page.locator("main")).toContainText("Remaining balance $40.00");
   await expect(page.locator("main")).toContainText("Part paid");
   await shots(page, "u3-statement");
 });
@@ -224,7 +224,7 @@ test("a Stripe TEST card payment and its refund add nothing to the studio statem
   await panel.getByRole("button", { name: `Record transfer ${money(7500)}`, exact: true }).click();
   await panel.getByRole("button", { name: `Confirm ${money(7500)} transfer received`, exact: true }).click();
   await expect.poll(async () => (await adminQuery(`select state from public.visit_external_payments where appointment_id = $1 and method = 'paid_e_transfer'`, [seed.appointmentId])).rows[0]?.state, { timeout: 30_000 }).toBe("confirmed");
-  await panel.getByRole("button", { name: "Refund or reduce a payment" }).click();
+  await panel.getByRole("button", { name: "Refund payment" }).click();
   const form = panel.getByTestId("split-refund-form");
   await form.getByRole("combobox").selectOption({ index: 0 });
   await form.getByLabel("Refund amount").fill("40.00");
