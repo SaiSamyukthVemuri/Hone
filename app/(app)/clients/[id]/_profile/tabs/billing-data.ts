@@ -13,11 +13,13 @@ import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
 import { balanceTaxText, FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitOwedText, visitStateLabel } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
+import { loadOwnerVisitReceiptLinks, type VisitReceiptLinks } from "@/lib/billing/owner-visit-receipt-links";
 
 type StatementArgs = Parameters<typeof loadOwnerClientStatement>[0];
 
 export type BillingRow = {
   key: string;
+  appointmentId: string;
   title: string;
   localDate: string;
   dateLabel: string;
@@ -40,6 +42,7 @@ export type BillingView =
       paymentsRecorded: number;
       offDocumentNotice: string | null;
       rows: BillingRow[];
+      receiptLinks: VisitReceiptLinks | null;
     }
   | { ok: false; message: string };
 
@@ -101,6 +104,7 @@ export function billingViewFromStatement(
       recorded,
       row: {
         key: `v:${v.appointmentId}`,
+        appointmentId: v.appointmentId,
         title: [v.serviceName ?? "Service not recorded", v.serviceName && v.scheduledMinutes ? `${v.scheduledMinutes} min` : null]
           .filter(Boolean)
           .join(" · "),
@@ -121,6 +125,7 @@ export function billingViewFromStatement(
       recorded,
       row: {
         key: `f:${f.appointmentId}:${f.reason}`,
+        appointmentId: f.appointmentId,
         title: FEE_REASON_COPY[f.reason],
         localDate: f.localDate,
         dateLabel: formatLocalDate(f.localDate),
@@ -145,6 +150,7 @@ export function billingViewFromStatement(
     paymentsRecorded: all.filter((r) => r.recorded !== null).length,
     offDocumentNotice: offDocumentNotice(offDocumentWithMoney),
     rows: all.map((r) => r.row),
+    receiptLinks: null,
   };
 }
 
@@ -168,5 +174,13 @@ export async function loadBillingTabView(args: {
     return { ok: false, message: STATEMENT_READ_UNAVAILABLE[result.reason] ?? STATEMENT_READ_UNAVAILABLE.read_failed };
   }
   const currency = result.currency;
-  return billingViewFromStatement(result.document, (c) => formatStatementMoney(c, currency), result.offDocumentWithMoney);
+  const view = billingViewFromStatement(result.document, (c) => formatStatementMoney(c, currency), result.offDocumentWithMoney);
+  const receiptLinks = await loadOwnerVisitReceiptLinks({
+    viewer: { role: args.practitioner.role },
+    studioId: args.studio.id,
+    clientId: args.clientId,
+    studioTimezone: args.studio.timezone,
+    appointmentIds: view.rows.map((row) => row.appointmentId),
+  });
+  return { ...view, receiptLinks };
 }

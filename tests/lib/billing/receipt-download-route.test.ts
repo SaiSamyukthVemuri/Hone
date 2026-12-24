@@ -14,6 +14,10 @@ const mocks = vi.hoisted(() => ({
   identity: vi.fn(), load: vi.fn(), periodRows: vi.fn(), collection: vi.fn(),
   recordedRows: vi.fn(), recordedCollection: vi.fn(), recordedIdentity: vi.fn(),
 }));
+vi.mock("@/lib/billing/receipt-number-issue", () => ({
+  issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: null, state: "current" }])),
+}));
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: mocks.identity }));
 vi.mock("@/lib/billing/payment-receipt-view", () => ({ loadPaymentReceiptView: mocks.load, loadPaymentReceiptCollectionView: mocks.collection }));
 vi.mock("@/lib/billing/owner-card-receipts", () => ({ loadOwnerCardReceipts: mocks.periodRows }));
@@ -68,7 +72,7 @@ beforeEach(() => {
   mocks.recordedRows.mockResolvedValue({ ok: true, rows: [] });
   mocks.recordedCollection.mockResolvedValue({ ok: true, payments: [recordedPayment] });
   mocks.recordedIdentity.mockResolvedValue({ ok: true, identity: {
-    studioName: "Example Studio", studioContactEmail: null, clientName: "Example Client", documentClientName: null,
+    studioName: "Example Studio", studioContactEmail: null, clientName: "Example Client", documentClientName: null, timezone: "America/Toronto",
   } });
 });
 
@@ -242,7 +246,7 @@ describe("period-wide card receipts", () => {
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(3);
     const text = await extractPdfText(bytes);
-    expect(text).toContain("Studio-recorded payment receipt");
+    expect(text).toContain("Thank you for your payment of $50.00 CAD");
     expect(text).toContain("$10.00 CAD");
     expect(text).toContain("$40.00 CAD");
   });

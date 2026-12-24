@@ -129,6 +129,18 @@ function PaymentHistory({ clientId, billing }: { clientId: string; billing: Bill
                     >
                       View
                     </PendingLink>
+                    {(billing.receiptLinks?.get(r.appointmentId) ?? []).map((link) => (
+                      <PendingLink
+                        key={link.key}
+                        href={link.href}
+                        pendingLabel="Opening the receipt…"
+                        aria-label={`${link.label}, ${r.title} on ${r.dateLabel}`}
+                        data-testid="billing-row-receipt"
+                        className={cx("flex min-h-[44px] items-center justify-end text-xs font-medium text-fg", TEXT_LINK_FEEDBACK)}
+                      >
+                        Receipt
+                      </PendingLink>
+                    ))}
                   </td>
                 </tr>
               ))}

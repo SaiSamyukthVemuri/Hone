@@ -94,11 +94,12 @@ async function expectPdf(bytes: Buffer, pages: number, evidence: string[]) {
   for (const value of evidence) expect(text).toContain(value);
 }
 
-async function download(page: Page, control: Locator, filename: string, pages: number, evidence: string[]) {
+async function download(page: Page, control: Locator, filename: string | RegExp, pages: number, evidence: string[]) {
   const resultPromise = page.waitForEvent("download");
   await control.click();
   const result = await resultPromise;
-  expect(result.suggestedFilename()).toBe(filename);
+  if (typeof filename === "string") expect(result.suggestedFilename()).toBe(filename);
+  else expect(result.suggestedFilename()).toMatch(filename);
   await expectPdf(await readFile(await result.path()), pages, evidence);
 }
 
@@ -123,10 +124,10 @@ test("owner downloads individual and split-visit receipts from Billing and Clien
   await page.goto(statement());
   await expect(panel.getByRole("link", { name: /^Download PDF for/ })).toHaveCount(4);
   await download(page, panel.getByRole("link", { name: /Download PDF for .*\$38\.35 CAD/ }),
-    "recorded-payment-receipt.pdf", 1, ["Studio-recorded payment receipt", "$38.35 CAD"]);
+    /^payment-receipt-\d{4}-\d{2}-\d{2}\.pdf$/, 1, ["Payment receipt", "Thank you for your payment of $38.35 CAD", "$38.35 CAD"]);
   await panel.getByRole("checkbox", { name: /Select .*\$79\.42 CAD/ }).check();
   await panel.getByRole("checkbox", { name: /Select .*\$38\.35 CAD/ }).check();
-  const split = [january.paymentIntent, "$79.42 CAD", "Studio-recorded payment receipt", "$38.35 CAD"];
+  const split = [january.paymentIntent, "$79.42 CAD", "Thank you for your payment of $38.35 CAD", "$38.35 CAD"];
   await download(page, panel.getByRole("button", { name: "Download selected receipts" }), "selected-payment-receipts.pdf", 2, split);
 
   await panel.getByText("Download by visit", { exact: true }).click();
