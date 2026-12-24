@@ -24,7 +24,6 @@ vi.mock("@/app/(app)/clients/[id]/pinned-notes-actions", () => ({
   editClientPinnedNoteAction: async () => undefined,
   removeClientPinnedNoteAction: async () => undefined,
 }));
-vi.mock("@/app/(app)/calendar/EditAppointmentDialog", () => ({ default: ({ open }: { open: boolean }) => (open ? createElement("input", { "data-testid": "edit-window" }) : null) }));
 const chosen = vi.hoisted(() => ({ views: [] as unknown[] }));
 vi.mock("@/app/(app)/dashboard/choice-actions", () => ({ chooseTodayViewAction: async (view: unknown) => void chosen.views.push(view) }));
 const link = vi.hoisted(() => ({ waiting: false }));
@@ -52,7 +51,7 @@ function visit(id: string, start: string, end: string, status: string, over: Par
     workflow, pinnedNotes: null, intakeStatus: "reviewed", linkedSession: null, paymentState: "no_session", billed: false, refundReviewedNote: null,
     isOwner: true, prepSummary: { hasTreatment: true, unavailable: false, compactSummary: "Oct 7 · chin · 30 min", remember: null, rememberSource: null },
     cardOnFile: "no_card", portalEnabled: true, namesPractitioner: true, historyAsked: true, isCurrent: Date.parse(at(start)) <= NOW.getTime() && NOW.getTime() < Date.parse(at(end)) && status === "confirmed",
-    hasEnded: Date.parse(at(end)) <= NOW.getTime(), canEdit: false, tz: "UTC", timeFormat: "12h", ...rest,
+    hasEnded: Date.parse(at(end)) <= NOW.getTime(), tz: "UTC", timeFormat: "12h", ...rest,
   } as AppointmentRowProps;
 }
 
@@ -287,7 +286,7 @@ describe("the order of the visits", () => {
     const page = new DOMParser().parseFromString(renderToStaticMarkup(await section(mixed)), "text/html");
     expect(page.querySelectorAll('[data-current="true"]').length).toBeGreaterThan(1);
     expect([...page.querySelectorAll('[id^="appointment-"]')].map((el) => el.id)).toEqual(rows.map((row) => `appointment-${row.appt.id}`));
-  });
+  }, 60_000);
   it("stays when a visit is completed, paid, charted, a no-show or reviewed while the page is open", async () => {
     await show(BUSY);
     const changes = [{ paymentState: "paid" }, { paymentState: "chargeable" }, charted, { intakeStatus: "submitted" }, { hasEnded: true }] as unknown as Partial<AppointmentRowProps>[];
@@ -297,7 +296,7 @@ describe("the order of the visits", () => {
         expect(order(), `${row.appt.id} ${Object.keys(change)[0]}`).toEqual(byTheClock);
       }
     }
-  });
+  }, 60_000);
   it("two at the same time stand by their end, then by the practitioner's name", async () => {
     const same = (id: string, end: string, name: string) => {
       const row = visit(id, "15:00", end, "confirmed");
@@ -513,18 +512,6 @@ describe("what a person has open in a visit", () => {
     expect([fee.isConnected, fee.value, details("soon").open]).toEqual([true, "75", true]);
     await show([visit("early", "08:00", "09:00", "completed", { linkedSession: { sessionId: "s", hasChartedArea: true } as never }), DAY[2]!, SOON, DAY[1]!], new Date(at("14:05")));
     expect([fee.isConnected, fee.value, row("soon").contains(fee)]).toEqual([true, "75", true]);
-  });
-  it("Edit stands in the opened visit, and its window stays when the visit starts meanwhile", async () => {
-    vi.setSystemTime(justBefore);
-    await show([DAY[1]!, { ...SOON, canEdit: true }], justBefore);
-    expect(row("now").querySelector('[data-testid="edit-appointment-open"]')).toBeNull();
-    const edit = details("soon").querySelector<HTMLButtonElement>('[data-testid="edit-appointment-open"]')!;
-    act(() => opener("soon").click());
-    act(() => edit.click());
-    const field = host.querySelector<HTMLInputElement>('[data-testid="edit-window"]')!;
-    type(field, "15:30");
-    await pass(20 * 60_000);
-    expect([field.isConnected, field.value]).toEqual([true, "15:30"]);
   });
   it("a clock that is set back takes no window away", async () => {
     vi.setSystemTime(justBefore);

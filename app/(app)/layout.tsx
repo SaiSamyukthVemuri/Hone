@@ -17,6 +17,7 @@ import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
 import { PageStudioGuard } from "@/components/page-studio-guard";
+import { ShowArrivedData } from "@/components/show-arrived-data";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
@@ -176,6 +177,7 @@ export default async function AppLayout({
       </SoundsProvider>
       <AppFooter />
       <SafeAnalytics />
+      <ShowArrivedData />
     </div>
   );
 }

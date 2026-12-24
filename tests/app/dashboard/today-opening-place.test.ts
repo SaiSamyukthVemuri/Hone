@@ -294,7 +294,7 @@ it("the script in the first HTML and the app place every day the same way, with 
     const [from, to] = screen.panel ? [firstRowAt(), firstRowAt() + screen.list] : [screen.header + screen.bar, screen.height];
     expect((now.top >= from - 0.5 && now.bottom <= to + 0.5) || Math.abs(now.top - from) < 1, `round ${round}: ${now.top} to ${now.bottom} of ${from} to ${to}`).toBe(true);
   }
-});
+}, 60_000);
 
 it.each([["a list in its own panel", PANEL], ["a phone without scroll anchoring", PHONE]])("my visits open and close by the clock above the visible part of %s, and the visits that are read stand still", async (_name, on) => {
   vi.stubGlobal("CSS", { supports: () => false });

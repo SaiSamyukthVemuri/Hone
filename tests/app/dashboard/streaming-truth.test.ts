@@ -97,7 +97,8 @@ describe("1 — the roster does not wait for the secondary stack", () => {
     // setup reminder under the panels fill in separately, without delaying the
     // roster or showing a spinner.
     const pageBody = PAGE_CODE.slice(0, PAGE_CODE.indexOf("function AppointmentRow("));
-    expect(pageBody.match(/<Suspense\b/g)?.length ?? 0).toBe(3);
+    expect(pageBody.match(/<Suspense\b/g)?.length ?? 0).toBe(4);
+    expect(PAGE_CODE).toMatch(/<AttentionPanel count=\{<Suspense fallback=\{null\}><AttentionCount /);
     expect(PAGE_CODE).toMatch(/<Suspense fallback=\{null\}>\s*<SetupReminders\b/);
     expect(PAGE_CODE).toMatch(/<Suspense fallback=\{null\}>\s*<BirthdayTodayBadge/);
     expect(PAGE_CODE).toContain("fallback={<NeedsAttentionSkeleton />}");

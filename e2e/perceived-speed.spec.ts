@@ -567,7 +567,8 @@ async function provesTheRowBodyAcknowledges(
     // the thing holding it. Without that, "pending appeared" would be a claim
     // about a window that was never opened.
     expect(gate.held()).toBeGreaterThan(0);
-    expect(gate.prefetchesHeld()).toBeGreaterThan(0);
+    // A visit of the day is never fetched ahead, so a second press can ask the server again.
+    expect(gate.prefetchesHeld()).toBe(0);
 
     // The old Dashboard is still mounted, which is what leaves the row on
     // screen and able to speak.

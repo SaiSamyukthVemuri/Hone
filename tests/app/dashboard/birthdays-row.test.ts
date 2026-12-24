@@ -1,9 +1,9 @@
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup, renderToString } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { BirthdaysRow } = await import("@/app/(app)/dashboard/birthdays-row");
+const { BirthdaysPlace, BirthdaysRow, LateBirthdays, birthdaysInTime } = await import("@/app/(app)/dashboard/birthdays-row");
 const { AttentionCount } = await import("@/app/(app)/dashboard/secondary-stack");
 
 const person = (id: string, day: number) => ({ id, name: `Client ${id}`, month: 12, day });
@@ -28,9 +28,28 @@ describe("birthdays under the greeting", () => {
   });
 });
 
+describe("a slow birthday read never holds the day back", () => {
+  const props = { today: "2026-12-24", accentColor: "blue" as const };
+  it("comes with the page when it is ready, also when it failed", async () => {
+    expect(await birthdaysInTime(Promise.resolve([person("a", 2)]))).toEqual([person("a", 2)]);
+    expect(await birthdaysInTime(Promise.reject(new Error("down")))).toBeNull();
+  });
+  it("gives up waiting, keeps the place of the row, and fills it when the answer comes", async () => {
+    const never = new Promise<never>(() => {});
+    expect(await birthdaysInTime(never)).toBe("late");
+    expect(renderToStaticMarkup(createElement(BirthdaysPlace, { ...props, birthdays: [], later: never }))).toBe("");
+    const first = renderToString(createElement(BirthdaysPlace, { ...props, birthdays: "late", later: never }));
+    expect(first).toContain('data-testid="dashboard-birthdays-pending"');
+    expect(first).toContain("h-[46px]");
+    const later = Promise.resolve([person("a", 2)]);
+    expect(renderToStaticMarkup(await LateBirthdays({ ...props, later }))).toContain("Client a");
+    expect(renderToStaticMarkup(await LateBirthdays({ ...props, later: Promise.reject(new Error("down")) }))).toContain("Could not be loaded just now");
+  });
+});
+
 describe("what the collapsed Needs attention still says", () => {
-  const count = async (value: Promise<{ clients: number; items: number } | null>) => {
-    const el = await AttentionCount({ count: value });
+  const count = async (value: Promise<{ clients: number; items: number } | null>, unfinished: Promise<number> = Promise.resolve(0)) => {
+    const el = await AttentionCount({ count: value, unfinished: () => unfinished });
     return el ? renderToStaticMarkup(el).replace(/<[^>]*>/g, " ").replace(/\s+/g, " ").trim() : null;
   };
   it("the number waiting, nothing for none, and a question mark when it is not known", async () => {
@@ -39,5 +58,12 @@ describe("what the collapsed Needs attention still says", () => {
     expect(await count(Promise.resolve({ clients: 0, items: 0 }))).toBeNull();
     expect(await count(Promise.resolve(null))).toBe("? Could not be counted just now");
     expect(await count(Promise.reject(new Error("down")))).toBe("? Could not be counted just now");
+  });
+  it("an old visit nobody finished still leaves a mark when nothing else waits", async () => {
+    const none = Promise.resolve({ clients: 0, items: 0 });
+    expect(await count(none, Promise.resolve(1))).toBe("1 1 visit not finished");
+    expect(await count(none, Promise.resolve(40))).toBe("40 40 visits not finished");
+    expect(await count(none, Promise.reject(new Error("down")))).toBe("? Could not be counted just now");
+    expect(await count(Promise.resolve({ clients: 2, items: 2 }), Promise.resolve(40))).toBe("2 2 items waiting");
   });
 });
