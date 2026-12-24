@@ -71,7 +71,7 @@ describe("Stripe's fees on the Books screens", () => {
     period("last-month");
     expect(line("Hone transaction fee")).toMatch(/\(1 to check\)$/);
     const note = "Hone hasn't checked its transaction fee with Stripe for 1 card payment yet. The fee is in the totals and may still change.";
-    expect(text()).toContain(`${note} Press Check Stripe now, or wait for the daily check.`);
+    expect(text()).toContain(`${note} Press Check Stripe now. If it stays, contact Hone.`);
     await tab("Overview");
     period("last-month");
     expect(text()).toContain(note);

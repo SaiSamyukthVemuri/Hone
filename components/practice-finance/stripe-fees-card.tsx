@@ -110,7 +110,7 @@ export function StripeFeesCard({ api, book, fees, currency, categories, expenses
         {book.read.failed ? <Notice tone="warning">The last read of Stripe didn&apos;t finish. The fees read before are still here.</Notice> : null}
         {!book.read.complete && book.read.checkedAt ? <Notice tone="warning">Stripe has been read only part of the way back, so some fees are still missing.</Notice> : null}
         {fees && fees.pendingCount > 0 ? <Notice tone="warning">{many(fees.pendingCount, "card payment is", "card payments are")} waiting for Stripe&apos;s fee ({m(fees.pendingCents)} in payments). The totals don&apos;t include {fees.pendingCount === 1 ? "that fee" : "those fees"} yet.</Notice> : null}
-        {fees && fees.uncheckedCount > 0 ? <Notice tone="warning">{uncheckedNote(fees)} Press Check Stripe now, or wait for the daily check.</Notice> : null}
+        {fees && fees.uncheckedCount > 0 ? <Notice tone="warning">{uncheckedNote(fees)} Press Check Stripe now. If it stays, contact Hone.</Notice> : null}
         {fees && fees.honeRetakenCents !== 0 ? <Notice tone="warning">A refund failed, so Stripe took {m(fees.honeRetakenCents)} of the Hone transaction fee again. It is in the totals.</Notice> : null}
         {fees && fees.unclearBackCents !== 0 ? <Notice tone="warning">Stripe gave back {m(fees.unclearBackCents)} in fees, but its record doesn&apos;t show which fee. It isn&apos;t in the totals. Compare it with your payments in Stripe.</Notice> : null}
         {fees && fees.unclearTakenCents !== 0 ? <Notice tone="warning">A refund failed and Stripe took {m(fees.unclearTakenCents)} of the Hone transaction fee again, but its record names no payment. It isn&apos;t in the totals. Compare it with your payments in Stripe.</Notice> : null}

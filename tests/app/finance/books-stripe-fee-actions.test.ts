@@ -73,7 +73,8 @@ describe("the owner's actions for Stripe's fees", () => {
 
   it("says so when Stripe couldn't be read, and keeps what was read before", async () => {
     h.checked = { ok: false, complete: false, changed: 0, failure: "stripe_unavailable" };
-    expect(await checkStripeFeesAction()).toMatchObject({ ok: true, message: expect.stringContaining("Stripe couldn't be read just now") });
+    expect(await checkStripeFeesAction()).toMatchObject({ ok: true, message: "Stripe couldn't be read just now. Books shows what it read before. Try again later." });
+    expect(await setStripeFeesFromAction("2026-12-01")).toMatchObject({ ok: true, message: "The month is saved. Stripe couldn't be read just now. Books shows what it read before. Try again later." });
   });
 
   it("stores an answer only on the owner's own studio's costs, and refuses anything else", async () => {
