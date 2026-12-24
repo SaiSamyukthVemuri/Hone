@@ -128,7 +128,7 @@ export default async function OpsAlertsPage() {
             {unresolved.map((alert) => (
               <li
                 key={alert.id}
-                className="rounded-lg border border-line bg-surface p-4"
+                className="rounded-lg border border-line bg-surface p-4 wrap-anywhere"
               >
                 <div className="flex flex-wrap items-center gap-2">
                   <span
@@ -202,7 +202,7 @@ export default async function OpsAlertsPage() {
             {resolved.map((alert) => (
               <li
                 key={alert.id}
-                className="rounded-lg border border-line bg-surface-sunken p-3 text-sm text-fg-muted"
+                className="rounded-lg border border-line bg-surface-sunken p-3 text-sm text-fg-muted wrap-anywhere"
               >
                 <span
                   className={`mr-2 rounded-full px-2 py-0.5 text-xs font-medium uppercase ${severityBadge(alert.severity)}`}
