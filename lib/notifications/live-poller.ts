@@ -59,6 +59,9 @@ export type LivePollerState = {
   lastAnswerAtMs: number | null;
   seen: string[];
   arrivals: string[];
+  newest: readonly string[];
+  ownReads: readonly string[];
+  readElsewhere: number;
 };
 
 export type LivePollerEvent =
@@ -66,7 +69,7 @@ export type LivePollerEvent =
   | { type: "returned"; nowMs: number; env: PollerEnv; reconnected?: boolean }
   | { type: "hidden" }
   | { type: "baseline"; persistedUnread: number; revision: number }
-  | { type: "read_started"; count: number }
+  | { type: "read_started"; count: number; ids?: readonly string[] }
   | { type: "read_settled"; restore: number; nowMs: number; env: PollerEnv }
   | { type: "probed"; nowMs: number; env: PollerEnv; result: ProbeResult; jitter: number; generation: number };
 
@@ -94,6 +97,9 @@ export function initialLivePollerState(
     lastAnswerAtMs: null,
     seen: initialSeen.filter((i) => UUID.test(i)).slice(-SEEN_MAX),
     arrivals: [],
+    newest: [],
+    ownReads: [],
+    readElsewhere: 0,
   };
 }
 
@@ -139,7 +145,7 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
     }
     case "read_started":
       return {
-        state: { ...state, persistedUnread: Math.max(0, state.persistedUnread - event.count), writing: state.writing + 1, generation: state.generation + 1, inFlight: false },
+        state: { ...state, persistedUnread: Math.max(0, state.persistedUnread - event.count), ownReads: [...state.ownReads, ...(event.ids ?? [])].slice(-SEEN_MAX), writing: state.writing + 1, generation: state.generation + 1, inFlight: false },
         effects: state.inFlight ? [{ type: "abort" }] : [],
       };
     case "read_settled":
@@ -161,6 +167,9 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
       const applied = applyIds(base, r.summary.ids, r.summary.fresh.map((n) => n.id));
       const live = next.lastAnswerAtMs !== null && event.nowMs - next.lastAnswerAtMs <= LIVE_GAP_MS;
       const arrived = live ? r.summary.fresh.filter((n) => applied.fresh.includes(n.id)) : [];
+      const { ids, unread } = r.summary;
+      // Constraint: one read while another arrives leaves the number as it was, so the ids decide too.
+      const readElsewhere = sameViewer && (unread < next.persistedUnread || next.newest.some((i) => !ids.includes(i) && !next.ownReads.includes(i)));
       const settled = settle(
         {
           ...next,
@@ -173,6 +182,8 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
           lastAnswerAtMs: event.nowMs,
           seen: applied.seen,
           arrivals: applied.arrivals,
+          newest: ids.length === next.newest.length && ids.every((i, n) => i === next.newest[n]) ? next.newest : ids,
+          readElsewhere: next.readElsewhere + (readElsewhere ? 1 : 0),
         },
         event.nowMs,
         event.env,

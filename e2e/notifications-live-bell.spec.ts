@@ -748,8 +748,17 @@ test("18. marking one read: no navigation, both tabs, a failed save, a dropped c
   await expectBoth(a.page, 2);
   await expect(rowLink(panelOf(a.page), ids[2]), "the open panel follows what was read elsewhere").toHaveCount(0);
 
+  const arrived = await insertRow({ studioId: w.seed.studioId, practitionerId: null, type: "new_booking", title: "Synthetic item 5", appointmentId: visit, clientId });
+  await tick(other.page, 4).click();
+  await expect(rowLink(panelOf(a.page), arrived), "one read on the full page of another tab while one arrives: the number stays, the list changes").toBeVisible();
+  await expect(rowLink(panelOf(a.page), ids[3])).toHaveCount(0);
+  await expectBoth(a.page, 2);
+  await expect(tick(other.page, 5)).toBeVisible();
+  await expect(tick(other.page, 3), "the full page follows what was read on another device").toHaveCount(0);
+
   await panelOf(a.page).getByRole("button", { name: "Mark all as read" }).click();
   await expect(panelOf(a.page).getByText("You're all caught up.")).toBeVisible();
+  await expect(tick(other.page, 5)).toHaveCount(0);
   const alerts = panelOf(a.page).getByRole("region", { name: "Safety alerts" });
   await expect(alerts.getByRole("link", { name: /Synthetic jar/ })).toBeVisible();
   await expectBoth(a.page, 1);

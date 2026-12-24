@@ -297,6 +297,20 @@ describe("reading a notification", () => {
     expect(one.effects).toEqual([]);
     expect(settle(one.state).effects).toHaveLength(1);
   });
+  it("tells a read made elsewhere from its own, also when the number stays the same", () => {
+    const ask = (s: LivePollerState) => stepLivePoller(s, { type: "returned", nowMs: 2_000, env: VISIBLE }).state;
+    const shown = answer(inFlight(2), ok(2, [id(2), id(1)])).state;
+    expect(shown.readElsewhere).toBe(0);
+    const same = answer(ask(shown), ok(2, [id(2), id(1)])).state;
+    expect([same.newest === shown.newest, same.readElsewhere]).toEqual([true, 0]);
+    const swapped = answer(ask(shown), ok(2, [id(3), id(2)])).state;
+    expect([swapped.newest, swapped.readElsewhere]).toEqual([[id(3), id(2)], 1]);
+    expect(answer(ask(shown), ok(3, [id(3), id(2), id(1)])).state.readElsewhere, "only an arrival").toBe(0);
+    const many = answer(inFlight(25), ok(25, [id(2), id(1)])).state;
+    expect(answer(ask(many), ok(24, [id(2), id(1)])).state.readElsewhere, "one below the listed ids").toBe(1);
+    const own = settle(stepLivePoller(shown, { type: "read_started", count: 1, ids: [id(1)] }).state).state;
+    expect(answer(own, ok(1, [id(2)])).state.readElsewhere).toBe(0);
+  });
   it("never below zero", () => expect(start(initialLivePollerState(0, 0)).state.persistedUnread).toBe(0));
   it("an older unread one that moves up into the capped list is not an arrival, one just created is", () => {
     const known = { primed: true, seen: [id(3), id(2)], arrivals: [] };

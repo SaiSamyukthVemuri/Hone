@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -222,6 +223,70 @@ it("another open tab follows, and nothing is announced as new", async () => {
   act(() => other.unmount());
   otherHost.remove();
   off();
+});
+
+const announce = () => act(async () => { window.dispatchEvent(new Event("focus")); await new Promise((r) => setTimeout(r, 20)); });
+const later = { id: id(3), title: "Later", body: null, created_at: "2026-12-24T03:00:00Z" };
+
+it("one read elsewhere while another arrives: the number stays, and the open panel still shows the new one", async () => {
+  await open();
+  unread = [later, unread[0]!];
+  await announce();
+  await flush();
+  expect(count()).toBe("Notifications, 2 unread");
+  expect(titles()).toEqual(["Later", "Newest"]);
+});
+
+it("the last one read in another tab while another arrives is not shown as caught up", async () => {
+  unread = [unread[0]!];
+  await announce();
+  await open();
+  expect(titles()).toEqual(["Newest"]);
+  unread = [later];
+  const other = new BroadcastChannel(`hone:notifications-read:${VIEWER}`);
+  other.postMessage([id(1)]);
+  await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
+  await flush();
+  other.close();
+  expect(count()).toBe("Notifications, 1 unread");
+  expect(titles()).toEqual(["Later"]);
+  expect(panel()!.textContent).not.toContain("caught up");
+});
+
+it("a reload that fails while rows are shown is tried again by itself, so the list catches up", async () => {
+  await open();
+  feedDown = true;
+  unread = [later, unread[0]!];
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await act(async () => { window.dispatchEvent(new Event("focus")); await vi.advanceTimersByTimeAsync(50); });
+  expect(titles()).toEqual(["Newest", "Older"]);
+  feedDown = false;
+  await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
+  vi.useRealTimers();
+  expect(titles()).toEqual(["Later", "Newest"]);
+});
+
+it("the full page follows a read on another device, once, and is not reloaded for its own", async () => {
+  h.path = "/notifications";
+  render(true);
+  await flush();
+  h.refresh.mockClear();
+  await press(button("Mark as read: Newest")!);
+  await flush();
+  expect(h.refresh).not.toHaveBeenCalled();
+  unread = [];
+  await announce();
+  await flush();
+  expect(h.refresh).toHaveBeenCalledTimes(1);
+  await announce();
+  expect(h.refresh).toHaveBeenCalledTimes(1);
+});
+
+it("the page itself is inside the provider, so its rows and Mark all reach the badge and the other tabs", () => {
+  const layout = readFileSync("app/(app)/layout.tsx", "utf8");
+  const page = layout.indexOf("<AppMain>{children}</AppMain>");
+  expect(page).toBeGreaterThan(layout.indexOf("<NotificationsProvider"));
+  expect(page).toBeLessThan(layout.indexOf("</NotificationsProvider>"));
 });
 
 it("the full page: mark as read without opening, a failure restores it, and a read row opens without a second save", async () => {

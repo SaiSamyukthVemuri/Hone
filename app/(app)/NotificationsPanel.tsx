@@ -20,6 +20,8 @@ type Feed = { state: "loading" } | { state: "failed" } | ({ state: "ready" } & B
 
 const ALERTS_SHOWN = 3;
 
+const RETRY_MS = 10_000;
+
 async function loadFeed(signal: AbortSignal): Promise<Feed> {
   try {
     const res = await fetch("/api/notifications/recent", { cache: "no-store", credentials: "same-origin", redirect: "manual", signal });
@@ -37,6 +39,7 @@ export function NotificationsPanel({ live, onOpenHere }: { live: NotificationsLi
   const [marking, startMarking] = useTransition();
   const panel = useRef<HTMLDivElement>(null);
   const persisted = live?.persistedUnread ?? 0;
+  const newest = live?.newest;
   const overdue = (live?.unread ?? 0) - persisted;
   const markRead = useMarkRead();
   const unread = feed.state === "ready" ? feed.items.filter((n) => !live?.isRead(n.id)) : [];
@@ -47,15 +50,20 @@ export function NotificationsPanel({ live, onOpenHere }: { live: NotificationsLi
 
   useEffect(() => {
     const request = new AbortController();
+    let again: ReturnType<typeof setTimeout> | undefined;
     void loadFeed(request.signal).then((next) => {
       if (request.signal.aborted) return;
       const isRead = (id: string) => latest.current?.isRead(id) ?? false;
       setFeed((shown) => (next.state === "failed" && shown.state === "ready" && shown.items.some((n) => !isRead(n.id)) ? shown : next));
+      if (next.state === "failed") again = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
       if (next.state !== "ready" || next.items.length >= UNREAD_MAX) return;
       if (next.items.filter((n) => !isRead(n.id)).length !== (latest.current?.persistedUnread ?? 0)) latest.current?.sync();
     });
-    return () => request.abort();
-  }, [persisted, attempt]);
+    return () => {
+      clearTimeout(again);
+      request.abort();
+    };
+  }, [persisted, newest, attempt]);
 
   const retry = useCallback(() => {
     setFeed({ state: "loading" });
