@@ -39,6 +39,7 @@ const STEPS_FOR_SENDER: Record<string, StepId[]> = {
   [`${APPOINTMENT_EMAILS} sendPostcareToClient`]: ["aftercare"],
   [`${APPOINTMENT_EMAILS} sendIntakeUpdateRequestToClient`]: ["intake_request"],
   "lib/email/notify-appointment-moved.ts notifyAppointmentMoved": ["studio_moves"],
+  "lib/email/client-cancel-confirmation.ts sendClientSelfCancelConfirmation": ["client_cancels"],
   "lib/billing/payment-receipt.ts sendPaymentChargeReceipt": ["card_receipt"],
   "lib/billing/recorded-receipt-email.ts sendRecordedPaymentReceipt": ["recorded_receipt"],
   "lib/sms/send-appointment.ts sendWithLedgerRow": ["confirmation", "reminder_24h", "reminder_2h"],

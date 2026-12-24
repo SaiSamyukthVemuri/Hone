@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 400,
+    "count": 402,
     "last": "0621_commission_commands.sql",
-    "sha256": "ac314cbad2610d72928c5a23a581ac6da864a44177c892ecce91f6544524a2ec"
+    "sha256": "c7977968be5d93f02c1d54cbd767dd988d52f6f34d807856bad10503ae6a017d"
   },
   "public": {
     "tables": [
@@ -996,6 +996,7 @@
       "session_is_visible",
       "set_appointment_capacity_enabled",
       "set_appointment_notes",
+      "set_appointment_notes_if_current",
       "set_cancellation_fee_rules_enabled",
       "set_client_id_photo",
       "set_client_id_photo_enabled",

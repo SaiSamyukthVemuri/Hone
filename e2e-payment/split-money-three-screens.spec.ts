@@ -1,4 +1,5 @@
-import { test, expect, type Locator, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
+import { test } from "./helpers/stall-report";
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { loginAsOwner } from "../e2e/helpers/flows";

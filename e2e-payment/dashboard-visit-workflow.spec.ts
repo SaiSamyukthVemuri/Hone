@@ -1,4 +1,5 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, type Page } from "@playwright/test";
+import { test } from "./helpers/stall-report";
 import { randomUUID } from "node:crypto";
 import { addDays, todayInTz } from "../lib/booking/tz";
 import { loginAsOwner } from "../e2e/helpers/flows";
