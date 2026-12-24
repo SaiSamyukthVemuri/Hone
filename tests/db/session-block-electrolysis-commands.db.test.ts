@@ -808,7 +808,7 @@ describe("0244 — attributable routine reading correction history", () => {
   }
   const events = async (id: string) => (await adminQuery(
     "select * from public.treatment_reading_change_events where source_id=$1 order by occurred_at,id", [id])).rows;
-  it("records one exact multi-field diff, no-op/narrative edits none, and retains on soft removal", async () => {
+  it("records one exact multi-field diff, a no-op edit none, a block-note edit its own diff (0542, PD-P16-01), and retains on soft removal", async () => {
     const f = await fixture();
     await expect(userQuery(A.userId, "update public.session_blocks set energy_level=10 where id=$1", [f.blockId])).rejects.toMatchObject({ code: "42501" });
     expect(await events(f.blockId)).toEqual([]);
@@ -821,9 +821,13 @@ describe("0244 — attributable routine reading correction history", () => {
     noteArgs[4] = JSON.stringify({ block_notes: "private excluded" });
     await userQuery(A.userId, UPDATE_SQL, noteArgs);
     await userQuery(A.userId, "select public.soft_delete_session_block($1,$2,$3,$4)", [f.sessionId, A.clientId, f.blockId, "synthetic wrong area"]);
-    expect(await events(f.blockId)).toEqual([event]);
+    const all = await events(f.blockId);
+    expect(all[0]).toEqual(event);
+    expect(all).toHaveLength(2);
+    expect(all[1]).toMatchObject({ changed_fields: ["block_notes"], actor_user_id: A.userId });
+    expect(all[1].changes.block_notes.new).toEqual({ present: true, value: "private excluded" });
     expect((await userQuery(B.userId, "select id from public.treatment_reading_change_events where source_id=$1", [f.blockId])).rowCount).toBe(0);
-    expect((await userQuery(A.userId, "select id from public.treatment_reading_change_events where source_id=$1", [f.blockId])).rowCount).toBe(1);
+    expect((await userQuery(A.userId, "select id from public.treatment_reading_change_events where source_id=$1", [f.blockId])).rowCount).toBe(2);
   });
   it("a rolled-back correction has no committed diff", async () => {
     const f = await fixture();

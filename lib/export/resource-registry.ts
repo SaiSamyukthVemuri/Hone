@@ -1293,7 +1293,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Migration 0244 routine clinical reading correction diffs and actor snapshots. PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
+      "Migrations 0244 and 0542 clinical correction diffs and actor snapshots: readings plus free clinical text and area sets (electrolysis areas, area, comments, observation_chips; treatment area side, primary_area, custom_area_detail, block_notes, reaction_notes, caution_note, numbing_notes, block_areas; laser zone, observation_notes). PENDING field review, NOT EXPORTED: old/new values are clinical data; this registry entry grants no new export authority or retention policy. Retired signed-record ledgers and native setup captures remain separate.",
   },
   session_chart_events: {
     kind: "pending",

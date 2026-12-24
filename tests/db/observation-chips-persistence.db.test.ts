@@ -1,6 +1,13 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
-import { adminQuery, closePool, seedSession, seedStudio } from "./helpers/harness";
+import { adminQuery, adminTx, closePool, seedSession, seedStudio } from "./helpers/harness";
+
+// 0542 records who corrected an audited clinical field, so a fixture edit runs as a studio practitioner.
+const editAs = (userId: string, text: string, params: unknown[]) =>
+  adminTx(async (q) => {
+    await q("select set_config('request.jwt.claims', $1, true)", [JSON.stringify({ sub: userId, role: "authenticated" })]);
+    return q(text, params);
+  });
 afterAll(async () => {
   await closePool();
 });
@@ -23,7 +30,8 @@ describe("observation_chips column persistence", () => {
     const studio = await seedStudio("chipsUpdate");
     const { sessionId, blockId } = await seedSession(studio);
     const id = await insertEntry(studio.studioId, sessionId, blockId, { comments: "existing note" });
-    await adminQuery(
+    await editAs(
+      studio.userId,
       "update public.electrolysis_entries set observation_chips = $1::jsonb where id=$2",
       [JSON.stringify(["Coarse hair"]), id],
     );
