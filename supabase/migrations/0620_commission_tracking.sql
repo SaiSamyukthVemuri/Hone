@@ -1,0 +1,355 @@
+-- ===========================================================================
+-- 0620: COMMISSION TRACKING, step 1 of 2: tables, rules, access
+-- ===========================================================================
+-- What a studio owes each practitioner on treatment money it has collected.
+--
+-- NO SECOND PAYMENT LEDGER. The money stays in payment_charge_attempts, appointment_settlements, visit_external_payments
+-- and payment_refunds. Commission is worked out from those rows by the app each time it is read. A row is copied here
+-- only when the owner finalizes a statement, so a closed period can always be shown exactly as it was.
+-- No existing table, trigger or function changes, except that platform_rollouts accepts one more key.
+--
+--   commission_settings            one row per studio; tracking is off until the owner switches it on
+--   commission_agreements          append-only versions; practitioner_id null is the studio default
+--   visit_contribution_sets        who worked on a visit when the owner states it; append-only, newest wins
+--   visit_contributions            the people in one set
+--   commission_adjustments         bonuses and corrections entered by the owner, with a reason; append-only
+--   commission_statements          one finalized statement; never edited except the carried-forward link
+--   commission_statement_lines     the frozen lines of one statement
+--   commission_payments            the owner's record that a statement was paid outside Hone; undone by voiding
+--   commission_events              append-only history of who changed what
+--
+-- WRITES. No role holds a write grant. 0621's commands are the only writers, and every one checks the owner.
+-- READS. Owners read their studio's rows. A practitioner reads their own agreements, adjustments, statements and
+-- payments, and only while the owner has switched personal earnings on. Front desk has no access.
+-- Foreign keys use NO ACTION so that erasing a studio cascades to all of them in one statement.
+-- ORDER: apply this BEFORE the application change ships
+begin;
+set local lock_timeout = '5s';
+
+do $$
+begin
+  if to_regclass('public.commission_settings') is not null then
+    raise exception '0620: commission tables already exist' using errcode = 'check_violation';
+  end if;
+  if to_regclass('public.payment_refunds') is null or to_regclass('public.visit_external_payments') is null
+     or to_regclass('public.appointment_settlements') is null or to_regprocedure('public.platform_rollout_enabled_for(text,uuid)') is null then
+    raise exception '0620: a table or function this migration builds on is missing' using errcode = 'check_violation';
+  end if;
+end;
+$$;
+
+-- One more rollout key. The list is read from the live constraint, so a key added by another release is kept.
+do $$
+declare v_def text; v_keys text[];
+begin
+  select pg_get_constraintdef(c.oid) into v_def from pg_constraint c
+   where c.conrelid = 'public.platform_rollouts'::regclass and c.conname = 'platform_rollouts_key_check';
+  if v_def is null then raise exception '0620: platform_rollouts_key_check is missing' using errcode = 'check_violation'; end if;
+  select array_agg(m[1]) into v_keys from regexp_matches(v_def, '''([a-z0-9_]+)''', 'g') m;
+  if 'commissions' = any (v_keys) then raise exception '0620: the commissions rollout already exists' using errcode = 'check_violation'; end if;
+  if exists (select 1 from public.platform_rollouts r where r.key <> all (v_keys)) then
+    raise exception '0620: could not read the rollout keys' using errcode = 'check_violation';
+  end if;
+  alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
+  execute format('alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key = any (%L::text[]))', v_keys || 'commissions'::text);
+end;
+$$;
+insert into public.platform_rollouts (key, mode) values ('commissions', 'off');
+
+-- The shape of an agreement's rules. The app shows friendly messages; this is the wall.
+--   [{ "id": "r1", "for": {"all": true} | {"services": [uuid]} | {"modalities": [text]},
+--      "pay": {"type":"percent","bps":4000} | {"type":"tiers","tiers":[{"from_cents":0,"bps":3500},...]}
+--           | {"type":"fixed","cents":2500,"earned":"completed"|"paid"} | {"type":"none"} }]
+-- Exactly one rule covers everything. A service rule beats a treatment-type rule, which beats that one. The same
+-- service or treatment type may appear once, so two rules can never both apply.
+create function public.commission_rules_valid(p_rules jsonb) returns boolean
+language plpgsql immutable set search_path = pg_catalog, pg_temp
+as $$
+declare r jsonb; t jsonb; k text; v_all integer := 0; v_seen text[] := '{}'; v_ids text[] := '{}'; v_prev bigint; n integer;
+begin
+  if jsonb_typeof(p_rules) is distinct from 'array' or jsonb_array_length(p_rules) not between 1 and 50 then return false; end if;
+  for r in select * from jsonb_array_elements(p_rules) loop
+    if jsonb_typeof(r) <> 'object' or jsonb_typeof(r->'id') is distinct from 'string' or char_length(r->>'id') not between 1 and 40
+       or (r->>'id') = any (v_ids) then return false; end if;
+    v_ids := v_ids || (r->>'id');
+    if jsonb_typeof(r->'for') is distinct from 'object' or (select count(*) from jsonb_object_keys(r->'for')) <> 1 then return false; end if;
+    if r->'for' ? 'all' then
+      if r->'for'->'all' <> 'true'::jsonb then return false; end if;
+      v_all := v_all + 1;
+    elsif r->'for' ? 'services' or r->'for' ? 'modalities' then
+      k := case when r->'for' ? 'services' then 'services' else 'modalities' end;
+      if jsonb_typeof(r->'for'->k) <> 'array' or jsonb_array_length(r->'for'->k) = 0 then return false; end if;
+      for t in select * from jsonb_array_elements(r->'for'->k) loop
+        if jsonb_typeof(t) <> 'string' then return false; end if;
+        if k = 'services' and (t #>> '{}') !~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' then return false; end if;
+        if k = 'modalities' and (t #>> '{}') not in ('electrolysis', 'laser', 'consultation') then return false; end if;
+        if (k || (t #>> '{}')) = any (v_seen) then return false; end if;
+        v_seen := v_seen || (k || (t #>> '{}'));
+      end loop;
+    else return false; end if;
+    case r->'pay'->>'type'
+      when 'none' then null;
+      when 'percent' then
+        if not public.commission_whole_between(r->'pay'->'bps', 0, 10000) then return false; end if;
+      when 'fixed' then
+        if not public.commission_whole_between(r->'pay'->'cents', 0, 200000) or coalesce(r->'pay'->>'earned', '') not in ('completed', 'paid') then return false; end if;
+      when 'tiers' then
+        if jsonb_typeof(r->'pay'->'tiers') is distinct from 'array' or jsonb_array_length(r->'pay'->'tiers') not between 1 and 10 then return false; end if;
+        v_prev := null; n := 0;
+        for t in select * from jsonb_array_elements(r->'pay'->'tiers') loop
+          if not public.commission_whole_between(t->'bps', 0, 10000) or not public.commission_whole_between(t->'from_cents', 0, 100000000) then return false; end if;
+          if (n = 0 and (t->>'from_cents')::bigint <> 0) or (n > 0 and (t->>'from_cents')::bigint <= v_prev) then return false; end if;
+          v_prev := (t->>'from_cents')::bigint; n := n + 1;
+        end loop;
+      else return false;
+    end case;
+  end loop;
+  return v_all = 1;
+end;
+$$;
+create function public.commission_whole_between(p jsonb, p_min bigint, p_max bigint) returns boolean
+language sql immutable set search_path = pg_catalog, pg_temp
+as $$ select case when jsonb_typeof(p) = 'number' and (p #>> '{}') ~ '^[0-9]{1,12}$' then (p #>> '{}')::bigint between p_min and p_max else false end $$;
+
+create table public.commission_settings (
+  studio_id            uuid primary key references public.studios (id) on delete cascade,
+  enabled              boolean not null default false,
+  tracks_from          date not null,
+  period_kind          text not null default 'month' check (period_kind in ('week', 'two_weeks', 'half_month', 'month')),
+  -- The first day of a period for week and two_weeks.
+  period_anchor        date not null default date '2024-01-01',
+  practitioner_access  boolean not null default false,
+  revision             integer not null default 1 check (revision > 0),
+  updated_at           timestamptz not null default now()
+);
+
+create table public.commission_agreements (
+  id               uuid primary key default gen_random_uuid(),
+  studio_id        uuid not null references public.studios (id) on delete cascade,
+  practitioner_id  uuid,
+  version          integer not null check (version > 0),
+  effective_from   date not null,
+  effective_to     date,
+  rules            jsonb not null constraint commission_agreements_rules_check check (public.commission_rules_valid(rules)),
+  request_id       uuid not null,
+  created_by       uuid not null,
+  created_at       timestamptz not null default now(),
+  constraint commission_agreements_dates_check check (effective_to is null or effective_to >= effective_from),
+  constraint commission_agreements_request_key unique (studio_id, request_id),
+  constraint commission_agreements_id_studio_key unique (id, studio_id),
+  constraint commission_agreements_practitioner_fk foreign key (practitioner_id, studio_id) references public.practitioners (id, studio_id),
+  constraint commission_agreements_actor_fk foreign key (created_by, studio_id) references public.practitioners (id, studio_id)
+);
+create unique index commission_agreements_version_key on public.commission_agreements (studio_id, practitioner_id, version) nulls not distinct;
+
+create table public.visit_contribution_sets (
+  id              uuid primary key default gen_random_uuid(),
+  studio_id       uuid not null references public.studios (id) on delete cascade,
+  appointment_id  uuid not null,
+  version         integer not null check (version > 0),
+  mode            text not null check (mode in ('own_rates', 'pool')),
+  pool_bps        integer check (pool_bps between 0 and 10000),
+  split           text not null check (split in ('time', 'equal', 'custom')),
+  reason          text check (reason is null or char_length(btrim(reason)) between 1 and 500),
+  request_id      uuid not null,
+  created_by      uuid not null,
+  created_at      timestamptz not null default now(),
+  constraint visit_contribution_sets_pool_check check ((mode = 'pool') = (pool_bps is not null)),
+  -- A correction says why.
+  constraint visit_contribution_sets_why_check check (version = 1 or reason is not null),
+  constraint visit_contribution_sets_version_key unique (studio_id, appointment_id, version),
+  constraint visit_contribution_sets_request_key unique (studio_id, appointment_id, request_id),
+  constraint visit_contribution_sets_id_studio_key unique (id, studio_id),
+  constraint visit_contribution_sets_visit_fk foreign key (appointment_id, studio_id) references public.appointments (id, studio_id),
+  constraint visit_contribution_sets_actor_fk foreign key (created_by, studio_id) references public.practitioners (id, studio_id)
+);
+create table public.visit_contributions (
+  set_id           uuid not null,
+  studio_id        uuid not null references public.studios (id) on delete cascade,
+  practitioner_id  uuid not null,
+  minutes          integer check (minutes between 1 and 1440),
+  share_bps        integer check (share_bps between 0 and 10000),
+  started_at       timestamptz,
+  ended_at         timestamptz,
+  primary key (set_id, practitioner_id),
+  constraint visit_contributions_times_check check ((started_at is null) = (ended_at is null) and (started_at is null or ended_at > started_at)),
+  constraint visit_contributions_set_fk foreign key (set_id, studio_id) references public.visit_contribution_sets (id, studio_id) on delete cascade,
+  constraint visit_contributions_practitioner_fk foreign key (practitioner_id, studio_id) references public.practitioners (id, studio_id)
+);
+
+create table public.commission_statements (
+  id                    uuid primary key default gen_random_uuid(),
+  studio_id             uuid not null references public.studios (id) on delete cascade,
+  practitioner_id       uuid not null,
+  currency              text not null check (currency in ('cad', 'usd')),
+  period_start          date not null,
+  period_end            date not null,
+  earned_cents          bigint not null,
+  adjustment_cents      bigint not null,
+  brought_forward_cents bigint not null default 0 check (brought_forward_cents <= 0),
+  due_cents             bigint not null,
+  source_fingerprint    text not null,
+  request_id            uuid not null,
+  finalized_by          uuid not null,
+  finalized_at          timestamptz not null default now(),
+  -- Set once, when a balance below zero moves into the next statement.
+  carried_into          uuid,
+  constraint commission_statements_period_check check (period_end >= period_start),
+  constraint commission_statements_due_check check (due_cents = earned_cents + adjustment_cents + brought_forward_cents),
+  constraint commission_statements_period_key unique (studio_id, practitioner_id, currency, period_end),
+  constraint commission_statements_request_key unique (studio_id, request_id),
+  constraint commission_statements_id_studio_key unique (id, studio_id),
+  constraint commission_statements_practitioner_fk foreign key (practitioner_id, studio_id) references public.practitioners (id, studio_id),
+  constraint commission_statements_actor_fk foreign key (finalized_by, studio_id) references public.practitioners (id, studio_id),
+  constraint commission_statements_carried_fk foreign key (carried_into, studio_id) references public.commission_statements (id, studio_id)
+);
+create table public.commission_statement_lines (
+  statement_id      uuid not null,
+  studio_id         uuid not null references public.studios (id) on delete cascade,
+  -- source event | practitioner. The same key may appear in a later statement as a correction, never twice in one.
+  line_key          text not null check (char_length(line_key) between 1 and 200),
+  position          integer not null check (position >= 0),
+  occurred_on       date not null,
+  kind              text not null check (kind in ('earned', 'refund', 'bonus', 'correction')),
+  appointment_id    uuid,
+  agreement_id      uuid,
+  qualifying_cents  bigint not null default 0,
+  amount_cents      bigint not null,
+  -- How the amount was worked out: rate, tier position, share, service name on the day. No client name, no clinical text.
+  detail            jsonb not null default '{}'::jsonb check (jsonb_typeof(detail) = 'object'),
+  primary key (statement_id, line_key),
+  constraint commission_statement_lines_statement_fk foreign key (statement_id, studio_id) references public.commission_statements (id, studio_id) on delete cascade,
+  constraint commission_statement_lines_visit_fk foreign key (appointment_id, studio_id) references public.appointments (id, studio_id),
+  constraint commission_statement_lines_agreement_fk foreign key (agreement_id, studio_id) references public.commission_agreements (id, studio_id)
+);
+create index commission_statement_lines_key_idx on public.commission_statement_lines (studio_id, line_key);
+
+create table public.commission_adjustments (
+  id               uuid primary key default gen_random_uuid(),
+  studio_id        uuid not null references public.studios (id) on delete cascade,
+  practitioner_id  uuid not null,
+  currency         text not null check (currency in ('cad', 'usd')),
+  kind             text not null check (kind in ('bonus', 'correction')),
+  amount_cents     bigint not null check (amount_cents <> 0 and abs(amount_cents) <= 100000000),
+  effective_on     date not null,
+  reason           text not null check (char_length(btrim(reason)) between 1 and 500),
+  -- An adjustment is undone by its exact opposite, once.
+  reverses_id      uuid,
+  request_id       uuid not null,
+  created_by       uuid not null,
+  created_at       timestamptz not null default now(),
+  constraint commission_adjustments_request_key unique (studio_id, request_id),
+  constraint commission_adjustments_id_studio_key unique (id, studio_id),
+  constraint commission_adjustments_reverses_key unique (reverses_id),
+  constraint commission_adjustments_bonus_check check (kind <> 'bonus' or amount_cents > 0 or reverses_id is not null),
+  constraint commission_adjustments_practitioner_fk foreign key (practitioner_id, studio_id) references public.practitioners (id, studio_id),
+  constraint commission_adjustments_reverses_fk foreign key (reverses_id, studio_id) references public.commission_adjustments (id, studio_id),
+  constraint commission_adjustments_actor_fk foreign key (created_by, studio_id) references public.practitioners (id, studio_id)
+);
+
+create table public.commission_payments (
+  id            uuid primary key default gen_random_uuid(),
+  studio_id     uuid not null references public.studios (id) on delete cascade,
+  statement_id  uuid not null,
+  amount_cents  bigint not null check (amount_cents > 0),
+  paid_on       date not null,
+  method        text not null check (method in ('e_transfer', 'cash', 'cheque', 'payroll', 'other')),
+  request_id    uuid not null,
+  recorded_by   uuid not null,
+  recorded_at   timestamptz not null default now(),
+  voided_at     timestamptz,
+  voided_by     uuid,
+  void_reason   text check (void_reason is null or char_length(btrim(void_reason)) between 1 and 500),
+  constraint commission_payments_void_check check ((voided_at is null) = (voided_by is null) and (voided_at is null) = (void_reason is null)),
+  constraint commission_payments_request_key unique (studio_id, request_id),
+  constraint commission_payments_statement_fk foreign key (statement_id, studio_id) references public.commission_statements (id, studio_id),
+  constraint commission_payments_actor_fk foreign key (recorded_by, studio_id) references public.practitioners (id, studio_id),
+  constraint commission_payments_voider_fk foreign key (voided_by, studio_id) references public.practitioners (id, studio_id)
+);
+-- A statement is paid once.
+create unique index commission_payments_one_live on public.commission_payments (statement_id) where voided_at is null;
+
+create table public.commission_events (
+  id          bigint generated always as identity primary key,
+  studio_id   uuid not null references public.studios (id) on delete cascade,
+  actor_id    uuid not null,
+  action      text not null check (action in ('settings_saved', 'agreement_added', 'contributions_saved', 'adjustment_added',
+                                              'statement_finalized', 'payment_recorded', 'payment_voided')),
+  subject_id  uuid,
+  detail      jsonb not null default '{}'::jsonb,
+  created_at  timestamptz not null default now(),
+  constraint commission_events_actor_fk foreign key (actor_id, studio_id) references public.practitioners (id, studio_id)
+);
+create index commission_events_studio_idx on public.commission_events (studio_id, id desc);
+
+-- History cannot be edited. Two changes are allowed: a statement's carried_into, once, and a payment's void, once.
+create function public.commission_history_guard() returns trigger
+language plpgsql set search_path = pg_catalog, pg_temp
+as $$
+declare v_may text[];
+begin
+  if tg_table_name = 'commission_statements' then
+    v_may := array['carried_into'];
+  elsif tg_table_name = 'commission_payments' then
+    v_may := array['voided_at', 'voided_by', 'void_reason'];
+  end if;
+  if v_may is not null and to_jsonb(old) ->> v_may[1] is null and to_jsonb(new) ->> v_may[1] is not null
+     and to_jsonb(new) - v_may = to_jsonb(old) - v_may then return new; end if;
+  raise exception '% is history and cannot be changed', tg_table_name using errcode = '23514';
+end;
+$$;
+do $$
+declare t text;
+begin
+  foreach t in array array['commission_agreements', 'visit_contribution_sets', 'visit_contributions', 'commission_statements',
+                           'commission_statement_lines', 'commission_adjustments', 'commission_payments', 'commission_events'] loop
+    execute format('create trigger %I before update on public.%I for each row execute function public.commission_history_guard()', t || '_history', t);
+  end loop;
+end;
+$$;
+
+-- Is commission tracking open to this studio, and may this person see their own earnings? It is part of the Studio plan, so
+-- a studio that pays for Solo does not have it. A studio with no paid plan on record (complimentary, internal, test) is
+-- decided by the rollout alone.
+create function public.commission_available(p_studio_id uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$ select public.platform_rollout_enabled_for('commissions', p_studio_id)
+            and not exists (select 1 from public.hone_team_seat_counts(p_studio_id) c where c.plan = 'solo') $$;
+
+create function public.commission_own_access(p_studio_id uuid, p_practitioner_id uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select public.commission_available(p_studio_id)
+     and exists (select 1 from public.commission_settings s where s.studio_id = p_studio_id and s.enabled and s.practitioner_access)
+     and exists (select 1 from public.practitioners p where p.id = p_practitioner_id and p.studio_id = p_studio_id and p.active and p.user_id = auth.uid());
+$$;
+
+do $$
+declare t text;
+begin
+  foreach t in array array['commission_settings', 'commission_agreements', 'visit_contribution_sets', 'visit_contributions', 'commission_statements',
+                           'commission_statement_lines', 'commission_adjustments', 'commission_payments', 'commission_events'] loop
+    execute format('alter table public.%I enable row level security', t);
+    execute format('revoke all on public.%I from public, anon, authenticated, service_role', t);
+    execute format('grant select on public.%I to authenticated', t);
+    execute format('create policy %I on public.%I for select to authenticated using (public.is_studio_owner(studio_id))', t || '_owner_select', t);
+  end loop;
+end;
+$$;
+create policy commission_agreements_own_select on public.commission_agreements for select to authenticated
+  using (practitioner_id is not null and public.commission_own_access(studio_id, practitioner_id));
+create policy commission_statements_own_select on public.commission_statements for select to authenticated
+  using (public.commission_own_access(studio_id, practitioner_id));
+create policy commission_adjustments_own_select on public.commission_adjustments for select to authenticated
+  using (public.commission_own_access(studio_id, practitioner_id));
+create policy commission_statement_lines_own_select on public.commission_statement_lines for select to authenticated
+  using (exists (select 1 from public.commission_statements s where s.id = statement_id and s.studio_id = commission_statement_lines.studio_id
+                  and public.commission_own_access(s.studio_id, s.practitioner_id)));
+create policy commission_payments_own_select on public.commission_payments for select to authenticated
+  using (exists (select 1 from public.commission_statements s where s.id = statement_id and s.studio_id = commission_payments.studio_id
+                  and public.commission_own_access(s.studio_id, s.practitioner_id)));
+
+revoke execute on function public.commission_rules_valid(jsonb), public.commission_whole_between(jsonb, bigint, bigint), public.commission_history_guard(),
+  public.commission_available(uuid), public.commission_own_access(uuid, uuid) from public, anon, authenticated, service_role;
+grant execute on function public.commission_own_access(uuid, uuid) to authenticated;
+commit;
