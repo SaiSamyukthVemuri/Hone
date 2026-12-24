@@ -103,6 +103,9 @@ export type MachineFirstSetupPanelProps = {
   onMultiplexOutcome?: (seq: number, outcome: "applied" | "not_applied") => void;
   initialLegacyChosen?: boolean;
   nativeLocked?: boolean;
+  hideNativeLockedNote?: boolean;
+  convertOffered?: boolean;
+  parkStore?: { current: Map<string, ParkedSettingDraft> };
   savedDeviceId?: string | null;
   savedModeKey?: string | null;
   onKindChange?: (kind: "none" | "legacy" | "native") => void;
@@ -181,6 +184,9 @@ function MachineFirstSetupPanelImpl({
   onMultiplexOutcome,
   initialLegacyChosen = false,
   nativeLocked = false,
+  hideNativeLockedNote = false,
+  convertOffered = false,
+  parkStore,
   savedDeviceId = null,
   savedModeKey = null,
   onKindChange,
@@ -352,9 +358,11 @@ function MachineFirstSetupPanelImpl({
     : (chosen && mode) || savedUnavailable || modeUnresolved
       ? "native"
       : "none";
-  const parkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const ownParkedNative = useRef(new Map<string, ParkedSettingDraft>());
+  const parkedNative = parkStore ?? ownParkedNative;
+  const blockIdAtMount = useRef(blockId);
   useEffect(() => {
-    if (blockId) parkedNative.current.clear();
+    if (blockId && !blockIdAtMount.current) parkedNative.current.clear();
   }, [blockId]);
   const handledMultiplexSeq = useRef(applyRequestOnMount ? 0 : (multiplexRequest?.seq ?? 0));
   useEffect(() => {
@@ -520,9 +528,9 @@ function MachineFirstSetupPanelImpl({
           {unitNames[savedDeviceId as string] ?? "This area's machine"} is saved on this area but is no longer available. Its settings stay as recorded.
         </p>
       )}
-      {scope && nativeLocked && (
+      {scope && nativeLocked && !hideNativeLockedNote && (
         <p className="text-sm text-neutral-600 dark:text-neutral-400" data-testid="machine-native-locked">
-          {xcellRouted ? "This area already has readings saved in the other modes of this machine. Add a new area to chart MultiPlex." : "This area already has Apilus xCell Pur readings. Add a new area to chart another machine."}
+          {convertOffered ? "This area already has readings. To chart MultiPlex here, choose Thermolysis, then MultiPlex under Modality. Add a new area to chart another machine." : xcellRouted ? "This area already has readings saved in the other modes of this machine. Add a new area to chart MultiPlex." : "This area already has Apilus xCell Pur readings. Add a new area to chart another machine."}
         </p>
       )}
 
