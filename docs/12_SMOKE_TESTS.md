@@ -426,7 +426,7 @@ Run after the PR #173 EXECUTE smoke has produced a `succeeded` row.
 
 Negative path (failed row): use a Stripe test card that declines (e.g. `4000 0000 0000 0002`). After execute:
 1. Confirm the red Failed panel appears with sanitised failure message + failure code + failed-at.
-2. Confirm the "Prepare a new session payment attempt if you need to try again." guidance is present.
+2. Confirm the panel names the next step, for example "Charge the card again or record cash or e-transfer below.", and that those controls are below it.
 3. Confirm no Run button appears.
 4. Refresh and confirm the same Failed panel survives.
 
