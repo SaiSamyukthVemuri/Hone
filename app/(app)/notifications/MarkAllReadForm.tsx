@@ -37,7 +37,7 @@ export function MarkAllReadForm({ action, unreadCount }: { action: () => Promise
             });
           }}
         >
-          <PendingButton variant="secondary" pending={pending}>Mark all read</PendingButton>
+          <PendingButton variant="secondary" pending={pending}>Mark all as read</PendingButton>
         </form>
       ) : null}
       <p role={message?.kind === "error" ? "alert" : "status"} className={`flex items-center gap-1.5 text-xs empty:hidden ${message?.kind === "error" ? "text-danger-fg" : "text-fg-muted"}`}>{message?.kind === "ok" ? <SuccessCheck /> : null}{message?.text ?? ""}</p>

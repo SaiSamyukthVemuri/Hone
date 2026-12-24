@@ -49,6 +49,12 @@ async function visit(page: Page, path: string) {
   await page.goto(path);
   await answered;
 }
+const bell = (page: Page) => page.locator('[data-testid="nav-notifications"]:visible');
+const panel = (page: Page) => page.getByRole("dialog", { name: "Notifications" });
+async function openPanel(page: Page) {
+  await bell(page).click();
+  await expect(panel(page)).toBeFocused();
+}
 const master = (page: Page) => page.getByRole("switch", { name: "Play sounds" });
 
 test("off by default, saved per person, one sound across two tabs, and one shared mute", async ({ browser }) => {
@@ -96,6 +102,8 @@ test("off by default, saved per person, one sound across two tabs, and one share
   await poll(b);
   expect((await starts(a)) + (await starts(b)), "the same event never sounds twice").toBe(1);
 
+  await openPanel(a);
+  await openPanel(b);
   await expect(b.getByRole("button", { name: "Mute sounds" })).toBeVisible();
   const unread = await a.locator('[data-testid="nav-notifications"]:visible').getAttribute("aria-label");
   await a.getByRole("button", { name: "Mute sounds" }).focus();
@@ -111,10 +119,17 @@ test("off by default, saved per person, one sound across two tabs, and one share
   await Promise.all([poll(a), poll(b)]);
   expect((await starts(a)) + (await starts(b)), "unmuting is silent and replays nothing").toBe(before);
 
-  await a.getByRole("link", { name: "Sound settings" }).click();
+  await panel(a).getByRole("link", { name: "Sound settings" }).click();
   await expect(a).toHaveURL(/\/settings\/sounds$/);
   await expect(master(a)).toBeChecked();
   await expect(a.getByLabel("Sound for New booking"), "the personal choice survived the mute").toHaveValue("knock");
+  await expect(panel(a), "the panel closes on the new page").toHaveCount(0);
+
+  await owner.context.clearCookies();
+  await loginByMagicLink(a, seed.ownerEmail);
+  await visit(a, "/settings/sounds");
+  await expect(master(a), "the choice survives signing out and in").toBeChecked();
+  await expect(a.getByLabel("Sound for New booking")).toHaveValue("knock");
   expect(owner.errors).toEqual([]);
 });
 
@@ -129,21 +144,86 @@ test("muting stops the sound that is playing; a failed save says so; phone and t
   await master(page).uncheck();
   await expect.poll(() => playing(page), { timeout: 400 }).toBe(0);
 
-  await visit(page, "/notifications");
-  await page.route("**/notifications", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
+  await visit(page, "/clients");
+  await openPanel(page);
+  await page.route("**/clients", (route) => (route.request().method() === "POST" ? route.abort() : route.continue()));
   await page.getByRole("button", { name: "Enable sounds" }).click();
   await expect(page.getByText("Sound choice not saved. Try again.")).toBeVisible();
-  await page.unroute("**/notifications");
+  await page.unroute("**/clients");
 
   for (const [width, height] of [[1440, 900], [820, 1180], [390, 844], [320, 568]] as const) {
     await page.setViewportSize({ width, height });
-    for (const path of ["/settings/sounds", "/notifications"]) {
-      await visit(page, path);
-      expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `${path} at ${width}`).toBeLessThanOrEqual(0);
-      await page.screenshot({ path: test.info().outputPath(`${path.split("/").pop()}-${width}.png`), fullPage: true });
-    }
-    const box = await page.locator("main").getByRole("button", { name: /^(Mute|Enable) sounds$/ }).boundingBox();
-    expect(Math.min(box!.width, box!.height)).toBeGreaterThanOrEqual(44);
+    await visit(page, "/settings/sounds");
+    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), `sound settings at ${width}`).toBeLessThanOrEqual(0);
+    await page.screenshot({ path: test.info().outputPath(`sounds-${width}.png`), fullPage: true });
   }
+  expect(errors).toEqual([]);
+});
+
+test("the bell panel: newest first, nothing read by opening, keyboard, touch and four sizes", async ({ browser }) => {
+  const seed = await seedE2eStudio();
+  const { page, errors } = await open(browser, seed.ownerEmail);
+  const unreadRows = async () => Number((await sql<{ n: string }>("select count(*)::text as n from public.practitioner_notifications where studio_id=$1 and read_at is null", [seed.studioId]))[0].n);
+  await visit(page, "/clients");
+  await openPanel(page);
+  await expect(panel(page).getByText("No notifications yet.")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath("panel-empty.png") });
+  await page.keyboard.press("Escape");
+  await expect(panel(page)).toHaveCount(0);
+  await expect(bell(page)).toBeFocused();
+
+  for (let i = 1; i <= 10; i++) {
+    await sql(`insert into public.practitioner_notifications (studio_id, practitioner_id, event_type, title, body, href, created_at)
+      values ($1, null, 'new_booking', $2, 'Synthetic client, Friday at 2:30 PM', '/calendar', now() - $3::interval)`, [seed.studioId, `New booking ${i}`, `${i} hours`]);
+  }
+  await visit(page, "/clients");
+  await page.keyboard.press("Tab");
+  await bell(page).focus();
+  await page.keyboard.press("Enter");
+  await expect(panel(page).getByRole("listitem")).toHaveCount(8);
+  await expect(panel(page).getByRole("listitem").first()).toContainText("New booking 1");
+  expect(await unreadRows(), "opening reads nothing").toBe(10);
+  await page.keyboard.press("Tab");
+  await expect(panel(page).getByRole("button", { name: "Mark all as read" })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(panel(page).getByRole("button", { name: /^(Mute|Enable) sounds$/ })).toBeFocused();
+
+  for (const [width, height] of [[1440, 900], [820, 1180], [390, 844], [320, 568]] as const) {
+    await page.setViewportSize({ width, height });
+    await visit(page, "/clients");
+    await openPanel(page);
+    await expect(panel(page).getByRole("listitem")).toHaveCount(8);
+    await page.waitForTimeout(300);
+    const box = (await panel(page).boundingBox())!;
+    expect(box.x, `left edge at ${width}`).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width, `right edge at ${width}`).toBeLessThanOrEqual(width);
+    expect(box.y + box.height, `bottom edge at ${width}`).toBeLessThanOrEqual(height);
+    await expect(panel(page).getByRole("link", { name: "View all notifications" })).toBeInViewport();
+    const speaker = (await panel(page).getByRole("button", { name: /^(Mute|Enable) sounds$/ }).boundingBox())!;
+    expect(Math.min(speaker.width, speaker.height)).toBeGreaterThanOrEqual(44);
+    await page.screenshot({ path: test.info().outputPath(`panel-${width}.png`) });
+    await page.mouse.click(5, height - 5);
+    await expect(panel(page), "a press outside closes it").toHaveCount(0);
+  }
+
+  await openPanel(page);
+  await panel(page).getByRole("button", { name: "Mark all as read" }).click();
+  await expect(bell(page)).toHaveAccessibleName("Notifications");
+  expect(await unreadRows()).toBe(0);
+  await expect(panel(page).getByText("Unread.")).toHaveCount(0);
+  await panel(page).getByRole("link", { name: "View all notifications" }).click();
+  await expect(page).toHaveURL(/\/notifications$/);
+  await expect(panel(page)).toHaveCount(0);
+
+  const phone = await browser.newContext({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true, storageState: await page.context().storageState() });
+  contexts.push(phone);
+  const touch = await phone.newPage();
+  await touch.goto("/clients");
+  await bell(touch).tap();
+  await expect(panel(touch)).toBeVisible();
+  await panel(touch).getByRole("button", { name: /^(Mute|Enable) sounds$/ }).tap();
+  await expect(panel(touch)).toBeVisible();
+  await bell(touch).tap();
+  await expect(panel(touch)).toHaveCount(0);
   expect(errors).toEqual([]);
 });

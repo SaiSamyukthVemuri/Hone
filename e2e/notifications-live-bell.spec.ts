@@ -62,6 +62,11 @@ async function signedIn(browser: Browser, email: string, viewport = { width: 144
 const bells = (page: Page) => page.locator('[data-testid="nav-notifications"]');
 const labels = (page: Page) => bells(page).evaluateAll((els) => els.map((e) => e.getAttribute("aria-label")));
 
+async function openNotifications(page: Page) {
+  await page.locator('[data-testid="nav-notifications"]:visible').click();
+  await page.getByRole("dialog", { name: "Notifications" }).getByRole("link", { name: "View all notifications" }).click();
+}
+
 /** Both bell instances are in the DOM and show the same label. */
 async function expectBoth(page: Page, n: number) {
   await expect(bells(page)).toHaveCount(2);
@@ -373,10 +378,10 @@ test("10. the SERVER number wins: a mark-all-read that LOWERS the count after a 
   await pollNow(t);
   await expectBoth(t.page, 3); // the POLL raised it above the server-rendered 1
   const polls = t.responses();
-  await t.page.locator('[data-testid="nav-notifications"]:visible').click();
+  await openNotifications(t.page);
   await t.page.waitForURL(/\/notifications/, { timeout: 20_000 });
   await expectBoth(t.page, 3);
-  await t.page.getByRole("button", { name: "Mark all read" }).click();
+  await t.page.getByRole("button", { name: "Mark all as read" }).click();
   // the action re-renders the shell with the server's number (0): that wins, with no poll needed
   await expectBoth(t.page, 0);
   expect(t.responses(), "the lower number came from the server render, not a poll").toBe(polls);
@@ -394,9 +399,9 @@ test("12. a render that repeats the SAME number is still authoritative, and a re
   for (let i = 0; i < 5; i++) await studioWide(w, `Synthetic booking ${i}`);
   await pollNow(t);
   await expectBoth(t.page, 5);
-  await t.page.locator('[data-testid="nav-notifications"]:visible').click();
+  await openNotifications(t.page);
   await t.page.waitForURL(/\/notifications/, { timeout: 20_000 });
-  await t.page.getByRole("button", { name: "Mark all read" }).click();
+  await t.page.getByRole("button", { name: "Mark all as read" }).click();
   await expectBoth(t.page, 0); // 0 -> 5 (poll) -> 0 (server render, same number as the first render)
 
   // A PROBE IN FLIGHT ACROSS the mark-read: the request reads the database BEFORE the mark-read, and its answer arrives AFTER the fresh render.
@@ -417,7 +422,7 @@ test("12. a render that repeats the SAME number is still authoritative, and a re
   });
   await t.page.evaluate(() => window.dispatchEvent(new Event("focus")));
   await expect.poll(() => readBeforeMarkRead, { timeout: 15_000 }).toBe(true);
-  await t.page.getByRole("button", { name: "Mark all read" }).click();
+  await t.page.getByRole("button", { name: "Mark all as read" }).click();
   await expectBoth(t.page, 0);
   release();
   await t.page.waitForTimeout(1_500);
@@ -510,14 +515,14 @@ test("13. a new event raises ONE dismissible toast per tab; it dismisses from th
   await pollNow(member);
   await expect(words(member.page)).toHaveText("2 new notifications");
 
-  await owner.page.locator('[data-testid="nav-notifications"]:visible').click();
+  await openNotifications(owner.page);
   await expect(owner.page).toHaveURL(/\/notifications$/);
   await expect(toast(owner.page)).toHaveCount(0);
   await studioWide(w, "Synthetic toast three");
   await pollNow(owner);
   await expect(owner.page.getByText("Synthetic toast three"), "an event that arrives while the list is open appears in it").toBeVisible({ timeout: 15_000 });
   await expect(toast(owner.page)).toHaveCount(0);
-  await owner.page.getByRole("button", { name: "Mark all read" }).click();
+  await owner.page.getByRole("button", { name: "Mark all as read" }).click();
   await expectBoth(owner.page, 0);
   await pollNow(member);
   await expect(toast(member.page)).toHaveCount(0);
