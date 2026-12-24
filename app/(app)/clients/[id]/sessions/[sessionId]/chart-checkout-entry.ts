@@ -1,5 +1,6 @@
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { SessionPaymentEligibility } from "@/lib/billing/session-payment-types";
+import { PART_PAID_LABEL, PAYMENT_NOT_CONFIRMED_LABEL } from "@/lib/billing/part-paid";
 import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
 import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
@@ -23,14 +24,16 @@ export function chartCheckoutEntry(
     : null;
 }
 
-export function chartPaymentBadge(state: AppointmentPaymentState | null): string | null {
+export function chartPaymentBadge(state: AppointmentPaymentState | null, partPaid = false): string | null {
   if (!state || state === "unavailable") return null;
+  if (partPaid) return PART_PAID_LABEL;
+  if (state === "payment_not_confirmed") return PAYMENT_NOT_CONFIRMED_LABEL;
   if (OWED.has(state)) return "Payment due";
   if (state === "settled_waived") return "Waived";
   if (state === "free") return "No payment due";
   if (state === "settled_collected_none") return "Nothing collected";
   if (state === "processing") return "Processing";
-  if (state === "settled_cash_part" || state === "settled_e_transfer_part" || state === "settled_other_part") return "Part paid";
+  if (state === "settled_cash_part" || state === "settled_e_transfer_part" || state === "settled_other_part") return PART_PAID_LABEL;
   if (state === "paid" || state === "settled_cash" || state === "settled_e_transfer" || state === "settled_other") return "Paid";
   if (state === "refunded") return "Partly refunded";
   if (state === "refunded_full") return "Refunded";

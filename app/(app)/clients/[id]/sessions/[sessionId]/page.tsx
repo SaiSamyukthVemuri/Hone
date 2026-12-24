@@ -3,7 +3,7 @@ import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout
 import { paymentDueSummary, visitStates } from "./visit-states";
 import { FocusActionRow } from "./FocusActionRow";
 import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
-import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
+import { appointmentPartPaid, getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
 import { clientDisplayName } from "@/lib/clients/identity";
@@ -30,7 +30,7 @@ import { visitDetailToReveal } from "@/lib/record-keeping/detail-gaps";
 import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
 import { loadVisitLedger, visitIsBilled } from "@/lib/billing/visit-payments";
-import { historyLines, visitBalance } from "@/lib/billing/visit-payments-core";
+import { historyLines, visitBalance, visitPaymentStatus } from "@/lib/billing/visit-payments-core";
 import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
 import { AftercareExplainedToggle } from "@/app/(app)/records/record-forms";
@@ -109,6 +109,7 @@ import { PostcareSection } from "@/components/appointment/postcare-section";
 import { shouldAutoSendPostcare } from "@/app/(app)/calendar/postcare-auto-send";
 import { ClinicalNotesSection } from "@/components/clinical-notes-section";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
+import { readSettledFeeTax, settledInOtherCurrency } from "@/lib/billing/settled-fee-tax";
 import {
   FAST_CHART_PARAM,
   resolveAutoEditBlockId,
@@ -331,11 +332,14 @@ export default async function SessionDetailPage({
       ? (settlementLoad.byAppointmentId.get(linkedAppointmentId) ?? null)
       : null;
 
+  const settledFeeTax = await readSettledFeeTax(studio.id, liveSettlement);
+
   const visitBilled = linkedAppointmentId && isOwner ? await visitIsBilled(studio.id, linkedAppointmentId) : false;
   const billedLedger = visitBilled && linkedAppointmentId ? await loadVisitLedger(studio.id, linkedAppointmentId) : null;
   const billedMoney = billedLedger?.ok ? visitMoneySummary(billedLedger.ledger) : null;
   const billedCurrency = billedLedger?.ok ? (billedLedger.ledger.bill?.currency ?? null) : null;
   const billedEntries = billedLedger?.ok ? historyLines(billedLedger.ledger) : undefined;
+  const billedPaymentStatus = billedLedger?.ok ? visitPaymentStatus(billedLedger.ledger) : null;
   const billedStillToCollectCents = billedLedger?.ok ? (visitBalance(billedLedger.ledger)?.owedCents ?? null) : null;
 
   if (linkedAppointmentId) {
@@ -501,7 +505,7 @@ export default async function SessionDetailPage({
   const isFinalized =
     session.record_status === "finalized" || session.record_status === "void";
 
-  const [chartingInitialView, pinned, chartPaymentState] = await Promise.all([
+  const [chartingInitialView, pinned, chartPayment] = await Promise.all([
     chartingViewForPage(async () => {
       const {
         data: { user: authUser },
@@ -511,14 +515,15 @@ export default async function SessionDetailPage({
     getPinnedNotesForClient(studio.id, id).catch(() => null),
     isOwner && linkedAppointmentId
       ? getAppointmentPaymentStates(studio.id, [linkedAppointmentId], studio.timezone, isOwner)
-          .then((states) => states.get(linkedAppointmentId) ?? null)
+          .then((states) => ({ state: states.get(linkedAppointmentId) ?? null, partPaid: appointmentPartPaid(states, linkedAppointmentId) }))
           .catch(() => null)
       : null,
   ]);
   domainSpan.end();
 
   const savedBlocks = (blockData?.blocks ?? []).filter(b => b.deleted_at == null);
-  const paymentBadge = chartPaymentBadge(chartPaymentState);
+  const chartPaymentState = chartPayment?.state ?? null;
+  const paymentBadge = chartPaymentBadge(chartPaymentState, Boolean(chartPayment?.partPaid));
   const chartBlockCount = session.modality === "electrolysis" ? savedBlocks.length : session.laser_entries.length;
   const revealed = visitDetailToReveal(query.focus, {
     id: session.id,
@@ -538,6 +543,7 @@ export default async function SessionDetailPage({
     chartComplete: session.chart_completion_tracked ? session.chart_completed_at != null : undefined,
     chartUnit: session.modality === "electrolysis" ? "block" : "entry",
     paymentBadge,
+    partOwedCents: chartPayment?.partPaid?.owedCents ?? null,
     amountDue: dueSummary?.total ?? null,
   });
   const chartFinish: ChartFinish = {
@@ -1017,6 +1023,8 @@ export default async function SessionDetailPage({
             settledAmountCents={liveSettlement?.amountCents ?? null}
             settledQuotedCents={liveSettlement?.quotedAmountCents ?? null}
             settledSubtotalCents={liveSettlement?.subtotalCents ?? null}
+            settledFeeTax={settledFeeTax}
+            settledOtherCurrency={settledInOtherCurrency(liveSettlement?.currency, sessionPaymentEligibility.jurisdiction?.currency ?? null)}
             settlementQuotedAmountCents={settlementQuotedAmountCents}
             saleTax={checkoutSaleTax}
             canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
@@ -1025,6 +1033,7 @@ export default async function SessionDetailPage({
             billedMoney={billedMoney}
             billedCurrency={billedCurrency}
             billedStillToCollectCents={billedStillToCollectCents}
+            billedPaymentStatus={billedPaymentStatus}
             billedEntries={billedEntries}
             isOwner={practitioner.role === "owner"}
             prepareAction={prepareSessionPaymentChargeAction}

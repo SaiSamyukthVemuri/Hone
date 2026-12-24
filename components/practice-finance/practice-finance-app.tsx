@@ -181,7 +181,7 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
       ) : null}
       {!reportsPaused && tab === "pnl" ? <ProfitLossPanel result={pnl} lastYear={lastYear} taxLabel={taxLabel} onDrill={onDrill} /> : null}
       {tab === "budgets" ? <BudgetsPanel api={api} plan={budgets} categories={categories} currency={currency} onSaved={(p) => setBudgets({ ...p, currency })} /> : null}
-      {!reportsPaused && tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} /> : null}
+      {!reportsPaused && tab === "export" ? <ExportPanel api={api} start={period.start} end={period.end} includesOutstanding={data.outstandingHref !== null} /> : null}
 
       <Sheet open={sheet.kind === "expense"} title={sheet.kind === "expense" && sheet.editing ? "Edit expense" : "Add expense"} onClose={closeSheet} wide>
         {sheet.kind === "expense" ? (

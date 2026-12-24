@@ -1,8 +1,8 @@
 import type { VisitLedger } from "@/lib/billing/visit-payments-core";
 
 export const MONEY_LABELS = { collected: "Collected", refunded: "Refunded", net: "Net" } as const;
+export const STATEMENT_MONEY_LABELS = { collected: "Gross collected", refunded: "Refunded", net: "Net collected" } as const;
 export const REFUND_PENDING_LABEL = "Refund pending";
-export const BALANCE_DUE_LABEL = "Balance due";
 export const REFUND_STATUS_LABELS = { partial: "Partially refunded", full: "Fully refunded" } as const;
 export const NET_NOT_FINAL_PENDING = "Not counted in Refunded or Net until Stripe confirms it.";
 export const NET_NOT_FINAL_REVIEW = "A refund made in your Stripe dashboard is waiting for you to confirm it, so Net may change.";
@@ -50,10 +50,11 @@ export function statementMoneySummary(totals: { paidCents: number; refundedCents
 export type MoneyRow = { key: "collected" | "refunded" | "net" | "refund_pending" | "waiting"; label: string; cents: number; note: string | null };
 
 export function moneyRows(m: VisitMoneySummary, opts: { statement?: boolean } = {}): { rows: MoneyRow[]; notFinalNote: string | null } {
+  const labels = opts.statement ? STATEMENT_MONEY_LABELS : MONEY_LABELS;
   const rows: MoneyRow[] = [
-    { key: "collected", label: MONEY_LABELS.collected, cents: m.collectedCents, note: null },
-    { key: "refunded", label: MONEY_LABELS.refunded, cents: m.refundedCents, note: null },
-    { key: "net", label: MONEY_LABELS.net, cents: m.netCents, note: null },
+    { key: "collected", label: labels.collected, cents: m.collectedCents, note: null },
+    { key: "refunded", label: labels.refunded, cents: m.refundedCents, note: null },
+    { key: "net", label: labels.net, cents: m.netCents, note: null },
   ];
   if (m.refundPendingCents > 0) rows.push({ key: "refund_pending", label: REFUND_PENDING_LABEL, cents: m.refundPendingCents, note: NET_NOT_FINAL_PENDING });
   if (m.waitingCents > 0 && !opts.statement) rows.push({ key: "waiting", label: "Waiting for confirmation", cents: m.waitingCents, note: null });

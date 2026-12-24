@@ -1,6 +1,7 @@
 import Link from "next/link";
 
 import { SectionLabel } from "@/components/ui/section-label";
+import { PART_PAID_LABEL, partPaidText } from "@/lib/billing/part-paid";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import type { ReportingPeriod } from "@/lib/booking/reporting-period";
 import { localDateString } from "@/lib/booking/tz";
@@ -111,6 +112,8 @@ function Payments({ money }: { money: PracticeMoneyFigures | null }) {
   );
 }
 
+const moneyIn = (currency: string) => (cents: number) => formatMoney(cents, parsePaymentCurrency(currency));
+
 function StillOwed({
   owed,
   period,
@@ -139,11 +142,16 @@ function StillOwed({
                   <span className="min-w-0 text-sm [overflow-wrap:anywhere]">
                     {v.clientName}
                     <span className="text-fg-muted"> · {localDateString(new Date(v.endsAt), timezone)}</span>
+                    {v.partPaid && v.balance.kind === "owed" && (
+                      <span data-testid="still-owed-part-paid" className="block tabular-nums">
+                        {PART_PAID_LABEL} · {partPaidText(v.partPaid, moneyIn(v.balance.currency))}
+                      </span>
+                    )}
                   </span>
                   <span className="flex items-baseline gap-4 text-sm">
                     <span className="tabular-nums font-medium">
                       {v.balance.kind === "owed"
-                        ? formatMoney(v.balance.outstandingCents, parsePaymentCurrency(v.balance.currency))
+                        ? moneyIn(v.balance.currency)(v.balance.outstandingCents)
                         : "Amount unavailable"}
                     </span>
                     <Link href={`/calendar/${v.appointmentId}`} className="inline-flex min-h-[44px] items-center underline">

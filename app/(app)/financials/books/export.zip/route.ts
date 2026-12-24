@@ -6,6 +6,7 @@ import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction
 import { QuickbooksReconciliationError } from "@/lib/finance/quickbooks-export";
 import { loadQuickbooksExport } from "@/lib/finance/quickbooks-read";
 import { buildAccountantExport } from "@/lib/practice-finance/accountant-export";
+import { readOutstandingPart } from "@/lib/practice-finance/outstanding-part";
 import { monthSegments } from "@/lib/practice-finance/period";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { checkCurrency, mismatchSummary } from "@/lib/practice-finance/currency";
@@ -90,7 +91,7 @@ export async function GET(request: NextRequest) {
     studioName: who.studio.name, currency, taxLabel: j.jurisdiction.country === "CA" ? "GST/HST" : "Sales tax", pnl, expenses,
     payments: payments.rows,
     receiptFiles, categories, income,
-    outstanding: { status: "not_available", reason: "The Outstanding list (#2399) is not on Hone main yet." },
+    outstanding: await readOutstandingPart(who, new Date()),
   });
   if (!built.ok) return refuse(409, "incomplete", built.problems);
   for (const f of built.files) zip.file(f.name, f.name.endsWith(".csv") ? `\ufeff${f.text}` : f.text);

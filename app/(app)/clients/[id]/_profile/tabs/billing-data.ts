@@ -8,10 +8,10 @@ import {
   refundPendingCents,
   type StatementDocument,
 } from "@/lib/finance/statement-document";
-import { documentVisitTone, SHORT_METHOD_LABEL, visitCollectedCents, type PillTone } from "@/lib/finance/statement-methods";
+import { documentVisitTone, SHORT_METHOD_LABEL, type PillTone } from "@/lib/finance/statement-methods";
 import { formatStatementMoney } from "@/lib/finance/statement-money";
 import { latestFirst } from "@/lib/finance/statement-paging";
-import { FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitStateLabel } from "@/lib/finance/statement-screen";
+import { balanceTaxText, FEE_ITEM_STATE_LABEL, STATEMENT_READ_UNAVAILABLE, visitOwedText, visitStateLabel } from "@/lib/finance/statement-screen";
 import { statementMoneySummary } from "@/lib/billing/visit-money";
 
 type StatementArgs = Parameters<typeof loadOwnerClientStatement>[0];
@@ -25,14 +25,18 @@ export type BillingRow = {
   status: string;
   tone: PillTone;
   amount: string | null;
+  balance: string | null;
 };
 
 export type BillingView =
   | {
       ok: true;
-      totalPaid: string;
+      netCollected: string;
+      grossCollected: string;
+      refunded: string;
       outstanding: string;
       outstandingEstablished: boolean;
+      outstandingTax: string | null;
       paymentsRecorded: number;
       offDocumentNotice: string | null;
       rows: BillingRow[];
@@ -91,7 +95,6 @@ export function billingViewFromStatement(
 ): Extract<BillingView, { ok: true }> {
   const money = statementMoneySummary(doc.totals, partialRefundedCents(doc), doc.awaiting.length, refundPendingCents(doc));
   const visitRows = doc.visits.map((v) => {
-    const collected = visitCollectedCents(v.lines);
     const recorded = recordedCents(v.lines);
     return {
       sort: { startsAt: v.startsAt, appointmentId: v.appointmentId },
@@ -104,9 +107,10 @@ export function billingViewFromStatement(
         localDate: v.localDate,
         dateLabel: formatLocalDate(v.localDate),
         method: methodText(v.lines),
-        status: visitStateLabel(v.state, collected),
+        status: visitStateLabel(v),
         tone: documentVisitTone(v.state),
         amount: recorded === null ? null : format(recorded),
+        balance: visitOwedText(v, format),
       } satisfies BillingRow,
     };
   });
@@ -124,6 +128,7 @@ export function billingViewFromStatement(
         status: FEE_ITEM_STATE_LABEL[f.state],
         tone: FEE_TONE[f.state],
         amount: recorded === null ? null : format(recorded),
+        balance: null,
       } satisfies BillingRow,
     };
   });
@@ -131,9 +136,12 @@ export function billingViewFromStatement(
   const balance = doc.balanceDue;
   return {
     ok: true,
-    totalPaid: format(money.collectedCents),
+    netCollected: format(money.netCents),
+    grossCollected: format(money.collectedCents),
+    refunded: format(money.refundedCents),
     outstanding: balance.kind === "established" ? format(balance.cents) : "Not established",
     outstandingEstablished: balance.kind === "established",
+    outstandingTax: balanceTaxText(doc, format),
     paymentsRecorded: all.filter((r) => r.recorded !== null).length,
     offDocumentNotice: offDocumentNotice(offDocumentWithMoney),
     rows: all.map((r) => r.row),

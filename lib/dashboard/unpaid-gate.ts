@@ -1,5 +1,7 @@
 import "server-only";
 
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
+
 export function dashboardUnpaidEnabled(): boolean {
-  return process.env.HONE_DASHBOARD_UNPAID_ENABLED === "true";
+  return unpaidBalancesEnabled();
 }
