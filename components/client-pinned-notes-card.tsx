@@ -243,7 +243,7 @@ export function ClientPinnedNotesCard({
   }
 
   return (
-    <section data-testid="pinned-notes-card" className="flex min-w-0 flex-col gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-100">
+    <section data-testid="pinned-notes-card" className="flex min-w-0 flex-col gap-2 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-amber-950 dark:border-amber-800 dark:bg-amber-950/20 dark:text-amber-100">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="inline-flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-warning-fg dark:text-amber-200">
           <PinIcon />

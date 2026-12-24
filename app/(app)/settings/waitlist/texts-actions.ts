@@ -5,6 +5,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { mayTurnOnTexts, TEXTS_BEING_PREPARED } from "@/lib/sms/new-studio-texts";
 
 export type WaitlistTextsResult = { ok: true } | { ok: false; error: string };
 
@@ -17,6 +18,7 @@ export async function setWaitlistTextsAction(formData: FormData): Promise<Waitli
   if (raw !== "true" && raw !== "false") {
     return { ok: false, error: "Could not save settings. Please try again." };
   }
+  if (!mayTurnOnTexts(studio, { send_waitlist_invitation_sms: raw === "true" })) return { ok: false, error: TEXTS_BEING_PREPARED };
 
   const supabase = await createClient();
   const { error } = await supabase

@@ -1,20 +1,25 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { seedE2eStudio, type E2eSeed } from "./helpers/seed";
+import { settled } from "./helpers/settled";
 let seed: E2eSeed;
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
 });
 const bg = (l: Locator) => l.evaluate((e) => getComputedStyle(e).backgroundColor);
 const ring = (l: Locator) => l.evaluate((e) => getComputedStyle(e).boxShadow);
+const DRAWN_RING = /0px 0px 0px (?!0px)[\d.]+px/;
 const underline = (l: Locator) => l.evaluate((e) => getComputedStyle(e).textDecorationLine);
 async function threeStates(page: Page, row: Locator, label: string) {
   await page.mouse.move(1, 1);
+  await settled(row);
   const rest = await bg(row);
   await row.hover();
+  await settled(row);
   const hover = await bg(row);
   expect(hover, `${label}: hover differs from rest`).not.toBe(rest);
   await page.mouse.down();
+  await settled(row);
   const pressed = await bg(row);
   await page.mouse.move(1, 1);
   await page.mouse.up();
@@ -24,11 +29,14 @@ async function threeStates(page: Page, row: Locator, label: string) {
 }
 async function focusRing(page: Page, row: Locator, label: string) {
   await row.evaluate((e) => (e as HTMLElement).blur());
+  await settled(row);
   const rest = await ring(row);
+  expect(rest, `${label}: no ring at rest`).not.toMatch(DRAWN_RING);
   await row.focus();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
   await expect(row, `${label}: reached by keyboard`).toBeFocused();
+  await settled(row);
   expect(await ring(row), `${label}: keyboard focus draws a ring`).not.toBe(rest);
 }
 test("desktop: the primary nav and the Business menu show hover, pressed and focus; the footer links show hover underline and focus", async ({ page }) => {

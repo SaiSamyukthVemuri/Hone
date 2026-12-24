@@ -281,7 +281,7 @@ export default async function RecordKeepingPage({
 
   return (
     <div className="grid min-w-0 gap-6 lg:grid-cols-[12rem_minmax(0,1fr)] lg:gap-8">
-      <aside className="min-w-0 lg:border-r lg:border-line lg:pr-5">
+      <aside className="min-w-0 lg:pr-5">
         <h1 className="mb-3 text-xl font-semibold tracking-tight lg:mb-6">
           Record Keeping
         </h1>
@@ -295,7 +295,7 @@ export default async function RecordKeepingPage({
               className={cx(
                 "flex min-h-11 items-center rounded-md px-3 py-2 text-sm",
                 section === item.key
-                  ? cx("bg-slate-100 font-semibold text-slate-800 dark:bg-slate-800 dark:text-slate-100", NAV_ROW_FOCUS)
+                  ? cx("bg-neutral-100 font-medium text-fg dark:bg-slate-800 dark:text-slate-100", NAV_ROW_FOCUS)
                   : cx("text-fg-muted hover:text-fg", NAV_ROW_FEEDBACK),
               )}
             >
@@ -318,7 +318,7 @@ export default async function RecordKeepingPage({
                 ← Back to {book.label.toLowerCase()}
               </PendingLink>
             )}
-            <h2 className="text-3xl font-semibold tracking-tight sm:text-4xl">{adding ? book.add : book.label}</h2>
+            <h2 className="text-3xl font-semibold tracking-tight">{adding ? book.add : book.label}</h2>
             {!adding && <p className="mt-2 max-w-prose text-sm text-fg-muted">{book.description}</p>}
           </div>
           {!adding && !tracingLot && (
@@ -348,10 +348,16 @@ function StockFilters({ section, currentLabel, stock }: {
   currentLabel: string;
   stock?: string;
 }) {
-  const selected = stock === "current" || stock === "discarded" ? stock : "";
+  const choices = [
+    ["", "All"],
+    ["current", currentLabel],
+    ...(section === "sterile" ? [["used_up", "Used up"]] : []),
+    ["discarded", "Discarded"],
+  ];
+  const selected = choices.some(([value]) => value === stock) ? stock : "";
   return (
-    <nav aria-label="Stock status" className="inline-flex w-fit flex-wrap rounded-lg border border-line bg-surface-sunken p-1">
-      {([["", "All"], ["current", currentLabel], ["discarded", "Discarded"]] as const).map(([value, label]) => (
+    <nav aria-label="Stock status" className="inline-flex w-fit flex-wrap rounded-lg bg-neutral-100 p-0.5 dark:bg-neutral-900">
+      {choices.map(([value, label]) => (
         <PendingLink
           key={value}
           href={`/records?section=${section}${value ? `&stock=${value}` : ""}`}
@@ -370,6 +376,7 @@ function StockFilters({ section, currentLabel, stock }: {
 
 function stockMatches(discarded: boolean, stock?: string, usedUp = false) {
   if (stock === "current") return !discarded && !usedUp;
+  if (stock === "used_up") return !discarded && usedUp;
   if (stock === "discarded") return discarded;
   return true;
 }
@@ -432,7 +439,7 @@ async function SterileItemsSection({
         getLotTraceability(studioId, lotSearch),
       )
     : null;
-  const stockQuery = stock === "current" || stock === "discarded" ? `&stock=${stock}` : "";
+  const stockQuery = stock === "current" || stock === "used_up" || stock === "discarded" ? `&stock=${stock}` : "";
   if (trace?.ok && trace.value) {
     domain.end();
     return (
@@ -452,7 +459,7 @@ async function SterileItemsSection({
   domain.end();
   return (
     <div className="flex flex-col gap-5">
-      <section className="space-y-3 rounded-xl border border-line bg-surface-sunken p-4 sm:p-5">
+      <section className="space-y-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
         <h3 className="text-base font-semibold">Trace a lot</h3>
         <form method="get" action="/records" className="flex flex-wrap items-end gap-2">
           <input type="hidden" name="section" value="sterile" />
@@ -502,7 +509,7 @@ async function SterileItemsSection({
           <StockFilters section="sterile" currentLabel="In stock" stock={stock} />
         </div>
         {records.length >= 200 && <p className="text-xs text-fg-muted">Showing matches in the latest 200 purchases.</p>}
-        {stock !== "discarded" && (expirySummary.expired > 0 || expirySummary.expiring > 0) && (
+        {stock !== "discarded" && stock !== "used_up" && (expirySummary.expired > 0 || expirySummary.expiring > 0) && (
           <p role="status" className={`rounded-lg border px-4 py-3 text-sm font-medium ${expirySummary.expired ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200"}`}>
             {expirySummary.expired > 0 && `${expirySummary.expired} expired`}
             {expirySummary.expired > 0 && expirySummary.expiring > 0 && " · "}
@@ -510,7 +517,7 @@ async function SterileItemsSection({
           </p>
         )}
         {visible.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-line px-5 py-8 text-sm text-fg-muted">
+          <p className="rounded-xl border border-line px-5 py-8 text-sm text-fg-muted">
             {records.length ? "No purchases match this stock filter." : "No sterile item records yet."}
           </p>
         ) : (
@@ -619,7 +626,7 @@ async function DisinfectantsSection({
     focusRecordId,
     records.map((r) => r.id),
   );
-  const activeFilter = focusId ? undefined : stock;
+  const activeFilter = focusId || stock === "used_up" ? undefined : stock;
   const visible = records.filter((r) => stockMatches(Boolean(r.date_discarded), activeFilter));
   const nextDue = records.filter((r) => isDisinfectantAlert(disinfectantDueStatus(r, today)))
     .sort((a, b) => a.discard_due_date!.localeCompare(b.discard_due_date!))[0];
@@ -641,7 +648,7 @@ async function DisinfectantsSection({
       </div>
       {newest.length >= 200 && <p className="text-xs text-fg-muted">Showing matches in the latest 200 batches{records.length > newest.length ? " plus the requested batch" : ""}.</p>}
       {visible.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-line px-5 py-8 text-sm text-fg-muted">
+        <p className="rounded-xl border border-line px-5 py-8 text-sm text-fg-muted">
           {records.length ? "No batches match this stock filter." : "No disinfectant records yet."}
         </p>
       ) : (
@@ -918,7 +925,7 @@ async function ClientProcedureRecordsSection({
         )}
       </div>
       {records.length === 0 ? (
-        <p className="rounded-lg border border-dashed border-neutral-300 px-5 py-8 text-sm text-neutral-500 dark:border-neutral-700">
+        <p className="rounded-lg border border-neutral-200 px-5 py-8 text-sm text-neutral-500 dark:border-neutral-700">
           {filterActive
             ? "No recorded sessions match this filter."
             : "No sessions recorded yet."}
@@ -1043,7 +1050,7 @@ function LotTraceabilityPanel({
       <section className="space-y-3">
         <h4 className="font-semibold">Matching sterile item record{trace.sterileItems.length > 1 ? "s" : ""}</h4>
         {trace.sterileItems.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-line p-4 text-fg-muted">No matching sterile item record found for this lot number.</p>
+          <p className="rounded-xl border border-line p-4 text-fg-muted">No matching sterile item record found for this lot number.</p>
         ) : (
           <ul className="divide-y divide-line rounded-xl border border-line">
             {trace.sterileItems.map((r) => (
@@ -1073,7 +1080,7 @@ function LotTraceabilityPanel({
       <section className="space-y-3">
         <h4 className="font-semibold">Used in charting <span className="ml-1 font-normal text-fg-muted">{trace.usages.length} {trace.usages.length === 1 ? "entry" : "entries"}</span></h4>
         {trace.usages.length === 0 ? (
-          <p className="rounded-xl border border-dashed border-line p-4 text-fg-muted">
+          <p className="rounded-xl border border-line p-4 text-fg-muted">
             {trace.sterileItems.length ? "No charted treatment areas have used this lot yet." : "No usage found for this lot number."}
           </p>
         ) : (
