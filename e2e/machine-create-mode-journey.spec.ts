@@ -1,3 +1,4 @@
+import { disableXcellForSyntheticProfile, showMachinePanel } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -222,12 +223,7 @@ async function openMachinePanel(page: Page): Promise<boolean> {
   // opens the panel itself (the saved choice must be restored on reopen), so
   // the trigger is only briefly visible, disabled on "Loading", and then gone.
   // The panel appearing is the real assertion; the click is best effort.
-  const panel = page.getByTestId("machine-first-panel");
-  await expect(page.getByTestId("machine-first-trigger").or(panel)).toBeVisible({ timeout: T });
-  if (!(await panel.isVisible())) {
-    await page.getByTestId("machine-first-open").click({ timeout: 3000 }).catch(() => undefined);
-  }
-  await expect(panel).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 
   // COUNTING OPTIONS, not the control's presence. The dropdown also renders
   // DISABLED with only the empty option when the studio has nothing usable,
@@ -242,6 +238,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
   page,
 }) => {
   const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);
