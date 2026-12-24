@@ -179,8 +179,9 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
             const [before, after] = add(poolFor(!e.confirmed), net);
             const was = allocate(percentOf(before, bps), crew.weights);
             const now = allocate(percentOf(after, bps), crew.weights);
+            const base = [allocate(before, crew.weights), allocate(after, crew.weights)];
             crew.people.forEach((p, i) =>
-              push(v, e, p.who, null, net, now[i] - was[i], pending, { ...money(e, net), ...share(i), pool: { bps, cents: percentOf(after, bps) - percentOf(before, bps) } }));
+              push(v, e, p.who, null, base[1][i] - base[0][i], now[i] - was[i], pending, { ...money(e, net), ...share(i), pool: { bps, cents: percentOf(after, bps) - percentOf(before, bps) } }));
           },
         });
       }

@@ -43,6 +43,7 @@ describe("the owner's examples", () => {
   it("divides a 40% pool on $300 by minutes: $80 and $40", () => {
     const r = run([visit("v", [pay("p", 30000)], { set: { version: 1, mode: "pool", pool_bps: 4000, split: "time", people: [{ who: A, minutes: 60 }, { who: B, minutes: 30 }] } })], []);
     expect([owed(r, A), owed(r, B)]).toEqual([8000, 4000]);
+    expect(r.lines.map((l) => l.qualifying)).toEqual([20000, 10000]);
   });
 });
 
