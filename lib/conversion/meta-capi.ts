@@ -12,16 +12,6 @@ export function normalizeEmailForMeta(
   return e.length > 2 && e.includes("@") ? e : null;
 }
 
-export function normalizePhoneForMeta(
-  phone: string | null | undefined,
-  defaultCountryCode = "1",
-): string | null {
-  const digits = (phone ?? "").replace(/[^\d]/g, "");
-  if (!digits) return null;
-  const withCc = digits.length === 10 ? `${defaultCountryCode}${digits}` : digits;
-  return withCc.length >= 11 && withCc.length <= 15 ? withCc : null;
-}
-
 const SAFE_MODALITIES = ["electrolysis", "laser", "consultation"] as const;
 export function safeServiceCategory(
   modality: string | null | undefined,
@@ -40,7 +30,6 @@ export type BookingConversionInput = {
   appointmentId: string;
   eventTimeUnixSeconds: number;
   email?: string | null;
-  phone?: string | null;
   clientIp?: string | null;
   userAgent?: string | null;
   serviceModality?: string | null;
@@ -49,7 +38,6 @@ export type BookingConversionInput = {
 
 export type MetaUserData = {
   em?: string[];
-  ph?: string[];
   client_ip_address?: string;
   client_user_agent?: string;
 };
@@ -87,8 +75,6 @@ export function buildScheduleEvent(
   const user_data: MetaUserData = {};
   const em = normalizeEmailForMeta(booking.email);
   if (em) user_data.em = [sha256Hex(em)];
-  const ph = normalizePhoneForMeta(booking.phone);
-  if (ph) user_data.ph = [sha256Hex(ph)];
   if (booking.clientIp) user_data.client_ip_address = booking.clientIp;
   if (booking.userAgent) user_data.client_user_agent = booking.userAgent;
 

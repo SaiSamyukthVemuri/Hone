@@ -114,7 +114,7 @@ test.describe("welcome-email admin resend — fake Resend", () => {
     await page.goto(`/admin/studios/${studio.studioId}`);
     await resendButton(page).click();
     await expect(statusMessage(page)).toHaveText(
-      /A send is already in progress, nothing sent this time\./,
+      /A welcome email was tried a few minutes ago and may still go out by itself\./,
     );
     const state = await getWelcomeEmailStateByStudio(studio.studioId);
     expect(state?.status).toBe("sending");

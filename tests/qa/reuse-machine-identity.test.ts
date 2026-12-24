@@ -43,7 +43,7 @@ const context: MachineSetupContext = {
   priorSetup: [], recordedSetup: [], priorSetupUnavailable: false, recordedSetupUnavailable: false,
   unitNames: {}, suggestedMachine: null, clientLastMachine: null, restoredSelection: null,
   legacyMachine: { profileId: LEGACY_MACHINE_PROFILE_ID, label: "Apilus xCell Pur" }, multiplexRoute: null,
-  defaultMachine: null,
+  defaultMachine: null, manualMachineOnly: false,
 };
 const legacyBlock = saved as unknown as SessionBlockWithEntries;
 const nativeBlock: SessionBlockWithEntries = { ...legacyBlock, studio_machine_id: sourceDevice.deviceId, machine_mode_key: "thermolysis", mode: null, energy_level: null };

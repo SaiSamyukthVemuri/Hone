@@ -158,7 +158,7 @@ function runSuite(label: string, viewport: { width: number; height: number }, is
       await loginAsOwner(page, seed);
       await openDashboard(page);
       await expect(page.getByText("No appointments today.")).toHaveCount(1);
-      const emptyCard = page.locator("div.border-dashed").filter({
+      const emptyCard = page.getByTestId("dashboard-empty-day").filter({
         hasText: "No appointments today.",
       });
       await expect(emptyCard).toHaveCount(1);

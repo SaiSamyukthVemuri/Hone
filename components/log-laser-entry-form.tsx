@@ -11,6 +11,7 @@ import {
 } from "@/lib/constants";
 import type { LaserEntry } from "@/lib/types/database";
 import { appendComment } from "@/lib/comments";
+import { LASER_ZONE_INPUT_ID } from "@/lib/record-keeping/detail-gaps";
 import { ChipSelector } from "./chip-selector";
 import { actionFailureMessage, isActionFailure, type ActionResult, type DataResult } from "@/lib/actions/action-result";
 
@@ -163,7 +164,7 @@ export function LogLaserEntryForm({
         </button>
       </div>
 
-      <div className="flex flex-col gap-2">
+      <div id={LASER_ZONE_INPUT_ID} className="flex flex-col gap-2">
         <span className="text-sm font-medium">
           Zone<span className="ml-1 text-red-500">*</span>
         </span>

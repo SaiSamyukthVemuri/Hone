@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { Presence } from "@/components/motion/presence";
 import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
@@ -315,7 +316,9 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
             Close
           </button>
         </div>
-        {uploadOpen && <PhotoUploadForm clientId={clientId} sessionOptions={data.sessionOptions} onBusyChange={setUploadBusy} />}
+        <Presence returnFocus={false}>
+          {uploadOpen && <PhotoUploadForm clientId={clientId} sessionOptions={data.sessionOptions} onBusyChange={setUploadBusy} />}
+        </Presence>
       </dialog>
       <dialog
         ref={dialogRef}
@@ -323,34 +326,36 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
         onClose={() => setOpenId(null)}
         className="m-auto max-h-[90vh] w-[min(720px,92vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
       >
-        {open && (
-          <div className="flex flex-col gap-3 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold">{open.areaLabel ?? "Client photo"}</h2>
-                <p className="text-xs text-fg-muted">
-                  {open.captureStage ? `${STAGE_BADGE[open.captureStage]} · ` : ""}
-                  {open.dateLabel}
-                </p>
+        <Presence returnFocus={false}>
+          {open && (
+            <div className="flex flex-col gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold">{open.areaLabel ?? "Client photo"}</h2>
+                  <p className="text-xs text-fg-muted">
+                    {open.captureStage ? `${STAGE_BADGE[open.captureStage]} · ` : ""}
+                    {open.dateLabel}
+                  </p>
+                </div>
+                <button type="button" onClick={closePhoto} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  Close
+                </button>
               </div>
-              <button type="button" onClick={closePhoto} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                Close
-              </button>
+              <FullPhoto
+                clientId={clientId}
+                photo={open}
+                alt={`Treatment photo${open.areaLabel ? `, ${open.areaLabel}` : ""}`}
+                className="max-h-[65vh] w-full rounded-md object-contain"
+              />
+              <PhotoManagementControls
+                key={open.id}
+                clientId={clientId}
+                photo={open}
+                onArchive={closePhoto}
+              />
             </div>
-            <FullPhoto
-              clientId={clientId}
-              photo={open}
-              alt={`Treatment photo${open.areaLabel ? `, ${open.areaLabel}` : ""}`}
-              className="max-h-[65vh] w-full rounded-md object-contain"
-            />
-            <PhotoManagementControls
-              key={open.id}
-              clientId={clientId}
-              photo={open}
-              onArchive={closePhoto}
-            />
-          </div>
-        )}
+          )}
+        </Presence>
       </dialog>
       <dialog
         ref={compareRef}
@@ -359,41 +364,43 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
         onClose={() => setComparing(false)}
         className="m-auto max-h-[92vh] w-[min(1000px,94vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
       >
-        {comparing && pair.length === COMPARE_MAX && (
-          <div className="flex flex-col gap-3 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold">Compare photos</h2>
-                <p className="text-xs text-fg-muted">Display only. Nothing is saved.</p>
+        <Presence returnFocus={false}>
+          {comparing && pair.length === COMPARE_MAX && (
+            <div className="flex flex-col gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold">Compare photos</h2>
+                  <p className="text-xs text-fg-muted">Display only. Nothing is saved.</p>
+                </div>
+                <button type="button" onClick={closeCompare} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  Close
+                </button>
               </div>
-              <button type="button" onClick={closeCompare} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                Close
-              </button>
+              <div className="grid grid-cols-1 gap-2 min-[391px]:grid-cols-2 md:gap-[14px]">
+                {pair.map((p) => (
+                  <figure key={p.id} className="min-w-0">
+                    <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
+                      <FullPhoto
+                        clientId={clientId}
+                        photo={p}
+                        alt={`Treatment photo${p.areaLabel ? `, ${p.areaLabel}` : ""}, ${p.dateLabel}`}
+                        className="size-full object-contain"
+                      />
+                      {p.captureStage && (
+                        <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-fg">
+                          {STAGE_BADGE[p.captureStage]}
+                        </span>
+                      )}
+                    </div>
+                    <figcaption className="mt-1.5 text-xs text-fg-muted">
+                      {(p.areaLabel ?? "Client photo") + " · " + p.dateLabel}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 min-[391px]:grid-cols-2 md:gap-[14px]">
-              {pair.map((p) => (
-                <figure key={p.id} className="min-w-0">
-                  <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
-                    <FullPhoto
-                      clientId={clientId}
-                      photo={p}
-                      alt={`Treatment photo${p.areaLabel ? `, ${p.areaLabel}` : ""}, ${p.dateLabel}`}
-                      className="size-full object-contain"
-                    />
-                    {p.captureStage && (
-                      <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-white px-2 py-1 text-[11px] font-semibold text-fg">
-                        {STAGE_BADGE[p.captureStage]}
-                      </span>
-                    )}
-                  </div>
-                  <figcaption className="mt-1.5 text-xs text-fg-muted">
-                    {(p.areaLabel ?? "Client photo") + " · " + p.dateLabel}
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
+        </Presence>
       </dialog>
     </TabContent>
   );
