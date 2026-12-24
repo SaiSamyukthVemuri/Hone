@@ -2,7 +2,7 @@
 
 import { createContext, useActionState, useContext, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
 import { DashboardCheckoutEntry } from "@/components/dashboard-checkout-entry";
 import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { useChartingView } from "@/components/charting-view-context";
@@ -12,7 +12,8 @@ import { DoneChartingButton } from "./DoneChartingButton";
 import type { PaymentDueSummary, VisitStates } from "./visit-states";
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
 import { linkChartToVisitAction } from "./link-visit-actions";
-import type { LinkableVisit } from "@/lib/sessions/link-chart-to-visit";
+import type { LinkableVisit, LinkChartOutcome } from "@/lib/sessions/link-chart-to-visit";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import type { ChartCheckoutEntry } from "./chart-checkout-entry";
 import styles from "./workspace.module.css";
 
@@ -112,7 +113,14 @@ export function ChartPaymentDue({ due }: { due: PaymentDueSummary | null }) {
 const PANEL_BUTTON = "inline-flex min-h-11 items-center justify-center rounded-lg px-5 py-2 text-sm font-medium";
 
 function LinkVisitForm({ sessionId, clientId, visit }: { sessionId: string; clientId: string; visit: LinkableVisit }) {
-  const [state, action, pending] = useActionState(linkChartToVisitAction, null);
+  const [state, action, pending] = useActionState(async (prev: LinkChartOutcome | null, formData: FormData): Promise<LinkChartOutcome> => {
+    try {
+      return await linkChartToVisitAction(prev, formData);
+    } catch (error) {
+      unstable_rethrow(error);
+      return { ok: false, error: actionFailureMessage(error, "Could not link this chart. Check your connection and that you are signed in, then try again.") };
+    }
+  }, null);
   return (
     <form action={action} className="flex flex-col gap-1">
       <input type="hidden" name="session_id" value={sessionId} />
