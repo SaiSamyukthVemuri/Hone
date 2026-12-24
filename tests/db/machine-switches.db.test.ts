@@ -15,6 +15,7 @@ let A: SeededStudio;
 let B: SeededStudio;
 let memA: { userId: string; practitionerId: string };
 let recept: string;
+let shippedModes: { key: string; mode: string }[] = [];
 const createdContracts: Array<readonly [string, number, string]> = [];
 const setRollout = async (mode: "off" | "pilot" | "all") => {
   await adminQuery(`update public.platform_rollouts set mode = $1, updated_at = now() where key = $2`, [mode, KEY]);
@@ -68,6 +69,7 @@ beforeAll(async () => {
   memA = await seedMember(A, "sw-ma");
   recept = randomUUID();
   await adminQuery(`insert into auth.users (id, email) values ($1,$2)`, [recept, `sw-r-${recept.slice(0, 8)}@harness.local`]);
+  shippedModes = (await adminQuery(`select key, mode from public.platform_rollouts where key in ($1,$2)`, [KEY, SWITCHES])).rows;
   await setRollout("all");
 });
 afterAll(async () => {
@@ -77,7 +79,7 @@ afterAll(async () => {
     } catch {
     }
   }
-  await setRollout("off");
+  for (const { key, mode } of shippedModes) await adminQuery(`update public.platform_rollouts set mode = $1, updated_at = now() where key = $2`, [mode, key]);
   await closePool();
 });
 describe("the seed: once, by a trigger on studios, never re-run", () => {
