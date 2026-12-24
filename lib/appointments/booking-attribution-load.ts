@@ -1,7 +1,7 @@
 import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { readInChunks } from "@/lib/dashboard/in-chunks";
+import { chunkIds, readInChunks, ROW_CAP } from "@/lib/dashboard/in-chunks";
 import {
   attributeAppointment,
   MAX_RESCHEDULE_HOPS,
@@ -22,16 +22,18 @@ type Db = Pick<SupabaseClient, "from" | "rpc">;
 
 const NAME_READ_LIMIT = 500;
 
-async function readStoredNames(db: Db, studioId: string, appointmentIds: readonly string[]): Promise<Map<string, string>> {
+async function readStoredNames(db: Db, studioId: string, appointmentIds: readonly string[]): Promise<Map<string, string> | null> {
   const names = new Map<string, string>();
-  for (let i = 0; i < appointmentIds.length; i += NAME_READ_LIMIT) {
-    const { data, error } = await db.rpc("appointment_audit_actor_names", {
-      p_studio_id: studioId,
-      p_appointment_ids: appointmentIds.slice(i, i + NAME_READ_LIMIT),
-    });
-    if (error) return new Map();
-    for (const row of (data ?? []) as Array<{ audit_id: string; actor_display_name: string | null }>) {
-      if (row.actor_display_name) names.set(row.audit_id, row.actor_display_name);
+  for (const chunk of chunkIds(appointmentIds, NAME_READ_LIMIT)) {
+    for (let from = 0; ; from += ROW_CAP) {
+      const { data, error } = await db
+        .rpc("appointment_audit_actor_names", { p_studio_id: studioId, p_appointment_ids: chunk })
+        .order("audit_id")
+        .range(from, from + ROW_CAP - 1);
+      if (error) return null;
+      const rows = (data ?? []) as Array<{ audit_id: string; actor_display_name: string | null }>;
+      for (const row of rows) if (row.actor_display_name) names.set(row.audit_id, row.actor_display_name);
+      if (rows.length < ROW_CAP) break;
     }
   }
   return names;
@@ -92,11 +94,11 @@ export async function loadBookingAttribution(
       readStoredNames(db, scope.studioId, [...loaded]),
     ]);
     if (!directory) return null;
-    const named = events.map((event) => ({ ...event, actor_display_name: event.id ? storedNames.get(event.id) ?? null : null }));
+    const named = events.map((event) => ({ ...event, actor_display_name: event.id ? storedNames?.get(event.id) ?? null : null }));
     const input = { appointments, events: named, directory, viewerPractitionerId: scope.viewer.practitionerId };
     for (const id of wanted) {
       const attribution = attributeAppointment(id, input);
-      if (attribution) result.set(id, attribution);
+      if (attribution) result.set(id, storedNames ? attribution : { ...attribution, storedNamesUnavailable: true });
     }
     return result;
   } catch {
