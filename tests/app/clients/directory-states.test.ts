@@ -51,6 +51,19 @@ describe("the client list says what a state means", () => {
   });
 });
 
+describe("a search that finds nobody on one tab", () => {
+  const SEPARATE = "Active, Paused and Archived are searched separately.";
+  it.each(["active", "paused", "archived"] as const)("%s: says the three tabs are searched separately", (view) => {
+    expect(show({ total: 0 }, { view, q: "zzz" }).textContent).toContain(SEPARATE);
+    expect(show({ directoryEmpty: true }, { view, q: "zzz" }).textContent).toContain(SEPARATE);
+  });
+  it("says nothing about tabs when there was no search", () => {
+    expect(show({ total: 0 }, { filters: ["no_upcoming"] }).textContent).not.toContain(SEPARATE);
+    expect(show({ directoryEmpty: true }).textContent).not.toContain(SEPARATE);
+    expect(show({}, { q: "alex" }).textContent).not.toContain(SEPARATE);
+  });
+});
+
 describe("a filter that is on looks on", () => {
   const controls = (state: object) => {
     const host = document.createElement("div");

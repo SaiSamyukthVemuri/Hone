@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 398,
+    "count": 399,
     "last": "0605_admin_console_reads.sql",
-    "sha256": "85077d925b03f6a79374354c05a0cfab5fe269edfb03983a9d3faa0214756033"
+    "sha256": "32d8a338acde2a110601aa884667978f50b7edf4e39337e60c4faeef8b7bf8c9"
   },
   "public": {
     "tables": [
