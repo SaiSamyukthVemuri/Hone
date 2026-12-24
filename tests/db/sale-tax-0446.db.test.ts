@@ -1,9 +1,13 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { computeServiceLineTax } from "@/lib/billing/tax/engine";
 import { adminQuery, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
 
+import { useTaxPilot } from "./helpers/tax-pilot";
+
+let restoreTaxMode: () => Promise<void>;
+beforeAll(async () => { restoreTaxMode = await useTaxPilot(); });
 const ACTOR = randomUUID();
 const EMAIL = "support@example.test";
 const REG = "123456789RT0001";
@@ -36,6 +40,7 @@ afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key in ('split_payments', 'studio_taxes') and studio_id = any($1::uuid[])`, [created])
     .catch(() => undefined);
+  await restoreTaxMode();
   await closePool();
 });
 
