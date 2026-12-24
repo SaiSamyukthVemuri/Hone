@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { MACHINE_CATALOGUE } from "../../../lib/machines/catalogue";
-import { XCELL_ONE_CHOICE_LABEL, machineModelLabel, registrableProfiles } from "../../../lib/machines/display-name";
+import { XCELL_ONE_CHOICE_LABEL, machineModelLabel } from "../../../lib/machines/display-name";
 import type { StudioDevice } from "../../../lib/machines/selection";
 import { xcellMultiplexRoute } from "../../../lib/machines/xcell-route";
 import { XCELL_PUR_PROFILE_ID } from "../../../lib/machines/xcell-pur";
@@ -83,18 +83,5 @@ describe("one xCell, one name", () => {
       expect(machineModelLabel(p), p.profileId).toBe(expected);
     }
     expect(MACHINE_CATALOGUE.map((p) => p.profileId)).toEqual(expect.arrayContaining(Object.keys(renamed)));
-  });
-  it("is offered for registration while the studio has no live xCell unit, and only then (one xCell, no duplicate)", () => {
-    const none = registrableProfiles(MACHINE_CATALOGUE, [], true).map((p) => p.profileId);
-    expect(none).toContain(XCELL_PUR_PROFILE_ID);
-    expect(none.length).toBe(MACHINE_CATALOGUE.length);
-    const has = registrableProfiles(MACHINE_CATALOGUE, [{ profileId: XCELL_PUR_PROFILE_ID }], true).map((p) => p.profileId);
-    expect(has).not.toContain(XCELL_PUR_PROFILE_ID);
-    expect(has.length).toBe(MACHINE_CATALOGUE.length - 1);
-    expect(registrableProfiles(MACHINE_CATALOGUE, [{ profileId: "dectro-apilus:senior-3g" }], true).map((p) => p.profileId)).toContain(XCELL_PUR_PROFILE_ID);
-  });
-  it("a studio NOT on the rollout allowlist is never offered the xCell, whatever else is true", () => {
-    expect(registrableProfiles(MACHINE_CATALOGUE, [], false).map((p) => p.profileId)).not.toContain(XCELL_PUR_PROFILE_ID);
-    expect(registrableProfiles(MACHINE_CATALOGUE, [], false).length).toBe(MACHINE_CATALOGUE.length - 1);
   });
 });

@@ -2,7 +2,7 @@ import type { MachineProfile } from "./profile-contract";
 import { LEGACY_MACHINE_PROFILE_ID, UNSPECIFIED_MACHINE_LABEL, XCELL_PUR_LABEL } from "./legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
 
-// Constraint: the name stored on an auto-registered xCell Pur unit; the unique index on it refuses a second one.
+// Constraint: the name stored on an xCell Pur unit that was added automatically.
 export const XCELL_ONE_CHOICE_LABEL = "Dectro xCell";
 
 type Named = Pick<MachineProfile, "profileId" | "manufacturer" | "model" | "variant">;
@@ -32,13 +32,4 @@ export function machineUnitLabel(device: { displayName: string }, p: Named): str
   const model = machineModelLabel(p);
   const unit = shownUnitName(device.displayName, p.profileId);
   return unit === model ? model : `${unit} · ${model}`;
-}
-
-export function registrableProfiles<T extends Pick<MachineProfile, "profileId">>(
-  profiles: readonly T[],
-  liveUnits: ReadonlyArray<{ profileId: string }>,
-  xcellAllowed: boolean,
-): T[] {
-  const hasXcellUnit = liveUnits.some((u) => u.profileId === XCELL_PUR_PROFILE_ID);
-  return profiles.filter((p) => !(p.profileId === XCELL_PUR_PROFILE_ID && (hasXcellUnit || !xcellAllowed)));
 }

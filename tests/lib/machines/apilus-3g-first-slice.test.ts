@@ -4,7 +4,6 @@ import { MACHINE_CATALOGUE } from "../../../lib/machines/catalogue";
 import { planContractPublication } from "../../../lib/machines/contract-publication";
 import { modeFields } from "../../../lib/machines/profile-contract";
 import { validateReading } from "../../../lib/machines/validate-reading";
-import { listableProfiles } from "../../../lib/machines/listable-profiles";
 import { activeProfiles } from "../../../lib/machines/profile-contract";
 import { sliceViolations } from "../../../lib/machines/slice-gate";
 describe("HON-8 first-slice activation candidate (software profile only)", () => {
@@ -91,10 +90,9 @@ describe("HON-8 first-slice activation candidate (software profile only)", () =>
     it("control: while active, a new reading is accepted", () => {
       expect(validateReading(reading(senior, "flash"), { catalogue: [senior] }).ok).toBe(true);
     });
-    it("after the release: nothing is offered, nothing is listed, and a NEW reading is refused", () => {
+    it("after the release: nothing is offered, and a NEW reading is refused", () => {
       const reverted = blockedCopy(senior);
       expect(activeProfiles([reverted])).toEqual([]);
-      expect(listableProfiles(activeProfiles([reverted]), () => ["flash"])).toEqual([]);
       expect(validateReading(reading(senior, "flash"), { catalogue: [reverted] }).ok).toBe(false);
     });
     it("publishing a blocked catalogue publishes nothing (it is NOT a reversal); the release is", () => {

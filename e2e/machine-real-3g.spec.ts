@@ -86,7 +86,7 @@ for (const device of [
           if (REAL_PATH) {
             await expect(toggle).not.toBeChecked();
             await settings.locator("label").filter({ has: toggle }).click();
-            await shot(page, `${profile.profileId.split(":")[1]}-0-owner-registers`);
+            await shot(page, `${profile.profileId.split(":")[1]}-0-owner-turns-on`);
             await page.getByTestId("studio-machines-save").click();
             await expect(page.getByTestId("studio-machines-status")).toHaveText("Settings saved", { timeout: T });
             const units = await sql<{ id: string }>(`select id from public.studio_machines where studio_id=$1 and machine_profile_id=$2 and retired_at is null and not is_unspecified`, [seed.studioId, profile.profileId]);
@@ -163,34 +163,116 @@ for (const device of [
     }
   });
 }
-test.describe("Settings at phone width", () => {
+const SENIOR = REAL.find((p) => p.profileId.endsWith("senior-3g"))!;
+const PUR = "dectro-apilus:xcell-pur";
+const unitsOf = (studioId: string) => sql<{ id: string; machine_profile_id: string; display_name: string; retired_at: string | null }>(
+  "select id, machine_profile_id, display_name, retired_at from public.studio_machines where studio_id=$1 order by display_name", [studioId]);
+async function openMachines(page: Page) {
+  await page.goto("/settings/machines");
+  const settings = page.getByTestId("studio-machines");
+  await expect(settings).toBeVisible({ timeout: T });
+  await expect(page.getByRole("main").getByText(/regist/i)).toHaveCount(0);
+  await expect(page.getByRole("main").getByLabel("Default machine")).toHaveCount(1);
+  return {
+    settings,
+    toggle: (id: string) => settings.locator("label").filter({ has: page.getByTestId(`studio-machine-switch-${id}`) }).click(),
+    on: (id: string) => page.getByTestId(`studio-machine-switch-${id}`),
+    choice: page.getByTestId("studio-machine-default"),
+    needed: page.getByTestId("studio-machines-default-needed"),
+    save: page.getByTestId("studio-machines-save"),
+    saved: async () => {
+      await page.getByTestId("studio-machines-save").click();
+      await expect(page.getByTestId("studio-machines-status")).toHaveText("Settings saved", { timeout: T });
+    },
+  };
+}
+for (const device of [
+  { name: "desktop 1280", viewport: { width: 1280, height: 800 }, isMobile: false, hasTouch: false },
+  { name: "ipad 820", viewport: { width: 820, height: 1180 }, isMobile: true, hasTouch: true },
+  { name: "mobile 390", viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },
+]) {
+  test.describe(`Settings, Machines ${device.name}`, () => {
+    test.use({ viewport: device.viewport, isMobile: device.isMobile, hasTouch: device.hasTouch });
+    test("a new studio turns on its machine, picks the default, saves and charts, and never registers anything", async ({ page }) => {
+      const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+      const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
+      for (const c of planContractPublication().publish) await publishMachineContractFixture(c);
+      expect(await unitsOf(seed.studioId), "a new studio has no machine record").toEqual([]);
+      await loginAsOwner(page, seed);
+      const m = await openMachines(page);
+      await shot(page, `settings-${device.viewport.width}-light`);
+      await page.evaluate(() => document.documentElement.classList.add("dark"));
+      await shot(page, `settings-${device.viewport.width}-dark`);
+      await page.evaluate(() => document.documentElement.classList.remove("dark"));
+      await m.toggle(PUR);
+      await expect(m.needed).toHaveText("Turn on a machine, then choose it as the default.");
+      await m.toggle(SENIOR.profileId);
+      await expect(m.needed).toHaveText("Choose another default machine before saving.");
+      await expect(m.save).toBeDisabled();
+      await noOverflow(page);
+      await shot(page, `settings-${device.viewport.width}-choose-default`);
+      await m.choice.selectOption(SENIOR.profileId);
+      await m.saved();
+      await page.reload();
+      await expect(m.choice, "the default is kept after a refresh").toHaveValue(SENIOR.profileId, { timeout: T });
+      await expect(m.on(SENIOR.profileId), "the switches are kept after a refresh").toBeChecked();
+      await expect(m.on(PUR)).not.toBeChecked();
+      const [senior, ...more] = await unitsOf(seed.studioId);
+      expect(more, "turning it on made one machine record").toEqual([]);
+      await m.toggle(PUR);
+      await m.choice.selectOption(PUR);
+      await m.toggle(SENIOR.profileId);
+      await m.saved();
+      await m.toggle(SENIOR.profileId);
+      await m.choice.selectOption(SENIOR.profileId);
+      await m.toggle(PUR);
+      await m.saved();
+      expect(await unitsOf(seed.studioId), "turning it off and on again makes no second record").toEqual([senior]);
+      await openCreateForm(page, clientId, sessionId);
+      await openMachinePanel(page);
+      await expect(page.getByTestId("machine-chosen")).toContainText("Apilus Senior 3G", { timeout: T });
+      const flash = SENIOR.modes.find((x) => x.key === "flash")!;
+      await page.getByTestId("machine-mode-flash").click({ timeout: T });
+      for (const { field } of modeFields(flash)) {
+        const control = page.getByTestId(`reading-${field.key}`);
+        if (field.valueKind === "choice") await control.selectOption(field.choices![0]!);
+        else await control.fill(field.valueKind === "text" ? "003i" : (1).toFixed(field.decimals));
+      }
+      await noOverflow(page);
+      await page.getByTestId("save-treatment-area").click({ timeout: T });
+      let blockId = "";
+      await expect.poll(async () => (blockId = await blockIdOf(sessionId)), { timeout: T }).not.toBe("");
+      expect(await sql("select machine_profile_id, studio_machine_id, machine_mode_key from public.session_blocks where id=$1", [blockId])).toEqual([
+        { machine_profile_id: SENIOR.profileId, studio_machine_id: senior!.id, machine_mode_key: "flash" },
+      ]);
+    });
+  });
+}
+test.describe("Settings, Machines with two units of one model", () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
-  test("an owner names a second Senior beside the switches, and both stay in the list", async ({ page }) => {
+  test("both keep their record and name, and both can be chosen when charting", async ({ page }) => {
     const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+    const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
     for (const c of planContractPublication().publish) await publishMachineContractFixture(c);
+    for (const name of ["Room 1", "Room 2"]) {
+      await sql("insert into public.studio_machines (studio_id, machine_profile_id, machine_profile_version, display_name) values ($1,$2,$3,$4)", [seed.studioId, SENIOR.profileId, SENIOR.version, name]);
+    }
+    const before = await unitsOf(seed.studioId);
+    expect(before).toHaveLength(2);
     await loginAsOwner(page, seed);
-    await page.goto("/settings/machines");
-    const settings = page.getByTestId("studio-machines");
-    const models = page.locator("#machine-model option");
-    const senior = REAL.find((p) => p.profileId.endsWith("senior-3g"))!.profileId;
-    await expect(settings).toBeVisible({ timeout: T });
-    await expect(page.getByTestId("machine-register-off")).toHaveText("Apilus Senior 3G and Apilus Junior 3G are off. Turn one on above first, then press Save changes.");
-    await expect(page.getByTestId("machine-registered-none")).toBeVisible();
-    await settings.locator("label").filter({ has: page.getByTestId(`studio-machine-switch-${senior}`) }).click();
-    await page.getByTestId("studio-machines-save").click();
-    await expect(page.getByTestId("studio-machines-status")).toHaveText("Settings saved", { timeout: T });
-    const list = page.getByTestId("machine-registered-list").getByRole("listitem");
-    await expect(list, "the switch gave the studio one Senior").toHaveText(["Apilus Senior 3G"], { timeout: T });
-    await expect(page.getByTestId("machine-register-off")).toHaveText("Apilus Junior 3G is off. Turn it on above first, then press Save changes.");
-    await expect(models.filter({ hasText: "Senior" })).toHaveCount(1);
-    await expect(models.filter({ hasText: "Junior" })).toHaveCount(0);
-    await noOverflow(page);
-    await page.locator("#machine-model").selectOption(senior);
-    await page.locator("#machine-name").fill("Room 2");
-    await page.getByTestId("machine-register-submit").click();
-    await expect(page.getByTestId("machine-register-message")).toHaveText("Machine registered.", { timeout: T });
-    await expect(list).toHaveText(["Apilus Senior 3G", "Room 2"], { timeout: T });
-    await page.getByTestId("studio-machine-default").selectOption(senior);
-    await expect(settings).toContainText("You have more than one of this machine, so the practitioner chooses for new treatment areas.");
+    const m = await openMachines(page);
+    await expect(m.on(SENIOR.profileId)).toBeChecked();
+    await m.choice.selectOption(SENIOR.profileId);
+    await expect(m.settings).toContainText("You have more than one of this machine, so the practitioner chooses for new treatment areas.");
+    await m.saved();
+    expect(await unitsOf(seed.studioId), "saving the switches changed no machine record").toEqual(before);
+    await openCreateForm(page, clientId, sessionId);
+    await openMachinePanel(page);
+    const select = page.getByTestId("machine-select");
+    await expect(select, "two of them: the practitioner chooses").toHaveValue("", { timeout: T });
+    for (const u of before) {
+      await select.selectOption(u.id);
+      await expect(page.getByTestId("machine-chosen")).toContainText(u.display_name, { timeout: T });
+    }
   });
 });

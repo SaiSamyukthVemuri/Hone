@@ -866,7 +866,7 @@ export async function createTreatmentAreaWithEntryAction(
     if (!device) {
       return {
         ok: false,
-        error: "That machine is not registered to this studio.",
+        error: "That machine is not available in this studio.",
       };
     }
     const rolloutOk = await guardXcellRollout(db, {
