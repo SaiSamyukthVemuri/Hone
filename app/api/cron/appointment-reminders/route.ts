@@ -471,8 +471,10 @@ async function sendReminderPass(opts: {
   if (result.ok) {
     // Constraint: stamp intake-link metadata only when the sent email actually carried the link.
     if (intakeUrl && intake) {
-      await stampIntakeLinkIssued(admin, intake.id, { emailed: true });
-      stats.intakeCtaIncluded += 1;
+      if (!result.alreadySent) {
+        await stampIntakeLinkIssued(admin, intake.id, { emailed: true });
+        stats.intakeCtaIncluded += 1;
+      }
     }
     stats.succeeded += 1;
   } else {
