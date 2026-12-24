@@ -2,6 +2,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
+import { clientDeliveryEmail } from "@/lib/clients/delivery-email";
 import { emailBookingReference } from "@/lib/email/booking-reference";
 import {
   sendWaitlistEmailIdempotent,
@@ -28,7 +29,7 @@ export type ClientCancelConfirmationOutcome =
   | "refused"
   | "unconfirmed";
 
-type ClientRow = { email: string | null; archived_at: string | null };
+type ClientRow = { email: string | null; pending_email: string | null; archived_at: string | null };
 
 export function clientCancelConfirmationEventScope(appointmentId: string, cancelledAt: string | null): string {
   const ms = cancelledAt ? Date.parse(cancelledAt) : Number.NaN;
@@ -51,14 +52,15 @@ export async function sendClientSelfCancelConfirmation(args: {
 
   const { data, error } = await args.admin
     .from("clients")
-    .select("email, archived_at")
+    .select("email, pending_email, archived_at")
     .eq("id", args.clientId)
     .eq("studio_id", args.studio.id)
     .maybeSingle();
-  if (error || !data) return "no_client";
+  if (error) return "unconfirmed";
+  if (!data) return "no_client";
   const client = data as ClientRow;
   if (client.archived_at) return "archived_client";
-  const to = typeof client.email === "string" ? client.email.trim() : "";
+  const to = clientDeliveryEmail(client)?.trim() ?? "";
   if (!to || !to.includes("@")) return "no_email";
 
   const slug = args.studio.slug?.trim();

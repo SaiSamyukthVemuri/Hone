@@ -300,14 +300,31 @@ export async function publicCancelAppointmentAction(
   }
 
   if (clientConfirmation) {
+    let clientEmailFailure: "refused" | "unconfirmed" | "exception" | null = null;
     try {
       const sent = await sendClientSelfCancelConfirmation({ admin, ...clientConfirmation });
       if (sent === "refused" || sent === "unconfirmed") {
+        clientEmailFailure = sent;
         safeLog.error(JSON.stringify({ event: "client_cancel_confirmation_email_" + sent, timestamp: new Date().toISOString() }));
       }
     } catch {
+      clientEmailFailure = "exception";
       try {
         safeLog.error(JSON.stringify({ event: "client_cancel_confirmation_email_failed", timestamp: new Date().toISOString() }));
+      } catch {
+      }
+    }
+    if (clientEmailFailure) {
+      try {
+        await recordOpsAlert({
+          severity: "warning",
+          event: "client_cancel_confirmation_unconfirmed",
+          message: "A client cancelled their appointment, but their confirmation email was not confirmed.",
+          studioId: clientConfirmation.studio.id,
+          appointmentId: resolved.appointment_id,
+          route: "/cancel/[token]",
+          safeDetails: { channel: "email", recipient_role: "client", outcome: clientEmailFailure },
+        });
       } catch {
       }
     }
