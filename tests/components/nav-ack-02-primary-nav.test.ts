@@ -60,7 +60,7 @@ const codeOnly = (source: string) =>
 const code = codeOnly(raw);
 const navCode = codeOnly(read(NAVLINK));
 
-/** The seven anchors (one of them conditional; Business is the BusinessMenu leaf, pinned below), and the form each one must take. */
+/** The six anchors (one of them conditional; Business is the BusinessMenu leaf, pinned below), and the form each one must take. */
 const ANCHORS = [
   { testId: "nav-wordmark", href: "/dashboard", form: "label", attr: "data-testid" },
   { testId: "nav-dashboard", href: "/dashboard", form: "label", attr: "testId" },
@@ -69,29 +69,23 @@ const ANCHORS = [
   // Rendered only where the Settings Waitlist tab's own rule allows it; still one acknowledging anchor in the source.
   { testId: "nav-waitlist", href: "/waitlist", form: "label", attr: "testId" },
   { testId: "nav-records", href: "/records", form: "label", attr: "testId" },
-  { testId: "nav-notifications", href: "/notifications", form: "container", attr: "data-testid" },
 ] as const;
 
 describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
   it("imports the shipped primitive and no longer imports next/link", () => {
-    // Step 0 of the HON-40 shell contract moved the bell, the only container form, into its own file: the
-    // two primitives are now imported by the two files that use them, from the same module.
     expect(codeOnly(read(LAYOUT))).toMatch(/import\s*\{[\s\S]*?PendingLink[\s\S]*?\}\s*from\s*"@\/components\/pending-link"/);
-    expect(codeOnly(read("app/(app)/NotificationsBell.tsx"))).toMatch(
-      /import\s*\{[\s\S]*?PendingContainerLink[\s\S]*?\}\s*from\s*"@\/components\/pending-link"/,
-    );
     // The whole point of the slice: no un-acknowledged anchor remains.
     expect(code).not.toMatch(/from\s*"next\/link"/);
     expect(code).not.toMatch(/<Link[\s>]/);
   });
 
-  it("renders exactly seven acknowledging anchors — six labels, one container (Business is its own leaf menu)", () => {
+  it("renders exactly six acknowledging anchors (Business and the bell are their own leaf menus)", () => {
     // UX-01 QW2 moved the five SECTION links into `PrimaryNavLink`, a client
     // leaf that renders `PendingLink` itself (it needs `usePathname`, which a
     // server layout cannot call). The count below therefore treats a
     // `<PrimaryNavLink>` as what it is — one label-form acknowledging anchor —
     // rather than reading a smaller number and calling it a pass. The wordmark
-    // is still a direct `PendingLink` here; the bell is still the container.
+    // is still a direct `PendingLink` here.
     //
     // The delegation is proved, not assumed: `PrimaryNavLink` must itself
     // render the shipped primitive, asserted below.
@@ -99,7 +93,7 @@ describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
     const sections = code.match(/<PrimaryNavLink[\s>]/g) ?? [];
     const containers = code.match(/<PendingContainerLink[\s>]/g) ?? [];
     expect(labels.length + sections.length).toBe(6);
-    expect(containers).toHaveLength(1);
+    expect(containers).toHaveLength(0);
   });
 
   it("the section leaf really delegates to the shipped primitive", () => {
@@ -114,34 +108,17 @@ describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
 
 });
 
-describe("NAV-ACK-02 · the bell takes the CONTAINER form, and only it", () => {
-  // THE REJECTED PATCH, pinned. `PendingLink` here compiles and ships and
-  // blanks the bell: the label form wraps children in one in-flow span and
-  // fades it to opacity-0, taking the icon AND the unread count with it.
-  //
-  // Located structurally rather than by proximity: the assertion binds to the
-  // bell's own testid, so moving the component in the file cannot make it pass
-  // for the wrong element.
-  const bellTag = /<PendingContainerLink[\s\S]*?data-testid="nav-notifications"[\s\S]*?>/;
+describe("NAV-ACK-02 · the bell opens a panel whose links acknowledge", () => {
+  const panel = codeOnly(read("app/(app)/NotificationsPanel.tsx"));
 
-  it("is the container form", () => {
-    expect(code).toMatch(bellTag);
+  it("is a button that says whether its panel is open", () => {
+    expect(BELL).toMatch(/<button[\s\S]*?aria-expanded=\{open\}[\s\S]*?data-testid="nav-notifications"/);
   });
 
-  it("is NOT the label form", () => {
-    expect(code).not.toMatch(
-      /<PendingLink[\s\S]{0,400}?data-testid="nav-notifications"/,
-    );
-  });
-
-  it("does not re-declare `relative` — the primitive owns that class", () => {
-    // pending-link.tsx states it owns `relative` precisely so a call site that
-    // forgot it cannot let the scrim escape to a distant positioned ancestor.
-    // Repeating it here would be harmless today and misleading tomorrow.
-    const tag = code.match(bellTag)?.[0] ?? "";
-    expect(tag).not.toMatch(/className="[^"]*\brelative\b/);
-    // The badge still needs a positioned ancestor, and the primitive is it.
-    expect(code).toMatch(/className="absolute -right-0\.5 -top-0\.5/);
+  it("reaches the full page and the sound settings through the shipped PendingLink", () => {
+    expect(panel).toMatch(/<PendingLink href="\/notifications" pendingLabel="Opening Notifications…"/);
+    expect(panel).toMatch(/<PendingLink href="\/settings\/sounds" pendingLabel="Opening Sounds…"/);
+    expect(panel).not.toMatch(/from\s*"next\/link"/);
   });
 });
 
@@ -160,7 +137,7 @@ describe("NAV-ACK-02 · a pending label describes the REQUEST, never the outcome
     }
     // Distinct destinations get distinct sentences; the two /dashboard anchors
     // (wordmark + tab) legitimately share one.
-    expect(new Set(labels).size).toBe(6);
+    expect(new Set(labels).size).toBe(5);
   });
 });
 

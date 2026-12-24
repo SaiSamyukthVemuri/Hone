@@ -112,7 +112,7 @@ describe("app shell: responsive navigation", () => {
   it("the notifications bell carries the destination and the unread count", () => {
     expect(LAYOUT).toMatch(/export function NotificationsBell/);
     expect(LAYOUT).toMatch(/Notifications, \$\{unread\} unread/);
-    expect(LAYOUT).toMatch(/href="\/notifications"/);
+    expect(read("app/(app)/NotificationsPanel.tsx")).toMatch(/href="\/notifications"[^>]*>View all notifications</);
     // Bell renders in BOTH the desktop group and the mobile group.
     expect((LAYOUT.match(/<NotificationsBell unread=\{unreadPersisted \+ computedUnread\} \/>/g) ?? []).length).toBe(2);
     // The old full-width Notifications tab is gone from the nav row.

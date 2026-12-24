@@ -1,36 +1,13 @@
-import { NextResponse } from "next/server";
-import { createClient } from "@/lib/supabase/server";
-import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import { IdentityRefusalError } from "@/lib/supabase/identity-refusal";
 import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
+import { privateJson as json, requestViewer } from "@/lib/notifications/request-viewer";
 import { notificationsViewer } from "@/lib/notifications/viewer";
 import { FRESH_MS, SUMMARY_MAX_IDS } from "@/lib/notifications/live-poller";
 
 export const dynamic = "force-dynamic";
 
-const NO_STORE = { "Cache-Control": "no-store, private" } as const;
-
-function json(status: number, body: Record<string, unknown>) {
-  return NextResponse.json(body, { status, headers: NO_STORE });
-}
-
 export async function GET() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return json(401, { error: "unauthenticated" });
-
-  let identity: Awaited<ReturnType<typeof getCurrentPractitionerWithStudio>>;
-  try {
-    identity = await getCurrentPractitionerWithStudio();
-  } catch (error) {
-    if (error instanceof IdentityRefusalError) return json(403, { error: "forbidden" });
-    if (typeof (error as { digest?: unknown })?.digest === "string" && (error as { digest: string }).digest.startsWith("NEXT_REDIRECT")) {
-      return json(401, { error: "unauthenticated" });
-    }
-    return json(503, { error: "unavailable" });
-  }
+  const { supabase, identity, refused } = await requestViewer();
+  if (refused) return refused;
 
   try {
     const { data, count, error } = await scopeNotificationsToViewer(
