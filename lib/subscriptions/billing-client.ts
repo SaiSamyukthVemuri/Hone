@@ -5,6 +5,7 @@ import { priceRefusal } from "./checkout-session";
 import { readBillingInvoices, readBillingProfile, readPaymentRecovery } from "./billing-overview";
 import { isBillingLive } from "./billing-mode";
 import type { BillingInvoice } from "./invoice-check";
+import { TAX_RATES, taxLines, type InvoiceTaxLine } from "./invoice-taxes";
 import { addTaxRegistration, endTaxRegistration, readTaxRegistrations, readTaxSettings, type NewTaxRegistration, type TaxEnd } from "./tax-registrations";
 
 export interface BillingPrice {
@@ -71,7 +72,7 @@ export interface Subscriber {
   state: string | null;
   renewedAt: number | null;
   anchor: number;
-  invoice: { id: string; status: string | null; taxOn: boolean; tax: number; unfinished: boolean } | null;
+  invoice: { id: string; status: string | null; created: number; taxOn: boolean; tax: number; unfinished: boolean } | null;
 }
 
 function billingSubscription(s: Stripe.Subscription): BillingSubscription {
@@ -296,7 +297,7 @@ export function createBillingStripeClient(
     },
 
     async readInvoice(id: string): Promise<BillingInvoice> {
-      const inv = await stripe.invoices.retrieve(id, { expand: ["payments"] });
+      const inv = await stripe.invoices.retrieve(id, { expand: ["payments", TAX_RATES] });
       return {
         id: inv.id,
         live: inv.livemode,
@@ -310,9 +311,7 @@ export function createBillingStripeClient(
         currency: inv.currency,
         subtotal: inv.subtotal,
         discount: (inv.total_discount_amounts ?? []).reduce((sum, part) => sum + part.amount, 0),
-        taxes: (inv.total_taxes ?? []).map((line) => ({
-          amount: line.amount, behavior: line.tax_behavior, reason: line.taxability_reason ?? null,
-        })),
+        taxes: taxLines(inv),
         total: inv.total,
         automaticTax: { enabled: inv.automatic_tax.enabled, status: inv.automatic_tax.status },
         place: { country: inv.customer_address?.country ?? null, state: inv.customer_address?.state ?? null },
@@ -437,21 +436,21 @@ export function createBillingStripeClient(
     },
 
     async readRenewalPreview(subscription: string) {
-      const next = await stripe.invoices.createPreview({ subscription });
+      const next = await stripe.invoices.createPreview({ subscription, expand: [TAX_RATES] });
       return {
         live: next.livemode,
         customer: idOf(next.customer),
         subscription: idOf(next.parent?.subscription_details?.subscription),
         currency: next.currency,
         subtotal: next.subtotal,
-        tax: (next.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0),
+        taxes: taxLines(next),
         total: next.total,
       };
     },
 
-    async taxOfInvoiceBefore(subscription: string, created: number): Promise<number | null> {
-      const [before] = (await stripe.invoices.list({ subscription, created: { lt: created }, limit: 1 })).data;
-      return before ? (before.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0) : null;
+    async taxesOfInvoiceBefore(subscription: string, invoice: string): Promise<InvoiceTaxLine[] | null> {
+      const [before] = (await stripe.invoices.list({ subscription, starting_after: invoice, limit: 1, expand: ["data." + TAX_RATES] })).data;
+      return before ? taxLines(before) : null;
     },
 
     taxSettings: () => readTaxSettings(stripe, live),
@@ -473,7 +472,7 @@ export function createBillingStripeClient(
           renewedAt: periodStart > sub.start_date ? periodStart : null,
           anchor: sub.billing_cycle_anchor,
           invoice: invoice && {
-            id: invoice.id, status: invoice.status, taxOn: invoice.automatic_tax.enabled,
+            id: invoice.id, status: invoice.status, created: invoice.created, taxOn: invoice.automatic_tax.enabled,
             tax: (invoice.total_taxes ?? []).reduce((sum, part) => sum + part.amount, 0),
             unfinished: invoice.last_finalization_error !== null,
           },

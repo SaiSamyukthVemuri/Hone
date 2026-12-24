@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { normalizeSql } from "./helpers/grant-posture";
-import { countVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion } from "./helpers/migration-state";
 
 // 0603: source contract. Behaviour is proved in tests/db/late-payment-agreement-0603.db.test.ts.
 const read = (path: string) => normalizeSql(stripComments(readFileSync("supabase/" + path, "utf8")));
@@ -12,8 +12,7 @@ const BEFORE = read("migrations/0481_paid_signup_expired_operator_invitations.sq
 const blocker = (sql: string) => /create or replace function public\.hone_paid_attempt_blocker[\s\S]*?end; ?\$\$;/.exec(sql)![0];
 
 describe("0603, a late payment and an offered studio", () => {
-  it("is the newest migration and exists once", () => {
-    expect(isRepoMax("0603")).toBe(true);
+  it("exists once", () => {
     expect(countVersion("0603")).toBe(1);
   });
 

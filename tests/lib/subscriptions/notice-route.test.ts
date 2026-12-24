@@ -148,7 +148,7 @@ describe("subscription mail worker", () => {
   });
 
   const taxNotice = (kind: string) => ({
-    id: "notice-t", kind, lease: "worker-1", recipient: owner, invoice_id: "renewal:1", customer_id: "cus_test", subscription_id: "sub_test",
+    id: "notice-t", kind, lease: "worker-1", recipient: owner, invoice_id: "renewal:1:CA/hst", customer_id: "cus_test", subscription_id: "sub_test",
     plan: "solo", timezone: "UTC", deadline: "2027-01-24T12:00:00+00:00", studio_id: "6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d",
   });
 
@@ -156,12 +156,12 @@ describe("subscription mail worker", () => {
     setup();
     rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: taxNotice("tax_start") })
       .mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
-    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, tax: 637, total: 5537 });
+    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537 });
     send.mockResolvedValue({ data: { id: "mail-1" }, error: null });
     expect(await (await GET(request())).json()).toEqual({ accepted: 1, failures: 0, alerts: 0, welcomes: 0 });
     expect(readNext).toHaveBeenCalledWith("sub_test");
     expect(rpc.mock.calls[2][1]).toMatchObject({ p_id: "notice-t", p_deadline: "2027-01-24T12:00:00+00:00" });
-    expect(send.mock.calls[0][0].text).toContain("Expected tax: $6.37 USD");
+    expect(send.mock.calls[0][0].text).toContain("Expected HST: $6.37 USD");
     expect(send.mock.calls[0][0].text).toContain("Check billing details: https://hone.example.test/open-studio?studio=6b1f5d2a-8c3e-4f7a-9b2d-0e1c2a3b4c5d&next=/settings/subscription");
     expect(insert).not.toHaveBeenCalled();
   });
@@ -178,7 +178,7 @@ describe("subscription mail worker", () => {
   it.each(["tax_start", "tax_address"])("a %s email that cannot be sent is told to the operator, and stays owed", async (kind) => {
     setup();
     rpc.mockResolvedValueOnce({ data: null }).mockResolvedValueOnce({ data: taxNotice(kind) }).mockResolvedValueOnce({ data: true }).mockResolvedValueOnce({ data: null });
-    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, tax: 637, total: 5537 });
+    readNext.mockResolvedValue({ live: false, customer: "cus_test", subscription: "sub_test", currency: "usd", subtotal: 4900, taxes: [{ amount: 637, tax: "CA/hst" }], total: 5537 });
     send.mockResolvedValue({ data: null, error: { name: "application_error", statusCode: 500 } });
     insert.mockResolvedValue({ error: null });
     const result = await GET(request());

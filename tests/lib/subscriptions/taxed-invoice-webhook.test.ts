@@ -161,7 +161,7 @@ describe("a paid invoice the check refuses is never lost", () => {
     ["another currency", { currency: "cad" }, "unrecognized_currency"],
     ["another base amount", untaxed(5900), "unrecognized_amount"],
     ["a discount nobody authorised", { discount: 100, total: 5437, amountPaid: 5437, collected: 5437 }, "unrecognized_discount"],
-    ["tax inside the price", { taxes: [{ amount: 637, behavior: "inclusive", reason: "standard_rated" }] }, "unrecognized_tax"],
+    ["tax inside the price", { taxes: [{ amount: 637, behavior: "inclusive", reason: "standard_rated", tax: null }] }, "unrecognized_tax"],
     ["a wrong total", { total: 5538, amountPaid: 5538, collected: 5538 }, "unrecognized_total"],
   ])("%s", async (_label, over, reason) => {
     S.invoice = invoice({ reason: "subscription_create", ...over });

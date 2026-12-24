@@ -181,7 +181,7 @@ export class MemoryStore implements RehearsalStore {
         if (!a.restartId || (args.p_expired === a.restartId && a.restartStartedAt! + 2 * MINUTE <= now)) Object.assign(a, { restartId: randomUUID(), restartStartedAt: now });
         return { id: a.restartId, created: Math.floor(a.restartStartedAt! / 1000), attempt: a.id, customer: a.customer, plan: a.plan };
       }
-      case "hone_tax_start_was_sent": return false;
+      case "hone_taxes_announced": return [];
       case "claim_hone_subscription_notice": {
         const n = this.notices.find((x) => this.due(x) && this.owners.get(x.attempt.user)!.email === args.p_recipient && x.retryAt <= now);
         if (!n) return null;

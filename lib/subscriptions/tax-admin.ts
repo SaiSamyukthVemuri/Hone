@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createBillingStripeClient, type Subscriber } from "./billing-client";
 import { isBillingLive } from "./billing-mode";
 import { billingRuntimeEnabled } from "./plans";
-import { announceFirstTax, attemptOf, renewalOf, renewsSoon, type TaxNoticeCommand } from "./tax-watch";
+import { announceFirstTax, attemptOf, renewalOf, renewsSoon, type TaxStartCommand } from "./tax-watch";
 import { isIn, type TaxKind, type TaxPlace } from "./tax-places";
 import { stripeRefusal, type TaxRegistration, type TaxSettings } from "./tax-registrations";
 
@@ -47,9 +47,16 @@ export const taxDay = (seconds: number, zone: string) =>
 export const neverStarted = (r: Pick<TaxRegistration, "from" | "until">) => r.until !== null && r.until <= r.from + 1;
 export const isOver = (r: TaxRegistration) => r.state === "ended" || neverStarted(r);
 
+const HOUR = 3600;
+const NOTICE_SECONDS = 24 * HOUR;
+const DRAFT_SECONDS = 2 * HOUR;
+
+const isStuck = (invoice: NonNullable<Subscriber["invoice"]>) =>
+  invoice.status === "draft" && (invoice.unfinished || invoice.created < Date.now() / 1000 - DRAFT_SECONDS);
+
 function problemsOf({ subscription, invoice }: Subscriber, renewsAt: number | null): TaxProblem[] {
   const found: TaxProblem[] = [];
-  if (invoice?.status === "draft" && invoice.unfinished) found.push("unfinished");
+  if (invoice && isStuck(invoice)) found.push("unfinished");
   if (invoice?.status === "paid" && !invoice.taxOn) found.push("charged_without_tax");
   if (renewsAt !== null && !subscription.automatic_tax.enabled) found.push(subscription.automatic_tax.disabled_reason ? "no_place" : "tax_off");
   return found;
@@ -81,22 +88,28 @@ async function readTaxStudios(billing: Billing): Promise<TaxStudio[]> {
   });
 }
 
-async function readTaxHistory(): Promise<NonNullable<TaxOverview["history"]>> {
+const text = (value: unknown) => (typeof value === "string" ? value : null);
+
+async function readChanges(actions: string[], limit: number) {
   const { data, error } = await createAdminClient().from("admin_action_events")
     .select("created_at, actor_email, action, outcome, request_id, target_id, metadata")
-    .eq("target_type", TARGET).neq("outcome", "blocked").order("created_at", { ascending: false }).limit(200);
+    .eq("target_type", TARGET).in("action", actions).neq("outcome", "blocked").order("created_at", { ascending: false }).limit(limit);
   if (error) throw new Error("tax_history_unavailable");
-  const text = (value: unknown) => (typeof value === "string" ? value : null);
   const changeOf = (row: (typeof data)[number]) => [row.request_id, row.target_id, row.action].join(" ");
   const answered = new Set(data.filter((row) => row.outcome !== "started").map(changeOf));
-  const rows = data.filter((row) => row.outcome !== "started" || !answered.has(changeOf(row)));
-  const last = new Map<string, (typeof data)[number]>();
-  for (const row of rows) {
-    if (row.target_id && !last.has(row.target_id) && (row.action === EMAILED || (row.action === ADDED && row.outcome !== "failed"))) last.set(row.target_id, row);
+  return data.filter((row) => row.outcome !== "started" || !answered.has(changeOf(row)));
+}
+
+async function readTaxHistory(): Promise<NonNullable<TaxOverview["history"]>> {
+  // Constraint: a place whose emails wait must stay found, however many other changes come after it.
+  const [changes, starts] = await Promise.all([readChanges([ADDED, ENDED], 200), readChanges([ADDED, EMAILED], 1000)]);
+  const last = new Map<string, (typeof starts)[number]>();
+  for (const row of starts) {
+    if (row.target_id && !last.has(row.target_id) && (row.action === EMAILED || row.outcome !== "failed")) last.set(row.target_id, row);
   }
   const emailsWaiting = [...last].filter(([, row]) => row.action === ADDED || row.outcome === "failed")
     .map(([place, row]) => ({ request: row.request_id ?? "", place, name: text(row.metadata?.place) ?? "Unknown" }));
-  const shown = rows.filter((row) => row.action !== EMAILED).slice(0, 20).map((row): TaxHistoryRow => ({
+  const shown = changes.slice(0, 20).map((row): TaxHistoryRow => ({
     at: row.created_at, who: row.actor_email ?? "Unknown", what: row.action === ADDED ? "Start" : "End",
     place: text(row.metadata?.place) ?? "Unknown", detail: text(row.metadata?.after), reason: text(row.metadata?.reason),
     outcome: row.outcome === "succeeded" ? "done" : row.outcome === "failed" ? "refused" : "unknown",
@@ -122,7 +135,7 @@ export const readTaxRegistrationNow = async (id: string) => (await client().taxR
 
 export type TaxActor = { userId: string; email: string };
 export type TaxChange =
-  | { status: "done" | "unannounced" | "exists" | "changed" | "unsaved" | "unread" | "unknown" | "off" }
+  | { status: "done" | "unannounced" | "exists" | "changed" | "unsaved" | "unread" | "unknown" | "off" | "draft" }
   | { status: "soon"; day: string | null }
   | { status: "refused"; said: string };
 type Ask = { actor: TaxActor; request: string; reason: string };
@@ -148,8 +161,8 @@ async function change(ask: Ask, action: string, place: TaxPlace, before: string,
   }
 }
 
-async function oweTaxNotice(command: TaxNoticeCommand): Promise<boolean> {
-  const { data, error } = await createAdminClient().rpc("owe_hone_tax_notice", command);
+async function oweTaxStart(command: TaxStartCommand): Promise<boolean> {
+  const { data, error } = await createAdminClient().rpc("owe_hone_tax_start", command);
   if (error) throw new Error("billing_store_unavailable");
   return data === true;
 }
@@ -158,7 +171,7 @@ async function announceIn(place: TaxPlace, billing: Billing): Promise<void> {
   let missed = 0;
   for (const s of await readSubscribers(billing)) {
     if (s.subscription.automatic_tax.enabled && isIn(place, s) && renewsSoon(s.subscription, process.env)) {
-      await announceFirstTax(s.subscription, { client: billing, env: process.env, owe: oweTaxNotice }).catch(() => { missed += 1; });
+      await announceFirstTax(s.subscription, { client: billing, env: process.env, oweStart: oweTaxStart }).catch(() => { missed += 1; });
     }
   }
   if (missed > 0) throw new Error("tax_emails_missed");
@@ -178,10 +191,6 @@ async function prepareEmails(place: TaxPlace, billing: Billing, ask: EmailAsk, a
   }
   return ready;
 }
-
-const HOUR = 3600;
-const NOTICE_SECONDS = 24 * HOUR;
-const DRAFT_SECONDS = 2 * HOUR;
 
 function monthsAfter(anchor: number, months: number): number {
   const first = new Date(anchor * 1000);
@@ -226,9 +235,11 @@ export async function startTaxIn(place: TaxPlace, kind: TaxKind | null, from: "n
   if (same.some((r) => isOpen(r, from === "now" ? Date.now() / 1000 : from))) {
     return { status: (await prepareEmails(place, billing, ask)) ? "exists" : "unannounced" };
   }
-  const taxed = await readSubscribers(billing).then((list) =>
-    list.filter((s) => isIn(place, s) && s.subscription.automatic_tax.enabled && renewalOf(s.subscription, process.env)), () => null);
-  if (!taxed || taxed.some((s) => !s.invoice)) return { status: "unread" };
+  const there = await readSubscribers(billing).then((list) => list.filter((s) => isIn(place, s)), () => null);
+  const taxed = there?.filter((s) => s.subscription.automatic_tax.enabled && renewalOf(s.subscription, process.env));
+  if (!there || !taxed || taxed.some((s) => !s.invoice)) return { status: "unread" };
+  // Constraint: Stripe taxes a draft when it is finished, so a stuck one could carry the tax on any later day.
+  if (there.some(({ invoice }) => invoice?.taxOn && isStuck(invoice))) return { status: "draft" };
   if (taxed.some((s) => renewsTooClose(s, from))) return { status: "soon", day: firstDayThatWorks(taxed, from, place.zone) };
   const type = kind === "simplified" ? "simplified, " : kind === "standard" ? "normal, " : "";
   const after = type + (from === "now" ? "from now" : "from " + taxDay(from, place.zone));

@@ -181,8 +181,9 @@ export class FakeStripe {
     if (method === "GET" && kind === "prices") return this.priceBody(id);
     if (method === "GET" && kind === "invoices" && id) return this.invoiceBody(id);
     if (method === "GET" && kind === "invoices") {
-      const [subscription, before] = [url.searchParams.get("subscription"), Number(url.searchParams.get("created[lt]"))];
-      const data = [...this.invoices.values()].filter((i) => i.subscription === subscription && i.created < before).reverse().map((i) => this.invoiceBody(i.id));
+      const newestFirst = [...this.invoices.values()].filter((i) => i.subscription === url.searchParams.get("subscription")).reverse();
+      const after = newestFirst.findIndex((i) => i.id === url.searchParams.get("starting_after")) + 1;
+      const data = newestFirst.slice(after).map((i) => this.invoiceBody(i.id));
       return { object: "list", url: "/v1/invoices", has_more: false, data };
     }
     if (method === "GET" && kind === "customers" && id) {
@@ -323,7 +324,10 @@ export class FakeStripe {
       id, object: "invoice", livemode: false, number: invoice.number, customer: invoice.customer, billing_reason: invoice.reason,
       parent: { subscription_details: { subscription: invoice.subscription } }, status: invoice.status, created: invoice.created,
       currency: "usd", subtotal: invoice.amount, total, total_discount_amounts: [],
-      total_taxes: automatic ? [{ amount: invoice.tax, tax_behavior: "exclusive", taxability_reason: invoice.tax > 0 ? "standard_rated" : "not_subject_to_tax" }] : [],
+      total_taxes: automatic ? [{
+        amount: invoice.tax, tax_behavior: "exclusive", taxability_reason: invoice.tax > 0 ? "standard_rated" : "not_subject_to_tax",
+        tax_rate_details: { tax_rate: { object: "tax_rate", country, state: country === "US" ? state : null, tax_type: country === "US" ? "sales_tax" : "hst" } },
+      }] : [],
       automatic_tax: { enabled: automatic, status: automatic ? "complete" : null, disabled_reason: null }, customer_address: { country, state },
       starting_balance: -invoice.credit, ending_balance: 0, pre_payment_credit_notes_amount: 0,
       amount_paid: paid ? total - invoice.credit : 0, amount_remaining: paid ? 0 : total,

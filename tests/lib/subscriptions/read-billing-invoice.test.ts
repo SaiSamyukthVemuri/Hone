@@ -20,7 +20,9 @@ const body = (over: Record<string, unknown>) => ({
   lines: { has_more: false, data: [{ pricing: { price_details: { price: "price_solo" } } }] },
   starting_balance: 0, ending_balance: 0, pre_payment_credit_notes_amount: 0, ...over,
 });
-const line = (amount: number) => ({ amount, tax_behavior: "exclusive", taxability_reason: "standard_rated", taxable_amount: 4900, type: "tax_rate_details" });
+const line = (amount: number, tax_type = "gst", state: string | null = null) => ({
+  amount, tax_behavior: "exclusive", taxability_reason: "standard_rated", taxable_amount: 4900, type: "tax_rate_details", tax_rate_details: { tax_rate: { id: "txr_a", country: "CA", state, tax_type } },
+});
 const expected = {
   live: false, subscription: "sub_a", customer: "cus_a",
   terms: { price: "price_solo", currency: "usd", amount: 4900, discount: 0 },
@@ -29,16 +31,17 @@ beforeEach(() => { invoice.mockReset(); });
 
 it("a renewal in British Columbia, part paid from the credit balance", async () => {
   invoice.mockResolvedValue(body({
-    total: 5488, total_taxes: [line(245), line(343)], automatic_tax: { enabled: true, status: "complete", disabled_reason: null },
+    total: 5488, total_taxes: [line(245), line(343, "pst", "BC")], automatic_tax: { enabled: true, status: "complete", disabled_reason: null },
     customer_address: { country: "CA", state: "BC", postal_code: "V5Y 1V4", line1: "453 W 12th Ave" },
     starting_balance: -2000, amount_paid: 3488, payments: paid(3488),
   }));
   const read = await client.readInvoice("in_a");
   expect(read).toMatchObject({
     subtotal: 4900, discount: 0, total: 5488, creditUsed: 2000, creditNotes: 0, amountPaid: 3488, collected: 3488,
-    taxes: [{ amount: 245, behavior: "exclusive", reason: "standard_rated" }, { amount: 343, behavior: "exclusive", reason: "standard_rated" }],
+    taxes: [{ amount: 245, behavior: "exclusive", reason: "standard_rated", tax: "CA/gst" }, { amount: 343, behavior: "exclusive", reason: "standard_rated", tax: "CA-BC/pst" }],
     automaticTax: { enabled: true, status: "complete" }, place: { country: "CA", state: "BC" },
   });
+  expect(invoice).toHaveBeenCalledWith("in_a", { expand: ["payments", "total_taxes.tax_rate_details.tax_rate"] });
   expect(JSON.stringify(read)).not.toMatch(/12th Ave|V5Y/);
   expect(checkInvoice(read, expected)).toEqual({ ok: true, settled: true, concern: null });
 });

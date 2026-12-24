@@ -13,7 +13,7 @@ type Any = Record<string, unknown>;
 const S = vi.hoisted(() => ({
   user: null as null | { id: string; email: string }, registrations: [] as Record<string, unknown>[], subs: [] as Record<string, unknown>[], settings: {} as Record<string, unknown>,
   audit: [] as Record<string, unknown>[], rpc: [] as [string, Record<string, unknown>][], order: [] as string[],
-  auditFails: false, down: [] as string[], answer: null as null | (() => never), previewTax: 0, pushed: [] as string[], noStudio: false,
+  auditFails: false, down: [] as string[], answer: null as null | (() => never), previewTax: 0, preview: null as null | [number, string][], pushed: [] as string[], noStudio: false,
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -24,13 +24,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: Record<string, unknown>) => {
       S.rpc.push([fn, args]);
-      if (fn === "owe_hone_tax_notice") return S.down.includes("notices") ? { data: null, error: { code: "57014" } } : { data: true, error: null };
+      if (fn === "owe_hone_tax_start") return S.down.includes("notices") ? { data: null, error: { code: "57014" } } : { data: true, error: null };
       return { data: S.noStudio ? [] : (args.p_attempts as string[]).map((attempt_id, i) => ({ attempt_id, studio_id: "00000000-0000-4000-8000-00000000000" + i, studio_name: "Studio " + "ABCDEFGH"[i] })), error: null };
     },
     from: (table: string) => {
       if (table !== "admin_action_events") throw new Error(table);
       const hidden = new Set<unknown>();
-      const rows = { select: () => rows, eq: () => rows, neq: (_column: string, value: string) => { hidden.add(value); return rows; }, order: () => rows, limit: async (n: number) => S.down.includes("history") ? { data: null, error: { code: "x" } } : { data: [...S.audit].reverse().filter((row) => !hidden.has(row.outcome)).slice(0, n), error: null } };
+      let only: unknown[] | null = null;
+      const rows = { select: () => rows, eq: () => rows, in: (_column: string, values: unknown[]) => { only = values; return rows; }, neq: (_column: string, value: string) => { hidden.add(value); return rows; }, order: () => rows, limit: async (n: number) => S.down.includes("history") ? { data: null, error: { code: "x" } } : { data: [...S.audit].reverse().filter((row) => !hidden.has(row.outcome) && (!only || only.includes(row.action))).slice(0, Math.min(n, 1000)), error: null } };
       return { ...rows, insert: async (row: Record<string, unknown>) => {
         S.order.push("audit:" + row.outcome);
         if (S.auditFails) return { error: { code: "57014" } };
@@ -52,6 +53,10 @@ const registration = (place: string, status: string, from: number, until: number
     : { ca: region ? { type: "province_standard", province_standard: { province: region } } : { type: "standard" } };
   return { id, country, country_options, status, active_from: from, expires_at: until, livemode: false };
 };
+const taxLine = (amount: number, tax: string) => {
+  const [, country, state = null, tax_type] = /^(..)(?:-(.+))?\/(.+)$/.exec(tax)!;
+  return { amount, tax_rate_details: { tax_rate: { country, state, tax_type } } };
+};
 let seq = 0;
 const subscriber = (country: string, state: string, over: { renews?: number; tax?: number; taxOn?: boolean; invoice?: Any; sub?: Any } = {}): Any => {
   const n = String(++seq).padStart(12, "0");
@@ -62,7 +67,7 @@ const subscriber = (country: string, state: string, over: { renews?: number; tax
     id: "sub_" + n, status: "active", livemode: false, cancel_at_period_end: false, cancel_at: null, cancellation_details: null, start_date: at("2026-06-01T00:00:00Z"), billing_cycle_anchor: renews,
     automatic_tax: { enabled: over.taxOn ?? true, disabled_reason: null }, customer: { id: "cus_" + n, address: { country, state } },
     metadata: { hone_attempt_id: "22222222-2222-4222-8222-" + n, hone_user_id: "11111111-1111-4111-8111-111111111111", hone_plan: "solo" },
-    latest_invoice: { id: "in_" + n, status: "paid", automatic_tax: { enabled: true }, total_taxes: [{ amount: over.tax ?? 0 }], last_finalization_error: null, ...over.invoice },
+    latest_invoice: { id: "in_" + n, status: "paid", automatic_tax: { enabled: true }, created: before.getTime() / 1000, total_taxes: [taxLine(over.tax ?? 0, `${country}-${state}/sales_tax`)], last_finalization_error: null, ...over.invoice },
     items: { data: [{ price: { id: "price_testSolo123", currency: "usd", unit_amount: 4900, livemode: false, recurring: { interval: "month", interval_count: 1 } }, quantity: 1, current_period_start: before.getTime() / 1000, current_period_end: renews }] },
     ...over.sub,
   };
@@ -74,7 +79,7 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
   seq = 0;
   Object.assign(S, {
-    user: ADMIN, registrations: [], subs: [], audit: [], rpc: [], order: [], auditFails: false, down: [], previewTax: 0, pushed: [], noStudio: false,
+    user: ADMIN, registrations: [], subs: [], audit: [], rpc: [], order: [], auditFails: false, down: [], previewTax: 0, preview: null, pushed: [], noStudio: false,
     settings: { status: "active", status_details: { active: {} }, livemode: false, defaults: { tax_code: "txcd_10103001", tax_behavior: "inferred_by_currency", provider: "stripe" }, head_office: { address: { country: "US", state: "CO" } } },
   });
   create.mockImplementation(async (params: Any) => { S.order.push("stripe"); const r = { id: "taxreg_new", livemode: false, status: "active", expires_at: null, ...params, active_from: 1 }; S.registrations.push(r); return r; });
@@ -84,7 +89,7 @@ beforeEach(() => {
   vi.spyOn(proto(stripe.tax.registrations), "update").mockImplementation(update);
   vi.spyOn(proto(stripe.tax.settings), "retrieve").mockImplementation((async () => { if (S.down.includes("settings")) throw new Error("away"); return S.settings; }) as never);
   vi.spyOn(proto(stripe.subscriptions), "list").mockImplementation(pages("subscriptions", () => S.subs) as never);
-  vi.spyOn(proto(stripe.invoices), "createPreview").mockImplementation((async ({ subscription }: { subscription: string }) => { if (S.down.includes(subscription)) throw new Error("away"); return { livemode: false, currency: "usd", subtotal: 4900, total: 4900 + S.previewTax, total_taxes: [{ amount: S.previewTax }] }; }) as never);
+  vi.spyOn(proto(stripe.invoices), "createPreview").mockImplementation((async ({ subscription }: { subscription: string }) => { if (S.down.includes(subscription)) throw new Error("away"); return { livemode: false, currency: "usd", subtotal: 4900, total: 4900 + S.previewTax, total_taxes: (S.preview ?? [[S.previewTax, "US-TX/sales_tax"]]).map(([amount, tax]) => taxLine(amount, tax)) }; }) as never);
   vi.spyOn(proto(stripe.invoices), "retrieve").mockImplementation((async (id: string) => {
     const inv = S.subs.map((s) => s.latest_invoice as Any).find((i) => i.id === id)!;
     return { livemode: false, lines: { data: [] }, total_discount_amounts: [], currency: "usd", starting_balance: 0, ending_balance: 0, automatic_tax: { enabled: true, status: "complete" }, ...inv };
@@ -105,7 +110,7 @@ const { startTaxAction, endTaxAction, emailOwnersAction } = await import("@/app/
 const start = (over: Any = {}) => startTaxAction({ request: REQUEST, place: "US-TX", kind: "", day: "now", reason: "Registered in Texas", name: "Texas", ...over } as Parameters<typeof startTaxAction>[0]);
 const end = (over: Any = {}) => endTaxAction({ request: REQUEST, registration: "taxreg_USTXactive", state: "active", day: "now", reason: "Stopped selling there", name: "Texas", ...over } as Parameters<typeof endTaxAction>[0]);
 const lines = (action: string) => S.audit.filter((row) => row.action === action).map((row) => row.outcome);
-const owed = () => S.rpc.filter(([fn]) => fn === "owe_hone_tax_notice").map(([, args]) => String(args.p_subscription).slice(-1)).join("");
+const owed = () => S.rpc.filter(([fn]) => fn === "owe_hone_tax_start").map(([, args]) => String(args.p_subscription).slice(-1)).join("");
 const refusal = (message: string) => () => { throw new Stripe.errors.StripeInvalidRequestError({ type: "invalid_request_error", message }); };
 
 describe("starting to collect", () => {
@@ -199,13 +204,20 @@ describe("starting to collect", () => {
       subscriber("US", "TX", { renews: soon, sub: { cancel_at_period_end: true } }), subscriber("US", "TX", { renews: soon, taxOn: false }),
     ];
     expect(await start()).toEqual({ status: "done" });
-    expect(S.rpc.filter(([fn]) => fn === "owe_hone_tax_notice")).toEqual([["owe_hone_tax_notice", {
-      p_attempt: "22222222-2222-4222-8222-000000000001", p_subscription: "sub_000000000001", p_kind: "tax_start", p_renews_at: "2026-12-28T00:00:00.000Z",
+    expect(S.rpc.filter(([fn]) => fn.startsWith("owe_"))).toEqual([["owe_hone_tax_start", {
+      p_attempt: "22222222-2222-4222-8222-000000000001", p_subscription: "sub_000000000001", p_renews_at: "2026-12-28T00:00:00.000Z", p_taxes: ["US-TX/sales_tax"],
     }]]);
     S.rpc = [];
     S.previewTax = 0;
     expect(await start({ request: REQUEST.replace("4", "6"), place: "US-NY", name: "New York" })).toEqual({ status: "done" });
     expect(S.rpc).toEqual([]);
+  });
+
+  it("emails an owner in British Columbia about PST, who pays GST already", async () => {
+    S.subs = [subscriber("CA", "BC", { renews: at("2026-12-28T00:00:00Z"), invoice: { total_taxes: [taxLine(245, "CA/gst"), taxLine(0, "CA-BC/pst")] } })];
+    S.preview = [[245, "CA/gst"], [343, "CA-BC/pst"]];
+    expect(await start({ place: "CA-BC", name: "British Columbia" })).toEqual({ status: "done" });
+    expect(S.rpc.filter(([fn]) => fn.startsWith("owe_")).map(([, args]) => args.p_taxes)).toEqual([["CA-BC/pst"]]);
   });
 });
 
@@ -216,6 +228,7 @@ describe("while billing is switched off", () => {
     for (const name of ["HONE_BILLING_RUNTIME_ENABLED", "HONE_SELF_SERVE_CHECKOUT_ENABLED"]) vi.stubEnv(name, "false");
     vi.stubEnv("HONE_BILLING_ACCEPTANCE_EMAILS", "");
   };
+  const STILL_STARTS = "Stripe still begins a planned start on its day, and no owner is emailed.";
   const calls = () => [create, update, stripe.tax.registrations.list, stripe.tax.settings.retrieve, stripe.subscriptions.list, stripe.invoices.createPreview, stripe.invoices.retrieve].flatMap((fn) => vi.mocked(fn as never as typeof create).mock.calls);
 
   it("a live key alone starts and ends nothing, and Stripe is not even asked", async () => {
@@ -238,6 +251,16 @@ describe("while billing is switched off", () => {
     expect(rows("Where Hone collects")).toEqual([["Texas", "Sales tax", "Since November 2, 2026", "1 studio, 0 charged tax"]]);
     expect(rows("To correct")[0]).toContain("Billing is switched off here, so Hone does not turn it on and emails nobody.");
     expect(doc.querySelector('a[href^="/admin/taxes/"]')).toBeNull();
+    expect(text).not.toContain(STILL_STARTS);
+  });
+
+  it("the page warns that a planned start still begins", async () => {
+    switchOff();
+    S.settings.livemode = true;
+    S.registrations = [{ ...registration("CA-SK", "scheduled", at("2027-02-01T06:00:00Z")), livemode: true }];
+    expect((await page()).text).toContain(STILL_STARTS);
+    vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
+    expect((await page()).text).not.toContain(STILL_STARTS);
   });
 
   it("the pages behind the buttons show the same sentence and no form, without asking Stripe", async () => {
@@ -290,6 +313,14 @@ describe("the emails before the first tax", () => {
     expect(after.rows("History").map((row) => row[0])).toEqual(["Start in Texas, from now"]);
   });
 
+  it("stay on the page however many changes elsewhere come after them", async () => {
+    S.down = ["notices"];
+    expect(await start()).toEqual({ status: "unannounced" });
+    S.down = [];
+    S.audit.push(...Array.from({ length: 300 }, (_, i) => ({ ...S.audit[0], action: "tax_collection_ended", outcome: "succeeded", target_id: "US-NY", request_id: "r" + i })));
+    expect((await page()).text).toContain(waiting);
+  });
+
   it("a new try is refused for anyone else, for a place Stripe does not take, and where nothing is collected", async () => {
     expect(await emailOwnersAction({ request: REQUEST, place: "US-TX" })).toEqual({ status: "changed" });
     expect(await emailOwnersAction({ request: REQUEST, place: "US-OR" })).toEqual({ status: "changed" });
@@ -340,11 +371,26 @@ describe("a renewal close to the start", () => {
   });
 
   it("is refused while the invoice of a renewal is still a draft, because Stripe would add the tax to it", async () => {
-    S.subs = [renewing(at("2027-01-24T07:00:00Z"), { invoice: { status: "draft" } })];
+    S.subs = [renewing(at("2027-01-24T07:00:00Z"), { invoice: { status: "draft", created: now - 1800 } })];
+    expect(await start()).toEqual({ status: "soon", day: "2026-12-25" });
+    expect(await start({ day: "2026-12-25" })).toEqual({ status: "done" });
+    S.registrations = [];
+    create.mockClear();
     expect(await start()).toEqual({ status: "soon", day: "2026-12-25" });
     expect(create).not.toHaveBeenCalled();
     S.subs = [renewing(at("2027-01-24T07:00:00Z"))];
     expect(await start()).toEqual({ status: "done" });
+  });
+
+  it.each([
+    ["Stripe could not finish", { created: now - 600, last_finalization_error: { code: "tax_calculation_failed" } }], ["is still a draft long after the renewal", { created: now - 3 * hour }],
+  ])("no start at all while an invoice %s, because it could carry the tax whenever it is finished", async (_what, invoice) => {
+    S.subs = [renewing(at("2027-01-20T00:00:00Z"), { invoice: { status: "draft", ...invoice } })];
+    for (const day of ["now", "2026-12-25", "2027-03-14"]) expect(await start({ day })).toEqual({ status: "draft" });
+    expect([create.mock.calls, S.audit, S.rpc]).toEqual([[], [], []]);
+    expect((await page()).rows("To correct").map((row) => row.slice(0, 2))).toEqual([["Studio A", "Stripe could not finish the last invoice, so nobody was charged. Open it to see why."]]);
+    S.subs = [renewing(at("2027-01-20T00:00:00Z"), { invoice: { status: "draft", ...invoice, automatic_tax: { enabled: false } } })];
+    expect(await start({ day: "2026-12-25" })).toEqual({ status: "done" });
   });
 
   it("is refused less than 2 hours after a renewal, now, on the day of the next one and months later, but not after a purchase", async () => {
@@ -433,7 +479,7 @@ describe("the overview", () => {
   it("with no entry it says that no tax is collected, and names each invoice that needs a correction", async () => {
     S.subs = [
       subscriber("US", "TX", { taxOn: false }), subscriber("US", "TX", { invoice: { status: "draft", last_finalization_error: { code: "customer_tax_location_invalid" } } }),
-      subscriber("US", "TX", { invoice: { automatic_tax: { enabled: false } } }), subscriber("US", "TX", { invoice: { status: "draft" } }), subscriber("US", "TX"),
+      subscriber("US", "TX", { invoice: { automatic_tax: { enabled: false } } }), subscriber("US", "TX", { invoice: { status: "draft", created: NOW.getTime() / 1000 - 1800 } }), subscriber("US", "TX"),
       subscriber("US", "TX", { sub: { metadata: {}, automatic_tax: { enabled: false } } }),
     ];
     const { doc, text, rows } = await page();

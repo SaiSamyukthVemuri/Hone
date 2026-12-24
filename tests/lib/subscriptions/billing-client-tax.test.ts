@@ -78,21 +78,25 @@ it.each([
   expect(await client.readNoticeInvoice("in_1")).toMatchObject({ amountPaid: amounts.amount_paid, credit, total: 5537, tax: 637 });
 });
 
-it("reads the next invoice of one subscription, with every tax added up", async () => {
+const rated = (amount: number, tax_type: string, state: string | null = null) => ({ amount, tax_behavior: "exclusive", taxability_reason: "standard_rated", tax_rate_details: { tax_rate: { country: "CA", state, tax_type } } });
+const named = { behavior: "exclusive", reason: "standard_rated" };
+it("reads the next invoice of one subscription, with the place and type of every tax", async () => {
   preview.mockResolvedValue({
     livemode: false, customer: { id: "cus_1" }, parent: { subscription_details: { subscription: "sub_1" } }, currency: "usd",
-    subtotal: 4900, total: 5488, total_taxes: [{ amount: 245 }, { amount: 343 }],
+    subtotal: 4900, total: 5488, total_taxes: [rated(245, "gst"), rated(343, "pst", "BC"), { ...rated(0, "sales_tax"), tax_rate_details: { tax_rate: "txr_not_expanded" } }],
   });
   expect(await client.readRenewalPreview("sub_1")).toEqual({
-    live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, tax: 588, total: 5488,
+    live: false, customer: "cus_1", subscription: "sub_1", currency: "usd", subtotal: 4900, total: 5488,
+    taxes: [{ ...named, amount: 245, tax: "CA/gst" }, { ...named, amount: 343, tax: "CA-BC/pst" }, { ...named, amount: 0, tax: null }],
   });
-  expect(preview).toHaveBeenCalledWith({ subscription: "sub_1" });
+  expect(preview).toHaveBeenCalledWith({ subscription: "sub_1", expand: ["total_taxes.tax_rate_details.tax_rate"] });
 });
 
-it("reads the tax of the invoice before a given one, and says when there is none", async () => {
-  list.mockResolvedValueOnce({ data: [{ total_taxes: [{ amount: 637 }] }] }).mockResolvedValueOnce({ data: [{ total_taxes: null }] }).mockResolvedValueOnce({ data: [] });
-  expect([await client.taxOfInvoiceBefore("sub_1", 100), await client.taxOfInvoiceBefore("sub_1", 100), await client.taxOfInvoiceBefore("sub_1", 100)]).toEqual([637, 0, null]);
-  expect(list).toHaveBeenCalledWith({ subscription: "sub_1", created: { lt: 100 }, limit: 1 });
+it("reads the taxes of the invoice before a given one, and says when there is none", async () => {
+  list.mockResolvedValueOnce({ data: [{ total_taxes: [rated(637, "hst")] }] }).mockResolvedValueOnce({ data: [{ total_taxes: null }] }).mockResolvedValueOnce({ data: [] });
+  const before = () => client.taxesOfInvoiceBefore("sub_1", "in_2");
+  expect([await before(), await before(), await before()]).toEqual([[{ ...named, amount: 637, tax: "CA/hst" }], [], null]);
+  expect(list).toHaveBeenCalledWith({ subscription: "sub_1", starting_after: "in_2", limit: 1, expand: ["data.total_taxes.tax_rate_details.tax_rate"] });
 });
 
 it("reads the subscriptions of a customer with the reason tax is off", async () => {
