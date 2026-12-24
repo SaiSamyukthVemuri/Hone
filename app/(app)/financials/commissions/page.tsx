@@ -25,7 +25,7 @@ export default async function CommissionsPage({ searchParams }: { searchParams: 
   if (!page) return <OwnerOnly />;
   const { studio, source, book, team, services, names } = page;
   const f = readFilters(await searchParams, source.today, { practitioners: team.map((p) => p.id), services: services.map((s) => s.id) });
-  const notSetUp = new Set(team.filter((p) => p.active && !source.agreements.some((a) => a.practitioner_id === p.id)).map((p) => p.id));
+  const notSetUp = new Set(team.filter((p) => p.active && !source.agreements.some((a) => a.practitioner_id === p.id || a.practitioner_id === null)).map((p) => p.id));
   const waiting = new Set(book.reviews.filter((r) => r.reason !== "no_agreement" || !notSetUp.has(r.practitioner ?? "")).map((r) => r.visit)).size;
   const all = currencies(source, book);
   const byId = new Map(source.statements.map((s) => [s.id, s]));
