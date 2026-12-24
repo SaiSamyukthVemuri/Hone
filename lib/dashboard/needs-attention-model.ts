@@ -51,6 +51,7 @@ export type UnpaidVisit = {
   clientName: string;
   endsAt: string;
   balance: { kind: "owed" | "unavailable" };
+  secondPaymentBlocked?: boolean;
 };
 
 export type AttentionItem = {
@@ -398,8 +399,7 @@ export function buildNeedsAttention(input: {
       label: u.balance.kind === "owed" ? "Visit not fully paid" : "Payment could not be checked",
       detail: null,
       href: `/calendar/${u.appointmentId}`,
-      actionLabel: "Collect",
-      checkoutAppointmentId: u.appointmentId,
+      ...(u.secondPaymentBlocked ? { actionLabel: "Open appointment" } : { actionLabel: "Collect", checkoutAppointmentId: u.appointmentId }),
       stamp: u.balance.kind === "owed" ? "owed" : null,
     });
   }
