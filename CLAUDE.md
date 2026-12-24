@@ -47,6 +47,9 @@ proposal, never authority**.
 Before you plan, change, delegate or review anything a person sees, read
 `.claude/skills/hone-design/SKILL.md` and follow it. Backend-only work skips it.
 
+Before you plan how to prove a change, and before you report it done, read
+`.claude/skills/verify/SKILL.md` and follow it, sized to the risk.
+
 ---
 
 ## 1. The delivery sequence — verify the COMMITTED tree, not the working tree

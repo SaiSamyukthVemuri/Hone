@@ -8,6 +8,9 @@ task; do not require the operator to repeat a slash command.
 Before you plan, change or review anything a person sees, read
 [the Hone design skill](.claude/skills/hone-design/SKILL.md).
 
+Before you plan how to prove a change, and before you report it done, read
+[the verification skill](.claude/skills/verify/SKILL.md).
+
 `ENGINEERING_STANDARDS.md`, `DESIGN.md`, repository delivery rules, and the
 operator's current authorization take precedence over upstream defaults.
 

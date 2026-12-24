@@ -81,6 +81,9 @@ with upstream defaults. Apply these adaptations before executing a playbook:
 - **Proof.** Use Hone's existing unit, component, DB, browser, and provider-fake
   harnesses. Do not generate a competing verification framework. Check the
   committed artifact before publishing with `npm run verify:prepush`.
+  `.claude/skills/verify/SKILL.md` says how: it is Hone's form of pstack's "Prove
+  it works". Read it when planning the proof, before any completion report and
+  after a compaction, and name it in every engineering brief.
 - **Delegation and models.** Follow the host's delegation policy and available
   tool schemas. Preserve explicitly configured model choices. Without a valid
   configuration, inherit the session model rather than inventing model IDs or
