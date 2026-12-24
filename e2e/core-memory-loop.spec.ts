@@ -10,6 +10,8 @@ import {
   type E2eSeed,
 } from "./helpers/seed";
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
+import { showOverview } from "./helpers/overview";
+import { openVisit, visitRows } from "./helpers/today-row";
 test.describe.configure({ mode: "serial" });
 let seed: E2eSeed;
 let clientId: string;
@@ -74,7 +76,8 @@ test("core memory loop: booking to next-appointment memory", async ({
   await test.step("practitioner logs in via REAL magic link", async () => {
     await loginAsOwner(page, seed);
   });
-  await test.step("dashboard renders snapshot + charted-24h card", async () => {
+  await test.step("dashboard overview renders snapshot + charted-24h card", async () => {
+    await showOverview(page);
     await expect(page.getByText("Charted within 24h").first()).toBeVisible();
     await expect(
       page.getByText("No recent completed sessions yet.").first(),
@@ -164,9 +167,10 @@ test("core memory loop: booking to next-appointment memory", async ({
     await expect(
       page.getByRole("heading", { name: "Today", exact: true }),
     ).toBeVisible({ timeout: 20_000 });
-    await expect(
-      page.getByTestId("dashboard-prep-remember"),
-    ).toHaveText("From last visit, for today E2E caution: shorter intervals next visit");
+    const remember = page.getByTestId("dashboard-prep-remember");
+    await expect(remember).toHaveText("From last visit, for this visit E2E caution: shorter intervals next visit");
+    await openVisit(visitRows(page).filter({ has: remember }));
+    await expect(remember).toBeVisible();
     await expect(
       page.getByRole("heading", { name: "Daily prep brief" }),
     ).toHaveCount(0);
