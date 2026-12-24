@@ -61,6 +61,20 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(text()).toContain("Electrolysis (Hone Statements)");
   });
 
+  it("names both date ranges it compares, with equal days while the period is running", async () => {
+    mount();
+    expect(text()).toContain("Changes compare Dec 1 to 18, 2026 with Nov 1 to 18, 2026.");
+    await click(button("Year over year"));
+    expect(text()).toContain("Dec 1 to 18, 2026 against Dec 1 to 18, 2025:");
+    expect(text()).toContain("The Dec 2025 bar covers Dec 1 to 18, 2025.");
+    await tab("Profit and loss");
+    expect(host!.querySelector("thead")!.textContent).toContain("Same days last yearDec 1 to 18, 2025");
+    setValue(host!.querySelector("#pf-period") as HTMLSelectElement, "last-month");
+    expect(host!.querySelector("thead")!.textContent).toContain("Same period last yearNov 1 to 30, 2025");
+    await tab("Overview");
+    expect(text()).toContain("Changes compare Nov 1 to 30, 2026 with Oct 1 to 31, 2026.");
+  });
+
   it("keeps Add expense and Add receipt on every tab", async () => {
     mount();
     for (const t of ["Profitability", "Expenses", "Profit and loss", "Budgets", "Export for accountant"]) {

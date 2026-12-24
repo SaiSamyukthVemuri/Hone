@@ -4,7 +4,8 @@ import { useState } from "react";
 
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
-import { columnLabel, money, percentFromBp } from "@/lib/practice-finance/format";
+import { columnLabel, money, percentFromBp, rangeText } from "@/lib/practice-finance/format";
+import { sameLastYear } from "@/lib/practice-finance/period";
 import { BOTTOM_LINE_LABEL, type PnlColumn, type ProfitAndLossResult } from "@/lib/practice-finance/profit-and-loss";
 
 import { Notice } from "./bits";
@@ -55,7 +56,7 @@ export function ProfitLossPanel({ result, lastYear, taxLabel, onDrill }: { resul
               {cols.map((c) => (
                 <th key={c.key} scope="col" className="px-3 py-2 text-right font-medium">{columnLabel(c)}</th>
               ))}
-              {ly ? <th scope="col" className="px-3 py-2 text-right font-medium text-fg-muted">Same period last year</th> : null}
+              {ly ? <th scope="col" className="px-3 py-2 text-right font-medium text-fg-muted">{ly.end === sameLastYear(pnl.period).end ? "Same period last year" : "Same days last year"}<span className="block text-xs font-normal">{rangeText(ly)}</span></th> : null}
             </tr>
           </thead>
           <tbody>

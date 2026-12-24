@@ -13,7 +13,7 @@ import type { PracticeExpense, TaxPolicy } from "@/lib/practice-finance/expense"
 import type { ExternalIncome } from "@/lib/practice-finance/income";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { buildOverview } from "@/lib/practice-finance/overview";
-import { monthEnd, monthStart, periodFor, sameLastYear, type PeriodPreset } from "@/lib/practice-finance/period";
+import { comparisonFor, monthEnd, monthStart, periodFor, type PeriodPreset } from "@/lib/practice-finance/period";
 import { buildProfitability, DEFAULT_ASSUMPTIONS, type Assumptions } from "@/lib/practice-finance/profitability";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { hasUnpostedExpenses, type RecurringExpense } from "@/lib/practice-finance/recurring";
@@ -81,12 +81,13 @@ export function PracticeFinanceApp({ data, api, initialTab = "overview" }: { dat
   const reportsPaused = currencyCheck.status !== "ok";
   const base = useMemo(() => ({ currency, revenue: data.revenue, expenses, categories, income }), [currency, data.revenue, expenses, categories, income]);
 
-  const overview = useMemo(() => buildOverview({ ...base, period, trendMonths: data.months }), [base, period, data.months]);
+  const overview = useMemo(() => buildOverview({ ...base, period, asOf: { preset, todayLocal: data.todayLocal }, trendMonths: data.months }), [base, period, preset, data.todayLocal, data.months]);
   const pnl = useMemo(() => buildProfitAndLoss({ ...base, period }), [base, period]);
   const lastYear = useMemo(() => {
-    const r = buildProfitAndLoss({ ...base, period: sameLastYear(period) });
-    return r.ok ? r : null;
-  }, [base, period]);
+    const compared = comparisonFor(preset, period, data.todayLocal);
+    const r = compared && buildProfitAndLoss({ ...base, period: compared.lastYear });
+    return r?.ok ? r : null;
+  }, [base, period, preset, data.todayLocal]);
   const profitability = useMemo(() => {
     const rev = revenueForPeriod(data.revenue, period);
     if (!pnl.ok || !rev.ok) return null;

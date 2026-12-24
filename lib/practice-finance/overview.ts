@@ -1,18 +1,19 @@
 import type { CategorySet } from "./categories";
 import type { PracticeExpense } from "./expense";
 import { incomeForPeriod, type ExternalIncome } from "./income";
-import { monthEnd, monthStart, previousPeriod, sameLastYear, type Period } from "./period";
+import { comparisonFor, finishedComparison, monthEnd, monthStart, type Comparison, type Period, type PeriodPreset } from "./period";
 import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
 import { practitionerKey } from "./profitability";
 import type { RevenueBook } from "./revenue";
 
-export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null };
+export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null; readonly lastYear: Period };
 
 export type Overview =
   | { readonly ok: false; readonly reason: "revenue_unavailable" | "partial_month_unsupported"; readonly months: readonly string[] }
   | {
       readonly ok: true;
       readonly current: PnlColumn;
+      readonly compared: Comparison | null;
       readonly previous: PnlColumn | null;
       readonly lastYear: PnlColumn | null;
       readonly revenueChangeBp: number | null;
@@ -29,7 +30,7 @@ export type Overview =
       readonly unresolvedPayments: number;
     };
 
-export type OverviewInput = { currency: string; period: Period; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
+export type OverviewInput = { currency: string; period: Period; asOf?: { preset: PeriodPreset; todayLocal: string }; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
 
 // Constraint: a comparison is shown only when both periods have the same bottom-line basis (tax separated or not).
 export function buildOverview(input: OverviewInput): Overview {
@@ -38,9 +39,10 @@ export function buildOverview(input: OverviewInput): Overview {
   if (!cur.ok) return cur;
   const c = cur.total;
   const same = (r: ProfitAndLossResult) => (r.ok && r.total.bottomLineKind === c.bottomLineKind ? r.total : null);
-  const prev = same(pnl(previousPeriod(input.period)));
-  const ly = same(pnl(sameLastYear(input.period)));
-  const net = c.netRevenueCents;
+  const compared = input.asOf ? comparisonFor(input.asOf.preset, input.period, input.asOf.todayLocal) : finishedComparison(input.period);
+  const elapsed = compared && same(pnl(compared.current));
+  const prev = elapsed && same(pnl(compared.previous));
+  const ly = elapsed && same(pnl(compared.lastYear));
   const visits = cur.revenue.visits;
   const minutes = cur.entriesComplete ? cur.revenue.treatmentMinutes : null;
   const statementNetExTax = c.statementNetCents - (cur.revenue.taxCollectedCents ?? 0);
@@ -57,12 +59,13 @@ export function buildOverview(input: OverviewInput): Overview {
     .reduce((a, e) => a + e.netCollectedCents - (taxKnown ? e.taxCollectedCents ?? 0 : 0), 0);
   const treatmentNet = statementNetExTax - feesNet;
   const trend = input.trendMonths.map((m): TrendPoint => {
-    const r = pnl({ start: monthStart(m), end: monthEnd(m) });
-    const lyMonth = `${Number(m.slice(0, 4)) - 1}${m.slice(4)}`;
-    const l = pnl({ start: monthStart(lyMonth), end: monthEnd(lyMonth) });
+    const month = { start: monthStart(m), end: monthEnd(m) };
+    const r = pnl(month);
+    const { lastYear } = (input.asOf && comparisonFor("this-month", month, input.asOf.todayLocal)) ?? finishedComparison(month);
+    const l = pnl(lastYear);
     return r.ok
-      ? { month: m, taxSeparated: r.total.taxCollectedCents !== null, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null }
-      : { month: m, taxSeparated: false, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null };
+      ? { month: m, taxSeparated: r.total.taxCollectedCents !== null, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null, lastYear }
+      : { month: m, taxSeparated: false, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null, lastYear };
   });
   const spending = [...c.operating, ...(c.processingFeesCents !== 0 ? [{ key: "processing_fees", label: c.feeLabel ?? "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents !== 0).sort((a, b) => b.cents - a.cents);
   const income = [
@@ -73,12 +76,13 @@ export function buildOverview(input: OverviewInput): Overview {
   return {
     ok: true,
     current: c,
+    compared,
     previous: prev,
     lastYear: ly,
-    revenueChangeBp: prev ? changeBp(net, prev.netRevenueCents) : null,
-    expensesChangeBp: prev ? changeBp(spendingCents(c), spendingCents(prev)) : null,
-    bottomLineChangeBp: prev ? changeBp(c.bottomLineCents, prev.bottomLineCents) : null,
-    revenueYoyBp: ly ? changeBp(net, ly.netRevenueCents) : null,
+    revenueChangeBp: elapsed && prev ? changeBp(elapsed.netRevenueCents, prev.netRevenueCents) : null,
+    expensesChangeBp: elapsed && prev ? changeBp(spendingCents(elapsed), spendingCents(prev)) : null,
+    bottomLineChangeBp: elapsed && prev ? changeBp(elapsed.bottomLineCents, prev.bottomLineCents) : null,
+    revenueYoyBp: elapsed && ly ? changeBp(elapsed.netRevenueCents, ly.netRevenueCents) : null,
     visits: cur.entriesComplete ? visits : null,
     averageVisitCents: cur.entriesComplete && visits > 0 ? Math.round(treatmentNet / visits) : null,
     revenuePerTreatmentHourCents: minutes !== null && minutes > 0 ? Math.round((treatmentNet * 60) / minutes) : null,
