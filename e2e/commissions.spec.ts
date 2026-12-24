@@ -3,21 +3,22 @@ import { expect, test, type Page, type TestInfo } from "@playwright/test";
 import { Client } from "pg";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
 import { E2E_DB_URL } from "./helpers/local-env";
-import { seedE2eStudio, seedNoStudioAuthUser, type E2eSeed } from "./helpers/seed";
+import { expectPathRefused, signInWithMagicLink } from "./helpers/desk";
+import { seedE2eStudio, seedNoStudioAuthUser, sql, type E2eSeed } from "./helpers/seed";
 
 // The same made-up studio Sam tests on Kappa (scripts/ops/commission-test-studio.sql), driven through the real screens.
 let seed: E2eSeed;
-let member: string;
+let member: string, second: string, desk: string;
 test.describe.configure({ mode: "serial" });
 test.beforeAll(async () => {
   seed = await seedE2eStudio();
-  member = (await seedNoStudioAuthUser()).email;
+  [member, second, desk] = [(await seedNoStudioAuthUser()).email, (await seedNoStudioAuthUser()).email, (await seedNoStudioAuthUser()).email];
   const db = new Client({ connectionString: E2E_DB_URL });
   await db.connect();
   try {
     await db.query("set hone.throwaway_database = 'yes'");
     await db.query(readFileSync("scripts/ops/commission-test-studio.sql", "utf8"));
-    await db.query("select pg_temp.commission_test_studio($1, $2, $3)", [seed.ownerEmail, member, seed.studioId]);
+    await db.query("select pg_temp.commission_test_studio($1, $2, $3, $4, $5)", [seed.ownerEmail, member, seed.studioId, second, desk]);
   } finally {
     await db.end();
   }
@@ -123,6 +124,38 @@ test("a practitioner sees their own earnings and nothing of anyone else's", asyn
   await page.goto("/financials/commissions");
   await expect(page.getByText("Only the studio owner can see commissions.")).toBeVisible();
   expect((await page.request.get("/financials/commissions/export.csv")).status()).toBe(403);
+});
+
+test("the second practitioner sees only their own too, and no statement of a colleague", async ({ page }, info) => {
+  const [avas] = await sql<{ id: string }>(`select s.id from public.commission_statements s join public.practitioners p on p.id = s.practitioner_id where s.studio_id = $1 and p.display_name = 'Ava Test' limit 1`, [seed.studioId]);
+  await loginByMagicLink(page, second);
+  await page.goto("/earnings");
+  await expect(page.getByRole("heading", { name: "My earnings" })).toBeVisible();
+  await expect(page.getByRole("main")).not.toContainText(/Ava Test|Cleo Test|Sample Client|pool/i);
+  await shot(page, info, "own-earnings-second");
+  await page.goto(`/earnings/statements/${avas.id}`);
+  await expect(page.locator("body")).not.toContainText(/Ava Test|\$156\.00|\$240\.00/);
+  expect((await page.request.get(`/financials/commissions/statements/${avas.id}/export.csv`)).status()).not.toBe(200);
+});
+
+test("the front desk is refused", async ({ page }) => {
+  await signInWithMagicLink(page, desk);
+  await page.waitForURL(/\/desk(?:\?|$)/);
+  for (const path of ["/financials/commissions", "/financials/commissions/review", "/settings/team/commissions", "/earnings"]) await expectPathRefused(page, path);
+  const file = await page.request.get("/financials/commissions/export.csv");
+  expect(await file.text()).not.toMatch(/Ava Test|Ben Test|Cleo Test/);
+});
+
+test("another studio's owner, with commissions on, gets nothing of this studio", async ({ page }) => {
+  const other = await seedE2eStudio();
+  await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('commissions', $1) on conflict do nothing`, [other.studioId]);
+  const [any] = await sql<{ id: string; practitioner_id: string }>(`select id, practitioner_id from public.commission_statements where studio_id = $1 limit 1`, [seed.studioId]);
+  await loginAsOwner(page, other);
+  for (const path of ["/financials/commissions", `/financials/commissions/${any.practitioner_id}`, `/financials/commissions/statements/${any.id}`, "/settings/team/commissions"]) {
+    await page.goto(path);
+    await expect(page.locator("body")).not.toContainText(/Ava Test|Ben Test|Cleo Test|Sample Client/);
+  }
+  expect((await page.request.get(`/financials/commissions/statements/${any.id}/export.csv`)).status()).not.toBe(200);
 });
 
 test("the pages fit a phone", async ({ page }, info) => {

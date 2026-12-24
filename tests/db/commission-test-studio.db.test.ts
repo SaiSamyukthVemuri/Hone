@@ -8,13 +8,15 @@ import { byPerson, nextPeriod } from "@/lib/commissions/report";
 import { asUser, closePool, resolveLocalDbUrl } from "./helpers/harness";
 
 let studio: string, source: Source, names: Map<string, string>;
-const owner = randomUUID(), member = randomUUID();
+const owner = randomUUID(), member = randomUUID(), second = randomUUID(), desk = randomUUID();
+const make = `select pg_temp.commission_test_studio($1, $2, p_second_email => $3, p_desk_email => $4) as id`;
+const people = [owner, member, second, desk].map((id) => `${id}@harness.local`);
 const pool = new Pool({ connectionString: resolveLocalDbUrl(), max: 1 });
 beforeAll(async () => {
-  for (const id of [owner, member]) await pool.query(`insert into auth.users (id, email) values ($1, $2)`, [id, `${id}@harness.local`]);
+  for (const id of [owner, member, second, desk]) await pool.query(`insert into auth.users (id, email) values ($1, $2)`, [id, `${id}@harness.local`]);
   await pool.query(`set hone.throwaway_database = 'yes'`);
   await pool.query(readFileSync("scripts/ops/commission-test-studio.sql", "utf8"));
-  studio = (await pool.query(`select pg_temp.commission_test_studio($1, $2) as id`, [`${owner}@harness.local`, `${member}@harness.local`])).rows[0].id;
+  studio = (await pool.query(make, people)).rows[0].id;
   source = (await asUser(owner, (q) => q(`select public.commission_source($1, false) as s`, [studio]))).rows[0].s;
   names = new Map((await pool.query(`select id, display_name from public.practitioners where studio_id = $1`, [studio])).rows.map((r) => [r.display_name, r.id]));
 }, 60_000);
@@ -47,6 +49,14 @@ describe("the made-up commission studio (scripts/ops/commission-test-studio.sql)
     expect(totals(source, book, "cad", null, ava).outstanding).toBe(24000 + 33400);
     expect(byPerson(source, book, "cad", book.entries, { start: "2000-01-01", end: "2100-01-01" })).toHaveLength(3);
   });
+  it("signs in two practitioners and the front desk, waives one visit, and holds no address a message could go to", async () => {
+    const one = async (q: string) => (await pool.query(q, [studio])).rows[0].n;
+    expect((await pool.query(`select user_id from public.practitioners where studio_id = $1 and role = 'practitioner' and user_id is not null order by display_name`, [studio])).rows.map((r) => r.user_id)).toEqual([member, second]);
+    expect((await pool.query(`select user_id, active from public.studio_receptionists where studio_id = $1`, [studio])).rows).toEqual([{ user_id: desk, active: true }]);
+    expect(await one(`select count(*)::int as n from public.appointment_settlements where studio_id = $1 and method = 'waived'`)).toBe(1);
+    expect(await one(`select count(*)::int as n from public.clients where studio_id = $1 and (email is not null or phone is not null)`)).toBe(0);
+    for (const who of [member, second, desk]) expect((await asUser(who, (q) => q(`select public.commission_source($1, false) as s`, [studio]))).rows[0].s).toBeNull();
+  });
   it("lets the owner close Ben's last month next", () => {
     const book = openBook(source);
     const ben = names.get("Ben Test")!;
@@ -69,17 +79,23 @@ describe("the made-up commission studio (scripts/ops/commission-test-studio.sql)
     expect((await pool.query(`select count(*)::int as n from public.session_audit where session_id = $1`, [session])).rows[0].n).toBe(0);
     expect((await pool.query(`select current_setting('session_replication_role') as r`)).rows[0].r).toBe("origin");
     expect((await pool.query(`select pg_temp.remove_commission_test_studio() as r`)).rows[0].r).toBe("nothing to remove");
-    studio = (await pool.query(`select pg_temp.commission_test_studio($1, $2) as id`, [`${owner}@harness.local`, `${member}@harness.local`])).rows[0].id;
+    studio = (await pool.query(make, people)).rows[0].id;
     expect(studio).toBeTruthy();
   });
-  it("refuses a database with real card payments", async () => {
+  it("refuses a database with real card payments, and only those: a live-looking row without a Stripe payment id is demo history", async () => {
     const c = await pool.connect();
     try {
       await c.query("begin");
       await c.query("set local hone.throwaway_database = 'no'");
       await c.query("set local session_replication_role = replica");
       await c.query(`insert into public.payment_charge_attempts (studio_id, charge_reason, client_id, session_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode, stripe_account_id)
-        select $1, 'session_payment', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 100, 'cad', 'succeeded', true, 'acct_synthetic'`, [studio]);
+        select $1, 'session_payment', gen_random_uuid(), gen_random_uuid(), gen_random_uuid(), 100, 'cad', 'succeeded', true, 'acct_synthetic'`, [randomUUID()]);
+      await c.query(`update public.payment_charge_attempts set stripe_payment_intent_id = null where stripe_livemode`);
+      await c.query("select pg_temp.remove_commission_test_studio()");
+      expect((await c.query(make, people)).rows[0].id).toBeTruthy();
+      await c.query("select pg_temp.remove_commission_test_studio()");
+      await c.query("set local session_replication_role = replica");
+      await c.query(`update public.payment_charge_attempts set stripe_payment_intent_id = 'pi_synthetic_' || id where stripe_livemode and status = 'succeeded'`);
       await expect(c.query(`select pg_temp.commission_test_studio($1)`, [`${owner}@harness.local`])).rejects.toThrow(/real card payments/);
     } finally {
       await c.query("rollback");

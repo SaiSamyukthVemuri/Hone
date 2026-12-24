@@ -1,20 +1,22 @@
 -- A made-up studio for trying commission tracking on Kappa, and the same data the browser tests use. Every name, visit and
 -- payment is invented. Nothing here reaches Stripe, and no email or text is sent.
 --
--- It only adds one studio. It refuses to run in a database that has ever taken a real card payment, so it cannot run in
--- production, and it refuses an owner or a practitioner who has no sign-in yet.
+-- It only adds one studio. It refuses to run in a database that has ever taken a real card payment (live, succeeded and with
+-- a Stripe payment id; Kappa's demo history has no such id), so it cannot run in production. It refuses anyone who has no
+-- sign-in yet.
 --
---   select pg_temp.commission_test_studio('owner@example.test', 'practitioner@example.test');
+--   select pg_temp.commission_test_studio('owner@example.test', 'ava@example.test', p_second_email => 'ben@example.test', p_desk_email => 'desk@example.test');
 --
 -- Use sign-ins made for testing: anyone who already belongs to a studio is asked which one to open at their next sign-in.
 -- owner_email signs in and sees everything. member_email (optional) signs in as Ava and sees only Ava's earnings.
+-- second_email (optional) signs in as Ben and sees only Ben's. desk_email (optional) signs in at the front desk and sees none.
 -- To take it away again: select pg_temp.remove_commission_test_studio(); It removes that one studio's rows and nothing else.
 -- To only hide it: take the studio out of the commissions rollout in Admin.
-create or replace function pg_temp.commission_test_studio(p_owner_email text, p_member_email text default null, p_studio uuid default null) returns uuid
+create or replace function pg_temp.commission_test_studio(p_owner_email text, p_member_email text default null, p_studio uuid default null, p_second_email text default null, p_desk_email text default null) returns uuid
 language plpgsql as $seed$
 declare
   studio uuid := coalesce(p_studio, gen_random_uuid());
-  owner_user uuid; member_user uuid;
+  owner_user uuid; member_user uuid; second_user uuid; desk_user uuid;
   owner_id uuid; ava uuid; ben uuid; cleo uuid;
   long_service uuid; short_service uuid; laser_service uuid;
   zone text := 'America/Toronto';
@@ -22,7 +24,7 @@ declare
   people uuid[]; clients uuid[] := '{}'; c uuid; v uuid; pay uuid; bill uuid; st uuid; r record; ag uuid; src jsonb; lines jsonb; word text;
 begin
   -- Test suites leave live-looking rows in throwaway databases, so they alone switch this check off for their session.
-  if coalesce(current_setting('hone.throwaway_database', true), '') <> 'yes' and exists (select 1 from public.payment_charge_attempts where stripe_livemode and status = 'succeeded') then
+  if coalesce(current_setting('hone.throwaway_database', true), '') <> 'yes' and exists (select 1 from public.payment_charge_attempts where stripe_livemode and status = 'succeeded' and stripe_payment_intent_id is not null) then
     raise exception 'This database has real card payments. The test studio is for Kappa and local databases only.';
   end if;
   select id into owner_user from auth.users where lower(email) = lower(p_owner_email);
@@ -30,6 +32,14 @@ begin
   if p_member_email is not null then
     select id into member_user from auth.users where lower(email) = lower(p_member_email);
     if member_user is null or member_user = owner_user then raise exception 'The practitioner needs a different address that can already sign in here.'; end if;
+  end if;
+  if p_second_email is not null then
+    select id into second_user from auth.users where lower(email) = lower(p_second_email);
+    if second_user is null or second_user = owner_user or second_user is not distinct from member_user then raise exception 'The second practitioner needs a different address that can already sign in here.'; end if;
+  end if;
+  if p_desk_email is not null then
+    select id into desk_user from auth.users where lower(email) = lower(p_desk_email);
+    if desk_user is null or desk_user = owner_user or desk_user is not distinct from member_user or desk_user is not distinct from second_user then raise exception 'The front desk needs a different address that can already sign in here.'; end if;
   end if;
 
   if p_studio is null then
@@ -47,7 +57,8 @@ begin
   select id into owner_id from public.practitioners where studio_id = studio and role = 'owner' and user_id = owner_user;
   insert into public.practitioners (studio_id, user_id, display_name, email, role, active, terms_accepted_at, terms_version, privacy_accepted_at, privacy_version)
   values (studio, member_user, 'Ava Test', coalesce(p_member_email, 'ava@example.test'), 'practitioner', true, now(), '2026-05-22', now(), '2026-05-22') returning id into ava;
-  insert into public.practitioners (studio_id, display_name, email, role, active) values (studio, 'Ben Test', 'ben@example.test', 'practitioner', true) returning id into ben;
+  insert into public.practitioners (studio_id, user_id, display_name, email, role, active, terms_accepted_at, terms_version, privacy_accepted_at, privacy_version)
+  values (studio, second_user, 'Ben Test', coalesce(p_second_email, 'ben@example.test'), 'practitioner', true, now(), '2026-05-22', now(), '2026-05-22') returning id into ben;
   insert into public.practitioners (studio_id, display_name, email, role, active) values (studio, 'Cleo Test', 'cleo@example.test', 'practitioner', true) returning id into cleo;
   insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active) values (studio, 'Electrolysis 60 min', 'electrolysis', 60, 15000, true) returning id into long_service;
   insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active) values (studio, 'Electrolysis 30 min', 'electrolysis', 30, 9000, true) returning id into short_service;
@@ -58,6 +69,12 @@ begin
   end loop;
   insert into public.platform_rollouts (key, mode) values ('commissions', 'pilot') on conflict (key) do update set mode = 'pilot' where platform_rollouts.mode = 'off';
   insert into public.platform_rollout_studios (rollout_key, studio_id) values ('commissions', studio) on conflict do nothing;
+  if desk_user is not null then
+    update public.platform_rollouts set mode = 'pilot' where key = 'front_desk' and mode = 'off';
+    insert into public.platform_rollout_studios (rollout_key, studio_id) values ('front_desk', studio) on conflict do nothing;
+    insert into public.studio_front_desk_seats (studio_id, seats, source, reason, granted_by_admin) values (studio, 1, 'pilot', 'made-up commission test studio', 'made-up@example.test');
+    insert into public.studio_receptionists (studio_id, user_id, display_name, email) values (studio, desk_user, 'Front Desk Test', p_desk_email);
+  end if;
 
   today := (now() at time zone zone)::date;
   month0 := date_trunc('month', today)::date; month1 := (month0 - interval '1 month')::date; month2 := (month0 - interval '2 months')::date;
@@ -71,13 +88,13 @@ begin
   -- Ava, 40%. Two earlier months, each closed in a statement below.
   insert into plan (n, on_day, who, service) values (1, month2 + 4, ava, long_service), (2, month2 + 11, ava, long_service), (3, month2 + 19, ava, short_service), (4, month1 + 3, ava, long_service), (5, month1 + 12, ava, laser_service), (6, month1 + 20, ava, long_service);
   insert into paid (n, method, cents, on_day) values (1, 'card', 15000, month2 + 4), (2, 'cash', 15000, month2 + 11), (3, 'card', 9000, month2 + 19), (4, 'card', 15000, month1 + 3), (5, 'card', 30000, month1 + 12), (6, 'cash', 15000, month1 + 20);
-  -- This month. A refund of last month's visit, tax, a discount, a part payment, a part refund, a full refund, an e-transfer, one still waiting, unpaid, and paid before the visit is finished.
+  -- This month. A refund of last month's visit, tax, a discount, a part payment, a part refund, a full refund, an e-transfer, one still waiting, unpaid, paid before the visit is finished, and waived.
   update paid set back = 5000, back_on = month0 where n = 5;
   insert into plan (n, on_day, who, service, status) values (7, month0, ava, long_service, 'completed'), (8, month0, ava, long_service, 'completed'), (9, month0, ava, long_service, 'completed'), (10, month0, ava, laser_service, 'completed'),
-    (11, month0, ava, short_service, 'completed'), (12, month0, ava, long_service, 'completed'), (13, month0, ava, long_service, 'completed'), (14, month0, ava, long_service, 'completed'), (15, today, ava, long_service, 'confirmed');
+    (11, month0, ava, short_service, 'completed'), (12, month0, ava, long_service, 'completed'), (13, month0, ava, long_service, 'completed'), (14, month0, ava, long_service, 'completed'), (15, today, ava, long_service, 'confirmed'), (16, month0, ava, long_service, 'completed');
   insert into paid (n, method, cents, tax, on_day, back, back_on, waiting, reference) values
     (7, 'card', 16950, 1950, month0, null, null, false, null), (8, 'cash', 12000, 0, month0, null, null, false, 15000), (9, 'card', 5000, 0, month0, null, null, false, null), (9, 'cash', 4000, 0, month0, null, null, false, null),
-    (10, 'card', 30000, 0, month0, 5000, month0, false, null), (11, 'card', 9000, 0, month0, 9000, month0, false, null), (12, 'e_transfer', 15000, 0, month0, null, null, false, null), (13, 'e_transfer', 15000, 0, month0, null, null, true, null), (15, 'card', 15000, 0, today, null, null, false, null);
+    (10, 'card', 30000, 0, month0, 5000, month0, false, null), (11, 'card', 9000, 0, month0, 9000, month0, false, null), (12, 'e_transfer', 15000, 0, month0, null, null, false, null), (13, 'e_transfer', 15000, 0, month0, null, null, true, null), (15, 'card', 15000, 0, today, null, null, false, null), (16, 'waived', 15000, 0, month0, null, null, false, null);
   -- Ben, 35%, then from this month 45% on 60 minute electrolysis and 35% on the rest.
   insert into plan (n, on_day, who, service) values (20, month1 + 5, ben, long_service), (21, month0, ben, long_service), (22, month0, ben, short_service), (23, month0, ben, laser_service);
   insert into paid (n, method, cents, on_day) values (20, 'card', 15000, month1 + 5), (21, 'card', 15000, month0), (22, 'cash', 9000, month0), (23, 'card', 30000, month0);
@@ -122,9 +139,9 @@ begin
             values (studio, v, pay, back, 'cad', 'payment_reversal', 'Made-up refund', 'succeeded', gen_random_uuid(), owner_id, back_time, back_time);
             update public.payment_charge_attempts set refund_status = 'succeeded', refund_amount_cents = back, refunded_at = back_time where id = pay;
           end if;
-        elsif word = 'cash' then
+        elsif word in ('cash', 'waived') then
           insert into public.appointment_settlements (id, studio_id, appointment_id, method, amount_cents, currency, recorded_by_practitioner_id, recorded_at, created_at, quoted_amount_cents, reference_fee_cents, fee_adjustment_reason)
-          values (pay, studio, v, 'paid_cash', cents, 'cad', owner_id, at_time, at_time, cents, (src->>'reference')::integer, case when src->>'reference' is not null then 'Made-up discount' end);
+          values (pay, studio, v, case word when 'cash' then 'paid_cash' else 'waived' end, cents, 'cad', owner_id, at_time, at_time, cents, (src->>'reference')::integer, case when src->>'reference' is not null then 'Made-up discount' end);
         else
           bill := gen_random_uuid();
           insert into public.visit_bills (id, studio_id, appointment_id, currency, total_cents, created_by_practitioner_id, created_at) values (bill, studio, v, 'cad', cents, owner_id, at_time);
