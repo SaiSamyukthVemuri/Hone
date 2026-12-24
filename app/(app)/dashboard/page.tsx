@@ -148,7 +148,7 @@ import type {
 import type { TodayAppointment } from "./appointment-row";
 import { Overview, OverviewPart, OverviewToggle } from "./overview";
 import { AttentionPanel, DashboardPanels } from "./attention-collapse";
-import { BirthdaysRow } from "./birthdays-row";
+import { BirthdaysPlace, birthdaysInTime } from "./birthdays-row";
 import { PanelScroller } from "./panel-scroller";
 import { TodaySection } from "./today-section";
 import { DashboardGreeting } from "./DashboardGreeting";
@@ -547,7 +547,7 @@ export default async function DashboardPage({
 
   const onboarding = await onboardingPromise;
 
-  const birthdayRows = await birthdays.catch(() => null);
+  const birthdayRows = await birthdaysInTime(birthdays);
 
   return (
     <Overview open={overviewOpen}>
@@ -574,7 +574,7 @@ export default async function DashboardPage({
         </div>
       </header>
 
-      <BirthdaysRow birthdays={birthdayRows} today={todayLocal} accentColor={studio.birthday_reminder_color} />
+      <BirthdaysPlace birthdays={birthdayRows} later={birthdays} today={todayLocal} accentColor={studio.birthday_reminder_color} />
 
       {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
 
@@ -760,7 +760,7 @@ export default async function DashboardPage({
         )}
         emptyDay={<EmptyDayState selectedDay={selectedDayLocal} todayLocal={todayLocal} />}
       />
-      <AttentionPanel count={<Suspense fallback={null}><AttentionCount count={settleLater(loadAttentionCount(needs))} /></Suspense>}>
+      <AttentionPanel count={<Suspense fallback={null}><AttentionCount count={settleLater(loadAttentionCount(needs))} unfinished={() => countUnfinishedVisits(studio.id, renderNow.toISOString(), practitionerFilterForScope(rosterScope, practitioner.id))} /></Suspense>}>
         <PanelScroller testId="needs-attention-scroll" className="flex flex-col gap-3 p-4 page:pt-3">
           <Suspense
             key={`needs:${selectedDayLocal}:${period}:${rosterScope}`}

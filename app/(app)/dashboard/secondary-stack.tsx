@@ -371,13 +371,16 @@ export async function loadAttentionCount(props: OwnerNeedsInputs): Promise<{ cli
   return { clients, items };
 }
 
-export async function AttentionCount({ count }: { count: Promise<{ clients: number; items: number } | null> }) {
+export async function AttentionCount({ count, unfinished }: { count: Promise<{ clients: number; items: number } | null>; unfinished: () => Promise<number> }) {
   const found = await count.catch(() => null);
-  if (found?.items === 0) return null;
+  const older = found?.items === 0 ? await unfinished().catch(() => null) : 0;
+  if (found?.items === 0 && older === 0) return null;
+  const shown = found && (found.items || older);
+  const words = !shown ? "Could not be counted just now" : older ? `${older} ${older === 1 ? "visit" : "visits"} not finished` : `${shown} ${shown === 1 ? "item" : "items"} waiting`;
   return (
     <span data-testid="needs-attention-count" className="inline-flex h-6 min-w-6 items-center justify-center rounded-full bg-surface-sunken px-1.5 text-xs font-medium tabular-nums text-fg">
-      <span aria-hidden="true">{found ? found.items : "?"}</span>
-      <span className="sr-only">{found ? `${found.items} ${found.items === 1 ? "item" : "items"} waiting` : "Could not be counted just now"}</span>
+      <span aria-hidden="true">{shown || "?"}</span>
+      <span className="sr-only">{words}</span>
     </span>
   );
 }

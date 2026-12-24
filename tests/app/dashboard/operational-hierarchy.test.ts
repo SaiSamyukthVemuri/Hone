@@ -98,7 +98,7 @@ const TODAY = "{dayHeading(selectedDayLocal, todayLocal)}";
 // work, then relationship context.
 const TODO = 'id="needs-attention-heading"';
 // Owner, 24 Dec 2026: birthdays stand under the greeting, whatever the overview shows.
-const BIRTHDAYS = "<BirthdaysRow ";
+const BIRTHDAYS = "<BirthdaysPlace ";
 const SNAPSHOT = "<PracticeSnapshot";
 
 /**
@@ -355,7 +355,7 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     const sec = todoSection();
     // Non-trivial span: a dissolved section would be a few characters long.
     expect(sec.length).toBeGreaterThan(200);
-    expect(sec).not.toContain("<BirthdaysRow");
+    expect(sec).not.toContain("<BirthdaysPlace");
     expect(sec).not.toContain("<PracticeSnapshot");
   });
 
@@ -487,7 +487,7 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     // WS-DB: the To-do list became the grouped Needs attention panel.
     "<NeedsAttentionSection",
     "<BookingSetupCard",
-    "<BirthdaysRow",
+    "<BirthdaysPlace",
     "<PracticeSnapshot",
     // "<PilotLearningCard" deliberately left this list — see the CHLOE D4
     // block below, which asserts its ABSENCE rather than merely dropping the

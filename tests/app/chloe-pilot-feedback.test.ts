@@ -161,7 +161,7 @@ describe("5. dashboard: worklist first", () => {
     const attention = DASH.indexOf("<NeedsAttentionSection");
     const booking = DASH.indexOf("<BookingSetupCard");
     // Owner, 24 Dec 2026: birthdays stand in one row between the greeting and Today.
-    const birthdays = DASH.indexOf("<BirthdaysRow");
+    const birthdays = DASH.indexOf("<BirthdaysPlace");
     expect(today).toBeGreaterThan(-1);
     for (const later of [snapshot, attention, booking]) {
       expect(later).toBeGreaterThan(today);

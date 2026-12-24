@@ -174,7 +174,7 @@ describe("Birthdays under the greeting, the snapshot under the panels (owner, 24
   it("the header and the birthdays span both columns, then the work of the day, then the snapshot", () => {
     expect(page).toMatch(/lg:order-first lg:col-span-2/);
     expect(readFileSync("app/(app)/dashboard/birthdays-row.tsx", "utf8")).toMatch(/lg:order-first lg:col-span-2/);
-    const order = ["<DashboardPanels ", "<DashboardGreeting", "<BirthdaysRow ", "<TodaySection", "<AttentionPanel ", "</DashboardPanels>", '<OverviewPart part="more"'].map((marker) => page.indexOf(marker));
+    const order = ["<DashboardPanels ", "<DashboardGreeting", "<BirthdaysPlace ", "<TodaySection", "<AttentionPanel ", "</DashboardPanels>", '<OverviewPart part="more"'].map((marker) => page.indexOf(marker));
     expect(order[0]).toBeGreaterThan(-1);
     expect(order).toEqual([...order].sort((a, b) => a - b));
     expect(stack.slice(stack.indexOf("export async function SecondaryStack(")).toLowerCase()).not.toContain("birthday");
