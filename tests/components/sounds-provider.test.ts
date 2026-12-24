@@ -14,6 +14,7 @@ import { defaultSoundPreferences } from "@/lib/sounds/preferences";
 
 let host: HTMLElement;
 let root: Root;
+const saves: ((r: { ok: boolean }) => void)[] = [];
 const arrive = async (id: string) => {
   await act(async () => { emitFreshNotifications({ viewer: "v", notifications: [{ id, type: "new_booking" }] }); });
   await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
@@ -21,11 +22,12 @@ const arrive = async (id: string) => {
 
 beforeEach(() => {
   localStorage.clear();
+  saves.length = 0;
   player.ready = false;
   player.playSound.mockClear();
   host = document.body.appendChild(document.createElement("div"));
   root = createRoot(host);
-  act(() => root.render(createElement(SoundsProvider, { viewer: "v", initial: { ...defaultSoundPreferences(), on: true }, saveAction: async () => ({ ok: true }) } as never, createElement(SoundsForm, { events: ["new_booking"] }))));
+  act(() => root.render(createElement(SoundsProvider, { viewer: "v", initial: { ...defaultSoundPreferences(), on: true }, saveAction: () => new Promise<{ ok: boolean }>((done) => saves.push(done)) } as never, createElement(SoundsForm, { events: ["new_booking"] }))));
 });
 afterEach(() => { act(() => root.unmount()); host.remove(); });
 
@@ -45,4 +47,14 @@ it("the signed-in page itself is inside the provider, so the Sounds page shows i
   const page = layout.indexOf("<AppMain>{children}</AppMain>");
   expect(page).toBeGreaterThan(layout.indexOf("<SoundsProvider"));
   expect(page).toBeLessThan(layout.indexOf("</SoundsProvider>"));
+});
+
+it("says Saved only when the last of two quick changes is saved", async () => {
+  const [master, event] = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  await act(async () => event!.click());
+  await act(async () => master!.click());
+  await act(async () => saves[0]!({ ok: true }));
+  expect(host.textContent).not.toContain("Saved");
+  await act(async () => saves[1]!({ ok: true }));
+  expect(host.textContent).toContain("Saved");
 });

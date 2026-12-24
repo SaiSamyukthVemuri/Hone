@@ -15,7 +15,6 @@ export const SEEN_MAX = 200;
 export const ARRIVALS_MAX = 50;
 
 export const FRESH_MS = 120_000;
-// One missed answer is already longer than this, so anything found after it is catching up, not arriving.
 export const LIVE_GAP_MS = 45_000;
 
 export type FreshNotification = { id: string; type: string };

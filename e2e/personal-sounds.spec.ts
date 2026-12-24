@@ -143,6 +143,7 @@ test("muting stops the sound that is playing; a failed save says so; phone and t
   await expect.poll(() => playing(page)).toBe(1);
   await master(page).uncheck();
   await expect.poll(() => playing(page), { timeout: 400 }).toBe(0);
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
 
   await visit(page, "/clients");
   await openPanel(page);
