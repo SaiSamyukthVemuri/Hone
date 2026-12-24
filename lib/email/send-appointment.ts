@@ -89,7 +89,7 @@ export const EMAIL_SEND_FAILURES = [
 export type EmailSendFailure = (typeof EMAIL_SEND_FAILURES)[number];
 
 export type EmailSendResult =
-  | { ok: true; messageId?: string }
+  | { ok: true; messageId?: string; alreadySent?: true }
   | { ok: false; error: EmailSendFailure; retryable: boolean };
 
 const RESEND_TIMEOUT_MS = 15_000;
@@ -132,6 +132,7 @@ export async function sendEmailSafely(opts: {
   icsContent?: string;
   attachments?: ReadonlyArray<{ filename: string; content: Buffer }>;
   studioIdentity?: StudioEmailIdentity;
+  idempotencyKey?: string;
 }): Promise<EmailSendResult> {
   const transport = getResendTransport();
   if (!transport) {
@@ -180,7 +181,9 @@ export async function sendEmailSafely(opts: {
   const timeout = setTimeout(() => controller.abort(), RESEND_TIMEOUT_MS);
 
   try {
-    const sendPromise = transport.emails.send(payload);
+    const sendPromise = opts.idempotencyKey
+      ? transport.emails.send(payload, { idempotencyKey: opts.idempotencyKey })
+      : transport.emails.send(payload);
     const timeoutPromise = new Promise<never>((_, reject) => {
       controller.signal.addEventListener("abort", () =>
         reject(new Error("__timeout__")),
@@ -195,6 +198,11 @@ export async function sendEmailSafely(opts: {
       return { ok: false, error: "unknown", retryable: true };
     }
     if (result.error) {
+      if (opts.idempotencyKey) {
+        // Constraint: the provider refuses a key it already sent with other content, so that email is out.
+        if (result.error.name === "invalid_idempotent_request") return { ok: true, alreadySent: true };
+        if (result.error.name === "concurrent_idempotent_requests") return { ok: false, error: "provider_unavailable", retryable: true };
+      }
       const c = classifyResendError(result.error);
       return { ok: false, error: c.error, retryable: c.retryable };
     }
@@ -532,6 +540,14 @@ export async function sendCancellationEmail(params: {
   });
 }
 
+export function reminderIdempotencyKey(
+  kind: "reminder-24h" | "reminder-2h" | "intake-reminder-24h" | "intake-reminder-2h",
+  appointmentId: string,
+  startsAt: Date,
+): string {
+  return `${kind}:${appointmentId}:${startsAt.toISOString()}`;
+}
+
 type ReminderInput = {
   appointment: AnyAppointment;
   service: Pick<
@@ -575,7 +591,14 @@ export async function send24hReminderToClient(
     treatmentTimeLine: p.treatmentTimeLine,
     intakeUrl: p.intakeUrl ?? null,
   });
-  return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
+  return sendEmailSafely({
+    studioIdentity: identityFor(p.studio),
+    to: p.clientEmail,
+    subject,
+    html,
+    text,
+    idempotencyKey: reminderIdempotencyKey("reminder-24h", p.appointment.id, start),
+  });
 }
 
 export async function send2hReminderToClient(
@@ -605,7 +628,14 @@ export async function send2hReminderToClient(
     treatmentTimeLine: p.treatmentTimeLine,
     intakeUrl: p.intakeUrl ?? null,
   });
-  return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text });
+  return sendEmailSafely({
+    studioIdentity: identityFor(p.studio),
+    to: p.clientEmail,
+    subject,
+    html,
+    text,
+    idempotencyKey: reminderIdempotencyKey("reminder-2h", p.appointment.id, start),
+  });
 }
 
 export async function sendIntakeReminderToClient(p: {
@@ -628,7 +658,14 @@ export async function sendIntakeReminderToClient(p: {
     startsAt: p.startsAt,
     timezone: p.timezone,
   });
-  return sendEmailSafely({ studioIdentity: { displayName: p.studioName, replyTo: null }, to: p.clientEmail, subject, html, text });
+  return sendEmailSafely({
+    studioIdentity: { displayName: p.studioName, replyTo: null },
+    to: p.clientEmail,
+    subject,
+    html,
+    text,
+    idempotencyKey: reminderIdempotencyKey(`intake-reminder-${p.kind}`, p.appointmentId, p.startsAt),
+  });
 }
 
 export async function sendNoShowFollowupToClient(params: {
