@@ -16,6 +16,7 @@ import { AdminModeBadge } from "@/app/admin/mode-badge";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { ResendWelcomeButton } from "./ResendWelcomeButton";
 import { BookingPageReviewSection } from "./booking-page-review";
+import { PlatformFeeSection } from "./platform-fee-section";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import {
   OWNER_INVITE_LABELS,
@@ -302,6 +303,9 @@ export default async function AdminStudioPage({
         {paymentReport.then((payments) => <PaymentsSection payments={payments} />)}
       </Suspense>
 
+      <Suspense fallback={<p role="status">Loading the transaction fee…</p>}>
+        <PlatformFeeSection studioId={studio.id} />
+      </Suspense>
     </div>
   );
 }

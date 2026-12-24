@@ -7,7 +7,7 @@ import { PracticeFinanceApp } from "@/components/practice-finance/practice-finan
 import type { PracticeFinanceData } from "@/lib/practice-finance/data";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
 
-import { bulkCategorizeAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
+import { answerFeeOverlapAction, bulkCategorizeAction, checkStripeFeesAction, discardReceiptAction, importBatchAction, importHistoryAction, reconcileCurrencyAction, reverseBatchAction, saveBudgetsAction, saveCategoriesAction, saveExpenseAction, saveIncomeAction, saveRecurringAction, setStripeFeesFromAction, uploadReceiptAction, voidExpenseAction, voidIncomeAction } from "./actions";
 import { readOutstandingAction, readServiceBookAction } from "./overview-actions";
 import { applyExpenseRulesAction, dismissRuleSuggestionAction, loadExpenseRulesAction, removeExpenseRuleAction, saveExpenseRuleAction, undoExpenseRulesAction } from "./rules-actions";
 
@@ -67,6 +67,9 @@ export function BooksClient({ data, reads, studioId }: { data: PracticeFinanceDa
       }
     },
     reverseBatch: (id) => reverseBatchAction(id),
+    setStripeFeesFrom: (from) => setStripeFeesFromAction(from),
+    checkStripeFees: () => checkStripeFeesAction(),
+    answerFeeOverlap: (ids, answer) => answerFeeOverlapAction(ids, answer),
     uploadReceipt: async (file) => {
       const fd = new FormData();
       fd.set("file", file);

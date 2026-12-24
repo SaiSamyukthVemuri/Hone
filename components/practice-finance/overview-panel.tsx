@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { Fragment, useState } from "react";
 
 import { Donut } from "@/components/charts/donut";
 import { TrendChart, type TrendSeries } from "@/components/charts/trend-chart";
@@ -19,6 +19,7 @@ import type { Overview } from "@/lib/practice-finance/overview";
 import { monthEnd } from "@/lib/practice-finance/period";
 import { HOURLY_LABEL, type Profitability } from "@/lib/practice-finance/profitability";
 import { spendingCents } from "@/lib/practice-finance/profit-and-loss";
+import { FEE_TAX_KEY, FEE_TAX_LABEL, feeText, HONE_FEE_KEY, HONE_FEE_LABEL, honeMissing, missingFeeNotes, NET_AFTER_FEES_LABEL, RECORDED_FEE_KEY, RECORDED_FEE_LABEL, STRIPE_FEE_KEY, STRIPE_FEE_LABEL, stripeMissing, uncheckedNote, undecidedNote } from "@/lib/practice-finance/stripe-fees";
 
 import { Notice } from "./bits";
 import { PeriodRefused } from "./period-refused";
@@ -35,7 +36,7 @@ const VIEWS = [
 const INCOME_TONES: readonly DataTone[] = ["positive", "result", "comparison"];
 
 export function OverviewPanel({
-  overview, currency, taxLabel, multi, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, period,
+  overview, currency, taxLabel, multi, profitability, budgets, onDrill, onGoProfitability, onGoBudgets, onGoFees, period,
 }: {
   overview: Overview;
   currency: string;
@@ -46,6 +47,7 @@ export function OverviewPanel({
   onDrill: (q: DrillQuery, title: string, total: number) => void;
   onGoProfitability: () => void;
   onGoBudgets: () => void;
+  onGoFees: () => void;
   period: { start: string; end: string };
 }) {
   const [view, setView] = useState<"inout" | "net" | "yoy">("inout");
@@ -74,6 +76,15 @@ export function OverviewPanel({
     yoy: [{ name: "This year", tone: "positive" }, { name: "Last year", tone: "comparison" }],
   };
   const p = profitability;
+  const fees = c.paymentFees;
+  const feeLines = fees ? [
+    { key: STRIPE_FEE_KEY, label: STRIPE_FEE_LABEL, cents: fees.stripeCents, missing: stripeMissing(fees) },
+    ...(fees.honeCount > 0 ? [{ key: HONE_FEE_KEY, label: HONE_FEE_LABEL, cents: fees.honeCents, missing: honeMissing(fees) }] : []),
+    ...(fees.taxCents !== 0 ? [{ key: FEE_TAX_KEY, label: FEE_TAX_LABEL, cents: fees.taxCents }] : []),
+    ...(c.recordedFeesCents !== 0 ? [{ key: RECORDED_FEE_KEY, label: RECORDED_FEE_LABEL, cents: c.recordedFeesCents }] : []),
+  ].map((l) => ({ ...l, text: l.missing ? feeText(l.cents, l.missing, m(-l.cents)) : m(-l.cents) })) : [];
+  const notes = fees ? missingFeeNotes(fees) : { waiting: [], lasting: [] };
+  const missing = [...notes.waiting, ...notes.lasting];
   const cat = (key: string) => o.spending.find((x) => x.key === key);
   const before = o.compared.previous && comparedLabels(o.compared.current, o.compared.previous);
   const yearBefore = o.compared.lastYear && comparedLabels(o.compared.current, o.compared.lastYear);
@@ -85,9 +96,17 @@ export function OverviewPanel({
         <MetricTile label="Spending" tone="attention" value={m(spend)} change={{ bp: o.expensesChangeBp, goodWhenUp: false }} history={{ values: o.trend.map((t) => (t.revenueCents === null ? null : t.expensesCents)), label: "Spending over the last 12 months" }} onClick={() => onDrill({ kind: "spending", ...period }, "Spending", spend)} />
         <MetricTile label={bottomLabel} tone={c.bottomLineCents < 0 ? "negative" : "result"} value={m(c.bottomLineCents)} change={{ bp: o.bottomLineChangeBp }} history={{ values: o.trend.map((t) => t.bottomLineCents), label: `${bottomLabel} over the last 12 months` }} />
       </div>
-      <p className="text-xs text-fg-muted">{before ? `Changes compare ${before[0]} with ${before[1]}.` : "There is no earlier period to compare with."} Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
+      <p className="text-xs text-fg-muted">{before ? `Changes compare ${before[0]} with ${before[1]}.` : "There is no earlier period to compare with."} {o.feesInOnePeriodOnly ? "Spending and the result have no percentage, because only one of the two periods has card payment fees in its totals. " : ""}Mini charts show the last 12 months. Equipment purchases and refundable deposits are kept out of spending.</p>
       {inclusive ? <Notice tone="warning">Hone hasn&apos;t recorded {taxLabel} on every payment in this period, so money in and the cash surplus include any {taxLabel} collected. Nothing is estimated.</Notice> : null}
       {o.unresolvedPayments > 0 ? <Notice tone="warning">{o.unresolvedPayments} payment{o.unresolvedPayments === 1 ? " is" : "s are"} still settling and not counted yet.</Notice> : null}
+      {fees && (missing.length > 0 || fees.uncheckedCount > 0 || fees.undecided.length > 0) ? (
+        <Notice tone="warning">
+          {missing.length > 0 ? `${missing.join(" ")} Those fees aren't in the totals. ` : ""}
+          {fees.uncheckedCount > 0 ? `${uncheckedNote(fees)} ` : ""}
+          {fees.undecided.length > 0 ? `${undecidedNote(fees.undecided.length)} ` : ""}
+          <button type="button" onClick={onGoFees} className={cx("underline underline-offset-4", FOCUS_RING)}>See payment fees</button>
+        </Notice>
+      ) : null}
 
       {p ? (
         <div className="grid grid-cols-2 items-center gap-3 rounded-xl border border-line bg-surface-sunken p-4 sm:grid-cols-4">
@@ -132,8 +151,20 @@ export function OverviewPanel({
             ))}
           </ul>
           <dl className="grid grid-cols-2 gap-2 border-t border-line pt-3 text-sm">
-            <dt className="text-fg-muted">Refunds</dt><dd className="text-right font-semibold tabular-nums">{m(c.refundsCents)}</dd>
-            <dt className="text-fg-muted">{c.feeLabel ?? "Processing fees"}</dt><dd className="text-right font-semibold tabular-nums">{m(c.processingFeesCents)}</dd>
+            {fees ? (
+              <>
+                <dt className="text-fg-muted">Money in{c.refundsCents !== 0 ? <span className="block text-xs">{m(c.refundsCents)} in refunds is already taken off</span> : null}</dt><dd className="text-right font-semibold tabular-nums">{m(c.netRevenueCents)}</dd>
+                {feeLines.map((l) => (
+                  <Fragment key={l.key}>
+                    <dt className="text-fg-muted">{l.label}</dt>
+                    <dd className="text-right font-semibold tabular-nums">
+                      {l.cents === 0 && l.text !== m(0) ? l.text : <button type="button" onClick={() => onDrill({ kind: "spending", ...period, categoryKey: l.key }, l.label, l.cents)} className={cx("rounded-sm underline decoration-line-strong underline-offset-4 hover:decoration-fg", FOCUS_RING)} aria-label={`${l.label}: ${l.text}. Show transactions`}>{l.text}</button>}
+                    </dd>
+                  </Fragment>
+                ))}
+                <dt>{NET_AFTER_FEES_LABEL}</dt><dd className="text-right font-semibold tabular-nums">{m(c.netAfterFeesCents)}</dd>
+              </>
+            ) : <><dt className="text-fg-muted">Refunds</dt><dd className="text-right font-semibold tabular-nums">{m(c.refundsCents)}</dd><dt className="text-fg-muted">{c.feeLabel ?? "Processing fees"}</dt><dd className="text-right font-semibold tabular-nums">{m(c.processingFeesCents)}</dd></>}
           </dl>
         </Panel>
 

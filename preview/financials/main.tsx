@@ -8,6 +8,7 @@ import { memoryApi } from "./memory-api";
 import { NOTION_SAMPLE_CSV } from "./notion-sample";
 import { emptyStudio, syntheticStudio } from "./synthetic";
 import { syntheticReads, type ReadMode } from "./synthetic-overview";
+import { syntheticFees } from "./synthetic-fees";
 import "./preview.css";
 
 const WIDTHS = { Desktop: "100%", iPad: "820px", Phone: "390px" } as const;
@@ -27,10 +28,15 @@ function Preview() {
   const [studio, setStudio] = useState<"Solo" | "Two practitioners" | "New studio">("Solo");
   const [reads, setReads] = useState<ReadMode>("Working");
   const [tax, setTax] = useState<"Not separated yet" | "Separated">("Not separated yet");
+  const [fees, setFees] = useState<"Off" | "Not started" | "On" | "With Hone transaction fee">("On");
   const [width, setWidth] = useState<keyof typeof WIDTHS>("Desktop");
   const [log, setLog] = useState<string[]>([]);
   const expensesRef = useRef<readonly PracticeExpense[]>([]);
-  const { data, visits } = useMemo(() => (studio === "New studio" ? emptyStudio() : syntheticStudio({ multi: studio !== "Solo", taxKnown: tax === "Separated" })), [studio, tax]);
+  const { data, visits } = useMemo(() => {
+    const made = studio === "New studio" ? emptyStudio() : syntheticStudio({ multi: studio !== "Solo", taxKnown: tax === "Separated" });
+    const activity = made.data.activity.status === "available" ? made.data.activity.appointments : [];
+    return { visits: made.visits, data: { ...made.data, stripeFees: fees === "Off" ? null : syntheticFees(made.visits, activity, fees === "Not started" ? null : "2026-10-01", fees === "With Hone transaction fee") } };
+  }, [studio, tax, fees]);
   const overview = useMemo(() => syntheticReads(data, visits, studio === "Two practitioners", reads), [data, visits, studio, reads]);
   expensesRef.current = data.expenses;
   const api = useMemo(() => memoryApi(data, visits, { expenses: () => expensesRef.current, categories: () => data.categories, income: () => data.income }, (s) => setLog((l) => [s, ...l].slice(0, 4)), overview), [data, visits, overview]);
@@ -43,11 +49,12 @@ function Preview() {
         <Toggle label="Screen" value={width} options={["Desktop", "iPad", "Phone"] as const} onChange={setWidth} />
         <Toggle label="HST" value={tax} options={["Not separated yet", "Separated"] as const} onChange={setTax} />
         <Toggle label="Reads" value={reads} options={["Working", "Failed", "Loading", "Long history"] as const} onChange={setReads} />
+        <Toggle label="Stripe fees" value={fees} options={["Off", "Not started", "On", "With Hone transaction fee"] as const} onChange={setFees} />
         <a className="text-xs underline underline-offset-4" download="willow-bookkeeping-synthetic.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(NOTION_SAMPLE_CSV)}`}>Sample Notion export (synthetic)</a>
       </header>
       {log.length > 0 ? <div role="status" aria-live="polite" className="px-4 pt-2 text-xs text-fg-muted">{log[0]}</div> : null}
       <main className="mx-auto my-4 rounded-xl border border-line bg-surface p-4 shadow-sm sm:p-6" style={{ maxWidth: WIDTHS[width] }}>
-        <PracticeFinanceApp key={`${studio}-${tax}-${reads}`} data={data} api={api} reads={overview.reads} />
+        <PracticeFinanceApp key={`${studio}-${tax}-${reads}-${fees}`} data={data} api={api} reads={overview.reads} />
       </main>
     </div>
   );

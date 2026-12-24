@@ -1052,6 +1052,10 @@ export const NON_SEARCHABLE_ROUTES: ReadonlyArray<{
     reason: "Platform payment review surface, cross-studio.",
   },
   {
+    route: "/admin/revenue",
+    reason: "Hone transaction fee revenue, cross-studio.",
+  },
+  {
     route: "/admin/rollouts",
     reason: "Platform rollout control, cross-studio.",
   },

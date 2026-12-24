@@ -38,7 +38,7 @@ function rememberMoney(run: string, id: string, money: FakeMoney): void {
   m.set(id, money);
   moneyByIdByRun.set(run, m);
 }
-type FakeRefundMeta = { charge: string | null; metadata: Record<string, string> };
+type FakeRefundMeta = { charge: string | null; created: number; metadata: Record<string, string> };
 const refundMetaByRun = new Map<string, Map<string, FakeRefundMeta>>();
 function rememberRefundMeta(run: string, id: string, meta: FakeRefundMeta): void {
   const m = refundMetaByRun.get(run) ?? new Map<string, FakeRefundMeta>();
@@ -47,6 +47,24 @@ function rememberRefundMeta(run: string, id: string, meta: FakeRefundMeta): void
 }
 function recalledRefundMeta(run: string, id: string): FakeRefundMeta | null {
   return refundMetaByRun.get(run)?.get(id) ?? null;
+}
+type FakeFee = { id: string; amount: number; currency: string | null; refunds: Array<{ id: string; amount: number; created: number; metadata: Record<string, string> }> };
+const feeByChargeByRun = new Map<string, Map<string, FakeFee>>();
+const feesOf = (run: string): Map<string, FakeFee> => {
+  const m = feeByChargeByRun.get(run) ?? new Map<string, FakeFee>();
+  feeByChargeByRun.set(run, m);
+  return m;
+};
+const nowSeconds = () => Math.floor(Date.now() / 1000);
+const feeReturned = (fee: FakeFee) => fee.refunds.reduce((n, f) => n + f.amount, 0);
+// Constraint: as Stripe does it: the rounded-down share of this refund, and the rest with a complete one.
+function returnFeePart(run: string, chargeId: string, amount: number, id: string): void {
+  const fee = feesOf(run).get(chargeId);
+  const paid = recalledMoney(run, chargeId).amount ?? 0;
+  if (!fee || paid <= 0) return;
+  const refunded = [...(refundMetaByRun.get(run)?.entries() ?? [])].reduce((n, [r, m]) => n + (m.charge === chargeId ? recalledMoney(run, r).amount ?? 0 : 0), 0);
+  const part = refunded >= paid ? fee.amount - feeReturned(fee) : Math.floor((fee.amount * amount) / paid);
+  if (part > 0) fee.refunds.push({ id: `fr_${id}`, amount: part, created: nowSeconds(), metadata: {} });
 }
 function recalledMoney(run: string, id: string | null | undefined): FakeMoney {
   if (!id) return { amount: null, currency: null };
@@ -245,6 +263,7 @@ export function resetFakeStripeState(run: string = runId()): void {
   idempotentResultByRun.delete(run);
   seqByRun.delete(run);
   moneyByIdByRun.delete(run);
+  feeByChargeByRun.delete(run);
   piByIdByRun.delete(run);
   for (const t of timersByRun.get(run) ?? []) clearTimeout(t);
   timersByRun.delete(run);
@@ -255,6 +274,7 @@ type CreatePiParams = {
   currency?: string | null;
   metadata?: Record<string, string> | null;
   customer?: string | null;
+  application_fee_amount?: number | null;
 };
 type RequestOpts = { stripeAccount?: string; idempotencyKey?: string } | undefined;
 
@@ -290,6 +310,7 @@ async function synthPaymentIntent(run: string, opts: RequestOpts, params?: Creat
   if (!existing) {
     rememberMoney(run, id, money);
     rememberMoney(run, chargeId, money);
+    if (outcome === "success" && params?.application_fee_amount) feesOf(run).set(chargeId, { id: `fee_${chargeId}`, amount: params.application_fee_amount, currency: money.currency, refunds: [] });
   }
   if (!existing) {
     storePi(run, {
@@ -409,6 +430,7 @@ export function createFakeStripe(): Stripe {
           amount?: number | null;
           currency?: string | null;
           metadata?: Record<string, string> | null;
+          refund_application_fee?: boolean;
         },
         opts?: RequestOpts,
       ) => {
@@ -426,7 +448,8 @@ export function createFakeStripe(): Stripe {
         if (!existing) {
           rememberIdempotent(run, key, id);
           rememberMoney(run, id, money);
-          rememberRefundMeta(run, id, { charge: params?.charge ?? null, metadata: { ...(params?.metadata ?? {}) } });
+          rememberRefundMeta(run, id, { charge: params?.charge ?? null, created: nowSeconds(), metadata: { ...(params?.metadata ?? {}) } });
+          if (params?.refund_application_fee && params.charge) returnFeePart(run, params.charge, money.amount ?? recalledMoney(run, params.charge).amount ?? 0, id);
         }
         record(run, {
           method: "refund_create",
@@ -463,9 +486,18 @@ export function createFakeStripe(): Stripe {
         record(run, { method: "refund_list", idempotencyKey: null, stripeAccount: opts?.stripeAccount ?? null, amountCents: null, currency: null, resultId: "", replay: false });
         const data = [...(refundMetaByRun.get(run)?.entries() ?? [])]
           .filter(([, m]) => !params?.charge || m.charge === params.charge)
-          .map(([id, m]) => ({ id, status: "succeeded", amount: recalledMoney(run, id).amount, currency: recalledMoney(run, id).currency, charge: m.charge, metadata: m.metadata }));
+          .map(([id, m]) => ({ id, status: "succeeded", amount: recalledMoney(run, id).amount, currency: recalledMoney(run, id).currency, charge: m.charge, created: m.created, metadata: m.metadata }));
         return { data, has_more: false };
       },
+    },
+    charges: {
+      retrieve: async (id: string) => {
+        const fee = feesOf(runId()).get(id);
+        return { id, disputed: false, application_fee_amount: fee?.amount ?? null, application_fee: fee ? { id: fee.id, amount: fee.amount, currency: fee.currency } : null };
+      },
+    },
+    applicationFees: {
+      listRefunds: async (id: string) => ({ data: [...([...feesOf(runId()).values()].find((f) => f.id === id)?.refunds ?? [])], has_more: false }),
     },
   };
   return fake as unknown as Stripe;

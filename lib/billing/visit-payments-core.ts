@@ -415,14 +415,6 @@ export function billedOutstanding(
   return { kind: "owed", outstandingCents: owed, currency: cur, quoteCents: bill.totalCents, cardKeptCents: cardKept, collectedCents: collected };
 }
 
-export function proportionalFeeReturn(args: { feeCents: number | null; chargeCents: number; refundCents: number; alreadyRefundedCents: number; alreadyReturnedCents: number }): number | null {
-  const { feeCents, chargeCents, refundCents, alreadyRefundedCents, alreadyReturnedCents } = args;
-  if (feeCents === null || feeCents <= 0 || chargeCents <= 0 || refundCents <= 0) return null;
-  const left = Math.max(0, feeCents - alreadyReturnedCents);
-  if (alreadyRefundedCents + refundCents >= chargeCents) return left;
-  return Math.min(left, Math.floor((feeCents * refundCents) / chargeCents));
-}
-
 export const keepsRefundForBilledVisit = (r: { legacy: boolean; attemptId: string | null }, billedAttemptIds: ReadonlySet<string>): boolean =>
   !r.legacy || (r.attemptId !== null && billedAttemptIds.has(r.attemptId));
 

@@ -2,19 +2,21 @@
 
 import { revalidatePath } from "next/cache";
 
-import type { Done, ImportInput, SaveExpenseResult, SaveRecurringInput, UploadReceiptResult } from "@/components/practice-finance/api";
+import type { Done, FeesResult, ImportInput, SaveExpenseResult, SaveRecurringInput, UploadReceiptResult } from "@/components/practice-finance/api";
 import type { BudgetPlan } from "@/lib/practice-finance/budgets";
 import { categorySetProblem, isCategoryKey, type CategorySet } from "@/lib/practice-finance/categories";
 import type { ImportBatch } from "@/lib/practice-finance/data";
 import { validateIncome, type ExternalIncome, type ExternalIncomeInput } from "@/lib/practice-finance/income";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { localDateString } from "@/lib/booking/tz";
-import { validateExpense, type ExpenseFormInput, type PracticeExpense, type TaxPolicy } from "@/lib/practice-finance/expense";
+import { realDate, validateExpense, type ExpenseFormInput, type FeeOverlap, type PracticeExpense, type TaxPolicy } from "@/lib/practice-finance/expense";
 import { parseMoneyText } from "@/lib/practice-finance/money-text";
 import { checkReceiptUpload, disabledReceiptReader, receiptStorageKey, sha256Hex } from "@/lib/practice-finance/receipt-capture";
 import { recurringDatesValid, finishNewSchedule, recurringFrequencyValid, type RecurringExpense } from "@/lib/practice-finance/recurring";
 import { parseSourceDate } from "@/lib/practice-finance/notion-import";
-import { EXPENSE_COLUMNS, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
+import { expenseColumns, expenseFromRow, insertExpense, materializeRecurring, readRecurring, readCategories, readExpenses, readIncome, readTaxPeriods, updateExpense, voidExpense } from "@/lib/practice-finance/repository";
+import { checkFeesForOwner } from "@/lib/practice-finance/owner-fee-check";
+import { booksStripeFeesOn, loadStripeFees } from "@/lib/practice-finance/stripe-records";
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
@@ -377,7 +379,7 @@ export async function reconcileCurrencyAction(input: { kind: "expense" | "income
   const cents = Math.sign(oldCents) * money.cents;
   const kept = { currency: who.currency, original_currency: oldCurrency, original_amount_cents: oldCents, tax_cents: 0 };
   const saved = isExpense
-    ? await supabase.from("practice_expenses").update({ ...kept, total_cents: cents, tax_recoverable: false, lines: scaleLines(row.lines, oldCents, cents) }).eq("studio_id", who.studio.id).eq("id", input.id).eq("currency", oldCurrency).select(EXPENSE_COLUMNS).maybeSingle()
+    ? await supabase.from("practice_expenses").update({ ...kept, total_cents: cents, tax_recoverable: false, lines: scaleLines(row.lines, oldCents, cents) }).eq("studio_id", who.studio.id).eq("id", input.id).eq("currency", oldCurrency).select(expenseColumns()).maybeSingle()
     : await supabase.from("practice_external_income").update({ ...kept, amount_cents: cents }).eq("studio_id", who.studio.id).eq("id", input.id).eq("currency", oldCurrency).select(INCOME_COLS).maybeSingle();
   const { data, error } = saved;
   if (error || !data) return { ok: false, message: "It couldn't be updated. Refresh and try again." };
@@ -396,4 +398,50 @@ function scaleLines(raw: unknown, oldTotal: number, newTotal: number): unknown {
   const order = exact.map((x, i) => [Math.abs(x - Math.trunc(x)), i] as const).sort((a, b) => b[0] - a[0] || a[1] - b[1]);
   for (const [, i] of order) { if (left === 0) break; const step = Math.sign(left); out[i]! += step; left -= step; }
   return lines.map((l, i) => ({ categoryKey: l.categoryKey, amountCents: out[i]!, taxCents: 0 }));
+}
+
+const FEES_OFF = { ok: false as const, message: "Stripe's own fees aren't switched on yet." };
+
+async function readFees(who: Owner, checked: Awaited<ReturnType<typeof checkFeesForOwner>> | null): Promise<FeesResult> {
+  const loaded = await loadStripeFees(await createClient(), who.studio);
+  if (!loaded) return { ok: false, message: "Stripe's fees couldn't be read. Refresh Books." };
+  revalidatePath("/financials/books");
+  if (checked === null || (checked.ok && checked.complete)) return { ok: true, fees: loaded.book };
+  if (checked.ok) return { ok: true, fees: loaded.book, message: "There is more to read from Stripe. Press Check Stripe now to go on." };
+  return { ok: true, fees: loaded.book, message: checked.failure === "no_account" ? "Connect Stripe in payment settings first. There are no fees to read yet." : "Stripe couldn't be read just now. Nothing was changed. Try again later." };
+}
+
+export async function setStripeFeesFromAction(from: string | null): Promise<FeesResult> {
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  if (!booksStripeFeesOn()) return FEES_OFF;
+  const who = await studioBooks(signedIn);
+  if (!who) return REFUSED;
+  if (from !== null && (typeof from !== "string" || !realDate(from) || from < "2011-01-01" || !from.endsWith("-01") || from > who.today)) return { ok: false, message: "Choose a month up to this one." };
+  const { error } = await (await createClient()).rpc("set_practice_stripe_fees_from", { p_studio_id: who.studio.id, p_from: from, p_currency: who.currency });
+  if (error) return { ok: false, message: "The month couldn't be saved. Try again." };
+  return readFees(who, from === null ? null : await checkFeesForOwner(who.studio, Date.now() + 25_000));
+}
+
+export async function checkStripeFeesAction(): Promise<FeesResult> {
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  if (!booksStripeFeesOn()) return FEES_OFF;
+  const who = await studioBooks(signedIn);
+  if (!who) return REFUSED;
+  return readFees(who, await checkFeesForOwner(who.studio, Date.now() + 25_000));
+}
+
+export async function answerFeeOverlapAction(ids: string[], answer: FeeOverlap): Promise<{ ok: true; updated: PracticeExpense[] } | { ok: false; message: string }> {
+  const signedIn = await getCurrentPractitionerWithStudio();
+  if (signedIn.practitioner.role !== "owner") return REFUSED;
+  if (!booksStripeFeesOn()) return FEES_OFF;
+  const who = await studioBooks(signedIn);
+  if (!who) return REFUSED;
+  if (!Array.isArray(ids) || ids.length === 0 || ids.length > 80 || !ids.every((x) => typeof x === "string" && UUID.test(x)) || (answer !== "same" && answer !== "separate")) return { ok: false, message: "That request wasn't valid. Refresh and try again." };
+  const supabase = await createClient();
+  const { data, error } = await supabase.from("practice_expenses").update({ stripe_fee_overlap: answer }).eq("studio_id", who.studio.id).in("id", ids).is("voided_at", null).select(expenseColumns());
+  if (error || !data) return { ok: false, message: "The answer couldn't be saved. Try again." };
+  revalidatePath("/financials/books");
+  return { ok: true, updated: data.map((r) => expenseFromRow(r as never)) };
 }

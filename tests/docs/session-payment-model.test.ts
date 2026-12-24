@@ -89,9 +89,27 @@ describe("docs/16 §12.6: card authorization wording requirement", () => {
     expect(READINESS).toMatch(/PIPEDA/);
   });
 });
-describe("docs/16 §12.7: 0% Hone platform fee in v1", () => {
-  it("the 0% Hone fee decision is explicit", () => {
+describe("docs/16 §12.7: 0% Hone platform fee when the fee is not enabled or the payment is not eligible", () => {
+  const section = READINESS.slice(READINESS.indexOf("### 12.7 "), READINESS.indexOf("### 12.8 "));
+  it("the 0% Hone fee decision is explicit, and says what it covers", () => {
     expect(READINESS).toMatch(/0%[\s\S]{0,80}platform fee/i);
+    expect(section).toMatch(/stays the rule for every payment of a studio whose fee is not enabled, and for every payment that is not eligible/);
+    expect(section).toMatch(/Willow has no enabled fee and works as before/);
+  });
+  it("Canada and the US: 0.5% in the payment's own currency, paid by the studio, switched off (HON-90)", () => {
+    expect(section).toMatch(/switched off\): 0\.5%/);
+    expect(section).toMatch(/\$100\.00 USD paid by card, \$0\.50 USD to Hone; \$100\.00 CAD paid by card, \$0\.50 CAD to Hone/);
+    expect(section).toMatch(/The client's price and receipt do not change/);
+  });
+  it("without an enabled fee a live US payment is refused; a Canadian one goes through as before if the studio already took card payments", () => {
+    expect(section).toMatch(/Fee not enabled, US \| Without a recorded exemption, a live treatment payment is refused before anything is claimed/);
+    expect(section).toMatch(/Fee not enabled, Canada, a studio that already took a live card payment through Hone \| The payment goes through as it always did/);
+    expect(section).toMatch(/Fee not enabled, Canada, a studio that never took one \| Switch off: as it always was\. Switch on: the same rule as in the US/);
+  });
+  it("a lost dispute returns its share without a switch, both webhook endpoints are named, and an exemption never starts a fee when it ends", () => {
+    expect(section).toMatch(/\| A lost dispute \| [^\n]*The rule has no switch/);
+    expect(section).toMatch(/`charge\.dispute\.closed` before the first studio is switched on: `\/api\/stripe\/webhook`[^\n]*`\/api\/stripe\/webhook-us`/);
+    expect(section).toMatch(/\| A studio with an exemption \| [^\n]*Ending one starts nothing/);
   });
   it("the doc forbids silently setting application_fee_bps", () => {
     expect(READINESS).toMatch(/Do not silently set/i);

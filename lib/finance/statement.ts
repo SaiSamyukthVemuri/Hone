@@ -8,7 +8,11 @@ export type StatementAppointment = {
 
 export type MoneyVia = "card" | "cash" | "e_transfer" | "other";
 
-export type StatementCardRow = CollectedMoneyRow & { appointmentId: string; inBill?: boolean; reference?: string | null; refundReference?: string | null };
+// Constraint: a platform fee is never part of what the client paid.
+// Constraint: null = not compared with Stripe yet, so what was returned is unknown. It is never shown as zero.
+export type StatementPlatformFee = { cents: number; returnedCents: number | null; returnedForDisputesCents: number | null };
+
+export type StatementCardRow = CollectedMoneyRow & { appointmentId: string; platformFee?: StatementPlatformFee; inBill?: boolean; reference?: string | null; refundReference?: string | null };
 
 export type StatementSettlementRow = {
   appointmentId: string;
@@ -88,6 +92,7 @@ export type StatementMoneyLine = {
   reference?: string;
   refundReference?: string;
   via?: MoneyVia;
+  platformFee?: StatementPlatformFee;
 };
 export type StatementVisit = {
   appointmentId: string;
@@ -181,7 +186,7 @@ export function buildStatement(input: {
     appointmentId: string,
     source: StatementMoneyLine["source"],
     c: { kind: StatementKind; cents: number | null },
-    extra?: { reducedCents?: number; pendingCents?: number; preBill?: boolean; reference?: string | null; refundReference?: string | null; via?: MoneyVia },
+    extra?: { reducedCents?: number; pendingCents?: number; preBill?: boolean; reference?: string | null; refundReference?: string | null; via?: MoneyVia; platformFee?: StatementPlatformFee },
   ): void => {
     rowsIn += 1;
     const appt = apptById.get(appointmentId);
@@ -194,11 +199,11 @@ export function buildStatement(input: {
     if (appt) {
       let v = visitMap.get(appt.id);
       if (!v) visitMap.set(appt.id, (v = { appointmentId: appt.id, startsAt: appt.startsAt, practitionerId: pid, lines: [] }));
-      v.lines.push({ kind: c.kind, cents: AMOUNT_KINDS.includes(c.kind) ? c.cents : null, source, ...(extra?.preBill ? { preBill: true } : {}), ...(c.kind === "bill_note" && extra?.reducedCents ? { reducedCents: extra.reducedCents } : {}), ...(c.kind === "unresolved" && extra?.pendingCents ? { pendingCents: extra.pendingCents } : {}), ...(extra?.reference ? { reference: extra.reference } : {}), ...(extra?.refundReference ? { refundReference: extra.refundReference } : {}), ...(extra?.via ? { via: extra.via } : {}) });
+      v.lines.push({ kind: c.kind, cents: AMOUNT_KINDS.includes(c.kind) ? c.cents : null, source, ...(extra?.preBill ? { preBill: true } : {}), ...(c.kind === "bill_note" && extra?.reducedCents ? { reducedCents: extra.reducedCents } : {}), ...(c.kind === "unresolved" && extra?.pendingCents ? { pendingCents: extra.pendingCents } : {}), ...(extra?.reference ? { reference: extra.reference } : {}), ...(extra?.refundReference ? { refundReference: extra.refundReference } : {}), ...(extra?.via ? { via: extra.via } : {}), ...(extra?.platformFee ? { platformFee: extra.platformFee } : {}) });
     }
   };
 
-  for (const r of input.cardRows) place(r.appointmentId, "card", classifyCardRow(r, input.studioCurrency), { preBill: r.inBill === false, reference: r.reference, refundReference: r.refundReference });
+  for (const r of input.cardRows) place(r.appointmentId, "card", classifyCardRow(r, input.studioCurrency), { preBill: r.inBill === false, reference: r.reference, refundReference: r.refundReference, platformFee: r.platformFee });
   for (const r of input.settlementRows) place(r.appointmentId, "settlement", classifySettlementRow(r, input.studioCurrency), { reducedCents: r.reducedCents, pendingCents: r.pendingCents, reference: r.reference, via: r.via });
   for (const r of input.legacyFeeRows) place(r.appointmentId, "legacy_fee", classifyLegacyFeeRow(r, input.studioCurrency));
 

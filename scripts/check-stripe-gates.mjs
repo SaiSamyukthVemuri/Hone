@@ -65,6 +65,19 @@ const RULES = [
     exactly: 2,
   },
   {
+    name: "applicationFees.createRefund",
+    pattern: /applicationFees\.createRefund/g,
+    allowlist: ["lib/billing/platform-fee-settlement.ts"],
+    exactly: 1,
+  },
+  {
+    // Constraint: one place sends it; the test fakes only answer with it, as Stripe does.
+    name: "application fee on a charge",
+    pattern: /application_fee_(?:amount|percent):/g,
+    allowlist: ["lib/billing/session-payment-charge.ts", "lib/stripe/e2e-fake-deposits.ts", "lib/stripe/e2e-fake-stripe.ts"],
+    exactly: 3,
+  },
+  {
     name: "subscriptions.update",
     pattern: /\bsubscriptions\.update\b/g,
     allowlist: ["lib/subscriptions/billing-client.ts"],
@@ -323,7 +336,7 @@ function evaluateRule(rule, files) {
 }
 
 const STRIPE_SERVER_WRITE_SHAPE =
-  /\bstripe\.[a-zA-Z0-9_.]+\.(createLoginLink|create|update|delete|del|cancel|confirm|capture|finalize|void|expire|reject|attach|detach|approve|decline|release|increment|decrement|verify)\b/g;
+  /\bstripe\.[a-zA-Z0-9_.]+\.(createLoginLink|createRefund|create|update|delete|del|cancel|confirm|capture|finalize|void|expire|reject|attach|detach|approve|decline|release|increment|decrement|verify)\b/g;
 const STRIPE_BROWSER_WRITE_SHAPE = /\b(confirmSetup|confirmPayment|confirmCardPayment)\s*\(/g;
 
 const CLASSIFIED_WRITE_PATTERNS = [
@@ -331,6 +344,7 @@ const CLASSIFIED_WRITE_PATTERNS = [
   /paymentIntents\.create/,
   /paymentIntents\.cancel/,
   /refunds\.create/,
+  /^stripe\.applicationFees\.createRefund$/,
   /charges\.create/,
   /checkout\.sessions\.create/,
   /^stripe\.billingPortal\.sessions\.create$/,

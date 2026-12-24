@@ -17,9 +17,11 @@ type WebhookCtx = {
   studioId: string | null;
   stripeAccountId: string | null;
   livemode: boolean;
+  // Constraint: hands on the payment row this event loaded, so nothing reads it a second time.
+  onAttempt?: (attempt: AttemptRow) => void;
 };
 
-type AttemptRow = {
+export type AttemptRow = {
   id: string;
   studio_id: string;
   client_id: string;
@@ -37,10 +39,11 @@ type AttemptRow = {
   refund_amount_cents: number | null;
   refunded_at: string | null;
   stripe_refund_id: string | null;
+  platform_fee_cents?: number | null;
 };
 
-const ATTEMPT_COLUMNS =
-  "id, studio_id, client_id, charge_reason, status, stripe_livemode, stripe_account_id, stripe_customer_id, stripe_payment_intent_id, stripe_charge_id, amount_cents, currency, charged_at, refund_status, refund_amount_cents, refunded_at, stripe_refund_id";
+// Constraint: every column, so a stored platform fee arrives in this read, before and after 0597.
+const ATTEMPT_COLUMNS = "*";
 
 function sanitizeFailureCode(raw: string | null | undefined): string | null {
   if (!raw) return null;
@@ -80,12 +83,20 @@ type Resolution =
   | { ok: true; attempt: AttemptRow; via: "canonical_metadata" | "legacy_metadata" | "stripe_id_fallback" }
   | { ok: false; reason: "not_found" | "database_error"; detail?: string };
 
-async function resolveAttemptByMetadataOrId(args: {
+async function resolveAttemptByMetadataOrId(args: ResolveArgs): Promise<Resolution> {
+  const resolution = await findAttempt(args);
+  if (resolution.ok) args.ctx.onAttempt?.(resolution.attempt);
+  return resolution;
+}
+
+type ResolveArgs = {
   ctx: WebhookCtx;
   metadata: Record<string, string> | undefined | null;
   fallbackByPaymentIntentId?: string | null;
   fallbackByChargeId?: string | null;
-}): Promise<Resolution> {
+};
+
+async function findAttempt(args: ResolveArgs): Promise<Resolution> {
   if (!args.ctx.studioId || !args.ctx.stripeAccountId) return { ok: false, reason: "not_found" };
   const admin = createAdminClient();
   const meta = args.metadata ?? {};

@@ -1,11 +1,14 @@
-import type { QuickbooksRow } from "@/lib/finance/quickbooks-export";
+import { hasPlatformFees, PLATFORM_FEE_COLUMNS, platformFeeCells, type QuickbooksRow } from "@/lib/finance/quickbooks-export";
 import { rowsToCsv } from "@/lib/csv";
+
+import { addDays } from "@/lib/booking/tz";
 
 import { categoryFor, DEFAULT_EXPENSE_CATEGORIES, KIND_LABEL, PAYMENT_METHODS, type CategorySet } from "./categories";
 import { expenseParts, isLive, type PracticeExpense } from "./expense";
 import type { ExternalIncome } from "./income";
 import { columnLabel, decimal, percentFromBp } from "./format";
-import { BOTTOM_LINE_LABEL, type ProfitAndLoss } from "./profit-and-loss";
+import { BOTTOM_LINE_LABEL, type PnlColumn, type ProfitAndLoss } from "./profit-and-loss";
+import { countsPart, FEE_ROW_TITLE, FEE_TAX_LABEL, feeProblems, HONE_FEE_LABEL, NET_AFTER_FEES_LABEL, RECORDED_FEE_LABEL, STRIPE_FEE_LABEL, type PeriodFees, type StripeFeeBook } from "./stripe-fees";
 
 export type OutstandingPart =
   | { readonly status: "included"; readonly rows: ReadonlyArray<{ visitDate: string; balanceCents: number; ageDays: number }> }
@@ -22,6 +25,7 @@ export type AccountantExportInput = {
   outstanding: OutstandingPart;
   categories?: CategorySet;
   income?: readonly ExternalIncome[];
+  stripeFees?: { readonly book: StripeFeeBook; readonly todayLocal: string } | null;
 };
 
 export type ExportFile = { name: string; text: string };
@@ -29,7 +33,7 @@ export type ExportFile = { name: string; text: string };
 const METHOD = new Map(PAYMENT_METHODS.map((m) => [m.key, m.label] as const));
 
 // Constraint: a split receipt is one row per part, and the parts add back to the receipt.
-export function expenseLedgerCsv(expenses: readonly PracticeExpense[], receiptFileName: (e: PracticeExpense) => string | null, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES): string {
+export function expenseLedgerCsv(expenses: readonly PracticeExpense[], receiptFileName: (e: PracticeExpense) => string | null, set: CategorySet = DEFAULT_EXPENSE_CATEGORIES, stripeFees?: StripeFeeBook | null): string {
   const headers = ["Date", "Vendor", "Description", "Category", "Type", "Part", "Total paid", "Tax on receipt", "Tax marked recoverable", "Business use %", "Cost in profit and loss", "Recoverable tax (business share)", "Paid with", "Currency", "Receipt file", "Receipt reference", "Notes"];
   const rows = expenses
     .filter(isLive)
@@ -48,8 +52,8 @@ export function expenseLedgerCsv(expenses: readonly PracticeExpense[], receiptFi
         "Tax on receipt": i === 0 ? decimal(e.taxCents) : "",
         "Tax marked recoverable": e.taxRecoverable ? "Yes" : "No",
         "Business use %": String(e.businessUsePercent),
-        "Cost in profit and loss": p.kind === "deposit" ? "0.00" : decimal(p.costCents),
-        "Recoverable tax (business share)": decimal(p.recoverableTaxCents),
+        "Cost in profit and loss": p.kind === "deposit" || !countsPart(e, p, stripeFees) ? "0.00" : decimal(p.costCents),
+        "Recoverable tax (business share)": countsPart(e, p, stripeFees) ? decimal(p.recoverableTaxCents) : "0.00",
         "Paid with": METHOD.get(e.paymentMethod) ?? e.paymentMethod,
         Currency: e.currency,
         "Receipt file": receiptFileName(e) ?? "",
@@ -67,6 +71,13 @@ export function externalIncomeCsv(income: readonly ExternalIncome[], start: stri
     .map((x) => ({ Date: x.receivedOn, Category: categoryFor(x.categoryKey, categories).label, Amount: decimal(x.amountCents), "Tax included": decimal(x.taxCents), Description: x.description ?? "", Currency: x.currency })));
 }
 
+export function paymentFeesCsv(book: StripeFeeBook, start: string, end: string): string {
+  return rowsToCsv(["Date", "Type", "Stripe fee", "Hone transaction fee", "Tax on fee", "Currency", "Stripe record"], book.rows
+    .filter((r) => r.date >= start && r.date <= end)
+    .sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id))
+    .map((r) => ({ Date: r.date, Type: FEE_ROW_TITLE[r.kind], "Stripe fee": decimal(r.stripeCents), "Hone transaction fee": decimal(r.honeCents), "Tax on fee": decimal(r.taxCents), Currency: r.currency, "Stripe record": r.id })));
+}
+
 export function profitAndLossCsv(pnl: ProfitAndLoss): string {
   const headers = ["Line", ...pnl.columns.map((c) => columnLabel(c)), "Total"];
   const lineKeys = new Map<string, string>();
@@ -78,15 +89,24 @@ export function profitAndLossCsv(pnl: ProfitAndLoss): string {
     r.Total = pick(pnl.total);
     return r;
   };
+  const fees = pnl.total.paymentFees;
+  const fromStripe = (c: PnlColumn, pick: (f: PeriodFees) => number) => (c.paymentFees ? decimal(-pick(c.paymentFees)) : "not used");
   const rows = [
     row("Collected for treatments (before refunds)", (c) => decimal(c.grossCollectedCents)),
     row("Refunds", (c) => decimal(-c.refundsCents)),
     row("Income recorded outside Hone", (c) => decimal(c.externalIncomeCents)),
     row("Sales tax collected (recorded in Hone)", (c) => (c.taxCollectedCents === null ? "not recorded" : decimal(-c.taxCollectedCents))),
     row(pnl.total.bottomLineKind === "estimated_operating_profit" ? "Net revenue" : "Net revenue, including any sales tax", (c) => decimal(c.netRevenueCents)),
+    ...(fees ? [
+      row(STRIPE_FEE_LABEL, (c) => fromStripe(c, (f) => f.stripeCents)),
+      ...(fees.honeCount > 0 ? [row(HONE_FEE_LABEL, (c) => fromStripe(c, (f) => f.honeCents))] : []),
+      row(FEE_TAX_LABEL, (c) => fromStripe(c, (f) => f.taxCents)),
+      row(RECORDED_FEE_LABEL, (c) => decimal(-c.recordedFeesCents)),
+      row(NET_AFTER_FEES_LABEL, (c) => decimal(c.netAfterFeesCents)),
+    ] : []),
     ...[...lineKeys.entries()].map(([key, label]) => row(label, (c) => decimal(-(c.operating.find((l) => l.key === key)?.cents ?? 0)))),
     row("Operating expenses", (c) => decimal(-c.operatingTotalCents)),
-    row(pnl.total.feeLabel ?? "Payment processing fees", (c) => decimal(-c.processingFeesCents)),
+    ...(fees ? [] : [row(pnl.total.feeLabel ?? "Payment processing fees", (c) => decimal(-c.processingFeesCents))]),
     row(BOTTOM_LINE_LABEL[pnl.total.bottomLineKind], (c) => (c.bottomLineKind === pnl.total.bottomLineKind ? decimal(c.bottomLineCents) : `${decimal(c.bottomLineCents)} (${BOTTOM_LINE_LABEL[c.bottomLineKind]})`)),
     row("Margin", (c) => percentFromBp(c.marginBp)),
     row("Equipment purchases (not depreciated)", (c) => decimal(c.equipmentCents)),
@@ -97,7 +117,8 @@ export function profitAndLossCsv(pnl: ProfitAndLoss): string {
 }
 
 export function paymentsCsv(rows: readonly QuickbooksRow[], currency: string): string {
-  const headers = ["Date", "Type", "Amount", "Service", "Method", "Reference", "Currency"];
+  const withFees = hasPlatformFees(rows);
+  const headers = ["Date", "Type", "Amount", "Service", "Method", "Reference", "Currency", ...(withFees ? PLATFORM_FEE_COLUMNS : [])];
   return rowsToCsv(headers, rows.map((r) => ({
     Date: r.localDate,
     Type: r.type,
@@ -106,6 +127,7 @@ export function paymentsCsv(rows: readonly QuickbooksRow[], currency: string): s
     Method: r.method,
     Reference: r.reference ?? "",
     Currency: currency.toUpperCase(),
+    ...(withFees ? Object.fromEntries(platformFeeCells(r).map((cell, i) => [PLATFORM_FEE_COLUMNS[i], cell])) : {}),
   })));
 }
 
@@ -138,9 +160,18 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
   const missingReceipts = needReceipts.filter((e) => !input.receiptFiles.has(e.id));
   if (missingReceipts.length > 0) problems.push(`${missingReceipts.length} receipt file${missingReceipts.length === 1 ? "" : "s"} couldn't be included.`);
   if (t.unresolvedPayments > 0) problems.push(`${t.unresolvedPayments} payment${t.unresolvedPayments === 1 ? " is" : "s are"} still settling. Export once ${t.unresolvedPayments === 1 ? "it settles" : "they settle"}.`);
+  const fees = t.paymentFees;
+  const book = fees && input.stripeFees ? input.stripeFees.book : null;
+  if (input.stripeFees) problems.push(...feeProblems(input.stripeFees.book, fees, input.pnl.period, input.stripeFees.todayLocal));
   if (problems.length > 0) return { ok: false, problems };
 
   const bottom = BOTTOM_LINE_LABEL[t.bottomLineKind];
+  // Constraint: from Books' first month the Hone fee is in the totals; only earlier payments are apart.
+  const apart = book?.from ? input.payments.filter((r) => r.localDate < book.from!) : input.payments;
+  const apartDates = book?.from && book.from > start ? ` from ${start} to ${addDays(book.from, -1)}` : "";
+  const platformFeeKeptCents = apart.reduce((n, r) => n + (r.platformFee ? r.platformFee.cents - (r.platformFee.returnedCents ?? 0) : 0), 0);
+  const feeReturnsUnknown = apart.filter((r) => r.platformFee && r.platformFee.returnedCents === null).length;
+  const withFees = hasPlatformFees(apart);
   const summary = rowsToCsv(["Item", "Amount"], [
     { Item: "Studio", Amount: input.studioName },
     { Item: "Period", Amount: `${start} to ${end}` },
@@ -151,16 +182,31 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { Item: "Income recorded outside Hone", Amount: decimal(t.externalIncomeCents) },
     { Item: "Sales tax collected (recorded in Hone)", Amount: t.taxCollectedCents === null ? "not recorded for every payment" : decimal(t.taxCollectedCents) },
     { Item: t.bottomLineKind === "estimated_operating_profit" ? "Net revenue" : "Net revenue, including any sales tax", Amount: decimal(t.netRevenueCents) },
+    ...(fees ? [
+      { Item: STRIPE_FEE_LABEL, Amount: decimal(fees.stripeCents) },
+      ...(fees.honeCount > 0 ? [{ Item: HONE_FEE_LABEL, Amount: decimal(fees.honeCents) }] : []),
+      { Item: FEE_TAX_LABEL, Amount: decimal(fees.taxCents) },
+      { Item: RECORDED_FEE_LABEL, Amount: decimal(t.recordedFeesCents) },
+      { Item: NET_AFTER_FEES_LABEL, Amount: decimal(t.netAfterFeesCents) },
+    ] : []),
     { Item: "Operating expenses", Amount: decimal(t.operatingTotalCents) },
-    { Item: t.feeLabel ?? "Payment processing fees", Amount: decimal(t.processingFeesCents) },
+    ...(fees ? [] : [{ Item: t.feeLabel ?? "Payment processing fees", Amount: decimal(t.processingFeesCents) }]),
     { Item: bottom, Amount: decimal(t.bottomLineCents) },
     { Item: "Equipment purchases (not depreciated)", Amount: decimal(t.equipmentCents) },
     { Item: "Refundable deposits paid (not an expense)", Amount: decimal(t.depositsCents) },
+    ...(withFees ? [{ Item: `Hone transaction fee on card payments${apartDates}, less what Hone returned (not taken off above)`, Amount: feeReturnsUnknown > 0 ? "not known for every payment" : decimal(platformFeeKeptCents) }] : []),
   ]);
   const checks = rowsToCsv(["Part", "Status", "Detail"], [
     { Part: "Revenue", Status: "Included", Detail: `Exact dates ${start} to ${end}` },
     { Part: "Payments", Status: "Included", Detail: `${input.payments.length} rows; totals match revenue` },
+    ...(withFees ? [{ Part: `Hone transaction fee${apartDates}`, Status: "Listed", Detail: `${feeReturnsUnknown > 0 ? `What Hone returned is not known yet for ${feeReturnsUnknown} payment${feeReturnsUnknown === 1 ? "" : "s"}: that cell is blank and there is no total. ` : ""}Per payment in payments.csv. The returned column covers refunds and lost payment disputes; the disputed money itself is not taken off. Not taken off any total: it lowers profit only once it is recorded as an expense.${fees ? "" : " Stripe's own processing fees are not in this export."}` }] : []),
     { Part: "Expenses", Status: "Included", Detail: `${inPeriod.filter(isLive).length} expenses` },
+    ...(fees && book ? [
+      { Part: "Payment fees", Status: "Included", Detail: `From Stripe's own records from ${book.from} on, dated by the visit. Before that date, only costs the owner recorded.` },
+      ...(fees.disputedCents !== 0 ? [{ Part: "Card disputes", Status: "Not taken off", Detail: `${decimal(fees.disputedCents)} held or lost in disputes. Only the dispute fees are in the totals.` }] : []),
+      ...(fees.unmatchedCents !== 0 ? [{ Part: "Other Stripe charges", Status: "Not added", Detail: `${decimal(fees.unmatchedCents)} on this Stripe account that Hone can't match to a visit` }] : []),
+      ...fees.otherCurrency.map((x) => ({ Part: `Fees in ${x.currency}`, Status: "Not added", Detail: `${decimal(x.cents)} ${x.currency}; nothing is converted` })),
+    ] : []),
     { Part: "Income outside Hone", Status: "Included", Detail: "Entered or imported by the owner, kept apart from Hone Statements" },
     { Part: "Receipts", Status: "Included", Detail: `${needReceipts.length} of ${needReceipts.length} files` },
     { Part: "Sales tax", Status: t.taxCollectedCents === null ? "Not separated" : "Included", Detail: t.taxCollectedCents === null ? "Revenue includes any tax collected; the bottom line is a tax-inclusive cash surplus" : "From tax recorded on each payment" },
@@ -175,6 +221,8 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
       "expenses.csv: every expense, with the receipt file name where one was kept (receipts/).",
       "payments.csv: every treatment payment and refund, matching Hone Statements. Client names are left out.",
       "income-outside-hone.csv: income the owner recorded that didn't go through Hone, such as retail sales.",
+      ...(book ? ["payment-fees.csv: each fee as Stripe recorded it, dated by the visit it belongs to."] : []),
+      ...(fees && fees.honeCount > 0 ? [`If payments.csv also shows the Hone transaction fee, ${apartDates ? `from ${book?.from} on ` : ""}it is the same money. Count it once.`] : []),
       "tax-summary.csv: tax collected as recorded on payments, and tax paid on purchases. No tax is estimated.",
       input.outstanding.status === "included" ? "outstanding.csv: balances still owed at export time, without client names." : `Outstanding balances are not included: ${input.outstanding.reason}`,
       "",
@@ -182,8 +230,9 @@ export function buildAccountantExport(input: AccountantExportInput): AccountantE
     { name: "export-checks.csv", text: checks },
     { name: "summary.csv", text: summary },
     { name: "profit-and-loss.csv", text: profitAndLossCsv(input.pnl) },
-    { name: "expenses.csv", text: expenseLedgerCsv(inPeriod, (e) => input.receiptFiles.get(e.id) ?? null, input.categories) },
+    { name: "expenses.csv", text: expenseLedgerCsv(inPeriod, (e) => input.receiptFiles.get(e.id) ?? null, input.categories, book) },
     { name: "payments.csv", text: paymentsCsv(input.payments, input.currency) },
+    ...(book ? [{ name: "payment-fees.csv", text: paymentFeesCsv(book, start, end) }] : []),
     { name: "income-outside-hone.csv", text: externalIncomeCsv(input.income ?? [], start, end, input.currency, input.categories) },
     { name: "tax-summary.csv", text: taxSummaryCsv(input.pnl, input.taxLabel) },
   ];

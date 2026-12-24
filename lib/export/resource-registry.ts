@@ -1392,6 +1392,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason: "Owner financial targets and budget currency. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
   },
+  practice_stripe_records: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "Stripe's own fee and payout records of the studio's account. Excluded from the general CSV pending owner-only field review. Books has a separate accountant export.",
+  },
+  practice_stripe_reads: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason: "How far Stripe's records were read for Books. Excluded from the general CSV pending owner-only field review.",
+  },
   practice_finance_audit: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2322,6 +2336,38 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 2,
     reason:
       "The studio's own record of changes to its manual late-cancellation and no-show fee settings (0351): which setting, the old and new value, who changed it and when. Studio-owned settings history, so PENDING rather than EXCLUDED; the same class as studio_payment_jurisdiction_changes. It holds no client data and no free text (the field is a fixed list), only a staff user id, so it needs no field review, but whether an owner's export includes it is decided with the other settings histories.",
+  },
+  studio_platform_fee_acceptances: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: false,
+    reason:
+      "0597: the studio owner's own acceptance of Hone's platform fee: rate, wording version, who and when. No client data and no free text. Decided together with the studio's other settings histories.",
+  },
+  studio_platform_fee_audit: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: operator record of switching a studio's platform fee on or off, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_exemptions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: operator record of a studio's exemption from Hone's platform fee, with free-text actor and reason. Operator records; review before any export.",
+  },
+  studio_platform_fee_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0597: whether a studio pays Hone's platform fee and at which rate, with an operator reference. The fee on each payment is what the studio's payment export shows.",
   },
   studio_payment_jurisdiction_changes: {
     kind: "pending",
