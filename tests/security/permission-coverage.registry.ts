@@ -1011,7 +1011,6 @@ export const RPC_NAMES: readonly string[] = [
   "claim_owner_signup_alerts",
   "claim_studio_signup_alert",
   "claim_due_signup_alerts",
-  "complete_session_chart",
   "complete_stripe_account_provisioning",
   "complete_stripe_customer_provisioning",
   "complete_waitlist_invitation_proof",
