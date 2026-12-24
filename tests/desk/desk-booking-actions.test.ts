@@ -170,7 +170,7 @@ describe("receptionist booking", () => {
       schedule.mockResolvedValue({ error: null, data: [visit()] });
       rpc.mockResolvedValue(created);
       const warned = await bookDeskOpeningAction(request);
-      const ack = "sameDay" in warned ? warned.sameDay.ack : "";
+      const ack = warned.ok ? "" : warned.sameDay?.ack;
       expect(await bookDeskOpeningAction({ ...request, sameDayAck: ack })).toEqual({ ok: true });
       expect(rpc).toHaveBeenCalledTimes(1);
     });

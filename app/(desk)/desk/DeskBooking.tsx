@@ -177,7 +177,7 @@ function DeskBookingForm({ options, onClose, initialDate, visiblePractitionerIds
           onBooked?.(opening.date, opening.practitionerId);
           router.refresh();
           onClose(`Booked ${formatStudioDateTime(opening.start, options.timezone)} with ${opening.practitionerName}. No booking confirmation was sent.`);
-        } else if ("sameDay" in result) {
+        } else if (result.sameDay) {
           setSameDay(result.sameDay);
         } else {
           clearTimes();
