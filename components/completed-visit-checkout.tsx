@@ -1,5 +1,6 @@
 "use client";
 
+import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ConfirmDialog } from "@/components/confirm-dialog";
@@ -145,6 +146,7 @@ export function CompletedVisitCheckout({ appointmentId, onClose, stayOnPage = fa
       try {
         const result = await plan.action(plan.fd);
         if (!result.ok) { submitted.current = false; setError(result.message); return; }
+        if (isReceivedMethod(method)) emitCheckoutComplete();
         router.refresh();
         onClose();
       } catch {

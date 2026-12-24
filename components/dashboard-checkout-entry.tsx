@@ -1,5 +1,6 @@
 "use client";
 
+import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { MarkAppointmentCompleteControl } from "@/components/appointment/mark-complete-control";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
@@ -196,6 +197,7 @@ export function DashboardCheckoutEntry({
     if (!completed.ok) return { ok: false as const, error: completed.error || "The appointment could not be completed. Refresh and try again." };
     const recorded = await recordAppointmentSettlementAction(built.fd);
     if (!recorded.ok) return { ok: false as const, completed: true, error: recorded.message };
+    if (isReceivedMethod(recordMethod)) emitCheckoutComplete();
     return { ok: true as const, message: recordMethod === "still_owes" ? "Amount owed recorded." : "Payment recorded." };
   }
   const amount = (cents: number | null) => cents === null ? "" : ` · ${formatMoney(cents, currency)}`;

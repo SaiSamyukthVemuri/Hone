@@ -5,6 +5,7 @@ import { INTERACTIVE_ROW, PRESS_TRANSITION, FOCUS_RING, cx } from "@/components/
 import { DataDot } from "@/components/ui/data-dot";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
+import { QuickMute } from "@/components/sounds/quick-mute";
 import { SectionLabel } from "@/components/ui/section-label";
 import { StatusPill } from "@/components/ui/status-pill";
 import Link from "next/link";
@@ -62,7 +63,10 @@ export default async function NotificationsPage() {
         title="Notifications"
         description={`Operational alerts, new bookings, cancellations, and reschedules across ${studio.name}.`}
         action={
-          <MarkAllReadForm action={markAllNotificationsAsReadAction} unreadCount={unreadCount} />
+          <div className="flex flex-wrap items-center gap-1">
+            <MarkAllReadForm action={markAllNotificationsAsReadAction} unreadCount={unreadCount} />
+            <QuickMute />
+          </div>
         }
       />
 

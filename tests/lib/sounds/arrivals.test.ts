@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { emitCheckoutComplete, onCheckoutComplete } from "@/lib/sounds/checkout";
 import { claimForSound } from "@/lib/sounds/claim";
 import { soundForNotifications } from "@/lib/sounds/choose";
 import { emitFreshNotifications, onFreshNotifications } from "@/lib/sounds/fresh-notifications";
@@ -39,6 +40,15 @@ describe("one claim across tabs", () => {
     vi.stubGlobal("window", { localStorage: { getItem: () => null, setItem: () => { throw new Error("blocked"); } } });
     expect(await claimForSound(["x"])).toEqual([]);
   });
+});
+
+it("a failing sound never reaches the payment that asked for it", () => {
+  let heard = 0;
+  const offs = [onCheckoutComplete(() => { throw new Error("audio"); }), onCheckoutComplete(() => void heard++)];
+  expect(emitCheckoutComplete).not.toThrow();
+  offs.forEach((off) => off());
+  emitCheckoutComplete();
+  expect(heard).toBe(1);
 });
 
 it("a failing listener does not stop the notification feed", () => {

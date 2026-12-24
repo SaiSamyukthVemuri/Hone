@@ -75,6 +75,20 @@ export const SETTINGS_CONTROLS: readonly SettingsControl[] = [
     entryId: "settings-google-calendar-own",
   },
   {
+    page: "/settings/sounds",
+    label: "Play sounds",
+    role: "practitioner",
+    decision: "searchable",
+    entryId: "settings-sounds",
+  },
+  {
+    page: "/settings/sounds",
+    label: "Volume",
+    role: "practitioner",
+    decision: "searchable",
+    entryId: "settings-sounds",
+  },
+  {
     page: "/settings/studio/details",
     label: "Studio name",
     role: "owner",
@@ -644,6 +658,11 @@ export const STRUCTURAL_LABEL_SOURCES: ReadonlyArray<{
     file: "app/(app)/settings/profile/ProfileForm.tsx",
     pages: ["/settings/profile"],
     minLabels: 2,
+  },
+  {
+    file: "app/(app)/settings/sounds/SoundsForm.tsx",
+    pages: ["/settings/sounds"],
+    minLabels: 1,
   },
   {
     file: "app/(app)/settings/profile/ColorPicker.tsx",

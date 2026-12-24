@@ -1,5 +1,6 @@
 "use client";
 
+import { emitCheckoutComplete } from "@/lib/sounds/checkout";
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { BALANCE_DUE_LABEL, moneyRows, refundStatusLabel, visitMoneySummary } from "@/lib/billing/visit-money";
@@ -103,7 +104,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         const out = await runSplitCardPaymentAction(form({ attempt_id: attemptId }));
         if (gen !== pollRef.current) return;
         if (out.state) onChanged(out.state);
-        if (out.outcome === "succeeded") { dispatch({ type: "result", outcome: "succeeded", attemptId }); setNote({ tone: "ok", message: "Card payment received." }); releaseAttempt(attemptId); setAmount(""); return; }
+        if (out.outcome === "succeeded") { if (out.state?.balance?.owedCents === 0) emitCheckoutComplete(); dispatch({ type: "result", outcome: "succeeded", attemptId }); setNote({ tone: "ok", message: "Card payment received." }); releaseAttempt(attemptId); setAmount(""); return; }
         if (out.outcome === "failed") { dispatch({ type: "result", outcome: "failed", text: out.message, attemptId }); setNote({ tone: "blocked", message: out.message }); releaseAttempt(attemptId); return; }
         dispatch({ type: "result", outcome: "unknown", attemptId });
       } catch {
@@ -166,7 +167,9 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
     setBusy(true);
     try {
       const fp = chargeFingerprint({ tender, cents, currency });
-      apply(await recordExternalPaymentAction(form({ method: tender, amount_dollars: amount, submission_id: subFor(fp) })), fp);
+      const recorded = await recordExternalPaymentAction(form({ method: tender, amount_dollars: amount, submission_id: subFor(fp) }));
+      if (recorded.ok && recorded.state?.balance?.owedCents === 0) emitCheckoutComplete();
+      apply(recorded, fp);
     } catch {
       setNote({ tone: "blocked", message: "That did not go through. Reload the page and check before trying again." });
     } finally {

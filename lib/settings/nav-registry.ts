@@ -51,7 +51,10 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
     label: "Profile",
     href: "/settings/profile",
     roles: BOTH,
-    children: [{ id: "profile-details", label: "Personal details", href: "/settings/profile" }],
+    children: [
+      { id: "profile-details", label: "Personal details", href: "/settings/profile" },
+      { id: "profile-sounds", label: "Sounds", href: "/settings/sounds" },
+    ],
     order: 10,
   },
   ...calendarNav,
