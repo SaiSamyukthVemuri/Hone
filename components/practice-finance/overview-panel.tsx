@@ -6,7 +6,7 @@ import { cx, CONTROL_MIN_TOUCH, FOCUS_RING } from "@/components/ui/control-base"
 import { StatusPill } from "@/components/ui/status-pill";
 import { BUDGET_STATUS_TEXT, type BudgetView } from "@/lib/practice-finance/budgets";
 import type { DrillQuery } from "@/lib/practice-finance/drill";
-import { money, monthLabel, percentFromBp, rangeText } from "@/lib/practice-finance/format";
+import { money, monthLabel, percentFromBp, rangeText, shortDate } from "@/lib/practice-finance/format";
 import type { Overview } from "@/lib/practice-finance/overview";
 import { monthEnd } from "@/lib/practice-finance/period";
 import type { Profitability } from "@/lib/practice-finance/profitability";
@@ -105,7 +105,7 @@ export function OverviewPanel({
           {view === "yoy" ? (
             <>
               <p className="flex flex-wrap items-center gap-2 text-xs text-fg-muted">{o.compared ? `${rangeText(o.compared.current)} against ${rangeText(o.compared.lastYear)}` : "This period against the same period last year"}: {o.revenueYoyBp === null ? "no figure to compare" : <Trend bp={o.revenueYoyBp} />}</p>
-              {cut ? <p className="text-xs text-fg-muted">The {monthLabel(cut.lastYear.end.slice(0, 7))} bar covers {rangeText(cut.lastYear)}.</p> : null}
+              {cut ? <p className="text-xs text-fg-muted">The {monthLabel(cut.lastYear.end.slice(0, 7))} bar covers {rangeText(cut.lastYear)}.{cut.later ? ` The ${monthLabel(cut.month)} bar includes ${m(cut.later.cents)} dated after ${shortDate(cut.later.after)}.` : ""}</p> : null}
             </>
           ) : null}
         </Panel>

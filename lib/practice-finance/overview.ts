@@ -1,12 +1,12 @@
 import type { CategorySet } from "./categories";
 import type { PracticeExpense } from "./expense";
 import { incomeForPeriod, type ExternalIncome } from "./income";
-import { comparisonFor, finishedComparison, monthEnd, monthStart, type Comparison, type Period, type PeriodPreset } from "./period";
+import { addDaysIso, comparisonFor, finishedComparison, monthEnd, monthStart, type Comparison, type Period, type PeriodPreset } from "./period";
 import { buildProfitAndLoss, changeBp, spendingCents, type PnlColumn, type ProfitAndLossResult } from "./profit-and-loss";
 import { practitionerKey } from "./profitability";
 import type { RevenueBook } from "./revenue";
 
-export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null; readonly lastYear: Period };
+export type TrendPoint = { readonly taxSeparated: boolean; readonly month: string; readonly revenueCents: number | null; readonly expensesCents: number; readonly bottomLineCents: number | null; readonly lastYearRevenueCents: number | null; readonly lastYear: Period; readonly later: { readonly after: string; readonly cents: number } | null };
 
 export type Overview =
   | { readonly ok: false; readonly reason: "revenue_unavailable" | "partial_month_unsupported"; readonly months: readonly string[] }
@@ -14,6 +14,7 @@ export type Overview =
       readonly ok: true;
       readonly current: PnlColumn;
       readonly compared: Comparison | null;
+      readonly elapsed: PnlColumn | null;
       readonly previous: PnlColumn | null;
       readonly lastYear: PnlColumn | null;
       readonly revenueChangeBp: number | null;
@@ -61,11 +62,15 @@ export function buildOverview(input: OverviewInput): Overview {
   const trend = input.trendMonths.map((m): TrendPoint => {
     const month = { start: monthStart(m), end: monthEnd(m) };
     const r = pnl(month);
-    const { lastYear } = (input.asOf && comparisonFor("this-month", month, input.asOf.todayLocal)) ?? finishedComparison(month);
+    const { current, lastYear } = (input.asOf && comparisonFor("this-month", month, input.asOf.todayLocal)) ?? finishedComparison(month);
     const l = pnl(lastYear);
+    const rest = r.ok && current.end < month.end ? pnl({ start: addDaysIso(current.end, 1), end: month.end }) : null;
+    // Constraint: money dated after today is counted on the month's own tax basis, as its bar is.
+    const cents = !r.ok || !rest?.ok ? 0 : r.total.taxCollectedCents === null ? rest.total.statementNetCents + rest.total.externalIncomeCents : rest.total.netRevenueCents;
+    const later = cents === 0 ? null : { after: current.end, cents };
     return r.ok
-      ? { month: m, taxSeparated: r.total.taxCollectedCents !== null, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null, lastYear }
-      : { month: m, taxSeparated: false, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null, lastYear };
+      ? { month: m, taxSeparated: r.total.taxCollectedCents !== null, revenueCents: r.total.netRevenueCents, expensesCents: spendingCents(r.total), bottomLineCents: r.total.bottomLineCents, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null, lastYear, later }
+      : { month: m, taxSeparated: false, revenueCents: null, expensesCents: 0, bottomLineCents: null, lastYearRevenueCents: l.ok ? l.total.netRevenueCents : null, lastYear, later };
   });
   const spending = [...c.operating, ...(c.processingFeesCents !== 0 ? [{ key: "processing_fees", label: c.feeLabel ?? "Payment processing fees", cents: c.processingFeesCents }] : [])].filter((x) => x.cents !== 0).sort((a, b) => b.cents - a.cents);
   const income = [
@@ -77,6 +82,7 @@ export function buildOverview(input: OverviewInput): Overview {
     ok: true,
     current: c,
     compared,
+    elapsed,
     previous: prev,
     lastYear: ly,
     revenueChangeBp: elapsed && prev ? changeBp(elapsed.netRevenueCents, prev.netRevenueCents) : null,
