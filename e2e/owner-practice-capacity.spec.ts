@@ -172,7 +172,7 @@ async function assertShellAt(
 
   const nav = primaryNav(page);
   const menuButton = page.getByRole("button", { name: "Open navigation menu" });
-  const bell = page.getByRole("link", { name: /^Notifications/ });
+  const bell = page.getByRole("button", { name: /^Notifications/ });
   const searchInput = page.getByRole("searchbox", { name: "Search Hone" });
   const searchButton = page.getByRole("button", { name: "Search Hone" });
   const accountButton = page.getByRole("button", { name: "Open account menu" });

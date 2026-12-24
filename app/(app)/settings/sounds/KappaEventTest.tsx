@@ -17,7 +17,6 @@ export function KappaEventTest({ events }: { events: readonly SoundEvent[] }) {
     const ok = await sendTestNotificationAction(id).then((r) => r.ok, () => false);
     setSending(null);
     setFailed(!ok);
-    // The live bell already checks for news when a tab regains focus.
     if (ok) window.dispatchEvent(new Event("focus"));
   }
 

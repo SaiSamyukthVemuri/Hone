@@ -188,7 +188,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
         `${label}: no app search`,
       ).toHaveCount(0);
       await expect(
-        page.getByRole("link", { name: /^Notifications/ }),
+        page.getByRole("button", { name: /^Notifications/ }),
         `${label}: no app bell`,
       ).toHaveCount(0);
     }
@@ -240,10 +240,11 @@ test("mobile: shell, core pages, calendar touch safety", async ({
   });
 
   await test.step("header bell opens Notifications (with badge slot)", async () => {
-    const bell = page.getByRole("link", { name: /^Notifications/ });
+    const bell = page.getByRole("button", { name: /^Notifications/ });
     await expect(bell).toBeVisible();
     await bell.click();
-    await page.waitForURL(/notifications/);
+    await page.getByRole("dialog", { name: "Notifications" }).getByRole("link", { name: "View all notifications" }).click();
+    await page.waitForURL(/\/notifications$/);
   });
 
   await test.step("mobile global search finds the client and navigates", async () => {
@@ -702,7 +703,7 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       "desktop: the compact Menu must not render at lg and above",
     ).toHaveCount(0);
     await expect(
-      desktopPage.getByRole("link", { name: /^Notifications/ }),
+      desktopPage.getByRole("button", { name: /^Notifications/ }),
     ).toBeVisible();
 
     // Global search: input visible, finds the client, page shortcut

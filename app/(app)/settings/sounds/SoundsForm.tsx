@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { SaveStatus, useSaveFeedback } from "@/components/settings/save-status";
 import { useSounds } from "@/components/sounds/sounds-provider";
 import { Button } from "@/components/ui/button";
@@ -16,6 +16,7 @@ export function SoundsForm({ events }: { events: readonly SoundEvent[] }) {
   const feedback = useSaveFeedback();
   const [dragged, setDragged] = useState<number | null>(null);
   const [silent, setSilent] = useState(false);
+  const latest = useRef(0);
   if (!sounds) return null;
   const p = sounds.preferences;
   const volume = dragged ?? p.volume;
@@ -23,8 +24,11 @@ export function SoundsForm({ events }: { events: readonly SoundEvent[] }) {
   const changed = events.some((id) => p.events[id].sound !== SOUND_EVENTS[id].sound);
 
   async function save(next: SoundPreferences) {
+    const turn = ++latest.current;
     feedback.saving();
-    if (await sounds!.save(next)) feedback.saved();
+    const ok = await sounds!.save(next);
+    if (turn !== latest.current) return;
+    if (ok) feedback.saved();
     else feedback.failed("Your sound settings were not saved. Try again.");
   }
   async function preview(sound: SoundId, at = volume) {
