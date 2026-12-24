@@ -1266,6 +1266,27 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     description:
       "Probe lot inventory - size, lot number, expiry and status. Exported because electrolysis entries already carry probe_lot_id, which a studio could not resolve to a real lot from the archive alone.",
   },
+  studio_care_shortcuts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0561 (Care shortcuts): the owner's list of care shortcuts, its wording, order and archive state. Studio-owned configuration, an offer rather than a record; what a chart recorded is in session_care_actions with the wording as saved. Not exported yet: adding a file needs the governed export audit map (last redefined in migration 0454) to name it, which is its own migration.",
+  },
+  session_care_actions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    reason:
+      "Introduced by migration 0561 (Care shortcuts): care provided on a visit, one row per saved action with the wording as saved (label_snapshot), who recorded it and when, and who removed it and when. CLINICAL and studio-owned, so it belongs in the export as session_care_actions.csv joined to sessions.csv by session_id. Not exported yet: adding a file needs the governed export audit map (last redefined in migration 0454) to name it, which is its own migration.",
+  },
+  session_care_action_requests: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "Introduced by migration 0561 (Care shortcuts) as a retry ledger: one row per saved Care provided request id, so a retried save records once. It holds only a session id and an opaque request id and carries no care content of its own (that is in session_care_actions), and no client role can read it. Like the other retry ledgers it is expected to stay out of the archive.",
+  },
   treatment_reading_change_events: {
     kind: "pending",
     ticket: "TRUTH-01B",

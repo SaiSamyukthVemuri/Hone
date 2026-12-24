@@ -108,6 +108,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   { id: "availability", group: "studio", label: "Availability", href: "/settings/availability", roles: OWNER, order: 60 },
   { id: "services", group: "studio", label: "Services", href: "/settings/services", roles: OWNER, order: 70 },
   { id: "machines", group: "studio", label: "Machines", href: "/settings/machines", roles: OWNER, order: 80 },
+  { id: "care-shortcuts", group: "studio", label: "Care shortcuts", href: "/settings/care-shortcuts", roles: OWNER, order: 85 },
   { id: "consent", group: "studio", label: "Consent forms", href: "/settings/consent", roles: OWNER, order: 90 },
   {
     id: "payments",

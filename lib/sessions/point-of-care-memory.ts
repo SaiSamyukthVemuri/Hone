@@ -132,6 +132,7 @@ export type PointOfCareMemory = {
   skinHairNote: PointOfCareNote | null;
   blocklessNote: string | null;
   supersededByEmptySession: boolean;
+  careProvided?: string[];
 };
 
 const DEFAULT_EXCERPT_CHARS = 180;
@@ -394,6 +395,7 @@ export type PointOfCareMemoryInput = {
   supersededByEmptySession?: boolean;
   hasLiveElectrolysisEntries?: boolean;
   excerptChars?: number;
+  careProvided?: ReadonlyArray<string> | null;
 };
 
 function toNote(
@@ -497,5 +499,6 @@ export function buildPointOfCareMemory(
           })
         : null,
     supersededByEmptySession: input.supersededByEmptySession === true,
+    ...(input.careProvided && input.careProvided.length > 0 ? { careProvided: [...input.careProvided] } : {}),
   };
 }
