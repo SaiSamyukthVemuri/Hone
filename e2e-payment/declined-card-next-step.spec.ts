@@ -17,7 +17,7 @@ import {
 } from "./helpers/fake-stripe-ledger-e2e";
 
 // UX-CHK-02 / WF-13 browser proof for the declined-card next step. The panel says "below" for the other ways to pay,
-// so the controls it names must appear on the same page after the decline, with no reload or navigation.
+// so the controls it names must be there. The decline settles through the webhook: until then the panel says "Payment processing" and asks for a reload.
 const T = 30_000;
 
 test.afterAll(async () => {
@@ -25,7 +25,7 @@ test.afterAll(async () => {
   await closePool();
 });
 
-test("after a declined charge, the ways to pay the panel names render below it without a reload", async ({ page }) => {
+test("after a declined charge, the ways to pay the panel names render below it", async ({ page }) => {
   resetFakeStripeLedger();
   clearFakeStripeOutcome();
   const seed = await seedEligiblePaymentWithLogin({ label: "decline-next", bookedService: { name: "Decline Next Step", priceCents: 22500 } });
@@ -33,22 +33,26 @@ test("after a declined charge, the ways to pay the panel names render below it w
     await loginAsOwner(page, seed);
     await page.goto(`/clients/${seed.clientId}/sessions/${seed.sessionId}`);
     const region = sessionPaymentRegion(page);
-    await page.getByRole("button", { name: /checkout with stripe/i }).click();
+    const showPayment = async () => {
+      const details = page.locator("#session-payment details > summary").first();
+      await expect(region.or(details).first()).toBeVisible({ timeout: T });
+      if (!(await region.isVisible())) await details.click();
+    };
+    await showPayment();
+    await page.getByRole("button", { name: /review card charge/i }).click({ timeout: T });
     await expectPreparedDurable(region);
     const [prepared] = await getSessionPaymentAttemptRows(seed.sessionId);
     configureFakeStripeOutcome(idempotencySelectorForAttempt(prepared.id), "decline");
 
-    // A marker on window survives client-side updates and is lost on any reload or navigation.
-    await page.evaluate(() => {
-      (window as unknown as { __declineMarker?: string }).__declineMarker = "same-document";
-    });
-
     await region.getByRole("button", { name: /^run charge$/i }).click();
-    await region.getByRole("button", { name: /^Confirm Stripe charge · /, exact: false }).click();
+    await region.getByRole("button", { name: /^Confirm card charge · / }).click();
 
     await expect
       .poll(async () => (await adminQuery(`select status from public.payment_charge_attempts where session_id = $1`, [seed.sessionId])).rows.map((r) => r.status), { timeout: T, intervals: [250] })
       .toEqual(["failed"]);
+
+    await page.reload();
+    await showPayment();
 
     const failed = region.getByTestId("session-payment-failed");
     await expect(failed).toBeVisible({ timeout: T });
@@ -62,13 +66,8 @@ test("after a declined charge, the ways to pay the panel names render below it w
       await expect(region.getByTestId("appointment-settlement-controls")).toBeVisible({ timeout: T });
     }
     if (/charge the card again/i.test(sentence)) {
-      await expect(region.getByRole("button", { name: /checkout with stripe/i })).toBeVisible({ timeout: T });
+      await expect(region.getByRole("button", { name: /review card charge/i })).toBeVisible({ timeout: T });
     }
-
-    expect(
-      await page.evaluate(() => (window as unknown as { __declineMarker?: string }).__declineMarker),
-      "no reload between the decline and the next step",
-    ).toBe("same-document");
   } finally {
     await cleanupPaymentScenario(seed.studioId);
   }

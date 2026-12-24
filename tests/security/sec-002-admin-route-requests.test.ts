@@ -81,7 +81,7 @@ const OPEN_OFFER = {
 // fields, so any privileged read that reached a response body would show it.
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
-  const own: Record<string, unknown> = table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent" }
+  const own: Record<string, unknown> = table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent", recipient: "owner@studio.test" }
     : table === "hone_access_endings" ? { last_day: "2027-04-30", ends_at: "2027-05-01T07:00:00Z", hone_studio_messages: { state: "sent", recipient: "owner@studio.test" } } : {};
   return {
     id: `${PRIVILEGED}-${table}`,
@@ -134,7 +134,10 @@ function privilegedClient() {
     return query;
   };
   const waiting = { state: "awaiting_approval", request_id: `${PRIVILEGED}-request`, requested_at: "2026-10-24T00:00:00Z" };
-  return { from, rpc: (fn: string) => Promise.resolve({ data: fn === "studio_sms_shared_number_state" ? waiting : null, error: null }) };
+  const schedule = { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-10-24T00:00:00Z", ends_at: "2026-10-24T01:00:00Z", status: "confirmed", practitioner: PRIVILEGED, service: PRIVILEGED }] } };
+  const studios = [{ id: STUDIO_B, name: PRIVILEGED, arrangement: null, invited: false, owners: [] }];
+  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], open_support_part: schedule, terms_notice_studios: studios };
+  return { from, rpc: (fn: string) => (h.tables.push("rpc:" + fn), Promise.resolve({ data: answers[fn] ?? null, error: null })) };
 }
 
 // The RLS-scoped client the middleware and lib/supabase/server.ts build. The
@@ -271,6 +274,12 @@ const PAGES: PageCase[] = [
     refusal: "not-found",
   },
   {
+    path: "/admin/terms-notice",
+    load: () => import("@/app/admin/terms-notice/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
     path: "/admin/texting-requests",
     load: () => import("@/app/admin/texting-requests/page") as never,
     props: () => ({ searchParams: Promise.resolve({}) }),
@@ -298,6 +307,18 @@ const PAGES: PageCase[] = [
     path: `/admin/studios/${STUDIO_B}/end-access`,
     load: () => import("@/app/admin/studios/[id]/end-access/page") as never,
     props: () => ({ params: Promise.resolve({ id: STUDIO_B }) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/support`,
+    load: () => import("@/app/admin/studios/[id]/support/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B }), searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: `/admin/studios/${STUDIO_B}/support/${STUDIO_B}/schedule`,
+    load: () => import("@/app/admin/studios/[id]/support/[session]/[part]/page") as never,
+    props: () => ({ params: Promise.resolve({ id: STUDIO_B, session: STUDIO_B, part: "schedule" }) }),
     refusal: "not-found",
   },
   {
@@ -567,7 +588,7 @@ describe("SEC-002 request level: the current platform admin (positive control)",
     }
   }
 
-  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/onboarding", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`, "/admin/taxes"])(
+  it.each(["/admin/ops-alerts", "/admin/audit", "/admin/onboarding", "/admin/texting-requests", `/admin/studios/${STUDIO_B}`, `/admin/studios/${STUDIO_B}/support`, `/admin/studios/${STUDIO_B}/support/${STUDIO_B}/schedule`, "/admin/taxes"])(
     "the privileged marker reaches the %s body for the admin, so the absence checks are not vacuous",
     async (path) => {
       signIn(ADMIN);
@@ -663,7 +684,7 @@ describe("SEC-002 request level: a session minted while operator is refused afte
     };
     walk(root);
     const covered = PAGES.map((p) => {
-      const route = p.path.split("?")[0].replace(`/${STUDIO_B}`, "/[id]").replace("/taxreg_sec002", "/[registration]").replace(/^\/admin\/?/, "");
+      const route = p.path.split("?")[0].replace(`/${STUDIO_B}/schedule`, "/[session]/[part]").replace(`/${STUDIO_B}`, "/[id]").replace("/taxreg_sec002", "/[registration]").replace(/^\/admin\/?/, "");
       return route === "" ? "." : route;
     });
     expect([...new Set(covered)].sort()).toEqual(onDisk.sort());

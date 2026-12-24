@@ -76,6 +76,7 @@ export function AgreementSection({ studioId, commercial, frontDesk }: { studioId
             freeThrough={commercial.paidPlan ? null : inForce?.freeThrough ?? null}
           />
           {inForce ? null : <Link href={`/admin/studios/${studioId}/offer`} className={buttonClasses()}>Change the offer</Link>}
+          <Link href={`/admin/studios/new?like=${studioId}`} className={buttonClasses()}>Copy to a new studio</Link>
         </div>
         <AccessEndingPart studioId={studioId} commercial={commercial} />
         {messages.length > 0 ? <Messages messages={messages} /> : null}

@@ -1,0 +1,26 @@
+export const POLICY_PUBLISHED_ON: string = "2026-12-24";
+
+export const PREVIOUS_POLICY_DATE = "November 22, 2026";
+export const PREVIOUS_POLICY_PATHS = { terms: "/terms/2026-11-22", privacy: "/privacy/2026-11-22" } as const;
+
+// Constraint: publish and email every account holder the same day; 30 days are promised, one is spare.
+const NOTICE_DAYS = 31;
+
+const long = (ms: number) => new Date(ms).toLocaleDateString("en-US", { timeZone: "UTC", dateStyle: "long" });
+
+const dates = (published: string, existingAccountsFrom: string) => ({
+  published,
+  existingAccountsFrom,
+  effective: `${published} (${existingAccountsFrom} for accounts that already existed)`,
+});
+
+export function policyDates(publishedOn: string = POLICY_PUBLISHED_ON, vercelEnv = process.env.VERCEL_ENV) {
+  const at = /^\d{4}-\d{2}-\d{2}$/.test(publishedOn) ? Date.parse(publishedOn + "T00:00:00Z") : NaN;
+  if (Number.isNaN(at) || new Date(at).toISOString().slice(0, 10) !== publishedOn) {
+    if (vercelEnv === "production") {
+      throw new Error("Set POLICY_PUBLISHED_ON in lib/legal/policy-dates.ts to the publish date before a production build.");
+    }
+    return dates("[publish date]", "[31 days after the publish date]");
+  }
+  return dates(long(at), long(at + NOTICE_DAYS * 86_400_000));
+}
