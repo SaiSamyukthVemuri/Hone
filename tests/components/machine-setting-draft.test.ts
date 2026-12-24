@@ -1277,7 +1277,8 @@ describe("switching machine or mode clears the collected draft", () => {
     // The selector is dead only when NOTHING can be chosen (no native unit AND no existing-workflow option), or while a write or an
     // unresolved save holds it.
     expect(src).toMatch(/\(pickerDevices\.length === 0 && !legacyMachine\) \|\|\s*selectionPending \|\|\s*identityFrozen\s*\}\s*data-testid="machine-select"/);
-    expect(src).toMatch(/\{pickerDevices\s*\.map\(\(\{ device, profile \}\)/);
+    expect(src).toMatch(/const unitOptions = pickerDevices\s*\.map\(\(\{ device, profile \}\)/);
+    expect(src).toMatch(/\{unitOptions\.map\(\(o\) => <option /);
     expect(src).toMatch(/disabled=\{selectionPending \|\| identityFrozen\}\s*aria-pressed=\{m\.key === mode\?\.key\}\s*data-testid=\{`machine-mode-\$\{m\.key\}`\}/);
   });
 
@@ -1591,11 +1592,11 @@ describe("switching machine or mode clears the collected draft", () => {
     //
     // A PREDICATE IS NOT REACHABILITY, and only position can tell them apart,
     // so position is what this reads. The panel's branch opens at
-    // `{selectable.length === 0 && !chosen ? (`; the reset must come BEFORE it, like the
+    // `{selectable.length === 0 && !chosen && !legacyMachine ? (`; the reset must come BEFORE it, like the
     // selection note that was moved above the same branch for the same reason.
     const src = read(PANEL_SRC);
     const reset = src.indexOf("<MachineSettingDraftReset");
-    const branch = src.indexOf("{selectable.length === 0 && !chosen ? (");
+    const branch = src.indexOf("{selectable.length === 0 && !chosen && !legacyMachine ? (");
     const chosenArm = src.indexOf('data-testid="machine-chosen"');
 
     expect(reset, "the reset must exist").toBeGreaterThan(-1);

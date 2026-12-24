@@ -121,8 +121,9 @@ test.describe("UI-02 status has a text equivalent", () => {
 
     const dotExposed = await page.evaluate(() => {
       const dots = Array.from(
-        document.querySelectorAll<HTMLElement>("span.rounded-full.bg-rose-600"),
+        document.querySelectorAll<HTMLElement>("li p .rounded-full"),
       );
+      if (dots.length === 0) throw new Error("no unread dot on the page");
       return dots.filter((d) => d.getAttribute("aria-hidden") === null).length;
     });
     // If the dot were un-hidden to "fix" the name, the row would announce the
