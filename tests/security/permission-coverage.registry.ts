@@ -912,7 +912,6 @@ export const RPC_NAMES: readonly string[] = [
   "claim_hone_subscription_notice",
   "claim_new_client_waitlist_entries",
   "claim_postcare_send",
-  "claim_reminder_sms_send",
   "mark_reminder_email_fallback_due",
   "claim_session_payment_charge_attempt",
   "claim_sms_send",
@@ -1089,7 +1088,6 @@ export const RPC_NAMES: readonly string[] = [
   "save_weekly_availability",
   "set_appointment_notes_if_current",
   "save_weekly_availability_as",
-  "set_appointment_notes",
   "set_client_portrait",
   "set_new_client_admission_mode",
   "set_next_session_note",
@@ -1259,7 +1257,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_hone_subscription_notice: "--sD",
   claim_new_client_waitlist_entries: "--sD",
   claim_postcare_send: "--sD",
-  claim_reminder_sms_send: "--sD",
   mark_reminder_email_fallback_due: "--sD",
   claim_session_payment_charge_attempt: "--sD",
   claim_sms_send: "--sD",
@@ -1431,7 +1428,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   save_weekly_availability: "--sD",
   set_appointment_notes_if_current: "--sD",
   save_weekly_availability_as: "--sD",
-  set_appointment_notes: "--sD",
   // Retired by 0375: EXECUTE is revoked from every API role (public, anon, authenticated, service_role), so nobody can call it through the
   // Data API any more ("---D": security definer, no role may run it). It stays in this census because the app still NAMES it in
   // setClientPortraitAction, which is gated off (clientPortraitEnabled) and refuses before any RPC; if that action is ever enabled it would

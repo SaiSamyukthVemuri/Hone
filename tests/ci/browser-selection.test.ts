@@ -289,9 +289,9 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     // Now 76 (was 75): calendar-feed-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the Settings > Profile calendar-feed card, never making or showing a feed link, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/settings/profile/CalendarFeedCard.tsx selects. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: five short cases in the chromium project (desktop, 390 px, a studio with no feed, and two touch-emulated height checks), each a seeded studio, a login and one profile page: about 2 minutes in all.
     expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(86);
     // Now 84 (was 83): appointment-notes-conflict.spec.ts (QA-P18-01: two tabs edit the same appointment note, and the older one is refused) joined `calendar`. RECORDED AS A DECISION per the note above. It is REQUIRED.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(85);
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(86);
     // Now 76 (was 75): calendar-feed-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the Settings > Profile calendar-feed card, never making or showing a feed link, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/settings/profile/CalendarFeedCard.tsx selects. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: five short cases in the chromium project (desktop, 390 px, a studio with no feed, and two touch-emulated height checks), each a seeded studio, a login and one profile page: about 2 minutes in all.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(85);
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(86);
     // QA-P18-01 adds one required calendar journey covering the two-tab write and retry.
     const noteEdit = selectBrowserGroups(["app/(app)/calendar/AppointmentNotesEditor.tsx"]);
     expect(noteEdit.extended).toBe(false);

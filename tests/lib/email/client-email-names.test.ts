@@ -206,7 +206,7 @@ describe("every caller hands its existing admin client to the sender", () => {
   ];
   it("the reminder cron hands its admin client to the reminder sender", () => {
     const src = code2("app/api/cron/appointment-reminders/route.ts");
-    expect([...src.matchAll(/result = await sendFn\(\{\s*nameReader: admin,/g)].length).toBe(1);
+    expect([...src.matchAll(/dispatch = \(\) => sendFn\(\{\s*nameReader: admin,/g)].length).toBe(1);
   });
   for (const [file, fn, n] of CALLERS) {
     it(`${file}: ${fn}(...) passes nameReader`, () => {
@@ -225,7 +225,7 @@ describe("intake and portal senders are handed the client to name", () => {
   });
   it("the reminder cron passes the client to the intake reminder", () => {
     const src = strip("app/api/cron/appointment-reminders/route.ts");
-    expect(src).toMatch(/sendIntakeReminderToClient\(\{[^}]*recipient: \{ clientId: appt\.client_id, storedName: appt\.client\.name, nameReader: admin \}/);
+    expect(src).toMatch(/sendIntakeReminderToClient\(\{[^}]*recipient: \{ clientId: appt\.client_id, storedName: appt\.client!\.name, nameReader: admin \}/);
   });
   it("the portal message passes the client", () => {
     const src = strip("app/(app)/clients/[id]/portal-messages-actions.ts");

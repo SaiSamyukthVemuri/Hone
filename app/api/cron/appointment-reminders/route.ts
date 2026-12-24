@@ -444,7 +444,7 @@ async function sendReminderPass(opts: {
       kind: opts.kind,
       studioId: appt.studio_id,
       appointmentId: appt.id,
-      clientEmail: clientEmail,
+      clientEmail,
       studioName: studio.name,
       studioContact: sendStudioContact(studio),
       startsAt: new Date(appt.starts_at),
@@ -454,7 +454,7 @@ async function sendReminderPass(opts: {
       practitionerName: clientFacingPractitionerName(appt.practitioner),
       timezone: studio.timezone,
       intakeUrl: intakeUrl as string,
-      recipient: { clientId: appt.client_id, storedName: clientName, nameReader: admin },
+      recipient: { clientId: appt.client_id, storedName: appt.client!.name, nameReader: admin },
     });
   }
 

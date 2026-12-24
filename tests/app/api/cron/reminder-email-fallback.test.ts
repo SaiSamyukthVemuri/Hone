@@ -211,9 +211,30 @@ const h = vi.hoisted(() => {
     from: (table: string) => query(table),
     rpc: (fn: string, args?: Record<string, unknown>) => {
       state.rpcs.push(fn);
-      if (fn === "claim_reminder_sms_send") {
-        APPT.sms_reminder_24h_send_attempts += 1;
-        return Promise.resolve({ data: [{ result: "claimed", starts_at: APPT.starts_at }], error: null });
+      if (fn === "claim_appointment_reminder_v2") {
+        const id = String(args?.p_appointment_id);
+        const claimed = [{ result: "claimed", starts_at: APPT.starts_at, generation: 1, claim_token: "2026-10-08T17:00:00.000001+00:00" }];
+        if (args?.p_channel === "sms") {
+          state.rpcs.push("sms_reminder_claim");
+          APPT.sms_reminder_24h_send_attempts += 1;
+          return Promise.resolve({ data: claimed, error: null });
+        }
+        if (state.emailClaims.includes(id) || state.lostClaims.has(id)) return Promise.resolve({ data: [{ result: "not_claimed" }], error: null });
+        state.emailClaims.push(id);
+        if (state.archiveAfterClaim) state.client.archived_at = "2026-10-09T12:00:00Z";
+        return Promise.resolve({ data: claimed, error: null });
+      }
+      if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
+      if (fn === "record_appointment_reminder_v2") {
+        if (args?.p_channel === "email") {
+          const id = String(args.p_appointment_id);
+          const ok = args.p_success === true;
+          state.emailResults.push({ id, ok });
+          state.emailClaims = state.emailClaims.filter((c) => c !== id);
+          if (ok) state.emailSent.add(id);
+          else state.emailReleases.push({ id, ok });
+        }
+        return Promise.resolve({ data: true, error: null });
       }
       // Constraint: once HON-93 and the 0410 ledger reach the send path, a text needs an approved sender and ledger consent.
       if (fn === "resolve_approved_studio_sms_sender") {
@@ -279,18 +300,6 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/email/send-appointment")>();
   return {
     ...actual,
-    claimEmailSendOutcome: async (_a: unknown, id: string) => {
-      if (h.state.emailClaims.includes(id) || h.state.lostClaims.has(id)) return "lost";
-      h.state.emailClaims.push(id);
-      if (h.state.archiveAfterClaim) h.state.client.archived_at = "2026-10-09T12:00:00Z";
-      return "claimed";
-    },
-    recordEmailResult: async (_a: unknown, id: string, _t: string, ok: boolean) => {
-      h.state.emailResults.push({ id, ok });
-      h.state.emailClaims = h.state.emailClaims.filter((c) => c !== id);
-      if (ok) h.state.emailSent.add(id);
-      else h.state.emailReleases.push({ id, ok });
-    },
     send24hReminderToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null }) => {
       h.state.emailSends.push(p.clientEmail);
       h.state.reminderPractitionerNames.push(p.practitionerDisplayName);

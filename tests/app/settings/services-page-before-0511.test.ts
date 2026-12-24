@@ -9,6 +9,7 @@ vi.mock("@/lib/supabase/queries", () => ({
   requirePractitionerWithStudio: async () => ({ practitioner: { role: "owner" }, studio: { id: "s-1", timezone: "America/Toronto" } }),
 }));
 vi.mock("@/lib/booking/queries", () => ({ getAllServices: async () => [reads.service], servicesHaveCalendarColor: async () => true }));
+vi.mock("@/app/(app)/settings/services/service-practitioner-choices", () => ({ loadServicePractitionerChoices: async () => null }));
 vi.mock("@/app/(app)/settings/services/actions", () => ({ createServiceAction: vi.fn(), toggleServiceActiveAction: vi.fn(), updateServiceAction: vi.fn() }));
 vi.mock("@/app/(app)/settings/services/ServiceOrderList", () => ({
   ServiceOrderList: ({ rows }: { rows: { id: string; editor: ReactNode }[] }) => createElement(Fragment, null, ...rows.map((r) => createElement("div", { key: r.id }, r.editor))),
