@@ -12,6 +12,7 @@ import {
   providerMoneyMismatchDetails,
 } from "@/lib/billing/provider-money-facts";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { notifyClientsOfStripeRefundIdsSafely } from "@/lib/billing/refund-confirmation-email";
 
 const FAILURE_CODE_MAX = 100;
 const MODE_MISMATCH_MESSAGE =
@@ -600,6 +601,7 @@ export async function refundPaymentChargeAttempt(args: {
   }
   if (hasPlatformFee) await settlePlatformFeeAfterRefund({ id: attempt.id, studioId: attempt.studio_id, clientId: attempt.client_id });
 
+  await notifyClientsOfStripeRefundIdsSafely(attempt.studio_id, [refund.id]);
   return {
     ok: true,
     outcome: "succeeded",

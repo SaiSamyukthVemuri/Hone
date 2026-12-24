@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 404,
+    "count": 405,
     "last": "0605_admin_console_reads.sql",
-    "sha256": "cf1cc7981b3326e52d8c693080bc575bd22a2d242a2af079d4558b7dcb93f19b"
+    "sha256": "4289b85f5698d12020693dba37392e57966b2b35b8abacc8dfef60878306bf91"
   },
   "public": {
     "tables": [
@@ -730,6 +730,7 @@
       "payment_refunds_failure_seq",
       "payment_refunds_guard",
       "payment_refunds_mirror_attempt",
+      "payment_refunds_settled_at",
       "payment_refunds_tax_guard",
       "pending_client_id_photo_object_deletions",
       "pending_invitations_final_status_guard",
@@ -777,6 +778,8 @@
       "read_hone_billing_provider_ids",
       "read_hone_paid_signup_content",
       "read_hone_renewal_invoices_to_reconcile",
+      "read_payment_refund_for_email",
+      "read_payment_refund_ids_for_email",
       "read_waitlist_admission_round_consumed",
       "read_waitlist_followup_status",
       "read_waitlist_followups",

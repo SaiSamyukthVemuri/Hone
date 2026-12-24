@@ -59,6 +59,27 @@ describe("the fake transport decides the outcome, per recipient", () => {
     expect(ok.ok).toBe(true);
   });
 });
+describe("the provider key of a retryable client email", () => {
+  const sendWithTransport = async (idempotencyKey?: string) => {
+    vi.resetModules();
+    const send = vi.fn(async () => ({ data: { id: "m1" }, error: null }));
+    vi.doMock("@/lib/email/client", () => ({ FROM_ADDRESS: "Hone <hello@hone.care>", resend: null, getResendTransport: () => ({ emails: { send } }) }));
+    try {
+      const mod = await import("@/lib/email/send-appointment");
+      expect((await mod.sendEmailSafely({ ...BASE, to: "client@harness.local", idempotencyKey })).ok).toBe(true);
+    } finally {
+      vi.doUnmock("@/lib/email/client");
+      vi.resetModules();
+    }
+    return send.mock.calls[0] as unknown[];
+  };
+  it("reaches the provider as its idempotency key", async () => {
+    expect((await sendWithTransport("k1"))[1]).toEqual({ idempotencyKey: "k1" });
+  });
+  it("is absent for every caller that gives none", async () => {
+    expect(await sendWithTransport()).toHaveLength(1);
+  });
+});
 describe("production behaviour is unchanged", () => {
   const freshSend = async (env: Record<string, string>, to: string) => {
     vi.resetModules();

@@ -17,6 +17,7 @@ import { buildIntakeRequestEmail } from "@/lib/email/templates/intake-request";
 import { buildPortalMagicLinkEmail } from "@/lib/email/templates/portal-magic-link";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
 import { buildConsentRequestEmail } from "@/lib/email/templates/consent-request";
+import { buildRefundConfirmationEmail } from "@/lib/email/templates/refund-confirmation";
 import { buildPortalMessageNotificationEmail } from "@/lib/email/templates/portal-message-notification";
 import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-reply-notification";
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
@@ -199,6 +200,10 @@ const DECISIONS: Record<string, Decision[]> = {
   buildConsentRequestEmail: [{
     kind: "PER_EVENT", event: "each distinct set of consent form versions a client is asked to sign (a reference derived from the send's dedupe key)",
     build: (s, ref) => buildConsentRequestEmail({ studioName: s, forms: [{ title: "Treatment consent", updated: true }], appointmentDateLabel: "Tuesday, March 4", actionUrl: "https://hone.care/intake/tok_SYNTH", action: "intake", studioContactEmail: "studio@example.test", reference: ref }),
+  }],
+  buildRefundConfirmationEmail: [{
+    kind: "PER_EVENT", event: "each settled refund (the visit's booking reference, or the payment reference)",
+    build: (s, ref) => buildRefundConfirmationEmail({ studioName: s, clientName: CLIENT, scope: "partial", refundAmountLabel: "$30.00 CAD", originalAmountLabel: "$90.00 CAD", method: "card", appointmentDateLabel: "Tuesday, March 4", studioContactEmail: "studio@example.test", reference: ref }),
   }],
   buildPaymentReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Lawyer-approved receipt strings (lib/billing/receipt-document.ts 'DO NOT PARAPHRASE'); proposal in privacy/PRIV-EMAIL-REST-END.json R1." }],
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],

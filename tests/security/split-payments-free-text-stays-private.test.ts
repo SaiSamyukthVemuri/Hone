@@ -49,6 +49,7 @@ const HANDLERS = [
   "lib/billing/owner-recorded-payment-receipts.ts",
   "lib/billing/payment-receipt-view.ts",
   "lib/finance/statement-money-read.ts",
+  "lib/billing/refund-confirmation-email.ts",
   "lib/portal/receipts.ts",
   "lib/portal/part-paid.ts",
   SESSION_TIMELINE_DATA,

@@ -4,11 +4,14 @@ import { emailBookingReference, emailPaymentReference } from "@/lib/email/bookin
 import { clientCommunicationName } from "@/lib/clients/identity";
 import { buildCardDeclinedEmail } from "@/lib/email/templates/card-declined";
 import { chargeReasonLabel } from "@/lib/email/templates/payment-receipt";
+import { clientEmailIdempotencyKey } from "@/lib/email/client-email-key";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { resolveStudioSetting } from "@/lib/studio/settings";
 import { isMissingColumnError } from "@/lib/db/missing-column";
+import { isTemporaryDbError } from "@/lib/db/temporary-error";
+import { alertClientEmailNotSent, clientEmailGaveUp } from "@/lib/email/client-email-not-sent";
 
 export const CARD_DECLINED_TEMPLATE_KEY = "card_declined";
 export const CARD_DECLINED_SUPPRESS_SECONDS = 7 * 24 * 60 * 60;
@@ -29,6 +32,7 @@ export type CardDeclineSignal = {
 export type CardDeclineOutcome =
   | "sent"
   | "send_failed"
+  | "send_retry"
   | "not_a_card_decline"
   | "not_a_fee_charge"
   | "not_recorded_failed"
@@ -51,16 +55,20 @@ type AdminLike = {
 export type CardDeclineDeps = {
   admin: AdminLike;
   appOrigin: string;
-  send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity }) => Promise<{ ok: boolean }>;
+  send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity; idempotencyKey: string }) => Promise<{ ok: boolean; retryable?: boolean }>;
 };
 
-class ReadFailed extends Error {}
+class ReadFailed extends Error {
+  constructor(table: string, readonly temporary: boolean) {
+    super(table);
+  }
+}
 
 async function readOne(admin: AdminLike, table: string, columns: string, filters: Array<[string, unknown]>) {
   let q = admin.from(table).select(columns);
   for (const [c, v] of filters) q = q.eq(c, v);
   const { data, error } = await q.maybeSingle();
-  if (error || !data) throw new ReadFailed(table);
+  if (error || !data) throw new ReadFailed(table, isTemporaryDbError(error));
   return data;
 }
 
@@ -100,7 +108,7 @@ async function readStudio(admin: AdminLike, studioId: string): Promise<Record<st
   if (full.error && STUDIO_SWITCH_COLUMNS.some((c) => isMissingColumnError(full.error as { code?: string; message?: string }, c))) {
     return readOne(admin, "studios", STUDIO_COLUMNS, [["id", studioId]]);
   }
-  throw new ReadFailed("studios");
+  throw new ReadFailed("studios", isTemporaryDbError(full.error));
 }
 
 export async function notifyClientOfCardDecline(
@@ -125,7 +133,7 @@ export async function notifyClientOfCardDecline(
     client = await readOne(admin, "clients", "id, name, preferred_name, email, archived_at",
       [["id", String(attempt.client_id)], ["studio_id", studioId]]);
   } catch (e) {
-    if (e instanceof ReadFailed) return "read_failed";
+    if (e instanceof ReadFailed) return e.temporary ? "send_retry" : "read_failed";
     throw e;
   }
   if (client.archived_at) return "client_archived";
@@ -154,7 +162,10 @@ export async function notifyClientOfCardDecline(
     p_suppress_key: typeof pmId === "string" && pmId ? `card:${pmId}` : `client:${String(attempt.client_id)}`,
     p_suppress_seconds: CARD_DECLINED_SUPPRESS_SECONDS,
   });
-  if (claim.error) return "claim_failed";
+  if (claim.error) return isTemporaryDbError(claim.error) ? "send_retry" : "claim_failed";
+  // Constraint: another sender holds the claim and may still fail, so this caller is asked to come back.
+  if (claim.data === "in_flight") return "send_retry";
+  if (claim.data === "duplicate" && (await clientEmailGaveUp(admin, studioId, CARD_DECLINED_TEMPLATE_KEY, dedupeKey))) return "send_failed";
   if (claim.data === "duplicate" || claim.data === "suppressed") return claim.data;
   if (claim.data !== "claimed") return "claim_failed";
 
@@ -178,35 +189,49 @@ export async function notifyClientOfCardDecline(
       : emailPaymentReference(signal.attemptId),
   });
 
+  // Constraint: a timed-out send may have arrived; one provider key keeps its retry from sending twice.
+  const idempotencyKey = clientEmailIdempotencyKey(studioId, CARD_DECLINED_TEMPLATE_KEY, dedupeKey);
   let sent = false;
+  let retryable = false;
   try {
-    const result = await deps.send({ to, ...email, studioIdentity: studioEmailIdentity(studio as never) });
+    const result = await deps.send({ to, ...email, studioIdentity: studioEmailIdentity(studio as never), idempotencyKey });
     sent = result.ok === true;
+    retryable = !sent && result.retryable === true;
   } catch {
     sent = false;
   }
-  await admin.rpc("record_client_email_result", {
+  const recorded = await admin.rpc("record_client_email_result", {
     p_studio_id: studioId,
     p_template_key: CARD_DECLINED_TEMPLATE_KEY,
     p_dedupe_key: dedupeKey,
     p_sent: sent,
   });
-  return sent ? "sent" : "send_failed";
+  // Constraint: an unrecorded result is not final; the redelivery reuses the provider key and records it.
+  if (recorded.error || recorded.data !== true) return "send_retry";
+  if (sent) return "sent";
+  return retryable ? "send_retry" : "send_failed";
 }
 
-export async function notifyClientOfCardDeclineSafely(signal: CardDeclineSignal): Promise<CardDeclineOutcome | "error"> {
+// Constraint: these outcomes are reached only with the studio's switch on, so an email that is off never alerts.
+const NOT_SENT: ReadonlySet<CardDeclineOutcome> = new Set(["send_failed", "claim_failed", "unknown_currency"]);
+
+export async function notifyClientOfCardDeclineSafely(signal: CardDeclineSignal, deps?: CardDeclineDeps): Promise<CardDeclineOutcome | "error"> {
   try {
-    const [{ createAdminClient }, { sendEmailSafely }, { getRequiredAppOrigin }] = await Promise.all([
-      import("@/lib/supabase/admin-server"),
-      import("@/lib/email/send-appointment"),
-      import("@/lib/app-origin"),
-    ]);
-    return await notifyClientOfCardDecline(signal, {
-      admin: createAdminClient() as unknown as AdminLike,
-      appOrigin: getRequiredAppOrigin(),
-      send: sendEmailSafely,
-    });
+    const outcome = await notifyClientOfCardDecline(signal, deps ?? (await defaultDeps()));
+    if (NOT_SENT.has(outcome)) {
+      await alertClientEmailNotSent({ studioId: signal.studioId, templateKey: CARD_DECLINED_TEMPLATE_KEY, paymentReference: signal.attemptId, outcome });
+    }
+    return outcome;
   } catch {
     return "error";
   }
+}
+
+async function defaultDeps(): Promise<CardDeclineDeps> {
+  const [{ createAdminClient }, { sendEmailSafely }, { getRequiredAppOrigin }] = await Promise.all([
+    import("@/lib/supabase/admin-server"),
+    import("@/lib/email/send-appointment"),
+    import("@/lib/app-origin"),
+  ]);
+  return { admin: createAdminClient() as unknown as AdminLike, appOrigin: getRequiredAppOrigin(), send: sendEmailSafely };
 }

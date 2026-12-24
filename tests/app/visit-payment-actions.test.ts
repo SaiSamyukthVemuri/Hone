@@ -20,7 +20,13 @@ const S = vi.hoisted(() => ({
   injectAttempt: false,
   switchUnreadable: false,
   liveDeployment: false,
+  refundNotices: [] as unknown[],
+  refundNoticeConfirmed: true,
   steps: [] as unknown[],
+}));
+vi.mock("@/lib/billing/refund-confirmation-email", () => ({
+  notifyClientOfRefundSafely: async (a: unknown) => { S.refundNotices.push(a); return "disabled"; },
+  notifyClientOfExternalRefundSafely: async (a: unknown) => { S.refundNotices.push(a); return S.refundNoticeConfirmed; },
 }));
 vi.mock("@/lib/billing/appointment-settlement", () => ({ resolveAppointmentQuotedAmountCents: async () => S.quote }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -84,7 +90,7 @@ beforeEach(() => {
   S.steps = [];
   S.attemptMode = false; S.attemptReadable = true; S.liveDeployment = false; S.injectAttempt = false; S.switchUnreadable = false;
   S.role = "owner"; S.enabled = true; S.command = { result: "recorded", id: "p1", state: "confirmed" }; S.commandCalls = [];
-  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
+  S.executeResult = null; S.sessions = [{ id: "s1", deleted_at: null, created_at: "2026-11-01T00:00:00Z" }]; S.insertError = null; S.inserts = []; S.stripeCalls = 0; S.executeCalls = 0; S.prior = null; S.refundCalls = []; S.refundNotices = []; S.refundNoticeConfirmed = true; S.refundOutcome = { outcome: "succeeded", message: "Refund recorded." };
   S.ledger = { bill: { id: "b", totalCents: 22500, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
 });
 describe("who may act", () => {
@@ -166,6 +172,28 @@ describe("transfers and refunds", () => {
     expect(S.commandCalls[0][1]).toMatchObject({ p_external_payment_id: PAY, p_attempt_id: null, p_amount_cents: 4000, p_kind: "price_reduction" });
     expect(await refundExternalPaymentAction(form({ ...base, kind: "discount" }))).toMatchObject({ ok: false, code: "invalid_input" });
     expect(await refundExternalPaymentAction(form({ ...base, kind: "payment_reversal", reason: "" }))).toMatchObject({ ok: false, code: "invalid_input" });
+  });
+  it("HON-311: a recorded external refund asks for the client refund confirmation once, for that refund row; a refused one does not", async () => {
+    const base = { appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, kind: "payment_reversal" };
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    await refundExternalPaymentAction(form(base));
+    expect(S.refundNotices).toEqual([{ studioId: "11111111-1111-4111-8111-111111111111", refundId: "r1" }]);
+    for (const result of ["exceeds_refundable", "exceeds_bill", "review_open", "payment_not_refundable", "submission_reused", "split_payments_off"]) {
+      S.command = { result, id: null, state: null };
+      await refundExternalPaymentAction(form(base));
+    }
+    expect(S.refundNotices).toHaveLength(1);
+  });
+});
+describe("an external refund whose client email could not be sent", () => {
+  const refund = () => refundExternalPaymentAction(form({ appointment_id: APPT, payment_id: PAY, amount_dollars: "40.00", reason: "client unhappy", submission_id: SUB, kind: "payment_reversal" }));
+  it("stays recorded, and staff are told to let the client know", async () => {
+    S.command = { result: "requested", id: "r1", state: "succeeded" };
+    const plain = await refund();
+    S.refundNoticeConfirmed = false;
+    const out = await refund();
+    expect(out).toMatchObject({ ok: true, code: plain.code, note: { tone: plain.note.tone } });
+    expect(out.note.message).toBe(`${plain.note.message} Hone couldn't confirm the refund email to the client, so please let them know.`);
   });
 });
 describe("a card for reserved money never reaches Stripe", () => {

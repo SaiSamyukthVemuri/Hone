@@ -156,6 +156,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "studioId: studio.id",
   },
   {
+    path: "lib/billing/card-declined-email.ts",
+    purpose: "HON-285: email a client once when a late-cancellation or no-show fee charge on their saved card is declined, off unless the studio's operator-controlled switch is on.",
+    why: "Runs inside the Stripe payment_failed webhook, which has no user session, after the decline is verified and recorded. Reads one charge attempt, its studio, client and appointment, every query scoped by the attempt's own studio id, and calls only the two service-role claim commands of 0514 (claim_client_email_send, record_client_email_result). Writes no business row; a failure never changes the reconciliation.",
+    scopeGuard: "[\"studio_id\", studioId]",
+  },
+  {
+    path: "lib/billing/refund-confirmation-email.ts",
+    purpose: "HON-311: email a client once when a refund of their payment settles (card or recorded cash/e-transfer, full or partial), off unless HONE_CLIENT_REFUND_EMAIL_ENABLED is exactly true.",
+    why: "Runs after a refund settles: in the owner's refund actions (studio resolved server-side), the refund runner, and the Stripe refund webhook, which has no user session. Reads one settled refund (no reason column) and its external payment only through 0557's studio-scoped service-role reads (read_payment_refund_for_email, read_payment_refund_ids_for_email), then its card payment, appointment, studio and client, every query scoped by the server-derived studio id, and calls only the two service-role claim commands of 0514. Writes no business row; a failure never changes the refund.",
+    scopeGuard: "[\"studio_id\", studioId]",
+  },
+  {
     path: "lib/portal/presentation-server.ts",
     purpose: "Render only published client portal copy, or the owner's classic-portal choice, for one studio.",
     why: "Portal sessions have no Supabase authenticated identity. The route resolves the studio from its validated portal session, then reads only that studio's published copy and classic flag; service_role cannot select the draft column.",

@@ -59,6 +59,7 @@ create table public.client_email_sends (
   suppress_key text check (suppress_key is null or char_length(suppress_key) between 1 and 200),
   status text not null check (status in ('claimed', 'sent', 'failed')),
   attempts integer not null default 1 check (attempts between 1 and 3),
+  first_claimed_at timestamptz not null default now(),
   claimed_at timestamptz not null default now(),
   sent_at timestamptz,
   updated_at timestamptz not null default now(),
@@ -72,9 +73,11 @@ alter table public.client_email_sends enable row level security;
 revoke all on public.client_email_sends from public, anon, authenticated, service_role;
 grant select on public.client_email_sends to service_role;
 
--- Returns 'claimed' (the caller sends, then records the result), 'duplicate' (already sent, in flight, or out of attempts)
--- or 'suppressed' (another email with the same suppression key was sent or is in flight inside the window).
--- A failed send, or a claim older than 5 minutes that never recorded a result, may be claimed again, at most 3 attempts.
+-- Returns 'claimed' (the caller sends, then records the result), 'duplicate' (already sent, or no longer retried), 'in_flight'
+-- (another caller holds the claim and may still fail, so a caller that can come back should) or 'suppressed' (another email
+-- with the same suppression key was sent, or claimed without a recorded result, inside the window).
+-- A failed send, or a claim older than 5 minutes that never recorded a result, may be claimed again, at most 3 attempts
+-- and only within 23 hours of the first.
 create function public.claim_client_email_send(
   p_studio_id uuid,
   p_template_key text,
@@ -109,9 +112,11 @@ begin
    for update;
   v_found := found;
   if v_found then
-    if v_row.status = 'sent'
-       or (v_row.status = 'claimed' and v_row.claimed_at > v_now - interval '5 minutes')
-       or v_row.attempts >= 3 then
+    if v_row.status = 'claimed' and v_row.claimed_at > v_now - interval '5 minutes' then
+      return 'in_flight';
+    end if;
+    -- The provider forgets an idempotency key after 24 hours, so a try that may have arrived is not repeated past 23.
+    if v_row.status = 'sent' or v_row.attempts >= 3 or v_row.first_claimed_at <= v_now - interval '23 hours' then
       return 'duplicate';
     end if;
   end if;
@@ -123,7 +128,8 @@ begin
        and not (s.template_key = p_template_key and s.dedupe_key = p_dedupe_key)
        and (
          (s.status = 'sent' and s.sent_at > v_now - make_interval(secs => p_suppress_seconds))
-         or (s.status = 'claimed' and s.claimed_at > v_now - interval '5 minutes')
+         -- A claim with no recorded result may have been sent, so it suppresses for the whole window too.
+         or (s.status = 'claimed' and s.claimed_at > v_now - make_interval(secs => p_suppress_seconds))
        )
   ) then
     return 'suppressed';
@@ -137,11 +143,11 @@ begin
     return 'claimed';
   end if;
 
-  insert into public.client_email_sends (studio_id, template_key, dedupe_key, suppress_key, status, attempts, claimed_at, updated_at)
-  values (p_studio_id, p_template_key, p_dedupe_key, p_suppress_key, 'claimed', 1, v_now, v_now)
+  insert into public.client_email_sends (studio_id, template_key, dedupe_key, suppress_key, status, attempts, first_claimed_at, claimed_at, updated_at)
+  values (p_studio_id, p_template_key, p_dedupe_key, p_suppress_key, 'claimed', 1, v_now, v_now, v_now)
   on conflict on constraint client_email_sends_once do nothing;
   if not found then
-    return 'duplicate';
+    return 'in_flight';
   end if;
   return 'claimed';
 end;

@@ -1052,6 +1052,19 @@ describe("production failed-attempt status boundary", () => {
     expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
     expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
   });
+  it("a decline email that failed temporarily releases the claim and answers 500 with NO processing alert", async () => {
+    prepare("requires_payment_method");
+    const { ClientEmailRetryError } = await import("@/lib/billing/payment-webhook-reconciliation");
+    const rpc = ADMIN.current!.admin.rpc;
+    ADMIN.current!.admin.rpc = async (name, args) => {
+      if (name === "reconcile_bound_payment_event") throw new ClientEmailRetryError();
+      return rpc(name, args);
+    };
+    expect((await callRoute()).status).toBe(500);
+    expect(RECORD_OPS_ALERT).not.toHaveBeenCalled();
+    expect(names(ADMIN.current!.rpcCalls)).toContain("release_stripe_event_claim_with_error");
+    expect(names(ADMIN.current!.rpcCalls)).not.toContain("mark_stripe_event_processed");
+  });
   it.each(["same message", "same message and name"])("a plain Error with the cleanup-retry %s is still a critical processing failure", async (kind) => {
     prepare("requires_payment_method");
     const error = new Error("payment_intent_failed_cleanup_retry");
