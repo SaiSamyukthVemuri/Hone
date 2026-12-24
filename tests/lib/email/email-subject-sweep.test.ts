@@ -217,6 +217,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
     "buildPostcareEmail", "buildIntakeRequestEmail",
   ],
   "lib/email/notify-appointment-moved.ts": ["buildAppointmentMovedEmail"],
+  "lib/email/client-cancel-confirmation.ts": ["buildCancellationEmail"],
   "lib/email/send-welcome.ts": ["buildStudioWelcomeEmail"],
   "lib/email/send-studio-welcome.ts": ["buildStudioWelcomeEmail"],
   "lib/legal/terms-notice-server.ts": ["buildTermsNoticeEmail"],

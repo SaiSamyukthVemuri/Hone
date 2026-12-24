@@ -285,9 +285,14 @@ describe("browser selection is UNCHANGED by the timeout-margin fix", () => {
     // Now 83 (was 82): sterile-lot-used-up.spec.ts (HON-307: a probe lot marked used up in Records leaves In stock and Reselect, with the reason, and Undo restores it, at 1440, 810 and 390) joined `sessions` beside the other probe specs. RECORDED AS A DECISION per the note above. It is REQUIRED. Cost: three cases in the chromium project, one seeded studio each: about 2 minutes.
     // Now 84 (was 83): default-machine-unit.spec.ts (HON-129: the owner's default physical unit, Room 2 Senior over the lower-id Room 1, opens a new area; a pick in one visit is not stored and the next visit returns to the default) joined `sessions` beside the other machine specs. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost: one case in the chromium project, one seeded studio, one login, a Settings save and two chart pages: about 2 minutes, with screenshots at three widths.
     // Now 85 (was 84): personal-sounds.spec.ts (HON-106: sounds stay off until chosen, one sound for two open tabs, one shared mute, mute stops playback) joined `calendar` beside the live bell. RECORDED AS A DECISION per the note above. It is REQUIRED. Cost: two cases in the chromium project, one seeded studio each: about 2 minutes.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(85);
+    // Now 86 (was 85): appointment-notes-conflict.spec.ts (QA-P18-01: two tabs edit the same appointment note, and the older one is refused) joined `calendar`. RECORDED AS A DECISION per the note above. It is REQUIRED.
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(86);
     // Now 76 (was 75): calendar-feed-feedback.spec.ts (HON-124 item 7: hover, pressed and keyboard focus on the Settings > Profile calendar-feed card, never making or showing a feed link, and the 44px floor under a coarse pointer) joined `calendar`, the group a change to app/(app)/settings/profile/CalendarFeedCard.tsx selects. RECORDED AS A DECISION per the note above. It is REQUIRED, not opt-in. Cost, MEASURED on an owned stack and recorded in the pull request: five short cases in the chromium project (desktop, 390 px, a studio with no feed, and two touch-emulated height checks), each a seeded studio, a login and one profile page: about 2 minutes in all.
-    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(85);
+    expect(specsForGroups(["calendar", "sessions", "smoke"])).toHaveLength(86);
+    // QA-P18-01 adds one required calendar journey covering the two-tab write and retry.
+    const noteEdit = selectBrowserGroups(["app/(app)/calendar/AppointmentNotesEditor.tsx"]);
+    expect(noteEdit.extended).toBe(false);
+    expect(specsForGroups(noteEdit.groups)).toContain("appointment-notes-conflict.spec.ts");
   });
 
   it("attributable app code still narrows, so the fail-safe did not swallow targeting", () => {
