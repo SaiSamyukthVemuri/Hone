@@ -59,7 +59,7 @@ export default async function AppLayout({
     (await timed("shell.memberships", () => listActiveStudioMemberships()))
       .length > 1;
 
-  const [unreadPersisted, overdueDisinfectantCount, showWaitlist, , access] = await timed(
+  const [unreadPersisted, overdueDisinfectantCount, showWaitlist, access] = await timed(
     "shell.support-reads",
     () =>
       Promise.all([
@@ -71,8 +71,8 @@ export default async function AppLayout({
             studio,
           }),
         ),
-        practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
         timed("shell.commissions-nav", () => commissionAccess(studio.id)),
+        practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
       ]),
   );
 
