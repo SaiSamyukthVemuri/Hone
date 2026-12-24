@@ -80,6 +80,11 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/calendar/check-practitioner/actions.ts": {
     reassignOpenAppointmentAction: "owner(self)+admin",
   },
+  "app/(app)/calendar/edit-appointment-actions.ts": {
+    loadEditAppointmentAction: "staff+admin",
+    loadEditSlotsAction: "staff+admin",
+    editAppointmentAction: "observed(appt.move,appt.reassign)+admin",
+  },
   "app/(app)/calendar/find-time-actions.ts": {
     findCalendarOpeningsAction: "staff",
   },
@@ -905,6 +910,7 @@ export const RPC_NAMES: readonly string[] = [
   "delete_recurring_break_rule",
   "dismiss_attention_item",
   "edit_session_started_at",
+  "edit_appointment",
   "ensure_unspecified_machine",
   "cancel_split_card_attempt",
   "ensure_visit_bill",
@@ -1228,6 +1234,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   delete_availability_override_locked: "--sD",
   delete_recurring_break_rule: "--sD",
   dismiss_attention_item: "-u-D",
+  edit_appointment: "--sD",
   edit_session_started_at: "-u-D,-u-D",
   ensure_unspecified_machine: "-u-D",
   ensure_visit_bill: "-u-D",

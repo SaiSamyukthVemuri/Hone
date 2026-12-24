@@ -19,6 +19,7 @@ export const STUDIO_SETTINGS = {
   notify_practitioner_on_new_booking: { default: true, kind: "preference", readAt: "send-time" },
   auto_mark_no_shows: { default: true, kind: "preference", readAt: "send-time" },
   send_no_show_followup: { default: false, kind: "preference", readAt: "send-time" },
+  appointment_edit_notice_enabled: { default: false, kind: "rollout", readAt: "send-time" },
   show_treatment_time_to_clients: { default: false, kind: "preference", readAt: "render" },
   send_confirmation_sms: { default: false, kind: "preference", readAt: "send-time" },
   send_24h_sms_reminders: { default: false, kind: "preference", readAt: "send-time" },
