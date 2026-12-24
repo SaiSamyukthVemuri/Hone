@@ -87,6 +87,14 @@ describe("runUploadBatch", () => {
     });
   });
 });
+it("says when a retried photo kept its old details", async () => {
+  const outcome = await runUploadBatch({
+    files: [file("a.jpg")],
+    validate: validateTreatmentImageUpload,
+    upload: async () => ({ ok: true, detailsNotSaved: true }),
+  });
+  expect(outcome.results[0]).toEqual({ name: "a.jpg", status: "uploaded", note: "new details not saved; edit the photo" });
+});
 describe("selectUploads", () => {
   it("gives each picked file one id at selection, and a retry resends that same id", async () => {
     let n = 0;

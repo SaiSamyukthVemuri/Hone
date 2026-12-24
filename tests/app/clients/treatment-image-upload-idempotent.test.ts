@@ -14,6 +14,9 @@ let beforeRemove: (() => Promise<void>) | null = null;
 let beforeInsert: (() => Promise<void>) | null = null;
 let insertFailsOnce = false;
 let labelFails = false;
+let detailsFail = false;
+const NO_DETAILS = { title: null, note: null, area: null, side: null, taken_on: null, kind: null };
+const storedDetails = new Map<string, Record<string, unknown>>();
 let restoreFails = false;
 const labelCalls: Array<{ id: string; stage: string }> = [];
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -59,7 +62,18 @@ vi.mock("@/lib/supabase/server", () => ({
         if (row) row.capture_stage = String(p.p_stage);
         return { data: true, error: null };
       }
-      if (name !== "create_treatment_image_metadata") return { data: true, error: null };
+      const details = { title: p.p_title, note: p.p_note, area: p.p_area, side: p.p_side, taken_on: p.p_taken_on, kind: p.p_kind };
+      if (name === "set_treatment_image_details") {
+        if (detailsFail) return { data: null, error: { code: "XX000", message: "details failed" } };
+        const id = String(p.p_image_id);
+        if (p.p_expected !== null && JSON.stringify(p.p_expected) !== JSON.stringify(storedDetails.get(id) ?? NO_DETAILS)) {
+          return { data: null, error: { code: "HN409", message: "changed_elsewhere" } };
+        }
+        storedDetails.set(id, details);
+        return { data: id, error: null };
+      }
+      if (name === "create_treatment_image_with_details" && !rows.has(String(p.p_id))) storedDetails.set(String(p.p_id), details);
+      if (name !== "create_treatment_image_metadata" && name !== "create_treatment_image_with_details") return { data: true, error: null };
       const id = String(p.p_id);
       if (beforeInsert) {
         const hook = beforeInsert;
@@ -151,6 +165,8 @@ afterEach(() => {
   beforeInsert = null;
   insertFailsOnce = false;
   labelFails = false;
+  detailsFail = false;
+  storedDetails.clear();
   restoreFails = false;
   labelCalls.length = 0;
   vi.clearAllMocks();
@@ -295,5 +311,54 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"));
     expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "before"))).toEqual({ ok: true, labelNotSaved: true });
     expect(rows.size).toBe(1);
+  });
+});
+describe("a retry whose first answer was lost keeps the details corrected in between", () => {
+  const sent = { title: "", note: "", area: "", side: "", takenOn: "", kind: "" };
+  function attempt(details: Partial<typeof sent>, before?: Partial<typeof sent>): FormData {
+    const all = { ...sent, ...details };
+    const fd = formData();
+    fd.set("photoTitle", all.title);
+    fd.set("photoNote", all.note);
+    fd.set("photoArea", all.area);
+    fd.set("photoSide", all.side);
+    fd.set("photoTakenOn", all.takenOn);
+    fd.set("photoKind", all.kind);
+    if (before) fd.set("photoSentBefore", JSON.stringify({ ...sent, ...before }));
+    return fd;
+  }
+  const stored = () => storedDetails.get(UPLOAD_ID);
+
+  it("stores the corrected details on the one photo", async () => {
+    await uploadTreatmentImageAction(attempt({ note: "Left chin", side: "left" }));
+    expect(await uploadTreatmentImageAction(attempt({ note: "Right chin", side: "right" }, { note: " Left chin ", side: "left" }))).toEqual({ ok: true });
+    expect(stored()).toEqual({ ...NO_DETAILS, note: "Right chin", side: "right" });
+    expect(rows.size).toBe(1);
+    expect(objects.size).toBe(1);
+  });
+
+  it("clears details that were removed before the retry", async () => {
+    await uploadTreatmentImageAction(attempt({ note: "Wrong client" }));
+    expect(await uploadTreatmentImageAction(attempt({}, { note: "Wrong client" }))).toEqual({ ok: true });
+    expect(stored()).toEqual(NO_DETAILS);
+  });
+
+  it("the same details again change nothing", async () => {
+    await uploadTreatmentImageAction(attempt({ title: "Chin" }));
+    expect(await uploadTreatmentImageAction(attempt({ title: "Chin" }, { title: "Chin" }))).toEqual({ ok: true });
+    expect(stored()).toEqual({ ...NO_DETAILS, title: "Chin" });
+  });
+
+  it("does not replace an edit someone made on the photo meanwhile, and says the details were not saved", async () => {
+    await uploadTreatmentImageAction(attempt({ title: "Chin" }));
+    storedDetails.set(UPLOAD_ID, { ...NO_DETAILS, title: "Edited in the gallery" });
+    expect(await uploadTreatmentImageAction(attempt({ title: "Jaw" }, { title: "Chin" }))).toEqual({ ok: true, detailsNotSaved: true });
+    expect(stored()).toEqual({ ...NO_DETAILS, title: "Edited in the gallery" });
+  });
+
+  it("says so when the corrected details cannot be stored", async () => {
+    await uploadTreatmentImageAction(attempt({ title: "Chin" }));
+    detailsFail = true;
+    expect(await uploadTreatmentImageAction(attempt({ title: "Jaw" }, { title: "Chin" }))).toEqual({ ok: true, detailsNotSaved: true });
   });
 });

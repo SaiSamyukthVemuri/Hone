@@ -1,10 +1,11 @@
 "use client";
 
 import { useRef, useState, useTransition, type FormEvent } from "react";
-import { useRouter } from "next/navigation";
+import { unstable_rethrow, useRouter } from "next/navigation";
+import { actionFailureMessage } from "@/lib/actions/action-result";
 import { cx, FOCUS_RING, LEAF_CONTROL_PRESS } from "@/components/ui/control-base";
 import { Button } from "@/components/ui/button";
-import { updateTreatmentImageDetailsAction } from "./actions";
+import { updateTreatmentImageDetailsAction, type ImageDetailsResult } from "./actions";
 import { PhotoDetailsFields } from "./PhotoDetailsFields";
 import { PHOTO_TYPES, photoDetailsSummary, photoEditStart, type HistoricalPhotoDetails, type PhotoDetails } from "./photo-details";
 
@@ -75,7 +76,10 @@ export function PhotoDetailsEditor({ clientId, imageId, details, history, onDone
     if (!draft || pending) return;
     setError(null);
     startTransition(async () => {
-      const result = await updateTreatmentImageDetailsAction({ imageId, clientId, details: draft, started });
+      const result = await updateTreatmentImageDetailsAction({ imageId, clientId, details: draft, started }).catch((error: unknown): ImageDetailsResult => {
+        unstable_rethrow(error);
+        return { ok: false, error: actionFailureMessage(error, "The details did not save. Your text is still here. Check your connection and that you are signed in, then try again.") };
+      });
       if (!result.ok) {
         setError(result.error);
         if ("code" in result) setLatest({ details: result.latest, loaded: false });
