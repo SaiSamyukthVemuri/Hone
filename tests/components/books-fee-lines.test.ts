@@ -7,6 +7,7 @@ import { OverviewPanel } from "@/components/practice-finance/overview-panel";
 import { ProfitLossPanel } from "@/components/practice-finance/profit-loss-panel";
 import { StripeFeesCard } from "@/components/practice-finance/stripe-fees-card";
 import { DEFAULT_EXPENSE_CATEGORIES } from "@/lib/practice-finance/categories";
+import type { PracticeExpense } from "@/lib/practice-finance/expense";
 import { buildOverview } from "@/lib/practice-finance/overview";
 import { buildProfitAndLoss } from "@/lib/practice-finance/profit-and-loss";
 import { sumEntries, type RevenueBook } from "@/lib/practice-finance/revenue";
@@ -57,6 +58,51 @@ describe("the list under Money in on the Overview", () => {
   it("says nothing about refunds when there are none, and stays as it was while Stripe's fees aren't used", () => {
     expect(overview(book([record("a")])).text).not.toContain("already taken off");
     expect(overview(null, 4_000).lines).toEqual([["Refunds", "$40.00"], ["Payment processing fees", "$0.00"]]);
+  });
+});
+
+describe("the first month with Stripe's fees beside a month without them", () => {
+  const DEC = { start: "2026-12-01", end: "2026-12-31" };
+  const WHY = "Spending and the result have no percentage, because only one of the two periods has card payment fees in its totals.";
+  const entry = (date: string) => ({ date, practitioner: "Avery", grossCollectedCents: 10_000, refundsCents: 0, netCollectedCents: 10_000, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 30, taxCollectedCents: 0 });
+  const months = [entry("2026-11-10"), entry("2026-12-10")];
+  const both: RevenueBook = { entries: months, months: months.map((e) => ({ month: e.date.slice(0, 7), status: "exact" as const, totals: sumEntries([e]) })) };
+  const fees = (from: string) => buildStripeFeeBook({
+    from, read: { checkedAt: "2027-01-01T10:00:00Z", through: "2027-01-01", complete: true, failed: false }, localDate: (t) => t.slice(0, 10),
+    records: ["a", "b"].map((id) => record(id, { stripeFeeCents: 370 })),
+    payments: [["a", "2026-11-10"], ["b", "2026-12-10"]].map(([id, visitDate]) => ({ id: id!, visitDate: visitDate!, paymentIntentId: `pi_${id}`, chargeId: `ch_${id}`, amountCents: 10_000 })),
+  });
+  const typed = { id: "e1", incurredOn: "2026-11-30", vendor: "Card company", description: "", categoryKey: "processing_fees", currency: "CAD", totalCents: 370, taxCents: 0, taxRecoverable: false, businessUsePercent: 100, lines: null, voidedAt: null } as unknown as PracticeExpense;
+  function december(stripeFees: StripeFeeBook | null, expenses: PracticeExpense[] = []) {
+    const o = buildOverview({ currency: "CAD", period: DEC, revenue: both, expenses, stripeFees, trendMonths: ["2026-11", "2026-12"] });
+    if (!o.ok) throw new Error(o.reason);
+    const text = page(renderToStaticMarkup(createElement(OverviewPanel, {
+      overview: o, currency: "CAD", taxLabel: "GST/HST", multi: false, profitability: null,
+      budgets: { ok: true, months: 1, rows: [], target: null }, onDrill: none, onGoProfitability: none, onGoBudgets: none, onGoFees: none, period: DEC,
+    }))).textContent!;
+    return { bp: [o.revenueChangeBp, o.expensesChangeBp, o.bottomLineChangeBp], text };
+  }
+
+  it("shows no percentage for the totals with fees, and says why", () => {
+    const { bp, text } = december(fees("2026-12-01"));
+    expect(bp).toEqual([0, null, null]);
+    expect(text).toContain(WHY);
+    expect(text).not.toContain("3.7%");
+  });
+
+  it("compares as before when both months have fees, from Stripe or typed, or neither has", () => {
+    for (const o of [december(fees("2026-11-01")), december(fees("2026-12-01"), [typed])]) {
+      expect(o.bp).toEqual([0, 0, 0]);
+      expect(o.text).not.toContain(WHY);
+    }
+    expect(december(null).bp).toEqual([0, null, 0]);
+    expect(december(null).text).not.toContain(WHY);
+  });
+
+  it("compares as before when Stripe's fees are not used and one month has a typed fee", () => {
+    const { bp, text } = december(null, [typed]);
+    expect(bp).toEqual([0, -10_000, 384]);
+    expect(text).not.toContain(WHY);
   });
 });
 
