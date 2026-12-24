@@ -11,6 +11,9 @@
 --   * a transfer nobody has confirmed is returned as unconfirmed_cents. It never lowers owed.
 --   * a price reduction lowered the bill, so the money handed back for it is added back to owed. Any other refund is
 --     returned as returned_cents.
+--   * a bill that collects the balance of an earlier recorded payment (visit_bills.opening_settlement_id, a later migration)
+--     names that payment: it is added to the total and to paid, so the client sees the whole visit. The column is read through
+--     to_jsonb, so a database without it reads as no earlier payment.
 --   * tax is only what was recorded with the sale, never today's tax settings.
 --   * when the amounts are not final (a card payment or refund still in progress, a Stripe refund waiting for the owner,
 --     mixed currencies, or recorded tax that cannot be read) amounts_known is false and every amount is null.
@@ -41,17 +44,20 @@ as $$
       and not coalesce((to_jsonb(st) ->> 'studio_managed_appointments')::boolean, false)
   ),
   billed as (
-    select v.id, v.starts_at, v.service_name, b.currency, b.total_cents,
+    select v.id, v.starts_at, v.service_name, b.currency, b.total_cents + opening.paid as total_cents,
            b.total_cents - ext.confirmed - card.paid + refund.reduced as owed,
            greatest(0, refund.returned - refund.reduced) as returned,
            ext.pending as unconfirmed,
-           ext.confirmed + card.paid as received,
-           ext.confirmed + card.paid - refund.returned as kept,
+           ext.confirmed + card.paid + opening.paid as received,
+           ext.confirmed + card.paid + opening.paid - refund.returned as kept,
            not (card.in_progress or card.other_currency or ext.other_currency or refund.in_progress or refund.under_review
                 or coalesce(v.studio_currency <> b.currency, false)) as known,
            card.in_progress
     from visits v
     join public.visit_bills b on b.studio_id = p_studio_id and b.appointment_id = v.id and b.superseded_at is null
+    cross join lateral (
+      select coalesce((select t.amount_cents from public.appointment_settlements t
+                       where t.studio_id = p_studio_id and t.id = (to_jsonb(b) ->> 'opening_settlement_id')::uuid), 0) as paid) opening
     cross join lateral (
       select coalesce(sum(e.amount_cents) filter (where e.state = 'confirmed'), 0)::integer as confirmed,
              coalesce(sum(e.amount_cents) filter (where e.state = 'pending_confirmation'), 0)::integer as pending,
