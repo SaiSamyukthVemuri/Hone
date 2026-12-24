@@ -63,7 +63,7 @@ describe("the list under Money in on the Overview", () => {
 
 describe("the first month with Stripe's fees beside a month without them", () => {
   const DEC = { start: "2026-12-01", end: "2026-12-31" };
-  const WHY = "Spending and the result have no percentage, because only one of the two periods has card payment fees in its totals.";
+  const WHY = "Spending and the result have no percentage, because the two periods don't both have card payment fees for every month.";
   const entry = (date: string) => ({ date, practitioner: "Avery", grossCollectedCents: 10_000, refundsCents: 0, netCollectedCents: 10_000, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 30, taxCollectedCents: 0 });
   const months = [entry("2026-11-10"), entry("2026-12-10")];
   const both: RevenueBook = { entries: months, months: months.map((e) => ({ month: e.date.slice(0, 7), status: "exact" as const, totals: sumEntries([e]) })) };
@@ -97,6 +97,36 @@ describe("the first month with Stripe's fees beside a month without them", () =>
     }
     expect(december(null).bp).toEqual([0, null, 0]);
     expect(december(null).text).not.toContain(WHY);
+  });
+
+  describe("a quarter against the quarter before, with the first month inside the earlier one", () => {
+    const days = ["10", "11", "12", "01", "02", "03"].map((m) => `${Number(m) > 3 ? 2026 : 2027}-${m}-10`);
+    const all = days.map(entry);
+    const book6: RevenueBook = { entries: all, months: all.map((e) => ({ month: e.date.slice(0, 7), status: "exact" as const, totals: sumEntries([e]) })) };
+    const since = (from: string, pending = "") => buildStripeFeeBook({
+      from, read: { checkedAt: "2027-04-01T10:00:00Z", through: "2027-04-01", complete: true, failed: false }, localDate: (t) => t.slice(0, 10),
+      records: days.filter((d) => d !== pending).map((d) => record(d, { stripeFeeCents: 370 })),
+      payments: days.map((d) => ({ id: d, visitDate: d, paymentIntentId: `pi_${d}`, chargeId: `ch_${d}`, amountCents: 10_000 })),
+    });
+    const cost = (day: string) => ({ ...typed, id: day, incurredOn: day }) as PracticeExpense;
+    const quarter = (fees: StripeFeeBook, expenses: PracticeExpense[] = []) => {
+      const o = buildOverview({ currency: "CAD", period: { start: "2027-01-01", end: "2027-03-31" }, revenue: book6, expenses, stripeFees: fees, trendMonths: [] });
+      if (!o.ok) throw new Error(o.reason);
+      return [o.revenueChangeBp, o.expensesChangeBp, o.bottomLineChangeBp, o.feesMissing];
+    };
+    it.each([["no typed cost", []], ["one typed cost for two such months", [cost("2026-11-30")]]] as const)("shows no percentage with %s", (_, costs) => {
+      expect(quarter(since("2026-12-01"), [...costs])).toEqual([0, null, null, true]);
+    });
+    it("shows no percentage when a month since then has a payment but no fee yet, in either quarter", () => {
+      for (const day of ["2026-11-10", "2027-03-10"]) {
+        expect(quarter(since("2026-10-01", day))).toEqual([0, null, null, true]);
+        expect(quarter(since("2026-10-01", day), [{ ...cost(day), stripeFeeOverlap: "separate" }])[3]).toBe(true);
+      }
+    });
+    it("compares when each month has its fees, from Stripe or typed", () => {
+      expect(quarter(since("2026-10-01"))).toEqual([0, 0, 0, false]);
+      expect(quarter(since("2026-12-01"), [cost("2026-10-31"), cost("2026-11-30")])).toEqual([0, 0, 0, false]);
+    });
   });
 
   it("compares as before when Stripe's fees are not used and one month has a typed fee", () => {
