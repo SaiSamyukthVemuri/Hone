@@ -227,6 +227,7 @@ describe("0602: a plan change waits for its own saved consent", () => {
         ["claim_hone_subscription_change", ["service_role"]], ["record_hone_checkout_consents", ["service_role"]], ["record_hone_plan_change_consent", ["service_role"]],
       ]);
       await q("delete from public.hone_checkout_consents");
+      await q("delete from public.hone_subscription_notices where renews_at is not null");
       await q(DOWN);
       const back = await state(q);
       expect(back.map((r) => [r.proname, r.callers])).toEqual([["claim_hone_subscription_change", ["service_role"]]]);
