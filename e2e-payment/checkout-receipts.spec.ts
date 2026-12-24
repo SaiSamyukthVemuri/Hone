@@ -3,7 +3,7 @@ import { mkdir } from "node:fs/promises";
 import { test, expect, type Browser, type Page, type Request } from "@playwright/test";
 import { E2E_APP_ORIGIN } from "../e2e/helpers/local-env";
 import { loginAsOwner } from "../e2e/helpers/flows";
-import { enrollStudioInChartingRollout, seedE2eDashboardClient } from "../e2e/helpers/seed";
+import { seedE2eDashboardClient } from "../e2e/helpers/seed";
 import { seedEligiblePaymentWithLogin, cleanupPaymentScenario, adminQuery, closePool, type PaymentSeed } from "./helpers/payment-fixture";
 import { resetFakeStripeLedger, clearFakeStripeOutcome, cleanupFakeStripeLedger } from "./helpers/fake-stripe-ledger-e2e";
 
@@ -66,7 +66,6 @@ for (const w of WIDTHS) {
       if (/api\.stripe\.com/.test(req.url())) stripeRequests.push(req.url());
     });
     const seed = await seedEligiblePaymentWithLogin({ label: `rcpt-checkout-${w.name}`, bookedService: { name: "Receipt Checkout", priceCents: 12000 } });
-    await enrollStudioInChartingRollout(seed.studioId);
     try {
       const stranger = await seedE2eDashboardClient(seed, { label: `Receipt Stranger ${w.name}`, withEmail: false });
 
