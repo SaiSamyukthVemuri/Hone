@@ -29,6 +29,7 @@ let unread: Item[];
 let alerts: { id: string; text: string; href: string }[] | null;
 let overdue: number;
 let feedDown: boolean;
+let refusal: number;
 document.addEventListener("click", (e) => e.preventDefault());
 let host: HTMLElement;
 let root: Root;
@@ -69,10 +70,12 @@ beforeEach(async () => {
   alerts = [];
   overdue = 0;
   feedDown = false;
+  refusal = 0;
   asked.length = 0;
   vi.stubGlobal("fetch", async (url: string) => {
     asked.push(url);
     if (url.endsWith("/summary")) return new Response(JSON.stringify({ unread: unread.length, ids: unread.map((n) => n.id), viewer: VIEWER, fresh: [] }));
+    if (refusal) return new Response("{}", { status: refusal });
     return feedDown ? new Response("{}", { status: 500 }) : new Response(JSON.stringify({ items: unread, alerts }));
   });
   host = document.body.appendChild(document.createElement("div"));
@@ -264,6 +267,18 @@ it("a reload that fails while rows are shown is tried again by itself, so the li
   await act(async () => { await vi.advanceTimersByTimeAsync(10_000); });
   vi.useRealTimers();
   expect(titles()).toEqual(["Later", "Newest"]);
+});
+
+it.each([401, 403])("a panel that is refused with %i does not keep asking", async (status) => {
+  refusal = status;
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  await act(async () => { bell().click(); await vi.advanceTimersByTimeAsync(50); });
+  const times = () => asked.filter((u) => u.endsWith("/recent")).length;
+  const before = times();
+  await act(async () => { await vi.advanceTimersByTimeAsync(25_000); });
+  vi.useRealTimers();
+  expect(panel()!.textContent).toContain("Notifications did not load.");
+  expect(times()).toBe(before);
 });
 
 it("the full page follows a read on another device, once, and is not reloaded for its own", async () => {
