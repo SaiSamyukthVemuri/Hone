@@ -83,6 +83,8 @@ import {
   updateSessionPerformerAction,
 } from "./actions";
 import { createClient } from "@/lib/supabase/server";
+import { readConvertClaims } from "@/lib/machines/multiplex-convert-claims";
+import { readEarlierReadings } from "@/lib/machines/multiplex-earlier-readings-read";
 import { chartingViewForPage } from "@/lib/charting/page-view";
 import { ClassicViewOnly, NewViewOnlyStep } from "@/components/charting-view-context";
 import { ChartingViewShell, ChartingViewToggle } from "@/components/charting-view-shell";
@@ -207,6 +209,11 @@ export default async function SessionDetailPage({
     Promise.all([
       readBlockChain(),
       createClient().then((db) => loadMultiplexOffer(db as unknown as MachineDb, studio.id)),
+      createClient().then(async (db) => {
+        const claims = await readConvertClaims(db, session.id);
+        const earlier = claims.ok ? await readEarlierReadings(db, studio.id, session.id, claims.claims) : { ok: false, byNewId: {} };
+        return { ...claims, earlier };
+      }),
       readStudioMachineSwitches(studio.id, studioMachineRpc).then(async (read) => ({
         switches: read.kind === "on" ? read.settings : null,
         soleMachine: read.kind === "off" && !session.chart_completed_at ? await readSoleMachine((await createClient()) as unknown as MachineDb, studio.id) : null,
@@ -215,8 +222,8 @@ export default async function SessionDetailPage({
       getProbeLotInventory(studio.id),
       getSessionNumberForClient(studio.id, id, session.id),
       getPriorLaserSessionCount(studio.id, id, session.started_at),
-    ]).then(([blockChain, multiplexOffer, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
-      blockChain, multiplexOffer, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
+    ]).then(([blockChain, multiplexOffer, convertRead, { switches: machineSwitches, soleMachine }, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount]) => ({
+      blockChain, multiplexOffer, convertRead, machineSwitches, soleMachine, probeLotSuggestions, probeLotInventory, runningTotal, priorLaserCount,
     }));
 
   const [
@@ -399,6 +406,9 @@ export default async function SessionDetailPage({
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
   const multiplexOffer = electrolysisContext?.multiplexOffer ?? null;
+  const convertClaims = electrolysisContext?.convertRead?.claims ?? [];
+  const convertClaimsOk = electrolysisContext?.convertRead?.ok ?? false;
+  const earlierReadings = electrolysisContext?.convertRead?.earlier ?? { ok: false, byNewId: {} };
   const machineSwitches = electrolysisContext?.machineSwitches ?? null;
   const probeLotSuggestions = electrolysisContext?.probeLotSuggestions ?? { byKey: {}, byLabel: {} };
   const probeLotInventory = electrolysisContext?.probeLotInventory ?? [];
@@ -783,6 +793,10 @@ export default async function SessionDetailPage({
           autoEditBlockId={autoEditBlockId}
           startAdding={revealed?.field === "treatment_area"}
           multiplexOffer={multiplexOffer}
+          convertClaims={convertClaims}
+          convertClaimsOk={convertClaimsOk}
+          convertCheckFailed={electrolysisContext !== null && !convertClaimsOk}
+          earlierReadings={earlierReadings}
           openMachineForNewArea={machineSwitches !== null}
           soleMachine={electrolysisContext?.soleMachine ?? null}
           machineSwitches={machineSwitches}

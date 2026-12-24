@@ -1,13 +1,11 @@
 "use client";
 
 import { hairsTreatedApplies } from "@/lib/machines/hairs-field";
-import { MULTIPLEX_CONVERT_UNKNOWN, legacyCarriedRows, legacyPassCount, legacyReadingGroups } from "@/lib/machines/multiplex-convert";
+import { MULTIPLEX_CONVERT_UNKNOWN } from "@/lib/machines/multiplex-convert";
+import { convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import { EMPTY_BLOCK_DRAFT as EMPTY, type BlockDraft as Draft } from "@/lib/sessions/block-draft";
 import { applyReusedSettings, blockSettingsEntered, reuseSourceName, sourcesForSavedBlock, type ReuseSource } from "@/lib/sessions/reuse-settings";
 import { LAST_OTHER_MACHINE, NO_OTHER_BLOCK, NO_VISIT_BLOCKS, OTHER_MACHINE, ReuseActions, SAVED_MACHINE_SETTINGS, type ReuseOffer } from "./reuse-actions";
-import { fastChartUrl } from "@/lib/sessions/fast-chart-start";
-import { MultiplexConvertPanel } from "./MultiplexConvertPanel";
-import { areaPhotoCountAction, convertAreaToMultiplexAction } from "./convert-multiplex-actions";
 import type { PreviousVisitProbe } from "@/lib/sessions/previous-visit-probe";
 import { Fragment, useCallback, useEffect, useId, useMemo, useReducer, useRef, useState, useTransition, type RefObject } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -100,6 +98,7 @@ import { KeptBlockDraft } from "@/components/kept-block-draft";
 import { KeptReadingsContext, type KeptReadingsApi, type OpenReadings } from "@/components/machines/kept-readings";
 import type { KeptReadingsFit } from "@/lib/machines/kept-readings";
 import { AreaPicker } from "@/components/area-picker";
+import type { ParkedSettingDraft } from "@/components/machines/machine-setting-draft";
 import { isCanonicalTreatmentArea } from "@/lib/sessions/area-validation";
 import { BodyMapAreaPicker } from "@/components/body-map-area-picker";
 import { MultiAreaEditor } from "@/components/multi-area-editor";
@@ -209,7 +208,7 @@ type Props = {
   copyFromSetup?: { readings: readonly RecordedReading[]; unavailable: boolean; unitName: string | null };
   block?: SessionBlock | null;
   firstEntry?: ElectrolysisEntry | null;
-  allEntries?: ReadonlyArray<ElectrolysisEntry> | null;
+  livePassIds?: string[];
   defaultPrimaryArea?: string | null;
   defaultMachineFrequency?: string | null;
   multiplexOffer?: { deviceId: string } | null;
@@ -243,6 +242,13 @@ type AppliedReuse = {
   reselected: ProbeReselect | null;
   settingsUnavailable: boolean;
 };
+type LegacySettings = Pick<Draft, "mode" | "apilusModality" | "energyLevel" | "machineFrequency" | "thermolysisIntensityPercent" | "thermolysisDurationSeconds" | "galvanicMa" | "galvanicDurationSeconds" | "unitsOfLye" | "pulseCount" | "pulseDelay">;
+const legacySettingsOf = (d: Draft): LegacySettings => ({
+  mode: d.mode, apilusModality: d.apilusModality, energyLevel: d.energyLevel, machineFrequency: d.machineFrequency,
+  thermolysisIntensityPercent: d.thermolysisIntensityPercent, thermolysisDurationSeconds: d.thermolysisDurationSeconds,
+  galvanicMa: d.galvanicMa, galvanicDurationSeconds: d.galvanicDurationSeconds, unitsOfLye: d.unitsOfLye,
+  pulseCount: d.pulseCount, pulseDelay: d.pulseDelay,
+});
 const appliedReuse = (source: ReuseSource, seq: number): AppliedReuse => ({
   seq, name: reuseSourceName(source), kind: source.kind, machine: source.machine, reselected: null, settingsUnavailable: source.unavailable,
 });
@@ -347,7 +353,7 @@ export function BlockSetupForm({
   savedBlocks,
   block,
   firstEntry,
-  allEntries = null,
+  livePassIds,
   defaultPrimaryArea,
   defaultMachineFrequency,
   multiplexOffer = null,
@@ -423,7 +429,10 @@ export function BlockSetupForm({
     profileId: string | null;
   } | null>(null);
   const draftRegistry = useDraftRegistryState();
-  const [identityDirty, setIdentityDirty] = useState(false);
+  const [identityPicked, setIdentityDirty] = useState(false);
+  const [labelOnlyOpen, setLabelOnlyOpen] = useState(false);
+  // Constraint: MultiPlex chosen by the saved label alone is not a change the practitioner made.
+  const identityDirty = identityPicked && !labelOnlyOpen;
   const [draftDeviceId, setDraftDeviceId] = useState<string | null>(null);
   const [draftMachineSelected, setDraftMachineSelected] = useState(false);
   useReportDraft({ draft: identityDirty, unresolved: false }, draftRegistry.api);
@@ -442,16 +451,28 @@ export function BlockSetupForm({
         firstEntry?.duration_seconds != null ||
         firstEntry?.galvanic_intensity_percent != null),
   );
+  const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
+  const multiplexStateRef = useRef(multiplexState);
+  multiplexStateRef.current = multiplexState;
+  const identityless = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && multiplexConvertOffer !== null;
+  const convertEligible = identityless && multiplexState.phase !== "off";
+  const createLike = !block || convertEligible;
+  const [convertEntered, setConvertEntered] = useState(false);
+  const convertParkStore = useRef(new Map<string, ParkedSettingDraft>());
+  useEffect(() => {
+    if (convertEligible) setConvertEntered(true);
+  }, [convertEligible]);
   const [retainedBaseline, setRetainedBaseline] = useRetainedState<string | null>(
     retainKey ? `${retainKey}:baseline` : null,
     null,
   );
   const initialDraftJson = useRef<string | null>(retainedBaseline);
+  const openedDraftJson = useRef<string | null>(null);
   const setDraftRef = useRef<(u: (d: Draft) => Draft) => void>(() => undefined);
-  const parkedLegacyRef = useRef<Pick<Draft, "mode" | "apilusModality" | "energyLevel" | "machineFrequency" | "thermolysisIntensityPercent" | "thermolysisDurationSeconds" | "galvanicMa" | "galvanicDurationSeconds" | "unitsOfLye" | "pulseCount" | "pulseDelay"> | null>(null);
+  const parkedLegacyRef = useRef<LegacySettings | null>(null);
   const onKindChange = useCallback(
     (kind: "none" | "legacy" | "native") => {
-      if (kind === "native" && legacyDataLocked) return;
+      if (kind === "native" && legacyDataLocked && !convertEligible) return;
       setMachineKind(kind);
       if (kind !== "native" && parkedLegacyRef.current) {
         const back = parkedLegacyRef.current;
@@ -490,7 +511,7 @@ export function BlockSetupForm({
         }
       }
     },
-    [legacyDataLocked, setRetainedBaseline, setMachineKind],
+    [legacyDataLocked, convertEligible, setRetainedBaseline, setMachineKind],
   );
   const onIdentityDraft = useCallback(
     (
@@ -511,10 +532,7 @@ export function BlockSetupForm({
   );
   const [readingsHost, setReadingsHost] = useState<HTMLDivElement | null>(null);
   const [modeHost, setModeHost] = useState<HTMLDivElement | null>(null);
-  const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer);
-  const [multiplexState, dispatchMultiplex] = useReducer(multiplexLoadStep, MULTIPLEX_LOAD_INITIAL);
-  const multiplexStateRef = useRef(multiplexState);
-  multiplexStateRef.current = multiplexState;
+  const [multiplexRoute, setMultiplexRoute] = useState<{ deviceId: string } | null>(multiplexOffer ?? (identityless ? multiplexConvertOffer : null));
   const multiplexRequest = useMemo(
     () => (multiplexState.seq > 0 ? { seq: multiplexState.seq, want: multiplexState.want } : null),
     [multiplexState.seq, multiplexState.want],
@@ -544,56 +562,25 @@ export function BlockSetupForm({
   const savedDeviceId = writtenDeviceId !== undefined ? writtenDeviceId : (block?.studio_machine_id ?? null);
   const multiplexSaved = Boolean(savedDeviceId && multiplexRoute && savedDeviceId === multiplexRoute.deviceId);
   const multiplexSelected =
-    multiplexSaved || (!block && machineKind === "native" && multiplexRoute !== null && draftDeviceId === multiplexRoute.deviceId);
+    multiplexSaved || (createLike && machineKind === "native" && multiplexRoute !== null && draftDeviceId === multiplexRoute.deviceId);
   const multiplexOffered =
-    multiplexSaved || (multiplexRoute !== null && !legacyDataLocked && !block && (machineKind === "legacy" || machineKind === "none" || multiplexSelected));
+    multiplexSaved || (multiplexRoute !== null && (!legacyDataLocked || convertEligible) && createLike && (machineKind === "legacy" || machineKind === "none" || multiplexSelected));
   const showModeControl = machineKind !== "native" || multiplexSelected;
+  const labelOnlyAutoSelected = useRef(false);
+  useEffect(() => {
+    if (labelOnlyAutoSelected.current || !identityless || multiplexRoute === null || multiplexSelected) return;
+    if (block?.apilus_modality !== MULTIPLEX_MODALITY) return;
+    labelOnlyAutoSelected.current = true;
+    setLabelOnlyOpen(true);
+    dispatchMultiplex({ t: "select" });
+  }, [identityless, multiplexRoute, multiplexSelected, block?.apilus_modality]);
   const showLegacyFields = machineKind !== "native";
   const [lotOwnerProbeKey, setLotOwnerProbeKey] = useState<string>(
     () => draft.probeKey,
   );
   const [error, setError] = useState<string | null>(null);
   const router = useRouter();
-  const convertible = Boolean(block) && !block?.machine_profile_id && !block?.studio_machine_id && !multiplexSaved && multiplexConvertOffer !== null;
-  const [convertOpen, setConvertOpen] = useState(false);
-  const [convertDismissed, setConvertDismissed] = useState(false);
-  const [convertPending, setConvertPending] = useState(false);
-  const [convertError, setConvertError] = useState<string | null>(null);
-  const convertPanelShown =
-    convertible && !convertDismissed && (convertOpen || (block?.apilus_modality === MULTIPLEX_MODALITY && draft.apilusModality === MULTIPLEX_MODALITY));
-  const [photoCount, setPhotoCount] = useState<number | null>(null);
-  const photoBlockId = block?.id ?? null;
-  useEffect(() => {
-    if (!convertPanelShown || !photoBlockId) return;
-    let live = true;
-    areaPhotoCountAction({ clientId, sessionId, blockId: photoBlockId })
-      .then((r) => { if (live) setPhotoCount(r.ok ? r.count : -1); })
-      .catch(() => { if (live) setPhotoCount(-1); });
-    return () => { live = false; };
-  }, [convertPanelShown, photoBlockId, clientId, sessionId]);
-  const [convertGeneration, setConvertGeneration] = useState(0);
-  const [convertNotice, setConvertNotice] = useState<string | null>(null);
-  const [convertLanding, setConvertLanding] = useState<string | null>(null);
-  async function confirmConvert() {
-    if (!block || !multiplexConvertOffer) return;
-    setConvertPending(true);
-    setConvertError(null);
-    try {
-      const r = await convertAreaToMultiplexAction({ clientId, sessionId, blockId: block.id, multiplexDeviceId: multiplexConvertOffer.deviceId, generation: convertGeneration });
-      if (r.ok && r.notice) {
-        setConvertNotice(r.notice);
-        setConvertLanding(r.newBlockId);
-      } else if (r.ok) router.replace(fastChartUrl(clientId, sessionId, r.newBlockId), { scroll: false });
-      else {
-        if (r.nextGeneration !== undefined) setConvertGeneration(r.nextGeneration);
-        setConvertError(r.error);
-      }
-    } catch {
-      setConvertError(MULTIPLEX_CONVERT_UNKNOWN);
-    } finally {
-      setConvertPending(false);
-    }
-  }
+  const [replacementToken, setReplacementToken] = useState<string | null>(null);
   const searchParams = useSearchParams();
   const [resumedSaveKey] = useState<string | null>(() =>
     isEdit ? null : readAreaOperationIdAtMount(searchParams),
@@ -706,16 +693,32 @@ export function BlockSetupForm({
     blocking: string | null;
     identity: PendingSetupIdentity;
   } | null>(null);
+  useEffect(() => {
+    if (block && !convertEligible && machineDraft !== null) {
+      setMachineDraft(null);
+      identityDraftRef.current = null;
+    }
+  }, [block, convertEligible, machineDraft]);
+  const wasConvertEligible = useRef(false);
+  useEffect(() => {
+    if (wasConvertEligible.current && !convertEligible && block && !block.machine_profile_id && !block.studio_machine_id) setMachineKind("none");
+    if (wasConvertEligible.current && !convertEligible && block) {
+      onIdentityDraft(null, true);
+      initialDraftJson.current = openedDraftJson.current;
+    }
+    wasConvertEligible.current = convertEligible;
+  }, [convertEligible, block, setMachineKind, onIdentityDraft]);
 
   if (initialDraftJson.current === null) {
     initialDraftJson.current = JSON.stringify(draft);
   }
+  openedDraftJson.current ??= initialDraftJson.current;
   useEffect(() => {
     if (retainKey && retainedBaseline === null && initialDraftJson.current !== null) {
       setRetainedBaseline(initialDraftJson.current);
     }
   }, [retainKey, retainedBaseline, setRetainedBaseline]);
-  const createAttemptOpen = !block && (pending || saveUnresolved);
+  const createAttemptOpen = createLike && (pending || saveUnresolved);
   useReportDraft({ draft: createAttemptOpen, unresolved: false }, draftRegistry.api);
   const [heldVersion, setHeldVersion] = useHeldBlockVersion(block?.updated_at ?? null);
   const blockVersion = block ? heldVersion : null;
@@ -727,7 +730,7 @@ export function BlockSetupForm({
     : (savedBlocks ?? []).map((b) => savedAreaOf(b, nativeReadings));
   const typed = JSON.stringify(draft) !== initialDraftJson.current;
   const dirty = reuse !== null || typed || draftRegistry.view.anyDraft;
-  const readingsTyped = Boolean(block) && draftRegistry.view.anyDraft;
+  const readingsTyped = Boolean(block) && !convertEligible && draftRegistry.view.anyDraft;
   const [pressedReadings, setPressedReadings] = useState(false);
   if (pressedReadings && (!readingsTyped || draftRegistry.view.anyUnresolved)) setPressedReadings(false);
   const readingsNotice = pressedReadings && readingsTyped ? READINGS_NOT_SAVED : null;
@@ -757,8 +760,10 @@ export function BlockSetupForm({
       return;
     }
     const putBack = Boolean(readings && withReadings);
-    parkedLegacyRef.current = null;
-    setDraft((d) => ({ ...d, ...fields }));
+    // Constraint: a draft kept under MultiPlex holds no Thermolysis settings, so the area's own stay.
+    const keepsSettings = Boolean(block) && keptKind === "native";
+    if (!keepsSettings) parkedLegacyRef.current = null;
+    setDraft((d) => ({ ...d, ...fields, ...(keepsSettings ? legacySettingsOf(d) : {}) }));
     if (reuse && !putBack) {
       initialDraftJson.current = JSON.stringify(initialDraft(block, firstEntry, defaultPrimaryArea, defaultMachineFrequency, initialAreas));
       setReuse(null);
@@ -775,9 +780,10 @@ export function BlockSetupForm({
     setError(null);
     kept.settleOffer();
     const back = !readings || !withReadings ? "text is" : kept.offer.readingsOnly ? "machine readings are" : "text and machine readings are";
-    setRestoredNotice(readings && !withReadings
+    const notice = readings && !withReadings
       ? "Your text is back and not saved yet. The machine readings were not put back."
-      : `Your ${back} back and not saved yet. Check the machine and its readings before you save.`);
+      : `Your ${back} back and not saved yet. Check the machine and its readings before you save.`;
+    setRestoredNotice(keepsSettings && identityless && !multiplexSelected ? `${notice} MultiPlex is not chosen. Choose it again to switch this area.` : notice);
   }
   function discardKept() {
     setError(null);
@@ -835,6 +841,10 @@ export function BlockSetupForm({
   const [resumedReconstructed, setResumedReconstructed] = useState(false);
   const resumedUnconfirmed =
     resumeUnsettled && resumeChoice === "resume" && !resumedReconstructed;
+
+  const onConversionDraftChanged = (next: Parameters<typeof setMachineDraft>[0]) => {
+    setMachineDraft(next);
+  };
 
   const onSettingDraftChanged = (
     next: {
@@ -1038,6 +1048,7 @@ export function BlockSetupForm({
     };
   });
 
+  const [heldPassIds] = useState(livePassIds);
   const saveBlocked =
     pending ||
     multiplexLoad === "loading" ||
@@ -1073,6 +1084,10 @@ export function BlockSetupForm({
   }
 
   function runSave(): Promise<SaveOutcome> {
+    const labelOnlyIdle = labelOnlyOpen && !(machineDraft && machineDraft.groups.length > 0);
+    return runSaveFor(labelOnlyIdle && parkedLegacyRef.current ? { ...draft, ...parkedLegacyRef.current } : draft, labelOnlyIdle);
+  }
+  function runSaveFor(draft: Draft, labelOnlyIdle: boolean): Promise<SaveOutcome> {
     if (saveBlocked) return Promise.resolve({ status: "held", message: heldMessage });
     if (kept.offer) return holdForKept();
     if (readingsTyped) {
@@ -1089,7 +1104,7 @@ export function BlockSetupForm({
       return Promise.resolve({ status: "failed", message });
     };
     setError(null);
-    if (multiplexLoad === "failed") return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
+    if (multiplexLoad === "failed" && !labelOnlyIdle) return fail(MULTIPLEX_LOAD_FAILED_MESSAGE);
     if (machineDraft?.blocking) {
       return fail(machineDraft.blocking);
     }
@@ -1197,8 +1212,50 @@ export function BlockSetupForm({
       observationChips: draft.observationChips,
     };
 
-    const attachedSetup = machineSetupForSave();
+    const convertSave = Boolean(block && convertEligible && multiplexSelected && multiplexRoute && !labelOnlyIdle);
+    const attachedSetup = convertSave ? null : machineSetupForSave();
     return (async (): Promise<SaveOutcome> => {
+      if (convertSave && block && multiplexRoute) {
+        const chosen = machineDraft;
+        const handoffGroups = chosen ? chosen.groups.filter((g) => g.readings.length > 0).map((g) => ({ ...g })) : [];
+        const res = await convertAreaToMultiplexAction({
+          clientId,
+          sessionId,
+          blockId: block.id,
+          multiplexDeviceId: multiplexRoute.deviceId,
+          replacementToken,
+          expectedUpdatedAt: blockVersion,
+          legacyPassIds: heldPassIds ?? [],
+          shared: {
+            minutesPerformed: minutesNum,
+            probeOptionKey: draft.probeKey || null,
+            probeLotNumber: draft.probeLotNumber.trim() || null,
+            probeLotConfirmed: draft.probeLotConfirmed,
+            probeInventoryItemId: draft.probeInventoryItemId,
+            areas: draft.areas,
+            readings: { hairsTreated: hairs.value, comments: draft.comments, observationChips: draft.observationChips },
+            ...clinicalResponse,
+          },
+          initialSetup: chosen && handoffGroups.length > 0 ? { machineId: chosen.identity.deviceId as string, modeKey: chosen.identity.modeKey as string, idempotencyKey: CONVERT_KEY_PLACEHOLDER, groups: handoffGroups } : null,
+        }).catch(() => ({ ok: false as const, error: MULTIPLEX_CONVERT_UNKNOWN, partial: true as const, unresolved: true as const, replacementToken: undefined }));
+        if (!res.ok) {
+          setError(res.error);
+          if (res.replacementToken) setReplacementToken(res.replacementToken);
+          if (res.partial || res.unresolved) setLabelOnlyOpen(false);
+          if (res.unresolved) {
+            setSaveUnresolved(true);
+            return { status: "unknown" };
+          }
+          setSaveUnresolved(false);
+          return { status: "failed", message: res.error };
+        }
+        parkedLegacyRef.current = null;
+        setReplacementToken(null);
+        setSaveConfirmed(true);
+        closeForm();
+        router.refresh();
+        return { status: "saved" };
+      }
       if (block) {
         const res = await updateTreatmentAreaWithEntryAction({
           clientId,
@@ -1325,7 +1382,7 @@ export function BlockSetupForm({
       if (multiplexLoad === "loading") setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: heldMessage });
     }
-    if (multiplexLoad === "failed") {
+    if (multiplexLoad === "failed" && !(labelOnlyOpen && !(machineDraft && machineDraft.groups.length > 0))) {
       setVisitNoticeSeq(multiplexState.seq);
       return Promise.resolve<SaveOutcome>({ status: "held", message: MULTIPLEX_LOAD_FAILED_MESSAGE });
     }
@@ -1527,17 +1584,20 @@ export function BlockSetupForm({
 
   const machineSection = (
     <Fragment key="machine">
-
       <DraftRegistryProvider api={draftRegistry.api} view={draftRegistry.view}>
       <KeptReadingsContext.Provider value={keptReadingsApi}>
       <MachineFirstSetupConnected
+        key={convertEligible ? "convert" : "saved"}
         blockId={block?.id ?? null}
         clientId={clientId}
         sessionId={sessionId}
-        onSettingDraft={block ? undefined : onSettingDraftChanged}
+        onSettingDraft={block ? (convertEligible ? onConversionDraftChanged : undefined) : onSettingDraftChanged}
         settingDraftFrozen={draftFrozen}
         onIdentityWritePending={setIdentityWritePending}
-        holdAutoSelect={autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        holdAutoSelect={convertEligible || convertEntered || identityless || autoSelectHeld(draft, defaultMachineFrequency, block?.machine_frequency)}
+        convertFromLegacy={convertEligible}
+        convertOffered={identityless}
+        parkStore={convertParkStore}
         openOnMount={!block && (openMachineForNewArea || Boolean(reuse?.machine.identity))}
         soleMachine={soleMachine}
         reuse={reuse?.machine ?? null}
@@ -1564,7 +1624,7 @@ export function BlockSetupForm({
           setWrittenDeviceId(id);
           dispatchMultiplex({ t: "identityWritten" });
         }}
-        onIdentityDraft={block ? undefined : onIdentityDraft}
+        onIdentityDraft={block && !convertEligible ? undefined : onIdentityDraft}
         onChosenModel={setChosenModel}
         blockVersion={blockVersion}
         legacyReadingsLocked={legacyDataLocked}
@@ -2019,11 +2079,9 @@ export function BlockSetupForm({
             disabled={multiplexSaved || draftFrozen || identityWritePending}
             onChange={(e) => {
               const next = e.target.value;
-              if (next === MULTIPLEX_MODALITY && multiplexOffered && !multiplexSelected) {
+              setLabelOnlyOpen(false);
+              if (next === MULTIPLEX_MODALITY && (multiplexOffered || (identityless && multiplexRoute !== null)) && !multiplexSelected) {
                 dispatchMultiplex({ t: "select" });
-              } else if (next === MULTIPLEX_MODALITY && convertible && !multiplexSelected) {
-                setConvertDismissed(false);
-                setConvertOpen(true);
               } else if (multiplexSelected) {
                 if (next !== MULTIPLEX_MODALITY) {
                   const back = parkedLegacyRef.current;
@@ -2054,23 +2112,12 @@ export function BlockSetupForm({
         </label>
       )}
 
-      {convertPanelShown && (
-        <MultiplexConvertPanel
-          carried={legacyCarriedRows(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
-          groups={legacyReadingGroups(block, allEntries ?? (firstEntry ? [firstEntry] : []))}
-          passCount={legacyPassCount(allEntries ?? (firstEntry ? [firstEntry] : []))}
-          notice={convertNotice}
-          onContinue={() => { if (convertLanding) router.replace(fastChartUrl(clientId, sessionId, convertLanding), { scroll: false }); }}
-          photoCount={photoCount}
-          pending={convertPending}
-          error={convertError}
-          onConfirm={confirmConvert}
-          onCancel={() => {
-            setConvertOpen(false);
-            setConvertDismissed(true);
-            setConvertError(null);
-          }}
-        />
+      {labelOnlyOpen && multiplexLoad === "failed" && (
+        <div role="status" data-testid="multiplex-label-retry" className="flex flex-col gap-2 text-sm">
+          <p>{MULTIPLEX_LOAD_FAILED_MESSAGE}</p>
+          <button type="button" onClick={() => dispatchMultiplex({ t: "select" })} className="min-h-11 self-start rounded-md border border-neutral-400 px-4 text-sm font-medium">Retry</button>
+          <p className="text-xs text-neutral-600">You can still save this area as it is.</p>
+        </div>
       )}
 
       <div data-cell="probe" className="flex flex-col gap-2">
@@ -2350,3 +2397,5 @@ export function BlockSetupForm({
     </div>
   );
 }
+
+const CONVERT_KEY_PLACEHOLDER = "replaced-by-the-server";
