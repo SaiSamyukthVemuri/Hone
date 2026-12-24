@@ -2,7 +2,7 @@ export function leaveDialogCopy(dirtyCount: number): { title: string; descriptio
   if (dirtyCount > 1) {
     return {
       title: "Leave without saving?",
-      description: `You have unsaved changes in ${dirtyCount} blocks on this page. If you leave, all of them will be lost.`,
+      description: `You have unsaved changes in ${dirtyCount} places on this page. If you leave, all of them will be lost.`,
     };
   }
   return {

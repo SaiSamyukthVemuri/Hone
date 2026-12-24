@@ -158,6 +158,23 @@ test("budget context: chips, notes, clearing and reload — on mobile", async ({
       budget_notes: "",
     });
   });
+  await test.step("typed notes ask before a section switch: Stay keeps them, Leave saves nothing", async () => {
+    const typed = `Not saved yet ${seed.runId}`;
+    const saved = await budgetRow(clientId);
+    await page.reload();
+    await openBudget();
+    await page.getByLabel("Budget notes").fill(typed);
+    await page.getByRole("tab", { name: "Photos" }).click();
+    await page.getByRole("button", { name: "Stay" }).click();
+    await expect(page.getByLabel("Budget notes")).toHaveValue(typed);
+    await page.getByRole("tab", { name: "Photos" }).click();
+    await page.getByRole("button", { name: "Leave", exact: true }).click();
+    await expect(page).toHaveURL(/tab=photos/, { timeout: 20_000 });
+    expect(await budgetRow(clientId)).toEqual(saved);
+    await page.getByRole("tab", { name: "Notes" }).click();
+    await openBudget();
+    await expect(page.getByLabel("Budget notes")).toHaveValue(saved!.budget_notes);
+  });
   await test.step("the chips are reachable and operable by keyboard", async () => {
     await page.reload();
     await openBudget();

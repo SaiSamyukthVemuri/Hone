@@ -42,6 +42,7 @@ import { recordedSettings } from "@/lib/sessions/recorded-settings";
 import type { OpenForm, OpenForms } from "./block-setup-form";
 import { ReadingName } from "./reading-name";
 import { LAST_OTHER_MACHINE, NO_SAME_SETUP, PASS_MACHINE_READINGS, ReuseActions, type ReuseOffer } from "./reuse-actions";
+import { ChartLeaveGuard } from "@/components/charting-leave-guard";
 
 type Props = {
   block: SessionBlock;
@@ -110,10 +111,11 @@ export function SimplifiedEntryForm({
   const hasMachine = Boolean(block.studio_machine_id || block.machine_profile_id);
   const machineCtx = useVisitMachineContext(isNewView && hasMachine ? { clientId, sessionId, blockId: block.id } : null);
   const machineLabel = useMemo(() => (machineCtx ? savedBlockMachineLabel(block, machineCtx) : null), [machineCtx, block]);
+  const unsaved = JSON.stringify(draft) !== JSON.stringify(blank);
   useReportVisitDraft(`pass:${block.id}`, {
     machine: visitMachineLine(machineLabel, block.machine_frequency),
     draftAreas: [],
-    unsaved: JSON.stringify(draft) !== JSON.stringify(blank),
+    unsaved,
     attention: error !== null || recovery !== null,
     activity: JSON.stringify(draft),
   });
@@ -303,6 +305,7 @@ export function SimplifiedEntryForm({
       data-focus-editor={isNewView ? "" : undefined}
       className={isNewView ? "rounded-lg border border-neutral-200 bg-white dark:border-neutral-800 dark:bg-neutral-950" : "flex flex-col gap-4 rounded-md border border-dashed border-neutral-300 bg-neutral-50 p-4 dark:border-neutral-700 dark:bg-neutral-900/50"}
     >
+      <ChartLeaveGuard dirty={unsaved} />
       <ConfirmDialog
         open={askDiscard}
         title="Discard this pass?"
