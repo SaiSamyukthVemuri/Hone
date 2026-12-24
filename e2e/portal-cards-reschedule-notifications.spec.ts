@@ -217,36 +217,36 @@ test.describe("HON-142 P7 notification preferences", () => {
       await openView(page, "Notifications");
 
       const row = page.locator('[data-reminder="email_2h"]');
-      const box = row.getByRole("checkbox");
+      const box = row.getByRole("switch");
       const initial = await box.isChecked();
       await box.click();
-      await expect(row.getByRole("status")).toHaveText(/Saving…|✓ Saved/);
-      await expect(row.getByRole("status")).toHaveText("✓ Saved");
+      await expect(row.getByRole("status")).toHaveText(/Saving…|Saved/);
+      await expect(row.getByRole("status")).toHaveText("Saved");
       await shot(page, `p7-saved-${vp.name}`);
 
       await page.reload();
-      await expect(page.locator('[data-reminder="email_2h"]').getByRole("checkbox")).toBeChecked({ checked: !initial });
+      await expect(page.locator('[data-reminder="email_2h"]').getByRole("switch")).toBeChecked({ checked: !initial });
 
       await page.getByRole("button", { name: "Sign out" }).click();
       await expect(page).toHaveURL(/\/portal\/login/);
       await signIn(page, seed.studioId, clientId);
       await page.goto("/portal?view=notifications");
-      await expect(page.locator('[data-reminder="email_2h"]').getByRole("checkbox")).toBeChecked({ checked: !initial });
+      await expect(page.locator('[data-reminder="email_2h"]').getByRole("switch")).toBeChecked({ checked: !initial });
 
       const failing = page.locator('[data-reminder="email_24h"]');
-      const before = await failing.getByRole("checkbox").isChecked();
+      const before = await failing.getByRole("switch").isChecked();
       await page.route("**/portal**", route => route.request().method() === "POST" && route.request().headers()["next-action"]
         ? route.abort("internetdisconnected") : route.continue());
-      await failing.getByRole("checkbox").click();
+      await failing.getByRole("switch").click();
       const alert = failing.getByRole("alert");
       await expect(alert).toContainText("Check your connection");
-      await expect(failing.getByRole("checkbox")).toBeChecked({ checked: before });
+      await expect(failing.getByRole("switch")).toBeChecked({ checked: before });
       await noSideways(page);
       await shot(page, `p7-failed-${vp.name}`);
       await page.unroute("**/portal**");
       await alert.getByRole("button", { name: "Try again" }).click();
-      await expect(failing.getByRole("status")).toHaveText("✓ Saved");
-      await expect(failing.getByRole("checkbox")).toBeChecked({ checked: !before });
+      await expect(failing.getByRole("status")).toHaveText("Saved");
+      await expect(failing.getByRole("switch")).toBeChecked({ checked: !before });
 
       expect(await consents()).toEqual(consentsBefore);
     });

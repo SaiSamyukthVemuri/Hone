@@ -64,7 +64,8 @@ jobs:
       matrix:
         include:
           - lane: "typecheck / lint / build / unit / safety gates"
-            command: "npm run typecheck && npm run lint && npm run build && npm test && npm run check:stripe-gates && npm run check:migration-extensions"
+            # NODE-HEAP-02: the same heap for the type check as ci.yml's Typecheck step.
+            command: "NODE_OPTIONS=--max-old-space-size=8192 npm run typecheck && npm run lint && npm run build && npm test && npm run check:stripe-gates && npm run check:migration-extensions"
             needs_supabase: false
             needs_browsers: false
             timeout: 25
