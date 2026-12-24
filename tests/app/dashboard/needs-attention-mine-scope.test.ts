@@ -19,7 +19,7 @@ vi.mock("next/link", () => ({
   default: (p: { href: string; children?: unknown }) => createElement("a", { href: p.href }, p.children as never),
   useLinkStatus: () => ({ pending: false }),
 }));
-const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import("@/app/(app)/dashboard/secondary-stack");
+const { NeedsAttentionSection, loadAttentionCount } = await import("@/app/(app)/dashboard/secondary-stack");
 const ME = "p-me";
 const gap = (n: number, practitionerId: string) => ({
   sessionId: `s${n}`,
@@ -59,13 +59,9 @@ function props(over: { practitionerId: string | null; isOwner?: boolean; supplie
   };
   return p as never;
 }
-const inner = async (el: { props: unknown }) => {
-  const child = (el.props as { children: { type: (p: unknown) => Promise<unknown>; props: unknown } }).children;
-  return renderToStaticMarkup((await child.type(child.props)) as never);
-};
 const render = async (p: never) => ({
   panel: renderToStaticMarkup((await NeedsAttentionSection(p)) as never),
-  count: await inner(NeedsAttentionHeadingCount(p) as never),
+  count: await loadAttentionCount(p),
 });
 beforeEach(() => {
   unpaid.calls.length = 0;
@@ -76,18 +72,31 @@ describe("Needs attention under Mine: record-details gaps are the viewer's own",
     expect(panel).toContain("/clients/c1/sessions/s1");
     expect(panel).not.toContain("/clients/c2/sessions/s2");
     expect(panel).not.toContain("/clients/c3/sessions/s3");
-    expect(count).toContain("1 client, 1 item");
+    expect(count).toEqual({ clients: 1, items: 1 });
   });
   it("an owner on Mine is scoped the same way", async () => {
     const { panel, count } = await render(props({ practitionerId: ME, isOwner: true }));
     expect(panel).not.toContain("/clients/c2/sessions/s2");
     expect(panel).not.toContain("/clients/c3/sessions/s3");
-    expect(count).toContain("1 client, 1 item");
+    expect(count).toEqual({ clients: 1, items: 1 });
   });
   it("Everyone is unchanged: every practitioner's gap is listed and counted", async () => {
     const { panel, count } = await render(props({ practitionerId: null }));
     for (const n of [1, 2, 3]) expect(panel).toContain(`/clients/c${n}/sessions/s${n}`);
-    expect(count).toContain("3 clients, 3 items");
+    expect(count).toEqual({ clients: 3, items: 3 });
+  });
+});
+describe("the clients needing attention tile", () => {
+  it.each([["Everyone", null], ["Mine", ME]])("counts the clients the panel lists under %s", async (_scope, practitionerId) => {
+    const p = props({ practitionerId, isOwner: true });
+    const tile = (await loadAttentionCount(p))!;
+    const { panel } = await render(p);
+    expect(tile.clients).toBeGreaterThan(0);
+    expect(panel.match(/data-attention-client="c/g)).toHaveLength(tile.clients);
+  });
+  it("is not known when a check behind the panel failed, so it is never a zero", async () => {
+    const p = { ...(props({ practitionerId: null, isOwner: true }) as Record<string, unknown>), attentionSources: Promise.resolve(["unavailable", 1, null, []]) } as never;
+    expect(await loadAttentionCount(p)).toBeNull();
   });
 });
 describe("Needs attention under Mine: unpaid finished visits are the owner's own", () => {

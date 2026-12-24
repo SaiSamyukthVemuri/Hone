@@ -92,12 +92,16 @@ export async function claimSmsSend(
   admin: SupabaseClient,
   appointmentId: string,
   smsType: SmsType,
-): Promise<boolean> {
-  const { data, error } = await admin.rpc("claim_sms_send", {
-    p_appointment_id: appointmentId,
-    p_sms_type: smsType,
-  });
-  if (error) {
+): Promise<"claimed" | "not_claimed" | "unavailable"> {
+  let answer: unknown;
+  try {
+    const { data, error } = await admin.rpc("claim_sms_send", {
+      p_appointment_id: appointmentId,
+      p_sms_type: smsType,
+    });
+    answer = error ? undefined : data;
+  } catch { }
+  if (typeof answer !== "boolean") {
     logSmsDiagnostic(
       JSON.stringify({
         event: "claim_sms_send_failed",
@@ -105,9 +109,9 @@ export async function claimSmsSend(
         timestamp: new Date().toISOString(),
       }),
     );
-    return false;
+    return "unavailable";
   }
-  return data === true;
+  return answer ? "claimed" : "not_claimed";
 }
 
 export async function recordSmsResult(
@@ -593,6 +597,38 @@ type SendOneArgs = {
   phoneSuppression?: PhoneSuppressionRead;
 };
 
+const CLAIM_RETRY_DELAY_MS = 500;
+
+// Constraint: a claim with a lost answer may have been written, so "not_claimed" after it proves no send.
+async function claimSmsSendWithRetry(args: SendOneArgs): Promise<"claimed" | "not_claimed" | "unavailable"> {
+  const first = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
+  if (first !== "unavailable") return first;
+  await new Promise((resolve) => setTimeout(resolve, CLAIM_RETRY_DELAY_MS));
+  const second = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
+  return second === "claimed" ? "claimed" : "unavailable";
+}
+
+const NOT_SENT_ALERT_BOUND_MS = 3_000;
+
+// Constraint: nothing sends this text later, so the alert is awaited, not left running past the response.
+async function alertDatabaseKeptTextBack(
+  args: SendOneArgs,
+  reason: "claim_unavailable" | "suppression_check_failed",
+): Promise<void> {
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "warning",
+      event: "sms_send_failed",
+      message: `SMS ${smsTypeForLog(args.smsType)} was not sent by this run: a database request failed before the send. It is not retried.`,
+      studioId: args.studio.id ?? null,
+      appointmentId: args.appointmentId,
+      route: "lib/sms/send-appointment",
+      safeDetails: { sms_type: smsTypeForLog(args.smsType), reason },
+    }, { signal: AbortSignal.timeout(NOT_SENT_ALERT_BOUND_MS) });
+  } catch { }
+}
+
 async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   const gate = passesConsentGate({
     studio: args.studio,
@@ -610,11 +646,16 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
 
   const stopSkip = await phoneWideStopSkip(args.admin, gate.normalizedPhone, args.phoneSuppression);
   if (stopSkip) {
+    if (stopSkip === "suppression_check_failed") await alertDatabaseKeptTextBack(args, stopSkip);
     return { ok: false, skipped: true, reason: stopSkip };
   }
 
-  const claimed = await claimSmsSend(args.admin, args.appointmentId, args.smsType);
-  if (!claimed) {
+  const claim = await claimSmsSendWithRetry(args);
+  if (claim === "unavailable") {
+    await alertDatabaseKeptTextBack(args, "claim_unavailable");
+    return { ok: false, skipped: true, reason: "claim_unavailable" };
+  }
+  if (claim !== "claimed") {
     return { ok: false, skipped: true, reason: "not_claimed" };
   }
 
