@@ -888,6 +888,7 @@ const PINNED: string[] = [
   // gets the row (not_member, null) and nothing else.
   "fn public.set_sterile_item_used_up(p_studio_id uuid, p_item_id uuid, p_used_up boolean)",
   "fn public.set_studio_default_machine(p_studio uuid, p_machine uuid)",
+  "fn public.set_treatment_image_details(p_image_id uuid, p_client_id uuid, p_title text, p_note text, p_area text, p_side text, p_taken_on date, ",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text)",
   "fn public.set_treatment_image_note(p_image_id uuid, p_client_id uuid, p_note text, p_expected_note text)",
   "fn public.setup_capture_history_for_block(p_block_id uuid)",

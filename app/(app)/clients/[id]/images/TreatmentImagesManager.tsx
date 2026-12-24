@@ -6,12 +6,9 @@ import {
   useRef,
   useState,
 } from "react";
-import { useRouter } from "next/navigation";
+import { DeletePhotoButton } from "./DeletePhotoButton";
 import { FormattedDateTime } from "@/components/formatted-date-time";
-import {
-  getTreatmentImageSignedUrlAction,
-  archiveTreatmentImageAction,
-} from "./actions";
+import { getTreatmentImageSignedUrlAction } from "./actions";
 import { PhotoNoteEditor } from "./PhotoNoteEditor";
 import { Button } from "@/components/ui/button";
 import { createPhotoPreviewController, type PhotoPreviewState } from "@/lib/images/photo-preview-controller";
@@ -21,12 +18,15 @@ import { PortraitControl } from "./PortraitControl";
 import { CaptureStageControl } from "./CaptureStageControl";
 import { PhotoUploadForm, photoSessionDateLabel, type SessionAttachOption } from "./PhotoUploadForm";
 import { GridPhoto } from "./GridPhoto";
+import { formatStudioDate } from "@/lib/clients/last-visit";
+import { PhotoCardEdit, PhotoDetailsEditor } from "./PhotoDetailsEditor";
+import { PHOTO_TYPES, type HistoricalPhotoDetails, type PhotoDetails } from "./photo-details";
 
 type Row = {
   id: string;
   clientScope: boolean;
   visitPhoto: boolean;
-  captureStage: "before" | "after" | null;
+  captureStage: Exclude<PhotoDetails["kind"], ""> | null;
   sessionDate: string | null;
   createdAt: string;
   previewUrl: string | null;
@@ -34,7 +34,19 @@ type Row = {
   scopeLabel: string;
   areaLabel: string | null;
   note: string | null;
+  details: PhotoDetails;
+  history: HistoricalPhotoDetails | null;
 };
+
+function CapturedPhotoDetails({ details, showKind }: { details: PhotoDetails; showKind: boolean }) {
+  return (
+    <>
+      {details.title && <p className="break-words text-sm font-semibold text-fg">{details.title}</p>}
+      {details.takenOn && <time className="text-xs text-fg-muted" dateTime={details.takenOn}>Captured {formatStudioDate(`${details.takenOn}T00:00:00Z`, "UTC")}</time>}
+      {showKind && details.kind && <p className="text-xs text-fg-muted">{PHOTO_TYPES[details.kind]}</p>}
+    </>
+  );
+}
 
 function ContextTags({
   scopeLabel,
@@ -69,9 +81,6 @@ export function TreatmentImagesManager({
   portraitImageId?: string | null;
   portraitEnabled?: boolean;
 }) {
-  const router = useRouter();
-  const [error, setError] = useState<string | null>(null);
-  const [busyId, setBusyId] = useState<string | null>(null);
   const [modal, setModal] = useState<Row | null>(null);
   const [preview, setPreview] = useState<PhotoPreviewState | null>(null);
   const previewOpener = useRef<HTMLElement | null>(null);
@@ -109,18 +118,6 @@ export function TreatmentImagesManager({
     void previewRequests.current?.open(img.id);
   }
 
-  async function onArchive(id: string) {
-    setError(null);
-    setBusyId(id);
-    const res = await archiveTreatmentImageAction({ imageId: id, clientId });
-    setBusyId(null);
-    if (!res.ok) {
-      setError(res.error);
-      return;
-    }
-    router.refresh();
-  }
-
   return (
     <div ref={galleryFocusRef} tabIndex={-1} role="region" aria-label="Treatment photos" className="flex flex-col gap-6">
       <section className="rounded-lg border border-neutral-200 p-5 dark:border-neutral-800">
@@ -134,7 +131,6 @@ export function TreatmentImagesManager({
         <PhotoUploadForm clientId={clientId} sessionOptions={sessionOptions} />
       </section>
 
-      {error && <p role="status" className="text-sm text-red-600 dark:text-red-400">{error}</p>}
       {images.length === 0 ? (
         <div className="rounded-lg border border-neutral-200 p-8 text-center dark:border-neutral-700">
           <p className="text-sm font-medium">No treatment photos yet</p>
@@ -150,15 +146,27 @@ export function TreatmentImagesManager({
                 key={img.id}
                 className="flex flex-col gap-2 rounded-lg border border-neutral-200 p-3 dark:border-neutral-800"
               >
-                <GridPhoto
-                  key={img.id}
-                  clientId={clientId}
-                  imageId={img.id}
-                  previewUrl={img.previewUrl}
-                  thumbUrl={img.thumbUrl}
-                  onOpen={() => openPreview(img)}
-                />
+                <div className="relative">
+                  <GridPhoto
+                    key={img.id}
+                    clientId={clientId}
+                    imageId={img.id}
+                    previewUrl={img.previewUrl}
+                    thumbUrl={img.thumbUrl}
+                    onOpen={() => openPreview(img)}
+                  />
+                  {(img.clientScope || img.visitPhoto || img.history) && (
+                    <PhotoCardEdit
+                      clientId={clientId}
+                      imageId={img.id}
+                      details={img.details}
+                      history={img.history}
+                      label={img.details.title || img.areaLabel || img.scopeLabel}
+                    />
+                  )}
+                </div>
                 <div>
+                  <CapturedPhotoDetails details={img.details} showKind={!img.visitPhoto} />
                   {img.sessionDate ? (
                     <>
                       <p
@@ -181,11 +189,13 @@ export function TreatmentImagesManager({
                   scopeLabel={img.scopeLabel}
                   areaLabel={img.areaLabel}
                 />
-                <PhotoNoteEditor
+                {img.history ? (
+                  img.note && <p className="whitespace-pre-wrap break-words text-xs text-fg-muted">{img.note}</p>
+                ) : <PhotoNoteEditor
                   imageId={img.id}
                   clientId={clientId}
                   note={img.note}
-                />
+                />}
                 {portraitEnabled && <PortraitControl clientId={clientId} imageId={img.id} clientScope={img.clientScope} isPortrait={img.id === portraitImageId} />}
                 <CaptureStageControl clientId={clientId} imageId={img.id} visitPhoto={img.visitPhoto} stage={img.captureStage} />
                 <div className="flex gap-3 text-xs">
@@ -197,16 +207,14 @@ export function TreatmentImagesManager({
                   >
                     View larger
                   </Button>
-                  <Button
-                    variant="quiet"
-                    size="sm"
-                    onClick={() => onArchive(img.id)}
-                    pending={busyId === img.id}
-                    busyLabel="Archiving…"
-                    className="underline"
-                  >
-                    Archive
-                  </Button>
+                  {!img.history && (img.clientScope || img.visitPhoto) && (
+                    <DeletePhotoButton
+                      clientId={clientId}
+                      imageId={img.id}
+                      thumbnail={img.thumbUrl}
+                      label={`${img.details.title || img.areaLabel || img.scopeLabel} from ${photoSessionDateLabel(img.createdAt)}`}
+                    />
+                  )}
                 </div>
               </div>
             );
@@ -234,6 +242,7 @@ export function TreatmentImagesManager({
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
+                {modalPhoto && <CapturedPhotoDetails details={modalPhoto.details} showKind={!modalPhoto.visitPhoto} />}
                 {modal.sessionDate ? (
                   <>
                     <p
@@ -253,15 +262,14 @@ export function TreatmentImagesManager({
                 )}
                 <div className="mt-1">
                   <ContextTags
-                    scopeLabel={modal.scopeLabel}
-                    areaLabel={modal.areaLabel}
+                    scopeLabel={(modalPhoto ?? modal).scopeLabel}
+                    areaLabel={(modalPhoto ?? modal).areaLabel}
                   />
                 </div>
-                <PhotoNoteEditor
-                  imageId={modal.id}
-                  clientId={clientId}
-                  note={modal.note}
-                />
+                {modalPhoto?.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{modalPhoto.details.note}</p>}
+                {modalPhoto && (modalPhoto.clientScope || modalPhoto.visitPhoto || modalPhoto.history) && (
+                  <PhotoDetailsEditor imageId={modalPhoto.id} clientId={clientId} details={modalPhoto.details} history={modalPhoto.history} />
+                )}
                 {modalPhoto && (
                   <CaptureStageControl
                     clientId={clientId}
