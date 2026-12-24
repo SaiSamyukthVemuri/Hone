@@ -112,6 +112,23 @@ describe("the Books overview on 24 December", () => {
     expect(ok({ revenue: { ...revenue, entries } })).toMatchObject({ elapsed: null, lastYear: null, revenueYoyBp: null });
   });
 
+  it("compares with a month that had no money, which has no tax basis of its own", () => {
+    const without = (...months: string[]) => ({ ...revenue, entries: revenue.entries.filter((e) => !months.some((m) => e.date.startsWith(m))) });
+    const o = ok({ revenue: without("2026-11", "2025-12") });
+    expect(o.current.bottomLineKind).toBe("cash_surplus_tax_inclusive");
+    expect(o.previous).toMatchObject({ end: "2026-11-24", netRevenueCents: 0 });
+    expect(o.lastYear).toMatchObject({ end: "2025-12-24", netRevenueCents: 0 });
+    expect([o.revenueChangeBp, o.expensesChangeBp, o.bottomLineChangeBp, o.revenueYoyBp]).toEqual([null, 0, 74700, null]);
+    const allLater = ok({ revenue: { ...revenue, entries: [...without("2026-12").entries, paid("2026-12-29", 100000)] } });
+    expect(allLater.elapsed).toMatchObject({ end: today, netRevenueCents: 0 });
+    expect([allLater.revenueChangeBp, allLater.revenueYoyBp]).toEqual([-10000, -10000]);
+  });
+
+  it("still hides a month whose money is on the other tax basis", () => {
+    const entries = revenue.entries.map((e) => ({ ...e, taxCollectedCents: e.date.startsWith("2026-11") ? 0 : null }));
+    expect(ok({ revenue: { ...revenue, entries } })).toMatchObject({ previous: null, revenueChangeBp: null });
+  });
+
   it("gives no percentage when the earlier month has only a whole-month figure", () => {
     const months = revenue.months.map((m) => (m.month === "2026-11" ? { ...m, status: "month_only" as const } : m));
     const o = ok({ revenue: { months, entries: revenue.entries.filter((e) => !e.date.startsWith("2026-11")) } });

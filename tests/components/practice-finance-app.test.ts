@@ -89,6 +89,14 @@ describe("Books V7, mounted with the synthetic Toronto studio", () => {
     expect(host!.querySelector("thead")!.textContent).not.toContain("Up to today");
   });
 
+  it("a studio with no money last month still reads which days are compared", async () => {
+    const day = (date: string, cents: number) => ({ date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null });
+    mount(false, false, (d) => Object.assign(d, { income: [], revenue: { ...d.revenue, entries: [day("2025-12-10", 50000), day("2026-12-10", 50000)] } }));
+    expect(text()).toContain("Changes compare Dec 1 to 18, 2026 with Nov 1 to 18, 2026.");
+    await click(button("Year over year"));
+    expect(text()).toContain("Dec 1 to 18, 2026 against Dec 1 to 18, 2025: No change");
+  });
+
   it("28 February of a leap year: the chart says its bar holds the money dated the 29th", async () => {
     const day = (date: string, cents: number) => ({ date, practitioner: "Avery", grossCollectedCents: cents, refundsCents: 0, netCollectedCents: cents, waivedCents: 0, unresolvedCount: 0, treatmentMinutes: 60, taxCollectedCents: null });
     const entries = [day("2027-02-10", 50000), day("2028-02-10", 50000), day("2028-02-29", 40000)];

@@ -34,13 +34,16 @@ export type Overview =
 
 export type OverviewInput = { currency: string; period: Period; asOf?: { preset: PeriodPreset; todayLocal: string }; revenue: RevenueBook; expenses: readonly PracticeExpense[]; trendMonths: readonly string[]; categories?: CategorySet; income?: readonly ExternalIncome[] };
 
+// Constraint: a period with no money has no tax basis of its own, so it can stand beside either one.
+const noMoney = (c: PnlColumn) => c.grossCollectedCents === 0 && c.refundsCents === 0 && c.externalIncome.length === 0;
+
 // Constraint: a comparison is shown only when both periods have the same bottom-line basis (tax separated or not).
 export function buildOverview(input: OverviewInput): Overview {
   const pnl = (p: Period): ProfitAndLossResult => buildProfitAndLoss({ ...input, period: p });
   const cur = pnl(input.period);
   if (!cur.ok) return cur;
   const c = cur.total;
-  const same = (r: ProfitAndLossResult) => (r.ok && r.total.bottomLineKind === c.bottomLineKind ? r.total : null);
+  const same = (r: ProfitAndLossResult) => (r.ok && (r.total.bottomLineKind === c.bottomLineKind || noMoney(r.total)) ? r.total : null);
   const compared = input.asOf ? comparisonFor(input.asOf.preset, input.period, input.asOf.todayLocal) : finishedComparison(input.period);
   const now = compared && pnl(compared.current);
   const yearAgo = compared && pnl(compared.lastYear);
