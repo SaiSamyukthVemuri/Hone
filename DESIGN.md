@@ -135,10 +135,11 @@ wrongly.
 18. **Simplicity is a product requirement.** Electrolysis takes long, close
     concentration. Hone must cost a practitioner as little attention as possible,
     and must stay simple as it gains features. Put the person's immediate task
-    first. Leave out statistics, cards, headings, labels and bold text that do not
-    help with it. Show each piece of information once. Keep intentional white
-    space, readable type and touch targets. *(Owner decision, 2026-12-22, from
-    studio feedback.)*
+    first. Leave out statistics, counts, timestamps, cards, headings, labels and
+    bold text that do not support a decision or an action. Show each fact once per
+    page. Hide a section that does not apply. Keep intentional white space,
+    readable type and touch targets. *(Owner decisions, 2026-12-22, from studio
+    feedback, and 2026-12-23.)*
 19. **Home is a resting point between sessions.** At a glance the dashboard
     answers three questions: who needs to be checked out, who is coming next, and
     whether anything important needs attention. Everything else on it opens on
@@ -148,7 +149,97 @@ wrongly.
     do not.** Analytics and supporting detail sit behind a clear control, one
     press away. Clinical and operational warnings are never hidden, and frequent
     actions stay directly accessible. A calmer look never costs safety or
-    function. *(Owner decision, 2026-12-22, from studio feedback.)*
+    function, and what is behind a control opens by press and by keyboard, never by
+    hover alone. *(Owner decisions, 2026-12-22, from studio feedback, and
+    2026-12-23.)*
+21. **Words are plain, literal and few.** Use the customer's word, and one word per
+    concept. A button names its exact action. An input has one clear label, with
+    help text only when people get it wrong without it. No slogans, decorative
+    headings or marketing contrasts. *(Owner decision, 2026-12-23.)*
+22. **Spacing groups; borders and colour are spent.** Related things sit close,
+    separate groups sit apart, and a control sits beside what it changes. Use the
+    fewest borders that work, and do not nest bordered boxes. Colour and badges
+    mark a state or an exception, never decoration. *(Owner decision, 2026-12-23.)*
+23. **The page holds still.** Loading, selecting and hovering move nothing. Loading
+    shows one skeleton in the shape of the result, and never an empty state first.
+    *(Owner decision, 2026-12-23.)*
+
+**These never give way to a simpler look:** allergies and contraindications;
+treatment history and clinical accuracy; consent and privacy wording; payment
+amounts, fees, tax and renewal terms; appointment dates and times; who the
+practitioner and the studio are; touch targets, keyboard use and visible focus;
+error recovery and the safeguards on destructive actions.
+
+---
+
+## UI reference: read this before you change a screen
+
+How laws 1 to 23 look in practice. It adds no component and no second standard.
+Use the contracts below, and apply this to the screen you are changing. Do not
+reopen an accepted screen only for looks: record what you find in the design
+backlog in Linear.
+
+**Words**
+
+- Delete any text a person can act without. Put background detail behind a control.
+- Keep visible: consent, clinical instructions, money, safety warnings, and
+  validation messages that say what to do.
+- No eyebrow labels, decorative numbering or new uppercase text. Do not join
+  unrelated facts with dots, bars or dashes: use space.
+
+**Less on the screen**
+
+- No coloured left border, glow, gradient, pulsing dot or extra icon as
+  decoration, and never a sparkle icon. Left borders that carry a clinical caution
+  or a practitioner or service colour stay.
+- An empty state offers an action only when this person can add what is missing.
+- Remove the control and the code that a change makes obsolete, where that is safe.
+
+**Layout**
+
+- One clear priority per view. The main task is visible without scrolling much on
+  a 14-inch laptop.
+- Use the shared page container and its full width before you wrap or truncate. Do
+  not nest narrower limits.
+- Controls side by side share one height and one edge. Do not change font weight on
+  selection when that moves text.
+
+**Interaction**
+
+- One dominant primary action per task. No modal on top of a modal.
+- A row that opens something looks pressable before hover, works by keyboard, and
+  keeps its own buttons separate.
+- Summary first. Long secondary lists use Show more or pages.
+- Tabs and filters survive refresh and Back where that helps. Nothing sensitive
+  goes into a page address.
+
+**Type, numbers and charts**
+
+- Body font in menus and dropdowns. Monospace only for technical content and where
+  a component already uses it. Tabular numerals for money in columns.
+- Charts are simple: straight lines, and a single data point that can be seen.
+- Integration logos are welcome where they help, with an accessible name.
+
+**A substantial redesign** starts with up to three structurally different options,
+in a design tool or as an HTML prototype. Critique each for needless information,
+clutter, hierarchy and number of steps, recommend one with its tradeoffs, and wait
+for the owner's choice. Small improvements, bug fixes and accepted designs need no
+new approval.
+
+**Reference, not a source:** [Overprint](https://github.com/vincentkoc/overprint)
+for type-led hierarchy, spacing, alignment, thin rules and aligned figures. Do not
+install it or copy its themes, fonts, stat tiles, uppercase labels or dot
+separators.
+
+**Before you call a meaningful UI change done**, use the existing browser checks and
+screenshots, with no extra full-suite run:
+
+1. Desktop, iPad and a narrow phone.
+2. Loading, empty, error and filled.
+3. Alignment, spacing, and nothing that moves.
+4. No needless or repeated words.
+5. Keyboard, visible focus and touch.
+6. The person's whole task, completed to the end.
 
 ---
 
@@ -425,6 +516,7 @@ None of these is decided. None may be smuggled into a polish PR.
 - Add a panel, tile or statistic to the dashboard that does not answer one of its
   three questions, unless it opens on demand (LAWS 19 and 20).
 - Hide a clinical or operational warning to make a screen calmer (LAW 20).
+- Start a substantial redesign before the owner has chosen a design.
 
 ---
 

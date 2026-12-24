@@ -73,6 +73,8 @@ with upstream defaults. Apply these adaptations before executing a playbook:
   `@vitest-environment` and similar), and comments that explain clinical,
   security, payment, or compatibility constraints. If a source guard reads a
   comment you want to remove, state what the guard protects before changing it.
+- **Screens.** Before changing anything a person sees, read *UI reference* in
+  `DESIGN.md` and follow it, subagents included. Finish with its six checks.
 - **Proof.** Use Hone's existing unit, component, DB, browser, and provider-fake
   harnesses. Do not generate a competing verification framework. Check the
   committed artifact before publishing with `npm run verify:prepush`.
