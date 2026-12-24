@@ -478,10 +478,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     recordProspectSmsConsentFormAction: "staff",
   },
   "app/(app)/settings/waitlist/follow-up-actions.ts": {
-    markHandledAction: "owner(self)",
-    keepWithdrawalAction: "owner(self)",
-    eraseAnswersAction: "owner(self)",
-    linkAppointmentAction: "owner(self)",
+    markHandledAction: "owner?(ownerSession)",
+    keepWithdrawalAction: "owner?(ownerSession)",
+    eraseAnswersAction: "owner?(ownerSession)",
+    linkAppointmentAction: "owner?(ownerSession)",
   },
   "app/(app)/settings/waitlist/invite-actions.ts": {
     inviteToBookAction: "staff",
