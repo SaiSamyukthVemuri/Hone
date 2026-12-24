@@ -15,7 +15,7 @@ vi.mock("@/lib/supabase/server", () => ({
       for (const m of ["eq", "in", "gte", "lte", "lt", "gt", "neq", "is", "not", "order", "limit"]) {
         q[m] = (...args: unknown[]) => { rec.filters.push(`${m}:${args.map((x) => (typeof x === "object" ? JSON.stringify(x) : String(x))).join("=")}`); return q; };
       }
-      q.then = (resolve: (v: unknown) => unknown) => resolve({ data: data[rec.columns.includes("sessions!inner") ? "open" : `${table}#${n}`] ?? [], error: null });
+      q.then = (resolve: (v: unknown) => unknown) => resolve({ data: data[rec.columns.includes("sessions(") ? "open" : `${table}#${n}`] ?? [], error: null });
       return q;
     },
   }),
@@ -30,9 +30,9 @@ beforeEach(() => {
   for (const k of Object.keys(data)) delete data[k];
 });
 describe("the unfinished-visit read", () => {
-  it("is ONE appointments read (sessions embedded inner): CONFIRMED, already ended, studio-scoped, live sessions only", async () => {
+  it("is ONE appointments read (the chart is optional): CONFIRMED, already ended, studio-scoped, live sessions only", async () => {
     await getMissingRecordsAssistant("studio-1", NOW);
-    const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions!inner"));
+    const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions("));
     expect(open, "the unfinished-visit read was issued").toBeDefined();
     expect(open!.filters).toContain("eq:studio_id=studio-1");
     expect(open!.filters).toContain("eq:status=confirmed");
@@ -44,7 +44,7 @@ describe("the unfinished-visit read", () => {
   });
   it("is bounded DETERMINISTICALLY: most recently ended first, id as the tie-break, THEN the cap (past the cap the newest are shown)", async () => {
     await getMissingRecordsAssistant("studio-1", NOW);
-    const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions!inner"))!;
+    const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions("))!;
     const tail = open.filters.filter((f) => /^(order|limit):/.test(f));
     expect(tail).toEqual(['order:ends_at={"ascending":false}', 'order:id={"ascending":false}', "limit:100"]);
   });
@@ -58,12 +58,17 @@ describe("the unfinished-visit read", () => {
     ];
     const out = await getMissingRecordsAssistant("studio-1", NOW);
     const finish = out.items.filter((i) => i.type === "unfinished");
-    expect(finish.map((i) => i.appointmentId)).toEqual(["a1", "a2"]);
+    expect(out.allItems!.filter((i) => i.type === "unfinished").map((i) => i.appointmentId).sort()).toEqual(["a1", "a2", "a4", "a5"]);
     expect(finish.find((i) => i.appointmentId === "a1")).toMatchObject({
       href: "/clients/c1/sessions/s1",
       actionLabel: "Finish visit",
       chip: "Not finished",
     });
+  });
+  it("a past visit with no chart asks to be finished on its calendar page", async () => {
+    data["open"] = [appt({ id: "a5", sessions: [] })];
+    const [item] = (await getMissingRecordsAssistant("studio-1", NOW)).items;
+    expect(item).toMatchObject({ type: "unfinished", appointmentId: "a5", sessionId: null, href: "/calendar/a5", actionLabel: "Open visit", chip: "Not finished" });
   });
   it("no matching rows: no unfinished items, and the rest of the assistant is unchanged", async () => {
     const out = await getMissingRecordsAssistant("studio-1", NOW);
@@ -75,7 +80,7 @@ describe("HON-48 B1: Mine scopes the Needs attention records to the viewer's own
     await getMissingRecordsAssistant("studio-1", NOW, { practitionerId: "p-me" });
     const sessions = recs.find((r) => r.table === "sessions" && r.n === 1)!;
     const completed = recs.find((r) => r.table === "appointments" && r.filters.includes("eq:status=completed"))!;
-    const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions!inner"))!;
+    const open = recs.find((r) => r.table === "appointments" && r.columns.includes("sessions("))!;
     for (const r of [sessions, completed, open]) {
       expect(r.filters, r.table).toContain("eq:practitioner_id=p-me");
       expect(r.filters, r.table).toContain("eq:studio_id=studio-1");

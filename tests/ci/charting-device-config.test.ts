@@ -18,20 +18,18 @@ describe("playwright.charting.config.ts", () => {
     for (const n of ["desktop-chromium", "iphone-portrait", "android-portrait", "ipad-portrait", "ipad-landscape", "webkit-charting"]) expect(cfg).toContain(`name: "${n}"`);
     expect(cfg).toMatch(/HONE_E2E_WEBKIT === "1"[\s\S]*webkit-charting/);
   });
-  it("never sets the rollout itself (the spec does, on the owned local stack)", () => {
+  it("never sets the rollout itself", () => {
     expect(cfg.replace(/\/\/.*$/gm, "")).not.toMatch(/HONE_CHARTING_NEW_VIEW_STUDIO_IDS|platform_rollouts|setPlatformRolloutMode/);
   });
 });
 describe("e2e/charting-new-view.spec.ts", () => {
-  it("exercises both machine rollout states without changing the platform-wide mode or using an environment flag", () => {
+  it("checks availability for every new studio without writing pilot membership or changing platform mode", () => {
     // Playwright workers share one stack: a platform-wide 'all' or 'off' changed every other worker's studio mid-test.
     const seeds = spec.match(/const seed = await seedE2eStudio\(\);\n/g) ?? [];
     expect(seeds.length).toBeGreaterThan(0);
-    const enrolled = spec.match(/const seed = await seedE2eStudio\(\);\n  await enrollStudioInChartingRollout\(seed\.studioId\);/g) ?? [];
-    const outside = spec.match(/const seed = await seedE2eStudio\(\);\n  expect\(await chartingRolloutEnabledFor\(seed\.studioId\)\)\.toBe\(false\);/g) ?? [];
-    expect(enrolled.length).toBeGreaterThan(0);
-    expect(outside).toHaveLength(2);
-    expect(enrolled.length + outside.length).toBe(seeds.length);
+    const available = spec.match(/const seed = await seedE2eStudio\(\);\n  expect\(await chartingRolloutEnabledFor\(seed\.studioId\)\)\.toBe\(true\);/g) ?? [];
+    expect(available).toHaveLength(seeds.length);
+    expect(spec).not.toMatch(/enrollStudioInChartingRollout|platform_rollout_studios/);
     expect(spec).not.toMatch(/setPlatformRolloutMode|update public\.platform_rollouts/);
     expect(spec).not.toMatch(/HONE_CHARTING_NEW_VIEW_STUDIO_IDS|test\.skip\(process\.env/);
   });
@@ -40,24 +38,24 @@ describe("e2e/charting-new-view.spec.ts", () => {
     expect(spec).not.toMatch(/https?:\/\/(?!localhost|127\.0\.0\.1)/);
     expect(spec).not.toMatch(/supabase\.co|stripe\.com|vercel\.app/);
   });
-  it("the payment-lane spec enrolls its studios the same way and reaches no real provider", () => {
+  it("the payment-lane spec verifies availability without enrollment and reaches no real provider", () => {
     const pay = readFileSync("e2e-payment/charting-new-view-payment.spec.ts", "utf8");
     const seeds = pay.match(/const seed = await seedEligiblePaymentWithLogin\([^\n]*\);\n/g) ?? [];
     expect(seeds.length).toBeGreaterThan(0);
-    expect(pay.match(/const seed = await seedEligiblePaymentWithLogin\([^\n]*\);\n  await enrollStudioInChartingRollout\(seed\.studioId\);/g) ?? []).toHaveLength(seeds.length);
+    expect(pay.match(/const seed = await seedEligiblePaymentWithLogin\([^\n]*\);\n  expect\(await chartingRolloutEnabledFor\(seed\.studioId\)\)\.toBe\(true\);/g) ?? []).toHaveLength(seeds.length);
     expect(pay).not.toMatch(/setPlatformRolloutMode|update public\.platform_rollouts/);
     expect(pay).not.toMatch(/HONE_CHARTING_NEW_VIEW_STUDIO_IDS/);
     expect(pay).toMatch(/api\\\.stripe\\\.com/);
     expect(pay).toMatch(/configureFakeStripeOutcome/);
     expect(pay).not.toMatch(/supabase\.co|vercel\.app|sk_live|pk_live/);
   });
-  it("proves both authorized roles get the switch before machine enrollment", () => {
-    for (const name of ["an owner outside the machine rollout", "outside the machine rollout, practitioners"]) {
+  it("proves both authorized roles get the switch without machine enrollment", () => {
+    for (const name of ["a new studio owner without pilot enrollment", "without pilot enrollment, practitioners"]) {
       const start = spec.indexOf(`test("${name}`);
       expect(start).toBeGreaterThanOrEqual(0);
       const nextCase = spec.indexOf('\ntest("', start + 1);
       const body = spec.slice(start, nextCase === -1 ? undefined : nextCase);
-      expect(body).toContain("expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false)");
+      expect(body).toContain("expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(true)");
       expect(body).toMatch(/await expect\([^\n]*\)\.toBeVisible\(\{ timeout: T \}\)/);
       expect(body).not.toContain("await enrollStudioInChartingRollout");
     }

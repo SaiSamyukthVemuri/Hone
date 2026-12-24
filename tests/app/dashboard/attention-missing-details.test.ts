@@ -66,7 +66,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 const { getProcedureActionMetrics } = await import("@/lib/dashboard/practice-metrics");
-const { NeedsAttentionSection, NeedsAttentionHeadingCount } = await import("@/app/(app)/dashboard/secondary-stack");
+const { NeedsAttentionSection, loadAttentionCount } = await import("@/app/(app)/dashboard/secondary-stack");
 const { withDisplayNamesOnDetailGaps } = await import("@/lib/dashboard/client-display-names");
 const { createClient } = await import("@/lib/supabase/server");
 
@@ -105,7 +105,7 @@ const area = (sessionId: string, over: Row = {}): Row => ({
 const parsed = (html: string) => new DOMParser().parseFromString(html, "text/html").body;
 const words = (node: Node): string => (node.nodeType === Node.TEXT_NODE ? node.textContent ?? "" : [...node.childNodes].map(words).join(" "));
 
-type Shown = { panel: string; text: string; count: string; links: Array<{ href: string; label: string }> };
+type Shown = { panel: string; text: string; count: { clients: number; items: number } | null; links: Array<{ href: string; label: string }> };
 async function dashboard(over: { practitionerId?: string | null; isOwner?: boolean; studioId?: string; timezone?: string; todayLocal?: string } = {}): Promise<Shown> {
   const studioId = over.studioId ?? STUDIO;
   const procedureActions = getProcedureActionMetrics(studioId).then(async (a) => withDisplayNamesOnDetailGaps(await createClient(), studioId, a));
@@ -126,8 +126,7 @@ async function dashboard(over: { practitionerId?: string | null; isOwner?: boole
     expiringSupplies: Promise.resolve([]),
   } as never;
   const panel = renderToStaticMarkup((await NeedsAttentionSection(props)) as never);
-  const counted = (NeedsAttentionHeadingCount(props) as unknown as { props: { children: { type: (p: unknown) => Promise<unknown>; props: unknown } } }).props.children;
-  const count = parsed(renderToStaticMarkup((await counted.type(counted.props)) as never)).textContent ?? "";
+  const count = await loadAttentionCount(props);
   const shown = parsed(panel);
   return {
     panel,
@@ -174,14 +173,14 @@ describe("what is missing on the client's profile", () => {
     const { text, links, count } = await dashboard();
     expect(text).toContain(words);
     expect(links).toEqual([{ href: `/clients/c1/edit?focus=${field}`, label: "Complete client details" }]);
-    expect(count).toContain("1 client, 1 item");
+    expect(count).toEqual({ clients: 1, items: 1 });
   });
 
   it("everything at once is one item, in the order of the form", async () => {
     one({ date_of_birth: null, phone: " ", email: "", address: null });
     const { text, count } = await dashboard();
     expect(text).toContain("Missing date of birth, phone number, email address and address.");
-    expect(count).toContain("1 client, 1 item");
+    expect(count).toEqual({ clients: 1, items: 1 });
   });
 
   it("the same client over several visits is listed once", async () => {
@@ -190,7 +189,7 @@ describe("what is missing on the client's profile", () => {
     db.tables.session_blocks = [1, 2, 3].map((n) => area(`s${n}`));
     const { panel, count } = await dashboard();
     expect(panel.match(/Missing phone number\./g)).toHaveLength(1);
-    expect(count).toContain("1 client, 1 item");
+    expect(count).toEqual({ clients: 1, items: 1 });
   });
 
   it("never shows, links or repeats a value that is stored", async () => {
@@ -219,14 +218,14 @@ describe("what is missing on one visit", () => {
     one({}, { practitioner_id: null }, false);
     const { text, count } = await dashboard();
     expect(text).toContain("Missing practitioner and treatment area for December 18 visit.");
-    expect(count).toContain("1 client, 1 item");
+    expect(count).toEqual({ clients: 1, items: 1 });
   });
 
   it("a visit gap and a profile gap are two items, each with its own place to correct", async () => {
     one({ address: null }, {}, false);
     const { links, count } = await dashboard();
     expect(links.map((l) => l.href).sort()).toEqual(["/clients/c1/edit?focus=address", "/clients/c1/sessions/s1?focus=treatment_area"]);
-    expect(count).toContain("1 client, 2 items");
+    expect(count).toEqual({ clients: 1, items: 2 });
   });
 
   it("the date is the studio's day, on both sides of midnight", async () => {
@@ -294,7 +293,7 @@ describe("information that could not be read is not called missing", () => {
 describe("who sees it, and when it goes away", () => {
   it("the item goes away once the field is filled in", async () => {
     one({ date_of_birth: null }, {}, false);
-    expect((await dashboard()).count).toContain("1 client, 2 items");
+    expect((await dashboard()).count).toEqual({ clients: 1, items: 2 });
     db.tables.clients[0].date_of_birth = "1990-01-01";
     expect((await dashboard()).links.map((l) => l.label)).toEqual(["Add treatment area"]);
     db.tables.session_blocks = [area("s1")];
@@ -316,7 +315,7 @@ describe("who sees it, and when it goes away", () => {
     db.tables.session_blocks = ["s1", "s2", "s3"].map((s) => area(s));
     const mine = await dashboard({ practitionerId: "p-me" });
     expect(mine.links.map((l) => l.href)).toEqual(["/clients/c1/edit?focus=phone"]);
-    expect((await dashboard()).count).toContain("2 clients, 2 items");
+    expect((await dashboard()).count).toEqual({ clients: 2, items: 2 });
   });
 
   it("another studio's visits are never asked for or shown", async () => {

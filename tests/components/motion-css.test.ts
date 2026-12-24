@@ -273,7 +273,7 @@ describe("limits", () => {
     const props = new Set<string>();
     css.walkRules(/::details-content$/, (r) => { r.walkDecls((d) => { props.add(d.prop); }); });
     expect([...props].sort()).toEqual(["opacity", "transition"]);
-    expect(declared("transition").filter((d) => d.selector.endsWith("::details-content")).map((d) => d.value)).toEqual(["opacity var(--hone-duration-ui) ease-out"]);
+    expect(declared("transition").filter((d) => d.selector.endsWith("::details-content")).map((d) => d.value)).toEqual(["opacity var(--hone-duration-ui) ease-out", "none"]);
   });
   it("a section animates only where the browser can do it, never on paper, and has no entry style for a page load", () => {
     const parts: string[] = [];
