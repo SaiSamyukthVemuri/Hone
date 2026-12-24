@@ -8,6 +8,8 @@ import {
 } from "@/lib/birthday-colors";
 import type { BirthdayReminderColor } from "@/lib/types/database";
 import type { TimeFormat } from "@/lib/booking/tz";
+import { Button } from "@/components/ui/button";
+import { Option, OptionGroup } from "@/components/ui/option";
 import { SaveStatus, useSaveFeedback } from "@/components/settings/save-status";
 import { useUnsavedChangesGuard } from "@/components/settings/unsaved-changes";
 import { actionFailureMessage } from "@/lib/actions/action-result";
@@ -22,11 +24,6 @@ type Props = {
   initialBirthdayColor: BirthdayReminderColor;
   initialTimeFormat: TimeFormat;
 };
-
-const CHOICE_BASE = "rounded-full border px-3 py-1.5 text-sm transition";
-const CHOICE_ON = "border-neutral-900 dark:border-neutral-100";
-const CHOICE_OFF =
-  "border-neutral-300 hover:border-neutral-500 dark:border-neutral-700";
 
 export function StudioDisplayPreferencesForm({
   initialBirthdayColor,
@@ -68,74 +65,65 @@ export function StudioDisplayPreferencesForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} className="flex max-w-xl flex-col gap-5">
-      <div id="birthday-color" className="flex scroll-mt-24 flex-col gap-1.5">
-        <span className="text-sm font-medium">Birthday reminder color</span>
-        <p className="text-xs text-neutral-500">
-          Choose the accent color used for birthday reminders. Red is reserved
-          for allergies and cautions.
-        </p>
-        <div className="mt-1 flex flex-wrap gap-2">
-          {BIRTHDAY_REMINDER_COLORS.map((opt) => {
-            const selected = birthdayColor === opt.value;
-            const classes = resolveBirthdayColor(opt.value);
-            return (
-              <button
+    <form onSubmit={handleSubmit}>
+      <section className="flex min-w-0 flex-col gap-5 rounded-xl border border-line bg-surface p-4">
+        <div id="birthday-color" className="flex scroll-mt-24 flex-col gap-1.5">
+          <OptionGroup legend={<span className="text-sm font-medium">Birthday reminder color</span>} className="flex flex-wrap gap-2">
+            {BIRTHDAY_REMINDER_COLORS.map((opt) => (
+              <Option
                 key={opt.value}
-                type="button"
+                kind="button"
+                size="chip"
+                selected={birthdayColor === opt.value}
                 onClick={() => {
                   setBirthdayColor(opt.value);
                   feedback.reset();
                 }}
-                aria-pressed={selected}
-                className={`flex items-center gap-2 ${CHOICE_BASE} ${selected ? CHOICE_ON : CHOICE_OFF}`}
-              >
-                <span
-                  aria-hidden
-                  className={`inline-block h-3.5 w-3.5 rounded-full ${classes.swatch}`}
-                />
-                {opt.label}
-              </button>
-            );
-          })}
+                label={
+                  <span className="inline-flex items-center gap-2">
+                    <span aria-hidden className={`inline-block h-3.5 w-3.5 rounded-full ${resolveBirthdayColor(opt.value).swatch}`} />
+                    {opt.label}
+                  </span>
+                }
+              />
+            ))}
+          </OptionGroup>
+          <p className="text-xs text-fg-muted">
+            Choose the accent color used for birthday reminders. Red is reserved
+            for allergies and cautions.
+          </p>
         </div>
-      </div>
 
-      <div id="time-format" className="flex scroll-mt-24 flex-col gap-1.5">
-        <span className="text-sm font-medium">Time format</span>
-        <p className="text-xs text-neutral-500">
-          How times are shown on your calendar, dashboard, and availability.
-          Client-facing messages (texts, emails, online booking) always use
-          12-hour time.
-        </p>
-        <div className="mt-1 flex flex-wrap gap-2">
-          {TIME_FORMAT_OPTIONS.map((opt) => (
-            <button
-              key={opt.value}
-              type="button"
-              onClick={() => {
-                setTimeFormat(opt.value);
-                feedback.reset();
-              }}
-              aria-pressed={timeFormat === opt.value}
-              className={`${CHOICE_BASE} ${timeFormat === opt.value ? CHOICE_ON : CHOICE_OFF}`}
-            >
-              {opt.label}
-            </button>
-          ))}
+        <div id="time-format" className="flex scroll-mt-24 flex-col gap-1.5">
+          <OptionGroup legend={<span className="text-sm font-medium">Time format</span>} className="flex flex-wrap gap-2">
+            {TIME_FORMAT_OPTIONS.map((opt) => (
+              <Option
+                key={opt.value}
+                kind="button"
+                size="chip"
+                selected={timeFormat === opt.value}
+                onClick={() => {
+                  setTimeFormat(opt.value);
+                  feedback.reset();
+                }}
+                label={opt.label}
+              />
+            ))}
+          </OptionGroup>
+          <p className="text-xs text-fg-muted">
+            How times are shown on your calendar, dashboard, and availability.
+            Client-facing messages (texts, emails, online booking) always use
+            12-hour time.
+          </p>
         </div>
-      </div>
 
-      <div className="mt-2 flex items-center gap-3">
-        <button
-          type="submit"
-          disabled={pending || !dirty}
-          className="rounded-md bg-neutral-900 px-5 py-3 text-base font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-        >
-          {pending ? "Saving" : "Save"}
-        </button>
-        <SaveStatus state={feedback.state} savedLabel="Calendar display preferences saved." />
-      </div>
+        <div className="flex flex-wrap items-center gap-3 border-t border-line pt-4">
+          <Button type="submit" variant="primary" disabled={!dirty} pending={pending} busyLabel="Saving">
+            Save
+          </Button>
+          <SaveStatus state={feedback.state} savedLabel="Calendar display preferences saved." />
+        </div>
+      </section>
     </form>
   );
 }

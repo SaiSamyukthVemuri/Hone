@@ -1,0 +1,361 @@
+// Walks one made-up owner through a scenario, using the shipped server actions, billing webhook route and email job.
+// Only three things are fake: Stripe's servers (fake-stripe.ts), the mail provider (the mailbox below), and who is signed
+// in. The store is either the real local database (tests/db) or memory-store.ts.
+
+import net from "node:net";
+import { expect, vi } from "vitest";
+import { FakeStripe, SOLO_PRICE, STUDIO_PRICE, type StripeEvent } from "./fake-stripe";
+import { FALSE_ALARM_ON_OLD_EVENTS, OWNER_STEPS, type Delivery, type OwnerEmail, type Plan, type Scenario, type Status, type Step } from "./scenarios";
+
+export type Owner = { id: string; email: string };
+type Reply = { data: unknown; error: unknown };
+export type SignedInClient = {
+  rpc(fn: string, args?: Record<string, unknown>): PromiseLike<Reply>;
+  /** The one table the checkout gate reads as the signed-in person: their own active receptionist seats. */
+  receptionistSeats(): Promise<Reply>;
+};
+
+export type Ending = {
+  studios: string[];
+  plan: Plan;
+  status: Status;
+  /** Whether a real booking was accepted; null from a store that cannot try one. */
+  newBookings: boolean | null;
+  /** Critical alerts asking an operator to look at this purchase. */
+  operatorAlerts: string[];
+};
+
+export type RehearsalStore = {
+  newOwner(): Promise<Owner>;
+  signedIn(owner: Owner): SignedInClient;
+  /** Moves the unpaid invoice's first failure eight days back: Hone's pause is decided by the database clock. */
+  passGracePeriod(owner: Owner): Promise<void>;
+  ending(owner: Owner): Promise<Ending>;
+};
+
+type Mail = { to: string; subject: string; text: string };
+const OPERATOR = "signups@example.test";
+const WEBHOOK_SECRET = "whsec_rehearsal";
+const CRON_SECRET = "cron_rehearsal";
+const ORIGIN = "https://rehearsal.example.test";
+
+/** Like the real provider: a repeated idempotency key returns the first answer and delivers nothing. */
+class Mailbox {
+  readonly delivered: Mail[] = [];
+  private readonly keys = new Map<string, string>();
+  readonly transport = {
+    emails: {
+      send: async (mail: { to: string | string[]; subject: string; text: string }, options?: { idempotencyKey?: string }) => {
+        const key = options?.idempotencyKey;
+        if (!key) return { data: null, error: { name: "missing_idempotency_key" } };
+        const known = this.keys.get(key);
+        if (known) return { data: { id: known }, error: null };
+        const id = "email_" + (this.keys.size + 1);
+        this.keys.set(key, id);
+        this.delivered.push({ to: [mail.to].flat().join(","), subject: mail.subject, text: mail.text });
+        return { data: { id }, error: null };
+      },
+    },
+  };
+  to(address: string): Mail[] {
+    return this.delivered.filter((mail) => mail.to === address);
+  }
+}
+
+const OWNER_EMAILS: readonly [OwnerEmail | "welcome", RegExp][] = [
+  ["welcome", /^Welcome to Hone/],
+  ["receipt", /subscription receipt$/],
+  ["payment failed", /payment failed$/],
+  ["bookings paused", /are paused in Hone$/],
+  ["cancellation scheduled", /subscription ends on /],
+  ["subscription canceled", /subscription was canceled$/],
+];
+function kindOf(mail: Mail): OwnerEmail | "welcome" {
+  const kind = OWNER_EMAILS.find(([, subject]) => subject.test(mail.subject))?.[0];
+  if (!kind) throw new Error("an email the rehearsal does not know: " + mail.subject);
+  return kind;
+}
+
+class Redirected extends Error {
+  constructor(readonly to: string) {
+    super("redirect " + to);
+  }
+}
+
+const stage: { stripe: FakeStripe; mailbox: Mailbox; client: SignedInClient | null; owner: Owner | null; studio: string | null } = {
+  stripe: new FakeStripe(), mailbox: new Mailbox(), client: null, owner: null, studio: null,
+};
+
+type Shipped = {
+  webhook: (request: Request) => Promise<Response>;
+  emailJob: (request: Request) => Promise<Response>;
+  signUp: (form: FormData) => Promise<unknown>;
+  change: (studio: string, version: string | null, form: FormData) => Promise<unknown>;
+  restart: (studio: string) => Promise<unknown>;
+  sign: (payload: string) => string;
+};
+let shipped: Shipped;
+
+const LOCAL = new Set(["localhost", "127.0.0.1", "::1"]);
+/** Refuses every connection that leaves this machine, whatever a fake missed. */
+function refuseNetwork(): void {
+  const connect = net.Socket.prototype.connect;
+  net.Socket.prototype.connect = function (this: net.Socket, ...args: unknown[]) {
+    const target = [args[0]].flat()[0] as { host?: string } | number | string;
+    const host = (typeof target === "object" ? target.host : typeof args[1] === "string" ? args[1] : undefined) ?? "localhost";
+    if (!LOCAL.has(host)) {
+      stage.stripe.problems.push("a connection to " + host + " was refused");
+      throw new Error("the rehearsal has no network: " + host);
+    }
+    return Reflect.apply(connect, this, args);
+  } as typeof connect;
+}
+
+/** Puts the three fakes in place, then loads the shipped code. Call once, from beforeAll. */
+export async function loadShippedCode(): Promise<void> {
+  refuseNetwork();
+  vi.doMock("stripe", async (importOriginal) => {
+    const actual = await importOriginal<typeof import("stripe")>();
+    const Real = actual.default;
+    class RehearsalStripe extends Real {
+      constructor(key: string, config?: ConstructorParameters<typeof Real>[1]) {
+        super(key, { ...config, httpClient: Real.createFetchHttpClient(((input: unknown, init?: RequestInit) => stage.stripe.fetch(input, init)) as typeof fetch) });
+      }
+    }
+    return { ...actual, default: RehearsalStripe };
+  });
+  vi.doMock("next/navigation", () => ({ redirect: (to: string) => { throw new Redirected(to); } }));
+  vi.doMock("next/cache", () => ({ revalidatePath: () => undefined }));
+  vi.doMock("@/lib/supabase/server", () => ({
+    createClient: async () => {
+      const { owner, client } = stage;
+      if (!owner || !client) throw new Error("nobody is signed in");
+      const seats = { select: () => seats, eq: () => seats, limit: () => client.receptionistSeats() };
+      return {
+        auth: { getUser: async () => ({ data: { user: { id: owner.id, email: owner.email, email_confirmed_at: "2026-01-01T00:00:00Z" } } }) },
+        rpc: (fn: string, args?: Record<string, unknown>) => client.rpc(fn, args),
+        from: (table: string) => {
+          if (table !== "studio_receptionists") throw new Error("the rehearsal's signed-in client cannot read " + table);
+          return seats;
+        },
+      };
+    },
+  }));
+  vi.doMock("@/lib/supabase/queries", () => ({
+    requirePractitionerWithStudio: async () => ({ studio: { id: stage.studio }, practitioner: { role: "owner" } }),
+  }));
+  vi.doMock("@/lib/email/client", async (importOriginal) => ({
+    ...(await importOriginal<typeof import("@/lib/email/client")>()),
+    getResendTransport: () => stage.mailbox.transport,
+  }));
+  // One at a time, Stripe first: loaded in parallel, the billing client can bind the real SDK before its fake is ready.
+  const { default: Stripe } = await import("stripe");
+  const { POST } = await import("@/app/api/billing/webhook/route");
+  const { GET } = await import("@/app/api/cron/subscription-emails/route");
+  const checkout = await import("@/app/(auth)/no-access/checkout-action");
+  const settings = await import("@/app/(app)/settings/subscription/actions");
+  if (Stripe.name !== "RehearsalStripe") throw new Error("the Stripe SDK was not replaced");
+  shipped = {
+    webhook: POST, emailJob: GET, signUp: checkout.beginStudioCheckout,
+    change: settings.changeSubscription, restart: settings.restartSubscription,
+    sign: (payload) => Stripe.webhooks.generateTestHeaderString({ payload, secret: WEBHOOK_SECRET }),
+  };
+}
+
+export function rehearsalEnv(owner: Owner): Record<string, string | undefined> {
+  return {
+    HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_rehearsal", HONE_BILLING_WEBHOOK_SECRET: WEBHOOK_SECRET, HONE_BILLING_ACCOUNT_ID: undefined,
+    HONE_STRIPE_PRICE_SOLO: SOLO_PRICE, HONE_STRIPE_PRICE_STUDIO: STUDIO_PRICE,
+    HONE_SELF_SERVE_CHECKOUT_ENABLED: "true", HONE_BILLING_RUNTIME_ENABLED: "true", HONE_BILLING_ACCEPTANCE_EMAILS: undefined,
+    HONE_BILLING_TEST_RECIPIENT: owner.email, HONE_BILLING_TEST_RECIPIENT_ALLOWLIST: undefined,
+    NEXT_PUBLIC_APP_ORIGIN: ORIGIN, CRON_SECRET, SIGNUP_ALERT_RECIPIENTS: OPERATOR, OPS_ALERT_EMAILS: undefined,
+    RESEND_API_KEY: undefined, HONE_E2E_FAKE_RESEND: undefined, VERCEL: undefined, VERCEL_ENV: undefined, VERCEL_PROJECT_PRODUCTION_URL: undefined,
+  };
+}
+
+async function press(action: () => Promise<unknown>): Promise<string> {
+  try {
+    await action();
+  } catch (error) {
+    if (error instanceof Redirected) return error.to;
+    throw error;
+  }
+  throw new Error("the action sent the owner nowhere");
+}
+
+export type Outcome = {
+  ending: Ending;
+  charges: { amount: number; number: string }[];
+  ownerEmails: string[];
+  receiptsFor: string[];
+  operatorEmails: string[];
+};
+
+export class Rehearsal {
+  readonly stripe = new FakeStripe();
+  readonly mailbox = new Mailbox();
+  /** Every event Stripe has sent, so a test can send one again. */
+  readonly history: StripeEvent[] = [];
+  private waiting: StripeEvent[] = [];
+  private owner!: Owner;
+
+  constructor(private readonly store: RehearsalStore, private readonly plan: Plan, private readonly delivery: Delivery) {}
+
+  async run(steps: readonly Step[]): Promise<Outcome> {
+    this.owner = await this.store.newOwner();
+    Object.assign(stage, { stripe: this.stripe, mailbox: this.mailbox, owner: this.owner, client: this.store.signedIn(this.owner), studio: null });
+    for (const [name, value] of Object.entries(rehearsalEnv(this.owner))) vi.stubEnv(name, value);
+    for (const step of steps) {
+      if (OWNER_STEPS.has(step) || step === "seven days pass") await this.arrive();
+      await this.perform(step);
+      this.waiting.push(...this.stripe.takeEvents());
+      if (this.delivery === "in order" || this.delivery === "repeated") await this.arrive();
+      await this.runJobs();
+    }
+    await this.arrive();
+    return this.outcome();
+  }
+
+  async outcome(): Promise<Outcome> {
+    expect(this.stripe.problems, "requests the fake Stripe could not answer").toEqual([]);
+    const owner = this.mailbox.to(this.owner.email);
+    return {
+      ending: await this.store.ending(this.owner),
+      charges: this.stripe.charges.map(({ amount, number }) => ({ amount, number })),
+      ownerEmails: owner.map(kindOf),
+      receiptsFor: owner.filter((mail) => kindOf(mail) === "receipt").map((mail) => /Invoice (\S+)/.exec(mail.text)?.[1] ?? "no invoice number"),
+      operatorEmails: this.mailbox.to(OPERATOR).map((mail) => mail.subject),
+    };
+  }
+
+  /** Delivers these events the way Stripe does: anything but a 2xx is sent again later. */
+  async send(events: readonly StripeEvent[]): Promise<void> {
+    let left = [...events];
+    for (let round = 0; left.length > 0; round++) {
+      if (round === 5) throw new Error("Stripe is still retrying: " + left.map((e) => e.type).join(", "));
+      const refused: StripeEvent[] = [];
+      for (const event of left) {
+        const answers = await Promise.all(Array.from({ length: this.delivery === "repeated" ? 2 : 1 }, () => this.post(event)));
+        if (answers.some((status) => status !== 200)) refused.push(event);
+      }
+      left = refused;
+    }
+    await this.runJobs();
+  }
+
+  private async arrive(): Promise<void> {
+    if (this.waiting.length === 0) return;
+    const events = this.delivery === "out of order" ? this.waiting.toReversed() : this.waiting;
+    this.waiting = [];
+    this.history.push(...events);
+    await this.send(events);
+  }
+
+  private async post(event: StripeEvent): Promise<number> {
+    const body = JSON.stringify(event);
+    const response = await shipped.webhook(new Request(ORIGIN + "/api/billing/webhook", {
+      method: "POST", body, headers: { "content-type": "application/json", "stripe-signature": shipped.sign(body) },
+    }));
+    return response.status;
+  }
+
+  private async runJobs(): Promise<void> {
+    for (let n = 0; n < (this.delivery === "repeated" ? 2 : 1); n++) {
+      const headers = { authorization: "Bearer " + CRON_SECRET };
+      const emails = await shipped.emailJob(new Request(ORIGIN + "/api/cron/subscription-emails", { headers }));
+      expect({ status: emails.status, ...(await emails.json()) }, "the email job").toMatchObject({ status: 200, failures: 0 });
+    }
+  }
+
+  private async press(action: () => Promise<unknown>): Promise<string[]> {
+    return Promise.all(Array.from({ length: this.delivery === "repeated" ? 2 : 1 }, () => press(action)));
+  }
+
+  private signUp(): Promise<unknown> {
+    const form = new FormData();
+    form.set("plan", this.plan);
+    form.set("consent", "on");
+    form.set("country", "US");
+    return shipped.signUp(form);
+  }
+
+  private async change(target: Plan | "cancel" | "resume"): Promise<void> {
+    const client = this.store.signedIn(this.owner);
+    const { data: status } = await client.rpc("my_hone_billing_status", { p_studio: stage.studio });
+    const form = new FormData();
+    form.set("target", target);
+    if (target === "cancel") form.set("confirm", "cancel-at-period-end");
+    if (target === "solo") {
+      const { data: impact } = await client.rpc("my_hone_solo_impact", { p_studio: stage.studio });
+      form.set("teamVersion", (impact as { version: string }).version);
+    }
+    const version = (status as { change_id: string | null }).change_id;
+    const answers = await this.press(() => shipped.change(stage.studio!, version, form));
+    // A second press that lands after the first has finished is told the page is out of date.
+    const [refused, accepted] = [answers.filter((to) => to.endsWith("?error=stale")), answers.filter((to) => to.includes("?notice="))];
+    expect(accepted.length, "the owner's " + target + ": " + answers.join(" ")).toBeGreaterThan(0);
+    expect(refused.length + accepted.length, "the owner's " + target + ": " + answers.join(" ")).toBe(answers.length);
+  }
+
+  private payEach(pages: readonly string[]): void {
+    const checkouts = pages.filter((to) => to.startsWith("https://checkout.stripe.com/"));
+    expect(this.stripe.problems, "requests the fake Stripe could not answer").toEqual([]);
+    expect(checkouts.length, "the owner reaches Stripe").toBeGreaterThan(0);
+    for (const page of checkouts) this.stripe.payCheckout(page);
+  }
+
+  private async perform(step: Step): Promise<void> {
+    if (step === "signs up and pays") return this.payEach(await this.press(() => this.signUp()));
+    if (step === "presses Pay twice, returns, and pays") {
+      const pages = await Promise.all([press(() => this.signUp()), press(() => this.signUp())]);
+      pages.push(await press(() => this.signUp()));
+      return this.payEach(pages);
+    }
+    // A Stripe step can come before Hone has heard of the purchase, so only the owner's own steps look for a studio.
+    if (OWNER_STEPS.has(step)) stage.studio = (await this.store.ending(this.owner)).studios[0];
+    // Stripe's own current subscription: with its events still waiting, Hone may not know it yet.
+    const subscription = this.stripe.latestSubscription();
+    switch (step) {
+      case "renews": return this.stripe.renew(subscription, "good");
+      case "renewal is declined": return this.stripe.renew(subscription, "declined");
+      case "is declined again": return this.stripe.retry(subscription, "declined");
+      case "card is fixed": return this.stripe.retry(subscription, "good");
+      case "paid period ends": return this.stripe.endPeriod(subscription);
+      case "Stripe gives up": return this.stripe.giveUp(subscription);
+      case "seven days pass": return this.store.passGracePeriod(this.owner);
+      case "changes plan": return this.change((await this.store.ending(this.owner)).plan === "solo" ? "studio" : "solo");
+      case "cancels": return this.change("cancel");
+      case "undoes the cancellation": return this.change("resume");
+      case "comes back and pays": return this.payEach(await this.press(() => shipped.restart(stage.studio!)));
+    }
+  }
+}
+
+function lasting({ ending: { studios, plan, status, newBookings }, ...rest }: Outcome) {
+  return { ...rest, ending: { studios, plan, status, newBookings } };
+}
+
+/** After every old event is sent once more: nothing changed, and no operator alert but the known false ones. */
+export function expectNothingNew(after: Outcome, before: Outcome, scenario: Scenario): void {
+  expect(lasting(after), "what old events must not change").toEqual(lasting(before));
+  expect(after.ending.operatorAlerts.toSorted(), "operator alerts after old events").toEqual(FALSE_ALARM_ON_OLD_EVENTS.get(scenario.name) ?? []);
+}
+
+const AMOUNT = { solo: 4900, studio: 9900 } as const;
+
+/** The whole promise in one place: one studio, one charge per bill, one email per fact, and no false alarm. */
+export function expectOnce(outcome: Outcome, scenario: Scenario, plan: Plan, delivery: Delivery): void {
+  const other: Plan = plan === "solo" ? "studio" : "solo";
+  const late = delivery === "delayed" || delivery === "out of order";
+  const emails = late ? scenario.emails.filter((kind) => !scenario.notSentWhenLate?.includes(kind)) : scenario.emails;
+  expect(outcome.ending.studios, "studios").toHaveLength(1);
+  expect(outcome.charges.map((c) => c.amount), "charges").toEqual(scenario.charges.map((which) => AMOUNT[which === "first plan" ? plan : other]));
+  expect(outcome.receiptsFor.toSorted(), "one receipt for each charge").toEqual(outcome.charges.map((c) => c.number).toSorted());
+  expect(outcome.ownerEmails.filter((kind) => kind !== "receipt").toSorted(), "owner emails").toEqual(["welcome", ...emails].toSorted());
+  expect(outcome.operatorEmails, "operator emails").toEqual([expect.stringMatching(/^Paid Hone studio created/)]);
+  expect(outcome.ending, "ending").toMatchObject({
+    plan: scenario.steps.filter((step) => step === "changes plan").length % 2 === 0 ? plan : other,
+    status: scenario.status, newBookings: outcome.ending.newBookings === null ? null : scenario.newBookings,
+  });
+  expect(outcome.ending.operatorAlerts, "operator alerts").toEqual([]);
+}

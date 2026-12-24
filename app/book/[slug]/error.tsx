@@ -79,11 +79,10 @@ export default function PublicBookingError({
               onClick={retry}
               disabled={retrying}
               aria-busy={retrying}
-              className={`min-h-[44px] px-8 py-4 text-[14px] font-medium uppercase disabled:opacity-50 ${FOCUS_RING}`}
+              className={`min-h-[44px] inline-flex min-h-12 items-center justify-center rounded-full px-7 py-3 text-[15px] font-medium disabled:opacity-50 ${FOCUS_RING}`}
               style={{
                 backgroundColor: PALETTE.ink,
                 color: PALETTE.bg,
-                letterSpacing: "0.1em",
               }}
             >
               {retrying ? "Trying again…" : "Try again"}

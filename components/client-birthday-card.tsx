@@ -62,7 +62,7 @@ export function ClientBirthdayCard({
         <dd className="flex flex-col items-end gap-1 text-right font-medium">
           {md ? `${MONTHS[md.month - 1].slice(0, 3)} ${md.day}${realYear ? `, ${realYear}` : ""}` : "Not recorded"}
           {(isToday || isThisMonth) && (
-            <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${accent.badge}`}>
+            <span className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${accent.badge}`}>
               {isToday ? "Birthday today" : "Birthday month"}
             </span>
           )}
@@ -90,7 +90,7 @@ export function ClientBirthdayCard({
           className={`mt-2 flex items-center gap-2 rounded-md border px-3 py-2 ${accent.card}`}
         >
           <span
-            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider ${accent.badge}`}
+            className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${accent.badge}`}
           >
             Today
           </span>

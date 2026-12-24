@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type ReactNode } from "react";
+import { Presence } from "@/components/motion/presence";
 import { PendingLink } from "@/components/pending-link";
 import { ProfilePanel } from "@/components/profile-panel";
 import { buttonClasses } from "@/components/ui/button";
@@ -346,7 +347,9 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
             Close
           </button>
         </div>
-        {uploadOpen && <PhotoUploadForm clientId={clientId} sessionOptions={data.sessionOptions} onBusyChange={setUploadBusy} />}
+        <Presence returnFocus={false}>
+          {uploadOpen && <PhotoUploadForm clientId={clientId} sessionOptions={data.sessionOptions} onBusyChange={setUploadBusy} />}
+        </Presence>
       </dialog>
       <dialog
         ref={dialogRef}
@@ -354,41 +357,43 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
         onClose={() => setOpenId(null)}
         className="m-auto max-h-[90vh] w-[min(720px,92vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
       >
-        {open && (
-          <div className="flex flex-col gap-3 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold">{photoTitle(open)}</h2>
-                <p className="text-xs text-fg-muted">
-                  {open.captureStage ? `${PHOTO_TYPES[open.captureStage]} · ` : ""}
-                  <time dateTime={open.takenAt}>{open.dateLabel}</time>
-                </p>
+        <Presence returnFocus={false}>
+          {open && (
+            <div className="flex flex-col gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold">{photoTitle(open)}</h2>
+                  <p className="text-xs text-fg-muted">
+                    {open.captureStage ? `${PHOTO_TYPES[open.captureStage]} · ` : ""}
+                    <time dateTime={open.takenAt}>{open.dateLabel}</time>
+                  </p>
+                </div>
+                <button type="button" onClick={closePhoto} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  Close
+                </button>
               </div>
-              <button type="button" onClick={closePhoto} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                Close
-              </button>
+              <FullPhoto
+                clientId={clientId}
+                photo={open}
+                alt={photoTitle(open)}
+                className="max-h-[65vh] w-full rounded-md object-contain"
+              />
+              {open.details.title && open.areaLabel && <p className="break-words text-sm text-fg-muted">{open.areaLabel}</p>}
+              {open.sessionId && open.sessionDateLabel && (
+                <PendingLink href={`/clients/${clientId}/sessions/${open.sessionId}`} pendingLabel="Opening the linked session…" className={buttonClasses({ variant: "quiet", className: "self-start" })}>
+                  Session on {open.sessionDateLabel}
+                </PendingLink>
+              )}
+              {open.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{open.details.note}</p>}
+              <PhotoManagementControls
+                key={open.id}
+                clientId={clientId}
+                photo={open}
+                onArchive={() => { deselect(open.id); closePhoto(); }}
+              />
             </div>
-            <FullPhoto
-              clientId={clientId}
-              photo={open}
-              alt={photoTitle(open)}
-              className="max-h-[65vh] w-full rounded-md object-contain"
-            />
-            {open.details.title && open.areaLabel && <p className="break-words text-sm text-fg-muted">{open.areaLabel}</p>}
-            {open.sessionId && open.sessionDateLabel && (
-              <PendingLink href={`/clients/${clientId}/sessions/${open.sessionId}`} pendingLabel="Opening the linked session…" className={buttonClasses({ variant: "quiet", className: "self-start" })}>
-                Session on {open.sessionDateLabel}
-              </PendingLink>
-            )}
-            {open.details.note && <p className="whitespace-pre-wrap break-words text-sm text-fg">{open.details.note}</p>}
-            <PhotoManagementControls
-              key={open.id}
-              clientId={clientId}
-              photo={open}
-              onArchive={() => { deselect(open.id); closePhoto(); }}
-            />
-          </div>
-        )}
+          )}
+        </Presence>
       </dialog>
       <dialog
         ref={compareRef}
@@ -397,44 +402,46 @@ export function PhotosTab({ clientId, data, galleryFallback }: {
         onClose={() => setComparing(false)}
         className="m-auto max-h-[92vh] w-[min(1000px,94vw)] rounded-lg border border-line bg-surface p-0 text-fg backdrop:bg-black/40"
       >
-        {comparing && pair.length === COMPARE_MAX && (
-          <div className="flex flex-col gap-3 p-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <h2 className="text-lg font-semibold">Compare photos</h2>
-                {daySpan !== null && Number.isFinite(daySpan) && <p className="text-xs text-fg-muted">{daySpan === 0 ? "Same capture date" : `${daySpan} ${daySpan === 1 ? "day" : "days"} apart`}</p>}
-                <p className="text-xs text-fg-muted">Display only. Nothing is saved.</p>
+        <Presence returnFocus={false}>
+          {comparing && pair.length === COMPARE_MAX && (
+            <div className="flex flex-col gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="text-lg font-semibold">Compare photos</h2>
+                  {daySpan !== null && Number.isFinite(daySpan) && <p className="text-xs text-fg-muted">{daySpan === 0 ? "Same capture date" : `${daySpan} ${daySpan === 1 ? "day" : "days"} apart`}</p>}
+                  <p className="text-xs text-fg-muted">Display only. Nothing is saved.</p>
+                </div>
+                <button type="button" onClick={closeCompare} className={buttonClasses({ variant: "secondary", size: "sm" })}>
+                  Close
+                </button>
               </div>
-              <button type="button" onClick={closeCompare} className={buttonClasses({ variant: "secondary", size: "sm" })}>
-                Close
-              </button>
+              <div className="grid grid-cols-1 gap-2 min-[391px]:grid-cols-2 md:gap-[14px]">
+                {pair.map((p) => (
+                  <figure key={p.id} className="min-w-0">
+                    <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
+                      <FullPhoto
+                        clientId={clientId}
+                        photo={p}
+                        alt={`${photoTitle(p)}, ${p.dateLabel}`}
+                        className="size-full object-contain"
+                      />
+                      {p.captureStage && (
+                        <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-fg">
+                          {PHOTO_TYPES[p.captureStage]}
+                        </span>
+                      )}
+                    </div>
+                    <figcaption className="mt-2 space-y-1 break-words text-xs text-fg-muted">
+                      <p className="text-sm font-semibold text-fg">{photoTitle(p)}</p>
+                      <p><time dateTime={p.takenAt}>{p.dateLabel}</time>{p.details.title && p.areaLabel ? ` · ${p.areaLabel}` : ""}</p>
+                      {p.note && <p className="whitespace-pre-wrap">{p.note}</p>}
+                    </figcaption>
+                  </figure>
+                ))}
+              </div>
             </div>
-            <div className="grid grid-cols-1 gap-2 min-[391px]:grid-cols-2 md:gap-[14px]">
-              {pair.map((p) => (
-                <figure key={p.id} className="min-w-0">
-                  <div className="relative flex aspect-[4/3] items-center justify-center overflow-hidden rounded-[7px] border border-line bg-surface-sunken text-fg-muted">
-                    <FullPhoto
-                      clientId={clientId}
-                      photo={p}
-                      alt={`${photoTitle(p)}, ${p.dateLabel}`}
-                      className="size-full object-contain"
-                    />
-                    {p.captureStage && (
-                      <span className="absolute left-2.5 top-2.5 rounded-[5px] border border-line bg-surface px-2 py-1 text-[11px] font-semibold text-fg">
-                        {PHOTO_TYPES[p.captureStage]}
-                      </span>
-                    )}
-                  </div>
-                  <figcaption className="mt-2 space-y-1 break-words text-xs text-fg-muted">
-                    <p className="text-sm font-semibold text-fg">{photoTitle(p)}</p>
-                    <p><time dateTime={p.takenAt}>{p.dateLabel}</time>{p.details.title && p.areaLabel ? ` · ${p.areaLabel}` : ""}</p>
-                    {p.note && <p className="whitespace-pre-wrap">{p.note}</p>}
-                  </figcaption>
-                </figure>
-              ))}
-            </div>
-          </div>
-        )}
+          )}
+        </Presence>
       </dialog>
     </TabContent>
   );

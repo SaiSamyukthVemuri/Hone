@@ -3,12 +3,16 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import postcss, { type AtRule } from "postcss";
 import { describe, expect, it } from "vitest";
+import { buttonClasses } from "@/components/ui/button";
+import { SEGMENT_COMPACT, segmentClass } from "@/components/ui/segmented-control";
 
 const ROOT = process.cwd();
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
 const COARSE_SQUARE = /h-11 w-11 pointer-fine:h-9 pointer-fine:w-9/;
 const COARSE_HEIGHT = /min-h-11 pointer-fine:min-h-0/;
+const TOUCH_FLOOR = /(?:^| )min-h-\[44px\](?: |$)/;
+const ONLY_FINE_POINTERS_ARE_SMALLER = (classes: string) => classes.split(" ").filter((c) => /min-h-|(?:^|:)h-/.test(c) && c !== "min-h-[44px]").every((c) => c.startsWith("pointer-fine:"));
 
 describe("calendar controls meet the touch floor on a coarse pointer (MOB-03, UX-CAL-02)", () => {
   it("the touch-only + Book button is 44px, not 28px", () => {
@@ -28,26 +32,31 @@ describe("calendar controls meet the touch floor on a coarse pointer (MOB-03, UX
   it("toolbar step links and text links reach 44px on a coarse pointer only", () => {
     const src = read("app/(app)/calendar/CalendarToolbar.tsx");
     expect(src).toMatch(COARSE_SQUARE);
+    expect(src).toContain('const TOOL = buttonClasses({ size: "sm" });');
+    expect(buttonClasses({ size: "sm" })).toMatch(TOUCH_FLOOR);
+    expect(ONLY_FINE_POINTERS_ARE_SMALLER(buttonClasses({ size: "sm" }))).toBe(true);
     for (const testId of ["calendar-today", "calendar-upcoming", "calendar-review-assignments"]) {
-      const block = src.slice(src.indexOf(`data-testid="${testId}"`), src.indexOf(`data-testid="${testId}"`) + 400);
-      expect(block, testId).toMatch(COARSE_HEIGHT);
+      const from = src.indexOf(`data-testid="${testId}"`);
+      expect(src.slice(from, src.indexOf(">", from)), testId).toContain("className={TOOL}");
     }
   });
 });
 
 describe("the calendar's view, layout and sidebar controls meet it too", () => {
   it("Day, Week and Month reach 44px whether or not they are current", () => {
-    const src = read("app/(app)/calendar/ViewToggle.tsx");
-    expect((src.match(new RegExp(COARSE_HEIGHT.source, "g")) ?? []).length).toBe(2);
+    expect(read("app/(app)/calendar/ViewToggle.tsx")).toMatch(/<SegmentedControl\s+kind="links"\s+compact\s+label="Calendar view"/);
+    for (const current of [true, false]) {
+      expect(segmentClass(current, SEGMENT_COMPACT)).toMatch(TOUCH_FLOOR);
+      expect(ONLY_FINE_POINTERS_ARE_SMALLER(segmentClass(current, SEGMENT_COMPACT))).toBe(true);
+    }
   });
 
   it("the calendars toggle and the week layout links reach 44px", () => {
     const sidebar = read("app/(app)/calendar/CalendarSidebar.tsx");
     const toggle = sidebar.slice(sidebar.indexOf('data-testid="calendar-sidebar-toggle"'));
-    expect(toggle.slice(0, 400)).toMatch(COARSE_HEIGHT);
-    const page = read("app/(app)/calendar/page.tsx");
-    const layout = page.slice(page.indexOf('aria-label="Week layout"'));
-    expect(layout.slice(0, layout.indexOf("</nav>"))).toMatch(COARSE_HEIGHT);
+    expect(toggle.slice(0, 400)).toContain('className={buttonClasses({ size: "sm", className: "gap-2" })}');
+    expect(buttonClasses({ size: "sm", className: "gap-2" })).toMatch(TOUCH_FLOOR);
+    expect(read("app/(app)/calendar/page.tsx")).toMatch(/<SegmentedControl\s+kind="links"\s+compact\s+label="Week layout"/);
   });
 });
 

@@ -591,8 +591,13 @@ describe("the one-choice preselect (New view only)", () => {
     await mountCreate("new", { devices: [only], legacyMachine: CTX.legacyMachine });
     expect(machineSelect().value).toBe("");
   });
-  it("the existing xCell offered alone is the one entry and opens chosen", async () => {
+  it("the existing xCell opens chosen when the server chose it, and waits for the practitioner when it only offered it", async () => {
     await mountCreate("new", { devices: [], legacyMachine: CTX.legacyMachine });
+    expect(machineSelect().value).toBe("");
+    expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).toBeNull();
+    act(() => root!.unmount());
+    host!.remove();
+    await mountCreate("new", { devices: [], legacyMachine: CTX.legacyMachine, defaultMachine: { kind: "legacy" } });
     expect(host!.querySelector('[data-testid="new-view-hint-machine"]')).not.toBeNull();
     expect(saveCalls()).toBe(0);
   });
@@ -635,7 +640,7 @@ describe("the This visit card follows the open form", () => {
     expect(row("visit-summary-status").textContent).toBe("Not saved yet");
     expect(saveCalls(), "reading the form saves nothing").toBe(0);
   });
-  it("a registered xCell Pur unit (the native route) reads as the studio's xCell, never as the catalogue's model name", async () => {
+  it("a registered xCell Pur unit (the native route) reads with its Settings name, never as the catalogue's raw model (HON-81)", async () => {
     const XPUR = { ...PROFILE, profileId: "dectro-apilus:xcell-pur", manufacturer: "Apilus", model: "xCell Pur" };
     ctxBox.ctx = {
       ...CTX,
@@ -647,8 +652,8 @@ describe("the This visit card follows the open form", () => {
     await openPanel();
     expect(machineSelect().value).toBe("room-9");
     const text = row("visit-summary-machine").textContent!;
-    expect(text).toContain("Dectro xCell");
-    expect(text).not.toContain("xCell Pur");
+    expect(text).toContain("Apilus xCell Pur");
+    expect(text).not.toContain("Dectro xCell");
   });
   it("a saved block whose unit is retired still names that unit, as no longer available, and never reads None selected", async () => {
     ctxBox.ctx = { ...CTX, remembered: null, legacyMachine: null, unitNames: { "room-9": "Room 9 unit" }, devices: [{ ...DEVICE, retiredAt: "2026-01-01T00:00:00.000Z" }] };
