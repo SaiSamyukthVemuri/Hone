@@ -1,6 +1,10 @@
 // HON-311 emails 3 and 4: the waitlist invitation reminder and the withdrawn/removed notice. Both ship off.
 // Synthetic data only; the database and the 0514 claim store are in-memory fakes, nothing reaches a provider.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const alerts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: Record<string, unknown>) => { alerts.push(a); } }));
+
 import {
   REMINDER_MIN_AGE_MS,
   REMINDER_SWEEP_BUDGET_MS,
@@ -9,6 +13,7 @@ import {
   runWaitlistInvitationReminderSweep,
   sendWaitlistInvitationReminder,
   sendWaitlistWithdrawnNotice,
+  sendWaitlistWithdrawnNoticeSafely,
   waitlistClientEmailsActivated,
   type WaitlistNoticeDeps,
 } from "@/lib/waitlist/client-notices";
@@ -26,7 +31,8 @@ type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
 let studioColumnsMissing: boolean;
 let claims: Map<string, string>;
-let suppress: Map<string, number>;
+let suppressKeys: Map<string, string>;
+let sendOk: boolean;
 let claimError: unknown;
 let recordError: unknown;
 let rpcLog: string[];
@@ -104,7 +110,10 @@ function fakeAdmin() {
         if (claimError) return Promise.resolve({ data: null, error: claimError });
         const st = claims.get(key);
         if (st === "sent" || st === "claimed") return Promise.resolve({ data: st === "sent" ? "duplicate" : "in_flight", error: null });
-        if (typeof a.p_suppress_key === "string" && suppress.has(a.p_suppress_key)) return Promise.resolve({ data: "suppressed", error: null });
+        if (typeof a.p_suppress_key === "string") {
+          if ([...suppressKeys].some(([k, s]) => k !== key && s === a.p_suppress_key && claims.get(k) === "sent")) return Promise.resolve({ data: "suppressed", error: null });
+          suppressKeys.set(key, a.p_suppress_key);
+        }
         claims.set(key, "claimed");
         afterClaim?.();
         return Promise.resolve({ data: "claimed", error: null });
@@ -124,14 +133,9 @@ function deps(env: NodeJS.ProcessEnv | undefined = ON): WaitlistNoticeDeps {
     now: () => NOW,
     send: async (m) => {
       sent.push(m as never);
-      return { ok: true };
+      return { ok: sendOk };
     },
   };
-}
-
-// Claim with suppression: once a withdrawn notice is sent for an entry, a later one in the window is suppressed.
-function rememberSuppression() {
-  for (const [k, v] of claims) if (v === "sent" && k.startsWith("waitlist_invitation_withdrawn/entry:")) suppress.set(`waitlist_entry:${k.split(":")[1]}`, 1);
 }
 
 function invitation(over: Row = {}): Row {
@@ -151,7 +155,9 @@ beforeEach(() => {
   };
   studioColumnsMissing = false;
   claims = new Map();
-  suppress = new Map();
+  suppressKeys = new Map();
+  sendOk = true;
+  alerts.length = 0;
   claimError = null;
   recordError = null;
   rpcLog = [];
@@ -388,10 +394,55 @@ describe("withdrawn / removed notice", () => {
     tables.new_client_waitlist_invitations = [invitation({ released_at: at })];
     Object.assign(tables.new_client_waitlist_entries[0], { status: "released", released_at: at });
     expect(await withdraw("release")).toBe("sent");
-    rememberSuppression();
     Object.assign(tables.new_client_waitlist_entries[0], { status: "removed", removed_at: iso(0) });
     expect(await withdraw("remove")).toBe("suppressed");
     expect(sent).toHaveLength(1);
+  });
+
+  it("withdrawing a NEW invitation days later sends its own notice", async () => {
+    const release = (id: string, at: string) => {
+      tables.new_client_waitlist_invitations.push(invitation({ id, released_at: at }));
+      Object.assign(tables.new_client_waitlist_entries[0], { status: "released", released_at: at });
+      return withdraw("release");
+    };
+    tables.new_client_waitlist_invitations = [];
+    expect(await release(INV, iso(-240 * H))).toBe("sent");
+    expect(await release("55555555-5555-4555-8555-555555555555", iso(-60_000))).toBe("sent");
+    expect(sent).toHaveLength(2);
+    Object.assign(tables.new_client_waitlist_entries[0], { status: "removed", removed_at: iso(0) });
+    expect(await withdraw("remove")).toBe("suppressed");
+  });
+
+  describe("a notice that does not go", () => {
+    const safely = (action: "release" | "remove" = "release") => sendWaitlistWithdrawnNoticeSafely({ studioId: STUDIO, entryId: ENTRY, action }, deps());
+    beforeEach(() => {
+      Object.assign(tables.new_client_waitlist_entries[0], { status: "released", released_at: iso(-60_000) });
+    });
+
+    it.each([
+      ["send_failed", () => { sendOk = false; }],
+      ["read_failed", () => { readError = { code: "57014" }; }],
+      ["claim_failed", () => { claimError = { code: "57014" }; }],
+      ["send_unrecorded", () => { recordError = { code: "57014" }; }],
+    ] as const)("%s raises one alert naming the entry and no address", async (outcome, arrange) => {
+      arrange();
+      expect(await safely()).toBe(outcome);
+      expect(alerts).toEqual([expect.objectContaining({
+        severity: "warning", event: "waitlist_withdrawn_email_unconfirmed", studioId: STUDIO,
+        safeDetails: { email_template: "waitlist_invitation_withdrawn", waitlist_entry: ENTRY, action: "release", outcome },
+      })]);
+      expect(JSON.stringify(alerts)).not.toContain("prospect@");
+    });
+
+    it("a sent, repeated, switched-off or inactive notice raises none", async () => {
+      expect(await safely()).toBe("sent");
+      expect(await safely()).toBe("duplicate");
+      tables.studios[0].send_waitlist_withdrawn_email = false;
+      sendOk = false;
+      expect(await safely()).toBe("studio_switch_off");
+      expect(await sendWaitlistWithdrawnNoticeSafely({ studioId: STUDIO, entryId: ENTRY, action: "release" }, deps({} as NodeJS.ProcessEnv))).toBe("disabled");
+      expect(alerts).toEqual([]);
+    });
   });
 
   it("no notice when the person already booked: a redeemed invitation or a converted entry", async () => {
