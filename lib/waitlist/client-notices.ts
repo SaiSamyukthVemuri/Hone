@@ -9,6 +9,7 @@ import {
 } from "@/lib/email/templates/waitlist-client-notices";
 import { invitationExpiryLabel } from "@/lib/waitlist/invitation-deadline";
 import { resolveStudioSetting } from "@/lib/studio/settings";
+import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
 export const WAITLIST_REMINDER_TEMPLATE_KEY = "waitlist_invitation_reminder";
 export const WAITLIST_WITHDRAWN_TEMPLATE_KEY = "waitlist_invitation_withdrawn";
@@ -275,7 +276,7 @@ export async function sendWaitlistWithdrawnNoticeSafely(
         event: "waitlist_withdrawn_email_unconfirmed",
         message: "A studio withdrew a waitlist invitation or removed someone, but the email telling them was not confirmed.",
         studioId: args.studioId,
-        route: "/settings/waitlist",
+        route: WAITLIST_PATH,
         safeDetails: { email_template: WAITLIST_WITHDRAWN_TEMPLATE_KEY, waitlist_entry: args.entryId, action: args.action, outcome },
       });
     } catch {
