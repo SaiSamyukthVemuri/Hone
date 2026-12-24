@@ -33,6 +33,13 @@ describe("link chart outcomes", () => {
     expect(r.error).toMatch(/\.$/);
   });
 
+  it("a card attempt that never charged is not called a charge", () => {
+    const r = linkChartOutcome("chart_has_card_attempt");
+    if (r.ok) throw new Error("expected a refusal");
+    expect(r.error).not.toMatch(/already charged/);
+    expect(r.error).toMatch(/card payment was already started/);
+  });
+
   it("an unexpected answer is a refusal, never success", () => {
     const r = linkChartOutcome("something_new");
     expect(r.ok).toBe(false);

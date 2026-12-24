@@ -10,6 +10,7 @@ import {
   seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+import { seedQuickCheckoutScenario } from "./helpers/payment-seed";
 
 const LINK = "select public.link_chart_to_appointment($1, $2, $3) as result";
 let A: SeededStudio;
@@ -96,6 +97,58 @@ describe("0516 link_chart_to_appointment", () => {
     expect(await link(A.userId, A.studioId, s1, await visit(A, { practitionerId: null }))).toBe("linked");
     const s2 = await chart(A);
     expect(await link(A.userId, A.studioId, s2, await visit(A, { status: "confirmed" }))).toBe("linked");
+  });
+
+  it("treats a deleted chart as gone, and lets its visit take another chart", async () => {
+    const v = await visit(A);
+    const deleted = await chart(A);
+    expect(await link(A.userId, A.studioId, deleted, v)).toBe("linked");
+    await adminQuery("update public.sessions set deleted_at = now() where id = $1", [deleted]);
+    expect(await link(A.userId, A.studioId, deleted, v)).toBe("not_found");
+    const s = await chart(A);
+    expect(await link(A.userId, A.studioId, s, v)).toBe("linked");
+  });
+
+  it("two charts linked to one visit at the same moment: one wins", async () => {
+    const member = await seedMember(A, "link-race");
+    const v = await visit(A, { practitionerId: null });
+    const charts = [await chart(A), await chart(A, { practitionerId: member.practitionerId })];
+    const results = await Promise.all(charts.map((s) => link(A.userId, A.studioId, s, v)));
+    expect(results.sort()).toEqual(["appointment_has_chart", "linked"]);
+    const live = await adminQuery("select count(*)::int as n from public.sessions where appointment_id = $1 and deleted_at is null", [v]);
+    expect((live.rows[0] as { n: number }).n).toBe(1);
+  });
+
+  it("a double submit of one chart links it once", async () => {
+    const s = await chart(A);
+    const v = await visit(A);
+    const results = await Promise.all([link(A.userId, A.studioId, s, v), link(A.userId, A.studioId, s, v)]);
+    expect(results.sort()).toEqual(["already_linked", "linked"]);
+  });
+
+  it("refuses a chart with a card attempt, even one that failed", async () => {
+    const p = await seedQuickCheckoutScenario({ label: "link-attempt", withCard: true, cardStatus: "active", withTemplate: true, withSignature: true, signatureCurrent: true, connect: "enabled", attempt: "failed" });
+    await adminQuery("update public.sessions set appointment_id = null where id = $1", [p.sessionId]);
+    expect(await link(p.practitionerUserId, p.studioId, p.sessionId as string, p.appointmentId)).toBe("chart_has_card_attempt");
+    expect(await linkedTo(p.sessionId as string)).toBeNull();
+  });
+
+  it("changes no money or visit row, and leaves a finished chart finished with no edit mark (0558)", async () => {
+    const s = await chart(A);
+    const v = await visit(A, { status: "confirmed" });
+    await adminQuery("update public.sessions set chart_completed_at = now(), chart_completed_by = $2 where id = $1", [s, A.practitionerId]);
+    const read = async () => (await adminQuery(
+      `select a.status,
+              (select chart_completed_at from public.sessions where id = $2) as completed_at,
+              (select count(*)::int from public.appointment_settlements where appointment_id = $1) as settlements,
+              (select count(*)::int from public.visit_bills where appointment_id = $1) as bills,
+              (select count(*)::int from public.payment_charge_attempts where appointment_id = $1 or session_id = $2) as attempts,
+              (select count(*)::int from public.session_chart_events where session_id = $2) as events
+         from public.appointments a where a.id = $1`, [v, s])).rows[0];
+    const before = await read();
+    expect(await link(A.userId, A.studioId, s, v)).toBe("linked");
+    expect(await read()).toEqual(before);
+    expect(before).toMatchObject({ status: "confirmed", settlements: 0, bills: 0, attempts: 0, events: 0 });
   });
 
   it("refuses a legacy finalized chart", async () => {

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const push = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(app)/records/actions", () => ({ markAftercareExplainedAction: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push, refresh: () => undefined, replace: () => undefined }) }));
+vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/link-visit-actions", () => ({ linkChartToVisitAction: vi.fn() }));
 const editStarted = vi.hoisted(() => vi.fn());
 vi.mock("@/app/(app)/clients/[id]/sessions/[sessionId]/actions", () => ({ editSessionStartedAtAction: editStarted }));
 const upload = vi.hoisted(() => vi.fn());
