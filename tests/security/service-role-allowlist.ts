@@ -479,18 +479,6 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
-    path: "app/admin/rollouts/page.tsx",
-    purpose: "Operator-only rollout control page: reads the platform rollout mode and pilot studio NAMES, and operator display labels.",
-    why: "No practitioner session; the platform tables have no client grant at all, and pilot studios are cross-studio by nature. Gated by the platform-admin check on the page (and the layout); it shows names only, never an id, owner email or clinical data.",
-    scopeGuard: "requirePlatformAdmin",
-  },
-  {
-    path: "lib/rollouts/admin-commands.ts",
-    purpose: "Operator-only platform rollout commands (set mode, add or remove a pilot studio, log a blocked attempt).",
-    why: "The commands are service-role-only database functions that audit every change in the same transaction. The only callers are the admin server actions, which re-check isAdmin and pass the actor taken from the authenticated session.",
-    scopeGuard: "p_actor_user_id",
-  },
-  {
     path: "lib/team-seats/front-desk-rollout.ts",
     purpose: "The Team page's per-request read of whether Front Desk is switched on for the owner's own studio, to decide whether to offer a receptionist invitation.",
     why: "The platform rollout tables have no client grant, so the read is a service-role-only command that answers one boolean for the studio the page derived from the signed-in owner. It is read-only, never cached, and decides only what to offer: the database guard still refuses the invitation itself.",

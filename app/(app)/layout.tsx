@@ -13,6 +13,7 @@ import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { SignOutFlightProvider } from "./signout-flight";
 import { PageStudioGuard } from "@/components/page-studio-guard";
 import { StudioClockProvider } from "@/components/studio-clock";
+import { ShowArrivedData } from "@/components/show-arrived-data";
 import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
@@ -168,6 +169,7 @@ export default async function AppLayout({
       <AppMain>{children}</AppMain>
       <AppFooter />
       <SafeAnalytics />
+      <ShowArrivedData />
     </div>
     </StudioClockProvider>
   );
