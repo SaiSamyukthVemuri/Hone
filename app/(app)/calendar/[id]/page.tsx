@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
 import { buttonClasses } from "@/components/ui/button";
+import { CancelledNotice } from "../CancelledNotice";
 import { createClient } from "@/lib/supabase/server";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -111,11 +112,13 @@ export default async function AppointmentDetailPage({
     week?: string | string[];
     month?: string | string[];
     cancelled?: string | string[];
+    client_email?: string | string[];
   }>;
 }) {
   const { id } = await params;
   const backHref = calendarReturnHref(await searchParams);
   const justCancelled = (await searchParams).cancelled === "1";
+  const clientEmailUnconfirmed = (await searchParams).client_email === "unconfirmed";
   const { practitioner, studio } = await requirePractitionerWithStudio();
   const isOwner = practitioner.role === "owner";
   const supabase = await createClient();
@@ -332,14 +335,7 @@ export default async function AppointmentDetailPage({
         ← Calendar
       </Link>
 
-      {isCancelled && justCancelled ? (
-        <p
-          role="status"
-          className="rounded-md border border-emerald-300 bg-emerald-50 px-4 py-3 text-sm text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/30 dark:text-emerald-200"
-        >
-          Appointment cancelled.
-        </p>
-      ) : null}
+      {isCancelled && justCancelled ? <CancelledNotice clientEmailUnconfirmed={clientEmailUnconfirmed} /> : null}
 
       <StatusHeader
         serviceName={data.service?.name ?? "Appointment"}

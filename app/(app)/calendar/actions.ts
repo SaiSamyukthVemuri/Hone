@@ -3,6 +3,7 @@
 import { verifySavedBookingCard } from "@/lib/booking/verify-saved-card";
 import { BILLING_LOCK_STAFF_MESSAGE, billingLockOwnerMessage, isBillingLockError } from "@/lib/subscriptions/lock-message";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
+import { clientDeliveryEmail } from "@/lib/clients/delivery-email";
 import { loadTreatmentTimeNameFields } from "@/lib/treatment-time/client-first-name";
 import { recordAppointmentCancelNotifications } from "@/lib/notifications/appointment-cancel-notification";
 import { CLIENT_NAME_MAX, CLIENT_NAME_TOO_LONG } from "@/lib/clients/identity";
@@ -360,9 +361,25 @@ function boundedErrorName(err: unknown): string {
   return LOGGABLE_ERROR_NAMES.has(err.name) ? err.name : "other";
 }
 
-export async function cancelAppointmentAction(formData: FormData): Promise<{
-  ok: true;
-} | { ok: false; error: string }> {
+async function alertStaffCancelEmailUnconfirmed(studioId: string, appointmentId: string, reason: string): Promise<void> {
+  try {
+    const { recordOpsAlert } = await import("@/lib/ops/alerts");
+    await recordOpsAlert({
+      severity: "warning",
+      event: "staff_cancellation_client_email_unconfirmed",
+      message: "Appointment cancelled by the studio, but the client's cancellation email was not confirmed.",
+      studioId,
+      appointmentId,
+      route: "/calendar",
+      safeDetails: { channel: "email", recipient_role: "client", reason },
+    });
+  } catch {
+  }
+}
+
+export async function cancelAppointmentAction(formData: FormData): Promise<
+  { ok: true; clientEmail?: "unconfirmed" } | { ok: false; error: string }
+> {
   const appointmentId = formDataStr(formData, "appointment_id");
   const reason = formDataStrOrNull(formData, "reason");
   if (!appointmentId) return { ok: false, error: "Missing appointment id." };
@@ -411,6 +428,7 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     actorPractitionerId: practitioner.id,
   });
 
+  let emailFailure: string | null = null;
   const supabase = await createClient();
   const { data: appt } = await supabase
     .from("appointments")
@@ -421,9 +439,10 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
   if (appt) {
     const { data: client } = await supabase
       .from("clients")
-      .select("name, email")
+      .select("name, email, pending_email")
       .eq("id", appt.client_id)
       .maybeSingle();
+    if (!client) emailFailure = "client_unreadable";
     const { data: service } = appt.service_id
       ? await supabase
           .from("services")
@@ -432,12 +451,13 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
           .maybeSingle()
       : { data: null };
 
-    if (client?.email) {
+    const to = clientDeliveryEmail(client);
+    if (client && to) {
       try {
-        await sendCancellationEmail({
+        const sent = await sendCancellationEmail({
       nameReader: admin,
           appointmentId,
-          to: client.email,
+          to,
           recipientName: client.name,
           clientName: client.name,
           studio,
@@ -450,7 +470,9 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
           isClient: true,
           rebookUrl: `${getRequiredAppOrigin()}/book/${studio.slug}`,
         });
+        if (!sent.ok) emailFailure = sent.error;
       } catch (err) {
+        emailFailure = "exception";
         safeLog.error(
           JSON.stringify({
             event: "client_cancel_notification_email_failed",
@@ -461,11 +483,14 @@ export async function cancelAppointmentAction(formData: FormData): Promise<{
     }
 
     revalidatePath(`/clients/${appt.client_id}`);
+  } else {
+    emailFailure = "appointment_unreadable";
   }
+  if (emailFailure) await alertStaffCancelEmailUnconfirmed(studio.id, appointmentId, emailFailure);
   revalidatePath("/calendar");
   revalidatePath("/calendar/upcoming");
   revalidatePath(`/calendar/${appointmentId}`);
-  return { ok: true };
+  return emailFailure ? { ok: true, clientEmail: "unconfirmed" } : { ok: true };
 }
 
 export type AppointmentStateActionResult =
