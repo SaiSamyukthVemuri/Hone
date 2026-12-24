@@ -27,7 +27,7 @@ async function ask<T>(read: string, run: (stripe: ReturnType<typeof createBillin
   }
 }
 
-// Constraint: null means Hone has no Stripe key here; an answer of null means Stripe did not answer. Neither is a zero.
+// Constraint: null means Stripe was not read. It is never a zero.
 export const readRenewals = () => ask("renewals", async (stripe): Promise<Renewals> => {
   const { list, more } = await stripe.subscribers(SUBSCRIPTIONS_READ);
   return {
@@ -49,7 +49,7 @@ export const readStripeBilling = (of: Pick<StudioSubscription, "customer" | "sub
   return { renewsAt: iso(profile.renews), hasCard: profile.hasMethod, invoices: invoices.rows };
 });
 
-/** What the running subscriptions cost in one month by their prices in Stripe. Null when one of them could not be read. */
+// Constraint: null when the price of one subscription could not be read.
 export function monthlyTotal(subscriptions: readonly StudioSubscription[], renewals: Renewals | null): number | null {
   if (!renewals) return null;
   let total = 0;

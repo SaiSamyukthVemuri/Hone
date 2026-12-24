@@ -44,7 +44,7 @@ function must<T>(result: { data: T[] | null; error: unknown }): T[] {
 
 const latest = (rows: InviteRow[]) => rows.map((row) => row.expires_at ?? null).filter((at) => at !== null).sort().at(-1) ?? null;
 
-// Constraint: studios and invitations throw when unread. Every other fact is named in `unread` and shown as unknown.
+// Constraint: studios and invitations throw when unread; other facts are named in `unread`.
 export async function loadStudios(): Promise<StudioRecords> {
   await requirePlatformAdmin();
   const admin = createAdminClient();

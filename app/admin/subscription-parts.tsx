@@ -16,7 +16,6 @@ export function SubscriptionStatus({ status }: { status: StudioSubscription["sta
   return status === "active" ? <span>{STATUS.active.label}</span> : <StatusPill tone={STATUS[status].tone}>{STATUS[status].label}</StatusPill>;
 }
 
-/** The one date that matters now. `renewsAt` is undefined when Stripe was not read. */
 export function NextDate({ subscription: s, renewsAt }: { subscription: StudioSubscription; renewsAt: string | null | undefined }) {
   if (s.canceledAt) return <>Canceled <FormattedDateTime iso={s.canceledAt} format="date" /></>;
   if (s.unpaidSince) return <>Unpaid since <FormattedDateTime iso={s.unpaidSince} format="date" /></>;

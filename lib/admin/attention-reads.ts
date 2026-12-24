@@ -6,6 +6,7 @@ import { loadUnsentEndings } from "@/lib/commercial/server";
 import { computeReminderSchedulerStatus, readReminderHeartbeat } from "@/lib/cron/reminder-heartbeat";
 import { fetchAllRows } from "@/lib/export/paginate";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { listWaitingSharedNumberRequests } from "@/lib/sms/shared-number-requests";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { attentionList, type Attention, type AttentionInput } from "./attention";
 import { readHeldPurchases } from "./console-reads";
@@ -32,7 +33,7 @@ export async function loadOverview(): Promise<{ studios: StudioRecord[]; attenti
   const admin = createAdminClient();
   const now = Date.now();
   const alertsOf = (severity: "critical" | "warning") => counted("alerts", () => admin.from("ops_alerts").select("id", { count: "exact", head: true }).eq("severity", severity).is("resolved_at", null));
-  const [records, held, critical, warning, stuckPayments, demoRequests, failedLeadAlerts, unsentEndings, invitationMail, heartbeat] = await Promise.all([
+  const [records, held, critical, warning, stuckPayments, demoRequests, failedLeadAlerts, unsentEndings, invitationMail, textingRequests, heartbeat] = await Promise.all([
     loadStudios(),
     readHeldPurchases(admin),
     alertsOf("critical"),
@@ -48,16 +49,22 @@ export async function loadOverview(): Promise<{ studios: StudioRecord[]; attenti
       if (!data) throw error;
       return new Map(data.map((row) => [row.studio_id, row.state]));
     }),
+    read("texting requests", async () => {
+      const waiting = await listWaitingSharedNumberRequests(admin);
+      if (waiting.kind === "not_available") return 0;
+      if (waiting.kind === "failed" || waiting.unreadable > 0 || waiting.truncated) throw new Error("incomplete");
+      return waiting.requests.length;
+    }),
     readReminderHeartbeat(),
   ]);
   const input: AttentionInput = {
-    studios: records.studios, held, invitationMail, unsentEndings, stuckPayments, demoRequests, failedLeadAlerts,
+    studios: records.studios, held, invitationMail, unsentEndings, stuckPayments, demoRequests, failedLeadAlerts, textingRequests,
     alerts: critical === null || warning === null ? null : { critical, warning },
     scheduler: computeReminderSchedulerStatus(heartbeat, now),
   };
   const missing: [unknown, string][] = [
     [held, "payments on hold"], [input.alerts, "alerts"], [stuckPayments, "client payments"], [invitationMail, "invitation emails"],
-    [unsentEndings, "notices of ending access"], [demoRequests, "demo requests"], [failedLeadAlerts, "lead emails"],
+    [unsentEndings, "notices of ending access"], [demoRequests, "demo requests"], [failedLeadAlerts, "lead emails"], [textingRequests, "texting requests"],
   ];
   return { studios: records.studios, attention: attentionList(input, now), unread: [...records.unread, ...missing.filter(([value]) => value === null).map(([, name]) => name)] };
 }
