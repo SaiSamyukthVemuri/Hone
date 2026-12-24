@@ -21,6 +21,7 @@ const state: {
   blockouts: Array<{ starts_on: string; ends_on: string }>;
   window: Window | null;
   rpcResult: { data: unknown; error: unknown };
+  clientVisits: Array<{ id: string; starts_at: string; duration_minutes: number; status: string; service: { name: string } | null }>;
 } = {
   role: "owner",
   apptPractitioner: ME,
@@ -32,6 +33,7 @@ const state: {
   blockouts: [],
   window: OPEN_DAY,
   rpcResult: { data: null, error: null },
+  clientVisits: [],
 };
 const tableReads: string[] = [];
 
@@ -52,8 +54,8 @@ vi.mock("@/lib/supabase/server", () => ({
     from: (table: string) => {
       sessionReads.push(table);
       const q: Record<string, unknown> = {};
-      for (const m of ["select", "eq", "is", "in", "limit"]) q[m] = () => q;
-      q.then = (res: (v: unknown) => unknown) => res({ data: [], error: null });
+      for (const m of ["select", "eq", "is", "in", "limit", "gte", "lt", "order"]) q[m] = () => q;
+      q.then = (res: (v: unknown) => unknown) => res({ data: table === "appointments" ? state.clientVisits : [], error: null });
       return q;
     },
   }),
@@ -161,6 +163,7 @@ beforeEach(() => {
   state.capacity = false;
   state.blockouts = [];
   state.window = OPEN_DAY;
+  state.clientVisits = [];
   state.rpcResult = edited(["duration", "service"]);
   vi.spyOn(console, "warn").mockImplementation(() => {});
   vi.spyOn(console, "error").mockImplementation(() => {});
@@ -413,5 +416,43 @@ describe("editAppointmentAction soft buffer conflict", () => {
     state.rpcResult = { data: null, error: { code: "23P01", message: "x" } };
     expect(await editAppointmentAction(input)).toMatchObject({ ok: false, code: "conflict" });
     expect(await editAppointmentAction({ ...input, outsideAvailabilityConfirmed: true })).toMatchObject({ ok: false, code: "conflict" });
+  });
+});
+
+describe("editing onto a day the client is already booked", () => {
+  const other = { id: OTHER, starts_at: "2099-01-02T15:00:00.000Z", duration_minutes: 45, status: "confirmed", service: { name: "Laser" } };
+  const nextDay = { ...input, serviceId: SVC15, durationMinutes: 15, localDate: "2099-01-02" };
+
+  it("warns with both times before saving, and changes nothing", async () => {
+    state.clientVisits = [other];
+    expect(await editAppointmentAction(nextDay)).toMatchObject({
+      ok: false,
+      code: "same_day",
+      sameDay: {
+        localDate: "2099-01-02",
+        proposed: { startsAt: "2099-01-02T18:00:00.000Z", durationMinutes: 15 },
+        existing: [{ startsAt: "2099-01-02T15:00:00.000Z", durationMinutes: 45, serviceName: "Laser" }],
+      },
+    });
+    expect(editCalls()).toHaveLength(0);
+    expect(sessionReads).toEqual(["appointments"]);
+  });
+  it("saves a real repeat visit once staff keep both", async () => {
+    state.clientVisits = [other];
+    state.rpcResult = edited(["time"]);
+    const warned = await editAppointmentAction(nextDay);
+    if (warned.ok || warned.code !== "same_day") throw new Error("expected a warning");
+    expect(await editAppointmentAction({ ...nextDay, sameDayAck: warned.sameDay.ack })).toMatchObject({ ok: true });
+    expect(editCalls()).toHaveLength(1);
+  });
+  it("does not warn when the edit stays on the same day, even with another visit there", async () => {
+    state.clientVisits = [{ ...other, starts_at: "2099-01-01T15:00:00.000Z" }];
+    expect(await editAppointmentAction({ ...input, localTime: "14:00" })).toMatchObject({ ok: true });
+    expect(sessionReads).not.toContain("appointments");
+  });
+  it("does not count the appointment being edited or a cancelled visit", async () => {
+    state.clientVisits = [{ ...other, id: APPT }, { ...other, status: "cancelled" }];
+    state.rpcResult = edited(["time"]);
+    expect(await editAppointmentAction(nextDay)).toMatchObject({ ok: true });
   });
 });
