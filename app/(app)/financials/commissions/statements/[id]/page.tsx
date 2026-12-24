@@ -6,7 +6,7 @@ import { periodLabel } from "@/lib/commissions/periods";
 import { csvLink } from "@/lib/commissions/report";
 import { COMMISSIONS_PATH, money, PAID_BY_LABEL } from "@/lib/commissions/words";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
-import { RecordPayment, RemovePayment } from "../../forms";
+import { MarkPaid, RemovePayment } from "../../forms";
 import { loadOwnerPage } from "../../load";
 import { OwnerOnly } from "../../parts";
 import { StatementSheet } from "../../StatementSheet";
@@ -35,7 +35,7 @@ export default async function StatementPage({ params }: { params: Promise<{ id: 
           <p>You marked {money(s.payment.amount_cents, s.currency)} as paid on {formatLocalDateLabel(s.payment.paid_on)}, {PAID_BY_LABEL[s.payment.method].toLowerCase()}.</p>
           <RemovePayment payment={s.payment.id} />
         </div>
-      ) : s.due_cents > 0 ? <RecordPayment statement={s.id} today={source.today} amount={money(s.due_cents, s.currency)} />
+      ) : s.due_cents > 0 ? <MarkPaid key={s.id} statement={s.id} name={names.get(s.practitioner_id) ?? "Former practitioner"} label={periodLabel({ start: s.period_start, end: s.period_end })} today={source.today} amount={money(s.due_cents, s.currency)} />
         : <p className="text-sm text-fg-muted print:hidden">{s.due_cents < 0 ? "Nothing to pay. This amount comes off the next statement." : "Nothing to pay on this statement."}</p>}
       {later.length > 0 && (
         <div className="rounded-lg border border-line bg-surface p-4 text-sm text-fg print:hidden">

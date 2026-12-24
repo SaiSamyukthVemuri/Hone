@@ -29,7 +29,7 @@ export async function saveCommissionSettingsAction(input: SettingsInput): Promis
   return r.ok ? { ok: true } : r;
 }
 
-export type AgreementInput = { who: string | null; version: number; from: string; to: string | null; rules: Rule[]; request: string; confirmed: boolean };
+export type AgreementInput = { who: string | null; version: number; from: string; to: string | null; rules: Rule[]; request: string; confirmed: boolean; first?: boolean };
 export type Effect = { practitioner: string; visits: number; before: number; after: number; currency: "cad" | "usd" };
 export type AgreementOutcome = { ok: true } | { ok: false; error: string } | { ok: false; effects: Effect[] };
 
@@ -66,18 +66,27 @@ export async function saveAgreementAction(input: AgreementInput): Promise<Agreem
   if (input.to !== null && (!isDay(input.to) || input.to < input.from)) return { ok: false, error: "The end date must be on or after the start date." };
   if (!Array.isArray(input.rules)) return { ok: false, error: TRY_AGAIN };
   let effects: Effect[] = [];
+  let version = input.version;
   try {
     const problem = ruleProblems(input.rules)[0] ?? monthProblem(input.rules, input.from, input.to);
     if (problem) return { ok: false, error: problem };
-    const source = await loadSource(studio.id);
+    let source = await loadSource(studio.id);
+    if (!source && input.first === true) {
+      const on = await command((db) => db.rpc("save_commission_settings", { p_studio_id: studio.id, p_expected_revision: 0, p_enabled: true, p_tracks_from: input.from, p_period_kind: "month", p_period_anchor: "2024-01-01", p_practitioner_access: false }), "saved");
+      if (!on.ok) return on;
+      refresh();
+      source = await loadSource(studio.id);
+      version = Math.max(0, ...(source?.agreements ?? []).filter((a) => a.practitioner_id === input.who).map((a) => a.version));
+    }
     if (!source) return { ok: false, error: "Turn on commissions first." };
-    effects = effectsOf(source, { id: "next", practitioner_id: input.who, version: input.version + 1, effective_from: input.from, effective_to: input.to, rules: input.rules });
+    effects = effectsOf(source, { id: "next", practitioner_id: input.who, version: version + 1, effective_from: input.from, effective_to: input.to, rules: input.rules });
   } catch {
     return { ok: false, error: TRY_AGAIN };
   }
-  if (!input.confirmed && effects.length > 0) return { ok: false, effects };
+  // Constraint: the owner is asked before an amount already earned changes.
+  if (!input.confirmed && effects.some((e) => e.before !== 0)) return { ok: false, effects };
   const r = await command((db) => db.rpc("add_commission_agreement", {
-    p_studio_id: studio.id, p_practitioner_id: input.who, p_expected_version: input.version, p_effective_from: input.from, p_effective_to: input.to, p_rules: input.rules, p_recalculates: effects.length > 0, p_request_id: input.request,
+    p_studio_id: studio.id, p_practitioner_id: input.who, p_expected_version: version, p_effective_from: input.from, p_effective_to: input.to, p_rules: input.rules, p_recalculates: effects.length > 0, p_request_id: input.request,
   }), "saved");
   if (r.ok) refresh();
   return r.ok ? { ok: true } : r;
