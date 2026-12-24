@@ -9,6 +9,8 @@ export async function showOverview(page: Page, timeout = 20_000): Promise<void> 
     await expect(toggle).toHaveAttribute("aria-expanded", "true", { timeout: 1_000 });
   }).toPass({ timeout });
   await expect(page.getByTestId("dashboard-tiles")).toBeVisible({ timeout });
+  // The cards come with the answer to the press. Their places are there before it.
+  await expect(page.locator('[data-testid="dashboard-tiles"] [data-testid^="tile-"]').first()).toBeVisible({ timeout });
 }
 
 // Needs attention shows the few clients that matter most. The others, the notes about the list and the dismissed reminders wait behind

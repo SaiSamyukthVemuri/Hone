@@ -77,7 +77,10 @@ export function composedDashboardSource(): string {
   return (
     src.slice(0, open) +
     SECONDARY_STACK_SRC +
-    src.slice(close + BOUNDARY_CLOSE.length)
+    src.slice(close + BOUNDARY_CLOSE.length) +
+    // Headings the page places through a component of their own.
+    read("app/(app)/dashboard/birthdays-row.tsx") +
+    read("app/(app)/dashboard/attention-collapse.tsx")
   );
 }
 

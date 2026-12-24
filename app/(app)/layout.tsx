@@ -17,6 +17,7 @@ import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
 import { PageStudioGuard } from "@/components/page-studio-guard";
+import { ShowArrivedData } from "@/components/show-arrived-data";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
@@ -95,7 +96,7 @@ export default async function AppLayout({
       </Suspense>
       <SoundsProvider key={viewer} viewer={viewer} initial={soundPreferences} saveAction={saveSoundPreferencesAction}>
       <SignOutFlightProvider>
-      <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
+      <NotificationsProvider initialPersistedUnread={unreadPersisted} viewer={viewer} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white print:hidden dark:border-neutral-800 dark:bg-neutral-950">
         <div className="mx-auto flex max-w-[86rem] items-center justify-between gap-3 px-4 py-3 md:px-8">
@@ -179,14 +180,15 @@ export default async function AppLayout({
         </div>
       </header>
       </SearchProvider>
-      </NotificationsProvider>
-      </SignOutFlightProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
       {practitioner.role === "owner" && <OwnerFreeTimeNotice studioId={studio.id} />}
       <AppMain>{children}</AppMain>
+      </NotificationsProvider>
+      </SignOutFlightProvider>
       </SoundsProvider>
       <AppFooter />
       <SafeAnalytics />
+      <ShowArrivedData />
     </div>
   );
 }

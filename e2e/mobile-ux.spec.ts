@@ -706,6 +706,10 @@ test("mobile: shell, core pages, calendar touch safety", async ({
       desktopPage.getByRole("button", { name: /^Notifications/ }),
     ).toBeVisible();
 
+    // The figures at the foot of the overview are the plain text this step clicks to dismiss what is open.
+    // Opened first, because the open search list lies over the button.
+    await showOverview(desktopPage);
+
     // Global search: input visible, finds the client, page shortcut
     // works, Escape and outside click close the dropdown.
     const search = desktopPage.getByRole("searchbox", { name: "Search Hone" });
@@ -717,8 +721,6 @@ test("mobile: shell, core pages, calendar touch safety", async ({
     await expect(clientResult.first()).toBeVisible({ timeout: 15_000 });
     await desktopPage.keyboard.press("Escape");
     await expect(clientResult).toHaveCount(0);
-    // The figures at the foot of the overview are the plain text this step clicks to dismiss what is open.
-    await showOverview(desktopPage);
     // V2-A: a navigation result's subtitle is now the destination's own
     // description rather than the generic "Go to page".
     const gettingStarted = desktopPage.getByRole("link", {
@@ -967,9 +969,10 @@ for (const width of CARD_WIDTHS) {
       // 2. The complete time label stays on ONE line at every phone width.
       expect(m.timeLineBoxes).toBe(1);
 
-      // The due steps align with the client name. The opened part has no time beside it, so its links start at the card's edge.
+      // The due steps align with the client name, or start at the card's edge when the card is too narrow for them beside the time.
+      // The opened part has no time beside it, so its links start at the card's edge.
       // Each wrapped line can fit multiple controls.
-      expect(m.dueStepsX).toBeCloseTo(m.bodyX, 0);
+      expect(m.dueStepsX).toBeCloseTo(width < 390 ? m.timeX : m.bodyX, 0);
       expect(m.linksX).toBeCloseTo(m.timeX, 0);
       expect(m.actions.map(a => a.id)).toEqual(expect.arrayContaining(["today-chart", "today-row-toggle", "today-rebook", "today-consultation-notes"]));
       for (const a of m.actions) {
@@ -1101,6 +1104,7 @@ for (const width of HOSTILE_WIDTHS) {
         return {
           timeLineBoxes: rg.getClientRects().length,
           bodyX: +textCol.getBoundingClientRect().x.toFixed(1),
+          timeX: timeCell.getBoundingClientRect().x,
           acts,
           dueStepsX: contentX(dueSteps),
           cardRight: +card.right.toFixed(1),
@@ -1108,7 +1112,7 @@ for (const width of HOSTILE_WIDTHS) {
       });
       expect(geo).not.toBeNull();
       expect(geo!.timeLineBoxes, "time still one line").toBe(1);
-      expect(geo!.dueStepsX, "due steps aligned to body").toBeCloseTo(geo!.bodyX, 0);
+      expect(geo!.dueStepsX, "due steps under the name, or at the card's edge on a narrow phone").toBeCloseTo(width < 390 ? geo!.timeX : geo!.bodyX, 0);
       expect(geo!.acts.length).toBeGreaterThanOrEqual(4);
       for (const a of geo!.acts) {
         expect(a.x, "action inside its group").toBeGreaterThanOrEqual(a.groupX - 1);

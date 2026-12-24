@@ -17,6 +17,7 @@ export async function GET() {
         .eq("studio_id", identity.studio.id)
         .is("read_at", null)
         .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
         .limit(SUMMARY_MAX_IDS),
       identity.practitioner.role === "owner",
       identity.practitioner.id,

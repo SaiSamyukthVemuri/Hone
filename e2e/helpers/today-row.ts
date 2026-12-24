@@ -24,8 +24,12 @@ async function setVisit(row: Locator, open: "true" | "false", timeout: number): 
     if ((await toggle.getAttribute("aria-expanded")) !== open) await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", open, { timeout: 1_000 });
   }).toPass({ timeout });
+  // The browser stops the clock of an animation inside a closed part, so waiting for one there would never end.
   await row.evaluate(async (visit) => {
-    const moving = visit.getAnimations({ subtree: true }).filter((motion) => motion.effect?.getComputedTiming().iterations !== Infinity);
+    const moving = visit.getAnimations({ subtree: true }).filter((motion) => {
+      const effect = motion.effect as KeyframeEffect | null;
+      return effect?.getComputedTiming().iterations !== Infinity && effect?.target?.checkVisibility();
+    });
     await Promise.allSettled(moving.map((motion) => motion.finished));
   });
 }

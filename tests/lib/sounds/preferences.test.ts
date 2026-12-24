@@ -53,6 +53,13 @@ describe("sound preferences", () => {
     expect(readSoundPreferences(both, A)).toEqual(p);
     expect(readSoundPreferences(both, B).on).toBe(true);
   });
+  it("keep notifications quiet during treatment unless the person turned that off, also for choices saved before it existed", () => {
+    expect(readSoundPreferences({ sounds: { [A]: { on: true, volume: 60 } } }, A).quietInTreatment).toBe(true);
+    const off = withSoundPreferences({}, A, { ...defaultSoundPreferences(), quietInTreatment: false });
+    expect(off).toEqual({ sounds: { [A]: { quiet: false } } });
+    expect(readSoundPreferences(off, A).quietInTreatment).toBe(false);
+    expect(parseSoundPreferences({ ...defaultSoundPreferences(), quietInTreatment: undefined })?.quietInTreatment).toBe(true);
+  });
   it("save only what differs, so restoring the defaults removes the studio's entry", () => {
     expect(compactSoundPreferences(defaultSoundPreferences())).toEqual({});
     const on = withSoundPreferences({}, A, { ...defaultSoundPreferences(), on: true });

@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from "@playwright/test";
-import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
+import { getOwnerPractitionerId, seedConfirmedAppointment, seedE2eClient, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 
 const SUMMARY = "/api/notifications/summary";
@@ -133,6 +133,54 @@ test("off by default, saved per person, one sound across two tabs, and one share
   expect(owner.errors).toEqual([]);
 });
 
+test("during treatment nothing sounds, nothing is played later, and the notification still shows", async ({ browser }) => {
+  const seed = await seedE2eStudio();
+  const { page, errors } = await open(browser, seed.ownerEmail);
+  let asked = 0;
+  page.on("request", (r) => { if (r.url().includes("/api/sounds/treating")) asked++; });
+  await visit(page, "/settings/sounds");
+  const quiet = page.getByRole("switch", { name: "Mute notifications during treatment" });
+  await expect(quiet).toBeChecked();
+  await master(page).check();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  const { clientId } = await seedE2eClient(seed);
+  const ownerId = await getOwnerPractitionerId(seed.studioId);
+  const visitId = await seedConfirmedAppointment(seed.studioId, ownerId, clientId, new Date(Date.now() - 600_000).toISOString(), new Date(Date.now() + 3_000_000).toISOString());
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "a visit on the calendar alone is not treatment").toBe(1);
+
+  await sql("insert into public.sessions (studio_id, client_id, practitioner_id, performed_by_practitioner_id, modality, appointment_id) values ($1,$2,$3,$3,'electrolysis',$4)", [seed.studioId, clientId, ownerId, visitId]);
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "quiet while the chart is open").toBe(1);
+  await expect(bell(page)).toHaveAttribute("aria-label", "Notifications, 2 unread");
+  expect(asked, "one question for each sound").toBe(2);
+
+  await sql("update public.sessions set chart_completed_at = now(), chart_completed_by = practitioner_id where appointment_id = $1", [visitId]);
+  await poll(page);
+  expect(await starts(page), "not played afterwards").toBe(1);
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "sounds again once the chart is finished").toBe(2);
+
+  await sql("update public.sessions set chart_completed_at = null, chart_completed_by = null where appointment_id = $1", [visitId]);
+  await page.route("**/api/sounds/treating", (route) => route.abort());
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "an unknown answer plays as normal").toBe(3);
+  await page.unroute("**/api/sounds/treating");
+
+  await quiet.uncheck();
+  await expect(page.getByText("Saved", { exact: true })).toBeVisible();
+  await booking(seed.studioId);
+  await poll(page);
+  expect(await starts(page), "the person's own choice").toBe(4);
+  await page.reload();
+  await expect(quiet).not.toBeChecked();
+  expect(errors).toEqual([]);
+});
+
 test("muting stops the sound that is playing; a failed save says so; phone and tablet fit", async ({ browser }) => {
   const seed = await seedE2eStudio();
   const { page, errors } = await open(browser, seed.ownerEmail);
@@ -167,7 +215,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
   const unreadRows = async () => Number((await sql<{ n: string }>("select count(*)::text as n from public.practitioner_notifications where studio_id=$1 and read_at is null", [seed.studioId]))[0].n);
   await visit(page, "/clients");
   await openPanel(page);
-  await expect(panel(page).getByText("No notifications yet.")).toBeVisible();
+  await expect(panel(page).getByText("You're all caught up.")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("panel-empty.png") });
   await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
@@ -181,7 +229,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
   await page.keyboard.press("Tab");
   await bell(page).focus();
   await page.keyboard.press("Enter");
-  await expect(panel(page).getByRole("listitem")).toHaveCount(8);
+  await expect(panel(page).getByRole("listitem")).toHaveCount(10);
   await expect(panel(page).getByRole("listitem").first()).toContainText("New booking 1");
   expect(await unreadRows(), "opening reads nothing").toBe(10);
   await page.keyboard.press("Tab");
@@ -193,7 +241,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
     await page.setViewportSize({ width, height });
     await visit(page, "/clients");
     await openPanel(page);
-    await expect(panel(page).getByRole("listitem")).toHaveCount(8);
+    await expect(panel(page).getByRole("listitem")).toHaveCount(10);
     await page.waitForTimeout(300);
     const box = (await panel(page).boundingBox())!;
     expect(box.x, `left edge at ${width}`).toBeGreaterThanOrEqual(0);
@@ -211,7 +259,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
   await panel(page).getByRole("button", { name: "Mark all as read" }).click();
   await expect(bell(page)).toHaveAccessibleName("Notifications");
   expect(await unreadRows()).toBe(0);
-  await expect(panel(page).getByText("Unread.")).toHaveCount(0);
+  await expect(panel(page).getByText("You're all caught up.")).toBeVisible();
   await panel(page).getByRole("link", { name: "View all notifications" }).click();
   await expect(page).toHaveURL(/\/notifications$/);
   await expect(panel(page)).toHaveCount(0);

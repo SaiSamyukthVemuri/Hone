@@ -1,4 +1,4 @@
-import { WAITLIST_ARCHIVED_PATH, WAITLIST_PATH, WAITLIST_RELEASED_PATH, WAITLIST_REPLIES_PATH } from "@/lib/waitlist/paths";
+import { WAITLIST_ARCHIVED_PATH, WAITLIST_PATH, WAITLIST_RELEASED_PATH, WAITLIST_REPLIES_PATH, WAITLIST_SECTION_PAGE_SIZE as SECTION_PAGE_SIZE } from "@/lib/waitlist/paths";
 import { LazyDetails } from "@/components/waitlist/lazy-details";
 import { InviteComposer } from "@/components/waitlist/invite-composer";
 import { allowanceHeadline } from "@/lib/waitlist/consultation-capacity";
@@ -106,8 +106,6 @@ import { ErrorState } from "@/components/ui/feedback-state";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
 const EXPIRY_SUMMARY_PAGE = 1000;
-
-const SECTION_PAGE_SIZE = 100;
 
 const QUEUE_PATH = WAITLIST_PATH;
 

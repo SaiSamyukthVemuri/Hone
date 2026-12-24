@@ -11,41 +11,50 @@ export function NotificationsBell({ unread: serverUnread }: { unread: number }) 
   const live = useNotificationsLive();
   const unread = live ? live.unread : serverUnread;
   const pathname = usePathname();
-  const [openedOn, setOpenedOn] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const leaving = useRef(false);
   const root = useRef<HTMLDivElement>(null);
   const button = useRef<HTMLButtonElement>(null);
-  const open = openedOn !== null && openedOn === pathname;
 
   useEffect(() => {
     if (!open) return;
     function onKeyDown(e: KeyboardEvent) {
       if (e.key !== "Escape") return;
-      setOpenedOn(null);
+      setOpen(false);
       button.current?.focus();
     }
     function onPointerDown(e: PointerEvent) {
-      if (!root.current?.contains(e.target as Node)) setOpenedOn(null);
+      if (!root.current?.contains(e.target as Node)) setOpen(false);
     }
+    const onHistory = () => setOpen(false);
     window.addEventListener("keydown", onKeyDown);
     window.addEventListener("pointerdown", onPointerDown);
+    window.addEventListener("popstate", onHistory);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("popstate", onHistory);
     };
   }, [open]);
 
-  useEffect(() => setOpenedOn(null), [pathname]);
+  useEffect(() => {
+    // Constraint: a slow navigation begun before this opening must not close it when it lands.
+    if (leaving.current) setOpen(false);
+    leaving.current = false;
+  }, [pathname]);
 
   return (
     <div
       ref={root}
       className="shrink-0 sm:relative"
       onBlur={(e) => {
-        if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget as Node)) setOpenedOn(null);
+        if (open && e.relatedTarget && !root.current?.contains(e.relatedTarget as Node)) setOpen(false);
       }}
       onClick={(e) => {
         const link = (e.target as Element).closest("a");
-        if (link && link.pathname === pathname) setOpenedOn(null);
+        if (!link) return;
+        leaving.current = true;
+        if (link.pathname === pathname) setOpen(false);
       }}
     >
       <button
@@ -56,7 +65,10 @@ export function NotificationsBell({ unread: serverUnread }: { unread: number }) 
         aria-expanded={open}
         aria-controls={open ? "notifications-panel" : undefined}
         data-testid="nav-notifications"
-        onClick={() => setOpenedOn(open ? null : pathname)}
+        onClick={() => {
+          leaving.current = false;
+          setOpen(!open);
+        }}
         className={cx("relative flex min-h-[44px] min-w-[44px] items-center justify-center rounded-md", NAV_ROW_FEEDBACK)}
       >
         <svg
@@ -81,7 +93,7 @@ export function NotificationsBell({ unread: serverUnread }: { unread: number }) 
           </span>
         )}
       </button>
-      <Presence>{open && <NotificationsPanel live={live} />}</Presence>
+      <Presence>{open && <NotificationsPanel live={live} onOpenHere={() => setOpen(false)} />}</Presence>
     </div>
   );
 }

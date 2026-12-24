@@ -5,64 +5,99 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
 import { QuickMute } from "@/components/sounds/quick-mute";
 import { Button, buttonClasses } from "@/components/ui/button";
-import { INTERACTIVE_ROW, cx } from "@/components/ui/control-base";
+import { NAV_ROW_FOCUS, cx } from "@/components/ui/control-base";
 import { DataDot } from "@/components/ui/data-dot";
+import { SectionLabel } from "@/components/ui/section-label";
 import { Skeleton } from "@/components/ui/skeleton";
-import { parseRecent, type RecentNotification } from "@/lib/notifications/recent";
+import { classifyProbeStatus } from "@/lib/notifications/live-poller";
+import { UNREAD_MAX, parseBellFeed, type BellFeed, type UnreadNotification } from "@/lib/notifications/recent";
 import { markAllNotificationsAsReadAction } from "./notifications/actions";
+import { MarkReadButton } from "./notifications/MarkReadButton";
 import { OpenNotificationLink } from "./notifications/OpenNotificationLink";
+import { useMarkRead } from "./notifications/use-mark-read";
 import type { NotificationsLive } from "./NotificationsProvider";
 
-type Recent = { state: "loading" } | { state: "failed" } | { state: "ready"; items: RecentNotification[] };
+type Feed = { state: "loading" } | { state: "failed"; refused?: boolean } | ({ state: "ready" } & BellFeed);
 
-async function loadRecent(signal: AbortSignal): Promise<Recent> {
+const ALERTS_SHOWN = 3;
+
+const RETRY_MS = 10_000;
+
+async function loadFeed(signal: AbortSignal): Promise<Feed> {
   try {
     const res = await fetch("/api/notifications/recent", { cache: "no-store", credentials: "same-origin", redirect: "manual", signal });
-    const items = res.ok ? parseRecent(await res.json()) : null;
-    return items ? { state: "ready", items } : { state: "failed" };
+    const answer = classifyProbeStatus(res.status, res.type);
+    if (answer !== "ok") return { state: "failed", refused: answer !== "transient" };
+    const feed = parseBellFeed(await res.json());
+    return feed ? { state: "ready", ...feed } : { state: "failed" };
   } catch {
     return { state: "failed" };
   }
 }
 
-export function NotificationsPanel({ live }: { live: NotificationsLive | null }) {
-  const [recent, setRecent] = useState<Recent>({ state: "loading" });
+export function NotificationsPanel({ live, onOpenHere }: { live: NotificationsLive | null; onOpenHere: () => void }) {
+  const [feed, setFeed] = useState<Feed>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
   const [markFailed, setMarkFailed] = useState(false);
   const [marking, startMarking] = useTransition();
   const panel = useRef<HTMLDivElement>(null);
   const persisted = live?.persistedUnread ?? 0;
+  const newest = live?.newest;
   const overdue = (live?.unread ?? 0) - persisted;
+  const markRead = useMarkRead();
+  const unread = feed.state === "ready" ? feed.items.filter((n) => !live?.isRead(n.id)) : [];
+  const latest = useRef(live);
+  latest.current = live;
 
   useEffect(() => panel.current?.focus({ preventScroll: true }), []);
 
   useEffect(() => {
     const request = new AbortController();
-    void loadRecent(request.signal).then((next) => {
+    let again: ReturnType<typeof setTimeout> | undefined;
+    void loadFeed(request.signal).then((next) => {
       if (request.signal.aborted) return;
-      setRecent((shown) => (next.state === "failed" && shown.state === "ready" ? shown : next));
+      const isRead = (id: string) => latest.current?.isRead(id) ?? false;
+      setFeed((shown) => (next.state === "failed" && shown.state === "ready" && shown.items.some((n) => !isRead(n.id)) ? shown : next));
+      if (next.state === "failed" && !next.refused) again = setTimeout(() => setAttempt((n) => n + 1), RETRY_MS);
+      if (next.state !== "ready" || next.items.length >= UNREAD_MAX) return;
+      if (next.items.filter((n) => !isRead(n.id)).length !== (latest.current?.persistedUnread ?? 0)) latest.current?.sync();
     });
-    return () => request.abort();
-  }, [persisted, attempt]);
+    return () => {
+      clearTimeout(again);
+      request.abort();
+    };
+  }, [persisted, newest, attempt]);
 
   const retry = useCallback(() => {
-    setRecent({ state: "loading" });
+    setFeed({ state: "loading" });
     setAttempt((n) => n + 1);
     panel.current?.focus({ preventScroll: true });
   }, []);
 
+  const settled = (ok: boolean) => {
+    setMarkFailed(!ok);
+    setAttempt((n) => n + 1);
+  };
+
+  const markOne = async (id: string) => {
+    setMarkFailed(false);
+    panel.current?.focus({ preventScroll: true });
+    settled(await markRead(id));
+  };
+
   const markAll = () =>
     startMarking(async () => {
       setMarkFailed(false);
-      const result = await markAllNotificationsAsReadAction().catch(() => ({ ok: false as const }));
-      startMarking(() => {
-        if (!result.ok) return setMarkFailed(true);
-        setAttempt((n) => n + 1);
-        panel.current?.focus({ preventScroll: true });
-      });
+      panel.current?.focus({ preventScroll: true });
+      const save = () => markAllNotificationsAsReadAction(unread[0].created_at);
+      const saving = live ? live.saveRead({ ids: unread.map((n) => n.id), all: true, save }) : save();
+      const ok = await saving.then((result) => result.ok, () => false);
+      startMarking(() => settled(ok));
     });
 
-  const canMark = persisted > 0 || (recent.state === "ready" && recent.items.some((n) => n.unread));
+  const alerts = feed.state === "ready" ? feed.alerts : null;
+  const alertsShown = alerts?.slice(0, ALERTS_SHOWN) ?? [];
+  const alertsLeft = (alerts?.length ?? overdue) - alertsShown.length;
 
   return (
     <div
@@ -78,31 +113,44 @@ export function NotificationsPanel({ live }: { live: NotificationsLive | null })
     >
       <div className="flex flex-wrap items-center gap-x-1 border-b border-line py-1 pl-4 pr-1">
         <h2 className="mr-auto font-semibold">Notifications</h2>
-        {canMark ? <Button type="button" variant="quiet" size="sm" pending={marking} onClick={markAll}>Mark all as read</Button> : null}
+        {unread.length > 0 ? <Button type="button" variant="quiet" size="sm" pending={marking} onClick={markAll}>Mark all as read</Button> : null}
         <QuickMute />
         {markFailed ? <p role="alert" className="order-last basis-full pb-1 text-xs text-danger-fg">Not marked as read. Try again.</p> : null}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-busy={recent.state === "loading"}>
-        {overdue > 0 ? (
-          <PendingLink href="/notifications" pendingLabel="Opening Notifications…" className={cx("flex min-h-11 items-center border-b border-line px-4 py-2 font-medium", INTERACTIVE_ROW)}>
-            {overdue === 1 ? "1 disinfectant date is overdue" : `${overdue} disinfectant dates are overdue`}
-          </PendingLink>
+      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" aria-busy={feed.state === "loading"}>
+        {alertsShown.length > 0 || alertsLeft > 0 ? (
+          <section aria-label="Safety alerts" className="border-b border-line bg-warning-surface pt-2 text-warning-fg">
+            <div className="flex flex-wrap items-baseline justify-between gap-x-3 px-4">
+              <SectionLabel as="h3" tone="inherit">Safety alerts</SectionLabel>
+              <span className="text-xs">Shown until resolved</span>
+            </div>
+            <ul>
+              {alertsShown.map((a) => <li key={a.id}><PendingLink href={a.href} pendingLabel="Opening the record…" className={ALERT_ROW}>{a.text}</PendingLink></li>)}
+              {alertsLeft > 0 ? (
+                <li>
+                  <PendingLink href="/notifications" pendingLabel="Opening Notifications…" className={ALERT_ROW}>
+                    {`${alertsLeft} ${alertsShown.length > 0 ? "more " : ""}disinfectant ${alertsLeft === 1 ? "date is" : "dates are"} due`}
+                  </PendingLink>
+                </li>
+              ) : null}
+            </ul>
+          </section>
         ) : null}
-        {recent.state === "loading" ? (
+        {feed.state === "loading" ? (
           <div role="status" className="flex flex-col gap-5 px-4 py-4">
             <span className="sr-only">Loading notifications</span>
             {[0, 1, 2, 3].map((n) => <div key={n} className="flex flex-col gap-2"><Skeleton className="h-4 w-3/4" /><Skeleton className="h-3 w-1/3" /></div>)}
           </div>
-        ) : recent.state === "failed" ? (
+        ) : feed.state === "failed" ? (
           <div role="alert" className="flex flex-col items-start gap-2 px-4 py-4">
             <p>Notifications did not load.</p>
             <button type="button" onClick={retry} className={buttonClasses({ variant: "secondary", size: "sm" })}>Try again</button>
           </div>
-        ) : recent.items.length === 0 ? (
-          <p className="px-4 py-6 text-fg-muted">No notifications yet.</p>
+        ) : unread.length === 0 ? (
+          <p role="status" className="px-4 py-6 text-fg-muted">You&apos;re all caught up.</p>
         ) : (
           <ul className="divide-y divide-line">
-            {recent.items.map((n) => <Row key={n.id} notification={n} />)}
+            {unread.map((n) => <Row key={n.id} notification={n} onOpenHere={onOpenHere} onMarkRead={() => void markOne(n.id)} />)}
           </ul>
         )}
       </div>
@@ -114,21 +162,21 @@ export function NotificationsPanel({ live }: { live: NotificationsLive | null })
   );
 }
 
-function Row({ notification: n }: { notification: RecentNotification }) {
-  const inner = (
-    <>
-      <span className={cx("flex items-baseline gap-2", n.unread && "font-semibold")}>
-        {n.unread ? <><span className="sr-only">Unread. </span><DataDot tone="result" className="shrink-0" /></> : null}
-        <span className="min-w-0 break-words">{n.title}</span>
-      </span>
-      {n.body ? <span className="line-clamp-2 break-words text-fg-muted">{n.body}</span> : null}
-      <FormattedDateTime iso={n.created_at} className="text-xs text-fg-muted" />
-    </>
-  );
-  const row = "flex min-h-11 flex-col gap-0.5 px-4 py-2.5";
+const ALERT_ROW = cx("flex min-h-11 items-center px-4 py-2 font-medium underline-offset-4 hover:underline", NAV_ROW_FOCUS);
+
+function Row({ notification: n, onOpenHere, onMarkRead }: { notification: UnreadNotification; onOpenHere: () => void; onMarkRead: () => void }) {
   return (
-    <li>
-      {n.href ? <OpenNotificationLink id={n.id} href={n.href} unread={n.unread} className={cx(row, INTERACTIVE_ROW)}>{inner}</OpenNotificationLink> : <div className={row}>{inner}</div>}
+    <li className="flex">
+      <OpenNotificationLink id={n.id} unread onOpenHere={onOpenHere} className="min-h-11 py-2.5 pl-4 pr-2">
+        <span className="flex items-baseline gap-2 font-semibold">
+          <span className="sr-only">Unread. </span>
+          <DataDot tone="result" className="shrink-0" />
+          <span className="min-w-0 break-words">{n.title}</span>
+        </span>
+        {n.body ? <span className="line-clamp-2 break-words text-fg-muted">{n.body}</span> : null}
+        <FormattedDateTime iso={n.created_at} className="text-xs text-fg-muted" />
+      </OpenNotificationLink>
+      <MarkReadButton title={n.title} onPress={onMarkRead} />
     </li>
   );
 }

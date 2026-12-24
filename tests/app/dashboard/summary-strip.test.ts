@@ -134,21 +134,22 @@ describe("panel headers share one top edge (fidelity B)", () => {
   const page = DASHBOARD_WITH_ROWS;
   const heading = readFileSync("app/(app)/dashboard/today-controls.tsx", "utf8");
   const today = readFileSync("app/(app)/dashboard/today-section.tsx", "utf8");
-  it("both column header rows have the same minimum height; the Needs attention header is its title alone", () => {
-    expect(page).toMatch(/<div className="flex min-h-\[44px\] flex-none[^"]*panel:border-b panel:border-line panel:py-2">\s*<h2 id="needs-attention-heading"/);
+  const attention = readFileSync("app/(app)/dashboard/attention-collapse.tsx", "utf8");
+  it("both column header rows have the same minimum height; the Needs attention header is its title and one control", () => {
+    expect(attention).toMatch(/"flex min-h-\[44px\] flex-none[\s\S]{0,220}panel:border-b panel:border-line[\s\S]{0,40}>\s*<h2 id="needs-attention-heading"/);
+    expect(attention.match(/<button/g)).toHaveLength(1);
     expect(heading).toMatch(/data-testid="today-heading" className="[^"]*panel:min-h-\[44px\] panel:flex-none[^"]*panel:border-b panel:border-line[^"]*panel:py-2"/);
-    expect(page).toMatch(/<h2 id="needs-attention-heading"[\s\S]{0,200}<\/h2>\s*<\/div>\s*<PanelScroller/);
   });
   it("the day buttons stand after a title that takes all the room left, so they stay under the pointer from day to day", () => {
     expect(heading).toMatch(/className="grid min-w-0 flex-1 basis-20 items-center">\s*<div className="[^"]*">\s*\{title\}\s*[\s\S]*?<\/div>\s*\{dayNavigation\}/);
   });
   it("both panels take their height from one rule and scroll their own list under the header", () => {
-    expect(page).toMatch(/<section id="needs-attention"[^>]*PANEL_HEIGHT/);
+    expect(attention).toMatch(/<section\s+id="needs-attention"[\s\S]*?PANEL_HEIGHT[\s\S]*?<h2/);
     expect(today).toMatch(/<section id="appointments"[^>]*PANEL_HEIGHT/);
-    expect(page).toMatch(/<\/div>\s*<PanelScroller testId="needs-attention-scroll"/);
+    expect(page).toMatch(/<AttentionPanel [^\n]*>\s*<PanelScroller testId="needs-attention-scroll"/);
     expect(heading).toMatch(/<PanelScroller testId=\{TODAY_LIST_ID\}/);
     const rule = readFileSync("app/(app)/dashboard/panel-height.ts", "utf8");
-    expect(rule).toContain('"panel:max-h-[clamp(550px,calc(100dvh-12rem),700px)]"');
+    expect(rule).toContain('"panel:max-h-[clamp(550px,calc(100dvh-var(--above-panels,12rem)),700px)]"');
   });
 });
 
@@ -162,31 +163,22 @@ describe("Practice snapshot is one integrated card (fidelity E)", () => {
     expect(stack).toMatch(/<PracticeSnapshot[\s\S]{0,400}\{capacityLink\}[\s\S]{0,40}<\/PracticeSnapshot>/);
   });
   it("stays owner-only and keeps the existing metric definitions (no new read or card)", () => {
-    expect(DASHBOARD_WITH_ROWS).toMatch(/<OverviewPart part="more"[^>]*>\s*\{!isOwner \? birthdaysCard : /);
+    expect(DASHBOARD_WITH_ROWS).toMatch(/<OverviewPart part="more"[^>]*>\s*\{!isOwner \? null : /);
     expect(stack).toMatch(/\{practiceMetrics && \(\s*<PracticeSnapshot/);
     expect(stack).toMatch(/\{!practiceMetrics && capacityLink\}/);
   });
 });
 
-describe("Under the panels: Practice snapshot first, then birthdays (owner, 22 Dec 2026)", () => {
+describe("Birthdays under the greeting, the snapshot under the panels (owner, 24 Dec 2026)", () => {
   const page = DASHBOARD_WITH_ROWS;
   const stack = readFileSync("app/(app)/dashboard/secondary-stack.tsx", "utf8");
-  it("the header spans both columns, the work of the day comes first, and birthdays follow the snapshot", () => {
+  it("the header and the birthdays span both columns, then the work of the day, then the snapshot", () => {
     expect(page).toMatch(/lg:order-first lg:col-span-2/);
-    const below = stack.slice(stack.indexOf("export async function SecondaryStack("));
-    expect(below.indexOf("<PracticeSnapshot")).toBeGreaterThan(-1);
-    expect(below.indexOf("<PracticeSnapshot")).toBeLessThan(below.indexOf("{birthdays}"));
-    expect(below.indexOf("{birthdays}")).toBeLessThan(below.indexOf('data-testid="dashboard-lower-row"'));
-    const grid = page.indexOf("lg:grid-cols-[minmax(0,1.8fr)_minmax(0,1fr)]");
-    expect(grid).toBeGreaterThan(-1);
-    const greeting = page.indexOf("<DashboardGreeting");
-    const appts = page.indexOf("<TodaySection");
-    const needs = page.indexOf('id="needs-attention-heading"');
-    const birthdays = page.indexOf("birthdays={birthdaysCard}");
-    expect(grid).toBeLessThan(greeting);
-    expect(greeting).toBeLessThan(appts);
-    expect(appts).toBeLessThan(needs);
-    expect(needs).toBeLessThan(birthdays);
+    expect(readFileSync("app/(app)/dashboard/birthdays-row.tsx", "utf8")).toMatch(/lg:order-first lg:col-span-2/);
+    const order = ["<DashboardPanels ", "<DashboardGreeting", "<BirthdaysPlace ", "<TodaySection", "<AttentionPanel ", "</DashboardPanels>", '<OverviewPart part="more"'].map((marker) => page.indexOf(marker));
+    expect(order[0]).toBeGreaterThan(-1);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    expect(stack.slice(stack.indexOf("export async function SecondaryStack(")).toLowerCase()).not.toContain("birthday");
   });
   it("onboarding still precedes Today and spans both columns", () => {
     expect(page).toMatch(/lg:col-span-2[\s\S]{0,80}<OnboardingSurface/);
@@ -283,7 +275,7 @@ describe("lower row: Charting and the booking card, moved not duplicated (fideli
   it("the studio-wide charting card is for owners only", () => {
     expect(row).toMatch(/\{practiceMetrics && <ChartedWithin24hCard/);
     expect(DASHBOARD_WITH_ROWS.match(/<SecondaryStack\s/g)).toHaveLength(1);
-    expect(DASHBOARD_WITH_ROWS).toMatch(/\{!isOwner \? birthdaysCard : [\s\S]{0,260}<SecondaryStack\s/);
+    expect(DASHBOARD_WITH_ROWS).toMatch(/\{!isOwner \? null : [\s\S]{0,260}<SecondaryStack\s/);
   });
   it("a practitioner's own charting figure is shown once, in the tiles, and is read only for them", () => {
     const page = DASHBOARD_WITH_ROWS;
@@ -292,8 +284,8 @@ describe("lower row: Charting and the booking card, moved not duplicated (fideli
     expect(page).toMatch(/<PractitionerTiles [^\n]*charting=\{personalChartingPromise\}/);
     expect(stack).not.toMatch(/personalCharting|Your charting/);
   });
-  it("everything below the tiles, Today, Needs attention and birthdays is the owner's, so a practitioner waits for no empty placeholder", () => {
+  it("everything below the tiles, Today and Needs attention is the owner's, so a practitioner waits for no empty placeholder", () => {
     const page = DASHBOARD_WITH_ROWS;
-    expect(page).toMatch(/\{!isOwner \? birthdaysCard : !overviewOpen \? <SecondaryStackSkeleton \/> : \(\s*<Suspense[^>]*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\s[\s\S]*?<\/Suspense>\s*\)\}/);
+    expect(page).toMatch(/\{!isOwner \? null : !overviewOpen \? <SecondaryStackSkeleton \/> : \(\s*<Suspense[^>]*fallback=\{<SecondaryStackSkeleton \/>\}\s*>\s*<SecondaryStack\s[\s\S]*?<\/Suspense>\s*\)\}/);
   });
 });

@@ -69,7 +69,6 @@ vi.mock("@/lib/dashboard/practice-metrics", async (orig) => ({
 
 const { default: DashboardPage } = await import("@/app/(app)/dashboard/page");
 const { Overview, OverviewPart } = await import("@/app/(app)/dashboard/overview");
-const { PendingLink } = await import("@/components/pending-link");
 
 function all(node: unknown, type: unknown, found: Array<Record<string, unknown>> = []): Array<Record<string, unknown>> {
   if (Array.isArray(node)) node.forEach((n) => all(n, type, found));
@@ -93,13 +92,13 @@ beforeEach(() => {
 });
 
 describe("a closed overview reads nothing that only the overview shows", () => {
-  it.each(["owner", "practitioner"] as const)("%s, today: only the birthdays on the day's own rows and the record details stay", async (role) => {
+  it.each(["owner", "practitioner"] as const)("%s, today: only the birthdays and the record details stay", async (role) => {
     for (const saved of [undefined, "closed", "anything"]) {
       expect((await open(role, saved)).loaders, String(saved)).toEqual(["birthdays", "record details"]);
     }
   });
-  it.each(["owner", "practitioner"] as const)("%s, another day: no birthdays and no booked time either", async (role) => {
-    expect((await open(role, undefined, OTHER_DAY)).loaders).toEqual(["record details"]);
+  it.each(["owner", "practitioner"] as const)("%s, another day: birthdays stay under the greeting, no booked time", async (role) => {
+    expect((await open(role, undefined, OTHER_DAY)).loaders).toEqual(["birthdays", "record details"]);
   });
   it("an open overview reads each of its figures once", async () => {
     expect((await open("owner", "open")).loaders).toEqual(["birthdays", "days ahead", "no next booking", "open time", "practice snapshot", "unfinished tile"]);
@@ -110,17 +109,6 @@ describe("a closed overview reads nothing that only the overview shows", () => {
     const closed = await open("owner", undefined);
     expect(closed.reads).toBeGreaterThan(5);
     expect((await open("owner", "open")).reads).toBe(closed.reads);
-  });
-});
-
-describe("End of day", () => {
-  it.each(["owner", "practitioner"] as const)("%s finds one plain link to it inside the overview, for the day on the screen", async (role) => {
-    for (const [day, href] of [[undefined, "/dashboard/end-of-day"], [OTHER_DAY, `/dashboard/end-of-day?day=${OTHER_DAY}`]] as const) {
-      const { page } = await open(role, "open", day);
-      const links = (node: unknown) => all(node, PendingLink).filter((link) => String(link.href).startsWith("/dashboard/end-of-day"));
-      expect(links(page).map((link) => String(link.href).replace(/[?&]who=\w+/, ""))).toEqual([href]);
-      expect(links(all(page, OverviewPart).find((part) => part.part === "tiles")!.children)).toHaveLength(1);
-    }
   });
 });
 

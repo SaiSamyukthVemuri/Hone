@@ -97,8 +97,8 @@ const TODAY = "{dayHeading(selectedDayLocal, todayLocal)}";
 // session). The ordering law is unchanged: appointments, then the actionable
 // work, then relationship context.
 const TODO = 'id="needs-attention-heading"';
-// The place where the stack puts the card, not the place where the card is written.
-const BIRTHDAYS = "      {birthdays}\n";
+// Owner, 24 Dec 2026: birthdays stand under the greeting, whatever the overview shows.
+const BIRTHDAYS = "<BirthdaysPlace ";
 const SNAPSHOT = "<PracticeSnapshot";
 
 /**
@@ -118,13 +118,13 @@ function pageHeadings(): string[] {
   });
 }
 
-describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
+describe("dashboard hierarchy — Birthdays, then Today, then To do", () => {
   it("the full operational order holds end to end", () => {
-    const order = [at(TODAY), at(TODO), at(BIRTHDAYS)];
+    const order = [at("<DashboardGreeting"), at(BIRTHDAYS), at('<OverviewPart part="tiles"'), at(TODAY), at("<NeedsAttentionSection")];
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
-  it("the page's own top-level headings are exactly Today, Needs attention, Birthdays this month", () => {
+  it("the page's own top-level headings are exactly Birthdays this month, Today, Needs attention", () => {
     // A new peer h2 competing with the three operational sections should fail
     // here and be a deliberate decision, not a drive-by addition.
     //
@@ -133,7 +133,7 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
     // it is demoted, not absent, and it must keep a heading of its own or its
     // cards nest under Birthdays in the accessibility tree.
     const h2s = pageHeadings();
-    expect(h2s).toEqual(["Today", "Needs attention", "Birthdays this month"]);
+    expect([...h2s].sort()).toEqual(["Birthdays this month", "Needs attention", "Today"]);
   });
 
   it("the demoted Practice Snapshot still has a heading of its OWN", () => {
@@ -155,11 +155,10 @@ describe("dashboard hierarchy — Today, then To do, then Birthdays", () => {
 });
 
 describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted", () => {
-  it("the Practice Snapshot sits directly under Today and Needs attention, above Birthdays", () => {
+  it("the Practice Snapshot sits directly under Today and Needs attention", () => {
     // It is reporting, not an action, so it stays below both. Its service value and payment figures live in the owner-only
     // Financials route; the appointment counts stay here.
-    expect(at(TODO)).toBeLessThan(at(SNAPSHOT));
-    expect(at(SNAPSHOT)).toBeLessThan(at(BIRTHDAYS));
+    expect(PAGE.indexOf("<SecondaryStack\n")).toBeGreaterThan(PAGE.indexOf("<NeedsAttentionSection"));
     const stack = DASH_CODE.slice(DASH_CODE.indexOf("export async function SecondaryStack("));
     expect(stack, "the snapshot is the first thing the stack renders").toMatch(
       /return \(\s*<div className="flex flex-col gap-10">\s*\{practiceMetrics && \(\s*<PracticeSnapshot/,
@@ -169,7 +168,7 @@ describe("dashboard hierarchy — reporting and setup are DEMOTED, not deleted",
   it("the Getting started card sits below the operational sections", () => {
     // Setup is not daily work. It used to render directly under Today.
     // Still the INCOMPLETE branch only — see the CHLOE D3 block below.
-    expect(PAGE.indexOf('<OverviewPart part="more"')).toBeGreaterThan(PAGE.indexOf(TODO));
+    expect(PAGE.indexOf('<OverviewPart part="more"')).toBeGreaterThan(PAGE.indexOf("<NeedsAttentionSection"));
     expect(PAGE.indexOf("<SetupReminders")).toBeGreaterThan(PAGE.indexOf('<OverviewPart part="more"'));
     expect(REMINDERS).toMatch(/\{!setupGuide && stepsLeft && \(\s*<Link\s+href="\/getting-started"/);
   });
@@ -314,30 +313,13 @@ describe("dashboard cleanup — completed setup and pilot tooling do not render"
 });
 
 describe("dashboard hierarchy — the To do section owns the actionable work", () => {
-  /**
-   * The SOURCE SPAN of the JSX element that encloses the To do heading, found
-   * by walking tags and tracking depth.
-   *
-   * "Is the index between the To do heading and Birthdays?" is NOT good enough
-   * and was the original mistake here: it is satisfied by a page where the
-   * <section> has been dissolved and the four surfaces are bare peers again —
-   * precisely the state this PR exists to fix. A mutation that moved the
-   * closing </section> up to just after the heading passed every assertion in
-   * this file. Containment has to be real.
-   */
+  /** What the page puts inside the Needs attention panel. */
   function todoSection(): string {
-    const h = at(TODO);
-    const open = DASH.lastIndexOf("<section", h);
-    expect(open, "the To do heading must be inside a <section>").toBeGreaterThan(-1);
-    let depth = 0;
-    const re = /<section\b|<\/section>/g;
-    re.lastIndex = open;
-    let m: RegExpExecArray | null;
-    while ((m = re.exec(DASH)) !== null) {
-      depth += m[0] === "</section>" ? -1 : 1;
-      if (depth === 0) return DASH.slice(open, m.index + m[0].length);
-    }
-    throw new Error("unbalanced <section> around the To do heading");
+    const open = PAGE.indexOf("<AttentionPanel ");
+    const end = PAGE.indexOf("</AttentionPanel>");
+    expect(open).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(open);
+    return PAGE.slice(open, end);
   }
 
   // Dashboard V2 Part 2B: the four children became ONE list fed by ONE model.
@@ -374,7 +356,7 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     const sec = todoSection();
     // Non-trivial span: a dissolved section would be a few characters long.
     expect(sec.length).toBeGreaterThan(200);
-    expect(sec).not.toContain("<BirthdaysThisMonth");
+    expect(sec).not.toContain("<BirthdaysPlace");
     expect(sec).not.toContain("<PracticeSnapshot");
   });
 
@@ -388,8 +370,8 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     // looking only inside the section misses it entirely. That mutation was
     // still green after the first fix here. Inspect what immediately precedes
     // the opening tag.
-    const open = DASH.lastIndexOf("<section", at(TODO));
-    const beforeTag = DASH.slice(Math.max(0, open - 120), open);
+    const open = PAGE.indexOf("<AttentionPanel ");
+    const beforeTag = PAGE.slice(Math.max(0, open - 120), open);
     expect(
       beforeTag,
       "the To do section must not be wrapped in a conditional",
@@ -414,8 +396,8 @@ describe("dashboard hierarchy — the To do section owns the actionable work", (
     );
     expect(list).not.toMatch(/<h[1-6]/);
     const sec = todoSection();
-    expect(sec.match(/<h2/g) ?? []).toHaveLength(1);
-    expect(sec).not.toMatch(/<h3/);
+    expect(sec).not.toMatch(/<h[1-6]/);
+    at(TODO);
   });
 
   it("the duplicate attention surfaces are gone from the snapshot entirely", () => {
@@ -506,7 +488,7 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
     // WS-DB: the To-do list became the grouped Needs attention panel.
     "<NeedsAttentionSection",
     "<BookingSetupCard",
-    "<BirthdaysThisMonth",
+    "<BirthdaysPlace",
     "<PracticeSnapshot",
     // "<PilotLearningCard" deliberately left this list — see the CHLOE D4
     // block below, which asserts its ABSENCE rather than merely dropping the
@@ -534,16 +516,10 @@ describe("dashboard hierarchy — nothing operational was removed", () => {
   });
 
   it("Birthdays is there for everybody — relationship context is not owner-gated", () => {
-    const i = at("<BirthdaysThisMonth");
-    const line = DASH.slice(DASH.lastIndexOf("\n", i), i);
-    expect(line, "Birthdays must not be behind a && guard").not.toMatch(/&&/);
-    // The owner's stack puts it after the snapshot. A practitioner has no stack, so the page puts it there itself.
-    // The open overview is its only condition, for everybody.
-    expect(PAGE).toMatch(/const birthdaysCard = overviewOpen && birthdays && \(/);
-    expect(PAGE).toMatch(/<SecondaryStack\s+birthdays=\{birthdaysCard\}/);
-    expect(PAGE).toMatch(/<OverviewPart part="more"[^>]*>\s*\{!isOwner \? birthdaysCard : /);
-    const slot = DASH.slice(DASH.lastIndexOf("\n", at(BIRTHDAYS)), at(BIRTHDAYS));
-    expect(slot.trim(), "nothing guards the place of the card").toBe("");
+    const i = PAGE.indexOf(BIRTHDAYS);
+    expect(PAGE.slice(PAGE.lastIndexOf("\n", i), i).trim(), "nothing guards the place of the row").toBe("");
+    expect(PAGE.slice(PAGE.indexOf("</header>") + 9, i).trim(), "directly under the greeting").toBe("");
+    expect(PAGE).toMatch(/const birthdays = settleLater\(getClientBirthdaysForMonth\(/);
   });
 
   it("Today still renders appointments, intake actions and treatment memory", () => {

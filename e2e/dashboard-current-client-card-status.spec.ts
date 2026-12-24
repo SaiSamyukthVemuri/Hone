@@ -395,13 +395,20 @@ test.describe("a full day beside Needs attention", () => {
       await test.step("scrolling up reaches the first visit of the day, and Jump to now brings the present client back", async () => {
         const jump = page.getByTestId("today-jump-to-now");
         await expect(jump).toBeHidden();
+        // Closed visits are so low that the present client can still be seen from the first one. Three opened ones push them out.
+        const above = visits.slice(0, 3);
+        const press = (visit: { appointmentId: string }) => visitRow(page, visit).getByTestId("today-row-toggle").evaluate((button: HTMLElement) => button.click());
+        for (const visit of above) await press(visit);
+        for (const visit of above) await expect(visitRow(page, visit)).toHaveAttribute("data-open", "true");
+        await expect.poll(async () => (await inList(page, now)).whole).toBe(true);
         await todayList(page).evaluate((list) => { list.scrollTop = 0; });
-        await expect.poll(async () => (await inList(page, first)).whole).toBe(true);
+        await expect.poll(async () => (await inList(page, first)).top).toBeGreaterThanOrEqual(-1);
         await expect(visitRow(page, first)).toContainText("No-show");
         await expect(jump).toBeVisible();
         await jump.click();
         await expect.poll(async () => (await inList(page, now)).whole).toBe(true);
         await expect(jump).toBeHidden();
+        for (const visit of above) await press(visit);
       });
 
       await test.step("opening a visit above does not move the visits in view", async () => {

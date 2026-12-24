@@ -48,7 +48,7 @@ type Actions = { setMode: (fd: FormData) => Promise<void>; add: (fd: FormData) =
 function RolloutSection({ rollout, read, studios, actions }: { rollout: AdminRollout; read: Read; studios: Studio[]; actions: Actions }) {
   const key = <input type="hidden" name="key" value={rollout.key} />;
   return (
-    <section data-rollout-key={rollout.key} className="mt-8 border-t pt-6">
+    <section data-rollout-key={rollout.key} className="mt-8 border-t pt-6 wrap-anywhere">
       <h2 className="text-xl font-semibold">{rollout.title}</h2>
       <p className="mt-2 text-sm text-fg-muted">{rollout.description}</p>
       {read.kind === "failed" ? (
@@ -103,8 +103,8 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
         )}
         <form action={actions.add} className="mt-3 flex items-end gap-3">
           {keyInput}
-          <label className="text-sm">Add a studio
-            <select name="studioId" className="ml-2 rounded border px-2 py-1" defaultValue="">
+          <label className="min-w-0 text-sm">Add a studio
+            <select name="studioId" className="ml-2 max-w-[calc(100%-0.5rem)] rounded border px-2 py-1" defaultValue="">
               <option value="" disabled>Choose a studio</option>
               {choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
