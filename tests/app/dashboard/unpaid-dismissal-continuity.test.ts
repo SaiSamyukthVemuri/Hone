@@ -53,6 +53,7 @@ async function dashboard(outstandingCents: number): Promise<{ html: string; prop
     upcomingVisitClients: Promise.resolve(new Set<string>()),
     followUpAssistant: Promise.resolve({ items: [], hasItems: false, totalFound: 0 }),
     expiringSupplies: Promise.resolve([]),
+    disinfectantNotices: Promise.resolve({ status: "ok" as const, alerts: [] }),
   } as never)) as { props: unknown };
   const html = renderToStaticMarkup(el as never);
   return { html, props: JSON.stringify(el.props), listed: html.includes('data-attention-issue="unpaid"') };

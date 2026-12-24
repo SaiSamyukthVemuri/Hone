@@ -55,6 +55,7 @@ function props(over: { practitionerId: string | null; isOwner?: boolean; supplie
     upcomingVisitClients: Promise.resolve(new Set<string>()),
     followUpAssistant: Promise.resolve({ items: [], hasItems: false, totalFound: 0 }),
     expiringSupplies: Promise.resolve(over.supplies ?? []),
+    disinfectantNotices: Promise.resolve({ status: "ok", alerts: [] }),
   };
   return p as never;
 }

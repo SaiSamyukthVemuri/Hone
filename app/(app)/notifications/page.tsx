@@ -14,9 +14,11 @@ import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-event
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { todayInTz } from "@/lib/booking/tz";
 import {
-  checkOverdueDisinfectantAlerts,
-  type OverdueDisinfectantAlert,
+  checkDisinfectantNotices,
+  type DisinfectantNotice,
 } from "@/lib/notifications/disinfectant-alerts";
+import { StatusPill } from "@/components/ui/status-pill";
+import { cx } from "@/components/ui/control-base";
 import { markAllNotificationsAsReadAction } from "./actions";
 import type { PractitionerNotification } from "@/lib/types/database";
 import { dbErrorCode } from "@/lib/logging/error-class";
@@ -44,16 +46,16 @@ export default async function NotificationsPage() {
   const notifications = (data ?? []) as PractitionerNotification[];
   const unreadCount = notifications.filter((n) => n.read_at == null).length;
 
-  const overdueCheck = await checkOverdueDisinfectantAlerts(
+  const disinfectantCheck = await checkDisinfectantNotices(
     supabase,
     studio.id,
     todayInTz(studio.timezone),
   );
 
-  const overdueAlerts = overdueCheck.status === "ok" ? overdueCheck.alerts : [];
-  const disinfectantUnavailable = overdueCheck.status === "unavailable";
+  const disinfectantNotices = disinfectantCheck.status === "ok" ? disinfectantCheck.alerts : [];
+  const disinfectantUnavailable = disinfectantCheck.status === "unavailable";
 
-  const hasAnything = notifications.length > 0 || overdueAlerts.length > 0 || disinfectantUnavailable;
+  const hasAnything = notifications.length > 0 || disinfectantNotices.length > 0 || disinfectantUnavailable;
 
   return (
     <div className="flex flex-col gap-6">
@@ -75,14 +77,14 @@ export default async function NotificationsPage() {
         </p>
       )}
 
-      {overdueAlerts.length > 0 && (
+      {disinfectantNotices.length > 0 && (
         <section aria-label="Operational alerts" className="flex flex-col gap-2">
           <SectionLabel as="h2" tone="inherit" className="text-amber-800 dark:text-amber-300">
             Operational alerts
           </SectionLabel>
           <ul className="flex flex-col gap-2" data-testid="operational-alerts">
-            {overdueAlerts.map((a) => (
-              <OverdueDisinfectantCard key={a.id} alert={a} />
+            {disinfectantNotices.map((a) => (
+              <DisinfectantNoticeCard key={a.id} notice={a} />
             ))}
           </ul>
         </section>
@@ -105,36 +107,34 @@ export default async function NotificationsPage() {
   );
 }
 
-function OverdueDisinfectantCard({
-  alert,
-}: {
-  alert: OverdueDisinfectantAlert;
-}) {
+function DisinfectantNoticeCard({ notice }: { notice: DisinfectantNotice }) {
+  const overdue = notice.state === "overdue";
   return (
-    <li className="overflow-hidden rounded-lg border border-amber-300 bg-amber-50/70 dark:border-amber-800 dark:bg-amber-950/30">
-      <div className="flex flex-col gap-1.5 px-4 py-3">
+    <li
+      data-testid="disinfectant-notice"
+      data-notice-state={notice.state}
+      className={cx(
+        "overflow-hidden rounded-lg border",
+        overdue ? "border-danger-fg/25 bg-danger-surface/60" : "border-warning-fg/25 bg-warning-surface/60",
+      )}
+    >
+      <div className={cx("flex flex-col gap-1.5 px-4 py-3", overdue ? "text-danger-fg" : "text-warning-fg")}>
         <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-          <p className="flex flex-wrap items-center gap-2 text-sm font-medium text-amber-900 dark:text-amber-100">
-            <span className="rounded bg-amber-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-amber-900 dark:bg-amber-800 dark:text-amber-100">
-              Overdue
-            </span>
-            {alert.title}
+          <p className="flex flex-wrap items-center gap-2 text-sm font-medium">
+            <StatusPill tone={notice.tone}>{overdue ? "Overdue" : "Due today"}</StatusPill>
+            {notice.title}
           </p>
-          <p className="text-[11px] uppercase tracking-wider text-amber-700 dark:text-amber-300">
-            Operational alert
-          </p>
+          <p className="text-[11px] uppercase tracking-wider">Operational alert</p>
         </div>
-        <p className="text-sm text-amber-900/90 dark:text-amber-100/90">
-          {alert.body}
-        </p>
-        <p className="break-words text-xs text-amber-800 dark:text-amber-200">
-          {alert.contextLabel} · Replace by {alert.dueDate} · {alert.daysOverdueText}
+        <p className="text-sm">{notice.body}</p>
+        <p className="break-words text-xs">
+          {notice.contextLabel} · Replace by {notice.dueDate} · {notice.statusText}
         </p>
         <Link
-          href={alert.href}
-          className="mt-1 inline-flex min-h-[44px] items-center self-start rounded-md border border-amber-400 bg-white px-3 text-sm font-medium text-amber-900 hover:bg-amber-100 dark:border-amber-700 dark:bg-neutral-950 dark:text-amber-100 dark:hover:bg-amber-950/50"
+          href={notice.href}
+          className="mt-1 inline-flex min-h-[44px] items-center self-start rounded-md border border-current/30 bg-white px-3 text-sm font-medium hover:bg-neutral-50"
         >
-          {alert.actionLabel}
+          {notice.actionLabel}
         </Link>
       </div>
     </li>

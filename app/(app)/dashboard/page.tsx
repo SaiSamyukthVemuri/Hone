@@ -151,6 +151,7 @@ import { RowSafetyLines } from "./row-safety-lines";
 import { TodayPortalLinkButton } from "./TodayPortalLinkButton";
 import { clientSelfServicePolicyFromStudio } from "@/lib/booking/client-self-service-policy";
 import { getExpiringSterileItems } from "@/lib/record-keeping/queries";
+import { checkDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
 import { getGettingStartedSignals } from "@/lib/onboarding/getting-started";
 import { buildOnboardingModel } from "@/lib/onboarding/steps";
 import { getOnboardingSignals } from "@/lib/onboarding/signals";
@@ -296,6 +297,9 @@ export default async function DashboardPage({
   );
   const expiringSuppliesPromise = settleLater(
     timed("dashboard.supplies", () => getExpiringSterileItems(studio.id, todayLocal)),
+  );
+  const disinfectantNoticesPromise = settleLater(
+    timed("dashboard.disinfectants", () => checkDisinfectantNotices(supabase, studio.id, todayLocal)),
   );
   const gettingStartedSignalsPromise = settleLater(
     timed("dashboard.getting-started", () => getGettingStartedSignals(
@@ -760,6 +764,7 @@ export default async function DashboardPage({
             upcomingVisitClients={upcomingVisitClientsPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
+            disinfectantNotices={disinfectantNoticesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
             practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}
@@ -781,6 +786,7 @@ export default async function DashboardPage({
             upcomingVisitClients={upcomingVisitClientsPromise}
             followUpAssistant={followUpAssistantPromise}
             expiringSupplies={expiringSuppliesPromise}
+            disinfectantNotices={disinfectantNoticesPromise}
             isOwner={isOwner}
             todayLocal={todayLocal}
             practitionerId={practitionerFilterForScope(rosterScope, practitioner.id)}

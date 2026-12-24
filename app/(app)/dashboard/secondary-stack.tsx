@@ -20,6 +20,7 @@ import {
 } from "@/lib/dashboard/practice-metrics";
 import { getMissingRecordsAssistant } from "@/lib/dashboard/missing-records-assistant";
 import { EXPIRING_SUPPLIES_LIMIT, getExpiringSterileItems } from "@/lib/record-keeping/queries";
+import { DISINFECTANT_NOTICE_LIMIT, type DisinfectantNoticeCheck } from "@/lib/notifications/disinfectant-alerts";
 import { NeedsAttentionPanel } from "./needs-attention-panel";
 import { buildDashboardTodo } from "@/lib/dashboard/todo-model";
 import {
@@ -335,6 +336,7 @@ type NeedsAttentionInputs = {
   expiringSupplies: Promise<
     Awaited<ReturnType<typeof getExpiringSterileItems>>
   >;
+  disinfectantNotices: Promise<DisinfectantNoticeCheck>;
   isOwner: boolean;
   todayLocal: string;
   practitionerId: string | null;
@@ -346,7 +348,8 @@ const UNAVAILABLE_MISSING_RECORDS = "missing records";
 const UNAVAILABLE_RECORD_DETAILS = "record details";
 const UNAVAILABLE_EXPIRING_SUPPLIES = "expiring supplies";
 const UNAVAILABLE_UNPAID = "unpaid balances";
-const STUDIO_ONLY_CHECKS: ReadonlySet<string> = new Set([UNAVAILABLE_PAYMENT_SETUP, UNAVAILABLE_EXPIRING_SUPPLIES]);
+const UNAVAILABLE_DISINFECTANTS = "disinfectant dates";
+const STUDIO_ONLY_CHECKS: ReadonlySet<string> = new Set([UNAVAILABLE_PAYMENT_SETUP, UNAVAILABLE_EXPIRING_SUPPLIES, UNAVAILABLE_DISINFECTANTS]);
 
 const EMPTY_PROCEDURE_ACTIONS: ProcedureActionMetrics = {
   reviewedSessions: 0,
@@ -380,6 +383,7 @@ async function resolveNeedsAttentionInput({
   upcomingVisitClients: upcomingVisitClientsPromise,
   followUpAssistant: followUpAssistantPromise,
   expiringSupplies: expiringSuppliesPromise,
+  disinfectantNotices: disinfectantNoticesPromise,
   isOwner,
   todayLocal,
   practitionerId,
@@ -398,10 +402,13 @@ async function resolveNeedsAttentionInput({
   const followUpAssistant = followUpAssistantRead.value;
   const expiringSuppliesRead = await settleOrUnavailable(expiringSuppliesPromise, []);
   const expiringSupplies = expiringSuppliesRead.value;
+  const disinfectantRead = await disinfectantNoticesPromise.catch((): DisinfectantNoticeCheck => ({ status: "unavailable" }));
+  const disinfectants = disinfectantRead.status === "ok" ? disinfectantRead.alerts : [];
 
   const dashboardTodo = buildDashboardTodo({
     assistant: followUpAssistant,
     supplies: expiringSupplies,
+    disinfectants,
     metrics: procedureActions,
     studio: {
       isOwner,
@@ -423,8 +430,10 @@ async function resolveNeedsAttentionInput({
       ...(followUpAssistantRead.unavailable ? [UNAVAILABLE_MISSING_RECORDS] : []),
       ...(procedureActionsRead.unavailable ? [UNAVAILABLE_RECORD_DETAILS] : []),
       ...(expiringSuppliesRead.unavailable ? [UNAVAILABLE_EXPIRING_SUPPLIES] : []),
+      ...(disinfectantRead.status === "unavailable" ? [UNAVAILABLE_DISINFECTANTS] : []),
     ],
     suppliesMayBeCapped: expiringSupplies.length >= EXPIRING_SUPPLIES_LIMIT,
+    disinfectantsMayBeCapped: disinfectants.length >= DISINFECTANT_NOTICE_LIMIT,
     recordDetailGaps:
       !practitionerId || !procedureActions.detailGaps
         ? procedureActions.detailGaps
@@ -453,7 +462,7 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
   const hit = visibleMemo.get(props.attentionSources);
   if (hit) return hit;
   const run = (async (): Promise<VisibleNeeds> => {
-    const { suppliesMayBeCapped, ...input } = await resolveNeedsAttentionInput(props);
+    const { suppliesMayBeCapped, disinfectantsMayBeCapped, ...input } = await resolveNeedsAttentionInput(props);
     const unpaidRead = props.isOwner && dashboardUnpaidEnabled()
       ? await loadUnpaidAttention({
           studioId: props.studioId,
@@ -479,7 +488,7 @@ function resolveVisibleNeeds(props: OwnerNeedsInputs): Promise<VisibleNeeds> {
     const { shown, dismissed } = applyDismissals(model, read.rows, dismissedUnpaidKeys(unpaidRead?.ok ? unpaidRead.items : [], read.rows));
     await restoreResolvedDismissals(
       props.studioId,
-      resolvedStudioDismissalKeys(model, read.rows, { suppliesMayBeCapped }),
+      resolvedStudioDismissalKeys(model, read.rows, { suppliesMayBeCapped, disinfectantsMayBeCapped }),
       read.rows,
     );
     return { shown, unpaid, dismissed, dismissalsEnabled: true, dismissalsUnavailable: false, countKnown };
