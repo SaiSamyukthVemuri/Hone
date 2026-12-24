@@ -84,7 +84,8 @@ as $$
       cross join lateral public.payment_refund_money(pay.attempt, pay.external) m) refund
   ),
   -- One recorded outcome for the whole visit, collected for less than the fee. A visit that also has a card payment is
-  -- left out: which of the two the balance belongs to is the owner's to settle.
+  -- left out: which of the two the balance belongs to is the owner's to settle. A card payment refunded in full holds no
+  -- money, so it does not count here; one refunded in part, or whose refund has not finished, still does.
   settled as (
     select v.id, v.starts_at, v.service_name, t.currency,
            t.quoted_amount_cents + tax.cents as total_cents,
@@ -104,7 +105,10 @@ as $$
                       where b.studio_id = p_studio_id and b.appointment_id = v.id and b.superseded_at is null)
       and not exists (select 1 from public.payment_charge_attempts a
                       where a.studio_id = p_studio_id and a.appointment_id = v.id and a.charge_reason = 'session_payment'
-                        and a.stripe_livemode is true and a.status in ('pending_stripe', 'succeeded'))
+                        and a.stripe_livemode is true and a.status in ('pending_stripe', 'succeeded')
+                        and not (a.status = 'succeeded' and a.refund_status is not distinct from 'succeeded'
+                                 and coalesce(a.stripe_refund_status, 'succeeded') = 'succeeded'
+                                 and coalesce(a.refund_amount_cents, 0) >= a.amount_cents))
   ),
   shown as (
     select id, starts_at, service_name, currency, known, total_cents, owed, returned, unconfirmed
