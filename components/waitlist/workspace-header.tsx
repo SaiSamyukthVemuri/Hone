@@ -2,6 +2,7 @@
 
 import { useId, useState, type ReactNode } from "react";
 
+import { buttonClasses } from "@/components/ui/button";
 import { useInviteOutcomePending } from "@/components/waitlist/invite-pending-context";
 
 export function WaitlistWorkspaceHeader({ settings, addPerson }: { settings: ReactNode; addPerson: ReactNode }) {
@@ -20,7 +21,7 @@ export function WaitlistWorkspaceHeader({ settings, addPerson }: { settings: Rea
             aria-expanded={panel === "settings"}
             aria-controls={`${id}-settings`}
             onClick={() => setPanel(panel === "settings" ? null : "settings")}
-            className="inline-flex min-h-11 items-center rounded-md disabled:cursor-default disabled:opacity-50 border border-line px-3 text-sm font-medium hover:bg-neutral-50 dark:hover:bg-neutral-900"
+            className={buttonClasses({ className: "aria-expanded:bg-surface-sunken" })}
           >Settings</button>
           <button
             type="button"
@@ -29,7 +30,7 @@ export function WaitlistWorkspaceHeader({ settings, addPerson }: { settings: Rea
             aria-expanded={panel === "add"}
             aria-controls={`${id}-add`}
             onClick={() => setPanel(panel === "add" ? null : "add")}
-            className="inline-flex min-h-11 items-center rounded-md disabled:cursor-default disabled:opacity-50 bg-neutral-900 px-4 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-neutral-100 dark:text-neutral-900 dark:hover:bg-neutral-200"
+            className={buttonClasses({ variant: "primary" })}
           >+ Add person</button>
         </div>
       </div>

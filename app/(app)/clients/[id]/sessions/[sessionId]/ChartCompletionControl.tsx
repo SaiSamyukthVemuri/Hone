@@ -4,6 +4,9 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 
 import { Button } from "@/components/ui/button";
+import { StatusPill } from "@/components/ui/status-pill";
+import { SuccessCheck } from "@/components/ui/success-check";
+import { formatInZone } from "@/lib/booking/tz";
 import { completeSessionChartAction, reopenSessionChartAction } from "./chart-completion-actions";
 
 type Props = {
@@ -17,7 +20,7 @@ type Props = {
 };
 
 function formatCompleted(iso: string, timezone: string): string {
-  return new Intl.DateTimeFormat("en-US", { timeZone: timezone, month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" }).format(new Date(iso));
+  return formatInZone(new Date(iso), timezone, "en-US", { month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit" });
 }
 
 export function ChartCompletionControl({ sessionId, clientId, timezone, completedAt, editedAfterCompletion, tracked = true, finishInWorkspace = false }: Props) {
@@ -48,15 +51,14 @@ export function ChartCompletionControl({ sessionId, clientId, timezone, complete
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-md border border-line p-3 text-sm" data-testid="chart-completion">
+    <div className="flex flex-col gap-2 rounded-xl border border-line bg-surface p-4 text-sm" data-testid="chart-completion">
       {completedAt ? (
         <div className="flex flex-wrap items-center gap-2">
+          <SuccessCheck still />
           <span className="font-medium text-fg">Chart complete</span>
           <span className="text-fg-muted">{formatCompleted(completedAt, timezone)}</span>
           {editedAfterCompletion && (
-            <span className="rounded-full bg-warning-surface px-2 py-[3px] text-[11px] font-medium text-warning-fg">
-              Edited after completion
-            </span>
+            <StatusPill tone="warning">Edited after completion</StatusPill>
           )}
           {!reopening && (
             <Button type="button" variant="secondary" size="sm" className="ml-auto" onClick={() => setReopening(true)} disabled={pending}>
@@ -104,7 +106,7 @@ export function ChartCompletionControl({ sessionId, clientId, timezone, complete
         </form>
       )}
       {error && (
-        <p role="alert" className="text-danger">
+        <p role="alert" className="text-danger-fg">
           {error}
         </p>
       )}

@@ -27,7 +27,7 @@ function signals(over: Partial<GettingStartedSignals> = {}): GettingStartedSigna
   return {
     studioName: "Willow Electrolysis",
     practitionerName: "Chloe Vemuri LE",
-    hasSlug: true,
+    bookingPage: { state: "ready" },
     activeServices: 3,
     appointments: 5,
     clients: 2,
@@ -133,6 +133,41 @@ describe("buildGettingStarted", () => {
     const all = items.map((i) => i.label + " " + i.explanation).join(" ");
     expect(all).not.toMatch(/Live payments are off(?! in this environment)/);
     expect(all).not.toMatch(/review pending|checklist pending/i);
+  });
+});
+
+describe("steps a new studio has not done are never marked done", () => {
+  const item = (over: Partial<GettingStartedSignals>, key: string) =>
+    buildGettingStarted(signals(over)).sections.flatMap((s) => s.items).find((i) => i.key === key)!;
+
+  it("Stripe Connect is guidance to review, because this page does not read the connection", () => {
+    expect(item({}, "stripe-connect").status).toBe("review");
+    expect(item({ runtimeLivemode: true }, "stripe-connect").status).toBe("review");
+  });
+
+  it("the booking page stays to-do while something stops a new client booking, and links to it", () => {
+    const blocked = item(
+      { bookingPage: { state: "blocked", label: "No open day in the weekly availability.", href: "/settings/availability" } },
+      "booking-page",
+    );
+    expect(blocked).toMatchObject({
+      status: "todo",
+      explanation: "No open day in the weekly availability.",
+      href: "/settings/availability",
+    });
+    expect(item({ bookingPage: { state: "ready" } }, "booking-page").status).toBe("done");
+  });
+
+  it("a studio closed to new clients reads as a choice to review, not as unfinished setup", () => {
+    expect(item({ bookingPage: { state: "closed" } }, "booking-page")).toMatchObject({
+      status: "review",
+      explanation: "This studio is not accepting new clients, so they cannot book from this page.",
+      href: "/settings/booking/link",
+    });
+  });
+
+  it("a failed check asks the owner to look, and is neither done nor to-do", () => {
+    expect(item({ bookingPage: { state: "unknown" } }, "booking-page").status).toBe("review");
   });
 });
 
