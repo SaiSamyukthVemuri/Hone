@@ -76,11 +76,14 @@ describe("the required reminder cadence covers the 2h window", () => {
 });
 describe("reminder route preserves claim-before-send, idempotency, and auth", () => {
   it("claims BEFORE sending and records the result AFTER", () => {
-    const claimIdx = ROUTE_CODE.indexOf("claimEmailSendOutcome(");
-    const sendIdx = ROUTE_CODE.indexOf("result = await sendFn(");
-    const recordIdx = ROUTE_CODE.indexOf("recordEmailResult(admin, appt.id, emailType, result.ok)");
+    // SMS-03: the generation-aware claim, then the pre-send currency check, then the send, then the record.
+    const claimIdx = ROUTE_CODE.indexOf("claimAppointmentReminder(admin, {");
+    const currentIdx = ROUTE_CODE.indexOf("reminderClaimIsCurrent(admin, held)");
+    const sendIdx = ROUTE_CODE.indexOf("const result = await dispatch()");
+    const recordIdx = ROUTE_CODE.indexOf("recordAppointmentReminder(admin, held, result.ok)");
     expect(claimIdx).toBeGreaterThan(-1);
-    expect(sendIdx).toBeGreaterThan(claimIdx);
+    expect(currentIdx).toBeGreaterThan(claimIdx);
+    expect(sendIdx).toBeGreaterThan(currentIdx);
     expect(recordIdx).toBeGreaterThan(sendIdx);
   });
   it("re-checks appointment status immediately before send in BOTH the email and SMS passes (cancellation race)", () => {

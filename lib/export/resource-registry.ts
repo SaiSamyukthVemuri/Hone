@@ -518,6 +518,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
       { column: "sms_reminder_2h_sent_at", reason: "delivery_mechanics" },
       { column: "sms_reminder_2h_send_attempts", reason: "delivery_mechanics" },
       { column: "sms_reminder_2h_claimed_at", reason: "delivery_mechanics" },
+      { column: "reminder_generation", reason: "delivery_mechanics", note: "0507 SMS-03: counts start-time changes for the reminder claim." },
       { column: "confirmation_claimed_at", reason: "delivery_mechanics" },
       { column: "reminder_24h_claimed_at", reason: "delivery_mechanics" },
       { column: "reminder_2h_claimed_at", reason: "delivery_mechanics" },
@@ -1816,6 +1817,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     fieldReviewRequired: true,
     reason:
       "The outbound SMS delivery ledger, live since migration 0206 (SMS-00): one row per appointment or waitlist-invitation text attempt, with its purpose, status, skip reason and timestamps. It holds no message body and no phone number. Studio-scoped operational history, so PENDING rather than EXCLUDED, and field-review-required for the same reason as studio_sms_senders: provider_message_sid is Hone's provider identifier for one message and carries no customer meaning, while the status history is what a studio would recognise (whether a reminder reached a client). No export surface ships in SMS-00.",
+  },
+  appointment_reminder_deliveries: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    reason:
+      "The appointment reminder delivery history, added by migration 0507 (SMS-03): one row per 24h or 2h reminder delivered, or possibly delivered, per channel and per start time the appointment had, kept so a rescheduled appointment is reminded about its new time without reminding a time twice. It holds ids, the channel, the interval, the start time and timestamps; no address, phone number, body or provider identifier. Studio-scoped operational history, so PENDING rather than EXCLUDED, decided with sms_outbound_messages and email_outbound_messages. No export surface ships in SMS-03.",
   },
   email_outbound_messages: {
     kind: "pending",
