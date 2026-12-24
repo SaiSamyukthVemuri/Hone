@@ -8,6 +8,7 @@ import { getAvailableSlots, filterFutureSlots, INTERNAL_SLOT_PACKING } from "@/l
 import { localDateString, resolveTimeFormat, todayInTz, type TimeFormat } from "@/lib/booking/tz";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { notifyAppointmentMoved, type MoveNotificationStatus } from "@/lib/email/notify-appointment-moved";
+import { practitionerHoursOn } from "@/lib/booking/practitioner-hours";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import {
   EDIT_NOTES_MAX,
@@ -243,6 +244,7 @@ export async function loadEditSlotsAction(input: {
           default_appointment_duration_minutes: studio.default_appointment_duration_minutes,
           buffer_minutes: studio.buffer_minutes,
           practitioner_capacity_enabled: studio.practitioner_capacity_enabled,
+          practitioner_hours_enabled: studio.practitioner_hours_enabled,
         },
         localDate,
         duration,
@@ -359,7 +361,8 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
   }
 
   const intervalChanged = newStart.getTime() !== new Date(appt.starts_at).getTime() || duration !== appt.duration_minutes;
-  if (studio.practitioner_capacity_enabled !== true && intervalChanged) {
+  const ownHours = practitionerHoursOn(studio) && (practitionerId ?? appt.practitioner_id) !== null;
+  if (studio.practitioner_capacity_enabled !== true && !ownHours && intervalChanged) {
     let verdict: Awaited<ReturnType<typeof studioWideEditVerdict>>;
     try {
       verdict = await studioWideEditVerdict(admin, {

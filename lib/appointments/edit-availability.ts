@@ -17,7 +17,7 @@ export async function studioDayBlockedOut(admin: SupabaseClient, studioId: strin
 
 export type StudioWideEditVerdict = "ok" | "studio_blocked" | "studio_closed" | "studio_outside_hours";
 
-// Constraint: the RPC checks hours and blockouts only in capacity mode; blockouts are never overridable.
+// Constraint: the RPC checks hours and blockouts only where a practitioner's own hours apply; blockouts are never overridable.
 export async function studioWideEditVerdict(
   admin: SupabaseClient,
   p: { studioId: string; timezone: string; start: Date; end: Date; allowOutsideAvailability: boolean },
