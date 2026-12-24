@@ -5,6 +5,7 @@ import {
   deriveAppointmentPaymentState,
   getAppointmentPaymentStates,
 } from "@/lib/billing/appointment-payment-state";
+import { DASHBOARD_WITH_ROWS } from "../../app/dashboard/helpers/dashboard-source";
 describe("deriveAppointmentPaymentState — strongest terminal state wins", () => {
   it("no session → no_session", () => {
     expect(deriveAppointmentPaymentState(false, [])).toBe("no_session");
@@ -99,10 +100,7 @@ describe("checkout cell + dashboard/calendar wiring (one shared flow)", () => {
     join(process.cwd(), "components/appointment-checkout-cell.tsx"),
     "utf8",
   );
-  const DASH = readFileSync(
-    join(process.cwd(), "app/(app)/dashboard/page.tsx"),
-    "utf8",
-  );
+  const DASH = DASHBOARD_WITH_ROWS;
   const CAL = readFileSync(
     join(process.cwd(), "app/(app)/calendar/[id]/page.tsx"),
     "utf8",

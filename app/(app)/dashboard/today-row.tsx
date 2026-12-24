@@ -1,0 +1,144 @@
+"use client";
+
+import { useId, useMemo, useState, type ReactNode } from "react";
+import { isFinished } from "@/lib/dashboard/today-list";
+import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
+import { NAV_ROW_FOCUS, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { TodayRowContext, useTodayList, useTodayRow, type TodayRowState } from "./today-context";
+import { ROW_ID } from "./today-position";
+import { CurrentPill, NextPill } from "./today-status-pills";
+
+export function TodayRow({ id, children }: { id: string; children: ReactNode }) {
+  const list = useTodayList();
+  const detailsId = useId();
+  const row = list.row(id);
+  const open = list.isOpen(id);
+  const isCurrent = row?.isCurrent ?? false;
+  const isNext = row?.isNext ?? false;
+  const started = row?.started ?? false;
+  const { setRowOpen } = list;
+  const state = useMemo<TodayRowState>(
+    () => ({ open, isCurrent, isNext, started, detailsId, setOpen: (next) => setRowOpen(id, next) }),
+    [open, isCurrent, isNext, started, detailsId, setRowOpen, id],
+  );
+  return (
+    <TodayRowContext value={state}>
+      <li>
+        <div
+          id={`${ROW_ID}${id}`}
+          tabIndex={-1}
+          data-testid={isCurrent ? "today-current-row" : undefined}
+          data-current={isCurrent ? "true" : undefined}
+          data-open={open}
+          data-finished={row && isFinished(row) ? "true" : undefined}
+          className={cx(
+            "group/visit scroll-mt-20 min-w-0 max-w-full py-2.5 pr-4 page:scroll-mt-40",
+            NAV_ROW_FOCUS,
+            isCurrent
+              ? "border-l-4 border-l-accent bg-surface-sunken pl-3 dark:border-l-blue-400 dark:bg-blue-950/40 dark:hover:bg-blue-950/60"
+              : "pl-4 hover:bg-neutral-50 dark:hover:bg-neutral-900",
+          )}
+        >
+          {children}
+        </div>
+      </li>
+    </TodayRowContext>
+  );
+}
+
+export function RowDisclosure({ controlled = false, testId, children }: { controlled?: boolean; testId?: string; children: ReactNode }) {
+  const { open, detailsId, setOpen } = useTodayRow();
+  return (
+    <details
+      id={controlled && detailsId ? detailsId : undefined}
+      data-testid={testId}
+      open={open}
+      onToggle={(event) => {
+        if (event.target === event.currentTarget && event.currentTarget.open !== open) setOpen(event.currentTarget.open);
+      }}
+    >
+      <summary hidden />
+      {children}
+    </details>
+  );
+}
+
+export function RowToggle({ client, time }: { client: string; time: string }) {
+  const { open, detailsId, setOpen } = useTodayRow();
+  return (
+    <button
+      type="button"
+      data-testid="today-row-toggle"
+      aria-expanded={open}
+      aria-controls={detailsId}
+      aria-label={`Details for ${client} at ${time}`}
+      onClick={() => setOpen(!open)}
+      className={buttonClasses({ variant: "quiet", size: "sm", className: "gap-1.5 pr-2 max-sm:gap-1 max-sm:pl-2 max-sm:pr-0" })}
+    >
+      Details
+      <svg aria-hidden="true" viewBox="0 0 16 16" className={cx("size-4 fill-none stroke-current stroke-2", UI_TRANSITION, open && "rotate-180")}>
+        <path d="m4 6 4 4 4-4" />
+      </svg>
+    </button>
+  );
+}
+
+export function ChartLink({ href }: { href: string }) {
+  const { isCurrent, isNext } = useTodayRow();
+  return (
+    <PendingLink href={href} data-testid="today-chart" prefetch={false} pendingLabel="Opening chart…" className={buttonClasses({ variant: isCurrent || isNext ? "primary" : "secondary", size: "sm" })}>
+      Chart
+    </PendingLink>
+  );
+}
+
+export function LiveTimePill() {
+  const { isCurrent, isNext } = useTodayRow();
+  return isCurrent ? <CurrentPill /> : isNext ? <NextPill /> : null;
+}
+
+export function OnceStarted({ children, otherwise = null }: { children: ReactNode; otherwise?: ReactNode }) {
+  return useTodayRow().started ? children : otherwise;
+}
+
+export function CheckoutWaits({ from, className }: { from: string; className: string }) {
+  const { open } = useTodayRow();
+  const [asked, setAsked] = useState(false);
+  const reasonId = useId();
+  return (
+    <div data-testid="today-row-checkout" className="flex min-w-0 flex-col items-center gap-1">
+      <button
+        type="button"
+        aria-disabled="true"
+        aria-describedby={reasonId}
+        title={`Checkout opens at ${from}`}
+        onClick={() => setAsked(!asked)}
+        className={cx(className, "cursor-default! bg-surface! opacity-50 active:scale-100")}
+      >
+        Checkout
+      </button>
+      <p id={reasonId} data-testid="mark-complete-not-started" hidden={!open && !asked} className="text-xs text-fg-muted">
+        From {from}
+      </p>
+    </div>
+  );
+}
+
+export function NoteForTodayMark() {
+  const { open, setOpen } = useTodayRow();
+  if (open) return null;
+  return (
+    <button
+      type="button"
+      data-testid="today-row-note-mark"
+      onClick={(event) => {
+        event.currentTarget.closest(`[id^="${ROW_ID}"]`)?.querySelector<HTMLElement>("[data-testid=today-row-toggle]")?.focus({ preventScroll: true });
+        setOpen(true);
+      }}
+      className="relative z-10 inline-flex min-h-6 items-center rounded-full border border-blue-200 bg-blue-50 px-2 text-[11px] font-medium text-blue-950 after:absolute after:-inset-3 dark:border-blue-900 dark:bg-blue-950/40 dark:text-blue-100"
+    >
+      Note for this visit
+    </button>
+  );
+}

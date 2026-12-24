@@ -76,6 +76,8 @@ function collectProps(node: unknown, out: Array<Record<string, unknown>> = [], s
   if (isValidElement(node)) {
     const props = node.props as Record<string, unknown>;
     out.push(props);
+    // The day's visits travel to the list as plain facts, one object for each visit.
+    if (Array.isArray(props.rows)) out.push(...(props.rows as Array<Record<string, unknown>>));
     for (const v of Object.values(props)) collectProps(v, out, seen);
     return out;
   }
