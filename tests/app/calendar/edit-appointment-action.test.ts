@@ -204,8 +204,8 @@ describe("loadEditAppointmentAction", () => {
   });
   it("opens from the dashboard row without asking for prices, and from the client and calendar screens with them", () => {
     const uses = (file: string) => readFileSync(file, "utf8").match(/<EditAppointmentButton\b[^>]*>/g) ?? [];
-    expect(uses("app/(app)/dashboard/page.tsx")).toHaveLength(1);
-    expect(uses("app/(app)/dashboard/page.tsx")[0]).not.toContain("showPrices");
+    expect(uses("app/(app)/dashboard/appointment-row.tsx")).toHaveLength(1);
+    expect(uses("app/(app)/dashboard/appointment-row.tsx")[0]).not.toContain("showPrices");
     for (const file of ["app/(app)/calendar/[id]/page.tsx", "app/(app)/calendar/AppointmentPreviewDrawer.tsx", "components/client-appointment-timeline.tsx"]) {
       expect(uses(file), file).toHaveLength(1);
       expect(uses(file)[0], file).toContain("showPrices");
