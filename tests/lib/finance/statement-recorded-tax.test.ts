@@ -127,3 +127,44 @@ describe("one balance for a visit, from the tax recorded with it", () => {
     expect(await readMoneyForAppointments(failing as never, STUDIO.id, ["a1"])).toEqual({ ok: false });
   });
 });
+
+describe("a visit row says what is known about its payment", () => {
+  const card = (over: Record<string, unknown>) => ({
+    id: "p1", created_at: "2026-10-01T16:00:00Z", studio_id: "s1", charge_reason: "session_payment", session_id: "ss1", appointment_id: "a1", visit_bill_id: null, status: "succeeded",
+    amount_cents: 10000, currency: "cad", refund_status: "succeeded", refund_amount_cents: 10000, stripe_refund_status: "succeeded", stripe_refund_id: "re_1", stripe_charge_refund_event_id: "evt_1",
+    stripe_livemode: true, stripe_payment_intent_id: "pi_1", ...over,
+  });
+  const rowOf = async (rows: Rows) => {
+    db.rows = scenarioRows({ rows } as Scenario);
+    const doc = await statement();
+    const [row] = billingViewFromStatement(doc, fmt).rows;
+    const page = renderToStaticMarkup(createElement(ClientStatementView, { document: doc, month: "2026-10", monthLabel: "October 2026", maxMonth: "2026-11", view: "history", notice: null, offDocumentWithMoney: 0, format: fmt } as never));
+    const print = renderToStaticMarkup(createElement(StatementPrintView, { document: doc, offDocumentWithMoney: 0, backHref: "/back", format: fmt }));
+    return { row, page, print };
+  };
+
+  it.each([
+    ["a card payment refunded in full", { payment_charge_attempts: [card({})] }, "Refunded"],
+    ["a service with no price and no payment", { services: [{ id: "svc", studio_id: "s1", name: "Facial", price_cents: null }] }, "No payment recorded"],
+    ["a priced service never paid", {}, "No payment recorded"],
+  ] as Array<[string, Rows, string]>)("%s never reads Payment not confirmed", async (_name, rows, label) => {
+    const { row, page, print } = await rowOf(rows);
+    expect(row.status).toBe(label);
+    for (const out of [page, print]) {
+      expect(out).toContain(`>${label}<`);
+      expect(out).not.toContain("Payment not confirmed");
+    }
+    if (label === "No payment recorded") expect(print.split(">No payment recorded<").length - 1).toBe(1);
+  });
+
+  it("money still waiting keeps Payment not confirmed", async () => {
+    const { row } = await rowOf({ payment_charge_attempts: [card({ status: "pending_stripe", refund_status: null, refund_amount_cents: null, stripe_refund_status: null, stripe_refund_id: null, stripe_charge_refund_event_id: null })] });
+    expect(row.status).toBe("Payment not confirmed");
+  });
+
+  it("a visit covered only by an unconfirmed transfer shows the balance and the unconfirmed amount apart", async () => {
+    const { row, page, print } = await rowOf(PART_PAID_SCENARIOS.find((s) => s.name.startsWith("only an unconfirmed"))!.rows);
+    expect(row).toMatchObject({ status: "Not paid", balance: "Balance owing $113.00 · Payment not confirmed $113.00" });
+    for (const out of [page, print]) expect(out).toContain("Balance owing $113.00 · Payment not confirmed $113.00");
+  });
+});

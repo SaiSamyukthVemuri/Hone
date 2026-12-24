@@ -41,7 +41,7 @@ describe("0501 payment receipts release contract", () => {
   });
 
   it("freezes the snapshot: the guard compares it, and it is built in SQL, never passed in", () => {
-    expect(up).toMatch(/new\.snapshot\)\s+is distinct from/);
+    expect(up).toMatch(/new\.snapshot, new\.client_legal_name\)\s+is distinct from/);
     expect(up).not.toMatch(/p_snapshot/);
   });
 

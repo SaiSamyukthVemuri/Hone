@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ signedIn: vi.fn(), admin: vi.fn(), mode: vi.fn() }));
+const mocks = vi.hoisted(() => ({ signedIn: vi.fn(), admin: vi.fn(), mode: vi.fn(), snapshot: null as unknown }));
 vi.mock("@/lib/billing/receipt-number-issue", () => ({
   issueReceipts: async (_studio: string, refs: Array<{ source: string; id: string }>) =>
-    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: null, state: "current" }])),
+    new Map(refs.map((ref, index) => [`${ref.source}:${ref.id.toLowerCase()}`, { number: String(index + 1).padStart(6, "0"), snapshot: mocks.snapshot, state: "current" }])),
 }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.signedIn }));
@@ -11,6 +11,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: mocks.mode }));
 
 import { loadPaymentReceiptCollectionView } from "@/lib/billing/payment-receipt-view";
+import { parseReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 
 const studioId = "11111111-1111-4111-8111-111111111111";
 const clientId = "22222222-2222-4222-8222-222222222222";
@@ -79,6 +80,7 @@ beforeEach(() => {
   mocks.admin.mockReturnValue({ from: (table: string) => from("admin", table) });
   attempts = [paid(second, 4500, "usd"), paid(first, 12500, "cad")];
   reads = [];
+  mocks.snapshot = null;
 });
 
 describe("owner receipt collection documents", () => {
@@ -86,7 +88,7 @@ describe("owner receipt collection documents", () => {
     const result = await loadPaymentReceiptCollectionView({ ...scope, attemptIds: [first, second.toUpperCase(), second] });
     if (!result.ok) throw new Error(result.reason);
     expect(result.documents.map((doc) => doc.detailRows.find((row) => row.label === "Amount")?.value)).toEqual(["$125.00 CAD", "$45.00 USD"]);
-    expect(result.documents.every((doc) => doc.greeting === "Hi Avery," && doc.detailRows.some((row) => row.value === "Legal Example" && row.label === "Client"))).toBe(true);
+    expect(result.documents.every((doc) => doc.greeting === "Hi Avery,")).toBe(true);
     expect(result.documents.every((doc) => doc.detailRows.some((row) => row.value === "Card ending in 1234"))).toBe(true);
     expect(reads.filter((r) => r.table === "payment_charge_attempts")).toEqual([
       { realm: "signed-in", table: "payment_charge_attempts", filters: {
@@ -96,7 +98,20 @@ describe("owner receipt collection documents", () => {
     expect(reads.filter((r) => r.table === "client_payment_methods")).toEqual([
       { realm: "admin", table: "client_payment_methods", filters: { studio_id: studioId, client_id: clientId, stripe_livemode: true, id: [cardId] } },
     ]);
-    for (const table of ["clients", "studios", "client_legal_identities"]) expect(reads.filter((r) => r.table === table)).toHaveLength(1);
+    for (const table of ["clients", "studios"]) expect(reads.filter((r) => r.table === table)).toHaveLength(1);
+  });
+
+  it("names the client as each receipt was issued and never reads today's legal name", async () => {
+    mocks.snapshot = parseReceiptSnapshot({
+      v: "1", source: "charge_attempt", method: "card", currency: "cad", amount_paid_cents: 12500, waived_cents: null, fee_cents: null, paid_at: "2024-12-10T18:00:00Z",
+      tax_scope: "payment", bill: null, subtotal_cents: null, tax_cents: null, tax_date: null, tax_registration: null, tax_lines: [], appointment_id: null, appointment_starts_at: null,
+      service_name: null, client_id: clientId, client_name: "Display Name", client_preferred_name: "Avery", client_legal_name: "Issued Legal Name",
+      studio: { name: "Example Studio", legal_entity_name: null, address: null, postcare_contact_email: null, owner_email: null, timezone: "America/Toronto" },
+    });
+    const result = await loadPaymentReceiptCollectionView({ ...scope, attemptIds: [first] });
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.documents[0].detailRows).toContainEqual({ label: "Client", value: "Issued Legal Name", monospace: false });
+    expect(reads.some((r) => r.table === "client_legal_identities")).toBe(false);
   });
 
   it("renders charge and original visit tax snapshots per payment with no tax allocation across tenders", async () => {

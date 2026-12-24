@@ -253,6 +253,7 @@ type StudioRow = {
   name: string;
   owner_email: string | null;
   postcare_contact_email: string | null;
+  timezone?: string | null;
 };
 
 type ClientRow = {
@@ -269,6 +270,18 @@ async function readSignedInLegalName(clientId: string): Promise<string | null> {
     const read = await readLegalIdentity(await createSignedInClient(), clientId);
     if (!read.ok || !read.value) return null;
     return clientLegalName(read.value);
+  } catch {
+    return null;
+  }
+}
+
+// Security: the frozen legal name has no service_role grant, so the owner's own session reads it.
+async function readFrozenLegalName(studioId: string, attemptId: string): Promise<string | null> {
+  try {
+    const { data, error } = await (await createSignedInClient())
+      .from("payment_receipts").select("client_legal_name")
+      .eq("studio_id", studioId).eq("source", "charge_attempt").eq("payment_id", attemptId).maybeSingle();
+    return error ? null : ((data as { client_legal_name: string | null } | null)?.client_legal_name ?? null);
   } catch {
     return null;
   }
@@ -405,7 +418,7 @@ export async function sendPaymentChargeReceipt(args: {
 
   const { data: studioRow } = await admin
     .from("studios")
-    .select("id, name, owner_email, postcare_contact_email")
+    .select("id, name, owner_email, postcare_contact_email, timezone")
     .eq("id", args.studioId)
     .maybeSingle();
   if (!studioRow) {
@@ -502,9 +515,11 @@ export async function sendPaymentChargeReceipt(args: {
     name: shownClient.name,
     preferred_name: shownClient.preferred_name,
   });
-  const legalName = await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
+  const legalName = issued
+    ? await readFrozenLegalName(args.studioId, attempt.id)
+    : await (args.legalNameReader ?? readSignedInLegalName)(attempt.client_id);
 
-  const baseFacts = toReceiptFacts({
+  const baseFacts = { ...toReceiptFacts({
     studioName: frozen ? frozen.studio.name : studio.name,
     studioContactEmail: frozen
       ? studioClientContactEmail({ postcare_contact_email: frozen.studio.postcareContactEmail, owner_email: frozen.studio.ownerEmail })
@@ -518,7 +533,7 @@ export async function sendPaymentChargeReceipt(args: {
     stripeChargeId: attempt.stripe_charge_id,
     last4: cardLast4,
     livemode: attempt.stripe_livemode,
-  });
+  }), timezone: frozen ? frozen.studio.timezone : studio.timezone };
   const hon58Facts = { ...baseFacts, clientName: greetingName, documentClientName: legalName };
   const hon58NamesInPlay = greetingName !== shownClient.name || legalName !== null;
 

@@ -4,7 +4,7 @@ import { CheckoutButton } from "@/components/checkout-button";
 import { PaymentBadge } from "@/components/payment-badge";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
-import { PAYMENT_NOT_CONFIRMED_LABEL, PART_PAID_LABEL, partPaidText, type PartPaid } from "@/lib/billing/part-paid";
+import { PAYMENT_NOT_CONFIRMED_LABEL, PART_PAID_LABEL, partPaidText, type PartPaid, unconfirmedText } from "@/lib/billing/part-paid";
 import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
 import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
@@ -32,18 +32,20 @@ type AppointmentCheckoutProps = {
   billed?: boolean;
   refundReviewedNote?: string | null;
   partPaid?: PartPaid | null;
+  unconfirmedCents?: number;
   // Security: clients can see the dashboard, so it sends only that a visit is part paid and never the amounts.
   isPartPaid?: boolean;
 };
 
-export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, dashboardChartOpenable, buttonClassName, refundReviewedNote, partPaid, isPartPaid, ...visit }: AppointmentCheckoutProps) {
+export function AppointmentCheckoutCell({ dashboardStartsAt, dashboardVisitLabel, dashboardCardOnFile, dashboardChartOpenable, buttonClassName, refundReviewedNote, partPaid, unconfirmedCents = 0, isPartPaid, ...visit }: AppointmentCheckoutProps) {
   const decision = <AppointmentCheckoutOutcome {...visit} buttonClassName={buttonClassName} isPartPaid={isPartPaid || Boolean(partPaid)} />;
   const reviewedNote = visit.paymentState === "refund_needs_review" ? null : refundReviewedNote;
   // Constraint: one fixed wrapper, so a balance arriving mid-checkout never closes the open payment panel.
   const outcome = (
-    <span className={partPaid || reviewedNote ? "inline-flex flex-wrap items-center gap-2" : "contents"}>
+    <span className={partPaid || unconfirmedCents > 0 || reviewedNote ? "inline-flex flex-wrap items-center gap-2" : "contents"}>
       {decision}
       {partPaid ? <span data-testid="appointment-part-paid" className="text-xs tabular-nums text-neutral-700 dark:text-neutral-300">{partPaidText(partPaid)}</span> : null}
+      {!partPaid && unconfirmedCents > 0 ? <span data-testid="appointment-unconfirmed" className="text-xs tabular-nums text-neutral-700 dark:text-neutral-300">{unconfirmedText(unconfirmedCents)}</span> : null}
       {reviewedNote ? <span data-testid="appointment-payment-refund-reviewed" className="text-xs text-neutral-600 dark:text-neutral-400">{reviewedNote}</span> : null}
     </span>
   );

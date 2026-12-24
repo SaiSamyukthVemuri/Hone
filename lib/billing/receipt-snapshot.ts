@@ -36,6 +36,7 @@ export type ReceiptSnapshot = {
   clientId: string;
   clientName: string;
   clientPreferredName: string | null;
+  clientLegalName: string | null;
   studio: {
     name: string;
     legalEntityName: string | null;
@@ -108,6 +109,7 @@ export function parseReceiptSnapshot(raw: unknown): ReceiptSnapshot | null {
     clientId: r.client_id as string,
     clientName: r.client_name as string,
     clientPreferredName: text(r.client_preferred_name),
+    clientLegalName: text(r.client_legal_name),
     studio: {
       name: studio.name as string,
       legalEntityName: text(studio.legal_entity_name),
@@ -157,7 +159,7 @@ export function frozenIdentity(snapshot: ReceiptSnapshot): RecordedPaymentIdenti
       owner_email: snapshot.studio.ownerEmail,
     }),
     clientName: clientCommunicationName({ name: snapshot.clientName, preferred_name: snapshot.clientPreferredName }),
-    documentClientName: null,
+    documentClientName: snapshot.clientLegalName,
     timezone: snapshot.studio.timezone,
   };
 }
@@ -191,9 +193,7 @@ export function buildIssuedRecordedReceipt(
   liveIdentity: RecordedPaymentIdentity | null,
 ): ReceiptDocument | null {
   const details = issued.snapshot ? frozenRecordedPayment(reference, issued.snapshot, live) : live;
-  const identity = issued.snapshot
-    ? { ...frozenIdentity(issued.snapshot), documentClientName: liveIdentity?.documentClientName ?? null }
-    : liveIdentity;
+  const identity = issued.snapshot ? frozenIdentity(issued.snapshot) : liveIdentity;
   if (!details || !identity) return null;
   return withFrozenFacts(buildRecordedPaymentReceiptDocument(details, identity, issued.number, issued.state), issued.snapshot, issued.state);
 }

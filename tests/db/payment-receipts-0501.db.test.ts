@@ -374,3 +374,45 @@ describe("0501 portal issue: service_role only, and only the payment's own clien
       .rejects.toMatchObject({ code: "42501" });
   });
 });
+
+describe("0501 legal name: frozen at issue, and never given to service_role", () => {
+  const legal = (s: PaymentScenario, given: string) => owner(s, (q) => q(
+    `insert into public.client_legal_identities (client_id, studio_id, legal_given_name, legal_middle_name, legal_family_name) values ($1,$2,$3,'  ','Example')
+     on conflict (client_id) do update set legal_given_name = excluded.legal_given_name returning client_id`, [s.clientId, s.studioId, given]));
+
+  it("a later edit of the legal name does not change the issued receipt, first opened by the owner or by the client", async () => {
+    for (const opener of ["owner", "client"] as const) {
+      const s = await studio();
+      await legal(s, " Issued  ");
+      const payment = await settle(s, s.appointmentId);
+      if (opener === "client") {
+        const seen = await adminQuery(`select * from public.issue_client_payment_receipt($1,$2,'settlement',$3)`, [s.studioId, s.clientId, payment]);
+        expect(seen.rows[0].result).toBe("issued");
+        expect(JSON.stringify(seen.rows[0].snapshot)).not.toMatch(/legal_name"|Issued/);
+      } else expect((await issue(s, "settlement", payment)).snapshot.client_legal_name).toBe("Issued Example");
+      await legal(s, "Edited");
+      expect((await issue(s, "settlement", payment)).snapshot.client_legal_name).toBe("Issued Example");
+      await expect(adminQuery(`update public.payment_receipts set client_legal_name = 'Edited' where payment_id = $1`, [payment])).rejects.toMatchObject({ code: "23514" });
+    }
+  });
+
+  it("a client with no legal name keeps none, even after one is recorded", async () => {
+    const s = await studio();
+    const payment = await settle(s, s.appointmentId);
+    expect((await issue(s, "settlement", payment)).snapshot).toHaveProperty("client_legal_name", null);
+    await legal(s, "Added");
+    expect((await issue(s, "settlement", payment)).snapshot).toHaveProperty("client_legal_name", null);
+  });
+
+  it("the owner reads the frozen name; service_role reads the receipt without it", async () => {
+    const s = await studio();
+    await legal(s, "Issued");
+    const payment = await settle(s, s.appointmentId);
+    await issue(s, "settlement", payment);
+    const column = `select client_legal_name from public.payment_receipts where payment_id = $1`;
+    expect((await owner(s, (q) => q(column, [payment]))).rows).toEqual([{ client_legal_name: "Issued Example" }]);
+    await expect(asRole("service_role", (q) => q(column, [payment]))).rejects.toMatchObject({ code: "42501" });
+    await expect(asRole("service_role", (q) => q(`select public.payment_receipt_legal_name($1,$2)`, [s.studioId, s.clientId]))).rejects.toMatchObject({ code: "42501" });
+    expect((await asRole("service_role", (q) => q(`select receipt_number, snapshot from public.payment_receipts where payment_id = $1`, [payment]))).rows).toHaveLength(1);
+  });
+});
