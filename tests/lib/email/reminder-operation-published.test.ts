@@ -118,4 +118,3 @@ describe("an operation reminder and the treatment-time line", () => {
     expect(payload!.text).not.toContain("Treatment time");
   });
 });
-

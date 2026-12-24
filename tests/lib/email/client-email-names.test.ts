@@ -252,4 +252,3 @@ describe("intake and portal senders are handed the client to name", () => {
     expect(src).toMatch(/portalMessageEmail\(studio, portalLoginUrl, undefined, \{ clientId, storedName: client\.name, nameReader: admin \}\)/);
   });
 });
-

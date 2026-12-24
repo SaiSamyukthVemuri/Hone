@@ -74,7 +74,8 @@ const race = vi.hoisted(() => ({
   failStore: false,
   pages: [] as Array<{ cursor: string | null; orders: string[] }>,
   smsSend: vi.fn(async () => ({ ok: true, intakeLinkIncluded: false })),
-  send: vi.fn(async () => ({ ok: true })),
+  send: vi.fn(async (): Promise<{ ok: boolean; alreadySent?: true }> => ({ ok: true })),
+  stamp: vi.fn(async () => undefined),
   claim: vi.fn(async (_admin?: unknown, _id?: string, _kind?: string) => { void [_admin, _id, _kind]; return true; }),
   record: vi.fn(async () => undefined),
 }));
@@ -112,7 +113,7 @@ vi.mock("@/lib/cron/reminder-scan-coordinator", async (importOriginal) => {
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => { race.probe(); return race.authority; } }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => { if (race.originThrown !== undefined) throw race.originThrown; return "https://example.invalid"; } }));
-vi.mock("@/lib/intake/queries", () => ({ generateIntakeLinkUrl: () => "https://example.invalid/intake/synthetic", stampIntakeLinkIssued: async () => undefined }));
+vi.mock("@/lib/intake/queries", () => ({ generateIntakeLinkUrl: () => "https://example.invalid/intake/synthetic", stampIntakeLinkIssued: race.stamp }));
 vi.mock("@/lib/booking/tokens", () => ({ generateCancellationToken: () => "synthetic-token" }));
 vi.mock("@/lib/treatment-time/client-first-name", () => ({ loadTreatmentTimeNameFields: async () => ({ name: "Synthetic" }) }));
 vi.mock("@/lib/treatment-time/queries", () => ({
@@ -316,6 +317,16 @@ describe("MSG-001 candidate eligibility and keyset paging", () => {
     expect(race.send).toHaveBeenCalledTimes(1);
     expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", true);
     expect(race.heartbeat).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[{ ok: true }, 1], [{ ok: true, alreadySent: true as const }, 0]])("records an intake link only for an email that carried it (%o)", async (result, stamps) => {
+    race.intakeEnabled = true;
+    race.intakeReads = [{ data: { id: "synthetic-intake", status: "in_progress" }, error: null }];
+    race.send.mockResolvedValueOnce(result);
+    race.stamp.mockClear();
+    expect((await GET(new Request("https://example.invalid"))).status).toBe(200);
+    expect(race.stamp).toHaveBeenCalledTimes(stamps);
+    expect(race.record).toHaveBeenCalledWith(expect.anything(), "00000000-0000-4000-8000-000000000001", "reminder_24h", true);
   });
 
   it("INTAKE_AUTH known submission after probe retains existing no-send settlement", async () => {
