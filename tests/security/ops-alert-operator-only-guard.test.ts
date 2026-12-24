@@ -89,6 +89,7 @@ const STAYS_STUDIO_READABLE = [
   "app/api/cron/appointment-reminders/route.ts::reminder_email_accounting_failed",
   "app/api/twilio/message-status/route.ts::sms_delivery_failed",
   "app/book/[slug]/waitlist-actions.ts::sms_send_failed",
+  "lib/sms/send-appointment.ts::sms_send_failed",
   "app/cancel/[token]/actions.ts::cancellation_email_unconfirmed",
   "app/cancel/[token]/actions.ts::client_cancel_confirmation_unconfirmed",
   "lib/email/notify-appointment-moved.ts::appointment_move_notification_failed",
