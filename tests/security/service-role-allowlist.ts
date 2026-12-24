@@ -136,6 +136,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: ".eq(\"id\", studioId)",
   },
   {
+    path: "lib/waitlist/batch-send-check-live.ts",
+    purpose: "The background batch run's send-time re-check of an item's opening: has the window ended, and is any consultation still bookable in it.",
+    why: "Server-only, reached only from the over-invite runner in background mode (behind the cron route's CRON_SECRET check). The service client reads only the studio's slug, timezone and buffer, by the studio id the claimed item itself names; availability comes from the existing public slot reader. It does NOT read the waitlist entries or any client data, and returns only a verdict.",
+    scopeGuard: ".eq(\"id\", studioId)",
+  },
+  {
     path: "lib/waitlist/over-invite-run.ts",
     purpose: "Server-side runner for the over-invite batch: claims rounds (scoped to one batch and owner, or the background round-robin), and settles each item.",
     why: "The claim, admit, settle and replace commands are `security definer` with EXECUTE granted to service_role ALONE. Callers are exactly two: the owner's confirm action (scoped mode, its own batch and owner) and the background route behind its CRON_SECRET check (background mode). The claim modes are a closed pair and any other shape claims nothing before reaching the database; every settle names the item's own studio and entry, and the database refuses a mismatch.",
