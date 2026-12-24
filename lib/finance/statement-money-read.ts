@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 import { readInChunks } from "@/lib/dashboard/in-chunks";
+import { readOpeningPayments, visitTaxWithOpening } from "@/lib/billing/opening-payment";
 import { readBillTaxLines } from "@/lib/billing/billed-visits";
 import { readRecordedTaxLines, recordedBillTax, taxOnRecordedFee } from "@/lib/billing/tax/recorded-sale-tax";
 import { aggregateRefundGaps } from "@/lib/billing/visit-payments-core";
@@ -124,8 +125,8 @@ export async function readMoneyForAppointments(
   for (const s of sessions.rows) if (s.appointment_id) sessionToAppt.set(s.id, s.appointment_id);
 
   const [bills, externals, refunds, reviews] = await Promise.all([
-    readInChunks<{ appointment_id: string; total_cents: number | null; currency: string | null; tax_settings_id?: string | null; subtotal_cents?: number | null; tax_cents?: number | null }>(ids, (chunk) =>
-      supabase.from("visit_bills").select("appointment_id, total_cents, currency, tax_settings_id, subtotal_cents, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
+    readInChunks<{ appointment_id: string; total_cents: number | null; currency: string | null; tax_settings_id?: string | null; subtotal_cents?: number | null; tax_cents?: number | null; opening_settlement_id?: string | null }>(ids, (chunk) =>
+      supabase.from("visit_bills").select("appointment_id, total_cents, currency, tax_settings_id, subtotal_cents, tax_cents, opening_settlement_id").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk),
     ),
     readInChunks<{ id: string; appointment_id: string; method: string; amount_cents: number | null; currency: string | null; state: string }>(ids, (chunk) =>
       supabase.from("visit_external_payments").select("id, appointment_id, method, amount_cents, currency, state").eq("studio_id", studioId).in("appointment_id", chunk),
@@ -189,7 +190,14 @@ export async function readMoneyForAppointments(
 
   const liveAttempt = new Set<string>([...feeCards.rows, ...sessionCards.rows].filter((r) => r.stripe_livemode === true).map((r) => r.id));
   const reducedOf = (appointmentId: string) => refunds.rows.filter((r) => r.appointment_id === appointmentId && !r.legacy && !(r.attempt_id && !liveAttempt.has(r.attempt_id)) && r.kind === "price_reduction" && r.status === "succeeded").reduce((n, r) => n + (r.amount_cents ?? 0), 0);
-  for (const b of bills.rows) ledgerRows.push({ appointmentId: b.appointment_id, method: "bill_total", amountCents: null, currency: b.currency, quotedAmountCents: b.total_cents, reducedCents: reducedOf(b.appointment_id), ...(b.tax_settings_id != null ? { quotedTax: recordedBillTax(b, billTax.bySale.get(b.appointment_id) ?? []) } : {}) });
+  const openings = await readOpeningPayments(supabase, studioId, bills.rows.flatMap((b) => b.opening_settlement_id ?? []));
+  if (!openings.ok) return { ok: false };
+  // Constraint: a balance bill states the whole visit's fee, so the payment it follows adds money but no second fee.
+  for (const b of bills.rows) {
+    const opening = b.opening_settlement_id ? openings.byId.get(b.opening_settlement_id) : undefined;
+    const tax = b.tax_settings_id != null ? recordedBillTax(b, billTax.bySale.get(b.appointment_id) ?? []) : undefined;
+    ledgerRows.push({ appointmentId: b.appointment_id, method: "bill_total", amountCents: null, currency: b.currency, quotedAmountCents: b.total_cents === null ? null : b.total_cents + (opening?.amountCents ?? 0), reducedCents: reducedOf(b.appointment_id), ...(tax !== undefined ? { quotedTax: opening ? visitTaxWithOpening(opening, tax) : tax } : {}) });
+  }
   const splitRefundedAttempts = new Set<string>();
   for (const r of refunds.rows) if (!r.legacy && r.attempt_id && r.status !== "failed") splitRefundedAttempts.add(r.attempt_id);
   for (const r of refunds.rows) {
@@ -239,7 +247,7 @@ export async function readMoneyForAppointments(
   return {
     ok: true,
     cardRows,
-    settlementRows: [...ledgerRows, ...settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, currency: r.currency, quotedAmountCents: r.quoted_amount_cents, ...quotedTaxOf(r), ...ref(r.id, EXTERNAL_VIA[r.method]) }))],
+    settlementRows: [...ledgerRows, ...settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, currency: r.currency, ...(openings.byId.has(r.id) ? { quotedAmountCents: null } : { quotedAmountCents: r.quoted_amount_cents, ...quotedTaxOf(r) }), ...ref(r.id, EXTERNAL_VIA[r.method]) }))],
     legacyFeeRows: legacy.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, amountCents: r.amount_cents, currency: r.currency, stripeLivemode: r.stripe_livemode })),
   };
 }

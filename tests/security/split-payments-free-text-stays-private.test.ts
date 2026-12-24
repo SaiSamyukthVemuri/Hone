@@ -97,6 +97,7 @@ describe("owner-written free text on money records stays private", () => {
       SESSION_TIMELINE_DATA,
       "lib/billing/billed-visits.ts",
       "lib/billing/deposit-read.ts",
+      "lib/billing/opening-payment.ts",
       "lib/billing/owner-recorded-payment-receipts.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",

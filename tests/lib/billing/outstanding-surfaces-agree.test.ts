@@ -211,30 +211,35 @@ describe("a visit left out of the total says why", () => {
 
 describe("a part payment recorded without a split bill", () => {
   const NOTE = "Hone cannot record another payment for this visit yet.";
-  const blocked = ["$50 cash against an untaxed $113 fee", "part paid in cash, tax included", "a card payment refunded in full, then $50 cash against the same fee"];
-  it.each(ALL.filter((s) => typeof s.owed === "number" && s.owed > 0))("Collect is offered only where it can take the rest: $name", async (s) => {
+  it.each(ALL.filter((s) => typeof s.owed === "number" && s.owed > 0))("Collect takes the rest: $name", async (s) => {
     db.rows = scenarioRows(s);
     const page = await outstandingPage();
-    const settled = (s.rows.appointment_settlements ?? []).some((r) => String(r.method).startsWith("paid_"));
-    if (blocked.includes(s.name)) expect(settled).toBe(true);
-    expect(page.includes(">Collect<")).toBe(!settled);
-    expect(page.includes(NOTE)).toBe(settled);
-    expect(page.includes('href="/calendar/a1"')).toBe(settled);
+    expect(page).toContain(">Collect<");
+    expect(page).not.toContain(NOTE);
+    expect(page).not.toContain('href="/calendar/a1"');
     if (s.part) expect(page).toContain(`Balance owing ${dollars(s.owed as number)}`);
     const unpaid = await loadUnpaidAttention({ studioId: STUDIO.id, studioTimezone: STUDIO.timezone, viewerIsOwner: true, now: SCENARIO_NOW, windowDays: null });
-    expect(unpaid.ok && unpaid.items[0].secondPaymentBlocked).toBe(settled);
+    expect(unpaid.ok && unpaid.items[0].secondPaymentBlocked).toBe(false);
   });
-  it("$0 recorded as collected also blocks a second record", async () => {
+  it("a visit that also holds card money outside a bill still cannot take the rest", async () => {
+    db.rows = rowsOf({ payment_charge_attempts: [refundedCard({ refund_amount_cents: 7000 })], appointment_settlements: [{ id: "st1", studio_id: "s1", appointment_id: "a1", method: "paid_cash", amount_cents: 1000, quoted_amount_cents: 10000, currency: "cad", superseded_at: null }] });
+    const page = await outstandingPage();
+    expect(page).toContain(NOTE);
+    expect(page).toContain('href="/calendar/a1"');
+    expect(page).not.toContain(">Collect<");
+  });
+  it("$0 recorded as collected can be collected too", async () => {
     db.rows = rowsOf({ appointment_settlements: [{ id: "st1", studio_id: "s1", appointment_id: "a1", method: "paid_cash", amount_cents: 0, quoted_amount_cents: 10000, currency: "cad", superseded_at: null }] });
     const page = await outstandingPage();
     expect(page).toContain("$100.00 CAD owed");
-    expect(page).toContain(NOTE);
-    expect(page).not.toContain(">Collect<");
+    expect(page).toContain(">Collect<");
+    expect(page).not.toContain(NOTE);
   });
-  it.each([true, false])("checkout says so beside the balance (owner: %s)", (isOwner) => {
-    const html = renderToStaticMarkup(createElement(AppointmentSettlementControls, { appointmentId: "a1", isOwner, settledMethod: "paid_cash", settledId: "st1", settledAmountCents: 5000, settledQuotedCents: 11300 } as never));
+  it.each([[true, true], [true, false], [false, true]])("the chart offers it to the owner beside the balance (owner: %s, on the chart: %s)", (isOwner, onTheChart) => {
+    const html = renderToStaticMarkup(createElement(AppointmentSettlementControls, { appointmentId: "a1", isOwner, collectBalance: onTheChart ? createElement("button", null, "Collect balance") : null, settledMethod: "paid_cash", settledId: "st1", settledAmountCents: 5000, settledQuotedCents: 11300 } as never));
     expect(html).toContain("Balance owing $63.00");
-    expect(html).toContain(NOTE);
+    expect(html.includes(">Collect balance<")).toBe(isOwner && onTheChart);
+    expect(html.includes(NOTE)).toBe(!(isOwner && onTheChart));
   });
   it("paid in full or still owing carries no such line", () => {
     for (const over of [{ settledMethod: "paid_cash", settledAmountCents: 11300 }, { settledMethod: "still_owes", settledAmountCents: 11300 }]) {
@@ -244,7 +249,7 @@ describe("a part payment recorded without a split bill", () => {
 });
 
 describe("checkout shows the same recorded amount", () => {
-  it.each(ALL.filter((s) => typeof s.owed === "number" && s.owed > 0 && s.rows.appointment_settlements))("$name", async (s) => {
+  it.each(ALL.filter((s) => typeof s.owed === "number" && s.owed > 0 && s.rows.appointment_settlements && !s.rows.visit_bills))("$name", async (s) => {
     db.rows = scenarioRows(s);
     const { live, tax } = await checkout();
     if (!live) throw new Error("no settlement");

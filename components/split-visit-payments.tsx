@@ -93,6 +93,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const form = (extra: Record<string, string>) => {
     const f = new FormData();
     f.set("appointment_id", appointmentId);
+    if (ledger.bill?.unsaved) f.set("balance_cents", String(ledger.bill.totalCents));
     for (const [k, v] of Object.entries(extra)) f.set(k, v);
     return f;
   };
@@ -217,10 +218,10 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
           </div>
           <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-1 text-sm text-fg-muted [&_dd]:font-medium [&_dd]:text-fg [&_dd]:tabular-nums">
           {ledger.bill?.tax && (
-            <CheckoutTaxRows totalCents={balance.totalCents} taxCents={ledger.bill.tax.liveTaxCents}
+            <CheckoutTaxRows totalCents={balance.totalCents} taxCents={ledger.bill.tax.liveTaxCents + (ledger.bill.opening?.taxCents ?? 0)}
               label={ledger.bill.tax.label} currency={currency} />
           )}
-          <dt>Bill total</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
+          <dt>{ledger.bill?.opening ? "Visit total" : "Bill total"}</dt><dd className="text-right font-medium">{fmt(balance.totalCents)}</dd>
           {money.rows.map((r) => (<Fragment key={r.key}><dt data-testid={`money-${r.key}-label`}>{r.label}</dt><dd className="text-right font-medium" data-testid={`money-${r.key}`}>{fmt(r.cents)}</dd></Fragment>))}
           </div>
         </dl>
@@ -347,7 +348,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
       )}
 
       {refundable.length > 0 && !unknown && collectionEnabled && (
-        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null} billTax={ledger.bill?.tax ?? null}
+        <RefundForm received={refundable} fmt={fmt} busy={busy} balanceDueCents={balance ? balance.owedCents : null} billTax={ledger.bill?.tax ?? null} opening={ledger.bill?.opening ?? null}
           onSubmit={async (v) => {
             setBusy(true);
             const fp = refundFingerprint({ paymentId: v.paymentId, cents: parseDollarsToCents(v.amount), kind: v.kind, reason: v.reason });
@@ -405,21 +406,22 @@ export function refundEffectCopy(v: { kind: "price_reduction" | "payment_reversa
 }
 
 export function taxedRefundLine(
-  kind: "price_reduction" | "payment_reversal", cents: number | null, tax: BillTax | null, fmt: (c: number) => string,
+  kind: "price_reduction" | "payment_reversal", cents: number | null, tax: BillTax | null, fmt: (c: number) => string, opening: { amountCents: number; taxCents: number } | null = null,
 ): { text: string; blocked: boolean } | null {
   if (!tax || !cents) return null;
   const name = tax.label ?? "tax";
   if (kind === "payment_reversal") {
-    return { text: `The price stays ${fmt(tax.liveTotalCents)}, including ${fmt(tax.liveTaxCents)} ${name}. No tax is reversed.`, blocked: false };
+    return { text: `The price stays ${fmt(tax.liveTotalCents + (opening?.amountCents ?? 0))}, including ${fmt(tax.liveTaxCents + (opening?.taxCents ?? 0))} ${name}. No tax is reversed.`, blocked: false };
   }
   const b = priceReductionBreakdown(tax, cents);
-  if (!b) return { text: `A price reduction can be at most ${fmt(tax.liveTotalCents)}, the bill including ${name}.`, blocked: true };
+  if (!b) return { text: `A price reduction can be at most ${fmt(tax.liveTotalCents)}, the ${opening ? "balance" : "bill"} including ${name}.`, blocked: true };
   return { text: formatPriceReduction(b, tax.label, fmt), blocked: false };
 }
 
 function RefundForm(props: {
   received: { key: string; label: string; cents: number; id: string; card: boolean }[]; fmt: (c: number) => string; busy: boolean; balanceDueCents: number | null;
   billTax?: BillTax | null;
+  opening?: { amountCents: number; taxCents: number } | null;
   onSubmit: (v: { paymentId: string; amount: string; kind: "price_reduction" | "payment_reversal"; reason: string; card: boolean }) => Promise<boolean>;
 }) {
   const [open, setOpen] = useState(false);
@@ -431,7 +433,7 @@ function RefundForm(props: {
   const [reason, setReason] = useState("");
   if (props.received.length === 0) return null;
   const cents = parseDollarsToCents(amount);
-  const taxLine = taxedRefundLine(kind, cents, props.billTax ?? null, props.fmt);
+  const taxLine = taxedRefundLine(kind, cents, props.billTax ?? null, props.fmt, props.opening ?? null);
   return (
     <div>
       <button type="button" className={secondary} aria-expanded={open} onClick={() => setOpen((o) => !o)}>Refund or reduce a payment</button>
