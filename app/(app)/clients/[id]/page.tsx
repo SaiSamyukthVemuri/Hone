@@ -1016,8 +1016,8 @@ export default async function ClientCheatSheetPage({
                 <p className="mt-2 text-xs text-fg-muted">
                   Historical profile text, kept for reference. It has no author
                   or date. Use <strong>Add skin &amp; hair analysis</strong>{" "}
-                  above, or open the Consultation tab, to record new
-                  observations in the append-only clinical record.
+                  above to record new observations in the
+                  append-only clinical record.
                 </p>
               </ProfilePanel>
             )}

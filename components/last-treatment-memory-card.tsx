@@ -158,9 +158,9 @@ export function LastTreatmentMemoryCard({
                 </p>
                 <div className="mt-1.5 flex flex-wrap gap-1.5">
                   {a.frequency && <span data-frequency="" className="contents"><Chip>{a.frequency}</Chip></span>}
-                  {a.probeLine && <Chip>{a.probeLine}</Chip>}
                   {a.modeLabel && <Chip>{a.modeLabel}</Chip>}
                   {a.modalityLabel && <Chip>{a.modalityLabel}</Chip>}
+                  {a.probeLine && <Chip>{a.probeLine}</Chip>}
                   {a.readings.map((r) => (
                     <Chip key={r.field}>{r.value}</Chip>
                   ))}
