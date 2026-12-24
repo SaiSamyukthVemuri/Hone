@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 394,
-    "last": "0604_tax_start_names_its_taxes.sql",
-    "sha256": "ddf41766845927361fe7a4f50a28083fa402f09094c7c2e291e2712768b54420"
+    "count": 395,
+    "last": "0605_admin_console_reads.sql",
+    "sha256": "42f46a6ae7295a6ca3297eef4d80b21470d661abed0159334b5dc6abe91b7f7d"
   },
   "public": {
     "tables": [
@@ -573,7 +573,10 @@
       "hone_access_ending",
       "hone_access_endings_guard",
       "hone_add_agreement",
+      "hone_admin_held_purchases",
       "hone_admin_invite_studio_owner",
+      "hone_admin_studio_facts",
+      "hone_admin_subscriptions",
       "hone_apply_agreement_desk",
       "hone_before_user_created",
       "hone_checkout_open",
