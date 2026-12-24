@@ -62,6 +62,9 @@ function findProp(node: unknown, name: string, seen = new Set<unknown>()): unkno
   if (isValidElement(node)) {
     const props = node.props as Record<string, unknown>;
     if (name in props) return props[name];
+    // The day's visits travel to the list as plain facts, one object for each visit.
+    const visit = Array.isArray(props.rows) ? (props.rows as Record<string, unknown>[]).find((row) => name in row) : undefined;
+    if (visit) return visit[name];
     return findProp(props.children, name, seen);
   }
   return undefined;
