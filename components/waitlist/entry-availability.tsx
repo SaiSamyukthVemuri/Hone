@@ -2,6 +2,8 @@
 
 import { useActionState } from "react";
 
+import { buttonClasses } from "@/components/ui/button";
+import { fieldControlClass } from "@/components/ui/field";
 import type { WaitlistProfileActionResult } from "@/app/(app)/settings/waitlist/profile-actions";
 import {
   AVAILABILITY_PREFERENCES,
@@ -39,19 +41,19 @@ export function EntryAvailability({
   return (
     <div className="flex flex-col gap-1" data-testid="entry-availability">
       {availability.kind === "unrecorded" && (
-        <p className="text-sm text-neutral-500" data-testid="availability-unrecorded">
+        <p className="text-sm text-fg-muted" data-testid="availability-unrecorded">
           Availability not recorded
         </p>
       )}
       {availability.kind === "recorded" && (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400">
+        <p className="text-sm text-fg-muted">
           <span data-testid="availability-current">
             Available {AVAILABILITY_PREFERENCE_LABEL[availability.preference].toLowerCase()}
           </span>
           {availability.confirmedAtLabel && (
             <>
               {" · "}
-              <span className="text-neutral-500" data-testid="availability-confirmed">
+              <span className="text-fg-muted" data-testid="availability-confirmed">
                 confirmed {availability.confirmedAtLabel}
               </span>
             </>
@@ -62,7 +64,7 @@ export function EntryAvailability({
       <form action={formAction} className="flex flex-wrap items-end gap-2">
         <input type="hidden" name="entry_id" value={entryId} />
         <div className="flex flex-col gap-1">
-          <label htmlFor={selectId} className="text-xs text-neutral-500">
+          <label htmlFor={selectId} className="text-xs text-fg-muted">
             {current === null ? "Record availability for" : "Update availability for"}{" "}
             {entryName}
           </label>
@@ -70,7 +72,7 @@ export function EntryAvailability({
             id={selectId}
             name="preference"
             defaultValue={current ?? ""}
-            className="rounded-md border border-neutral-300 px-2 py-1 text-sm dark:border-neutral-700 dark:bg-neutral-900"
+            className={fieldControlClass({ fullWidth: false })}
             data-testid="availability-select"
           >
             <option value="">Choose…</option>
@@ -84,7 +86,7 @@ export function EntryAvailability({
         <button
           type="submit"
           disabled={pending}
-          className="rounded-md border border-neutral-300 px-3 py-1.5 text-sm disabled:opacity-60 dark:border-neutral-700"
+          className={buttonClasses()}
           data-testid="availability-save"
         >
           {pending ? "Saving…" : current === null ? "Record" : "Update"}
@@ -92,7 +94,7 @@ export function EntryAvailability({
       </form>
 
       {state && !state.ok && (
-        <p className="text-sm text-red-600" role="alert" data-testid="availability-error">
+        <p className="text-sm text-danger-fg" role="alert" data-testid="availability-error">
           {state.message}
         </p>
       )}

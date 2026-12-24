@@ -58,6 +58,8 @@ import { EntryAvailability } from "@/components/waitlist/entry-availability";
 import { OverInviteLink } from "@/components/waitlist/over-invite-link";
 import { WaitlistWorkspaceHeader } from "@/components/waitlist/workspace-header";
 import { WaitlistTextsSetting } from "@/components/waitlist/waitlist-texts-setting";
+import { TextsBeingPrepared } from "@/components/sms/TextsBeingPrepared";
+import { showTextsBeingPrepared } from "@/lib/sms/new-studio-texts";
 import { EntrySmsConsent, type SmsConsentView } from "@/components/waitlist/entry-sms-consent";
 import { AddToWaitlistPanel } from "@/components/waitlist/add-to-waitlist-panel";
 import {
@@ -604,7 +606,7 @@ export default async function WaitlistSettingsPage({
         </p>
       )}
       <WaitlistWorkspaceHeader
-        settings={<WaitlistTextsSetting initial={studio.send_waitlist_invitation_sms === true} />}
+        settings={showTextsBeingPrepared(studio) ? <TextsBeingPrepared /> : <WaitlistTextsSetting initial={studio.send_waitlist_invitation_sms === true} />}
         addPerson={<AddToWaitlistPanel addAction={addWaitlistEntryFormAction} importAction={importLegacyWaitlistEntryFormAction} />}
       />
       <section

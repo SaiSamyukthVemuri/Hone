@@ -7,6 +7,7 @@ import type {
 } from "@/lib/onboarding/steps";
 
 const ACTIONABLE: ReadonlyArray<OnboardingStepState["key"]> = [
+  "timezone",
   "service",
   "availability",
   "booking",

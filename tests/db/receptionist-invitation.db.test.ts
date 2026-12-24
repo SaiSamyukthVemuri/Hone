@@ -1,5 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { adminQuery, asUser, closePool } from "./helpers/harness";
+import {
+  adminQuery,
+  asUser,
+  closePool,
+  enableFrontDesk,
+  verifyAuthUser,
+} from "./helpers/harness";
 import { dropSynthStudio, seedSynthStudioB, type SynthStudio } from "./helpers/synth-fleet";
 import { randomUUID } from "node:crypto";
 let S: SynthStudio;
@@ -11,8 +17,16 @@ async function seedAuthUser(label: string): Promise<{ id: string; email: string 
   const id = randomUUID();
   const email = `${label}-${id.slice(0, 8)}@harness.local`;
   await adminQuery(`insert into auth.users (id, email) values ($1, $2)`, [id, email]);
+  await verifyAuthUser(id);
   users.push(id);
   return { id, email };
+}
+async function changeAuthEmail(id: string, email: string): Promise<void> {
+  await adminQuery(`update auth.users set email = $2 where id = $1`, [id, email]);
+  await adminQuery(
+    `update auth.identities set identity_data = identity_data || jsonb_build_object('email', $2::text) where user_id = $1 and provider = 'email'`,
+    [id, email],
+  );
 }
 async function invite(email: string, role: string, displayName = "Desk Person"): Promise<string> {
   const r = await adminQuery(
@@ -34,6 +48,8 @@ const memberships = (userId: string) =>
   ).then((r) => r.rows[0] as { practitioners: number; desk: number });
 beforeAll(async () => {
   S = await seedSynthStudioB();
+  // since 0390 a receptionist invitation needs the studio's Front Desk switched on and a seat
+  await enableFrontDesk(S.studioId, 50); // this file accumulates receptionists and invitations across tests; seat limits are proved in front-desk-seats.db.test.ts
 });
 afterAll(async () => {
   if (S) {
@@ -115,7 +131,7 @@ describe("0218: conflicts and the role-aware chooser signal (Codex on #850)", ()
       [S.studioId, owner().practitionerId, holder.id, `shared-${holder.id.slice(0, 6)}@harness.local`],
     );
     const shared = `shared-${holder.id.slice(0, 6)}@harness.local`;
-    await adminQuery(`update auth.users set email = $2 where id = $1`, [claimant.id, shared]);
+    await changeAuthEmail(claimant.id, shared);
     const inv = await invite(shared, "receptionist");
     expect(await accept(claimant.id)).toEqual({ status: "conflict", choose_studio: false });
     expect(await inviteStatus(inv)).toBe("pending");
@@ -139,7 +155,7 @@ describe("0218: conflicts and the role-aware chooser signal (Codex on #850)", ()
       owner().practitionerId,
       formerRow,
     ]);
-    await adminQuery(`update auth.users set email = $2 where id = $1`, [successor.id, shared]);
+    await changeAuthEmail(successor.id, shared);
     await invite(shared, "receptionist");
     expect((await accept(successor.id)).status).toBe("linked");
     expect(await memberships(successor.id)).toEqual({ practitioners: 0, desk: 1 });
@@ -158,6 +174,7 @@ describe("0218: conflicts and the role-aware chooser signal (Codex on #850)", ()
   it("choose_studio is TRUE when the person now works the desk at a second studio", async () => {
     const u = await seedAuthUser("two-desks");
     const other = await seedSynthStudioB();
+    await enableFrontDesk(other.studioId, 50);
     try {
       await adminQuery(`select public.add_studio_receptionist($1, $2, $3, 'Other desk', $4)`, [
         other.studioId,
@@ -176,6 +193,7 @@ describe("0218: conflicts and the role-aware chooser signal (Codex on #850)", ()
     const other = await seedSynthStudioB();
     try {
       const p = other.practitioners.find((x) => x.role !== "owner")!;
+      await verifyAuthUser(p.userId);
       const email = (await adminQuery(`select email from auth.users where id = $1`, [p.userId])).rows[0].email as string;
       await invite(email, "receptionist");
       expect(await accept(p.userId)).toMatchObject({ status: "linked", role: "receptionist", choose_studio: false });

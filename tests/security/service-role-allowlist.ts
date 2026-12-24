@@ -20,6 +20,58 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/supabase/invitation-destination.ts",
+    purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
+    why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",
+    scopeGuard: "user.id !== userId",
+  },
+  {
+    path: "app/api/cron/subscription-emails/route.ts",
+    purpose: "Send the due sandbox billing notice to the configured test inbox.",
+    why: "The authenticated scheduler claims one notice, rechecks its invoice and recipient, and records provider acceptance under the same lease.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/subscription-retention/route.ts",
+    purpose: "Delete signup attempts that never became a paid studio, 30 days after their last activity.",
+    why: "Only the authenticated scheduler runs it. The database command keeps paid studios, Stripe-linked rows and any invoice or notice, and touches no sign-in account.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/subscriptions/owner-billing.ts",
+    purpose: "Read the owner's Stripe customer and subscription ids for the server-side portal and invoice calls.",
+    why: "The signed-in status call no longer returns provider ids. The command returns them only for a user id the server has just verified, and only for that studio's active owner.",
+    scopeGuard: "read_hone_billing_provider_ids",
+  },
+  {
+    path: "lib/subscriptions/subscription-change.ts",
+    purpose: "Finish an owner’s persisted tier change or cancellation.",
+    why: "Only the service worker can claim a pending decision. It uses the customer, studio purchase and subscription from that decision and checks the Stripe result before applying it.",
+    scopeGuard: "claim_hone_subscription_change",
+  },
+  {
+    path: "app/(app)/settings/subscription/actions.ts",
+    purpose: "Reserve a replacement subscription for a canceled studio.",
+    why: "The server verifies the selected studio and active owner. The service-only claim checks the original billing owner again and rotates an expired intent only after checking its session at Stripe.",
+    scopeGuard: "requireOwnerBilling",
+  },
+  {
+    path: "app/api/billing/webhook/route.ts", purpose: "Apply a verified platform subscription invoice atomically.",
+    why: "Only the signed test-mode invoice handler can invoke the single transaction for its existing attempt.",
+    scopeGuard: "acceptBillingInvoice",
+  },
+  {
+    path: "app/(auth)/no-access/checkout-action.ts", purpose: "Reserve or resume one paid signup for the verified owner.",
+    why: "The service-only claim checks the authenticated user and membership. Browser input cannot select a user or price ID.",
+    scopeGuard: "auth.auth.getUser",
+  },
+  {
+    path: "lib/subscriptions/paid-awaiting-acceptance.ts",
+    purpose: "Tell /no-access that an owner's payment was bound (0424) to the studio the operator made first, so it stops waiting and sends them to accept the owner invitation.",
+    why: "hone_owner_signup_state is service_role only (0424). The page asks it only about the signed-in user's own verified email, and only when that user's one pending invitation (my_pending_invitation, row-scoped) is an owner's; it returns booleans and counts, never another account's data.",
+    scopeGuard: "hone_owner_signup_state",
+  },
+  {
     path: "lib/billing/appointment-card-guard.ts",
     purpose: "HON-255: read a visit's card charge attempts (and its charts, deleted ones included) so a second card charge, or deleting a chart that holds card money, is refused.",
     why: "Read-only. Called only after the owner-gated prepare action, the session-payment executor, or the delete action has resolved the studio server-side and proved the session is visible. A deleted chart's payment must still be seen, and a staff practitioner deleting a chart has no RLS read on payment attempts. Every query is scoped by the server-derived studio id and by the appointment or session id; it writes nothing and returns only a verdict.",
@@ -494,8 +546,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/admin/studios/[id]/actions.ts",
-    purpose: "Operator-only admin console surface (resend onboarding welcome email).",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Reads the target studio + stamps studio_onboarding via service role for any studio, so service-role is required.",
+    purpose: "Operator-only admin console surface (resend onboarding welcome email, send a new owner invitation).",
+    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Reads the target studio and its owner invitations + stamps studio_onboarding via service role for any studio, so service-role is required. A new owner invitation goes through the service-role-only expire_pending_invitations and hone_admin_invite_studio_owner commands, for that studio and its owner address only.",
     scopeGuard: "isAdmin",
   },
   {
@@ -579,6 +631,13 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "record_platform_early_access_signup",
   },
   {
+    path: "lib/platform-alerts/signup-alert-server.ts",
+    purpose:
+      "HON-84 one-per-studio signup email: claims and settles the studio's 0413 signup alert record through the service_role-only commands, after the acceptance/sign-in response (activation path) or from #1878's paid provisioning (by studio).",
+    why: "studio_signup_alerts grants nothing to any API role; the three 0413 definer commands are granted to service_role alone. The activation path passes only the signed-in account id the session already proved, and the claim returns rows only for studios that account is an active owner of. It writes no membership, takes recipients only from server env (SIGNUP_ALERT_RECIPIENTS) and logs fixed codes only.",
+    scopeGuard: "claim_owner_signup_alerts",
+  },
+  {
     path: "lib/platform-leads/alert-delivery.ts",
     purpose:
       "LEAD-ALERT-01 (#826) operator lead-alert worker: claims, settles, expires, records configuration blockers on and requeues platform_lead_alerts through the 0213 service_role-only commands, after the saving action's response and from the CRON_SECRET-gated sweep.",
@@ -597,6 +656,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     // than continuing to vouch for a justification that is no longer true.
     why: "Unauthenticated public surface: there is no session to satisfy RLS, and `authenticated` holds SELECT only on new_client_waitlist_entries while `anon` and `service_role` hold NOTHING on the table (0185), so no client role can write it at all. The action resolves the studio server-side from the public slug (getStudioBySlug), re-derives the waitlist gate from the SERVER-RESOLVED slug, and passes that studio.id as the command's tenant argument; the browser supplies only a lookup slug and bounded contact fields. join_new_client_waitlist is service_role-only (EXECUTE revoked from public/anon/authenticated), validates and normalizes its own input, owns the studio-scoped duplicate rule atomically, and writes exactly one table. 0208's wrapper is service_role-only by the same revoke-by-name pattern; it refuses an unanswered SMS question, adds nothing to the guarded join's authority, and stamps consent (public_form, v1, its own clock) only on an entry that join has just created, never on an existing one.",
     scopeGuard: "join_new_client_waitlist_with_phone_and_sms_answer",
+  },
+  {
+    path: "lib/booking/page-review.ts",
+    purpose: "Public booking page robots: is this self-serve studio's page still awaiting an operator review (0437, AUD1878-07)?",
+    why: "Session-less public page with no RLS identity; studio_booking_page_reviews is service-role only (0437). It reads one boolean-like column for the studio named by the page's own slug and returns only noindex or nothing.",
+    scopeGuard: ".eq(\"studios.slug\", slug)",
+  },
+  {
+    path: "app/admin/studios/[id]/booking-page-review.tsx",
+    purpose: "Operator-only admin console surface (booking page review state, 0437).",
+    why: "No practitioner session; gated by requirePlatformAdmin in the component itself and on the page. studio_booking_page_reviews is service-role only (0437).",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/book/[slug]/page.tsx",
@@ -918,6 +989,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     purpose: "Authenticated practitioner server action/query.",
     why: "Service-role write/read-through after the caller's studio is resolved via getCurrentPractitionerWithStudio(); every query is scoped to that studio.id.",
     scopeGuard: ".eq(\"studio_id\", studioId)",
+  },
+  {
+    path: "lib/subscriptions/notice-stall-alert.ts",
+    purpose: "HON-70: raise one critical operator alert when the subscription-emails cron stops on a notice that needs reconciliation, or when one email may already have arrived.",
+    why: "Runs only inside the CRON_SECRET-authorized subscription-emails cron, with no user session. Reads ops_alerts for an alert of its own two events and records one operator-only alert with no address or studio id. Writes nothing else.",
+    scopeGuard: "NOTICE_STALL_EVENT",
   },
   {
     path: "lib/cron/reminder-heartbeat.ts",

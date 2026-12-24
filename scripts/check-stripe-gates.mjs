@@ -65,10 +65,45 @@ const RULES = [
     exactly: 2,
   },
   {
-    name: "checkout.sessions",
-    pattern: /checkout\.sessions/g,
+    name: "subscriptions.update",
+    pattern: /\bsubscriptions\.update\b/g,
+    allowlist: ["lib/subscriptions/billing-client.ts"],
+    exactly: 1,
+    stripComments: true,
+  },
+  {
+    name: "subscriptions.cancel",
+    pattern: /\bsubscriptions\.cancel\b/g,
     allowlist: [],
     exactly: 0,
+    stripComments: true,
+  },
+  {
+    name: "billingPortal.sessions.create",
+    pattern: /billingPortal\.sessions\.create\b/g,
+    allowlist: ["lib/subscriptions/billing-client.ts"],
+    exactly: 1,
+  },
+  {
+    name: "checkout.sessions reads",
+    pattern: /checkout\.sessions\.(?:list|retrieve)\s*\(/g,
+    allowlist: ["lib/subscriptions/billing-client.ts"],
+    exactly: 2,
+  },
+  {
+    name: "checkout.sessions",
+    pattern: /checkout\.sessions(?!\.(?:list|retrieve)\s*\()/g,
+    allowlist: [
+      "lib/subscriptions/billing-client.ts",
+    ],
+    exactly: 1,
+  },
+  {
+    name: "new Stripe(",
+    pattern: /new\s+Stripe\s*\(/g,
+    allowlist: ["lib/stripe/server.ts", "lib/subscriptions/billing-client.ts"],
+    exactly: 2,
+    stripComments: true,
   },
   {
     name: "customers.create",
@@ -278,11 +313,13 @@ const STRIPE_SERVER_WRITE_SHAPE =
 const STRIPE_BROWSER_WRITE_SHAPE = /\b(confirmSetup|confirmPayment|confirmCardPayment)\s*\(/g;
 
 const CLASSIFIED_WRITE_PATTERNS = [
+  /^stripe\.subscriptions\.(?:cancel|update)$/,
   /paymentIntents\.create/,
   /paymentIntents\.cancel/,
   /refunds\.create/,
   /charges\.create/,
   /checkout\.sessions\.create/,
+  /^stripe\.billingPortal\.sessions\.create$/,
   /customers\.create/,
   /setupIntents\.create/,
   /accounts\.createLoginLink/,
