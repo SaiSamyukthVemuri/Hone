@@ -3,9 +3,15 @@
 import { useRouter } from "next/navigation";
 import { useTransition } from "react";
 import { fieldControlClass } from "@/components/ui/field";
-import { TEMPLATE_GROUPS, TEMPLATE_KEYS, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { TEMPLATE_GROUPS, TEMPLATE_KEYS, TEMPLATES, templateDesignIsUsed, type TemplateKey } from "@/lib/email/render/registry";
 
 const GROUPS = TEMPLATE_GROUPS.map((group) => ({ group, keys: TEMPLATE_KEYS.filter((k) => TEMPLATES[k].group === group) })).filter((g) => g.keys.length > 0);
+
+function optionLabel(key: TemplateKey): string {
+  const { label, notSentYet } = TEMPLATES[key];
+  if (notSentYet) return `${label} (not sent yet)`;
+  return templateDesignIsUsed(key) ? label : `${label} (design not used yet)`;
+}
 
 export function TemplatePicker({ value, path, locked }: { value: TemplateKey; path: string; locked: boolean }) {
   const router = useRouter();
@@ -24,7 +30,7 @@ export function TemplatePicker({ value, path, locked }: { value: TemplateKey; pa
         {GROUPS.map(({ group, keys }) => (
           <optgroup key={group} label={group}>
             {keys.map((k) => (
-              <option key={k} value={k}>{TEMPLATES[k].notSentYet ? `${TEMPLATES[k].label} (not sent yet)` : TEMPLATES[k].label}</option>
+              <option key={k} value={k}>{optionLabel(k)}</option>
             ))}
           </optgroup>
         ))}

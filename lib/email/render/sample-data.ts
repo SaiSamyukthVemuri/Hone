@@ -67,8 +67,6 @@ export function sampleEmailData(input: {
       addToCalendar: googleCalendarUrl(event),
       ...(input.intake ? { completeIntake: SAMPLE_LINK } : {}),
       ...(input.portal ? { openPortal: SAMPLE_LINK } : {}),
-      ...(input.studio.address ? { directions: SAMPLE_LINK } : {}),
-      managePreferences: SAMPLE_LINK,
       bookAgain: SAMPLE_LINK,
       claimOpening: SAMPLE_LINK,
       completeIntake: SAMPLE_LINK,

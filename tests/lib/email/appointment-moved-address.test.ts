@@ -4,6 +4,7 @@ import { emailBookingReference } from "@/lib/email/booking-reference";
 import { TEMPLATES } from "@/lib/email/render/registry";
 import { plainTextPreview, simulatedPreview } from "./helpers/email-preview";
 const sent = vi.hoisted(() => [] as Array<{ subject: string; html: string; text: string }>);
+const recipients = vi.hoisted(() => [] as string[]);
 const selects = vi.hoisted(() => [] as string[]);
 const snapshot = vi.hoisted(() => ({ published: null as unknown }));
 const missing = vi.hoisted(() => ({ column: null as string | null }));
@@ -12,7 +13,8 @@ vi.mock("@/lib/email/render/published-snapshot", async (importOriginal) => {
   return { ...real, readPublishedSnapshot: async () => snapshot.published ?? real.INACTIVE_SNAPSHOT };
 });
 vi.mock("@/lib/email/send-appointment", () => ({
-  sendEmailSafely: async (opts: { subject: string; html: string; text: string }) => {
+  sendEmailSafely: async (opts: { to: string; subject: string; html: string; text: string }) => {
+    recipients.push(opts.to);
     sent.push({ subject: opts.subject, html: opts.html, text: opts.text });
     return { ok: true, messageId: "synthetic" };
   },
@@ -74,7 +76,7 @@ describe.each(KINDS.slice(0, 1))("appointment moved email (%s): the studio addre
     expect(build(kind, `  ${ADDRESS}  `)).toEqual(build(kind, ADDRESS));
   });
 });
-function admin(address: string | null, over: { client?: Record<string, unknown>; studio?: Record<string, unknown> } = {}) {
+function admin(address: string | null, over: { client?: Record<string, unknown>; studio?: Record<string, unknown>; practitioner?: Record<string, unknown> } = {}) {
   const row = {
     id: "appt",
     starts_at: "2031-03-04T20:45:00Z",
@@ -88,7 +90,7 @@ function admin(address: string | null, over: { client?: Record<string, unknown>;
       postcare_contact_email: null,
       ...over.studio,
     },
-    practitioner: { display_name: "Synthetic Practitioner" },
+    practitioner: { display_name: "Synthetic Practitioner", ...over.practitioner },
   };
   let cols = "";
   const chain = {
@@ -153,6 +155,26 @@ describe("notifyAppointmentMoved: the sender reads and passes the studio address
     expect(withNone.html).toBe(expected.html);
   });
 });
+describe("notifyAppointmentMoved: which address gets the email", () => {
+  const input = { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care" };
+  beforeEach(() => {
+    recipients.length = 0;
+    selects.length = 0;
+    snapshot.published = null;
+    missing.column = null;
+  });
+  it("a client whose address is still pending is emailed there", async () => {
+    expect(await notifyAppointmentMoved(admin(ADDRESS, { client: { email: null, pending_email: "pending@synthetic.invalid" } }), input)).toBe("sent");
+    expect(recipients).toEqual(["pending@synthetic.invalid"]);
+    expect(selects.join(" ")).toMatch(/client:clients\([^)]*\bpending_email\b[^)]*\)/);
+  });
+  it("a confirmed address wins over a pending one, and no address sends nothing", async () => {
+    await notifyAppointmentMoved(admin(ADDRESS, { client: { pending_email: "pending@synthetic.invalid" } }), input);
+    expect(recipients).toEqual(["client@synthetic.invalid"]);
+    expect(await notifyAppointmentMoved(admin(ADDRESS, { client: { email: null, pending_email: null } }), input)).toBe("skipped");
+    expect(recipients).toHaveLength(1);
+  });
+});
 describe("notifyAppointmentMoved: published wording", () => {
   beforeEach(() => {
     sent.length = 0;
@@ -173,6 +195,38 @@ describe("notifyAppointmentMoved: published wording", () => {
     snapshot.published = { activated: true, version: 3, content: null, override: null, branding: null, logoUrl: null };
     await notifyAppointmentMoved(admin(ADDRESS), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care", previousStartsAt: "2031-03-02T15:00:00Z" });
     expect(sent[0]!.text).toMatch(/Previously: Sunday, March 2, 2031 at 10:00\s?AM/);
+  });
+
+  describe("a move that also changes the practitioner", () => {
+    const send = (over: Parameters<typeof admin>[1] = {}) =>
+      notifyAppointmentMoved(admin(ADDRESS, over), { appointmentId: "appt", studioId: "studio", appOrigin: "https://hone.care", resultKind: "moved_and_reassigned", previousStartsAt: "2031-03-02T15:00:00Z" });
+    const HONE_WORDING = "has been moved to";
+
+    it("uses the published design, which names the new practitioner and the new time", async () => {
+      publish("Published: ", "studio.name");
+      expect(await send()).toBe("sent");
+      expect(sent[0]!.text).toContain("Published: Synthetic Studio");
+      expect(sent[0]!.text).toContain("with Synthetic Practitioner");
+      expect(sent[0]!.text).toContain("Tuesday, March 4, 2031");
+      expect(sent[0]!.text).not.toContain(HONE_WORDING);
+    });
+
+    it("keeps Hone's wording when the design hides the practitioner", async () => {
+      publish("Published: ", "studio.name");
+      const content = (snapshot.published as { content: { sections: Array<{ kind: string; details?: { practitioner: boolean } }> } }).content;
+      content.sections.find((s) => s.kind === "hero")!.details!.practitioner = false;
+      await send();
+      expect(sent[0]!.text).not.toContain("Published:");
+      expect(sent[0]!.text).toContain(`${HONE_WORDING} Tuesday, March 4, 2031`);
+      expect(sent[0]!.text).toContain("with Synthetic Practitioner");
+    });
+
+    it("keeps Hone's wording when the practitioner has no name to show", async () => {
+      publish("Published: ", "studio.name");
+      await send({ practitioner: { display_name: null } });
+      expect(sent[0]!.text).not.toContain("Published:");
+      expect(sent[0]!.text).toContain("with your practitioner");
+    });
   });
 
   it("the move action hands the notifier the time it moved the appointment from", () => {

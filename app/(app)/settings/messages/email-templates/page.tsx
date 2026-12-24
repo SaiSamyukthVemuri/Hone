@@ -1,6 +1,6 @@
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { appointmentEmailAddress } from "@/lib/booking/studio-location";
-import { isTemplateKey, type TemplateKey } from "@/lib/email/render/registry";
+import { isTemplateKey, templateDesignIsUsed, type TemplateKey } from "@/lib/email/render/registry";
 import { studioPostcareFacts } from "@/lib/email/render/preview";
 import { emailTestMode, maskRecipient, qaSamplesEnabled } from "@/lib/email/render/test-send";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
@@ -60,9 +60,11 @@ export default async function EmailTemplatesPage({ searchParams }: { searchParam
   return (
     <section className="flex flex-col gap-8">
       <SettingsViewHeading title="Email templates" scope={STUDIO_WIDE_SCOPE}>
-        {emailTemplatesActive(studio)
-          ? "Design the emails your clients get. New emails are switched on for your studio, so clients get what you publish here."
-          : "Design the emails your clients get. Your clients still receive your current emails until new emails are switched on for your studio, so nothing you publish here is sent yet."}
+        {!templateDesignIsUsed(templateKey)
+          ? "Design the emails your clients get. Hone doesn't use the design you publish for this email yet, so nothing you publish here changes what clients get."
+          : emailTemplatesActive(studio)
+            ? "Design the emails your clients get. New emails are switched on for your studio, so clients get what you publish here."
+            : "Design the emails your clients get. Your clients still receive your current emails until new emails are switched on for your studio, so nothing you publish here is sent yet."}
       </SettingsViewHeading>
 
 

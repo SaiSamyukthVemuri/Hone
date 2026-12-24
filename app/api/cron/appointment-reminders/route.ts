@@ -1,5 +1,6 @@
 import { loadReminderChoices } from "@/lib/portal/reminder-preferences";
 import { NextResponse } from "next/server";
+import { clientDeliveryEmail } from "@/lib/clients/delivery-email";
 import { clientFacingPractitionerName } from "@/lib/email/client-facing-practitioner-name";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAuthorizedCronRequest } from "@/lib/cron/auth";
@@ -145,9 +146,8 @@ async function loadAppointmentsForWindow(opts: {
   }));
 }
 
-// Constraint: a first-visit client kept under pending_email (0471) is reminded at that address.
 function withDeliveryEmail(client: Joined["client"]): Joined["client"] {
-  return client && { ...client, email: client.email ?? client.pending_email ?? null };
+  return client && { ...client, email: clientDeliveryEmail(client) };
 }
 
 type RunStats = {

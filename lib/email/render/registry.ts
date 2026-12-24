@@ -15,6 +15,17 @@ export const TEMPLATE_KEYS = [
 ] as const;
 export type TemplateKey = (typeof TEMPLATE_KEYS)[number];
 
+// Constraint: only these keys can reach a send path, so the editor says every other design is not used yet.
+export const SENDABLE_TEMPLATE_KEYS = [
+  "booking_confirmation", "appointment_reminder", "appointment_rescheduled", "appointment_cancelled",
+  "waitlist_invitation", "intake_reminder", "intake_request", "portal_message", "appointment_missed",
+] as const satisfies ReadonlyArray<TemplateKey>;
+export type SendableTemplateKey = (typeof SENDABLE_TEMPLATE_KEYS)[number];
+
+export function templateDesignIsUsed(key: TemplateKey): key is SendableTemplateKey {
+  return (SENDABLE_TEMPLATE_KEYS as ReadonlyArray<TemplateKey>).includes(key);
+}
+
 export const TEMPLATE_GROUPS = ["Booking", "Waitlist", "Intake and consent", "Portal", "Payments", "Care"] as const;
 export type TemplateGroup = (typeof TEMPLATE_GROUPS)[number];
 
