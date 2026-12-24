@@ -23,7 +23,7 @@ export type MissingRecordItem = {
   reason: string;
   date: string | null;
   href: string;
-  actionLabel: "Chart appointment" | "Review session" | "Open client" | "Finish visit" | "Open visit" | "Finish chart";
+  actionLabel: "Chart appointment" | "Review session" | "Open intake" | "Finish visit" | "Open visit" | "Finish chart";
   chip: string;
   sessionId?: string | null;
   appointmentId?: string | null;
@@ -190,8 +190,8 @@ export function buildMissingRecordsAssistant(
       clientName: i.clientName,
       reason: "Intake started but not submitted.",
       date: null,
-      href: clientHref(i.clientId),
-      actionLabel: "Open client",
+      href: `${clientHref(i.clientId)}/intake`,
+      actionLabel: "Open intake",
       chip: "Intake incomplete",
       sessionId: null,
       appointmentId: null,

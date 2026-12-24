@@ -1,3 +1,4 @@
+import { directoryHref } from "@/lib/clients/directory-query";
 import type { ClientsNeedingAttention } from "./clients-needing-attention";
 import type { MissingRecordsAssistant } from "./missing-records-assistant";
 import type { ProcedureActionMetrics } from "./practice-metrics";
@@ -137,8 +138,8 @@ export function buildDashboardTodo(
       subject: { kind: "studio", id: "studio", label: "Client intakes" },
       reason: `${n} ${n === 1 ? "intake" : "intakes"} awaiting review`,
       detail:
-        "Open the client to read the submitted answers and mark reviewed.",
-      action: { href: "/clients", label: "Open clients" },
+        "Read each client's submitted answers and mark them reviewed.",
+      action: { href: directoryHref({ view: "active", filters: ["intake_review"] }), label: "Review intakes" },
       priority: TODO_PRIORITY.intake_review,
       occurredAt: null,
       state: `n${n}`,

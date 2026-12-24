@@ -289,7 +289,7 @@ describe("To-do model — deduplication is on DOMAIN IDENTITY", () => {
             reason: "Intake started but not submitted.",
             date: null,
             href: "/clients/c1",
-            actionLabel: "Open client" as const,
+            actionLabel: "Open intake" as const,
             chip: "Intake incomplete",
           },
         ]),
@@ -485,7 +485,7 @@ describe("To-do model — existing actions are preserved, none are dead", () => 
     });
   });
   it.each([
-    ["intake_review", "/clients", { intakesAwaitingReviewCount: 1 }],
+    ["intake_review", "/clients?filter=intake_review", { intakesAwaitingReviewCount: 1 }],
     ["no_services", "/settings/services", { activeServicesCount: 0 }],
   ])("%s keeps its route", (kind, href, over) => {
     const built = buildDashboardTodo(
