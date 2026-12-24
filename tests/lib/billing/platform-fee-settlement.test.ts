@@ -590,9 +590,25 @@ describe("reconciliation with Stripe", () => {
     expect(await checkPlatformFees(new Date("2026-12-20T02:00:00Z"))).toMatchObject({ waiting: 1 });
     expect(s.alerts).toEqual([]);
     expect(await checkPlatformFees(new Date("2026-12-23T11:00:00Z"))).toMatchObject({ waiting: 1 });
+    expect(await checkPlatformFees(new Date("2026-12-23T12:00:00Z"), { studioId: "st-1", deadline: Date.now() + 5_000 })).toMatchObject({ waiting: 1 });
     expect(s.alerts).toEqual([{ event: "platform_fee_missing_at_stripe", severity: "critical" }]);
+    await checkPlatformFees(new Date("2026-12-24T11:00:00Z"));
+    expect(s.alerts).toHaveLength(2);
     s.dbError = { code: "57014" };
     expect(await checkPlatformFees()).toMatchObject({ failed: 1 });
+  });
+  it("gives each call to Stripe a time limit of its own", async () => {
+    const seen: Array<[string, unknown]> = [];
+    const watch = (o: object, path: string): unknown => new Proxy(o, { get: (t, k) => {
+      const v = (t as Record<string | symbol, unknown>)[k];
+      if (typeof v === "function") return (...a: unknown[]) => { seen.push([`${path}${String(k)}`, a.at(-1)]); return (v as (...x: unknown[]) => unknown)(...a); };
+      return v && typeof v === "object" ? watch(v, `${path}${String(k)}.`) : v;
+    } });
+    s.refunds.push({ id: "re_x", amount: 5000, created: 1, status: "succeeded", metadata: {} });
+    s.disputes = [{ id: "dp_1", status: "lost", amount: 5000, currency: "usd", created: 2 }];
+    expect(await settlePlatformFee(watch(stripe, "") as Stripe, payment)).toBe("settled");
+    expect(seen.map(([name]) => name)).toEqual(expect.arrayContaining(["charges.retrieve", "applicationFees.listRefunds", "refunds.list", "disputes.list", "applicationFees.createRefund"]));
+    for (const [name, options] of seen) expect(options, name).toMatchObject({ timeout: 15_000, maxNetworkRetries: 1 });
   });
   it("an owner's own check asks about that studio only, without the hour's wait, and stops at its deadline", async () => {
     s.sweep = [payment];
