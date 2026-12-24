@@ -14,6 +14,8 @@ import {
   editStartInstant,
   normalizeEditNotes,
 } from "@/lib/appointments/edit-appointment";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import type { SameDayWarning } from "@/lib/booking/same-day-shared";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import {
@@ -52,6 +54,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
   const [refusal, setRefusal] = useState<{ code: string; text: string } | null>(null);
   const [alternatives, setAlternatives] = useState<{ start: string; label: string }[] | null>(null);
   const [override, setOverride] = useState(false);
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
   const loadReq = useRef(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -95,6 +98,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
     if (!open) return;
     openerRef.current = (document.activeElement as HTMLElement) ?? null;
     setSubmitting(false);
+    setSameDay(null);
     load();
     const t = window.setTimeout(() => panelRef.current?.focus(), 0);
     return () => {
@@ -106,6 +110,13 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
+      if (sameDay) {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!submitting) setSameDay(null);
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -126,9 +137,10 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
         }
       }
     }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, submitting, onClose]);
+    // Constraint: capture, so one Escape closes only the top layer whatever order the listeners were added in.
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, submitting, sameDay, onClose]);
 
   const tz = ctx?.timezone ?? "UTC";
   const service = ctx?.services.find((s) => s.id === serviceId) ?? null;
@@ -227,7 +239,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
     })();
   };
 
-  const save = () => {
+  const save = (sameDayAck: string | null = null) => {
     if (!ctx || !start || submitting || changed.length === 0 || !serviceReady || !practitionerReady) return;
     setSubmitting(true);
     setRefusal(null);
@@ -252,6 +264,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
           notesChanged,
           notes: notesChanged ? normalizeEditNotes(notes) : null,
           outsideAvailabilityConfirmed: override,
+          sameDayAck,
         });
       } catch (caught) {
         setSubmitting(false);
@@ -263,6 +276,10 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
         return;
       }
       setSubmitting(false);
+      if ("sameDay" in res) {
+        setSameDay(res.sameDay);
+        return;
+      }
       setRefusal({ code: res.code, text: res.error });
       if (res.code === "conflict") loadAlternatives(date);
     })();
@@ -484,7 +501,7 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
             <Button variant="quiet" onClick={() => { if (!submitting) onClose(); }} disabled={submitting}>Cancel</Button>
             <Button
               variant="primary"
-              onClick={save}
+              onClick={() => save()}
               disabled={!canSave}
               pending={submitting}
               aria-describedby={disabledReason ? "edit-save-reason" : undefined}
@@ -495,6 +512,16 @@ export default function EditAppointmentDialog({ open, appointmentId, showPrices 
           </div>
         </div>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        audience="staff"
+        pending={submitting}
+        onKeepBoth={(ack) => {
+          setSameDay(null);
+          save(ack);
+        }}
+        onChooseAnother={() => setSameDay(null)}
+      />
     </div>
   );
 }

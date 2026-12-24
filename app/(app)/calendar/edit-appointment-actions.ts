@@ -21,6 +21,7 @@ import {
 import { notesFingerprint } from "@/lib/appointments/notes-fingerprint";
 import { studioDayBlockedOut, studioWideEditVerdict } from "@/lib/appointments/edit-availability";
 import { editSameDayGate } from "@/lib/appointments/edit-same-day-gate";
+import { SAME_DAY_FALLBACK_ERROR, type SameDayWarning } from "@/lib/booking/same-day-shared";
 import type { AuthoritativeCustomPricingInput } from "@/lib/billing/session-payment-amount";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
@@ -287,7 +288,8 @@ export type EditAppointmentResult =
       notificationStatus: MoveNotificationStatus | "not_sent";
       message: string;
     }
-  | { ok: false; code: EditRefusalCode | "same_day"; error: string; sameDay?: unknown };
+  | { ok: false; code: EditRefusalCode; error: string }
+  | { ok: false; code: "same_day"; error: string; sameDay: SameDayWarning };
 
 const SAVE_FAILED = "We couldn't save these changes. Please try again.";
 
@@ -375,7 +377,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
     if (verdict !== "ok") return { ok: false, ...editRefusal(verdict) };
   }
 
-  if (editSameDayCheckNeeded(appt.starts_at, newStart.toISOString(), studio.timezone)) {
+  if (appt.client_id && editSameDayCheckNeeded(appt.starts_at, newStart.toISOString(), studio.timezone)) {
     const gate = await editSameDayGate({
       studioId: studio.id,
       clientId: appt.client_id,
@@ -386,7 +388,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
       ack: typeof input.sameDayAck === "string" ? input.sameDayAck : null,
     });
     if (gate.kind === "warn") {
-      return { ok: false, code: "same_day", error: "This client already has an appointment that day.", sameDay: gate.warning };
+      return { ok: false, code: "same_day", error: SAME_DAY_FALLBACK_ERROR, sameDay: gate.warning };
     }
   }
 
