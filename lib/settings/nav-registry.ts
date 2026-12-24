@@ -166,6 +166,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   },
   { id: "import", group: "studio", label: "Import", href: "/settings/import", roles: OWNER, order: 130 },
   { id: "data", group: "studio", label: "Data", href: "/settings/data", roles: OWNER, order: 140 },
+  { id: "support-access", group: "studio", label: "Support access", href: "/settings/support-access", roles: OWNER, order: 150 },
 ];
 
 export const getSettingsNavigation = cache(

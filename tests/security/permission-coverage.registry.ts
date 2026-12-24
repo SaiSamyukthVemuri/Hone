@@ -519,6 +519,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     restartSubscription: "owner(requireOwnerBilling)+admin",
     updateBillingCard: "owner(requireOwnerBilling)",
   },
+  "app/(app)/settings/support-access/actions.ts": {
+    answerSupportRequestAction: "owner(self)",
+    stopSupportAccessAction: "owner(self)",
+  },
   "app/(app)/settings/team/actions.ts": {
     invitePractitionerAction: "owner(assertOwner)",
     revokeInvitationAction: "owner(assertOwner)",
@@ -630,10 +634,19 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/admin/texting-requests/actions.ts": {
     decideTextingRequestAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/subscriptions/actions.ts": {
+    settleHeldAction: "not_staff(platform_admin)",
+    recordHeldAgainAction: "not_staff(platform_admin)",
+  },
   "app/admin/taxes/actions.ts": {
     startTaxAction: "not_staff(platform_admin)",
     endTaxAction: "not_staff(platform_admin)",
     emailOwnersAction: "not_staff(platform_admin)",
+  },
+  "app/admin/terms-notice/actions.ts": {
+    termsNoticeAction: "not_staff(platform_admin)",
+    termsNoticeChoiceAction: "not_staff(platform_admin)",
+    termsNoticeDeliveryAction: "not_staff(platform_admin)",
   },
   "app/admin/studios/[id]/actions.ts": {
     resendWelcomeEmailAction: "not_staff(platform_admin)+admin",
@@ -650,6 +663,13 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     startAccessEndingAction: "not_staff(platform_admin)",
     resendAccessEndingAction: "not_staff(platform_admin)",
     keepAccessAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/support/actions.ts": {
+    requestSupportAction: "not_staff(platform_admin)",
+    stopSupportAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/support/[session]/state/route.ts": {
+    GET: "not_staff(platform_admin)",
   },
   "app/admin/studios/[id]/platform-fee-exemption-actions.ts": {
     setPlatformFeeExemptionAction: "not_staff(platform_admin)+admin",
@@ -1261,6 +1281,7 @@ export const RPC_NAMES: readonly string[] = [
   "finish_hone_cancel_change",
   "finish_studio_welcome_email",
   "record_hone_cancel_schedule",
+  "resolve_held_hone_signup",
   "claim_hone_another_studio",
   "claim_hone_studio_plan",
   // 0601: a first purchase that now pays for another studio, and why a payment is held. Service-role only.
@@ -1284,9 +1305,17 @@ export const RPC_NAMES: readonly string[] = [
   "hone_admin_subscriptions",
   "hone_admin_held_purchases",
   "hone_admin_studio_facts",
+  // 0606: support access. The owner answers and stops as the signed-in user; the operator reads through the server only.
+  "hone_support_history",
+  "open_support_part",
+  "my_support_notice",
+  "my_support_sessions",
   "my_access_ending",
   "my_hone_agreement",
   "my_studio_offers",
+  // 0607: the email about new Terms. queue_terms_notices and choose_terms_notice run through runCommand like the commands of 0599.
+  "record_terms_notice_delivery",
+  "terms_notice_studios",
 ];
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_first_visit_stripe_customer: "--sD",
@@ -1643,6 +1672,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   finish_hone_cancel_change: "--sD",
   finish_studio_welcome_email: "--sD",
   record_hone_cancel_schedule: "--sD",
+  resolve_held_hone_signup: "--sD",
   read_hone_renewal_invoices_to_reconcile: "--sD",
   record_hone_renewal_invoice_voided: "--sD",
   record_hone_renewal_invoice_written_off: "--sD",
@@ -1661,13 +1691,22 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   hone_admin_subscriptions: "--sD",
   hone_admin_held_purchases: "--sD",
   hone_admin_studio_facts: "--sD",
+  hone_support_history: "--sD",
+  open_support_part: "--sD",
+  my_support_notice: "-u-D",
+  my_support_sessions: "-u-D",
   my_access_ending: "-u-D",
   my_hone_agreement: "-u-D",
   my_studio_offers: "-u-D",
+  // 0607: service-role only.
+  record_terms_notice_delivery: "--sD",
+  terms_notice_studios: "--sD",
 };
 export const DYNAMIC_RPC_FILES: readonly string[] = [
-  // Read: runCommand runs the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
-  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending), each named literally by an action that passed commercialOperator. All are --sD.
+  // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
+  "app/(app)/settings/support-access/actions.ts",
+  // Read: runCommand runs request_support_access and stop_support_access (0606, --sD) and the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
+  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, each named literally by an action that passed commercialOperator. All are --sD.
   "lib/commercial/server.ts",
   // Read: the invitation sender's injected port; it forwards claim_studio_message and finish_studio_message, both listed above.
   "lib/email/send-studio-invitation.ts",
