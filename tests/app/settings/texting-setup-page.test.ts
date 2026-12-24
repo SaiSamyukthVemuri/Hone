@@ -81,6 +81,18 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("the texting setup page", () => {
+  it("Twilio's real form is absent unless its own switch is on, and shows to the named US studio only", async () => {
+    inCountry("US");
+    onKappa();
+    expect(await render()).not.toContain("kappa-real-form");
+    vi.stubEnv("KAPPA_FORM_ENABLED", "true");
+    expect(await render()).toContain("Missing or wrong in Vercel: KAPPA_FORM_STUDIO_ID");
+    inCountry("CA");
+    expect(await render()).not.toContain("kappa-real-form");
+    inCountry("US");
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
+    expect(await render()).not.toContain("kappa-real-form");
+  });
   it("Canada, nothing set up: progress first, then one step with only the choices that can be completed", async () => {
     const html = await render();
     expect(view(html)).toBe("setup");

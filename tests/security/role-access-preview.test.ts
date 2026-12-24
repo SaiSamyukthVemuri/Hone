@@ -135,6 +135,16 @@ const INPUT: Record<string, () => unknown[][]> = {
 // Some actions refuse everybody unless the build is set up for them, and two of these setups exclude each other.
 const SETUPS: readonly (readonly [RegExp, Record<string, string>])[] = [
   [/text-messaging\/simulator-actions/, { KAPPA_OWNER_ACCEPTANCE: "true" }],
+  [/text-messaging\/kappa-real-form-actions/, {
+    KAPPA_OWNER_ACCEPTANCE: "true",
+    KAPPA_FORM_ENABLED: "true",
+    KAPPA_FORM_STUDIO_ID: IDS.studio,
+    KAPPA_FORM_ACCOUNT_SID: "AC" + "2".repeat(32),
+    KAPPA_FORM_AUTH_TOKEN: "a".repeat(32),
+    KAPPA_FORM_PRIMARY_PROFILE_SID: "BU" + "3".repeat(32),
+    KAPPA_FORM_NOTIFICATION_EMAIL: "forms@harness.local",
+    KAPPA_FORM_CANADIAN_ACCOUNT_SID: "AC" + "1".repeat(32),
+  }],
   [/text-messaging\/actions\.ts#refresh/, { HONE_SMS_PROVISIONING_LIVE: "true", TWILIO_ACCOUNT_SID: "AC" + "1".repeat(32), TWILIO_AUTH_TOKEN: "synthetic" }],
 ];
 

@@ -120,6 +120,8 @@ describe("provider calls live in exactly one place", () => {
     const allowed = new Set([
       TWILIO_ADAPTER,
       "lib/sms/twilio.ts",
+      // The test site's real form: a closed list of six requests, pinned in tests/lib/sms/kappa-real-form.test.ts.
+      "lib/sms/kappa-real-form.ts",
       // The possession-proof boundary, whose own guards live in
       // tests/source-guards/mobile-verification-provider-guards.test.ts.
       "lib/waitlist/mobile-verification/twilio-verify-provider.ts",

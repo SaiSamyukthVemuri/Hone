@@ -456,6 +456,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/(app)/settings/integrations/text-messaging/shared-number-actions.ts": {
     requestSharedNumberAction: "owner(self)+admin",
   },
+  "app/(app)/settings/integrations/text-messaging/kappa-real-form-actions.ts": {
+    openRealFormAction: "owner?(setupForOwner)",
+    readRealAccountAction: "owner?(setupForOwner)",
+  },
   "app/(app)/settings/integrations/text-messaging/simulator-actions.ts": {
     answerSimulatedReviewAction: "owner?(simulatorOwner)",
     openSimulatedConsentAction: "owner?(simulatorOwner)",

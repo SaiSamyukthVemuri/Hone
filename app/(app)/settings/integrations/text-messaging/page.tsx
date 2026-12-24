@@ -7,6 +7,7 @@ import { OwnerOnlyNotice, SettingsViewHeading, STUDIO_WIDE_SCOPE } from "@/compo
 import { Card } from "@/components/ui/card";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { createCustomerProfileStore } from "@/lib/sms/customer-profile";
+import { realFormState } from "@/lib/sms/kappa-real-form";
 import { isSyntheticSender, onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
@@ -15,6 +16,7 @@ import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sm
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import { pathForNumber, textingSetupView, type TextingSetupView } from "@/lib/sms/texting-setup-view";
+import { KappaRealForm } from "./KappaRealForm";
 import { ChangesNeeded, RequestSubmitted } from "./SetupNotices";
 import { SetupFlow } from "./SetupFlow";
 import { SetupProgress } from "./SetupProgress";
@@ -53,18 +55,20 @@ export default async function TextMessagingSetupPage() {
     resume: resumable ? recovery.attempt : null,
   });
 
+  const country = facts.country === "US" ? "US" : "CA";
   const profile = showsApprovalForm(view) && businessFormOpen() ? await createCustomerProfileStore(admin).read(studio.id) : "error";
   const business: BusinessDetails | null = profile === "error" ? null : { status: profile?.status ?? null };
   const synthetic = onSyntheticKappa();
   const simulated = synthetic && smsRead.ok && isSyntheticSender(smsRead.sender?.phone_number ?? null);
   const visits = view.kind === "ready" && view.texting === "test_site" ? await readSimulatorVisits(session, studio) : null;
 
+  const realForm = realFormState();
+  const showsRealForm = country === "US" && (realForm.kind === "incomplete" || realForm.kind === "same_account" || (realForm.kind === "ready" && realForm.setup.studioId === studio.id));
   const studioName = studio.name.trim();
   const prefill = {
     displayName: identity?.displayName ?? (studioName && studioName.length <= 30 ? studioName : null),
     helpContact: identity?.helpContact ?? studio.postcare_contact_email ?? null,
   };
-  const country = facts.country === "US" ? "US" : "CA";
   const switches = {
     send_confirmation_sms: studio.send_confirmation_sms === true,
     send_24h_sms_reminders: studio.send_24h_sms_reminders === true,
@@ -136,6 +140,7 @@ export default async function TextMessagingSetupPage() {
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
       <div className="flex flex-col gap-5">{content()}</div>
+      {showsRealForm ? <KappaRealForm state={realForm.kind === "ready" ? { kind: "ready" } : realForm} /> : null}
     </section>
   );
 }
