@@ -17,7 +17,7 @@ export async function deliverIssued(studioId: string, issued: IssuedInvitation, 
   const admin = createAdminClient();
   const { data: studio } = await admin
     .from("studios")
-    .select("id,name,postcare_contact_email,owner_email")
+    .select("id,name,timezone,postcare_contact_email,owner_email")
     .eq("id", studioId)
     .maybeSingle();
   if (!studio) return "unknown";
@@ -27,6 +27,7 @@ export async function deliverIssued(studioId: string, issued: IssuedInvitation, 
     studio: {
       id: studioId,
       name: (studio as { name?: string | null }).name ?? null,
+      timezone: (studio as { timezone?: string | null }).timezone ?? null,
       postcare_contact_email: (studio as { postcare_contact_email?: string | null }).postcare_contact_email ?? null,
       owner_email: (studio as { owner_email?: string | null }).owner_email ?? null,
     },
