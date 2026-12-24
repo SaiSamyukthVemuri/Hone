@@ -167,7 +167,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
   const unreadRows = async () => Number((await sql<{ n: string }>("select count(*)::text as n from public.practitioner_notifications where studio_id=$1 and read_at is null", [seed.studioId]))[0].n);
   await visit(page, "/clients");
   await openPanel(page);
-  await expect(panel(page).getByText("No notifications yet.")).toBeVisible();
+  await expect(panel(page).getByText("You're all caught up.")).toBeVisible();
   await page.screenshot({ path: test.info().outputPath("panel-empty.png") });
   await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
@@ -181,7 +181,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
   await page.keyboard.press("Tab");
   await bell(page).focus();
   await page.keyboard.press("Enter");
-  await expect(panel(page).getByRole("listitem")).toHaveCount(8);
+  await expect(panel(page).getByRole("listitem")).toHaveCount(10);
   await expect(panel(page).getByRole("listitem").first()).toContainText("New booking 1");
   expect(await unreadRows(), "opening reads nothing").toBe(10);
   await page.keyboard.press("Tab");
@@ -193,7 +193,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
     await page.setViewportSize({ width, height });
     await visit(page, "/clients");
     await openPanel(page);
-    await expect(panel(page).getByRole("listitem")).toHaveCount(8);
+    await expect(panel(page).getByRole("listitem")).toHaveCount(10);
     await page.waitForTimeout(300);
     const box = (await panel(page).boundingBox())!;
     expect(box.x, `left edge at ${width}`).toBeGreaterThanOrEqual(0);
@@ -211,7 +211,7 @@ test("the bell panel: newest first, nothing read by opening, keyboard, touch and
   await panel(page).getByRole("button", { name: "Mark all as read" }).click();
   await expect(bell(page)).toHaveAccessibleName("Notifications");
   expect(await unreadRows()).toBe(0);
-  await expect(panel(page).getByText("Unread.")).toHaveCount(0);
+  await expect(panel(page).getByText("You're all caught up.")).toBeVisible();
   await panel(page).getByRole("link", { name: "View all notifications" }).click();
   await expect(page).toHaveURL(/\/notifications$/);
   await expect(panel(page)).toHaveCount(0);

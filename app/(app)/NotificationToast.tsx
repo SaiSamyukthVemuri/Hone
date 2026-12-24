@@ -75,6 +75,13 @@ export function NotificationToast() {
       startRefresh(() => router.refresh());
     }
   }, [arrivals, dismissed, onNotificationsPage, pathname, persistedUnread, refreshing, router]);
+  const readElsewhere = live?.readElsewhere ?? 0;
+  const shownElsewhere = useRef(readElsewhere);
+  useEffect(() => {
+    if (shownElsewhere.current === readElsewhere) return;
+    shownElsewhere.current = readElsewhere;
+    if (onNotificationsPage) router.refresh();
+  }, [onNotificationsPage, readElsewhere, router]);
   const ids = visibleToastIds(arrivals, dismissed, { onNotificationsPage, persistedUnread });
   return <NotificationToastView count={ids.length} onDismiss={() => setDismissed((d) => dismissAll(d, ids))} />;
 }

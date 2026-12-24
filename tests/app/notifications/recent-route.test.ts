@@ -6,14 +6,16 @@ let calls: unknown[][] = [];
 let user: { id: string } | null;
 let role: string;
 let result: { data: unknown; error: unknown };
+let overdue: unknown;
 function query() {
   const q: Record<string, unknown> = {};
-  for (const m of ["select", "eq", "order", "limit", "not", "or"]) q[m] = (...a: unknown[]) => (calls.push([m, ...a]), q);
+  for (const m of ["select", "eq", "is", "order", "limit", "not", "or"]) q[m] = (...a: unknown[]) => (calls.push([m, ...a]), q);
   q.then = (resolve: (v: unknown) => unknown) => resolve(result);
   return q;
 }
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ auth: { getUser: async () => ({ data: { user } }) }, from: () => query() }) }));
-vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio: { id: STUDIO }, practitioner: { id: STAFF, role } }) }));
+vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ studio: { id: STUDIO, timezone: "UTC" }, practitioner: { id: STAFF, role } }) }));
+vi.mock("@/lib/notifications/disinfectant-alerts", () => ({ checkOverdueDisinfectantAlerts: async () => overdue }));
 import { GET } from "@/app/api/notifications/recent/route";
 
 beforeEach(() => {
@@ -21,23 +23,27 @@ beforeEach(() => {
   user = { id: "u" };
   role = "owner";
   result = { data: [], error: null };
+  overdue = { status: "ok", alerts: [{ id: "d", contextLabel: "Jar", daysOverdueText: "2 days overdue", href: "/records?record=1" }] };
 });
 
 describe("GET /api/notifications/recent", () => {
-  it("answers the newest eight of this studio, read and unread, uncached", async () => {
-    result.data = [
-      { id: "a", title: "New", body: "b", href: "/calendar/1", created_at: "t2", read_at: null },
-      { id: "b", title: "Old", body: null, href: "https://elsewhere.example", created_at: "t1", read_at: "t1" },
-    ];
+  it("asks the database for unread rows only, newest first, before any limit, uncached", async () => {
+    result.data = [{ id: "a", title: "New", body: "b", created_at: "t2" }];
     const res = await GET();
     expect(res.headers.get("Cache-Control")).toBe("no-store, private");
-    expect(await res.json()).toEqual({ items: [
-      { id: "a", title: "New", body: "b", href: "/calendar/1", created_at: "t2", unread: true },
-      { id: "b", title: "Old", body: null, href: null, created_at: "t1", unread: false },
-    ] });
+    expect(await res.json()).toEqual({
+      items: [{ id: "a", title: "New", body: "b", created_at: "t2" }],
+      alerts: [{ id: "d", text: "Jar: 2 days overdue", href: "/records?record=1" }],
+    });
     expect(calls).toContainEqual(["eq", "studio_id", STUDIO]);
+    expect(calls).toContainEqual(["is", "read_at", null]);
     expect(calls).toContainEqual(["order", "created_at", { ascending: false }]);
-    expect(calls).toContainEqual(["limit", 8]);
+    expect(calls).toContainEqual(["limit", 100]);
+  });
+
+  it("an unreadable safety check is said to be unknown, never none", async () => {
+    overdue = { status: "unavailable" };
+    expect((await (await GET()).json()).alerts).toBeNull();
   });
 
   it("shows a practitioner only their own and studio-wide notifications, without owner-only events", async () => {

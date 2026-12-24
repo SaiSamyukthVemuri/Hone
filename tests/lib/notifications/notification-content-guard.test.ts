@@ -17,6 +17,7 @@ const REVIEWED_WRITERS = [
 const HELPER = "lib/notifications/practitioner-notifications.ts";
 const REVIEWED_READERS = [
   "app/(app)/layout.tsx",
+  "app/(app)/notifications/[id]/page.tsx",
   "app/(app)/notifications/actions.ts",
   "app/(app)/notifications/page.tsx",
   "app/api/notifications/recent/route.ts",

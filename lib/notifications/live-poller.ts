@@ -50,6 +50,7 @@ export type LivePollerState = {
   consecutiveErrors: number;
   unauthStrikes: number;
   stopped: boolean;
+  writing: number;
   revision: number;
   generation: number;
   persistedUnread: number;
@@ -65,6 +66,8 @@ export type LivePollerEvent =
   | { type: "returned"; nowMs: number; env: PollerEnv; reconnected?: boolean }
   | { type: "hidden" }
   | { type: "baseline"; persistedUnread: number; revision: number }
+  | { type: "read_started"; count: number }
+  | { type: "read_settled"; restore: number; nowMs: number; env: PollerEnv }
   | { type: "probed"; nowMs: number; env: PollerEnv; result: ProbeResult; jitter: number; generation: number };
 
 export type LivePollerEffect = { type: "probe"; generation: number } | { type: "abort" } | { type: "arrived"; viewer: string; notifications: FreshNotification[] };
@@ -82,6 +85,7 @@ export function initialLivePollerState(
     consecutiveErrors: 0,
     unauthStrikes: 0,
     stopped: false,
+    writing: 0,
     revision,
     generation: 0,
     persistedUnread,
@@ -101,19 +105,21 @@ export function summaryBackoffMs(consecutiveErrors: number): number {
 type Step = { state: LivePollerState; effects: LivePollerEffect[] };
 
 function settle(input: LivePollerState, nowMs: number, env: PollerEnv): Step {
-  if (input.stopped) return { state: input, effects: [] };
+  if (input.stopped || input.writing > 0) return { state: input, effects: [] };
   if (!input.inFlight && env.visible && env.online && nowMs >= input.nextProbeAtMs) {
     return { state: { ...input, inFlight: true }, effects: [{ type: "probe", generation: input.generation }] };
   }
   return { state: input, effects: [] };
 }
 
-export function applyIds(state: Pick<LivePollerState, "primed" | "seen" | "arrivals">, ids: readonly string[]) {
+export function applyIds(state: Pick<LivePollerState, "primed" | "seen" | "arrivals">, ids: readonly string[], justCreated: readonly string[] = []) {
   const known = new Set(state.seen);
-  const fresh = ids.filter((i) => !known.has(i));
-  const seen = [...state.seen, ...fresh].slice(-SEEN_MAX);
-  const arrivals = state.primed ? [...state.arrivals, ...fresh].slice(-ARRIVALS_MAX) : state.arrivals;
-  return { seen, arrivals, fresh: state.primed ? fresh : [] };
+  const unseen = ids.filter((i) => !known.has(i));
+  const seen = [...state.seen, ...unseen].slice(-SEEN_MAX);
+  // Constraint: ids are newest first and capped, so an older one can slide in below a known id; it is no arrival.
+  const newestKnown = ids.findIndex((i) => known.has(i));
+  const fresh = state.primed ? unseen.filter((i) => newestKnown === -1 || ids.indexOf(i) < newestKnown || justCreated.includes(i)) : [];
+  return { seen, arrivals: fresh.length ? [...state.arrivals, ...fresh].slice(-ARRIVALS_MAX) : state.arrivals, fresh };
 }
 
 export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): Step {
@@ -127,10 +133,17 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
     case "baseline": {
       if (event.revision === state.revision) return { state, effects: [] };
       return {
-        state: { ...state, persistedUnread: event.persistedUnread, revision: event.revision, generation: state.generation + 1, inFlight: false },
+        state: { ...state, persistedUnread: state.writing > 0 ? state.persistedUnread : event.persistedUnread, revision: event.revision, generation: state.generation + 1, inFlight: false },
         effects: state.inFlight ? [{ type: "abort" }] : [],
       };
     }
+    case "read_started":
+      return {
+        state: { ...state, persistedUnread: Math.max(0, state.persistedUnread - event.count), writing: state.writing + 1, generation: state.generation + 1, inFlight: false },
+        effects: state.inFlight ? [{ type: "abort" }] : [],
+      };
+    case "read_settled":
+      return settle({ ...state, persistedUnread: state.persistedUnread + event.restore, writing: Math.max(0, state.writing - 1), nextProbeAtMs: event.nowMs }, event.nowMs, event.env);
     case "probed": {
       if (!state.inFlight || event.generation !== state.generation) return { state, effects: [] };
       const next: LivePollerState = { ...state, inFlight: false };
@@ -145,7 +158,7 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
       const wait = Math.round(SUMMARY_INTERVAL_MS * (0.9 + 0.2 * event.jitter));
       const sameViewer = next.viewer === r.summary.viewer;
       const base = sameViewer ? next : { ...next, seen: [], arrivals: [], primed: false };
-      const applied = applyIds(base, r.summary.ids);
+      const applied = applyIds(base, r.summary.ids, r.summary.fresh.map((n) => n.id));
       const live = next.lastAnswerAtMs !== null && event.nowMs - next.lastAnswerAtMs <= LIVE_GAP_MS;
       const arrived = live ? r.summary.fresh.filter((n) => applied.fresh.includes(n.id)) : [];
       const settled = settle(
@@ -170,6 +183,6 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
 }
 
 export function nextLiveWakeDelayMs(state: LivePollerState, nowMs: number, env: PollerEnv): number | null {
-  if (state.stopped || state.inFlight || !env.visible || !env.online) return null;
+  if (state.stopped || state.writing > 0 || state.inFlight || !env.visible || !env.online) return null;
   return Math.max(0, state.nextProbeAtMs - nowMs);
 }

@@ -19,11 +19,24 @@ import { NotificationToast } from "./NotificationToast";
 
 const SEEN_KEY = "hone:notifications-seen";
 const SUMMARY_URL = "/api/notifications/summary";
+const SAVE_TIMEOUT_MS = 15_000;
+const NONE_READ: ReadonlySet<string> = new Set();
+
+type ReadResult = { ok: boolean };
+type SaveRead = <R extends ReadResult>(input: { ids: readonly string[]; all?: boolean; save: () => Promise<R> }) => Promise<R>;
+type Machine = {
+  unread: () => number;
+  run: (event: LivePollerEvent) => void;
+};
 
 export type NotificationsLive = {
   unread: number;
   persistedUnread: number;
   arrivals: readonly string[];
+  isRead: (id: string) => boolean;
+  saveRead: SaveRead;
+  sync: () => void;
+  readElsewhere: number;
 };
 
 const NotificationsContext = createContext<NotificationsLive | null>(null);
@@ -58,6 +71,13 @@ function readEnv(): PollerEnv {
   return { visible: document.visibilityState === "visible", online: navigator.onLine, dialogOpen: false, editing: false };
 }
 
+function inTime<R>(saving: Promise<R>): Promise<R> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("notification_read_timeout")), SAVE_TIMEOUT_MS);
+    saving.then(resolve, reject).finally(() => clearTimeout(timer));
+  });
+}
+
 async function classify(res: Response): Promise<ProbeResult> {
   const kind = classifyProbeStatus(res.status, res.type);
   if (kind !== "ok") return { kind };
@@ -70,11 +90,13 @@ async function classify(res: Response): Promise<ProbeResult> {
 }
 
 export function NotificationsProvider({
+  viewer,
   initialPersistedUnread,
   computedUnread,
   renderRevision,
   children,
 }: {
+  viewer: string;
   initialPersistedUnread: number;
   computedUnread: number;
   renderRevision: number;
@@ -83,7 +105,11 @@ export function NotificationsProvider({
   const [persisted, setPersisted] = useState(initialPersistedUnread);
   const [arrivals, setArrivals] = useState<readonly string[]>([]);
 
-  const feedBaseline = useRef<((n: number, revision: number) => void) | null>(null);
+  const [readIds, setReadIds] = useState<ReadonlySet<string>>(NONE_READ);
+  const [readElsewhere, setReadElsewhere] = useState(0);
+
+  const machine = useRef<Machine | null>(null);
+  const tabs = useRef<BroadcastChannel | null>(null);
 
   useEffect(() => {
     const remembered = readSeen();
@@ -152,12 +178,12 @@ export function NotificationsProvider({
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onReturn);
     window.addEventListener("online", onOnline);
-    feedBaseline.current = (n, revision) => run({ type: "baseline", persistedUnread: n, revision });
+    machine.current = { unread: () => state.persistedUnread, run };
     schedule();
 
     return () => {
       disposed = true;
-      feedBaseline.current = null;
+      machine.current = null;
       window.clearTimeout(wake);
       window.clearTimeout(timeout);
       controller?.abort();
@@ -169,11 +195,63 @@ export function NotificationsProvider({
   }, []);
 
   useEffect(() => {
-    setPersisted(initialPersistedUnread);
-    feedBaseline.current?.(initialPersistedUnread, renderRevision);
+    machine.current?.run({ type: "baseline", persistedUnread: initialPersistedUnread, revision: renderRevision });
   }, [initialPersistedUnread, renderRevision]);
 
-  const value = useMemo<NotificationsLive>(() => ({ unread: persisted + computedUnread, persistedUnread: persisted, arrivals }), [persisted, computedUnread, arrivals]);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const channel = new BroadcastChannel(`hone:notifications-read:${viewer}`);
+    tabs.current = channel;
+    channel.onmessage = (event: MessageEvent<unknown>) => {
+      const ids = Array.isArray(event.data) ? event.data.filter((id): id is string => typeof id === "string") : [];
+      setReadIds((known) => new Set([...known, ...ids]));
+      setReadElsewhere((n) => n + 1);
+      machine.current?.run({ type: "returned", nowMs: Date.now(), env: readEnv() });
+    };
+    return () => {
+      tabs.current = null;
+      channel.close();
+    };
+  }, [viewer]);
+
+  const { saveRead, sync } = useMemo(() => {
+    const saveRead: SaveRead = async ({ ids, all = false, save }) => {
+      const unread = machine.current?.unread() ?? 0;
+      const count = all ? unread : Math.min(unread, ids.length);
+      const settle = (restore: number) => machine.current?.run({ type: "read_settled", restore, nowMs: Date.now(), env: readEnv() });
+      const undo = () => {
+        setReadIds((known) => new Set([...known].filter((id) => !ids.includes(id))));
+        settle(count);
+      };
+      setReadIds((known) => new Set([...known, ...ids]));
+      machine.current?.run({ type: "read_started", count });
+      try {
+        const result = await inTime(save());
+        if (result.ok) {
+          settle(0);
+          tabs.current?.postMessage(ids);
+        } else undo();
+        return result;
+      } catch (error) {
+        undo();
+        throw error;
+      }
+    };
+    return { saveRead, sync: () => machine.current?.run({ type: "returned", nowMs: Date.now(), env: readEnv() }) };
+  }, []);
+
+  const value = useMemo<NotificationsLive>(
+    () => ({
+      unread: persisted + computedUnread,
+      persistedUnread: persisted,
+      arrivals: arrivals.some((id) => readIds.has(id)) ? arrivals.filter((id) => !readIds.has(id)) : arrivals,
+      isRead: (id) => readIds.has(id),
+      saveRead,
+      sync,
+      readElsewhere,
+    }),
+    [persisted, computedUnread, arrivals, readIds, saveRead, sync, readElsewhere],
+  );
   return (
     <NotificationsContext.Provider value={value}>
       {children}
