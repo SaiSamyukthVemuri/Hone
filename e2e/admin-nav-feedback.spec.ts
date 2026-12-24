@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { seedOperatorAuthUser } from "./helpers/seed";
+import { insertBareStudio, seedOperatorAuthUser, sql } from "./helpers/seed";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
 import { settled } from "./helpers/settled";
@@ -101,13 +101,7 @@ async function checkAll(page: Page) {
     await focusRing(page, row, name);
   }
 }
-test("desktop: every admin navigation row shows hover, pressed and focus", async ({ page }) => {
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await checkAll(page);
-});
-test("390 px: every admin navigation row shows hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  await checkAll(page);
+async function expectNoSidewaysScroll(page: Page, label: string) {
   const { overflow, culprits } = await page.evaluate(() => {
     const width = document.documentElement.clientWidth;
     const wide = [...document.querySelectorAll<HTMLElement>("body *")].filter((el) => el.getBoundingClientRect().right > width + 0.5);
@@ -117,7 +111,41 @@ test("390 px: every admin navigation row shows hover, pressed and focus, and the
     const name = (el: HTMLElement) => `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}.${[...el.classList].slice(0, 4).join(".")} right=${Math.round(el.getBoundingClientRect().right)}`;
     return { overflow: document.documentElement.scrollWidth - width, culprits: outermost.slice(0, 5).map(name) };
   });
-  expect(overflow, `no horizontal scroll at 390 px; widest offenders: ${culprits.join(" | ") || "none found"}`).toBeLessThanOrEqual(0);
+  expect.soft(overflow, `${label}: no horizontal scroll at 390 px; widest offenders: ${culprits.join(" | ") || "none found"}`).toBeLessThanOrEqual(0);
+}
+test("desktop: every admin navigation row shows hover, pressed and focus", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await checkAll(page);
+});
+test("390 px: every admin navigation row shows hover, pressed and focus, and the page does not scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await checkAll(page);
+  await expectNoSidewaysScroll(page, "/admin");
+});
+test("390 px: long alert names, routes and studio names do not make the admin pages scroll sideways", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const event = "charge_refunded_cumulative_evidence_refused";
+  const route = "lib/billing/" + "session-payment-charge/".repeat(4) + "run";
+  const studio = await insertBareStudio("studio-with-quite-a-long-name-for-a-phone-screen");
+  const rows = await sql<{ id: string }>(
+    `insert into public.ops_alerts (severity, event, message, studio_id, route, resolved_at)
+     values ('critical', $1, 'Made-up alert', $2, $3, null), ('critical', $1, 'Made-up alert', $2, $3, now()) returning id`,
+    [event, studio.studioId, route],
+  );
+  try {
+    await loginOperator(page);
+    for (const path of ["/admin/ops-alerts", "/admin/payments/manual-review"]) {
+      await page.goto(path);
+      await expect(page.getByText(event).first()).toBeVisible();
+      await expectNoSidewaysScroll(page, path);
+    }
+    await page.goto("/admin/rollouts");
+    await expect(page.getByRole("option", { name: studio.name }).first()).toBeAttached();
+    await expectNoSidewaysScroll(page, "/admin/rollouts");
+  } finally {
+    await sql("delete from public.ops_alerts where id = any($1::uuid[])", [rows.map((r) => r.id)]);
+    await sql("delete from public.studios where id = $1", [studio.studioId]);
+  }
 });
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
