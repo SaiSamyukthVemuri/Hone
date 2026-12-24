@@ -51,6 +51,13 @@ export default async function NotificationsPage({ searchParams }: { searchParams
   const hasOlder = rows.length > PAGE_SIZE;
   const unreadIds = notifications.filter((n) => n.read_at == null).map((n) => n.id);
   const newestShown = notifications[0]?.created_at ?? "";
+  const { data: olderUnread } = page === 1 && hasOlder && unreadIds.length === 0
+    ? await scopeNotificationsToViewer(
+        supabase.from("practitioner_notifications").select("id").eq("studio_id", studio.id).is("read_at", null).lte("created_at", newestShown),
+        practitioner.role === "owner",
+        practitioner.id,
+      ).limit(1)
+    : { data: null };
 
   const disinfectantCheck = await checkDisinfectantNotices(
     supabase,
@@ -69,7 +76,7 @@ export default async function NotificationsPage({ searchParams }: { searchParams
         title="Notifications"
         description={`Operational alerts, new bookings, cancellations, and reschedules across ${studio.name}.`}
         action={
-          page === 1 ? <MarkAllReadForm action={markAllNotificationsAsReadAction.bind(null, newestShown)} unreadCount={unreadIds.length} shownIds={unreadIds} /> : null
+          page === 1 ? <MarkAllReadForm action={markAllNotificationsAsReadAction.bind(null, newestShown)} unreadCount={unreadIds.length || (olderUnread?.length ?? 0)} shownIds={unreadIds} /> : null
         }
       />
 
