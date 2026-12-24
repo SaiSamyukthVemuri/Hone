@@ -70,6 +70,7 @@ describe("UI-03: the reason is derived from the gate, not restated beside it", (
     expect(FORM).not.toMatch(/from "@\/lib\/supabase/);
     expect(FORM).not.toMatch(/\.rpc\(/);
     expect(FORM).not.toMatch(/acknowledged_policy["']?\s*:/);
-    expect(FORM).toMatch(/fd\.set\("starts_at", picked\.start\)/);
+    expect(FORM).toMatch(/send\(picked, null\)/);
+    expect(FORM).toMatch(/fd\.set\("starts_at", chosen\.start\)/);
   });
 });
