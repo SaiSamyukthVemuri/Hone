@@ -21,7 +21,7 @@ import { readSoleMachine } from "@/lib/machines/sole-machine";
 import { catalogueForRuntime } from "@/lib/machines/synthetic-profile";
 import { readXcellStanding } from "@/lib/machines/xcell-standing";
 import { studioHasLegacyMachineHistory } from "@/lib/supabase/queries";
-import { NO_MACHINE_REGISTERED } from "@/lib/machines/owner-input-copy";
+import { NO_MACHINE_READY } from "@/lib/machines/enabled-machines";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const create = vi.mocked(blockActions.createTreatmentAreaWithEntryAction);
@@ -42,7 +42,7 @@ const PROFILE = {
 };
 const unit = (deviceId: string, displayName: string) => ({ deviceId, studioId: "st1", profileId: "fixture:m", profileVersion: 1, displayName, installedOptions: [], retiredAt: null });
 const CTX = {
-  scope: { studioId: "st1", practitionerId: "p1" }, devices: [] as unknown[], inventoryReason: NO_MACHINE_REGISTERED as string | null, rolloutNotice: null, remembered: null as unknown, rememberedUnavailable: null, persistence: { kind: "database", persisted: true },
+  scope: { studioId: "st1", practitionerId: "p1" }, devices: [] as unknown[], inventoryReason: NO_MACHINE_READY as string | null, rolloutNotice: null, remembered: null as unknown, rememberedUnavailable: null, persistence: { kind: "database", persisted: true },
   catalogue: [PROFILE], canManageMachines: true, priorSetup: [], recordedSetup: [], priorSetupUnavailable: false, recordedSetupUnavailable: false, unitNames: {}, suggestedMachine: null, restoredSelection: null,
   legacyMachine: LEGACY as typeof LEGACY | null, multiplexRoute: null, clientLastMachine: null, defaultMachine: null,
 };

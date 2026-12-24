@@ -188,12 +188,10 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveStudioMachinesAction: "owner(self)",
   },
   "app/(app)/settings/machines/default-machine-actions.ts": {
-    saveStudioDefaultMachineAction: "owner(self)",
   },
   "app/(app)/clients/[id]/sessions/[sessionId]/machine-setup-actions.ts": {
     loadMachineSetupContext: "staff",
     recordBlockMachineIdentityAction: "staff",
-    registerMachineAction: "staff",
     retireMachineAction: "staff",
     recordReadingsAction: "staff",
     recordSetupSubmissionAction: "staff",
@@ -1199,7 +1197,6 @@ export const RPC_NAMES: readonly string[] = [
   "record_studio_signup_alert_result",
   "redeem_and_book_waitlist_invitation",
   "redeem_new_client_waitlist_invitation_verified",
-  "register_studio_machine",
   "release_new_client_waitlist_entry",
   "release_stripe_event_claim_with_error",
   "remove_new_client_waitlist_entry",
@@ -1619,7 +1616,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_studio_signup_alert_result: "--sD",
   redeem_and_book_waitlist_invitation: "--sD",
   redeem_new_client_waitlist_invitation_verified: "--sD",
-  register_studio_machine: "-u-D",
   release_new_client_waitlist_entry: "--sD",
   release_stripe_event_claim_with_error: "--sD",
   remove_new_client_waitlist_entry: "--sD",
