@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { ADMIN_ROLLOUTS, adminRollout, parseRolloutKey } from "@/lib/rollouts/rollout-keys";
 
 describe("the admin rollout allow-list", () => {
-  it("lists exactly the charting, Machines and tax rollouts, in that order", () => {
-    expect(ADMIN_ROLLOUTS.map((r) => r.key)).toEqual(["charting_new_view_xcell", "machine_switches", "studio_taxes"]);
+  it("lists exactly the charting, Machines, tax and commission rollouts, in that order", () => {
+    expect(ADMIN_ROLLOUTS.map((r) => r.key)).toEqual(["charting_new_view_xcell", "machine_switches", "studio_taxes", "commissions"]);
   });
   it("accepts only a listed key, spelled exactly; anything else is refused", () => {
     expect(parseRolloutKey("charting_new_view_xcell")).toBe("charting_new_view_xcell");

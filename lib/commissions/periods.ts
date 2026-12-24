@@ -9,7 +9,6 @@ export const isDay = (d: unknown): d is string => typeof d === "string" && /^\d{
 export const addDays = (d: string, n: number) => iso(ms(d) + n * DAY);
 export const lastOfMonth = (d: string) => iso(Date.UTC(Number(d.slice(0, 4)), Number(d.slice(5, 7)), 0));
 
-/** The studio's pay period that holds this day. Days are already the studio's own calendar days. */
 export function periodOf(day: string, kind: PeriodKind, anchor: string): Period {
   if (kind === "month") return { start: `${day.slice(0, 7)}-01`, end: lastOfMonth(day) };
   if (kind === "half_month") return day.slice(8) <= "15" ? { start: `${day.slice(0, 7)}-01`, end: `${day.slice(0, 7)}-15` } : { start: `${day.slice(0, 7)}-16`, end: lastOfMonth(day) };

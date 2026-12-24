@@ -368,6 +368,21 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     saveCancellationFeeRulesAction: "staff",
     setCancellationFeeRulesEnabledAction: "staff",
   },
+  // Commission tracking. ownerStudio() returns a refusal unless the signed-in practitioner is the owner and commissions are open to the studio, before any
+  // read. The database commands check the owner again from auth.uid(). The two files are downloads: owner only, and commission_source returns nothing to anyone else.
+  "app/(app)/settings/team/commissions/actions.ts": {
+    saveCommissionSettingsAction: "owner?(ownerStudio)",
+    saveAgreementAction: "owner?(ownerStudio)",
+  },
+  "app/(app)/financials/commissions/actions.ts": {
+    saveContributionsAction: "owner?(ownerStudio)",
+    addAdjustmentAction: "owner?(ownerStudio)",
+    finalizeStatementAction: "owner?(ownerStudio)",
+    recordPaymentAction: "owner?(ownerStudio)",
+    voidPaymentAction: "owner?(ownerStudio)",
+  },
+  "app/(app)/financials/commissions/export.csv/route.ts": { GET: "owner?(ownerSession)" },
+  "app/(app)/financials/commissions/statements/[id]/export.csv/route.ts": { GET: "owner?(ownerSession)" },
   // HON-137 slice B. ownerStudio() returns a refusal unless the signed-in practitioner is the owner AND the studio_taxes rollout is on
   // for that studio (the rollout read is the allowlisted service-role boolean); both run before any command is called.
   "app/(app)/settings/payments/tax-actions.ts": {
@@ -1061,6 +1076,17 @@ export const RPC_NAMES: readonly string[] = [
   // under the owner lock paid provisioning holds.
   "freeze_studio_welcome_email",
   "hone_admin_invite_studio_owner",
+  // Commission tracking (0620, 0621). Every command and the owner's reader take the owner from auth.uid(). commission_own_source is for the server only.
+  "commission_access",
+  "commission_source",
+  "commission_own_source",
+  "save_commission_settings",
+  "add_commission_agreement",
+  "save_visit_contributions",
+  "add_commission_adjustment",
+  "finalize_commission_statement",
+  "record_commission_payment",
+  "void_commission_payment",
 ];
 
 // The real EXECUTE privileges of every database command above, read from a migrated database by
@@ -1076,6 +1102,16 @@ export const RPC_NAMES: readonly string[] = [
 // receptionist too, once one has a session, so each of those needs its own gate in the function body, not only in the
 // action that calls it. Read from a database with the permission engine installed; the engine adds no command the app calls.
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
+  commission_access: "-u-D",
+  commission_source: "-u-D",
+  commission_own_source: "--sD",
+  save_commission_settings: "-u-D",
+  add_commission_agreement: "-u-D",
+  save_visit_contributions: "-u-D",
+  add_commission_adjustment: "-u-D",
+  finalize_commission_statement: "-u-D",
+  record_commission_payment: "-u-D",
+  void_commission_payment: "-u-D",
   claim_first_visit_stripe_customer: "--sD",
   reserve_first_visit_card: "--sD",
   booking_card_requirement_met: "--sD",

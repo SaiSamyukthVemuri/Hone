@@ -21,13 +21,14 @@ export type Agreement = {
   effective_to: string | null;
   rules: Rule[];
   created_at?: string;
+  created_by?: string | null;
 };
 
-/** Commission on everything counted so far. A line is always this after the event less this before it. */
+// Constraint: a line is always this after the event less this before it.
 export function commissionOn(pay: Pay, counted: number): number {
   if (counted <= 0) return 0;
   if (pay.type === "percent") return percentOf(counted, pay.bps);
-  // Paid out of what came in, so a set amount is never more than the money behind it.
+  // Constraint: a set amount is never more than the money behind it.
   if (pay.type === "fixed") return Math.min(pay.cents, counted);
   if (pay.type === "none") return 0;
   let weighted = 0;
@@ -38,7 +39,7 @@ export function commissionOn(pay: Pay, counted: number): number {
   return divideHalfUp(weighted, 10000);
 }
 
-/** A service rule beats a treatment-type rule, which beats the rule for everything else. */
+// Constraint: a service rule beats a treatment-type rule, which beats the rule for everything else.
 export function ruleFor(rules: readonly Rule[], visit: { serviceId: string | null; modality: string | null }): Rule {
   const byService = visit.serviceId ? rules.find((r) => "services" in r.for && r.for.services.includes(visit.serviceId!)) : undefined;
   const byType = visit.modality ? rules.find((r) => "modalities" in r.for && (r.for.modalities as string[]).includes(visit.modality!)) : undefined;
@@ -47,7 +48,7 @@ export function ruleFor(rules: readonly Rule[], visit: { serviceId: string | nul
   return rule;
 }
 
-/** The version that starts latest among those covering the day; so a temporary rate ends by itself and the earlier one returns. */
+// Constraint: the version starting latest wins, so a temporary rate ends by itself and the earlier one returns.
 export function agreementOn(agreements: readonly Agreement[], practitionerId: string, day: string): Agreement | null {
   const pick = (who: string | null) =>
     agreements
@@ -58,7 +59,7 @@ export function agreementOn(agreements: readonly Agreement[], practitionerId: st
 
 const whole = (n: unknown, max: number): n is number => typeof n === "number" && Number.isSafeInteger(n) && n >= 0 && n <= max;
 
-/** What is wrong with these rules, in words for the owner. Empty means they can be saved. The database checks the same things. */
+// Constraint: commission_rules_valid in migration 0620 checks the same things.
 export function ruleProblems(rules: readonly Rule[]): string[] {
   const out = new Set<string>();
   const seen = new Set<string>();
@@ -83,7 +84,7 @@ export function ruleProblems(rules: readonly Rule[]): string[] {
   return [...out];
 }
 
-/** Steps count a calendar month, so an agreement with steps covers whole months. */
+// Constraint: steps count a calendar month, so an agreement with steps covers whole months.
 export function monthProblem(rules: readonly Rule[], from: string, to: string | null): string | null {
   if (!hasTiers(rules)) return null;
   if (from.slice(8) !== "01") return "Rates with steps count a whole month. Start on the 1st.";

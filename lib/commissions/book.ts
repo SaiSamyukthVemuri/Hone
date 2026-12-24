@@ -14,10 +14,8 @@ export type Statement = {
 export type PaymentMethod = "e_transfer" | "cash" | "cheque" | "payroll" | "other";
 export type Adjustment = { id: string; practitioner_id: string; currency: Currency; kind: "bonus" | "correction"; amount_cents: number; on: string; reason: string; reverses_id: string | null; created_at: string };
 export type Settings = { enabled: boolean; tracks_from: string; period_kind: PeriodKind; period_anchor: string; practitioner_access: boolean; revision: number; updated_at: string };
-/** What the one database read returns. */
 export type Source = {
   settings: Settings; today: string; fingerprint: string | null;
-  /** The currency this studio is paid in. Null until it is set. */
   currency: Currency | null;
   visits: Visit[]; agreements: Agreement[]; adjustments: Adjustment[]; statements: Statement[];
 };
@@ -27,25 +25,21 @@ export type EntryDetail = Partial<LineDetail> & { reason?: string; was?: number;
 export type Entry = {
   key: string; practitioner: string; on: string; at: string; currency: Currency; kind: EntryKind; visit: string | null; agreement: string | null;
   qualifying: number; amount: number; detail: EntryDetail; pending: boolean;
-  /** The statement that holds it, once finalized. */
   statement: string | null;
 };
 export type Book = {
   entries: Entry[]; reviews: Review[]; closedThrough: Map<string, string>;
-  /** Visits already in a statement whose records are now in question. What was finalized stands until the owner decides. */
   held: Set<string>;
 };
 
 const lane = (practitioner: string, currency: Currency) => `${practitioner}|${currency}`;
 
-/**
- * Everything earned, with closed statements kept exactly as they were. When today's records give a different amount for
- * something already in a statement, the difference becomes a correction in the first open day. So what was finalized plus
- * what is open always equals what the records say now, except for visits that wait for the owner: those never take money back
- * by themselves.
- */
-export function openBook(source: Source): Book {
-  const { lines, reviews } = workOut({ visits: source.visits, agreements: source.agreements, currency: source.currency });
+// Constraint: finalized lines never change; a later difference becomes a correction on the first open day.
+export function openBook(source: Source, viewer?: string): Book {
+  const worked = workOut({ visits: source.visits, agreements: source.agreements, currency: source.currency });
+  const { lines } = worked;
+  // Constraint: a practitioner's own records leave out colleagues' rates, so ignore a colleague without one.
+  const reviews = viewer ? worked.reviews.filter((r) => !r.practitioner || r.practitioner === viewer) : worked.reviews;
   const closedThrough = new Map<string, string>();
   const frozen = new Map<string, { practitioner: string; currency: Currency; amount: number; qualifying: number; last: FrozenLine }>();
   const entries: Entry[] = [];
@@ -67,7 +61,7 @@ export function openBook(source: Source): Book {
   const correction = (e: Entry, was: number, wasQualifying: number, amount: number, qualifying: number, closed: string): Entry =>
     ({ ...e, on: addDays(closed, 1), kind: "correction", amount: amount - was, qualifying: qualifying - wasQualifying, statement: null, pending: false, detail: { ...e.detail, was, now: amount, first_on: e.on } });
 
-  // Who a statement paid for a visit, against who the records name now. Only the owner's own word moves finalized pay.
+  // Constraint: only the owner's own word moves finalized pay to someone else.
   const paidFor = new Map<string, Set<string>>();
   for (const f of frozen.values()) if (f.last.visit && f.amount !== 0) paidFor.set(f.last.visit, (paidFor.get(f.last.visit) ?? new Set()).add(f.practitioner));
   const stated = new Set(source.visits.filter((v) => v.set).map((v) => v.id));
@@ -111,7 +105,6 @@ export function openBook(source: Source): Book {
 
 export type Draft = { practitioner: string; currency: Currency; period: Period; entries: Entry[]; earned: number; adjustments: number; broughtForward: number; due: number };
 
-/** The next statement for one person: everything still open up to the last day, whatever day it first happened. */
 export function draftStatement(source: Source, book: Book, practitioner: string, currency: Currency, period: Period): Draft {
   const entries = book.entries.filter((e) => e.practitioner === practitioner && e.currency === currency && e.statement === null && !e.pending && e.on <= period.end);
   const earned = total(entries.filter((e) => e.kind === "earned"));
@@ -129,7 +122,7 @@ export const total = (xs: readonly { amount: number }[]) => xs.reduce((n, x) => 
 
 export type Totals = { qualifying: number; earned: number; adjustments: number; commission: number; pending: number; paid: number; outstanding: number };
 
-/** One currency only: two currencies are never added. Outstanding is as of now, over every period, not only the one shown. */
+// Constraint: two currencies are never added; outstanding covers every period, not only the one shown.
 export function totals(source: Source, book: Book, currency: Currency, period: Period | null, practitioner?: string): Totals {
   const mine = book.entries.filter((e) => e.currency === currency && (!practitioner || e.practitioner === practitioner));
   const shown = mine.filter((e) => !period || (e.on >= period.start && e.on <= period.end));

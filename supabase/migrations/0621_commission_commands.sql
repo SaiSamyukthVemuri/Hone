@@ -225,13 +225,20 @@ begin
 end;
 $$;
 
+create function public.commission_refusal(p_studio_id uuid) returns text
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select case when exists (select 1 from public.practitioners p where p.studio_id = p_studio_id and p.user_id = auth.uid() and p.active and p.role = 'owner')
+    then 'not_available' else 'not_authorized' end;
+$$;
+
 create function public.save_commission_settings(p_studio_id uuid, p_expected_revision integer, p_enabled boolean, p_tracks_from date,
   p_period_kind text, p_period_anchor date, p_practitioner_access boolean) returns text
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 declare v_actor uuid := public.commission_owner_actor(p_studio_id); s record;
 begin
-  if v_actor is null then return 'not_allowed'; end if;
+  if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if p_enabled is null or p_tracks_from is null or p_practitioner_access is null or p_period_anchor is null
      or p_period_kind is null or p_period_kind not in ('week', 'two_weeks', 'half_month', 'month') then return 'invalid'; end if;
   select * into s from public.commission_settings where studio_id = p_studio_id for update;
@@ -255,10 +262,10 @@ language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 declare v_actor uuid := public.commission_owner_actor(p_studio_id); v_version integer; v_id uuid; v_locked date;
 begin
-  if v_actor is null then return 'not_allowed'; end if;
+  if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if p_request_id is null then return 'invalid'; end if;
   if exists (select 1 from public.commission_agreements where studio_id = p_studio_id and request_id = p_request_id) then return 'saved'; end if;
-  if p_practitioner_id is not null and not exists (select 1 from public.practitioners where id = p_practitioner_id and studio_id = p_studio_id) then return 'not_allowed'; end if;
+  if p_practitioner_id is not null and not exists (select 1 from public.practitioners where id = p_practitioner_id and studio_id = p_studio_id) then return 'not_authorized'; end if;
   if p_effective_from is null or (p_effective_to is not null and p_effective_to < p_effective_from) then return 'invalid_dates'; end if;
   if not coalesce(public.commission_rules_valid(p_rules), false) then return 'invalid_rules'; end if;
   -- Steps count a calendar month, so an agreement with steps covers whole months.
@@ -288,7 +295,7 @@ as $$
 declare v_actor uuid := public.commission_owner_actor(p_studio_id); i jsonb; v_visit uuid; v_version integer; v_id uuid; v_people integer; v_known integer;
   v_minutes integer; v_shares integer; v_share_sum bigint;
 begin
-  if v_actor is null then return 'not_allowed'; end if;
+  if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if p_request_id is null or jsonb_typeof(p_items) is distinct from 'array' or jsonb_array_length(p_items) not between 1 and 200 then return 'invalid'; end if;
   if (select count(distinct x->>'visit') from jsonb_array_elements(p_items) x) <> jsonb_array_length(p_items) then return 'invalid'; end if;
   for i in select * from jsonb_array_elements(p_items) loop
@@ -315,7 +322,7 @@ begin
   return 'saved';
 exception
   when serialization_failure then return 'changed';
-  when no_data_found then return 'not_allowed';
+  when no_data_found then return 'not_authorized';
   when invalid_parameter_value or check_violation or not_null_violation or invalid_text_representation or numeric_value_out_of_range or unique_violation or datetime_field_overflow or invalid_datetime_format then return 'invalid';
 end;
 $$;
@@ -326,11 +333,11 @@ language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 declare v_actor uuid := public.commission_owner_actor(p_studio_id); v_id uuid; o record;
 begin
-  if v_actor is null then return 'not_allowed'; end if;
+  if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if p_request_id is null then return 'invalid'; end if;
   if exists (select 1 from public.commission_adjustments where studio_id = p_studio_id and request_id = p_request_id) then return 'saved'; end if;
   if not exists (select 1 from public.practitioners where id = p_practitioner_id and studio_id = p_studio_id)
-     or not exists (select 1 from public.commission_settings where studio_id = p_studio_id) then return 'not_allowed'; end if;
+     or not exists (select 1 from public.commission_settings where studio_id = p_studio_id) then return 'not_authorized'; end if;
   if p_reverses_id is not null then
     select * into o from public.commission_adjustments where id = p_reverses_id and studio_id = p_studio_id;
     if not found or o.practitioner_id <> p_practitioner_id or o.reverses_id is not null or o.amount_cents <> -p_amount_cents or o.currency <> p_currency or o.kind <> p_kind then return 'invalid'; end if;
@@ -394,11 +401,11 @@ language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 declare v_actor uuid := public.commission_owner_actor(p_studio_id); v_id uuid; v_earned bigint; v_adjust bigint; v_forward bigint; v_today date; v_visits jsonb;
 begin
-  if v_actor is null then return query select 'not_allowed'::text, null::uuid; return; end if;
+  if v_actor is null then return query select public.commission_refusal(p_studio_id), null::uuid; return; end if;
   if p_request_id is null then return query select 'invalid'::text, null::uuid; return; end if;
   select s.id into v_id from public.commission_statements s where s.studio_id = p_studio_id and s.request_id = p_request_id;
   if found then return query select 'finalized'::text, v_id; return; end if;
-  if not exists (select 1 from public.practitioners p where p.id = p_practitioner_id and p.studio_id = p_studio_id) then return query select 'not_allowed'::text, null::uuid; return; end if;
+  if not exists (select 1 from public.practitioners p where p.id = p_practitioner_id and p.studio_id = p_studio_id) then return query select 'not_authorized'::text, null::uuid; return; end if;
   v_today := (now() at time zone coalesce((select st.timezone from public.studios st where st.id = p_studio_id), 'America/Toronto'))::date;
   if p_period_end is null or p_period_start is null or p_period_end < p_period_start or p_period_end > v_today or not isfinite(p_period_start) or jsonb_typeof(p_lines) is distinct from 'array' then
     return query select 'invalid'::text, null::uuid; return;
@@ -435,11 +442,11 @@ language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 declare v_actor uuid := public.commission_owner_actor(p_studio_id); s record; v_id uuid;
 begin
-  if v_actor is null then return 'not_allowed'; end if;
+  if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if p_request_id is null then return 'invalid'; end if;
   if exists (select 1 from public.commission_payments where studio_id = p_studio_id and request_id = p_request_id) then return 'recorded'; end if;
   select * into s from public.commission_statements where id = p_statement_id and studio_id = p_studio_id;
-  if not found then return 'not_allowed'; end if;
+  if not found then return 'not_authorized'; end if;
   if s.due_cents <= 0 then return 'nothing_due'; end if;
   if exists (select 1 from public.commission_payments where statement_id = p_statement_id and voided_at is null) then return 'already_paid'; end if;
   if p_paid_on is null or p_paid_on > (now() at time zone coalesce((select timezone from public.studios where id = p_studio_id), 'America/Toronto'))::date then return 'invalid'; end if;
@@ -456,7 +463,7 @@ language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 declare v_actor uuid := public.commission_owner_actor(p_studio_id); v_id uuid;
 begin
-  if v_actor is null then return 'not_allowed'; end if;
+  if v_actor is null then return public.commission_refusal(p_studio_id); end if;
   if char_length(btrim(coalesce(p_reason, ''))) not between 1 and 500 then return 'invalid'; end if;
   update public.commission_payments set voided_at = now(), voided_by = v_actor, void_reason = btrim(p_reason)
    where id = p_payment_id and studio_id = p_studio_id and voided_at is null returning id into v_id;
@@ -469,7 +476,7 @@ $$;
 do $$
 declare f text;
 begin
-  foreach f in array array['commission_visits(uuid,boolean,uuid)', 'commission_fingerprint(uuid,jsonb)', 'commission_owner_actor(uuid)', 'commission_mode_ok(uuid,boolean)',
+  foreach f in array array['commission_visits(uuid,boolean,uuid)', 'commission_fingerprint(uuid,jsonb)', 'commission_owner_actor(uuid)', 'commission_refusal(uuid)', 'commission_mode_ok(uuid,boolean)',
     'commission_records(uuid,boolean,uuid)', 'commission_own_source(uuid,uuid,boolean)', 'commission_lines_ok(uuid,uuid,text,date,date,jsonb,jsonb)', 'commission_access(uuid)',
     'commission_source(uuid,boolean)', 'save_commission_settings(uuid,integer,boolean,date,text,date,boolean)', 'add_commission_agreement(uuid,uuid,integer,date,date,jsonb,boolean,uuid)',
     'save_visit_contributions(uuid,jsonb,uuid)', 'add_commission_adjustment(uuid,uuid,text,text,bigint,date,text,uuid,uuid)',

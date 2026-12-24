@@ -6,7 +6,6 @@ export type MoneyEvent = {
   key: string;
   type: "payment" | "refund";
   method: Method;
-  /** A refund names the payment it returns. It can never name another refund. */
   of: string | null;
   at: string;
   on: string;
@@ -32,7 +31,6 @@ export type Visit = {
   chart: Person[];
   set: ContributionSet | null;
   events: MoneyEvent[];
-  /** Stripe reports a refund Hone hasn't recorded yet, so the amount kept isn't known. */
   refund_unclear?: boolean;
 };
 
@@ -59,7 +57,6 @@ export type Line = {
   agreement: string | null;
   qualifying: number;
   amount: number;
-  /** Money is in but the visit isn't finished, or a transfer isn't confirmed. Shown, never owed yet. */
   pending: boolean;
   detail: LineDetail;
 };
@@ -69,10 +66,7 @@ export type Result = { lines: Line[]; reviews: Review[] };
 
 type Crew = { people: Person[]; weights: number[]; split: ContributionSet["split"]; pool: number | null };
 
-/**
- * Who did the work. The owner's own statement wins, then the chart. The booking alone is never proof, and a chart that names
- * anyone other than the person booked waits for the owner: practitioners edit charts, so a chart alone can't move pay.
- */
+// Security: practitioners edit charts, so a chart naming anyone but the person booked waits for the owner.
 export function crewOf(v: Visit): Crew | ReviewReason {
   const s = v.set;
   if (s) {
@@ -90,10 +84,7 @@ export function crewOf(v: Visit): Crew | ReviewReason {
 
 type Net = { event: MoneyEvent; net: number };
 
-/**
- * The part of each payment and refund that is treatment money, without tax. Null when the records contradict each other:
- * a refund of a refund, of another visit's payment, of a payment that never arrived, or of more than was paid.
- */
+// Constraint: a refund names one eligible payment of the same visit; anything contradictory returns null.
 export function netEvents(events: readonly MoneyEvent[]): Net[] | null {
   const paid = new Map<string, { event: MoneyEvent; net: number; back: number; netBack: number }>();
   const out: Net[] = [];
@@ -128,7 +119,7 @@ export function netEvents(events: readonly MoneyEvent[]): Net[] | null {
   return out;
 }
 
-/** Providers can report a refund before, or in the same second as, its payment. It still counts after it. */
+// Constraint: a refund stamped before its payment still counts after it.
 function inOrder(events: readonly MoneyEvent[]): MoneyEvent[] {
   const paid = new Map(events.filter((e) => e.type === "payment").map((e) => [e.key, e]));
   return events
@@ -144,7 +135,6 @@ const byTime = (a: { at: string; key: string; type: string }, b: { at: string; k
 
 const monthOf = (day: string) => day.slice(0, 7);
 
-/** Works out every commission line from scratch. Same input, same output: nothing is stored and nothing can be counted twice. */
 export function workOut(input: { visits: readonly Visit[]; agreements: readonly Agreement[]; currency: Currency | null }): Result {
   const reviews: Review[] = [];
   const lines: Line[] = [];
@@ -233,13 +223,13 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
             const { agreement, rule } = t;
             const part = now[i] - was[i];
             if (rule.pay.type === "none" || (rule.pay.type === "fixed" && rule.pay.earned === "completed")) return;
-            // A refund goes back into the month of the payment it returns, so a tier unwinds exactly.
+            // Constraint: a refund returns to the month of its payment, so a step unwinds exactly.
             const month = monthOf(e.of ? v.events.find((x) => x.key === e.of)!.on : e.on);
-            // The month's running total belongs to the person and the steps, not to one version of the agreement.
+            // Constraint: the month's running total belongs to the person and the steps, not to one version of the agreement.
             const bucket = rule.pay.type === "tiers"
               ? `tier|${crew.people[i].who}|${rule.id}|${JSON.stringify(rule.pay.tiers.map((x) => [x.from_cents, x.bps]))}|${month}|${e.currency}`
               : `visit|${v.id}|${crew.people[i].who}`;
-            // Waiting money is an estimate on top of what is counted; it never moves a tier for real money.
+            // Constraint: waiting money is an estimate on top; it never moves a step for real money.
             const base = counted.get(bucket) ?? 0;
             const [b0, b1] = pending ? add(`${bucket}|waiting`, part).map((n) => base + n) : add(bucket, part);
             push(v, e, crew.people[i].who, agreement.id, part, commissionOn(rule.pay, b1) - commissionOn(rule.pay, b0), pending,

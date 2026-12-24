@@ -104,9 +104,9 @@ afterAll(async () => {
 describe("0620 and 0621: switching it on", () => {
   it("is closed until the rollout includes the studio, and only the owner can switch it on", async () => {
     const closed = await studio(false);
-    expect(await enable(closed)).toBe("not_allowed");
-    expect(await word(s.dovUser, `public.save_commission_settings($1,0,true,'2026-01-01','month','2024-01-01',true)`, [s.id])).toBe("not_allowed");
-    expect(await word(other.ownerUser, `public.save_commission_settings($1,0,true,'2026-01-01','month','2024-01-01',true)`, [s.id])).toBe("not_allowed");
+    expect(await enable(closed)).toBe("not_available");
+    expect(await word(s.dovUser, `public.save_commission_settings($1,0,true,'2026-01-01','month','2024-01-01',true)`, [s.id])).toBe("not_authorized");
+    expect(await word(other.ownerUser, `public.save_commission_settings($1,0,true,'2026-01-01','month','2024-01-01',true)`, [s.id])).toBe("not_authorized");
     expect(await enable(s)).toBe("saved");
     expect(await enable(s, { rev: 0 })).toBe("changed");
     expect(await read(s.ownerUser, s)).not.toBeNull();
@@ -136,8 +136,8 @@ describe("agreements", () => {
     expect(race.sort()).toEqual(["changed", "saved"]);
   });
   it("refuses other studios' people, practitioners as editors, and any edit in place", async () => {
-    expect(await agree(s, other.dov, PCT(4000))).toBe("not_allowed");
-    expect(await agree(s, s.dov, PCT(9900), { u: s.dovUser, version: 1 })).toBe("not_allowed");
+    expect(await agree(s, other.dov, PCT(4000))).toBe("not_authorized");
+    expect(await agree(s, s.dov, PCT(9900), { u: s.dovUser, version: 1 })).toBe("not_authorized");
     await expect(adminQuery(`update public.commission_agreements set rules = $2::jsonb where studio_id = $1`, [s.id, PCT(1)])).rejects.toThrow(/history/);
     await expect(asUser(s.ownerUser, (q) => q(`insert into public.commission_agreements (studio_id, version, effective_from, rules, request_id, created_by) values ($1,9,'2026-01-01',$2::jsonb,$3,$4)`, [s.id, PCT(1), randomUUID(), s.owner]))).rejects.toThrow(/permission denied/);
     await expect(asUser(s.ownerUser, (q) => q(`delete from public.commission_agreements`))).rejects.toThrow(/permission denied/);
@@ -170,7 +170,7 @@ describe("Hone's own payment records become commission", () => {
     const second = randomUUID();
     await raw(`update public.appointment_settlements set superseded_at = '2026-04-02T15:00:00Z', superseded_by_settlement_id = $2 where id = $1`, [first, second]);
     await raw(`insert into public.appointment_settlements (id, studio_id, appointment_id, method, amount_cents, currency, recorded_by_practitioner_id, recorded_at, supersedes_id, supersede_reason) values ($1,$2,$3,'paid_cash',8000,'cad',$4,'2026-04-02T15:00:00Z',$5,'typo')`, [second, t.id, v, t.owner, first]);
-    const entries = openBook((await read(t.ownerUser, t))!, "cad").entries;
+    const entries = openBook((await read(t.ownerUser, t))!).entries;
     expect(entries.map((e) => [e.on, e.amount]).sort()).toEqual([["2026-03-10", 4000], ["2026-04-02", -4000], ["2026-04-02", 3200]]);
   });
   it("a refund row can only name a payment, never another refund", async () => {
@@ -184,7 +184,7 @@ describe("Hone's own payment records become commission", () => {
     await enable(t);
     await agree(t, t.dov, PCT(4000));
     await recorded(t, await visit(t, t.dov, "2026-01-31"), 10000, "2026-02-01T04:30:00Z");
-    expect(openBook((await read(t.ownerUser, t))!, "cad").entries[0].on).toBe("2026-01-31");
+    expect(openBook((await read(t.ownerUser, t))!).entries[0].on).toBe("2026-01-31");
   });
 });
 
@@ -202,8 +202,8 @@ describe("shared visits", () => {
     const people = [{ who: t.dov, minutes: 60 }, { who: t.noa, minutes: 30 }];
     expect(await save({ mode: "pool", pool_bps: 12000, split: "time", people })).toBe("invalid");
     expect(await save({ mode: "own_rates", split: "custom", people: [{ who: t.dov, share_bps: 5000 }, { who: t.noa, share_bps: 4000 }] })).toBe("invalid");
-    expect(await save({ mode: "own_rates", split: "time", people: [{ who: other.dov, minutes: 5 }] })).toBe("not_allowed");
-    expect(await save({ mode: "pool", pool_bps: 4000, split: "time", people }, t.dovUser)).toBe("not_allowed");
+    expect(await save({ mode: "own_rates", split: "time", people: [{ who: other.dov, minutes: 5 }] })).toBe("not_authorized");
+    expect(await save({ mode: "pool", pool_bps: 4000, split: "time", people }, t.dovUser)).toBe("not_authorized");
     expect(await save({ mode: "pool", pool_bps: 4000, split: "time", people })).toBe("saved");
     expect(await save({ mode: "pool", pool_bps: 4000, split: "time", people })).toBe("changed");
     expect(await save({ expected_version: 1, mode: "own_rates", split: "equal", people: [{ who: t.dov }, { who: t.noa }] })).toBe("invalid");
@@ -217,7 +217,7 @@ describe("shared visits", () => {
     await enable(t);
     const v = await visit(t, t.dov, "2026-03-10", []);
     const good = { visit: v, expected_version: 0, mode: "own_rates", split: "equal", people: [{ who: t.dov }] };
-    expect(await word(t.ownerUser, `public.save_visit_contributions($1,$2::jsonb,$3)`, [t.id, JSON.stringify([good, { ...good, visit: randomUUID() }]), randomUUID()])).toBe("not_allowed");
+    expect(await word(t.ownerUser, `public.save_visit_contributions($1,$2::jsonb,$3)`, [t.id, JSON.stringify([good, { ...good, visit: randomUUID() }]), randomUUID()])).toBe("not_authorized");
     expect((await adminQuery(`select count(*)::int n from public.visit_contribution_sets where appointment_id = $1`, [v])).rows[0].n).toBe(0);
   });
 });
@@ -232,7 +232,7 @@ describe("statements", () => {
     const stale = (await read(t.ownerUser, t))!;
     await recorded(t, await visit(t, t.dov, "2026-03-12"), 10000, "2026-03-12T16:00:00Z");
     expect((await finalize(t, t.dov, "2026-03-31", { source: stale })).result).toBe("changed");
-    expect((await finalize(t, t.dov, "2026-03-31", { u: t.dovUser })).result).toBe("not_allowed");
+    expect((await finalize(t, t.dov, "2026-03-31", { u: t.dovUser })).result).toBe("not_authorized");
     const twice = await Promise.all([finalize(t, t.dov, "2026-03-31"), finalize(t, t.dov, "2026-03-31")]);
     expect(twice.map((x) => x.result).sort()).toEqual(["already_finalized", "finalized"]);
     const st = twice.find((x) => x.statement_id)!.statement_id!;
@@ -291,7 +291,7 @@ describe("statements", () => {
     const c = await card(t, v, 10000, "2026-03-10T16:00:00Z");
     const st = (await finalize(t, t.dov, "2026-03-31")).statement_id!;
     const pay = (u = t.ownerUser, statement = st) => word(u, `public.record_commission_payment($1,$2,'2026-04-01','e_transfer',$3)`, [t.id, statement, randomUUID()]);
-    expect(await pay(t.dovUser)).toBe("not_allowed");
+    expect(await pay(t.dovUser)).toBe("not_authorized");
     expect((await Promise.all([pay(), pay()])).sort()).toEqual(["already_paid", "recorded"]);
     const id = (await adminQuery(`select id from public.commission_payments where statement_id = $1`, [st])).rows[0].id;
     expect(await word(t.ownerUser, `public.void_commission_payment($1,$2,' ')`, [t.id, id])).toBe("invalid");
@@ -312,7 +312,7 @@ describe("statements", () => {
     expect(await add(5000, { reason: "  " })).toBe("invalid");
     expect(await add(-5000)).toBe("invalid");
     expect(await add(5000, { on: "2999-01-01" })).toBe("invalid");
-    expect(await add(5000, { u: s.dovUser })).toBe("not_allowed");
+    expect(await add(5000, { u: s.dovUser })).toBe("not_authorized");
     expect(await add(5000)).toBe("saved");
     const id = (await adminQuery(`select id from public.commission_adjustments where studio_id = $1`, [s.id])).rows[0].id;
     expect(await add(-4000, { reverses: id })).toBe("invalid");
@@ -433,7 +433,7 @@ describe("who can see what", () => {
     }
   });
   it("the inside helpers cannot be called directly", async () => {
-    for (const f of [`public.commission_visits('${t.id}', true, null)`, `public.commission_fingerprint('${t.id}', '[]')`, `public.commission_records('${t.id}', true, null)`, `public.commission_own_source('${t.id}', '${t.dov}', true)`, `public.commission_owner_actor('${t.id}')`])
+    for (const f of [`public.commission_visits('${t.id}', true, null)`, `public.commission_fingerprint('${t.id}', '[]')`, `public.commission_records('${t.id}', true, null)`, `public.commission_own_source('${t.id}', '${t.dov}', true)`, `public.commission_owner_actor('${t.id}')`, `public.commission_refusal('${t.id}')`])
       await expect(asUser(t.ownerUser, (q) => q(`select ${f}`))).rejects.toThrow(/permission denied/);
   });
   it("erasing a studio erases its commission records", async () => {

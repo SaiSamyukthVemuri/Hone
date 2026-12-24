@@ -5,7 +5,7 @@ export function assertCents(n: number, label = "amount"): number {
   return n;
 }
 
-/** Rounds half away from zero, so taking an amount back mirrors giving it. */
+// Constraint: rounds half away from zero, so taking an amount back mirrors giving it.
 export function percentOf(cents: number, bps: number): number {
   assertCents(cents);
   if (!Number.isSafeInteger(bps) || bps < 0 || bps > 10000) throw new Error("a rate must be between 0% and 100%");
@@ -17,7 +17,7 @@ export function divideHalfUp(n: number, d: number): number {
   return Math.floor((2 * n + d) / (2 * d));
 }
 
-/** Splits cents by whole weights. The parts always add up to the total: largest remainder first, ties to the first person. */
+// Constraint: parts always add up to the total; largest remainder first, ties to the first person.
 export function allocate(total: number, weights: readonly number[]): number[] {
   assertCents(total);
   if (weights.some((w) => !Number.isSafeInteger(w) || w < 0)) throw new Error("weights must be whole numbers, zero or more");
