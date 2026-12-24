@@ -170,76 +170,8 @@ amounts, fees, tax and renewal terms; appointment dates and times; who the
 practitioner and the studio are; touch targets, keyboard use and visible focus;
 error recovery and the safeguards on destructive actions.
 
----
-
-## UI reference: read this before you change a screen
-
-How laws 1 to 23 look in practice. It adds no component and no second standard.
-Use the contracts below, and apply this to the screen you are changing. Do not
-reopen an accepted screen only for looks: record what you find in the design
-backlog in Linear.
-
-**Words**
-
-- Delete any text a person can act without. Put background detail behind a control.
-- Keep visible: consent, clinical instructions, money, safety warnings, and
-  validation messages that say what to do.
-- No eyebrow labels, decorative numbering or new uppercase text. Do not join
-  unrelated facts with dots, bars or dashes: use space.
-
-**Less on the screen**
-
-- No coloured left border, glow, gradient, pulsing dot or extra icon as
-  decoration, and never a sparkle icon. Left borders that carry a clinical caution
-  or a practitioner or service colour stay.
-- An empty state offers an action only when this person can add what is missing.
-- Remove the control and the code that a change makes obsolete, where that is safe.
-
-**Layout**
-
-- One clear priority per view. The main task is visible without scrolling much on
-  a 14-inch laptop.
-- Use the shared page container and its full width before you wrap or truncate. Do
-  not nest narrower limits.
-- Controls side by side share one height and one edge. Do not change font weight on
-  selection when that moves text.
-
-**Interaction**
-
-- One dominant primary action per task. No modal on top of a modal.
-- A row that opens something looks pressable before hover, works by keyboard, and
-  keeps its own buttons separate.
-- Summary first. Long secondary lists use Show more or pages.
-- Tabs and filters survive refresh and Back where that helps. Nothing sensitive
-  goes into a page address.
-
-**Type, numbers and charts**
-
-- Body font in menus and dropdowns. Monospace only for technical content and where
-  a component already uses it. Tabular numerals for money in columns.
-- Charts are simple: straight lines, and a single data point that can be seen.
-- Integration logos are welcome where they help, with an accessible name.
-
-**A substantial redesign** starts with up to three structurally different options,
-in a design tool or as an HTML prototype. Critique each for needless information,
-clutter, hierarchy and number of steps, recommend one with its tradeoffs, and wait
-for the owner's choice. Small improvements, bug fixes and accepted designs need no
-new approval.
-
-**Reference, not a source:** [Overprint](https://github.com/vincentkoc/overprint)
-for type-led hierarchy, spacing, alignment, thin rules and aligned figures. Do not
-install it or copy its themes, fonts, stat tiles, uppercase labels or dot
-separators.
-
-**Before you call a meaningful UI change done**, use the existing browser checks and
-screenshots, with no extra full-suite run:
-
-1. Desktop, iPad and a narrow phone.
-2. Loading, empty, error and filled.
-3. Alignment, spacing, and nothing that moves.
-4. No needless or repeated words.
-5. Keyboard, visible focus and touch.
-6. The person's whole task, completed to the end.
+How to work within these laws, step by step: `.claude/skills/hone-design/SKILL.md`.
+It adds no law. Where it and this file disagree, this file wins.
 
 ---
 
