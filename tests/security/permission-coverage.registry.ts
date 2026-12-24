@@ -1568,7 +1568,6 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   record_studio_signup_alert_result: "--sD",
   redeem_and_book_waitlist_invitation: "--sD",
   redeem_new_client_waitlist_invitation_verified: "--sD",
-  register_studio_machine: "-u-D",
   release_new_client_waitlist_entry: "--sD",
   release_stripe_event_claim_with_error: "--sD",
   remove_new_client_waitlist_entry: "--sD",
