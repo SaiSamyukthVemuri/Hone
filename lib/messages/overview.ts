@@ -1,4 +1,4 @@
-import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { TEMPLATES, templateDesignIsUsed, type TemplateKey } from "@/lib/email/render/registry";
 import type { Studio } from "@/lib/types/database";
 import { WAITLIST_PATH } from "@/lib/waitlist/paths";
 
@@ -155,7 +155,7 @@ export function buildMessagesOverview(studio: OverviewStudio): MessagesOverview 
     templateRow("portal_message"),
     templateRow("waitlist_confirmation", {
       text: waitlistTexts,
-      note: templatesActive ? "Clients still get Hone's own wording for this email. What you publish for it isn't used yet." : null,
+      note: templatesActive && !templateDesignIsUsed("waitlist_confirmation") ? "Clients still get Hone's own wording for this email. What you publish for it isn't used yet." : null,
     }),
     templateRow("waitlist_invitation", { text: waitlistTexts }),
     templateRow("appointment_missed", {

@@ -27,6 +27,13 @@ describe("grouped email selector", () => {
     expect(shown.find((g) => g.label === "Intake and consent")?.options).toEqual(["intake_reminder", "intake_request"]);
   });
 
+  it("marks an email Hone doesn't send yet, and one whose design isn't used yet", () => {
+    const html = renderToStaticMarkup(createElement(TemplatePicker, { value: "waitlist_invitation", path: "/x", locked: false }));
+    expect(html).toContain(">Waitlist confirmation (design not used yet)</option>");
+    expect(html).toContain(">Refund confirmation (not sent yet)</option>");
+    expect(html).toContain(">Booking confirmation</option>");
+  });
+
   it("shows only categories that hold an email", () => {
     expect(TEMPLATE_GROUPS).toEqual(["Booking", "Waitlist", "Intake and consent", "Portal", "Payments", "Care"]);
     for (const g of groups()) expect(g.options.length, g.label).toBeGreaterThan(0);

@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { sendMissedAppointmentEmailOnMark } from "@/app/(app)/calendar/missed-appointment-send";
 import { noShowEmailFlagOn } from "@/lib/email/no-show-email-flag";
-import { TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
+import { SENDABLE_TEMPLATE_KEYS, TEMPLATES, type TemplateKey } from "@/lib/email/render/registry";
 import { NO_AFTERCARE_OVERRIDES, resolveVisitAftercare } from "@/lib/postcare/visit-aftercare";
 import { STUDIO_SETTINGS } from "@/lib/studio/settings";
 
@@ -26,6 +26,10 @@ describe("new client messages are off by default", () => {
     const unsent = (Object.keys(TEMPLATES) as TemplateKey[]).filter((k) => TEMPLATES[k].notSentYet);
     expect(unsent.sort()).toEqual(["client_cancel_confirmation", "postcare_aftercare", "refund_confirmation", "waitlist_invitation_reminder", "waitlist_invitation_withdrawn"]);
     expect(unsent.filter((k) => sent.has(k))).toEqual([]);
+  });
+
+  it("the list the editor reads is exactly the templates a send path uses", () => {
+    expect([...sentKeys()].sort()).toEqual([...SENDABLE_TEMPLATE_KEYS].sort());
   });
 
   it("the missed-appointment email needs an operator switch and the studio's own setting, both off", async () => {
