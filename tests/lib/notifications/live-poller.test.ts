@@ -41,6 +41,20 @@ describe("fresh notifications, for sounds", () => {
     expect(arrived(second)).toEqual([{ type: "arrived", viewer: ME, notifications: kinds(2) }]);
     expect(arrived(answer(again(second.state), ok(3, [id(3), id(2), id(1)], ME, kinds(2, 1))))).toEqual([]);
   });
+  it("what was missed while the connection was gone, the tab slept or answers failed is caught up in silence", () => {
+    const first = answer(inFlight(), ok(1, [id(1)], ME, kinds(1))).state;
+    const at = (s: LivePollerState, nowMs: number, reconnected = false) => stepLivePoller(s, { type: "returned", nowMs, env: VISIBLE, reconnected }).state;
+    const missed = ok(2, [id(2), id(1)], ME, kinds(2, 1));
+    const online = answer(at(first, 5_000, true), missed, 6_000);
+    const woken = answer(at(first, 60_000), missed, 61_000);
+    const failed = answer(at(answer(at(first, 5_000), { kind: "transient" }, 6_000).state, 7_000), missed, 8_000);
+    for (const out of [online, woken, failed]) {
+      expect(arrived(out)).toEqual([]);
+      expect(out.state.persistedUnread).toBe(2);
+      expect(out.state.arrivals).toEqual([id(2)]);
+    }
+    expect(arrived(answer(at(online.state, 30_000), ok(3, [id(3), id(2), id(1)], ME, kinds(3)), 31_000))).toHaveLength(1);
+  });
   it("another person's answer in the same tab announces nothing", () => {
     const mine = answer(inFlight(), ok(0)).state;
     expect(arrived(answer(again(mine), ok(1, [id(4)], OTHER, kinds(4))))).toEqual([]);

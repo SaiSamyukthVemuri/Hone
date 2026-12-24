@@ -148,9 +148,10 @@ export function NotificationsProvider({
       else run({ type: "hidden" });
     };
     const onReturn = () => run({ type: "returned", nowMs: Date.now(), env: readEnv() });
+    const onOnline = () => run({ type: "returned", nowMs: Date.now(), env: readEnv(), reconnected: true });
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("focus", onReturn);
-    window.addEventListener("online", onReturn);
+    window.addEventListener("online", onOnline);
     feedBaseline.current = (n, revision) => run({ type: "baseline", persistedUnread: n, revision });
     schedule();
 
@@ -162,7 +163,7 @@ export function NotificationsProvider({
       controller?.abort();
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("focus", onReturn);
-      window.removeEventListener("online", onReturn);
+      window.removeEventListener("online", onOnline);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

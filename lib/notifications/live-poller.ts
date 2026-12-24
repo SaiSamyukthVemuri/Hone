@@ -15,6 +15,8 @@ export const SEEN_MAX = 200;
 export const ARRIVALS_MAX = 50;
 
 export const FRESH_MS = 120_000;
+// One missed answer is already longer than this, so anything found after it is catching up, not arriving.
+export const LIVE_GAP_MS = 45_000;
 
 export type FreshNotification = { id: string; type: string };
 export type Summary = { unread: number; ids: string[]; viewer: string; fresh: FreshNotification[] };
@@ -54,13 +56,14 @@ export type LivePollerState = {
   persistedUnread: number;
   primed: boolean;
   viewer: string | null;
+  lastAnswerAtMs: number | null;
   seen: string[];
   arrivals: string[];
 };
 
 export type LivePollerEvent =
   | { type: "tick"; nowMs: number; env: PollerEnv }
-  | { type: "returned"; nowMs: number; env: PollerEnv }
+  | { type: "returned"; nowMs: number; env: PollerEnv; reconnected?: boolean }
   | { type: "hidden" }
   | { type: "baseline"; persistedUnread: number; revision: number }
   | { type: "probed"; nowMs: number; env: PollerEnv; result: ProbeResult; jitter: number; generation: number };
@@ -85,6 +88,7 @@ export function initialLivePollerState(
     persistedUnread,
     primed: false,
     viewer: initialViewer,
+    lastAnswerAtMs: null,
     seen: initialSeen.filter((i) => UUID.test(i)).slice(-SEEN_MAX),
     arrivals: [],
   };
@@ -118,7 +122,7 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
     case "tick":
       return settle(state, event.nowMs, event.env);
     case "returned":
-      return settle({ ...state, nextProbeAtMs: Math.min(state.nextProbeAtMs, event.nowMs) }, event.nowMs, event.env);
+      return settle({ ...state, lastAnswerAtMs: event.reconnected ? null : state.lastAnswerAtMs, nextProbeAtMs: Math.min(state.nextProbeAtMs, event.nowMs) }, event.nowMs, event.env);
     case "hidden":
       return state.inFlight ? { state: { ...state, inFlight: false }, effects: [{ type: "abort" }] } : { state, effects: [] };
     case "baseline": {
@@ -137,13 +141,14 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
         const errors = next.consecutiveErrors + 1;
         const strikes = r.kind === "unauthenticated" ? next.unauthStrikes + 1 : 0;
         if (strikes >= UNAUTH_CONFIRM_STRIKES) return { state: { ...next, unauthStrikes: strikes, stopped: true }, effects: [] };
-        return settle({ ...next, consecutiveErrors: errors, unauthStrikes: strikes, nextProbeAtMs: event.nowMs + summaryBackoffMs(errors) }, event.nowMs, event.env);
+        return settle({ ...next, lastAnswerAtMs: null, consecutiveErrors: errors, unauthStrikes: strikes, nextProbeAtMs: event.nowMs + summaryBackoffMs(errors) }, event.nowMs, event.env);
       }
       const wait = Math.round(SUMMARY_INTERVAL_MS * (0.9 + 0.2 * event.jitter));
       const sameViewer = next.viewer === r.summary.viewer;
       const base = sameViewer ? next : { ...next, seen: [], arrivals: [], primed: false };
       const applied = applyIds(base, r.summary.ids);
-      const arrived = r.summary.fresh.filter((n) => applied.fresh.includes(n.id));
+      const live = next.lastAnswerAtMs !== null && event.nowMs - next.lastAnswerAtMs <= LIVE_GAP_MS;
+      const arrived = live ? r.summary.fresh.filter((n) => applied.fresh.includes(n.id)) : [];
       const settled = settle(
         {
           ...next,
@@ -153,6 +158,7 @@ export function stepLivePoller(state: LivePollerState, event: LivePollerEvent): 
           persistedUnread: r.summary.unread,
           primed: true,
           viewer: r.summary.viewer,
+          lastAnswerAtMs: event.nowMs,
           seen: applied.seen,
           arrivals: applied.arrivals,
         },
