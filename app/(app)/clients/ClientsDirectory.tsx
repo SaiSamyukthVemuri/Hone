@@ -55,6 +55,8 @@ function href(state: DirectoryState, over: { page?: number; client?: string } = 
   return directoryHref({ ...state, ...over });
 }
 
+const SEARCHED_SEPARATELY = "Active, Paused and Archived are searched separately.";
+
 const ACTIVE_COLUMNS = "lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_minmax(0,1.35fr)_minmax(0,.9fr)_5rem]";
 const ARCHIVE_COLUMNS = "lg:grid-cols-[minmax(0,2.1fr)_minmax(0,1fr)_12rem]";
 
@@ -95,7 +97,7 @@ export function DirectoryResults({
       <EmptyState
         className="rounded-xl"
         title={archived ? "No archived clients." : state.view === "paused" ? "No paused clients." : "No clients yet."}
-        description={archived ? "Clients you archive are kept here with their full history." : state.view === "paused" ? "Clients you pause are listed here until you resume them." : "Add your first client to book them in and keep their treatment history."}
+        description={state.q ? SEARCHED_SEPARATELY : archived ? "Clients you archive are kept here with their full history." : state.view === "paused" ? "Clients you pause are listed here until you resume them." : "Add your first client to book them in and keep their treatment history."}
         action={state.view === "active" ? <PendingLink href="/clients/new" className={buttonClasses()}>Add your first client</PendingLink> : undefined}
       />
     );
@@ -105,7 +107,7 @@ export function DirectoryResults({
       <EmptyState
         className="rounded-xl"
         title="No clients match."
-        description={state.q ? "Check the spelling, or search by email or phone instead." : "No client fits the filters you set."}
+        description={state.q ? `Check the spelling, or search by email or phone instead. ${SEARCHED_SEPARATELY}` : "No client fits the filters you set."}
         action={filtered ? <Link href={state.view === "active" ? "/clients" : `/clients?view=${state.view}`} className={buttonClasses()}>Clear search and filters</Link> : undefined}
       />
     );
