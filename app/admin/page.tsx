@@ -73,7 +73,7 @@ function Numbers({ studios }: { studios: StudioRecord[] }) {
     { label: "Free access", value: studios.filter((s) => planGroup(s.kind.key) === "free").length, unknown: lost.plan, query: { plan: "free" } },
   ];
   return (
-    <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-3 lg:grid-cols-5">
+    <ul className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-line sm:grid-cols-5">
       {cards.map(({ label, value, unknown, query }) => (
         <li key={label} className={cx("relative bg-surface px-4 py-3 first:col-span-2 sm:first:col-span-1", INTERACTIVE_ROW)}>
           <Link href={directoryHref(query)} className={cx("block text-sm text-fg-muted", COVER_LINK)}>{label}</Link>
