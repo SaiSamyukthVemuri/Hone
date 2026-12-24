@@ -220,6 +220,68 @@ function close(s: Source, period = MARCH, who = A): Source {
   return { ...s, statements: [...s.statements.map((o) => (o.due_cents < 0 && !o.carried_into ? { ...o, carried_into: st.id } : o)), st] };
 }
 
+describe("money still waiting is worked out on top of all the money that arrived", () => {
+  const waiting = { method: "e_transfer" as const, confirmed: false };
+  const amounts = (r: ReturnType<typeof run>) => ({ owed: owed(r), pending: r.lines.filter((l) => l.pending).reduce((s, l) => s + l.amount, 0) });
+  it("a set amount already earned isn't promised again for an earlier transfer", () => {
+    const fixed = [agreement(A, { type: "fixed", cents: 2500, earned: "paid" })];
+    expect(amounts(run([visit("v", [pay("t", 10000, "2026-03-09", waiting), pay("p", 10000)])], fixed))).toEqual({ owed: 2500, pending: 0 });
+    expect(amounts(run([visit("v", [pay("t", 10000, "2026-03-09"), pay("p", 10000)])], fixed))).toEqual({ owed: 2500, pending: 0 });
+  });
+  it("an earlier transfer is estimated at the month's later step, and confirming it changes no total", () => {
+    const visits = (x: Partial<MoneyEvent>) => [visit("v1", [pay("t", 100000, "2026-03-02", x)]), visit("v2", [pay("p", 500000, "2026-03-20")])];
+    expect(amounts(run(visits(waiting), [agreement(A, TIERS)]))).toEqual({ owed: 175000, pending: 45000 });
+    expect(amounts(run(visits({}), [agreement(A, TIERS)]))).toEqual({ owed: 220000, pending: 0 });
+  });
+});
+
+describe("a finalized visit under review keeps its place in the month", () => {
+  const TEN_TWENTY: Pay = { type: "tiers", tiers: [{ from_cents: 0, bps: 1000 }, { from_cents: 10000, bps: 2000 }] };
+  const corrections = (s: Source) => openBook(s).entries.filter((e) => e.kind === "correction").map((e) => [e.visit, e.amount]);
+  const broken: [string, Partial<Visit>][] = [
+    ["its chart is gone", { chart: [] }],
+    ["it is no longer finished", { status: "confirmed" }],
+    ["it names someone else", { booked: B, chart: [{ who: B, minutes: 60 }] }],
+    ["Stripe reports a refund Hone hasn't recorded", { refund_unclear: true }],
+  ];
+  const first = visit("v1", [pay("p1", 10000, "2026-03-02")]), second = visit("v2", [pay("p2", 10000, "2026-03-03")]);
+  for (const [why, x] of broken)
+    it(`takes nothing back from the next visit when ${why}`, () => {
+      const closed = close(source([first, second], [agreement(null, TEN_TWENTY)]));
+      expect(closed.statements[0].lines.map((l) => l.amount)).toEqual([1000, 2000]);
+      const s = { ...closed, visits: [{ ...first, ...x }, second] };
+      expect(corrections(s)).toEqual([]);
+      expect([...openBook(s).held]).toEqual(["v1"]);
+    });
+  it("also when the visit itself paid nothing, below the first step", () => {
+    const zeroFirst: Pay = { type: "tiers", tiers: [{ from_cents: 0, bps: 0 }, { from_cents: 10000, bps: 2000 }] };
+    const closed = close(source([first, second], [agreement(A, zeroFirst)]));
+    expect(corrections({ ...closed, visits: [{ ...first, chart: [] }, second] })).toEqual([]);
+  });
+  it("new money that month is paid at the step the frozen visit reached", () => {
+    const closed = close(source([first], [agreement(A, TEN_TWENTY)]), { start: "2026-03-01", end: "2026-03-07" });
+    const later = visit("v3", [pay("p3", 10000, "2026-03-20")]);
+    const open = openBook({ ...closed, visits: [{ ...first, chart: [] }, later] }).entries.filter((e) => !e.statement);
+    expect(open.map((e) => [e.visit, e.amount])).toEqual([["v3", 2000]]);
+  });
+  it("a refund in the frozen visit counts in the month of its payment", () => {
+    const back = visit("v1", [pay("p1", 10000, "2026-03-02"), refund("r1", "p1", 4000, "2026-03-04")]);
+    const closed = close(source([back, second], [agreement(A, TEN_TWENTY)]));
+    expect(corrections({ ...closed, visits: [{ ...back, chart: [] }, second] })).toEqual([]);
+  });
+  it("money from a shared pool still doesn't count toward anyone's steps", () => {
+    const pooled = visit("v1", [pay("p1", 10000, "2026-03-02")], { set: { version: 1, mode: "pool", pool_bps: 4000, split: "equal", people: [{ who: A, minutes: 60 }] } });
+    const closed = close(source([pooled, second], [agreement(A, TEN_TWENTY)]));
+    expect(closed.statements[0].lines.map((l) => l.amount)).toEqual([4000, 1000]);
+    expect(corrections({ ...closed, visits: [{ ...pooled, refund_unclear: true }, second] })).toEqual([]);
+  });
+  it("once the owner answers, the correction lands", () => {
+    const closed = close(source([first, second], [agreement(null, TEN_TWENTY)]));
+    const answered = { ...first, chart: [], ...said([{ who: B, minutes: 60 }]) };
+    expect(corrections({ ...closed, visits: [answered, second] }).filter(([v]) => v === "v2")).toEqual([["v2", -1000]]);
+  });
+});
+
 describe("closed statements", () => {
   const ags = [agreement(A, pct(4000))];
   it("never change; a later refund lands in the next one", () => {

@@ -28,6 +28,8 @@ the Solo plan, and its owner turned it on in Settings > Team > Commissions. It i
   depends on their role.
 - **Steps** count one calendar month of money, by the month of the payment. A refund goes back into its payment's month. An agreement with
   steps starts on the 1st and ends on the last day of a month.
+  A finalized visit that goes back to review keeps its place in the month until the owner answers. Money still waiting is
+  estimated on top of all the money that has arrived.
 - **Set amounts** are earned when a visit is finished, or when it is paid. Paid ones never pass the money that came in.
 - **Who did the visit:** the owner's answer, or the chart when it names only the person booked. Anything else waits for the owner, because
   practitioners can edit charts. The booking alone is never proof.

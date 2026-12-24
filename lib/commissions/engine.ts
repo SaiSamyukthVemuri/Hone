@@ -1,5 +1,5 @@
 import { allocate, assertCents, divideHalfUp, percentOf, type Currency } from "./money";
-import { agreementOn, commissionOn, ruleFor, type Agreement, type Pay } from "./rules";
+import { agreementOn, commissionOn, ruleFor, type Agreement, type Pay, type Rule } from "./rules";
 
 export type Method = "card" | "cash" | "e_transfer" | "other";
 export type MoneyEvent = {
@@ -63,6 +63,7 @@ export type Line = {
 export type ReviewReason = "no_chart" | "minutes_missing" | "no_agreement" | "not_done" | "money_unclear" | "refund_unclear" | "confirm_people" | "no_currency";
 export type Review = { visit: string; reason: ReviewReason; practitioner?: string };
 export type Result = { lines: Line[]; reviews: Review[] };
+export type Kept = { key: string; who: string; currency: Currency; on: string; qualifying: number };
 
 type Crew = { people: Person[]; weights: number[]; split: ContributionSet["split"]; pool: number | null };
 
@@ -135,10 +136,17 @@ const byTime = (a: { at: string; key: string; type: string }, b: { at: string; k
 
 const monthOf = (day: string) => day.slice(0, 7);
 
-export function workOut(input: { visits: readonly Visit[]; agreements: readonly Agreement[]; currency: Currency | null; today?: string }): Result {
+// Constraint: a refund returns to the month of its payment, so a step unwinds exactly.
+const monthFor = (v: Visit, e: MoneyEvent) => monthOf(v.events.find((x) => x.key === e.of)?.on ?? e.on);
+
+// Constraint: the month's running total belongs to the person and the steps, not to one version of the agreement.
+const stepsBucket = (who: string, rule: Rule, month: string, currency: Currency) =>
+  rule.pay.type === "tiers" ? `tier|${who}|${rule.id}|${JSON.stringify(rule.pay.tiers.map((x) => [x.from_cents, x.bps]))}|${month}|${currency}` : null;
+
+export function workOut(input: { visits: readonly Visit[]; agreements: readonly Agreement[]; currency: Currency | null; today?: string; kept?: ReadonlyMap<string, readonly Kept[]> }): Result {
   const reviews: Review[] = [];
   const lines: Line[] = [];
-  type Step = { at: string; key: string; type: "payment" | "refund" | "completed"; run: () => void };
+  type Step = { at: string; key: string; type: "payment" | "refund" | "completed"; pending?: boolean; run: () => unknown };
   const steps: Step[] = [];
   const counted = new Map<string, number>();
   const add = (bucket: string, cents: number) => {
@@ -148,6 +156,18 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
   };
 
   for (const v of input.visits) {
+    // Constraint: finalized money in a visit under review keeps its place in the month's steps.
+    const kept = input.kept?.get(v.id);
+    if (kept) {
+      const events = inOrder(v.events);
+      for (const k of kept) {
+        const agreement = agreementOn(input.agreements, k.who, v.on);
+        const e = events.find((x) => `${x.key}|${k.who}` === k.key);
+        const bucket = agreement && stepsBucket(k.who, ruleFor(agreement.rules, { serviceId: v.service_id, modality: v.modality }), e ? monthFor(v, e) : monthOf(k.on), k.currency);
+        if (bucket) steps.push({ at: e?.at ?? k.on, key: e?.key ?? k.key, type: e?.type ?? "payment", run: () => add(bucket, k.qualifying) });
+      }
+      continue;
+    }
     const crew = crewOf(v);
     const done = v.status === "completed";
     const nets = netEvents(v.events);
@@ -174,7 +194,7 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
       const poolFor = (pending: boolean) => `${v.id}|${pending ? "waiting" : "in"}`;
       for (const { event: e, net } of nets) {
         steps.push({
-          at: e.at, key: e.key, type: e.type,
+          at: e.at, key: e.key, type: e.type, pending: !done || !e.confirmed,
           run: () => {
             const pending = !done || !e.confirmed;
             const [before, after] = add(poolFor(!e.confirmed), net);
@@ -214,7 +234,7 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
       });
     for (const { event: e, net } of nets) {
       steps.push({
-        at: e.at, key: e.key, type: e.type,
+        at: e.at, key: e.key, type: e.type, pending: !done || !e.confirmed,
         run: () => {
           const waiting = !e.confirmed;
           const [before, after] = add(`${v.id}|share|${waiting}`, net);
@@ -226,12 +246,8 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
             const { agreement, rule } = t;
             const part = now[i] - was[i];
             if (rule.pay.type === "none" || rule.pay.type === "studio" || (rule.pay.type === "fixed" && rule.pay.earned === "completed")) return;
-            // Constraint: a refund returns to the month of its payment, so a step unwinds exactly.
-            const month = monthOf(e.of ? v.events.find((x) => x.key === e.of)!.on : e.on);
-            // Constraint: the month's running total belongs to the person and the steps, not to one version of the agreement.
-            const bucket = rule.pay.type === "tiers"
-              ? `tier|${crew.people[i].who}|${rule.id}|${JSON.stringify(rule.pay.tiers.map((x) => [x.from_cents, x.bps]))}|${month}|${e.currency}`
-              : `visit|${v.id}|${crew.people[i].who}`;
+            const month = monthFor(v, e);
+            const bucket = stepsBucket(crew.people[i].who, rule, month, e.currency) ?? `visit|${v.id}|${crew.people[i].who}`;
             // Constraint: waiting money is an estimate on top; it never moves a step for real money.
             const base = counted.get(bucket) ?? 0;
             const [b0, b1] = pending ? add(`${bucket}|waiting`, part).map((n) => base + n) : add(bucket, part);
@@ -253,7 +269,8 @@ export function workOut(input: { visits: readonly Visit[]; agreements: readonly 
       detail: { service: v.service, type: e.type, ...detail } });
   }
 
-  steps.sort(byTime);
+  // Constraint: waiting money comes last, so its estimate sits on everything that has arrived.
+  steps.sort((a, b) => Number(a.pending ?? false) - Number(b.pending ?? false) || byTime(a, b));
   for (const s of steps) s.run();
   return { lines, reviews };
 }
