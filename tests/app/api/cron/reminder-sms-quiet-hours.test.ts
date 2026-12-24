@@ -45,6 +45,7 @@ const h = vi.hoisted(() => {
     const filters: Filter[] = [];
     const ors: string[] = [];
     const answer = () => {
+      if (filters.some(([op, c]) => op === "eq" && /_email_fallback$/.test(String(c)))) return { data: [], error: null };
       const mine = filters.some(([op, c]) => op === "is" && c === state.pass);
       const from = filters.find(([op, c]) => op === "gte" && c === "starts_at")?.[2];
       const to = filters.find(([op, c]) => op === "lte" && c === "starts_at")?.[2];
@@ -65,7 +66,7 @@ const h = vi.hoisted(() => {
     const b: Record<string, unknown> = {};
     for (const m of ["select", "order", "limit", "abortSignal", "not", "filter", "range"]) b[m] = () => b;
     b.or = (expr: string) => { ors.push(expr); return b; };
-    for (const op of ["eq", "is", "lt", "gte", "lte"]) {
+    for (const op of ["eq", "is", "lt", "gt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);
         return b;

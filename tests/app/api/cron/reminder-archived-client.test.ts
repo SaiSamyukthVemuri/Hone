@@ -78,6 +78,7 @@ const h = vi.hoisted(() => {
     let limitN = 1000;
     const hasIs = (col: string) => filters.some(([op, c]) => op === "is" && c === col);
     const answer = () => {
+      if (filters.some(([op, c]) => op === "eq" && /_email_fallback$/.test(String(c)))) return { data: [], error: null };
       if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       if (table !== "appointments") return { data: [], error: null };
       const wants =
@@ -122,7 +123,7 @@ const h = vi.hoisted(() => {
       orClause = c;
       return b;
     };
-    for (const op of ["eq", "is", "lt", "gte", "lte"]) {
+    for (const op of ["eq", "is", "lt", "gt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);
         return b;

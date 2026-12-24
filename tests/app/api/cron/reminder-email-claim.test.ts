@@ -150,6 +150,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => { if (race.setupThrown !== undefined) throw race.setupThrown; return ({
     from: (table: string) => {
       let candidateColumn = "";
+      let fallbackRead = false;
       let cursor: string | null = null;
       let scope: string | null = null;
       const clientFilters: Array<[string, string]> = [];
@@ -191,14 +192,15 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       };
       const b = {
         select: () => b,
-        eq: () => b,
+        eq: (column: string) => { fallbackRead ||= column.endsWith("_email_fallback"); return b; },
         is: (column: string) => { if (column.startsWith("client.")) clientFilters.push(["is", column.slice("client.".length)]); else candidateColumn = column; return b; },
         not: (column: string) => { clientFilters.push(["not", column.slice("client.".length)]); return b; },
         filter: (column: string, op: string) => { clientFilters.push([op, column.slice("client.".length)]); return b; },
-        lt: () => b, gte: () => b, lte: () => b, abortSignal: () => b, range: () => b,
+        lt: () => b, gt: () => b, gte: () => b, lte: () => b, abortSignal: () => b, range: () => b,
         order: (column: string) => { orders.push(column); return b; },
         limit: (n: number) => { limit = n; return b; },
-        or: (filter: string) => {
+        or: (filter: string, opts?: { referencedTable?: string }) => {
+          if (opts?.referencedTable) return b;
           const match = filter.match(/id\.gt\.("[^"]+")/);
           if (!match && !filter.includes("starts_at.gte.")) throw new Error("Expected keyset tie-breaker");
           if (match) cursor = JSON.parse(match[1]);
@@ -222,6 +224,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
             data: race.preferences, error: race.preferences ? null : { message: "synthetic read error" },
           }).then(resolve, reject);
           if (table === "studios") return Promise.resolve({ data: [{ id: "synthetic-studio", timezone: "UTC" }], error: null }).then(resolve, reject);
+          if (fallbackRead) return Promise.resolve({ data: [], error: null }).then(resolve, reject);
           if (race.incidentRead === "throw") { answer(); return Promise.reject(race.incidentThrown).then(resolve, reject); }
           if (race.incidentRead === "timeout_once" && race.pages.length === 0) { answer(); return new Promise(() => undefined); }
           if (race.incidentRead === "timeout") { answer(); return new Promise(() => undefined); }
