@@ -219,14 +219,16 @@ export async function loadMachineSetupContext(input: {
   }
 
   let defaultUnitId: string | null = null;
+  let defaultUnreadable = false;
   let visitLastMachine: Awaited<ReturnType<typeof readClientLastMachine>> = null;
   if (!input.blockId) {
     try {
       const { studioMachineRpc } = await import("@/lib/machines/studio-machine-rpc");
       const read = await readStudioDefaultUnit(scope.studioId, studioMachineRpc);
       defaultUnitId = read.kind === "ok" ? read.unitId : null;
+      defaultUnreadable = read.kind === "failed";
     } catch {
-      defaultUnitId = null;
+      defaultUnreadable = true;
     }
   }
   try {
@@ -349,7 +351,8 @@ export async function loadMachineSetupContext(input: {
   const offered = withholdXcellUnits({ rollout: rolloutUnavailable ? "unavailable" : rolloutOff || xcellOffForNewArea ? "off" : "available", devices: inventory.devices, remembered, suggestedMachine, restoredSelection, clientLastMachine });
 
   const selectableIds = new Set(selectableDevices(scope, offered.devices, catalogue).map((x) => x.device.deviceId));
-  const unreadable = switchesUnreadable || inventory.source === "unreadable";
+  // Constraint: an owner's default that could not be read never gives way to another machine in silence.
+  const unreadable = switchesUnreadable || defaultUnreadable || inventory.source === "unreadable";
   const enabledOnly = applyEnabledMachines({
     settings: switches,
     creating: !input.blockId,
@@ -390,7 +393,7 @@ export async function loadMachineSetupContext(input: {
     unitNames,
     suggestedMachine: enabledOnly.suggestedMachine,
     restoredSelection: offered.restoredSelection,
-    manualMachineOnly: enabledOnly.manualOnly,
+    manualMachineOnly: enabledOnly.manualOnly && defaultMachine === null,
     legacyMachine,
     multiplexRoute,
     clientLastMachine: enabledOnly.clientLastMachine,
