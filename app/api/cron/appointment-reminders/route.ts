@@ -40,6 +40,7 @@ import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
+import { isTextablePhone } from "@/lib/sms/phone";
 import { safeLog } from "@/lib/logging/safe-log";
 import { FALLBACK_DUE_COLUMN, REMINDER_TEXT_REFUSALS, SMS_PRE_PROVIDER_ERRORS, fallbackStampCurrent, reminderEmailHeldForText, reminderFallbackOn, reminderTextAttempted } from "@/lib/messages/channel-mode";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, PER_RUN_LIMIT, REMINDER_FALLBACK_SELECT, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
@@ -518,14 +519,17 @@ async function fallbackEmailBlocked(admin: ReturnType<typeof createAdminClient>,
 }
 
 // Constraint: a run that could not finish the fallback work must not refresh the healthy heartbeat.
-type FallbackFailures = Set<"handover_read" | "handover_stamp" | "due_read" | "claim_unavailable" | "pass_failed">;
+type FallbackRun = {
+  failures: Set<"handover_read" | "handover_stamp" | "due_read" | "claim_unavailable" | "pass_failed">;
+  unstamped: Array<{ appt: Joined; kind: "24h" | "2h" }>;
+};
 
 // Constraint: appt is read before this run's claim; any earlier claim may have reached the provider.
-async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h", failures: FallbackFailures): Promise<void> {
+async function handOverToEmail(admin: ReturnType<typeof createAdminClient>, appt: Joined, kind: "24h" | "2h", run: FallbackRun): Promise<void> {
   if (!reminderFallbackOn(appt.studio, kind) || reminderTextAttempted(appt, kind)) return;
   const { error } = await admin.rpc("mark_reminder_email_fallback_due", { p_appointment_id: appt.id, p_kind: kind, p_starts_at: appt.starts_at });
   if (!error) return;
-  failures.add("handover_stamp");
+  run.unstamped.push({ appt, kind });
   safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_stamp_failed", reminder_kind: kind, appointment_id: appt.id }));
 }
 
@@ -537,7 +541,7 @@ function fallbackRow(raw: Record<string, unknown>): Joined {
 }
 
 // Constraint: a held email whose window closed goes by email once the client can't get the text.
-async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>, kind: "24h" | "2h", scopes: SmsDueScope[] | undefined, failures: FallbackFailures): Promise<void> {
+async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>, kind: "24h" | "2h", scopes: SmsDueScope[] | undefined, run: FallbackRun): Promise<void> {
   if (!scopes?.length) return;
   const now = Date.now();
   const emailWindowStartIso = reminderWindowIso(kind, now).startIso;
@@ -563,7 +567,7 @@ async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>
       .order("id", { ascending: true })
       .limit(PER_RUN_LIMIT);
     if (error) {
-      failures.add("handover_read");
+      run.failures.add("handover_read");
       safeLog.warn(JSON.stringify({ event: "reminder_email_handover_read_failed", reminder_kind: kind }));
       return;
     }
@@ -573,9 +577,9 @@ async function stampPendingHandovers(admin: ReturnType<typeof createAdminClient>
       after = { startsAt: appt.starts_at, id: appt.id };
       if (!reminderFallbackOn(appt.studio, kind) || fallbackStampCurrent(appt, kind)) continue;
       const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
-      if (!choices) { failures.add("claim_unavailable"); continue; }
-      if (reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`])) continue;
-      await handOverToEmail(admin, appt, kind, failures);
+      if (!choices) { run.failures.add("claim_unavailable"); continue; }
+      if (isTextablePhone(appt.client?.phone ?? null) && reminderEmailHeldForText(appt.studio, appt, kind, choices[`sms_${kind}`])) continue;
+      await handOverToEmail(admin, appt, kind, run);
     }
     if (rows.length < PER_RUN_LIMIT) return;
   }
@@ -587,10 +591,12 @@ async function sendFallbackEmails(
   statsFor: (kind: "24h" | "2h") => EmailRunStats,
   appOrigin: string,
   smsDueScopes: Record<"24h" | "2h", SmsDueScope[] | undefined>,
-  failures: FallbackFailures,
+  run: FallbackRun,
 ): Promise<void> {
+  // Constraint: once a claim is counted no later run can hand over, so a failed stamp is tried again here.
+  for (const { appt, kind } of run.unstamped.splice(0)) await handOverToEmail(admin, appt, kind, run);
   for (const kind of ["24h", "2h"] as const) {
-    await stampPendingHandovers(admin, kind, smsDueScopes[kind], failures);
+    await stampPendingHandovers(admin, kind, smsDueScopes[kind], run);
     const nowIso = new Date().toISOString();
     let after: { startsAt: string; id: string } | null = null;
     for (let page = 0; page < FALLBACK_MAX_PAGES; page += 1) {
@@ -615,7 +621,7 @@ async function sendFallbackEmails(
       }
       const { data, error } = await query;
       if (error) {
-        failures.add("due_read");
+        run.failures.add("due_read");
         safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_read_failed", reminder_kind: kind }));
         break;
       }
@@ -629,7 +635,7 @@ async function sendFallbackEmails(
         const outcome = mode === "operation" ? await sendReminderViaOperation(opts, appt, admin, statsFor(kind))
           : mode === "legacy" ? await sendReminderPass(opts, appt, admin, statsFor(kind), appOrigin)
           : "claim_unavailable" as const;
-        if (outcome === "claim_unavailable") failures.add("claim_unavailable");
+        if (outcome === "claim_unavailable") run.failures.add("claim_unavailable");
       }
       if (rows.length < PER_RUN_LIMIT) break;
     }
@@ -641,7 +647,7 @@ async function sendSmsReminderPass(opts: {
   windowStartIso: string;
   windowEndIso: string;
   ledgerBudget: LedgerBudget;
-  fallbackFailures: FallbackFailures;
+  fallbackRun: FallbackRun;
 }, appt: Joined, admin: ReturnType<typeof createAdminClient>, stats: SmsRunStats, smsAppOrigin: string): Promise<"claim_unavailable" | void> {
   const studioToggle =
     opts.kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
@@ -657,7 +663,7 @@ async function sendSmsReminderPass(opts: {
     const choices = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
     if (!choices) return "claim_unavailable";
     if (!choices[`sms_${opts.kind}`]) {
-      await handOverToEmail(admin, appt, opts.kind, opts.fallbackFailures);
+      await handOverToEmail(admin, appt, opts.kind, opts.fallbackRun);
       return;
     }
   }
@@ -666,7 +672,7 @@ async function sendSmsReminderPass(opts: {
   const quiet = decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now());
   if (quiet.action === "wait") return;
   if (quiet.action === "skip") {
-    await handOverToEmail(admin, appt, opts.kind, opts.fallbackFailures);
+    await handOverToEmail(admin, appt, opts.kind, opts.fallbackRun);
     if (quiet.log) {
       stats.skipped += 1;
       safeLog.info(JSON.stringify({
@@ -744,6 +750,12 @@ async function sendSmsReminderPass(opts: {
     stats.skipped += 1;
     return;
   }
+  // Constraint: hand over a number no text can reach before the claim, while a failed stamp can still be retried.
+  if (reminderFallbackOn(appt.studio, opts.kind) && !isTextablePhone(currentClient.phone)) {
+    await handOverToEmail(admin, appt, opts.kind, opts.fallbackRun);
+    stats.skipped += 1;
+    return;
+  }
   const sendFn =
     opts.kind === "24h"
       ? send24hReminderSmsToClient
@@ -767,17 +779,17 @@ async function sendSmsReminderPass(opts: {
     linkMayHaveGone = result.intakeLinkIncluded;
   } else if (result.skipped) {
     if (result.reason === "reminder_claim_unavailable") return "claim_unavailable";
-    if (REMINDER_TEXT_REFUSALS.has(result.reason)) await handOverToEmail(admin, appt, opts.kind, opts.fallbackFailures);
+    if (REMINDER_TEXT_REFUSALS.has(result.reason)) await handOverToEmail(admin, appt, opts.kind, opts.fallbackRun);
     // Constraint: a deferred claim never reached the provider; hand over once no send time is left.
     else if (result.reason === "quiet_hours_deferred" && decideReminderSend(opts.kind, Date.parse(appt.starts_at), appt.studio.timezone, Date.now()).action === "skip") {
-      await handOverToEmail(admin, appt, opts.kind, opts.fallbackFailures);
+      await handOverToEmail(admin, appt, opts.kind, opts.fallbackRun);
     }
     stats.skipped += 1;
   } else {
     stats.attempted += 1;
     stats.failed += 1;
     linkMayHaveGone = result.possiblySent === true && result.intakeLinkIncluded;
-    if (result.possiblySent !== true && SMS_PRE_PROVIDER_ERRORS.has(result.error)) await handOverToEmail(admin, appt, opts.kind, opts.fallbackFailures);
+    if (result.possiblySent !== true && SMS_PRE_PROVIDER_ERRORS.has(result.error)) await handOverToEmail(admin, appt, opts.kind, opts.fallbackRun);
   }
   // Constraint: stamp intake-link metadata only when the sent SMS actually carried the link.
   if (linkMayHaveGone && smsIntake) {
@@ -830,7 +842,7 @@ export async function GET(req: Request) {
     const admin = createAdminClient();
     const appOrigin = getRequiredAppOrigin();
     const ledgerBudget = createLedgerBudget();
-    const fallbackFailures: FallbackFailures = new Set();
+    const fallbackRun: FallbackRun = { failures: new Set(), unstamped: [] };
     let emailAuthorityRead: Promise<ReminderAuthorityMode> | null = null;
     const emailAuthority = (): Promise<ReminderAuthorityMode> => {
       emailAuthorityRead ??= detectReminderAuthorityMode(admin).then(async (mode) => {
@@ -883,7 +895,7 @@ export async function GET(req: Request) {
         const attemptedBefore = stats.attempted;
         const opts = { kind, windowStartIso: window.startIso, windowEndIso: window.endIso } as const;
         const unavailable = pass.startsWith("sms")
-          ? await sendSmsReminderPass({ ...opts, ledgerBudget, fallbackFailures }, appt, admin, stats, appOrigin)
+          ? await sendSmsReminderPass({ ...opts, ledgerBudget, fallbackRun }, appt, admin, stats, appOrigin)
           : await (async () => {
               const mode = await emailAuthority();
               return mode === "operation"
@@ -899,17 +911,18 @@ export async function GET(req: Request) {
       },
     });
     try {
-      await sendFallbackEmails(admin, emailAuthority, (kind) => (kind === "24h" ? reminder_24h : reminder_2h), appOrigin, smsDueScopes, fallbackFailures);
+      await sendFallbackEmails(admin, emailAuthority, (kind) => (kind === "24h" ? reminder_24h : reminder_2h), appOrigin, smsDueScopes, fallbackRun);
     } catch {
-      fallbackFailures.add("pass_failed");
+      fallbackRun.failures.add("pass_failed");
       safeLog.warn(JSON.stringify({ event: "reminder_email_fallback_pass_failed" }));
     }
-    if (fallbackFailures.size) {
+    if (fallbackRun.unstamped.length) fallbackRun.failures.add("handover_stamp");
+    if (fallbackRun.failures.size) {
       try {
         await recordOpsAlert({
           severity: "warning", event: "reminder_email_fallback_incomplete",
           message: "Some reminders that should go by email instead of text could not be checked or sent this run.",
-          route: "/api/cron/appointment-reminders", safeDetails: { failure_reasons: [...fallbackFailures].sort() },
+          route: "/api/cron/appointment-reminders", safeDetails: { failure_reasons: [...fallbackRun.failures].sort() },
         });
       } catch { }
     }
@@ -946,7 +959,7 @@ export async function GET(req: Request) {
         });
       } catch { }
     }
-    if (batch.kind !== "complete" || batch.coverageUnconfirmed || fallbackFailures.size) {
+    if (batch.kind !== "complete" || batch.coverageUnconfirmed || fallbackRun.failures.size) {
       const lead_alerts = await runLeadAlertRecovery(startedAt);
       return NextResponse.json(
         { ok: false, error: "cron_failed", lead_alerts },
