@@ -1,6 +1,10 @@
 // HON-311 email 2: the client is told once when a refund settles, full or partial, card or cash. It ships off.
 // Synthetic data only. The database and the 0514 claim store are in-memory fakes; nothing reaches a provider.
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const alerts = vi.hoisted(() => [] as Array<Record<string, unknown>>);
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: Record<string, unknown>) => { alerts.push(a); } }));
+
 import {
   REFUND_CONFIRMATION_TEMPLATE_KEY,
   notifyClientOfExternalRefundSafely,
@@ -26,6 +30,7 @@ type Row = Record<string, unknown>;
 let tables: Record<string, Row[]>;
 let claims: Map<string, string>;
 let claimError: unknown;
+let readErrors: Record<string, unknown>;
 let recordResult: { data: unknown; error: unknown } | null;
 let rpcLog: string[];
 let sent: Array<{ to: string; subject: string; text: string; html: string; idempotencyKey: string }>;
@@ -63,11 +68,12 @@ function fakeAdmin() {
         select: () => q,
         eq: (c: string, v: unknown) => { filters.push([c, v]); return q; },
         in: (c: string, v: unknown[]) => { inFilter = [c, v]; return Promise.resolve({ data: rows(), error: null }); },
-        maybeSingle: () => Promise.resolve({ data: rows()[0] ?? null, error: null }),
+        maybeSingle: () => Promise.resolve(readErrors[table] ? { data: null, error: readErrors[table] } : { data: rows()[0] ?? null, error: null }),
       };
       return q;
     },
     rpc(name: string, args: Record<string, unknown>) {
+      if (readErrors[name]) return Promise.resolve({ data: null, error: readErrors[name] });
       if (name === "read_payment_refund_for_email") return Promise.resolve({ data: readForEmail(args), error: null });
       if (name === "read_payment_refund_ids_for_email") {
         const ids = args.p_stripe_refund_ids as string[];
@@ -122,6 +128,8 @@ beforeEach(() => {
   };
   claims = new Map();
   claimError = null;
+  readErrors = {};
+  alerts.length = 0;
   recordResult = null;
   rpcLog = [];
   sent = [];
@@ -354,5 +362,92 @@ describe("refund confirmation: Stripe event parsing", () => {
     expect(stripeRefundIdsOfEvent({ type: "charge.refunded", data: { object: { refunds: { data: [{ id: "re_A1" }, { id: "re_A1" }, { id: "re_B2" }, { id: "bad id" }] } } } })).toEqual(["re_A1", "re_B2"]);
     expect(stripeRefundIdsOfEvent({ type: "charge.refunded", data: { object: { refunds: null } } })).toEqual([]);
     expect(stripeRefundIdsOfEvent({ type: "payment_intent.succeeded", data: { object: { object: "refund", id: "re_A1" } } })).toEqual([]);
+  });
+});
+
+describe("refund confirmation: a brief database error or a refusal", () => {
+  const TIMEOUT = { code: "57014", message: "canceling statement due to statement timeout" };
+  const EVENT = { type: "refund.updated", data: { object: { object: "refund", id: "re_synthetic1" } } };
+  const webhook = () => notifyClientsOfStripeRefundEventSafely(EVENT, STUDIO, deps());
+  const external = (pauses: number[] = []) =>
+    notifyClientOfExternalRefundSafely({ studioId: STUDIO, refundId: REFUND }, deps(), async (ms) => { pauses.push(ms); });
+
+  it.each(["read_payment_refund_ids_for_email", "read_payment_refund_for_email", "payment_charge_attempts", "appointments", "studios", "clients"])("a timeout reading %s asks Stripe to come back, and the redelivery sends", async (source) => {
+    readErrors = { [source]: TIMEOUT };
+    expect(await webhook()).toEqual(["send_retry"]);
+    expect(sent).toEqual([]);
+    expect(alerts).toEqual([]);
+    readErrors = {};
+    expect(await webhook()).toEqual(["sent"]);
+  });
+
+  it("a claim that times out asks Stripe to come back", async () => {
+    claimError = TIMEOUT;
+    expect(await webhook()).toEqual(["send_retry"]);
+    expect(alerts).toEqual([]);
+  });
+
+  it("a refusal is final and raises one alert that names the refund and no client", async () => {
+    sendOk = false;
+    expect(await webhook()).toEqual(["send_failed"]);
+    expect(alerts).toEqual([expect.objectContaining({
+      severity: "warning", event: "client_payment_email_not_sent", studioId: STUDIO,
+      safeDetails: { email_template: REFUND_CONFIRMATION_TEMPLATE_KEY, payment_reference: REFUND, outcome: "send_failed" },
+    })]);
+    expect(JSON.stringify(alerts)).not.toMatch(/client@example|Sam Synthetic/);
+  });
+
+  it("a missing function or a payment that cannot be read is final and raises an alert", async () => {
+    readErrors = { read_payment_refund_ids_for_email: { code: "PGRST202", message: "function not found" } };
+    expect(await webhook()).toEqual(["read_failed"]);
+    readErrors = { payment_charge_attempts: { code: "42501", message: "permission denied" } };
+    expect(await webhook()).toEqual(["payment_unreadable"]);
+    expect(alerts).toHaveLength(2);
+  });
+
+  it("a refund email 0514 no longer retries is reported as not sent", async () => {
+    claims.set(`${STUDIO}/${REFUND_CONFIRMATION_TEMPLATE_KEY}/${refundConfirmationDedupeKey(REFUND)}`, "sent");
+    tables.client_email_sends = [{ studio_id: STUDIO, template_key: REFUND_CONFIRMATION_TEMPLATE_KEY, dedupe_key: refundConfirmationDedupeKey(REFUND), status: "failed" }];
+    expect(await webhook()).toEqual(["send_failed"]);
+    expect(alerts).toHaveLength(1);
+    tables.client_email_sends[0].status = "sent";
+    expect(await webhook()).toEqual(["duplicate"]);
+    expect(alerts).toHaveLength(1);
+  });
+
+  describe("cash or e-transfer", () => {
+    beforeEach(() => {
+      tables.payment_refunds = [refundRow({ attempt_id: null, external_payment_id: CASH, amount_cents: 1250, stripe_refund_id: null })];
+    });
+
+    it("is not confirmed when the client cannot be read, after trying again", async () => {
+      readErrors = { clients: TIMEOUT };
+      const pauses: number[] = [];
+      expect(await external(pauses)).toBe(false);
+      expect(pauses).toHaveLength(2);
+      expect(alerts).toHaveLength(1);
+    });
+
+    it("is not confirmed when the payment is unreadable", async () => {
+      tables.payment_refunds = [refundRow({ appointment_id: null, attempt_id: null, external_payment_id: CASH, amount_cents: 1250 })];
+      tables.visit_external_payments[0].appointment_id = null;
+      expect(await external()).toBe(false);
+      expect(sent).toEqual([]);
+      expect(alerts).toEqual([expect.objectContaining({ safeDetails: expect.objectContaining({ outcome: "payment_unreadable" }) })]);
+    });
+
+    it("raises no alert when it is sent, or when the client has no address", async () => {
+      expect(await external()).toBe(true);
+      claims.clear();
+      tables.clients[0].email = null;
+      expect(await external()).toBe(true);
+      expect(alerts).toEqual([]);
+    });
+  });
+
+  it("nothing alerts while the email is off", async () => {
+    readErrors = { read_payment_refund_ids_for_email: { code: "PGRST202", message: "function not found" } };
+    expect(await notifyClientsOfStripeRefundEventSafely(EVENT, STUDIO, deps({} as NodeJS.ProcessEnv))).toEqual([]);
+    expect(alerts).toEqual([]);
   });
 });
