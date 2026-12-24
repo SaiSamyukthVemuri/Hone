@@ -27,7 +27,17 @@ begin
     (select string_agg(quote_literal(k), ', ') from unnest(array_remove(v_keys, 'commissions')) k));
 end;
 $$;
--- Both versions of the studio currency command, exactly as 0598 left them.
+-- Puts both studio currency commands back exactly as 0598 left them. Refuses if a later migration changed them.
+do $$
+begin
+  if (select md5(prosrc) from pg_catalog.pg_proc where oid = 'public.initialize_studio_payment_jurisdiction_from_history(uuid,text,text,text,text,text,boolean,text[],uuid[])'::regprocedure)
+       is distinct from '7b34172ae53520f80cbee7b15dba4503'
+     or (select md5(prosrc) from pg_catalog.pg_proc where oid = 'public.initialize_studio_payment_jurisdiction_from_history_v2(uuid,text,text,text,text,text,boolean,text[],uuid[],uuid[],text)'::regprocedure)
+       is distinct from '78f4dd93a5e948ebe7d9c245b579540c' then
+    raise exception 'commission rollback: a studio currency command is not the one 0620 left. Rebuild this file from the newest migration that defines it' using errcode = 'check_violation';
+  end if;
+end;
+$$;
 create or replace function public.initialize_studio_payment_jurisdiction_from_history(
   p_studio_id uuid,
   p_payment_country text,

@@ -132,6 +132,11 @@ describe("agreements", () => {
       expect([bad, await agree(s, s.dov, bad)]).toEqual([bad, "invalid_rules"]);
     await expect(adminQuery(`insert into public.commission_agreements (studio_id, practitioner_id, version, effective_from, rules, request_id, created_by) values ($1,$2,99,'2026-01-01',$3::jsonb,$4,$5)`, [s.id, s.dov, PCT(12000), randomUUID(), s.owner])).rejects.toThrow(/rules_check/);
   });
+  it("refuses dates without an end or a beginning", async () => {
+    expect(await agree(s, s.dov, PCT(4000), { from: "-infinity" })).toBe("invalid_dates");
+    expect(await agree(s, s.dov, PCT(4000), { to: "infinity" })).toBe("invalid_dates");
+    expect(await word(s.ownerUser, `public.save_commission_settings($1,1,true,'-infinity','month','2024-01-01',false)`, [s.id])).toBe("invalid");
+  });
   it("saves once for a repeated request, and refuses a second editor's stale copy", async () => {
     const request = randomUUID();
     expect(await agree(s, s.dov, PCT(4000), { request })).toBe("saved");
@@ -302,6 +307,12 @@ describe("statements", () => {
     const id = (await adminQuery(`select id from public.commission_payments where statement_id = $1`, [st])).rows[0].id;
     expect(await word(t.ownerUser, `public.void_commission_payment($1,$2,' ')`, [t.id, id])).toBe("invalid");
     expect(await word(t.ownerUser, `public.void_commission_payment($1,$2,'Wrong day')`, [t.id, id])).toBe("voided");
+    // A request id stands for one payment: it can't be replayed for another statement, or once the payment is taken off.
+    const once = randomUUID(), again = (statement: string) => word(t.ownerUser, `public.record_commission_payment($1,$2,'2026-04-01','e_transfer',$3)`, [t.id, statement, once]);
+    expect([await again(st), await again(st), await again(randomUUID())]).toEqual(["recorded", "recorded", "invalid"]);
+    const paid = (await adminQuery(`select id from public.commission_payments where request_id = $1`, [once])).rows[0].id;
+    expect(await word(t.ownerUser, `public.void_commission_payment($1,$2,'Again')`, [t.id, paid])).toBe("voided");
+    expect(await again(st)).toBe("invalid");
     expect(await pay()).toBe("recorded");
     await refundCard(t, v, c, 10000, "2026-04-05T16:00:00Z");
     const april = (await finalize(t, t.dov, "2026-04-30")).statement_id!;
