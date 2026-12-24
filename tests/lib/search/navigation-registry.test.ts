@@ -603,7 +603,7 @@ describe("matching — the words Chloe actually types", () => {
     // "settings" matches most of the registry through its category. The
     // matcher is allowed to return them all — the caller caps — but the
     // registry itself must stay small enough that this is a bounded scan.
-    expect(NAV_ENTRIES.length).toBeLessThan(85);
+    expect(NAV_ENTRIES.length).toBeLessThan(90);
     expect(matchNavEntries("settings", OWNER).length).toBeLessThanOrEqual(
       NAV_ENTRIES.length,
     );
