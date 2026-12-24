@@ -156,8 +156,8 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
   if (!sessions.ok) return null;
   const sessionToAppt = new Map<string, string>();
   for (const r of sessions.rows) if (r.appointment_id) sessionToAppt.set(r.id, r.appointment_id);
-  type Charge = { id: string; appointment_id: string | null; session_id: string | null; status: string | null; stripe_livemode: boolean | null; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null };
-  const chargeCols = "id, appointment_id, session_id, status, stripe_livemode, amount_cents, tax_settings_id, tax_cents";
+  type Charge = { id: string; appointment_id: string | null; session_id: string | null; charge_reason: string | null; status: string | null; stripe_livemode: boolean | null; amount_cents: number | null; tax_settings_id: string | null; tax_cents: number | null };
+  const chargeCols = "id, appointment_id, session_id, charge_reason, status, stripe_livemode, amount_cents, tax_settings_id, tax_cents";
   const [byAppt, bySession, settlements, externals, refunds] = await Promise.all([
     readInChunks<Charge>(appointmentIds, (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("appointment_id", chunk)),
     sessionToAppt.size === 0 ? Promise.resolve({ ok: true as const, rows: [] as Charge[] }) : readInChunks<Charge>([...sessionToAppt.keys()], (chunk) => supabase.from("payment_charge_attempts").select(chargeCols).eq("studio_id", studioId).in("session_id", chunk)),
@@ -165,19 +165,20 @@ export async function readTaxEvidence(supabase: SupabaseClient, studioId: string
       supabase.from("appointment_settlements").select("appointment_id, method, amount_cents, tax_settings_id, tax_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", chunk)),
     readInChunks<{ appointment_id: string; state: string; amount_cents: number | null }>(appointmentIds, (chunk) =>
       supabase.from("visit_external_payments").select("appointment_id, state, amount_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
-    readInChunks<{ appointment_id: string | null; status: string; legacy: boolean; amount_cents: number | null; reversed_tax_cents: number | null }>(appointmentIds, (chunk) =>
-      supabase.from("payment_refunds").select("appointment_id, status, legacy, amount_cents, reversed_tax_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
+    readInChunks<{ appointment_id: string | null; attempt_id: string | null; status: string; legacy: boolean; amount_cents: number | null; reversed_tax_cents: number | null }>(appointmentIds, (chunk) =>
+      supabase.from("payment_refunds").select("appointment_id, attempt_id, status, legacy, amount_cents, reversed_tax_cents").eq("studio_id", studioId).in("appointment_id", chunk)),
   ]);
   if (!byAppt.ok || !bySession.ok || !settlements.ok || !externals.ok || !refunds.ok) return null;
   const charges = [...new Map([...byAppt.rows, ...bySession.rows].map((c) => [c.id, c] as const)).values()].flatMap((c) => {
     const appointmentId = c.appointment_id ?? (c.session_id ? sessionToAppt.get(c.session_id) ?? null : null);
     return appointmentId ? [{ appointmentId, status: c.status, livemode: c.stripe_livemode, amountCents: c.amount_cents, taxSettingsId: c.tax_settings_id, taxCents: c.tax_cents }] : [];
   });
+  const feeCharges = new Set([...byAppt.rows, ...bySession.rows].filter((c) => c.charge_reason === "no_show_fee" || c.charge_reason === "late_cancellation_fee").map((c) => c.id));
   return taxEvidenceByVisit({
     charges,
     settlements: settlements.rows.map((r) => ({ appointmentId: r.appointment_id, method: r.method, amountCents: r.amount_cents, taxSettingsId: r.tax_settings_id, taxCents: r.tax_cents })),
     externalPayments: externals.rows.map((r) => ({ appointmentId: r.appointment_id, state: r.state, amountCents: r.amount_cents })),
-    refunds: refunds.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, legacy: r.legacy, amountCents: r.amount_cents, reversedTaxCents: r.reversed_tax_cents })),
+    refunds: refunds.rows.map((r) => ({ appointmentId: r.appointment_id, status: r.status, legacy: r.legacy, amountCents: r.amount_cents, reversedTaxCents: r.reversed_tax_cents, ofFee: r.attempt_id !== null && feeCharges.has(r.attempt_id) })),
   });
 }
 

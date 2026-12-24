@@ -2,7 +2,7 @@ import { categoryFor, type CategorySet } from "./categories";
 import { expenseParts, isLive, type PracticeExpense } from "./expense";
 import { addDaysIso, monthSegments, isWholeMonths, type Period } from "./period";
 import type { PnlColumn } from "./profit-and-loss";
-import type { RevenueEntry, RevenueTotals } from "./revenue";
+import { isPaidVisit, type RevenueEntry, type RevenueTotals } from "./revenue";
 
 export type EntryMode = "thermo" | "blend" | "galv";
 
@@ -198,7 +198,7 @@ export function buildProfitability(input: {
   const people = new Map<string, { label: string; cents: number; visits: number; minutes: number | null }>();
   for (const e of input.entries) {
     const amount = e.netCollectedCents - (taxSeparated ? e.taxCollectedCents ?? 0 : 0);
-    const counts = !e.feeOnly && (e.grossCollectedCents > 0 || e.waivedCents > 0) ? 1 : 0;
+    const counts = isPaidVisit(e) ? 1 : 0;
     const m = entryModality(e, facts);
     const row = modal.get(m.key) ?? { cents: 0, visits: 0, minutes: 0, multiplexCents: 0 };
     row.cents += amount; row.visits += counts;
@@ -230,15 +230,15 @@ export function buildProfitability(input: {
     taxSeparated,
     revenuePerTreatmentHour: {
       value: noMinutes ? null : perHour(treatmentNet, minutes!), basis: "actual", unavailable: noMinutes,
-      explain: `Hone Statement payments for treatments in this period, after refunds, divided by the treatment time recorded on those visits. Cancellation and no-show fees are left out because no treatment took place.${taxNote}`,
+      explain: `Hone Statement payments for treatments in this period, after refunds, divided by the treatment time recorded on those visits. Cancellation and no-show fees are left out because no treatment took place. Waived and fully refunded visits are left out too.${taxNote}`,
     },
     profitPerBillableHour: {
       value: noMinutes ? null : perHour(c.bottomLineCents, minutes!), basis: "actual", unavailable: noMinutes,
-      explain: `${taxSeparated ? "Estimated operating profit" : "Cash surplus"} for the period (money in, less operating costs and processing fees) divided by recorded treatment hours. Equipment purchases and refundable deposits are left out.${c.externalIncomeCents ? " It includes income you recorded outside Hone." : ""}${taxNote}`,
+      explain: `${taxSeparated ? "Estimated operating profit" : "Cash surplus"} for the period (money in, less operating costs and processing fees) divided by the treatment hours of paid visits. Equipment purchases and refundable deposits are left out.${c.externalIncomeCents ? " It includes income you recorded outside Hone." : ""}${taxNote}`,
     },
     consumablesPerAppointment: {
       value: !missingEntries && visits > 0 ? Math.round(consumables / visits) : null, basis: "estimate", unavailable: missingEntries ?? (visits > 0 ? null : "No paid visits in this period."),
-      explain: "What you bought in consumable categories in this period, divided by paid visits. It shows purchases, not what was actually used, so a bulk order makes one month look high. Choose which categories count as consumables in Categories.",
+      explain: "What you bought in consumable categories in this period, divided by paid visits. Waived and fully refunded visits are not paid visits. It shows purchases, not what was actually used, so a bulk order makes one month look high. Choose which categories count as consumables in Categories.",
     },
     byModality: {
       value: facts && !missingEntries ? [...modal.entries()].map(([k, r]) => ({ key: k, label: MODALITY_LABEL[k], cents: r.cents, visits: r.visits, minutes: r.minutes, ...(k === "thermolysis" && r.multiplexCents ? { multiplexCents: r.multiplexCents } : {}) })).sort((a, b) => b.cents - a.cents) : null,
