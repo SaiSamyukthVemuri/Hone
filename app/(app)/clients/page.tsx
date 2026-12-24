@@ -1,6 +1,8 @@
 import { directoryHref } from "@/lib/clients/directory-query";
 import { notFound, redirect } from "next/navigation";
 import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
+import { NAV_ROW_FOCUS, cx, tabIndicatorClass } from "@/components/ui/control-base";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
@@ -141,7 +143,7 @@ export default async function ClientsPage({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight">Clients</h1>
-          <p className="mt-1 text-sm text-neutral-600 dark:text-neutral-400">
+          <p className="mt-1 text-sm text-fg-muted">
             {archived
               ? "Archived clients are hidden from active lists and booking pickers. Historical records are preserved."
               : view === "paused"
@@ -151,7 +153,7 @@ export default async function ClientsPage({
         </div>
         <PendingLink
           href="/clients/new"
-          className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
+          className={buttonClasses({ variant: "primary" })}
         >
           + Add client
         </PendingLink>
@@ -162,7 +164,7 @@ export default async function ClientsPage({
       <DirectoryControls state={state} />
 
       {clientParam && !selected && (
-        <p role="status" className="text-sm text-neutral-500">
+        <p role="status" className="text-sm text-fg-muted">
           That client isn&apos;t in this list.
         </p>
       )}
@@ -188,7 +190,7 @@ function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<V
   return (
     <nav
       aria-label="Client list view"
-      className="flex gap-5 border-b border-neutral-200 text-sm dark:border-neutral-800"
+      className="flex gap-5 border-b border-line text-sm"
     >
       {tabs.map((tab) => {
         const active = tab.value === current;
@@ -198,16 +200,13 @@ function ViewTabs({ current, counts }: { current: View; counts: Partial<Record<V
             href={tab.href}
             pendingLabel="Loading clients…"
             aria-current={active ? "page" : undefined}
-            className={
-              active
-                ? "inline-flex min-h-11 items-center border-b-2 border-current font-semibold text-neutral-900 dark:text-neutral-100"
-                : "inline-flex min-h-11 items-center border-b-2 border-transparent text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-neutral-100"
-            }
+            className={cx("inline-flex min-h-11 items-center font-medium", NAV_ROW_FOCUS, active ? "text-fg" : "text-fg-muted hover:text-fg")}
           >
+            <span aria-hidden="true" className={cx("absolute inset-x-0 bottom-0 h-0.5", tabIndicatorClass(active))} />
             {CLIENT_STATUS_LABEL[tab.value]}
             <span className="ml-1 max-sm:sr-only"> clients</span>
             {typeof counts[tab.value] === "number" && (
-              <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-neutral-100 px-1.5 py-px text-[11px] font-medium text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
+              <span data-testid={`directory-count-${tab.value}`} className="ml-2 rounded-full bg-status-neutral-surface px-1.5 py-px text-[11px] font-medium tabular-nums text-status-neutral-fg">
                 {counts[tab.value]}
               </span>
             )}

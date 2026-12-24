@@ -9,6 +9,8 @@ import { baselineFromRow } from "@/lib/clients/profile-baseline";
 import { clientDisplayName, type WithPreferredName } from "@/lib/clients/identity";
 import { readLegalIdentity } from "@/lib/clients/legal-identity";
 import { LegalIdentityForm } from "@/components/legal-identity-form";
+import { RevealOnOpen } from "@/components/reveal-on-open";
+import { clientDetailInputId, focusedClientDetail } from "@/lib/record-keeping/detail-gaps";
 import { createClient } from "@/lib/supabase/server";
 import { pauseClientAction, resumeClientAction, updateClientAction, unarchiveClientAction } from "../actions";
 import { ArchiveClientControl } from "./ArchiveClientControl";
@@ -16,10 +18,13 @@ import { UnarchiveClientForm } from "../../UnarchiveClientForm";
 
 export default async function EditClientPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { id } = await params;
+  const focusField = focusedClientDetail((await searchParams)?.focus);
   const { studio } = await requirePractitionerWithStudio();
   const data = await getClientById(studio.id, id);
   if (!data) notFound();
@@ -69,6 +74,7 @@ export default async function EditClientPage({
         saveAnywayLabel="Save changes anyway"
         softSave
       />
+      {focusField && <RevealOnOpen targetId={clientDetailInputId(focusField)} />}
 
       {legal.ok ? (
         <LegalIdentityForm

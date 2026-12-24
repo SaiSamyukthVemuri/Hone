@@ -41,7 +41,8 @@ for (const f of FILES) {
       const arg = n.arguments[0];
       if (arg && ts.isObjectLiteralExpression(arg)) {
         const typed: Record<string, boolean> = {};
-        let studio = false, event = "?", detailKeys: string[] = [], dynamicDetails = false;
+        const detailKeys: string[] = [];
+        let studio = false, event = "?", dynamicDetails = false;
         for (const p of arg.properties) {
           if (ts.isSpreadAssignment(p)) { dynamicDetails = true; continue; }
           const name = p.name?.getText() ?? "?";
@@ -181,6 +182,7 @@ describe("ops_alerts is written operator-only when it carries money or a client 
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",
       "lib/ops/alerts.ts",
+      "lib/subscriptions/notice-stall-alert.ts",
       "lib/waitlist/retention-health.ts",
     ]);
     expect(files.filter((f) => f.startsWith("app/") && !/^app\/(admin|api\/cron)\//.test(f))).toEqual([]);

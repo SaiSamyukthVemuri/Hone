@@ -24,10 +24,9 @@ import {
   type LeadAlertsView,
 } from "./lead-alerts";
 import { dbErrorCode } from "@/lib/logging/error-class";
+import { OWNER_INVITE_LABELS, ownerInviteStatus, type OwnerInviteRow, type OwnerInviteStatus } from "@/lib/studios/owner-invite-status";
 
 export const dynamic = "force-dynamic";
-
-type OwnerInviteStatus = "accepted" | "pending" | "none";
 
 type StudioRow = {
   id: string;
@@ -106,7 +105,7 @@ async function loadConsole(): Promise<{
       .order("created_at", { ascending: false }),
     admin
       .from("pending_invitations")
-      .select("studio_id, status")
+      .select("*")
       .eq("role", "owner"),
     admin
       .from("practitioners")
@@ -135,14 +134,9 @@ async function loadConsole(): Promise<{
   if (waitlistCountRes.error) throw new Error(`db_error:${dbErrorCode(waitlistCountRes.error)}`);
   if (demoRes.error) throw new Error(`db_error:${dbErrorCode(demoRes.error)}`);
 
-  type InviteRaw = { studio_id: string; status: string };
-  const invites = (invitesRes.data ?? []) as InviteRaw[];
-  const acceptedByStudio = new Set(
-    invites.filter((i) => i.status === "accepted").map((i) => i.studio_id),
-  );
-  const pendingByStudio = new Set(
-    invites.filter((i) => i.status === "pending").map((i) => i.studio_id),
-  );
+  const now = new Date();
+  const invites = (invitesRes.data ?? []) as Array<OwnerInviteRow & { studio_id: string }>;
+  const invitesByStudio = Map.groupBy(invites, (i) => i.studio_id);
 
   type StudioRaw = {
     id: string;
@@ -159,11 +153,6 @@ async function loadConsole(): Promise<{
 
   const studios: StudioRow[] = ((studiosRes.data ?? []) as StudioRaw[]).map(
     (s) => {
-      const ownerInviteStatus: OwnerInviteStatus = acceptedByStudio.has(s.id)
-        ? "accepted"
-        : pendingByStudio.has(s.id)
-          ? "pending"
-          : "none";
       return {
         id: s.id,
         name: s.name,
@@ -175,14 +164,14 @@ async function loadConsole(): Promise<{
         client_count: s.clients?.[0]?.count ?? 0,
         services_count: s.services?.[0]?.count ?? 0,
         availability_count: s.studio_availability_default?.[0]?.count ?? 0,
-        owner_invite_status: ownerInviteStatus,
+        owner_invite_status: ownerInviteStatus(invitesByStudio.get(s.id) ?? [], now, (s.practitioners?.[0]?.count ?? 0) > 0),
       };
     },
   );
 
   const overview: Overview = {
     totalStudios: studios.length,
-    pendingOwnerInvites: invites.filter((i) => i.status === "pending").length,
+    pendingOwnerInvites: invites.filter((i) => ownerInviteStatus([i], now) === "pending").length,
     acceptedOwnerInvites: invites.filter((i) => i.status === "accepted").length,
     studiosNeedingOwner: studios.filter((s) => s.practitioner_count === 0)
       .length,
@@ -476,13 +465,7 @@ function Flag({ ok, label }: { ok: boolean; label: string }) {
 }
 
 function InviteBadge({ status }: { status: OwnerInviteStatus }) {
-  const text =
-    status === "accepted"
-      ? "Accepted"
-      : status === "pending"
-        ? "Pending"
-        : "None";
-  return <span className="text-neutral-600 dark:text-neutral-400">{text}</span>;
+  return <span className="text-neutral-600 dark:text-neutral-400">{OWNER_INVITE_LABELS[status]}</span>;
 }
 
 type StudioListSignIns = ReturnType<typeof loadStudioListSignIns>;

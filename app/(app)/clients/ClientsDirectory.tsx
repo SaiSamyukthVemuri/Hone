@@ -3,6 +3,11 @@ import Link from "next/link";
 import type { ClientListView } from "@/lib/clients/list-view";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingLink } from "@/components/pending-link";
+import { buttonClasses } from "@/components/ui/button";
+import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
+import { EmptyState } from "@/components/ui/empty-state";
+import { ErrorState } from "@/components/ui/feedback-state";
+import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { UnarchiveRowControl } from "./UnarchiveRowControl";
 import { ClientPhone } from "./ClientPhone";
 import { OverviewFrame } from "./OverviewFrame";
@@ -39,11 +44,11 @@ const INTAKE_LABEL: Record<IntakeState, string> = {
   unavailable: "Unavailable",
 };
 
-const INTAKE_TONE: Record<IntakeState, string> = {
-  not_submitted: "bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300",
-  awaiting_review: "bg-amber-100 text-amber-900 dark:bg-amber-950 dark:text-amber-200",
-  reviewed: "bg-stone-100 text-stone-700 dark:bg-stone-800 dark:text-stone-200",
-  unavailable: "bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400",
+const INTAKE_TONE: Record<IntakeState, StatusTone> = {
+  not_submitted: "neutral",
+  awaiting_review: "warning",
+  reviewed: "success",
+  unavailable: "neutral",
 };
 
 function href(state: DirectoryState, over: { page?: number; client?: string } = {}): string {
@@ -73,53 +78,53 @@ export function DirectoryResults({
 
   if (data.lastVisitBlocked) {
     return (
-      <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-5 py-8 text-center text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-        We couldn&apos;t check visit history just now, so that filter can&apos;t be applied. Remove the filter or try again.
-      </div>
+      <ErrorState title="We couldn't check visit history just now, so that filter can't be applied." description="Remove the filter or try again." retry={{ href: href(state) }} />
     );
   }
   if (data.blockedFilters.length > 0) {
     return (
-      <div role="alert" className="rounded-lg border border-red-200 bg-red-50 px-5 py-8 text-center text-sm text-red-800 dark:border-red-900 dark:bg-red-950 dark:text-red-200">
-        We couldn&apos;t check {data.blockedFilters.includes("intake_review") ? "intake status" : "upcoming appointments"} just now, so that
-        filter can&apos;t be applied. Remove the filter or try again.
-      </div>
+      <ErrorState
+        title={`We couldn't check ${data.blockedFilters.includes("intake_review") ? "intake status" : "upcoming appointments"} just now, so that filter can't be applied.`}
+        description="Remove the filter or try again."
+        retry={{ href: href(state) }}
+      />
     );
   }
   if (data.directoryEmpty) {
     return (
-      <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
-        {archived ? "No archived clients." : state.view === "paused" ? "No paused clients." : "No clients yet."}
-      </div>
+      <EmptyState
+        className="rounded-xl"
+        title={archived ? "No archived clients." : state.view === "paused" ? "No paused clients." : "No clients yet."}
+        description={archived ? "Clients you archive are kept here with their full history." : state.view === "paused" ? "Clients you pause are listed here until you resume them." : "Add your first client to book them in and keep their treatment history."}
+        action={state.view === "active" ? <PendingLink href="/clients/new" className={buttonClasses()}>Add your first client</PendingLink> : undefined}
+      />
     );
   }
   if (data.total === 0) {
     return (
-      <div className="rounded-lg border border-dashed border-neutral-300 bg-neutral-50 px-5 py-10 text-center text-sm text-neutral-500 dark:border-neutral-700 dark:bg-neutral-900">
-        No clients match.{" "}
-        {filtered && (
-          <Link href={state.view === "active" ? "/clients" : `/clients?view=${state.view}`} className="underline">
-            Clear search and filters
-          </Link>
-        )}
-      </div>
+      <EmptyState
+        className="rounded-xl"
+        title="No clients match."
+        description={state.q ? "Check the spelling, or search by email or phone instead." : "No client fits the filters you set."}
+        action={filtered ? <Link href={state.view === "active" ? "/clients" : `/clients?view=${state.view}`} className={buttonClasses()}>Clear search and filters</Link> : undefined}
+      />
     );
   }
 
   return (
     <div className="flex flex-col gap-3">
       {(data.nextUnavailable || data.intakeUnavailable) && !archived && (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="text-xs text-warning-fg">
           Some details couldn&apos;t be loaded and are marked Unavailable.
         </p>
       )}
       {state.sort === "lastvisit" && data.lastVisitUnavailable && (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="text-xs text-warning-fg">
           Visit history is unavailable, so the list is sorted by name.
         </p>
       )}
       {data.sortDegraded && (
-        <p role="status" className="text-xs text-amber-700 dark:text-amber-300">
+        <p role="status" className="text-xs text-warning-fg">
           Next appointments are unavailable, so the list is sorted by name.
         </p>
       )}
@@ -129,12 +134,12 @@ export function DirectoryResults({
         </strong>
         <span className="text-neutral-600 dark:text-neutral-400"><span className="sr-only"> · </span>Showing {data.firstIndex}–{data.lastIndex}</span>
       </p>
-      <div className={`hidden gap-4 rounded-t-md border-y border-neutral-200 bg-neutral-50 px-3 py-2.5 text-[11px] font-semibold uppercase tracking-wide text-neutral-500 lg:grid dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-400 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS}`} aria-hidden="true">
+      <div className={`hidden gap-4 rounded-t-xl border border-line bg-surface px-4 py-2.5 text-xs font-medium text-fg-muted lg:grid ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS}`} aria-hidden="true">
         <span>Client</span>
         {archived ? <span>Archived on</span> : <><span>Last visit</span><span>Next appointment</span><span>Intake</span></>}
         <span />
       </div>
-      <ul className="divide-y divide-neutral-200 border-b border-t border-neutral-200 lg:-mt-3 lg:border-t-0 dark:divide-neutral-800 dark:border-neutral-800">
+      <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface lg:-mt-3 lg:rounded-t-none lg:border-t-0">
         {data.rows.map((row) => (
           <DirectoryRowView
             key={row.id}
@@ -197,9 +202,7 @@ function ClientInitials({ name }: { name: string }) {
 
 function IntakePill({ state }: { state: IntakeState }) {
   return (
-    <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[11px] font-medium ${INTAKE_TONE[state]}`}>
-      {INTAKE_LABEL[state]}
-    </span>
+    <StatusPill tone={INTAKE_TONE[state]}>{INTAKE_LABEL[state]}</StatusPill>
   );
 }
 
@@ -221,12 +224,12 @@ function DirectoryRowView({
   const archived = state.view === "archived";
   const labelled = "text-[11px] font-medium uppercase tracking-wide text-neutral-500 lg:sr-only";
   return (
-    <li id={`client-${row.id}`}>
-      <div className={`relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-3 text-sm hover:bg-neutral-50 lg:gap-4 dark:hover:bg-neutral-900 ${archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS} ${selected ? "bg-neutral-50 dark:bg-neutral-900" : ""}`}>
+    <li id={`client-${row.id}`} className={selected ? "bg-surface-sunken" : undefined}>
+      <div className={cx("group/row relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-4 py-3 text-sm hover:bg-surface-sunken lg:gap-4 [&:has(a:active)]:bg-line", UI_TRANSITION, archived ? ARCHIVE_COLUMNS : ACTIVE_COLUMNS)}>
         <div className="col-start-1 row-start-1 flex min-w-0 items-center gap-3 lg:col-auto lg:row-auto">
           <ClientInitials name={row.displayName} />
           <div className="min-w-0">
-            <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset hover:underline">
+            <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="static! bg-transparent! break-words font-semibold after:absolute after:inset-0 focus-visible:after:outline-2 focus-visible:after:outline-inset">
               {row.displayName}
             </PendingLink>
             {row.pronouns && <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.pronouns}</div>}
@@ -245,11 +248,11 @@ function DirectoryRowView({
           </div>
         ) : (
           <div className="col-span-2 col-start-1 row-start-2 grid grid-cols-2 gap-3 pl-12 lg:contents">
-            <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
+            <div className="min-w-0">
               <div className={labelled}>Last visit</div>
               <LastVisitText cell={lastVisitCell(lastVisits, row.id, timeZone)} />
             </div>
-            <div className="min-w-0 text-neutral-700 dark:text-neutral-300">
+            <div className="min-w-0">
               <div className={labelled}>Next appointment</div>
               <NextCell row={row} timeZone={timeZone} />
             </div>
@@ -261,7 +264,7 @@ function DirectoryRowView({
               <span className="sr-only">Intake: </span><IntakePill state={row.intake} />
             </div>
           )}
-          <div className="relative flex flex-col items-end lg:flex-row lg:items-center lg:justify-end">
+          <div className="relative -mr-3 flex flex-col items-end lg:mr-0 lg:flex-row lg:items-center lg:justify-end">
             <PendingLink
               id={overviewRowLinkId(row.id)}
               href={selected ? href(state) : href(state, { client: row.id })}
@@ -270,15 +273,17 @@ function DirectoryRowView({
               aria-label={`Details for ${row.displayName}`}
               aria-expanded={selected}
               aria-current={selected ? "true" : undefined}
-              className="inline-flex min-h-11 items-center gap-1 rounded px-2 text-xs font-medium text-neutral-600 hover:underline dark:text-neutral-300"
+              className={cx("inline-flex size-11 items-center justify-center rounded-md text-fg-muted hover:bg-line hover:text-fg", FOCUS_RING)}
             >
-              <span aria-hidden="true" className="text-base">{selected ? "▾" : "›"}</span>
+              <svg aria-hidden="true" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={cx("size-4 transition-[translate,rotate]", selected ? "rotate-90" : "group-hover/row:translate-x-0.5")}>
+                <path d="m6 3.5 4.5 4.5L6 12.5" />
+              </svg>
             </PendingLink>
             {archived && <UnarchiveRowControl client={{ id: row.id }} />}
           </div>
         </div>
       </div>
-      {overview}
+      {overview ? <div className="px-4 pb-4">{overview}</div> : null}
     </li>
   );
 }
@@ -291,7 +296,8 @@ function pageWindow(page: number, pageCount: number): number[] {
 
 function Pagination({ state, data }: { state: DirectoryState; data: DirectoryPage }) {
   if (data.pageCount <= 1) return null;
-  const step = "inline-flex size-11 items-center justify-center rounded-md text-sm text-neutral-600 hover:bg-neutral-50 dark:text-neutral-300 dark:hover:bg-neutral-900";
+  const step = cx("inline-flex size-11 items-center justify-center rounded-md text-sm", FOCUS_RING);
+  const open = cx(step, "text-fg-muted hover:bg-surface-sunken hover:text-fg");
   return (
     <nav aria-label="Client list pages" className="flex flex-wrap items-center justify-between gap-3 pt-3 text-sm">
       <span className="text-neutral-500">
@@ -301,29 +307,29 @@ function Pagination({ state, data }: { state: DirectoryState; data: DirectoryPag
       </span>
       <span className="flex items-center gap-1">
         {data.page > 1 ? (
-          <PendingLink href={href(state, { page: data.page - 1 })} pendingLabel="Loading clients…" aria-label="Previous" className={step}>
+          <PendingLink href={href(state, { page: data.page - 1 })} pendingLabel="Loading clients…" aria-label="Previous" className={open}>
             <span aria-hidden="true">‹</span>
           </PendingLink>
         ) : (
-          <span aria-hidden="true" className={`${step} text-neutral-300 dark:text-neutral-700`}>‹</span>
+          <span aria-hidden="true" className={cx(step, "text-neutral-300")}>‹</span>
         )}
         {pageWindow(data.page, data.pageCount).map((n) =>
           n === data.page ? (
-            <span key={n} aria-current="page" aria-label={`Page ${n}, current`} className={`${step} border border-neutral-300 font-semibold text-neutral-900 dark:border-neutral-700 dark:text-white`}>
+            <span key={n} aria-current="page" aria-label={`Page ${n}, current`} className={cx(step, "bg-accent font-semibold text-on-accent")}>
               {n}
             </span>
           ) : (
-            <PendingLink key={n} href={href(state, { page: n })} pendingLabel="Loading clients…" aria-label={`Page ${n}`} className={step}>
+            <PendingLink key={n} href={href(state, { page: n })} pendingLabel="Loading clients…" aria-label={`Page ${n}`} className={open}>
               {n}
             </PendingLink>
           ),
         )}
         {data.page < data.pageCount ? (
-          <PendingLink href={href(state, { page: data.page + 1 })} pendingLabel="Loading clients…" aria-label="Next" className={step}>
+          <PendingLink href={href(state, { page: data.page + 1 })} pendingLabel="Loading clients…" aria-label="Next" className={open}>
             <span aria-hidden="true">›</span>
           </PendingLink>
         ) : (
-          <span aria-hidden="true" className={`${step} text-neutral-300 dark:text-neutral-700`}>›</span>
+          <span aria-hidden="true" className={cx(step, "text-neutral-300")}>›</span>
         )}
       </span>
     </nav>
@@ -355,43 +361,43 @@ export function ClientOverview({
         </>
       }
     >
-      <dl className="mt-3 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
+      <dl className="mt-3 grid grid-cols-1 gap-x-4 gap-y-3 text-sm sm:grid-cols-2 lg:grid-cols-3">
         <div>
-          <dt className="text-xs text-neutral-500">Email</dt>
+          <dt className="text-xs text-fg-muted">Email</dt>
           <dd className="[overflow-wrap:anywhere]">{row.email ? <a className="underline" href={`mailto:${row.email}`}>{row.email}</a> : "None on file"}</dd>
         </div>
         <div>
-          <dt className="text-xs text-neutral-500">Phone</dt>
+          <dt className="text-xs text-fg-muted">Phone</dt>
           <dd>{row.phone ? <ClientPhone phone={row.phone} /> : "None on file"}</dd>
         </div>
         {!archived && (
           <>
             <div>
-              <dt className="text-xs text-neutral-500">Next appointment</dt>
+              <dt className="text-xs text-fg-muted">Next appointment</dt>
               <dd><NextCell row={row} timeZone={timeZone} /></dd>
             </div>
             <div>
-              <dt className="text-xs text-neutral-500">Intake</dt>
+              <dt className="text-xs text-fg-muted">Intake</dt>
               <dd><IntakePill state={row.intake} /></dd>
             </div>
             <div>
-              <dt className="text-xs text-neutral-500">Last visit</dt>
+              <dt className="text-xs text-fg-muted">Last visit</dt>
               <dd><LastVisitText cell={lastVisit} /></dd>
             </div>
           </>
         )}
       </dl>
       <div className="mt-4 flex flex-wrap items-center gap-2">
-        <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className="inline-flex min-h-11 items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white hover:bg-neutral-800 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200">
+        <PendingLink href={`/clients/${row.id}`} pendingLabel="Opening client…" className={buttonClasses({ variant: "primary" })}>
           Open full profile
         </PendingLink>
         {!archived && (
-          <PendingLink href={`/clients/${row.id}?book=1`} pendingLabel="Opening booking…" className="inline-flex min-h-11 items-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-900">
+          <PendingLink href={`/clients/${row.id}?book=1`} pendingLabel="Opening booking…" className={buttonClasses()}>
             Book appointment
           </PendingLink>
         )}
       </div>
-      <p className="mt-3 text-[11px] text-neutral-500">Before-today notes and treatment history are on the full profile.</p>
+      <p className="mt-3 text-xs text-fg-muted">Before-today notes and treatment history are on the full profile.</p>
     </OverviewFrame>
   );
 }

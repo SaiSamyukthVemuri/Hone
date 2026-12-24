@@ -2,7 +2,7 @@
 
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import Link from "next/link";
-import { FOCUS_RING, cx } from "@/components/ui/control-base";
+import { FOCUS_RING, UI_TRANSITION, cx } from "@/components/ui/control-base";
 import { spinnerClasses } from "@/components/ui/spinner";
 import { useRouter } from "next/navigation";
 import {
@@ -51,8 +51,16 @@ const SORT_CHOICES: Record<View, DirectorySort[]> = {
   archived: ["archived", "name"],
 };
 
-const CONTROL = "min-h-11 rounded-md border border-neutral-300 bg-white text-neutral-800 dark:border-neutral-700 dark:bg-neutral-950 dark:text-neutral-100";
-const SELECT = `${CONTROL} max-w-full cursor-pointer px-3 text-base pointer-fine:text-sm ${FOCUS_RING}`;
+const CONTROL = "min-h-11 rounded-md border border-line-strong bg-surface text-fg";
+const CHOSEN = "border-fg shadow-[inset_0_0_0_1px_var(--color-fg)]";
+const SELECT = cx(CONTROL, "max-w-full cursor-pointer px-3 text-base hover:bg-surface-sunken pointer-fine:text-sm", FOCUS_RING, UI_TRANSITION);
+const FILTER = cx(
+  CONTROL,
+  "inline-flex items-center px-3 text-sm hover:bg-surface-sunken active:bg-line",
+  "peer-checked:border-fg peer-checked:shadow-[inset_0_0_0_1px_var(--color-fg)] peer-checked:[&>[data-tick]]:block peer-checked:[&>[data-icon]]:hidden",
+  "peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring peer-focus-visible:ring-offset-2",
+  UI_TRANSITION,
+);
 
 export function DirectoryControls({ state }: { state: DirectoryControlsState }) {
   const router = useRouter();
@@ -106,7 +114,7 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
             type="submit"
             aria-label="Search"
             title="Search"
-            className={`flex min-h-11 min-w-11 items-center justify-center rounded-md text-neutral-600 hover:text-neutral-900 dark:text-neutral-400 dark:hover:text-white ${FOCUS_RING}`}
+            className={`flex min-h-11 min-w-11 items-center justify-center rounded-md text-fg-muted hover:text-fg ${FOCUS_RING}`}
           >
             <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7">
               <circle cx="10.5" cy="10.5" r="6.5" />
@@ -127,7 +135,7 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
           {pending ? <span data-pending-mark="true" aria-hidden="true" className={cx("pointer-events-none absolute right-3 top-1/2 -translate-y-1/2", spinnerClasses("sm"))} /> : null}
           <span role="status" className="sr-only">{pending ? "Updating clients…" : ""}</span>
         </div>
-        <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
+        <label className="flex min-w-0 max-w-full items-center gap-2 text-sm text-fg-muted">
           Sort by
           <select
             name="sort"
@@ -164,8 +172,11 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
                 }}
                 className="peer sr-only"
               />
-              <span className={`${CONTROL} inline-flex items-center px-3 text-sm peer-checked:border-neutral-700 peer-checked:bg-neutral-100 peer-checked:font-semibold peer-checked:before:mr-1.5 peer-checked:before:content-['✓'] peer-focus-visible:ring-2 peer-focus-visible:ring-focus-ring peer-focus-visible:ring-offset-2 dark:peer-checked:border-neutral-300 dark:peer-checked:bg-neutral-800`}>
-                <svg aria-hidden="true" data-testid="directory-filter-icon" viewBox="0 0 24 24" className="mr-1.5 size-3.5 shrink-0 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
+              <span className={FILTER}>
+                <svg aria-hidden="true" data-tick="" viewBox="0 0 16 16" className="mr-1.5 hidden size-3.5 shrink-0 rounded-full bg-accent fill-none stroke-on-accent stroke-2 p-px [stroke-linecap:round] [stroke-linejoin:round]">
+                  <path d="M4 8.5 6.75 11 12 5.5" />
+                </svg>
+                <svg aria-hidden="true" data-icon="" data-testid="directory-filter-icon" viewBox="0 0 24 24" className="mr-1.5 size-3.5 shrink-0 fill-none stroke-current stroke-2 [stroke-linecap:round] [stroke-linejoin:round]">
                   {FILTER_ICON[value]}
                 </svg>
                 {FILTER_LABEL[value]}
@@ -176,7 +187,7 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
             name="lastvisit"
             aria-label="Last visit"
             value={lastVisit}
-            className={SELECT}
+            className={cx(SELECT, lastVisit !== "any" && CHOSEN)}
             onChange={(event) => {
               const next = event.target.value as LastVisitFilter;
               setLastVisit(next);
@@ -190,7 +201,7 @@ export function DirectoryControls({ state }: { state: DirectoryControlsState }) 
       )}
 
       {(hasActive || state.sort !== defaultSort) && (
-        <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-neutral-600 dark:text-neutral-400">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 text-sm text-fg-muted">
           {hasActive && <p><span className="font-medium">Showing:</span> {activeParts.join(" · ")}</p>}
           <Link
             href={directoryHref({ view: state.view })}

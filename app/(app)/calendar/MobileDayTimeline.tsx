@@ -41,7 +41,8 @@ import {
   formatHourLabel,
   timeRangeLabel,
 } from "./calendar-format";
-import { NowLine } from "./NowLine";
+import { AppointmentStatusMark } from "./AppointmentStatusMark";
+import { NowLine, NowTime } from "./NowLine";
 import { calendarBlockScopeLabel, type BlockScopeNames } from "@/lib/calendar/block-scope";
 import type { DayAvailability } from "./DayColumn";
 
@@ -159,6 +160,7 @@ export function MobileDayTimeline({
         style={{ height: GRID_HEIGHT }}
         aria-hidden
       >
+        {isToday && <NowTime tz={tz} timeFormat={timeFormat} />}
         {Array.from(
           { length: HOUR_END - HOUR_START },
           (_, i) => HOUR_START + i,
@@ -166,7 +168,7 @@ export function MobileDayTimeline({
           <div
             key={h}
             style={{ top: (h - HOUR_START) * 60, height: 60 }}
-            className="absolute inset-x-0 px-1.5 pt-0.5 text-right text-[10px] font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-300"
+            className="absolute inset-x-0 px-1.5 pt-0.5 text-right text-[11px] font-medium tabular-nums text-fg-muted"
           >
             {formatHourLabel(h)}
           </div>
@@ -247,7 +249,7 @@ export function MobileDayTimeline({
                   {label}
                   {scope && <span data-block-scope="" className="font-normal"> · {scope}</span>}
                 </div>
-                <div className="truncate text-[10px] tabular-nums opacity-70">
+                <div className="truncate text-[10px] tabular-nums opacity-90">
                   {timeRangeLabel(
                     formatTimeForStudio(start, tz, timeFormat),
                     formatTimeForStudio(end, tz, timeFormat),
@@ -288,7 +290,7 @@ export function MobileDayTimeline({
                 {label}
                 {scope && <span data-block-scope="" className="font-normal"> · {scope}</span>}
               </span>
-              <span className="truncate text-[10px] tabular-nums opacity-70">
+              <span className="truncate text-[10px] tabular-nums opacity-90">
                 {timeRangeLabel(
                   formatTimeForStudio(start, tz, timeFormat),
                   formatTimeForStudio(end, tz, timeFormat),
@@ -351,11 +353,13 @@ export function MobileDayTimeline({
               style={{ top, height }}
               className={`absolute inset-x-1 z-10 min-h-[44px] min-w-[44px] overflow-hidden rounded-lg border-l-4 ${appointmentCardClasses(a.service)} px-2 py-1 text-[12px] leading-tight shadow-sm transition active:brightness-95 ${terminal ? "saturate-75" : ""} ${noShow ? NO_SHOW_CARD_CLASS : ""}`}
             >
-              <div className="flex min-w-0 gap-1 font-semibold">
+              <div className="flex min-w-0 items-center gap-1 font-semibold">
+                {noShow && <AppointmentStatusMark status={ds} />}
                 {noShow && <span className="shrink-0">No-show ·</span>}
                 <span className="truncate">{clientName}</span>
               </div>
-              <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-80">
+              <div className="flex min-w-0 items-center gap-1 text-[10px] font-semibold tabular-nums opacity-90">
+                {trailingTag && <AppointmentStatusMark status={ds} />}
                 <span className="truncate">
                   {timeRange}
                   {trailingTag ? ` · ${trailingTag}` : ""}
@@ -375,7 +379,7 @@ export function MobileDayTimeline({
                 />
               )}
               {showService && (
-                <div className="truncate text-[10px] opacity-70">
+                <div className="truncate text-[10px] opacity-90">
                   {serviceName}
                 </div>
               )}

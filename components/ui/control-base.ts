@@ -34,6 +34,30 @@ export const PRESS_TRANSITION = "hone-transition-press";
 export const DISCLOSURE_ROW_FEEDBACK = cx("hover:bg-surface-sunken active:bg-line", NAV_ROW_FOCUS, PRESS_TRANSITION);
 export const UI_TRANSITION = "hone-transition-ui";
 
+export const INTERACTIVE_CARD = cx(
+  "cursor-pointer hover:border-line-strong hover:shadow-lift",
+  "active:border-line-strong active:bg-surface-sunken active:shadow-none",
+  NAV_ROW_FOCUS,
+  UI_TRANSITION,
+);
+
+export const COVER_LINK = cx("after:absolute after:inset-0 after:rounded-[inherit]", "focus-visible:outline-hidden focus-visible:after:ring-2 focus-visible:after:ring-focus-ring focus-visible:after:ring-inset");
+
+export const INTERACTIVE_ROW = cx(
+  "[&:where(a,button,:has(a[href],button))]:hover:bg-surface-sunken",
+  "[&:is(a,button):active,&:has(:is(a[href],button):active)]:bg-line",
+  NAV_ROW_FOCUS,
+  UI_TRANSITION,
+);
+
+export const DISCLOSURE_CHEVRON = cx("group-open:rotate-180", UI_TRANSITION);
+
+export function tabIndicatorClass(active: boolean): string {
+  return cx(UI_TRANSITION, "origin-center bg-fg", active ? "opacity-100" : "scale-x-50 opacity-0");
+}
+
+export const CHART_MARK = "hone-chart-mark";
+
 export const CONTROL_DISABLED =
   "disabled:cursor-not-allowed disabled:opacity-50";
 
