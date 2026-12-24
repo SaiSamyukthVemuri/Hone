@@ -7,6 +7,10 @@ import { NavigationProgress } from "./NavigationProgress";
 import { Suspense } from "react";
 import { HeaderCluster } from "./HeaderCluster";
 import { NotificationsProvider } from "./NotificationsProvider";
+import { saveSoundPreferencesAction } from "./sound-actions";
+import { SoundsProvider } from "@/components/sounds/sounds-provider";
+import { readSoundPreferences } from "@/lib/sounds/preferences";
+import { notificationsViewer } from "@/lib/notifications/viewer";
 import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
 import { SignOutFlightProvider } from "./signout-flight";
@@ -18,6 +22,7 @@ import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
 import {
   getRequestAuthUser,
+  getRequestUserMetadata,
   listActiveStudioMemberships,
   requirePractitionerWithStudio,
 } from "@/lib/supabase/queries";
@@ -42,6 +47,9 @@ export default async function AppLayout({
   );
   // Security: platform-admin authority comes from the verified auth user, never a practitioner row.
   const admin = isAdmin(await getRequestAuthUser());
+
+  const viewer = notificationsViewer(studio.id, practitioner.id);
+  const soundPreferences = readSoundPreferences(await getRequestUserMetadata(), studio.id);
 
   identifyServerUser({ id: practitioner.id, role: practitioner.role });
 
@@ -81,6 +89,7 @@ export default async function AppLayout({
         <NavigationProgress />
       </Suspense>
       <SignOutFlightProvider>
+      <SoundsProvider key={viewer} viewer={viewer} initial={soundPreferences} saveAction={saveSoundPreferencesAction}>
       <NotificationsProvider initialPersistedUnread={unreadPersisted} computedUnread={overdueDisinfectantCount} renderRevision={Date.now()}>
       <SearchProvider>
       <header className="sticky top-0 z-30 border-b border-neutral-200 bg-white print:hidden dark:border-neutral-800 dark:bg-neutral-950">
@@ -160,6 +169,7 @@ export default async function AppLayout({
       </header>
       </SearchProvider>
       </NotificationsProvider>
+      </SoundsProvider>
       </SignOutFlightProvider>
       {practitioner.role === "owner" && <OwnerBillingNotice studioId={studio.id} timeZone={studio.timezone} />}
       <AppMain>{children}</AppMain>

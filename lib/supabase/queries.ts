@@ -80,6 +80,7 @@ type RequestIdentity =
       kind: "authenticated";
       userId: string;
       email: string | null;
+      metadata: Record<string, unknown>;
       rows: Array<Practitioner & { studio: Studio }>;
     };
 
@@ -111,6 +112,7 @@ const loadRequestIdentity = cache(async (): Promise<RequestIdentity> => {
     kind: "authenticated",
     userId: user.id,
     email: user.email ?? null,
+    metadata: user.user_metadata ?? {},
     rows,
   };
 });
@@ -122,6 +124,11 @@ export async function getRequestAuthUser(): Promise<{
   const identity = await loadRequestIdentity();
   if (identity.kind === "anonymous") return null;
   return { id: identity.userId, email: identity.email };
+}
+
+export async function getRequestUserMetadata(): Promise<Record<string, unknown>> {
+  const identity = await loadRequestIdentity();
+  return identity.kind === "anonymous" ? {} : identity.metadata;
 }
 
 async function resolveActivePractitionerMembership(
