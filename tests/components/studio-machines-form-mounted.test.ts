@@ -79,18 +79,33 @@ describe("the Dectro machines card", () => {
     act(() => sw(PUR).click());
     expect([...select().options].map((o) => o.value), "a machine turned off in the draft is not").toEqual([SEN, JUN]);
   });
-  it("switching off the default machine shows 'Pick another default first', keeps it on and keeps the default", () => {
-    mount({ enabled: [PUR, SEN], defaultModel: SEN });
-    expect(sw(SEN).disabled).toBe(false);
+  it("switching off the default asks for another in the one default list, and Save waits for the answer", async () => {
+    const sent: State[] = [];
+    mount({ enabled: [PUR, SEN], defaultModel: SEN }, async (s) => { sent.push(s); return { ok: true, state: s }; });
     act(() => sw(SEN).click());
-    expect(sw(SEN).checked).toBe(true);
-    expect(select().value).toBe(SEN);
-    expect(q("studio-machines-default-refusal")?.textContent).toBe("Pick another default first.");
-    expect(saveBtn().disabled, "nothing changed").toBe(true);
+    expect(sw(SEN).checked).toBe(false);
+    expect(q("studio-machines-default-needed")?.textContent).toBe("Choose another default machine before saving.");
+    expect(select().value, "nothing is chosen for the owner").toBe("");
+    expect(q("studio-machine-default-badge")).toBeNull();
+    expect(status()).toBe("Default machine needed");
+    expect(saveBtn().disabled).toBe(true);
     pick(PUR);
-    expect(q("studio-machines-default-refusal"), "cleared by the next change").toBeNull();
+    expect(q("studio-machines-default-needed")).toBeNull();
+    act(() => saveBtn().click());
+    await flush();
+    expect(sent).toEqual([{ enabled: [PUR], defaultModel: PUR }]);
+  });
+  it("switching off the only machine says to turn one on first; Discard brings the saved default back", () => {
+    mount({ enabled: [PUR], defaultModel: PUR });
+    act(() => sw(PUR).click());
+    expect(q("studio-machines-default-needed")?.textContent).toBe("Turn on a machine, then choose it as the default.");
+    expect(saveBtn().disabled).toBe(true);
     act(() => sw(SEN).click());
-    expect(sw(SEN).checked, "no longer the default, so it can be turned off").toBe(false);
+    expect(q("studio-machines-default-needed")?.textContent).toBe("Choose another default machine before saving.");
+    expect(select().value).toBe("");
+    act(() => discardBtn().click());
+    expect(select().value).toBe(PUR);
+    expect(q("studio-machines-default-needed")).toBeNull();
   });
   it("a machine that cannot be switched on yet is locked with its reason; a partly published one names its missing modes", () => {
     mount({ enabled: [PUR], defaultModel: PUR });
