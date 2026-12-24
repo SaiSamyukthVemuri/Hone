@@ -381,6 +381,9 @@ async function sendReminderPass(opts: {
   const clientName = appt.client.name;
   const clientEmail = appt.client.email;
   let dispatch: () => Promise<EmailSendResult>;
+  const claim: { state: Awaited<ReturnType<typeof reminderClaimIsCurrent>> } = { state: "current" };
+  // Constraint: also checked inside the sender, after its own reads, so a move in that gap stops the email.
+  const stillCurrent = async () => (claim.state = await reminderClaimIsCurrent(admin, held)) === "current";
 
   if (wantsReminder) {
     const token = generateCancellationToken(appt.id, new Date(appt.starts_at));
@@ -428,6 +431,7 @@ async function sendReminderPass(opts: {
       opts.kind === "24h" ? send24hReminderToClient : send2hReminderToClient;
     dispatch = () => sendFn({
       nameReader: admin,
+      stillCurrent,
       appointment: appt,
       service: appt.service,
       studio,
@@ -441,6 +445,7 @@ async function sendReminderPass(opts: {
     });
   } else {
     dispatch = () => sendIntakeReminderToClient({
+      stillCurrent,
       kind: opts.kind,
       studioId: appt.studio_id,
       appointmentId: appt.id,
@@ -458,15 +463,12 @@ async function sendReminderPass(opts: {
     });
   }
 
-  // Constraint: all preparation reads must finish before the final check for a move or cancellation.
-  const currency = await reminderClaimIsCurrent(admin, held);
-  if (currency !== "current") {
+  const result = (await stillCurrent()) ? await dispatch() : null;
+  if (!result || claim.state !== "current") {
     await recordAppointmentReminder(admin, held, false);
     stats.skipped += 1;
-    return currency === "unavailable" ? "claim_unavailable" : undefined;
+    return claim.state === "unavailable" ? "claim_unavailable" : undefined;
   }
-
-  const result = await dispatch();
   await recordAppointmentReminder(admin, held, result.ok);
   if (result.ok) {
     // Constraint: stamp intake-link metadata only when the sent email actually carried the link.

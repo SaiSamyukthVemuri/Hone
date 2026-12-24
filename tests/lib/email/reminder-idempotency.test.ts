@@ -62,7 +62,12 @@ const intake = (kind: "24h" | "2h", startsAt: string) =>
     appointmentId: APPT,
     clientEmail: "jordan@example.test",
     studioName: "Sample Studio",
+    studioContact: {} as never,
     startsAt: new Date(startsAt),
+    endsAt: new Date(startsAt),
+    durationMinutes: 30,
+    serviceName: null,
+    practitionerName: null,
     timezone: "America/Toronto",
     intakeUrl: "https://hone.care/intake/x",
   });
@@ -128,4 +133,11 @@ it("keeps the 24h, 2h and intake reminders of one start apart", async () => {
 it("reads the same refusal as a failure for a send that gave no key", async () => {
   provider.inFlight = true;
   expect(await sendEmailSafely({ to: "a@example.test", subject: "s", html: "h", text: "t" })).toEqual({ ok: false, error: "provider_rejected", retryable: false });
+});
+
+it("sends nothing when the appointment moved while the email was being prepared", async () => {
+  const moved = { stillCurrent: async () => false };
+  expect((await send24hReminderToClient({ ...reminder(START), ...moved })).ok).toBe(false);
+  expect((await send2hReminderToClient({ ...reminder(START), ...moved })).ok).toBe(false);
+  expect(provider.delivered).toHaveLength(0);
 });

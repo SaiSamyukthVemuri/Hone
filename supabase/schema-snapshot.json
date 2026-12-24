@@ -3,7 +3,7 @@
   "migrations": {
     "count": 382,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "a62766e2e2da97b47829260fb7011a18aa2ad96a5f639f3580cb27e1a4b4e8e5"
+    "sha256": "ba570806f2d880abab036a7867fbdda66b9763edff69450026b044e67005e750"
   },
   "public": {
     "tables": [
@@ -635,6 +635,7 @@
       "payment_receipt_current_state",
       "payment_receipt_eligible",
       "payment_receipt_issue_core",
+      "payment_receipt_legal_name",
       "payment_receipt_refunds",
       "payment_receipt_snapshot",
       "payment_receipts_guard",

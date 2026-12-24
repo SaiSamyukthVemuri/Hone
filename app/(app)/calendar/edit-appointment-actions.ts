@@ -446,6 +446,7 @@ export async function editAppointmentAction(input: EditAppointmentInput): Promis
         appOrigin,
         resultKind: plan.kind,
         otherChanges: plan.otherChanges,
+        previousStartsAt: changed.includes("time") ? e.startsAt : null,
       })
     : "not_sent";
 

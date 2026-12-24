@@ -85,6 +85,7 @@ export const EMAIL_SEND_FAILURES = [
   "invalid_recipient",
   "provider_rejected",
   "provider_unavailable",
+  "reminder_superseded",
   "timeout",
   "unknown",
 ] as const;
@@ -603,6 +604,8 @@ export async function sendCancellationEmail(params: {
   });
 }
 
+const SUPERSEDED: EmailSendResult = { ok: false, error: "reminder_superseded", retryable: false };
+
 export function reminderIdempotencyKey(
   kind: "reminder-24h" | "reminder-2h" | "intake-reminder-24h" | "intake-reminder-2h",
   appointmentId: string,
@@ -612,6 +615,7 @@ export function reminderIdempotencyKey(
 }
 
 type ReminderInput = {
+  stillCurrent?: () => Promise<boolean>;
   appointment: AnyAppointment;
   service: Pick<
     Service,
@@ -685,6 +689,7 @@ export async function send24hReminderToClient(
     intakeUrl: p.intakeUrl ?? null,
   });
   const { subject, html, text } = await resolveReminder(p, start, end, fallbackEmail, reminderReference);
+  if (p.stillCurrent && !(await p.stillCurrent())) return SUPERSEDED;
   return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text,
     idempotencyKey: reminderIdempotencyKey("reminder-24h", p.appointment.id, start),
   });
@@ -720,6 +725,7 @@ export async function send2hReminderToClient(
     intakeUrl: p.intakeUrl ?? null,
   });
   const { subject, html, text } = await resolveReminder(p, start, end, fallbackEmail, reminderReference);
+  if (p.stillCurrent && !(await p.stillCurrent())) return SUPERSEDED;
   return sendEmailSafely({ studioIdentity: identityFor(p.studio), to: p.clientEmail, subject, html, text,
     idempotencyKey: reminderIdempotencyKey("reminder-2h", p.appointment.id, start),
   });
@@ -740,6 +746,7 @@ export async function sendIntakeReminderToClient(p: {
   intakeUrl: string;
   appointmentId: string;
   recipient?: EmailRecipient;
+  stillCurrent?: () => Promise<boolean>;
 }): Promise<EmailSendResult> {
   if (!p.clientEmail) {
     return { ok: false, error: "no_recipient", retryable: false };
@@ -770,6 +777,7 @@ export async function sendIntakeReminderToClient(p: {
         }),
       })
     : fallbackEmail;
+  if (p.stillCurrent && !(await p.stillCurrent())) return SUPERSEDED;
   return sendEmailSafely({ studioIdentity: { displayName: p.studioName, replyTo: null }, to: p.clientEmail, subject, html, text,
     idempotencyKey: reminderIdempotencyKey(`intake-reminder-${p.kind}`, p.appointmentId, p.startsAt),
   });
