@@ -3,6 +3,8 @@ import "server-only";
 import { emailBookingReference, emailPaymentReference } from "@/lib/email/booking-reference";
 import { clientCommunicationName } from "@/lib/clients/identity";
 import { buildRefundConfirmationEmail, type RefundMethod } from "@/lib/email/templates/refund-confirmation";
+import { isTemporaryDbError } from "@/lib/db/temporary-error";
+import { alertClientEmailNotSent, clientEmailGaveUp } from "@/lib/email/client-email-not-sent";
 import { clientEmailIdempotencyKey } from "@/lib/email/client-email-key";
 import { studioClientContactEmail, studioEmailIdentity, type StudioEmailIdentity } from "@/lib/email/studio-identity";
 import { formatMoney, parsePaymentCurrency } from "@/lib/billing/payment-jurisdiction";
@@ -52,13 +54,17 @@ export type RefundConfirmationDeps = {
   send: (opts: { to: string; subject: string; html: string; text: string; studioIdentity?: StudioEmailIdentity; idempotencyKey: string }) => Promise<{ ok: boolean; retryable?: boolean }>;
 };
 
-class ReadFailed extends Error {}
+class ReadFailed extends Error {
+  constructor(table: string, readonly temporary: boolean) {
+    super(table);
+  }
+}
 
 async function readOne(admin: AdminLike, table: string, columns: string, filters: Array<[string, unknown]>): Promise<Row> {
   let q = admin.from(table).select(columns);
   for (const [c, v] of filters) q = q.eq(c, v);
   const { data, error } = await q.maybeSingle();
-  if (error || !data) throw new ReadFailed(table);
+  if (error || !data) throw new ReadFailed(table, isTemporaryDbError(error));
   return data;
 }
 
@@ -94,7 +100,7 @@ export async function notifyClientOfRefund(
   try {
     const { data, error } = await admin.rpc("read_payment_refund_for_email", { p_studio_id: studioId, p_refund_id: refundId });
     const row = Array.isArray(data) ? (data[0] as Row | undefined) : undefined;
-    if (error || !row) return "read_failed";
+    if (error || !row) return isTemporaryDbError(error) ? "send_retry" : "read_failed";
     refund = row;
   } catch {
     return "read_failed";
@@ -133,7 +139,7 @@ export async function notifyClientOfRefund(
     studio = await readOne(admin, "studios", "id, name, timezone, owner_email, postcare_contact_email", [["id", studioId]]);
     client = await readOne(admin, "clients", "id, name, preferred_name, email, archived_at", [["id", clientId], ["studio_id", studioId]]);
   } catch (e) {
-    if (e instanceof ReadFailed) return "payment_unreadable";
+    if (e instanceof ReadFailed) return e.temporary ? "send_retry" : "payment_unreadable";
     throw e;
   }
 
@@ -158,9 +164,10 @@ export async function notifyClientOfRefund(
     p_suppress_key: null,
     p_suppress_seconds: null,
   });
-  if (claim.error) return "claim_failed";
+  if (claim.error) return isTemporaryDbError(claim.error) ? "send_retry" : "claim_failed";
   // Constraint: another sender holds the claim and may still fail, so this caller is asked to come back.
   if (claim.data === "in_flight") return "send_retry";
+  if (claim.data === "duplicate" && (await clientEmailGaveUp(admin, studioId, REFUND_CONFIRMATION_TEMPLATE_KEY, dedupeKey))) return "send_failed";
   if (claim.data === "duplicate" || claim.data === "suppressed") return claim.data;
   if (claim.data !== "claimed") return "claim_failed";
 
@@ -209,17 +216,30 @@ async function defaultDeps(): Promise<RefundConfirmationDeps> {
   return { admin: createAdminClient() as unknown as AdminLike, send: sendEmailSafely };
 }
 
-export async function notifyClientOfRefundSafely(args: { studioId: string; refundId: string }): Promise<RefundConfirmationOutcome | "error"> {
-  if (!refundConfirmationEmailEnabled()) return "disabled";
-  try {
-    return await notifyClientOfRefund(args, await defaultDeps());
-  } catch {
-    return "error";
+const NOT_SENT: ReadonlySet<string> = new Set(["send_failed", "claim_failed", "read_failed", "payment_unreadable", "unknown_currency", "error"]);
+
+async function alertIfNotSent<T extends string>(studioId: string, paymentReference: string, outcome: T): Promise<T> {
+  if (NOT_SENT.has(outcome)) {
+    await alertClientEmailNotSent({ studioId, templateKey: REFUND_CONFIRMATION_TEMPLATE_KEY, paymentReference, outcome });
   }
+  return outcome;
+}
+
+export async function notifyClientOfRefundSafely(
+  args: { studioId: string; refundId: string },
+  deps?: RefundConfirmationDeps,
+): Promise<RefundConfirmationOutcome | "error"> {
+  if (!refundConfirmationEmailEnabled(deps?.env)) return "disabled";
+  let outcome: RefundConfirmationOutcome | "error";
+  try {
+    outcome = await notifyClientOfRefund(args, deps ?? (await defaultDeps()));
+  } catch {
+    outcome = "error";
+  }
+  return alertIfNotSent(args.studioId, args.refundId, outcome);
 }
 
 const EXTERNAL_RETRY_PAUSES_MS = [1000, 2000];
-const UNCONFIRMED: ReadonlySet<string> = new Set(["send_retry", "send_failed", "claim_failed", "read_failed", "error"]);
 
 // Constraint: no Stripe event retries a cash or e-transfer refund email; false means staff tell the client.
 export async function notifyClientOfExternalRefundSafely(
@@ -228,18 +248,21 @@ export async function notifyClientOfExternalRefundSafely(
   pause: (ms: number) => Promise<void> = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
 ): Promise<boolean> {
   if (!refundConfirmationEmailEnabled(deps?.env)) return true;
+  let outcome: RefundConfirmationOutcome | "error";
   try {
     const d = deps ?? (await defaultDeps());
-    let outcome = await notifyClientOfRefund(args, d);
+    outcome = await notifyClientOfRefund(args, d);
     for (const ms of EXTERNAL_RETRY_PAUSES_MS) {
       if (outcome !== "send_retry") break;
       await pause(ms);
       outcome = await notifyClientOfRefund(args, d);
     }
-    return !UNCONFIRMED.has(outcome);
   } catch {
-    return false;
+    outcome = "error";
   }
+  if (outcome === "send_retry") outcome = "send_failed";
+  await alertIfNotSent(args.studioId, args.refundId, outcome);
+  return !NOT_SENT.has(outcome);
 }
 
 export function stripeRefundIdsOfEvent(event: { type: string; data: { object: unknown } }): string[] {
@@ -270,18 +293,16 @@ export async function notifyClientsOfStripeRefundIdsSafely(
   try {
     const d = deps ?? (await defaultDeps());
     const { data, error } = await d.admin.rpc("read_payment_refund_ids_for_email", { p_studio_id: studioId, p_stripe_refund_ids: ids });
-    if (error || !Array.isArray(data)) return ["read_failed"];
+    if (error || !Array.isArray(data)) {
+      return [isTemporaryDbError(error) ? "send_retry" : await alertIfNotSent(studioId, ids[0], "read_failed")];
+    }
     const out: Array<RefundConfirmationOutcome | "error"> = [];
     for (const row of data as Row[]) {
       if (typeof row.id !== "string") continue;
-      try {
-        out.push(await notifyClientOfRefund({ studioId, refundId: row.id }, d));
-      } catch {
-        out.push("error");
-      }
+      out.push(await notifyClientOfRefundSafely({ studioId, refundId: row.id }, d));
     }
     return out;
   } catch {
-    return ["error"];
+    return [await alertIfNotSent(studioId, ids[0], "error")];
   }
 }
