@@ -190,7 +190,6 @@ const view = async (role: string | null, over: Partial<{ clientId: string; attem
     studioId: over.studioId ?? STUDIO,
     clientId: over.clientId ?? CLIENT,
     attemptId: over.attemptId ?? ATTEMPT,
-    legalNameReader: async () => null,
   });
 };
 const rowsOf = (r: Awaited<ReturnType<typeof view>>) => {

@@ -5,9 +5,11 @@ import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
+  isExternallyCollected,
   isPractitionerMethod,
   isSettlementMethod,
   SETTLEMENT_ACTION_LABEL,
@@ -90,6 +92,10 @@ function readId(rows: unknown): string | null {
     | { settlement_id?: unknown }
     | null;
   return typeof row?.settlement_id === "string" ? row.settlement_id : null;
+}
+
+function freezeCollected(studioId: string, method: SettlementMethod, amountCents: number, settlementId: string | null): void {
+  if (settlementId && amountCents > 0 && isExternallyCollected(method)) freezeReceiptOnceRecorded(studioId, { source: "settlement", id: settlementId });
 }
 
 function parseAmountCents(raw: FormDataEntryValue | null): number | null {
@@ -186,6 +192,7 @@ export async function recordAppointmentSettlementAction(
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   if (code === "recorded" || code === "already_settled") {
+    if (code === "recorded") freezeCollected(studioId, method, amountCents, readId(data));
     await refresh();
     return {
       ok: true,
@@ -392,6 +399,7 @@ export async function supersedeAppointmentSettlementAction(
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   if (code === "corrected") {
+    freezeCollected(studioId, method, amountCents, readId(data));
     await refresh();
     return {
       ok: true,

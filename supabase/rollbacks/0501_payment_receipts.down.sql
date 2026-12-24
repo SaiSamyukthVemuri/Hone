@@ -11,6 +11,7 @@ drop function if exists public.list_client_payment_receipts(uuid, uuid);
 drop function if exists public.payment_receipt_issue_core(uuid, text, uuid);
 drop function if exists public.payment_receipt_refunds(uuid, text, uuid);
 drop function if exists public.payment_receipt_current_state(uuid, text, uuid);
+drop function if exists public.payment_receipt_legal_name(uuid, uuid);
 drop function if exists public.payment_receipt_snapshot(uuid, text, uuid);
 drop function if exists public.payment_receipt_eligible(uuid, text, uuid);
 drop table if exists public.payment_receipts;

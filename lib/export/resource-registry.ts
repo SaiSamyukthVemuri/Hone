@@ -1443,7 +1443,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     tier: 1,
     fieldReviewRequired: true,
     reason:
-      "Introduced by migration 0501 (unified receipts). One receipt per receipted payment (card charge, studio-recorded split payment or settlement, waivers included): the studio's permanent receipt number, the issue time, the frozen snapshot of the sale as issued (amounts, currency, method, tax lines and registration, dates, service, client name and the studio's business details) and the email send state. A number and its snapshot never change. Customer-owned financial record. NOT included in this CSV export yet: field review first, with visit_bills, visit_external_payments and appointment_settlements, because the snapshot is a nested document that repeats client and studio details.",
+      "Introduced by migration 0501 (unified receipts). One receipt per receipted payment (card charge, studio-recorded split payment or settlement, waivers included): the studio's permanent receipt number, the issue time, the frozen snapshot of the sale as issued (amounts, currency, method, tax lines and registration, dates, service, client name and the studio's business details), the client's legal name as issued and the email send state. A number and its snapshot never change. Customer-owned financial record. NOT included in this CSV export yet: field review first, with visit_bills, visit_external_payments and appointment_settlements, because the snapshot is a nested document that repeats client and studio details.",
   },
   payment_receipt_counters: {
     kind: "excluded",
