@@ -8,12 +8,13 @@ import { loadOverview } from "@/lib/admin/attention-reads";
 import { readHeldPurchases, readSubscriptions } from "@/lib/admin/console-reads";
 import { readRenewals, readStripeBilling } from "@/lib/admin/renewals";
 
+vi.mock("next/navigation", async (original) => ({ ...await original<typeof import("next/navigation")>(), useRouter: () => ({ refresh: () => undefined }) }));
 vi.mock("@/lib/auth/require-platform-admin", () => ({ requirePlatformAdmin: vi.fn() }));
 vi.mock("@/lib/admin/attention-reads", () => ({ loadOverview: vi.fn() }));
 vi.mock("@/lib/admin/console-reads", () => ({ readHeldPurchases: vi.fn(), readSubscriptions: vi.fn() }));
 vi.mock("@/lib/admin/renewals", async (original) => ({ ...await original<typeof import("@/lib/admin/renewals")>(), readRenewals: vi.fn(), readStripeBilling: vi.fn() }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ from: () => { const q = { select: () => q, order: () => q, range: async () => ({ data: [{ id: "s1", name: "Example studio" }], error: null }) }; return q; } }),
+  createAdminClient: () => ({ from: () => { const q = { select: () => q, order: () => q, range: async () => ({ data: [{ id: "s1", name: "Example studio" }], error: null }), eq: () => q, ilike: () => q, limit: async () => ({ data: [{ studio_id: "s2" }], error: null }) }; return q; } }),
 }));
 
 const html = async (page: Promise<React.ReactNode>) => (await new Response(await renderToReadableStream(await page)).text()).replaceAll("<!-- -->", "");
@@ -70,6 +71,7 @@ describe("Subscriptions", () => {
     const text = await html(SubscriptionsPage());
     expect(text).toContain("Held studio");
     expect(text).toContain("do not fit the plan that was paid");
+    for (const part of ["Settle this payment", "Link it to a studio", "Open a new studio", "the money was given back"]) expect(text).toContain(part);
   });
 });
 

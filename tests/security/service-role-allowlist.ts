@@ -720,6 +720,18 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "app/admin/studios/[id]/support/page.tsx",
+    purpose: "Operator-only page that asks a studio's owner for support access and shows its history.",
+    why: "No practitioner session; gated by the platform admin check. It reads one studio's name and timezone; the history comes from a service-role-only command.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/support-access/operator.ts",
+    purpose: "Operator-only reads of support access: its history, and a part the owner allowed.",
+    why: "No practitioner session; both functions call the platform admin check before a service client exists. open_support_part itself checks the studio, the operator, the part, the owner's yes, Stop and the end time, and records the view (0606).",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "app/admin/studios/[id]/end-access/page.tsx",
     purpose: "Operator-only page that ends one studio's complimentary access after a notice of 90 days.",
     why: "No practitioner session; gated by the platform admin check. It reads one studio's name, timezone and the sign-in address of its owner to show the notice.",

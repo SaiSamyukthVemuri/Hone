@@ -2223,6 +2223,13 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Migrations 0387 and 0389 (paid studio signup). Hone's own record of each subscription renewal invoice for a studio's paid plan: the provider invoice id, the failure and settlement instants, whether it was paid, and the former subscription id after a plan change. It holds no client data. Whether the owner receives their own Hone invoice history in the export (rather than through the billing portal), and in what form, is decided with the other operational records. It is not exported yet, and the provider ids must not be dumped raw.",
   },
+  hone_access_endings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0601. Each notice that a studio's complimentary access ends: the last day, who set it and why, and whether it was taken back. It holds no client data. Whether the owner gets it in the export is decided with the agreement; it is not exported yet, and the operator's reason must not be dumped raw.",
+  },
   hone_checkout_consents: {
     kind: "pending",
     ticket: "TRUTH-01B",
@@ -2260,6 +2267,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     kind: "excluded",
     category: "platform",
     reason: "Migration 0599. Hone's outbox of invitation emails to a studio's owner, with the delivery state. It holds no client data, and no API role except the server can read it.",
+  },
+  hone_support_sessions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0606. Each time Hone asked to look at the studio: who, why, which parts, how long, the owner's answer and how it ended. It holds no client data. The owner reads all of it in Settings, Support access; it is not in the export yet.",
+  },
+  hone_support_views: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason: "Migration 0606. Each part of the studio that Hone support opened, and when. It holds no client data. The owner reads all of it in Settings, Support access; it is not in the export yet.",
   },
   hone_subscription_notices: {
     kind: "excluded",
