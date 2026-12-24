@@ -15,6 +15,8 @@ import {
   type CareDraft,
   type CareShortcut,
 } from "@/lib/sessions/care-selection";
+import { leaveDialogCopy } from "@/lib/sessions/leave-dialog-copy";
+import { useUnsavedGuard } from "@/lib/sessions/use-unsaved-guard";
 import type { CareSaveResult } from "@/app/(app)/clients/[id]/sessions/[sessionId]/care-actions";
 
 type Status = { kind: "idle" } | { kind: "saving" } | { kind: "saved" } | { kind: "error"; message: string };
@@ -47,6 +49,8 @@ export function CareProvided({
   const dirty = careDraftDirty(draft);
   const saving = pending || status.kind === "saving";
   const offered = offeredCareShortcuts(shortcuts, actions, draft);
+  const [leaveAttempt, setLeaveAttempt] = useState<{ proceed: () => void; dirtyCount: number } | null>(null);
+  useUnsavedGuard(dirty && !readOnly, (proceed, dirtyCount) => setLeaveAttempt({ proceed, dirtyCount }));
 
   useReportVisitDraft("care-provided", {
     machine: null,
@@ -165,6 +169,17 @@ export function CareProvided({
           setConfirmRemove(null);
         }}
         onCancel={() => setConfirmRemove(null)}
+      />
+      <ConfirmDialog
+        open={leaveAttempt !== null}
+        {...leaveDialogCopy(leaveAttempt?.dirtyCount ?? 1)}
+        confirmLabel="Leave"
+        cancelLabel="Stay"
+        onConfirm={() => {
+          setLeaveAttempt(null);
+          leaveAttempt?.proceed();
+        }}
+        onCancel={() => setLeaveAttempt(null)}
       />
 
       {!readOnly && (

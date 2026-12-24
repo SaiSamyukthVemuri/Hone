@@ -5,6 +5,7 @@ import { createElement, act } from "react";
 import { createRoot } from "react-dom/client";
 import { CareProvided } from "@/components/care-provided";
 import { ChartingVisitDraftProvider } from "@/components/charting-visit-draft";
+import { registeredGuardCount } from "@/lib/sessions/use-unsaved-guard";
 import type { CareSaveResult } from "@/app/(app)/clients/[id]/sessions/[sessionId]/care-actions";
 
 type SaveFn = (fd: FormData) => Promise<CareSaveResult>;
@@ -157,5 +158,56 @@ describe("Codex on #2404: in-flight edits and retried saves", () => {
     await act(async () => q("care-chip-Aloe applied")!.click());
     expect(q("care-chip-Aloe declined")!.getAttribute("aria-pressed")).toBe("false");
     expect(q("care-not-saved")).toBeNull();
+  });
+});
+
+describe("Care provided: leaving with a selection that is not saved", () => {
+  const recorded = [{ id: A1, shortcutId: S1, label: "Used HydraPlus post treatment", recordedAt: "2026-12-18T14:00:00Z" }];
+  async function leave() {
+    const link = document.body.appendChild(document.createElement("a"));
+    link.href = "/calendar";
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, button: 0 });
+    await act(async () => { link.dispatchEvent(click); });
+    link.remove();
+    return click.defaultPrevented;
+  }
+
+  it("asks first, and Stay keeps the selection", async () => {
+    await mount();
+    expect(registeredGuardCount()).toBe(0);
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    expect(await leave()).toBe(true);
+    expect(q("confirm-dialog")!.textContent).toContain("Leave without saving?");
+    await act(async () => q("confirm-dialog-cancel")!.click());
+    expect(q("confirm-dialog")).toBeNull();
+    expect(q("care-chip-Aloe applied")!.getAttribute("aria-pressed")).toBe("true");
+    expect(registeredGuardCount()).toBe(1);
+  });
+
+  it("asks for a removal that is not saved too", async () => {
+    await mount({ actions: recorded });
+    await act(async () => q("care-remove-Used HydraPlus post treatment")!.click());
+    await act(async () => q("confirm-dialog-confirm")!.click());
+    expect(registeredGuardCount()).toBe(1);
+  });
+
+  it("stops asking once unselected, once saved, and never asks on a finished chart", async () => {
+    await mount();
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    expect(registeredGuardCount()).toBe(0);
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await act(async () => q("care-save")!.click());
+    expect(registeredGuardCount()).toBe(0);
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await mount({ readOnly: true });
+    expect(registeredGuardCount()).toBe(0);
+  });
+
+  it("keeps asking after a refused save", async () => {
+    await mount({ action: vi.fn<SaveFn>(async () => ({ ok: false, error: "Refused.", stale: false })) });
+    await act(async () => q("care-chip-Aloe applied")!.click());
+    await act(async () => q("care-save")!.click());
+    expect(registeredGuardCount()).toBe(1);
   });
 });
