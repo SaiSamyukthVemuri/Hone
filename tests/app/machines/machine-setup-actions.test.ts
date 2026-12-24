@@ -114,12 +114,12 @@ vi.mock("@/lib/machines/studio-machine-settings", async (orig) => ({
     };
   },
 }));
-const UNIT_DEFAULT = vi.hoisted(() => ({ value: null as string | null }));
+const UNIT_DEFAULT = vi.hoisted(() => ({ value: null as string | null, failed: false }));
 vi.mock("@/lib/machines/studio-machine-rpc", () => ({
   studioMachineRpc: async (fn: string) =>
-    fn === "get_studio_default_machine" && UNIT_DEFAULT.value
-      ? { data: [{ studio_id: "studio-fett", studio_machine_id: UNIT_DEFAULT.value }], error: null }
-      : { data: null, error: null },
+    fn !== "get_studio_default_machine" ? { data: null, error: null }
+      : UNIT_DEFAULT.failed ? { data: null, error: { code: "57014" } }
+      : { data: UNIT_DEFAULT.value ? [{ studio_id: "studio-fett", studio_machine_id: UNIT_DEFAULT.value }] : [], error: null },
 }));
 const revalidatePathMock = vi.hoisted(() => vi.fn());
 vi.mock("next/cache", () => ({ revalidatePath: revalidatePathMock }));
@@ -247,6 +247,7 @@ beforeEach(() => {
   CLIENT_LAST.earlierVisit = false;
   CLIENT_LAST.namesNoMachine = false;
   UNIT_DEFAULT.value = null;
+  UNIT_DEFAULT.failed = false;
   DB.rpcError = null;
   DB.selectError = null;
   DB.rowsFor = {};
@@ -2832,6 +2833,9 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       SWITCH.value = { available: true, enabled: true };
       const xcellDefault = await actions.loadMachineSetupContext(NEW_SETUP);
       expect([xcellDefault.defaultMachine, xcellDefault.manualMachineOnly], "with the xCell default, nothing is chosen in its place").toEqual([null, true]);
+      UNIT_DEFAULT.value = SENIOR_ID;
+      const unitDefault = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([unitDefault.defaultMachine, unitDefault.manualMachineOnly], "a unit the owner chose still starts").toEqual([SENIOR, false]);
     });
     it("no registered unit: new areas start on xCell Pur, for a new studio, one with xCell areas and one whose older areas stored only a mode", async () => {
       for (const [standing, last] of [["none", null], ["used", null], ["none", { profileId: "dectro-apilus:xcell", deviceId: null, modeKey: null }]] as const) {
@@ -2887,6 +2891,15 @@ describe("loadMachineSetupContext and the platform rollout", () => {
       expect(ctx.devices.map((d) => d.deviceId)).toContain(SENIOR_ID);
       expect([ctx.clientLastMachine, ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, null, true]);
       expect((await actions.loadMachineSetupContext(EXISTING)).manualMachineOnly).toBe(false);
+    });
+    it("the owner's default could not be read: no other machine takes its place in silence", async () => {
+      arrange([seniorRow()]);
+      expect((await actions.loadMachineSetupContext(NEW_SETUP)).defaultMachine, "control: the only machine starts").toEqual(SENIOR);
+      UNIT_DEFAULT.failed = true;
+      const ctx = await actions.loadMachineSetupContext(NEW_SETUP);
+      expect([ctx.defaultMachine, ctx.manualMachineOnly]).toEqual([null, true]);
+      expect(ctx.devices.map((d) => d.deviceId)).toContain(SENIOR_ID);
+      expect((await actions.loadMachineSetupContext(EXISTING)).manualMachineOnly, "an existing area is unaffected").toBe(false);
     });
     it("an xCell area charted earlier in this visit carries to the next area, also beside a registered Senior", async () => {
       arrange([seniorRow()]);

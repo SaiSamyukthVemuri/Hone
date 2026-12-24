@@ -46,7 +46,7 @@ vi.mock("@/lib/supabase/server", () => ({
       if (fn === "get_studio_machine_choices") {
         return { data: DB.switches ? MODELS.map((m) => ({ studio_id: "st1", model_id: m, enabled: m === PUR, is_default: m === PUR, default_model: PUR })) : [], error: null };
       }
-      return { data: null, error: null };
+      return { data: fn === "get_studio_default_machine" ? [] : null, error: null };
     },
   }),
 }));
