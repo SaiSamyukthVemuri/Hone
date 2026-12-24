@@ -163,6 +163,7 @@ export const BROWSER_GROUPS = {
     specs: [
       "books-acceptance.spec.ts",
       "cancellation-fee-rules.spec.ts",
+      "commissions.spec.ts",
       "disabled-button-feedback.spec.ts",
       "invitation-reconciliation.spec.ts",
       "invite-only.spec.ts",
@@ -312,6 +313,7 @@ export const VITEST_TEST_FILE = /^tests\/.+\.test\.tsx?$/;
 export const PUBLIC_BOOKING_PATTERNS = [/^app\/book\//, /^lib\/booking\//];
 
 const PATH_TO_GROUP = [
+  { group: "owner_admin", patterns: [/^app\/\(app\)\/(financials\/commissions|earnings|settings\/team\/commissions)\//, /^lib\/commissions\//] },
   { group: "owner_admin", patterns: [/^app\/\(app\)\/financials\/books\//, /^(lib|components)\/practice-finance\//, /^lib\/vendor\/freshbos\//] },
   { group: "intake", patterns: [/intake/i] },
   { group: "portal", patterns: [/portal/i, /pinned[-_]?note/i, /personal[-_]?note/i] },
