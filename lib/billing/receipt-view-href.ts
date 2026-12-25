@@ -22,7 +22,16 @@ export function selectedReceiptDownloadHref(clientId: string, studioId: string):
   return `/clients/${encodeURIComponent(clientId)}/receipts/download?${query}`;
 }
 
+function recordedPaymentReceiptPath(clientId: string, reference: RecordedPaymentReference): string {
+  return `/clients/${encodeURIComponent(clientId)}/receipts/recorded/${encodeURIComponent(reference.source)}/${encodeURIComponent(reference.id)}`;
+}
+
+export function recordedPaymentReceiptViewHref(clientId: string, reference: RecordedPaymentReference, sessionId?: string | null): string {
+  const base = recordedPaymentReceiptPath(clientId, reference);
+  return sessionId && isReceiptRouteId(sessionId) ? `${base}?session=${sessionId}` : base;
+}
+
 export function recordedPaymentReceiptDownloadHref(clientId: string, reference: RecordedPaymentReference, studioId: string): string {
   const query = new URLSearchParams({ [PAGE_STUDIO_PARAM]: studioId });
-  return `/clients/${encodeURIComponent(clientId)}/receipts/recorded/${encodeURIComponent(reference.source)}/${encodeURIComponent(reference.id)}/download?${query}`;
+  return `${recordedPaymentReceiptPath(clientId, reference)}/download?${query}`;
 }

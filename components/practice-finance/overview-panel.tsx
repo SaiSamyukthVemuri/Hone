@@ -182,7 +182,7 @@ export function OverviewPanel({
         </Panel>
         <Panel title="Outstanding payments">
           {outstandingHref ? <a href={outstandingHref} className="text-sm underline underline-offset-4">See balances still owed</a> : (
-            <p className="text-sm text-fg-muted">Balances still owed will show here once Hone&apos;s Outstanding list is available. Until then, unpaid visits are not counted as money in.</p>
+            <p className="text-sm text-fg-muted">The list of balances still owed is not turned on for your studio yet. Unpaid visits are not counted as money in.</p>
           )}
           <Explain summary="Why aren't unpaid balances counted?">Books uses money received, the same as Statements. Money owed is listed separately so it is never counted twice.</Explain>
         </Panel>

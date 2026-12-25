@@ -1,7 +1,9 @@
 import "server-only";
 
+import { balanceBillsFollow } from "@/lib/billing/opening-payment";
 import { canViewClientBilling } from "@/lib/clients/profile-tabs";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
+import type { RecordedPaymentReference } from "@/lib/billing/recorded-payment-receipt";
 import { EXTERNALLY_COLLECTED_METHODS, SETTLEMENT_ACTION_LABEL, SETTLEMENT_BADGE_LABEL } from "@/lib/billing/settlement-types";
 import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { compareChartedRecency } from "@/lib/sessions/charted-session";
@@ -66,11 +68,14 @@ export function planSessionTimeline(
   return { rows: rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), otherAppointments, page, pages };
 }
 
+export type TimelineReceipt = { source: "charge_attempt"; id: string } | RecordedPaymentReference;
+
 export type TimelinePayment = {
   id: string;
   label: string;
   amount: { cents: number; currency: string } | null;
-  receiptId: string | null;
+  receipt: TimelineReceipt | null;
+  outstanding?: true;
 };
 
 export type TimelineAttachments = {
@@ -156,7 +161,7 @@ async function loadCardPayments(supabase: SignedInClient, scope: TimelineScope, 
     if (refund.kind === "refunded") label = refund.remainingRefundableCents === 0 ? "Card payment refunded" : "Card payment partially refunded";
     else if (refund.kind === "pending" || refund.kind === "needs_action") label = "Card refund pending";
     else if (refund.kind === "unclear" || refund.kind === "needs_review") label = "Card refund under review";
-    addPayment(map, row.session_id, { id: row.id, label, amount, receiptId: row.id });
+    addPayment(map, row.session_id, { id: row.id, label, amount, receipt: { source: "charge_attempt", id: row.id } });
   }
   return map;
 }
@@ -174,18 +179,26 @@ async function loadVisitPayments(supabase: SignedInClient, studioId: string, ids
   if (!legacy.ok || !split.ok) return null;
   const currentSettlements = legacy.rows.filter((row) => row.superseded_at === null);
   const confirmedSplitPayments = split.rows.filter((row) => row.state === "confirmed");
-  const legacyVisits = new Set(currentSettlements.map((row) => row.appointment_id));
-  if (confirmedSplitPayments.some((row) => legacyVisits.has(row.appointment_id))) return null;
+  const splitVisits = new Set(confirmedSplitPayments.map((row) => row.appointment_id));
+  const both = currentSettlements.filter((row) => splitVisits.has(row.appointment_id));
+  if (!(await balanceBillsFollow(supabase, studioId, new Map(both.map((row) => [row.appointment_id, row.id]))))) return null;
   const map = new Map<string, TimelinePayment[]>();
   const allowed = new Set(ids);
-  for (const row of [...currentSettlements, ...confirmedSplitPayments]) {
+  const sourced = [
+    ...currentSettlements.map((row) => ({ row, source: "settlement" as const })),
+    ...confirmedSplitPayments.map((row) => ({ row, source: "visit_external_payment" as const })),
+  ];
+  for (const { row, source } of sourced) {
     if (!allowed.has(row.appointment_id)) continue;
     const method = EXTERNALLY_COLLECTED_METHODS.find((value) => value === row.method);
+    const receipt = { source, id: row.id };
     if (method) {
       const amount = money(row);
-      if (amount) addPayment(map, row.appointment_id, { id: row.id, label: `Studio-recorded ${SETTLEMENT_ACTION_LABEL[method].toLowerCase()}`, amount, receiptId: null });
-    } else if (row.method === "waived" || row.method === "still_owes") {
-      addPayment(map, row.appointment_id, { id: row.id, label: SETTLEMENT_BADGE_LABEL[row.method], amount: money(row), receiptId: null });
+      if (amount) addPayment(map, row.appointment_id, { id: row.id, label: `Studio-recorded ${SETTLEMENT_ACTION_LABEL[method].toLowerCase()}`, amount, receipt });
+    } else if (row.method === "waived") {
+      addPayment(map, row.appointment_id, { id: row.id, label: SETTLEMENT_BADGE_LABEL.waived, amount: money(row), receipt });
+    } else if (row.method === "still_owes") {
+      addPayment(map, row.appointment_id, { id: row.id, label: SETTLEMENT_BADGE_LABEL.still_owes, amount: money(row), receipt: null, outstanding: true });
     }
   }
   return map;

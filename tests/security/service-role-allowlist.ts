@@ -20,6 +20,24 @@ export type ServiceRoleAllowlistEntry = {
 
 export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
+    path: "lib/billing/receipt-number-issue.ts",
+    purpose: "Issue or read a client's frozen receipt number and snapshot for the client portal.",
+    why: "Portal sessions have no Supabase identity, so the portal calls issue_client_payment_receipt, granted to service_role only. The studio and client come from the validated portal session, and the SQL command re-checks that the payment's appointment belongs to that client of that studio before issuing. The owner path uses the signed-in client, not service_role.",
+    scopeGuard: "p_client_id: clientId",
+  },
+  {
+    path: "lib/portal/receipts.ts",
+    purpose: "List and render the signed-in portal client's own payment receipts.",
+    why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the payment ledger tables. The studio and client come only from the validated portal session; browser input supplies only the receipt source and payment id. The list comes from list_client_payment_receipts and each non-card receipt from issue_client_payment_receipt, both service_role-only SQL commands that scope to that studio and client. A receipt is rendered only from a snapshot whose client matches the session. Nothing else is read or written.",
+    scopeGuard: "p_client_id: session.clientId",
+  },
+  {
+    path: "lib/portal/part-paid.ts",
+    purpose: "Show the signed-in portal client what they paid and what is left on their own part-paid visits.",
+    why: "Portal sessions have no Supabase identity, and service_role has no SELECT on the visit bills, external payments or refunds. The studio and client come only from the validated portal session; there is no browser input. The one read is list_client_part_paid_visits (0585), a read-only SQL command granted to service_role only, which scopes to that client of that studio and returns nothing for an archived client or a studio whose portal is off. Nothing is written.",
+    scopeGuard: "p_client_id: session.clientId",
+  },
+  {
     path: "lib/supabase/invitation-destination.ts",
     purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
     why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",
@@ -872,7 +890,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/billing/payment-receipt-view.ts",
     purpose: "Read-only receipt documents for individual card attempts and receipt periods.",
-    why: "Both loaders require an owner before reading. The single view scopes the attempt by id, studio and client. The period view reads attempts under owner RLS in the same scope. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. Neither loader writes.",
+    why: "The owner loaders require an owner before reading; the single view scopes the attempt by id, studio and client, and the period view reads attempts under owner RLS in the same scope. The portal loader takes the studio and client only from the validated portal session, scopes the attempt to both, and gets its tax and refunds from issue_client_payment_receipt and client_card_receipt_refunds, which re-check that client in SQL. Identity and card last-four lookups are scoped to the studio and client, plus Stripe mode for cards. No loader writes a payment row.",
     scopeGuard: '.eq("studio_id", args.studioId)',
   },
   {

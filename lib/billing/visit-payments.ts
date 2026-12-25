@@ -5,10 +5,12 @@ import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { aggregateRefundGaps, keepsRefundForBilledVisit, splitMoneyFound } from "@/lib/billing/visit-payments-core";
+import { readBalancePreview } from "@/lib/billing/balance-preview";
+import { readCorrectedOpenings, readOpeningPayments } from "@/lib/billing/opening-payment";
 import { readRefundFailureReviews } from "@/lib/billing/refund-failure-reviews";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import type {
-  EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
+  EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, CorrectedRecord, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
 } from "@/lib/billing/visit-payments-core";
 
 export const SPLIT_PAYMENTS_KEY = "split_payments";
@@ -97,13 +99,21 @@ async function readBillTax(
   };
 }
 
+async function readFirstOpening(supabase: Awaited<ReturnType<typeof createClient>>, studioId: string, appointmentId: string) {
+  const first = await supabase.from("visit_bills").select("opening_settlement_id").eq("studio_id", studioId).eq("appointment_id", appointmentId).is("supersedes_id", null).maybeSingle();
+  const id = (first.data as Record<string, unknown> | null)?.opening_settlement_id;
+  if (first.error || typeof id !== "string") return null;
+  const read = await readOpeningPayments(supabase, studioId, [id]);
+  return read.ok ? (read.byId.get(id) ?? null) : null;
+}
+
 export async function loadVisitLedger(studioId: string, appointmentId: string): Promise<LedgerLoad> {
   try {
     const supabase = await createClient();
     const [bills, externals, refunds, cards, position, openReviews, liveProbe, earlier] = await Promise.all([
-      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at, tax_settings_id, tax_cents")
+      supabase.from("visit_bills").select("id, total_cents, currency, reference_fee_cents, fee_adjustment_reason, created_at, tax_settings_id, tax_cents, opening_settlement_id")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle(),
-      supabase.from("visit_external_payments").select("id, method, amount_cents, state, recorded_at, note")
+      supabase.from("visit_external_payments").select("id, method, amount_cents, state, recorded_at, note, confirmed_at, void_reason")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("recorded_at"),
       supabase.from("payment_refunds").select("id, amount_cents, kind, status, attempt_id, external_payment_id, requested_at, platform_fee_returned_cents, legacy, source")
         .eq("studio_id", studioId).eq("appointment_id", appointmentId).order("requested_at"),
@@ -134,13 +144,35 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         if (!tax) return { ok: false };
         bill.tax = tax;
       }
+      if (typeof b.opening_settlement_id === "string") {
+        const read = await readOpeningPayments(supabase, studioId, [b.opening_settlement_id]);
+        const opening = read.ok ? read.byId.get(b.opening_settlement_id) : undefined;
+        if (!opening) return { ok: false };
+        const corrected = await readCorrectedOpenings(supabase, studioId, appointmentId);
+        if (!corrected) return { ok: false };
+        bill.opening = { id: opening.id, method: opening.method, amountCents: opening.amountCents, at: opening.recordedAt, taxCents: opening.tax?.taxCents ?? 0, ...(corrected.length > 0 ? { corrected } : {}) };
+        // Constraint: the first bill version is read as if the first payment had been right (0622).
+        const first = bill.tax ? await readFirstOpening(supabase, studioId, appointmentId) : null;
+        if (bill.tax && first && first.id !== opening.id) {
+          bill.tax = {
+            ...bill.tax,
+            saleTotalCents: bill.tax.saleTotalCents + first.amountCents - opening.amountCents,
+            saleTaxCents: bill.tax.saleTaxCents + (first.tax?.taxCents ?? 0) - (opening.tax?.taxCents ?? 0),
+          };
+        } else if (bill.tax && !first) return { ok: false };
+      }
+    } else if (earlier !== null) {
+      const preview = await readBalancePreview(studioId, appointmentId, earlier);
+      if (!preview.ok) return { ok: false };
+      bill = preview.bill;
     }
     const ext: LedgerExternal[] = [];
     for (const r of (externals.data ?? []) as Record<string, unknown>[]) {
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
       ext.push({
         kind: "external", id: r.id, method: r.method as ExternalMethod, amountCents: r.amount_cents as number,
-        state: r.state as LedgerExternal["state"], at: String(r.recorded_at), note: typeof r.note === "string" ? r.note : null,
+        state: r.state as LedgerExternal["state"], at: String(r.state === "confirmed" ? r.confirmed_at ?? r.recorded_at : r.recorded_at), note: typeof r.note === "string" ? r.note : null,
+        ...(r.state === "voided" && typeof r.confirmed_at === "string" ? { correctedReason: String(r.void_reason ?? "") } : {}),
       });
     }
     const testAttempts = new Set<string>(((cards.data ?? []) as Record<string, unknown>[]).flatMap((c) => (typeof c.id === "string" && c.stripe_livemode !== true ? [c.id] : [])));
@@ -169,7 +201,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       if (gap.pendingGapCents > 0) refs.push({ id: `${c.id}:stripe-pending`, amountCents: gap.pendingGapCents, kind: "payment_reversal", status: "pending_stripe", attemptId: c.id, externalPaymentId: null, reason: "", ...(testAttempts.has(c.id) ? { test: true } : {}), at, platformFeeReturnedCents: null });
     }
     const pos = (Array.isArray(position.data) ? position.data[0] : position.data) as Record<string, unknown> | null | undefined;
-    if (bill) {
+    if (bill && !bill.unsaved) {
       const returned = refs.filter((r) => r.status === "succeeded").reduce((a, r) => a + r.amountCents, 0);
       if (!pos || num(pos.refunded_cents) !== returned) return { ok: false };
     }
@@ -192,27 +224,30 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
   }
 }
 
-export type CommandRow = { result: string; id: string | null; state: string | null };
+export type CommandRow = { result: string; id: string | null; state: string | null; source?: string };
 
-export type CommandName = "ensure_visit_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed";
+export type CommandName = "ensure_visit_bill" | "ensure_visit_balance_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed" | "correct_visit_payment" | "record_balance_payment";
 
 export async function callCommand(fn: CommandName, args: Record<string, unknown>): Promise<CommandRow> {
   try {
     const supabase = await createClient();
     const { data, error } =
       fn === "ensure_visit_bill" ? await supabase.rpc("ensure_visit_bill", args)
+      : fn === "ensure_visit_balance_bill" ? await supabase.rpc("ensure_visit_balance_bill", args)
       : fn === "record_visit_external_payment" ? await supabase.rpc("record_visit_external_payment", args)
       : fn === "confirm_visit_external_payment" ? await supabase.rpc("confirm_visit_external_payment", args)
       : fn === "void_visit_external_payment" ? await supabase.rpc("void_visit_external_payment", args)
       : fn === "cancel_split_card_attempt" ? await supabase.rpc("cancel_split_card_attempt", args)
       : fn === "resolve_payment_refund_review" ? await supabase.rpc("resolve_payment_refund_review", args)
+      : fn === "record_balance_payment" ? await supabase.rpc("record_balance_payment", args)
+      : fn === "correct_visit_payment" ? await supabase.rpc("correct_visit_payment", args)
       : fn === "mark_payment_refund_reviewed" ? await supabase.rpc("mark_payment_refund_reviewed", args)
       : await supabase.rpc("request_payment_refund", args);
     if (error) return { result: "unavailable", id: null, state: null };
     const row = (Array.isArray(data) ? data[0] : data) as Record<string, unknown> | null;
     if (!row || typeof row.result !== "string") return { result: "unavailable", id: null, state: null };
     const id = [row.payment_id, row.refund_id, row.attempt_id, row.bill_id].find((v) => typeof v === "string") as string | undefined;
-    return { result: row.result, id: id ?? null, state: typeof row.state === "string" ? row.state : typeof row.status === "string" ? row.status : null };
+    return { result: row.result, id: id ?? null, state: typeof row.state === "string" ? row.state : typeof row.status === "string" ? row.status : null, ...(typeof row.source === "string" ? { source: row.source } : {}) };
   } catch {
     return { result: "unavailable", id: null, state: null };
   }

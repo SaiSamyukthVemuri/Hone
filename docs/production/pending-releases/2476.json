@@ -1,0 +1,12 @@
+{
+  "pr": 2476,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0501_payment_receipts.sql",
+    "supabase/migrations/0585_portal_part_paid_visits.sql",
+    "supabase/migrations/0622_part_paid_balance.sql"
+  ],
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "Checkout, statements and receipts read the 0622 columns and call its commands, receipts call the 0501 commands and the portal calls the 0585 function, so 0501, 0585 and then 0622 must be applied before the application ships.",
+  "release_receipt": "01-ops/2476-release-receipt.json"
+}

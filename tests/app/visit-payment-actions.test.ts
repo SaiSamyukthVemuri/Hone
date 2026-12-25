@@ -69,7 +69,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   }),
 }));
 import {
-  confirmTransferAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
+  confirmTransferAction, correctPaymentAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
   getSplitStateAction, startSplitBillAction, voidTransferAction, cancelSplitCardAttemptAction, refundCardPaymentAction, recheckCardRefundAction, resolveRefundReviewAction,
 } from "@/app/(app)/visit-payment-actions";
 import { commandNote } from "@/lib/billing/visit-payments-core";
@@ -495,5 +495,88 @@ describe("rollout off: a not-sent card attempt is not charged, a sent one is sti
     S.prior = { id: "a", status: "ready", currency: "cad" };
     await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }));
     expect(S.executeCalls).toBe(1);
+  });
+});
+
+describe("the balance of a part payment, with split payments off", () => {
+  const balance = () => ({ bill: { id: "", unsaved: true, totalCents: 6300, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x", opening: { id: "st1", method: "paid_cash", amountCents: 5000, at: "x", taxCents: 0 } }, cards: [], externals: [], refunds: [] });
+  const results = (byName: Record<string, string>) => { Object.defineProperty(S.command, "result", { get: () => byName[S.commandCalls.at(-1)![0]], configurable: true }); };
+  const cash = (over: Record<string, string> = {}) => recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "63.00", submission_id: SUB, balance_cents: "6300", ...over }));
+  const cardPay = () => prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "63.00", submission_id: SUB, expected_currency: "cad", balance_cents: "6300" }));
+  beforeEach(() => { S.enabled = false; S.ledger = balance(); });
+
+  it("opens with the balance and creates nothing", async () => {
+    const out = await getSplitStateAction(APPT);
+    expect(out).toMatchObject({ enabled: false, state: { balance: { totalCents: 11300, owedCents: 6300 } } });
+    expect(S.commandCalls).toEqual([]);
+  });
+  it("checks the balance shown and records the payment as one command", async () => {
+    results({ record_balance_payment: "recorded" });
+    expect(await cash()).toMatchObject({ ok: true, code: "recorded" });
+    expect(S.commandCalls.map((c) => c[0])).toEqual(["record_balance_payment"]);
+    expect(S.commandCalls[0][1]).toEqual({ p_studio_id: "11111111-1111-4111-8111-111111111111", p_appointment_id: APPT, p_expected_cents: 6300, p_livemode: false, p_method: "paid_cash", p_amount_cents: 6300, p_submission_id: SUB, p_note: null });
+  });
+  it("records nothing when the balance is no longer what was shown", async () => {
+    results({ ensure_visit_balance_bill: "balance_changed", record_balance_payment: "balance_changed" });
+    const out = await cash();
+    expect(out).toMatchObject({ ok: false, code: "balance_changed" });
+    expect(out.note.message).toMatch(/^The balance changed while checkout was open/);
+    expect(S.commandCalls).toHaveLength(1);
+    expect(await cardPay()).toMatchObject({ ok: false, code: "balance_changed" });
+    expect(S.inserts).toEqual([]);
+    expect((await cash({ balance_cents: "63.00" })).code).toBe("invalid_input");
+  });
+  it("makes no bill for a payment above the balance, or for a card request that names no balance", async () => {
+    results({ ensure_visit_balance_bill: "created", record_balance_payment: "recorded" });
+    expect((await cash({ amount_dollars: "63.01" })).code).toBe("exceeds_balance");
+    expect(await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "63.00", submission_id: SUB, expected_currency: "cad" }))).toMatchObject({ ok: false, code: "no_bill" });
+    expect(S.commandCalls).toEqual([]);
+    expect(S.inserts).toEqual([]);
+  });
+  it("a card is prepared against the balance bill, then charged, with the switch still off", async () => {
+    results({ ensure_visit_balance_bill: "exists" });
+    expect(await cardPay()).toMatchObject({ ok: true, amountCents: 6300 });
+    expect(S.commandCalls.map((c) => c[0])).toEqual(["ensure_visit_balance_bill"]);
+    expect(S.inserts).toEqual([expect.objectContaining({ amount_cents: 6300, shown_balance_cents: 6300 })]);
+    S.prior = { id: PAY, status: "ready", currency: "cad" };
+    expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "succeeded" });
+    expect(S.executeCalls).toBe(1);
+  });
+  it("says the balance changed when another device got there between the check and the card", async () => {
+    results({ ensure_visit_balance_bill: "exists" });
+    S.insertError = { code: "PY005" };
+    expect(await cardPay()).toMatchObject({ ok: false, code: "balance_changed" });
+    expect(S.executeCalls).toBe(0);
+  });
+  it("refuses a card payment Stripe would refuse, before anything is prepared", async () => {
+    expect(await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "0.49", submission_id: SUB, expected_currency: "cad", balance_cents: "6300" }))).toMatchObject({ ok: false, code: "card_minimum" });
+    expect(S.commandCalls).toEqual([]);
+  });
+  it.each([999999, 1000000, 99999998])("sends the shown balance of %i cents with every later payment", async (cents) => {
+    results({ record_balance_payment: "balance_changed" });
+    const out = await recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "1.00", submission_id: SUB, balance_cents: String(cents) }));
+    expect(out.code).toBe("balance_changed");
+    expect(S.commandCalls).toHaveLength(1);
+    expect(S.commandCalls[0]).toEqual(["record_balance_payment", expect.objectContaining({ p_expected_cents: cents, p_submission_id: SUB })]);
+  });
+  it("sends a correction once, with zero for a payment that never happened, and says what is wrong", async () => {
+    results({ correct_visit_payment: "corrected" });
+    const fix = (over: Record<string, string> = {}) => correctPaymentAction(form({ appointment_id: APPT, payment_id: PAY, method: "paid_cash", amount_dollars: "80.00", reason: " Typed wrong ", submission_id: SUB, ...over }));
+    expect(await fix()).toMatchObject({ ok: true, code: "corrected" });
+    expect(S.commandCalls.at(-1)).toEqual(["correct_visit_payment", { p_studio_id: "11111111-1111-4111-8111-111111111111", p_appointment_id: APPT, p_payment_id: PAY, p_method: "paid_cash", p_amount_cents: 8000, p_reason: "Typed wrong", p_submission_id: SUB }]);
+    await fix({ never_happened: "true", amount_dollars: "" });
+    expect(S.commandCalls.at(-1)![1]).toMatchObject({ p_amount_cents: 0 });
+    const sent = S.commandCalls.length;
+    for (const [name, value] of [["amount_dollars", "0"], ["amount_dollars", "-5"], ["reason", " "], ["method", "card"], ["payment_id", "x"]]) expect((await fix({ [name]: value })).code).toBe("invalid_input");
+    expect(S.commandCalls).toHaveLength(sent);
+    results({ correct_visit_payment: "exceeds_visit_total" });
+    expect((await fix()).note.message).toMatch(/more than this visit costs/);
+  });
+  it("an ordinary bill in the same studio is still refused", async () => {
+    S.ledger = { bill: { id: "b", totalCents: 6300, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
+    expect(await cardPay()).toMatchObject({ ok: false, code: "split_payments_off" });
+    S.prior = { id: PAY, status: "ready", currency: "cad" };
+    expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "failed" });
+    expect(S.executeCalls).toBe(0);
   });
 });

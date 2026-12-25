@@ -1437,6 +1437,20 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Each service's tax choice (migrations 0432 and 0442): exempt, or one of the studio's named taxes, always added on top of the price, with who decided and when. A service with no row has no tax configured. Customer-owned configuration with no free text. NOT included in this CSV export yet: exported with studio_tax_settings after the same field review.",
   },
+  payment_receipts: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Introduced by migration 0501 (unified receipts). One receipt per receipted payment (card charge, studio-recorded split payment or settlement, waivers included): the studio's permanent receipt number, the issue time, the frozen snapshot of the sale as issued (amounts, currency, method, tax lines and registration, dates, service, client name and the studio's business details), the client's legal name as issued and the email send state. A number and its snapshot never change. Customer-owned financial record. NOT included in this CSV export yet: field review first, with visit_bills, visit_external_payments and appointment_settlements, because the snapshot is a nested document that repeats client and studio details.",
+  },
+  payment_receipt_counters: {
+    kind: "excluded",
+    category: "derived",
+    reason:
+      "Introduced by migration 0501. The studio's last issued receipt number, kept as a lock row so numbers are issued one at a time with no gaps. It always equals the highest receipt_number of that studio in payment_receipts, so it holds no fact of its own.",
+  },
   sale_tax_lines: {
     kind: "pending",
     ticket: "TRUTH-01B",

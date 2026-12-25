@@ -384,7 +384,7 @@ describe("G · strict final-amount parsing", () => {
     ["blank", ""],
     ["scientific notation", "1e2"],
     ["rounding bait", "10.999"],
-    ["above ceiling", "2000.01"],
+    ["above ceiling", "1000000.00"],
   ] as const;
 
   for (const [label, raw] of REJECTED) {
@@ -405,7 +405,7 @@ describe("G · strict final-amount parsing", () => {
 
   const ACCEPTED: Array<[string, string, number]> = [
     ["bare integer", "120", 12_000],
-    ["exactly the ceiling", "2000.00", 200_000],
+    ["exactly the ceiling", "999999.99", 99_999_999],
   ];
 
   for (const [label, raw, cents] of ACCEPTED) {

@@ -46,7 +46,6 @@ const BASELINE: ReadonlyArray<readonly [string, number, Status]> = [
   ["app/api/cron/appointment-reminders/route.ts", 2, "fine"],
   ["app/book/[slug]/visit/finish/page.tsx", 1, "fine"],
   ["lib/billing/manual-fee-card-view.ts", 1, "fine"],
-  ["lib/billing/payment-receipt.ts", 3, "helper"],
   ["lib/billing/payment-receipt-view.ts", 2, "helper"],
   ["lib/clients/identity.ts", 2, "helper"],
   ["lib/finance/statement-csv.ts", 1, "fine"],

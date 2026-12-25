@@ -1,7 +1,7 @@
 import { localDateString } from "@/lib/booking/tz";
 import { type Fact } from "@/lib/dashboard/owner-capacity-model";
 import { COLLECTED_KINDS, treatmentMoney } from "@/lib/finance/statement";
-import { classifyVisit, keptCents } from "@/lib/finance/statement-document";
+import { classifyVisit, keptCents, type DocumentVisitInput } from "@/lib/finance/statement-document";
 import { assembleClientInputs, type AssembleAppointment, type AssembleResult } from "@/lib/finance/statement-document-assemble";
 import type { MoneyRows } from "@/lib/finance/statement-money-read";
 
@@ -195,12 +195,15 @@ function paidByClient(paid: readonly PaidVisit[], clientOf: ReadonlyMap<string, 
   return { byClient, noClientCents };
 }
 
+// Constraint: a part payment alone stays unverified here, out of client and average paid figures.
+const classifyForAnalytics = (v: DocumentVisitInput) => classifyVisit({ ...v, partPaymentRecorded: false });
+
 function lifetimePaid(data: WindowData, o: { timezone: string; currency: string; nowIso: string }): Map<string, number | null> | null {
   if (!data.money.ok) return null;
   const r = assemble({ appointments: data.appointments, money: data.money.value, currency: o.currency, timezone: o.timezone, nowIso: o.nowIso });
   const treatment = r.visits.filter((v) => v.eligibility === undefined || v.eligibility === "treatment");
   const paid: PaidVisit[] = treatment.map((v) => {
-    const d = classifyVisit(v);
+    const d = classifyForAnalytics(v);
     return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d), refundedCents: d.refundedCents, waivedCents: d.waivedCents, treatment: treatmentMoney(d.lines) };
   });
   return paidByClient(paid, new Map(data.appointments.map((a) => [a.id, a.clientId] as const))).byClient;
@@ -264,7 +267,7 @@ function computeWindow(data: WindowData, w: PeriodWindow, o: Pick<OverviewInput,
 
   const treatment = f.visits.filter((v) => v.eligibility === undefined || v.eligibility === "treatment");
   const paid: PaidVisit[] = treatment.map((v) => {
-    const d = classifyVisit(v);
+    const d = classifyForAnalytics(v);
     return { appointmentId: v.appointmentId, state: d.state, paidCents: keptCents(d), refundedCents: d.refundedCents, waivedCents: d.waivedCents, treatment: treatmentMoney(d.lines) };
   });
   const { byClient: clientPaid, noClientCents: noClientPaidCents } = paidByClient(paid, new Map(facts.map((x) => [x.appointmentId, x.clientId] as const)));

@@ -52,6 +52,15 @@ beforeEach(() => {
 });
 
 describe("every figure taken off the dashboard has a home on the owner's Financials page", () => {
+  it("says Part paid with the total, the confirmed amount paid and the balance, and nothing extra on an unpaid visit", async () => {
+    const partPaid = { totalCents: 11300, paidCents: 5000, owedCents: 6300, waivedCents: 0, returnedCents: 0, unconfirmedCents: 0 };
+    const owed = (id: string, outstandingCents: number, part: unknown) => ({ ...visit(id, "Bo Client", { kind: "owed", outstandingCents, currency: "cad" }), partPaid: part });
+    h.unpaid.mockResolvedValue({ ...OWED, items: [owed("a1", 6300, partPaid)] });
+    expect(await screen()).toContain("Part paid · Total $113.00 CAD · Paid $50.00 CAD · Remaining balance $63.00 CAD");
+    h.unpaid.mockResolvedValue({ ...OWED, items: [owed("a1", 11300, null)] });
+    expect(await screen()).not.toContain("Part paid");
+  });
+
   it("shows booked and completed service value, and the charged and refund counts, under their old names", async () => {
     const html = await screen();
     expect(figure(html, "Booked service value")).toBe("$300.00");

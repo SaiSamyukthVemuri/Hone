@@ -30,6 +30,7 @@ import {
 import { clientDisplayName } from "@/lib/clients/identity";
 import { isMissingColumnError } from "@/lib/db/missing-column";
 import { PREFERRED_NAME_COLUMN, preferredNameColumn } from "@/lib/clients/preferred-name-read";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import {
   hasNameQuery,
   matchesClientSearch,
@@ -225,6 +226,7 @@ async function runGlobalSearch(rawQuery: string): Promise<GlobalSearchResponse> 
     navContext = {
       isOwner: practitioner?.role === "owner",
       googleCalendarEnabled: studio.google_calendar_connection_enabled === true,
+      unpaidBalancesEnabled: unpaidBalancesEnabled(),
     };
   } catch {
     return { ok: false };

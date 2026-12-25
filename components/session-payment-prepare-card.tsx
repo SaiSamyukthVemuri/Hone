@@ -1,12 +1,12 @@
 "use client";
 
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
-import type { HistoryLine } from "@/lib/billing/visit-payments-core";
+import type { HistoryLine, VisitPaymentStatus } from "@/lib/billing/visit-payments-core";
 import { VisitMoneyBlock } from "@/components/visit-money-block";
 import type { VisitMoneySummary } from "@/lib/billing/visit-money";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
-import { createContext, useContext, useEffect, useId, useRef, useState, useTransition } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
@@ -51,6 +51,7 @@ import { ReceiptStatus } from "@/components/payment/receipt-status";
 import { TechnicalPaymentDetails } from "@/components/payment/technical-payment-details";
 import { AppointmentSettlementControls } from "@/components/appointment-settlement-controls";
 import { CheckoutTaxRows } from "@/components/checkout-tax-rows";
+import type { RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { GuardedButton } from "@/components/guarded-button";
 import { usePressGuard } from "@/components/use-press-guard";
 import { savedCardLabel } from "@/lib/payment-methods/card-label";
@@ -158,13 +159,17 @@ export function SessionPaymentPrepareCard({
   settledAmountCents = null,
   settledQuotedCents = null,
   settledSubtotalCents = null,
+  settledFeeTax = null,
+  settledOtherCurrency = false,
   settlementQuotedAmountCents = null,
   saleTax = null,
   canRecordSettlement = true,
   canFinishAndWaive = false,
   visitBilled = false,
+  collectBalance = null,
   billedMoney = null,
   billedStillToCollectCents = null,
+  billedPaymentStatus = null,
   billedEntries,
   billedCurrency = null,
   onSettlementRecorded,
@@ -190,13 +195,17 @@ export function SessionPaymentPrepareCard({
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
+  settledFeeTax?: RecordedTax | null;
+  settledOtherCurrency?: boolean;
   settlementQuotedAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   canRecordSettlement?: boolean;
   canFinishAndWaive?: boolean;
   visitBilled?: boolean;
+  collectBalance?: ReactNode;
   billedMoney?: VisitMoneySummary | null;
   billedStillToCollectCents?: number | null;
+  billedPaymentStatus?: VisitPaymentStatus | null;
   billedEntries?: ReadonlyArray<HistoryLine>;
   billedCurrency?: PaymentCurrency | null;
   onSettlementRecorded?: () => void | Promise<void>;
@@ -403,7 +412,7 @@ export function SessionPaymentPrepareCard({
         </p>
       </header>
 
-      {visitBilled && billedMoney && <VisitMoneyBlock summary={billedMoney} currency={billedCurrency} stillToCollectCents={billedStillToCollectCents} entries={billedEntries} />}
+      {visitBilled && billedMoney && <VisitMoneyBlock summary={billedMoney} currency={billedCurrency} stillToCollectCents={billedStillToCollectCents} status={billedPaymentStatus} entries={billedEntries} />}
       {!(visitBilled && billedMoney && activeAttempt?.status === "succeeded") && (<>
       {activeAttempt && (
         <AttemptStatusPanel
@@ -461,12 +470,15 @@ export function SessionPaymentPrepareCard({
           settledAmountCents={settledAmountCents}
           settledQuotedCents={settledQuotedCents}
           settledSubtotalCents={settledSubtotalCents}
+          settledFeeTax={settledFeeTax}
+          settledOtherCurrency={settledOtherCurrency}
           saleTax={saleTax}
           defaultAmountCents={
             presentation.prepareFormAmount?.amountCents ??
             settlementQuotedAmountCents
           }
           onRecorded={onSettlementRecorded}
+          collectBalance={collectBalance}
         />
       )}
 

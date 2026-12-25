@@ -252,7 +252,7 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   await expect(panel.getByTestId("split-collectable")).toHaveText(money(22500), { timeout: 30_000 });
   expect(pis()).toHaveLength(1);
 
-  await panel.getByRole("button", { name: "Refund or reduce a payment" }).click();
+  await panel.getByRole("button", { name: "Refund payment" }).click();
   const form = panel.getByTestId("split-refund-form");
   await expect(form.getByRole("combobox")).toContainText(`up to ${money(10000)} refundable`);
   await form.getByLabel("Refund amount").fill("40.00");
@@ -275,7 +275,7 @@ test("a $40 partial refund with a lost response: ONE refund at Stripe, $60 still
   const panel2 = modal.getByTestId("split-visit-payments");
   // PRODUCT RULE (Sam, 27 Nov 2026): returning money does not reopen a balance. CHANGED (Sam, 28 Nov 2026): the card is a TEST payment, so Still to collect is the full $225 (was $125).
   await expect(panel2.getByTestId("split-collectable")).toHaveText(money(22500));
-  await panel2.getByRole("button", { name: "Refund or reduce a payment" }).click();
+  await panel2.getByRole("button", { name: "Refund payment" }).click();
   await expect(panel2.getByRole("combobox")).toContainText(`up to ${money(6000)} refundable`);
   expect(refundsAtStripe()).toHaveLength(1);
   expect(refundsAtStripe()[0].amountCents).toBe(4000);

@@ -48,6 +48,8 @@ const HANDLERS = [
   "lib/billing/owner-recorded-payment-receipts.ts",
   "lib/billing/payment-receipt-view.ts",
   "lib/finance/statement-money-read.ts",
+  "lib/portal/receipts.ts",
+  "lib/portal/part-paid.ts",
   SESSION_TIMELINE_DATA,
 ];
 
@@ -92,6 +94,7 @@ describe("owner-written free text on money records stays private", () => {
     expect(readers).toEqual([
       SESSION_TIMELINE_DATA,
       "lib/billing/billed-visits.ts",
+      "lib/billing/opening-payment.ts",
       "lib/billing/owner-recorded-payment-receipts.ts",
       "lib/billing/visit-payments.ts",
       "lib/dashboard/other-money-forms.ts",
