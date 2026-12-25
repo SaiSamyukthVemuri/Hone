@@ -1,4 +1,4 @@
-import { feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
+import { feeBasisLabel, formatLocalDate, type BalanceDue, type DocumentVisit, type FeeItem, type InsurerHold, type StatementDocument, type VisitState } from "@/lib/finance/statement-document";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { foldForSearch } from "@/lib/clients/name-search";
 import { AMOUNT_KINDS } from "@/lib/finance/statement";
@@ -82,7 +82,8 @@ export const VISIT_STATE_LABEL: Record<VisitState, string> = {
   no_charge: "No charge",
 };
 
-export function visitStateLabel(state: VisitState, collectedCents: number | null): string {
+export function visitStateLabel(state: VisitState, collectedCents: number | null, hold?: InsurerHold): string {
+  if (hold) return hold === "waiting" ? "Waiting for insurer" : "Insurance not checked";
   return state === "confirmed_unpaid" && (collectedCents ?? 0) > 0 ? PART_PAID_LABEL : VISIT_STATE_LABEL[state];
 }
 
@@ -105,8 +106,13 @@ export const BALANCE_NOT_ESTABLISHED = "Balance due is not shown yet.";
 export const BALANCE_CLEARS_HINT =
   "It appears once every visit's payment is recorded: paid, waived, or noted as still owed against a recorded fee.";
 
+const INSURER_HINT: Partial<Record<string, string>> = {
+  insurer_not_answered: "An insurer has not settled its part yet, so no amount is asked of the client.",
+  insurance_not_read: "Hone could not check what insurance pays. Reload the page to try again.",
+};
+
 export function balanceText(b: BalanceDue, fmt: (cents: number) => string): { text: string; hint: string | null } {
-  return b.kind === "established" ? { text: `Balance due ${fmt(b.cents)}`, hint: null } : { text: BALANCE_NOT_ESTABLISHED, hint: BALANCE_CLEARS_HINT };
+  return b.kind === "established" ? { text: `Balance due ${fmt(b.cents)}`, hint: null } : { text: BALANCE_NOT_ESTABLISHED, hint: INSURER_HINT[b.because] ?? BALANCE_CLEARS_HINT };
 }
 
 export function scopeHeading(doc: Pick<StatementDocument, "scope">, monthLabel: string): string {

@@ -136,7 +136,7 @@ export function AppointmentSettlementControls({
           <ReceivedPaymentCorrection
             appointmentId={appointmentId}
             settledId={settledId}
-            outstandingCents={settledAmountCents}
+            outstandingCents={startEmpty ? null : settledAmountCents}
             onRecorded={onRecorded}
           />
         )}

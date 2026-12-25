@@ -346,7 +346,7 @@ export default async function SessionDetailPage({
       : null;
 
   const visitBilled = linkedAppointmentId && isOwner ? await visitIsBilled(studio.id, linkedAppointmentId) : false;
-  const visitInsurance = linkedAppointmentId && isOwner && !visitBilled ? await visitCopay(studio.id, linkedAppointmentId) : null;
+  const visitInsurance = linkedAppointmentId && isOwner ? await visitCopay(studio.id, linkedAppointmentId) : null;
   const billedLedger = visitBilled && linkedAppointmentId ? await loadVisitLedger(studio.id, linkedAppointmentId) : null;
   const billedMoney = billedLedger?.ok ? visitMoneySummary(billedLedger.ledger) : null;
   const billedCurrency = billedLedger?.ok ? (billedLedger.ledger.bill?.currency ?? null) : null;
@@ -558,7 +558,7 @@ export default async function SessionDetailPage({
     readOnly: isFinalized,
   });
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
-  const dueSummary = !dueCurrency ? null
+  const dueSummary = !dueCurrency || visitInsurance ? null
     : visitBilled ? (billedStillToCollectCents != null ? paymentDueSummary({ billedOwedCents: billedStillToCollectCents, currency: dueCurrency }) : null)
     : chartPaymentState === "settled_owing" || settlementQuotedAmountCents == null ? null
     : paymentDueSummary({ subtotalCents: settlementQuotedAmountCents, saleTax: checkoutSaleTax, currency: dueCurrency });
@@ -1068,11 +1068,11 @@ export default async function SessionDetailPage({
             canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
             canFinishAndWaive={finishAppt?.status === "confirmed" && finishState.completion.kind === "ready" && !visitBilled}
             visitBilled={visitBilled}
-            startEmpty={visitInsurance !== null}
+            insurance={visitBilled ? null : visitInsurance}
             insuranceNote={visitInsurance ? <ChartInsuranceNote insurance={visitInsurance} currency={dueCurrency} /> : null}
             billedMoney={billedMoney}
             billedCurrency={billedCurrency}
-            billedStillToCollectCents={billedStillToCollectCents}
+            billedStillToCollectCents={visitInsurance ? null : billedStillToCollectCents}
             billedEntries={billedEntries}
             isOwner={practitioner.role === "owner"}
             prepareAction={prepareSessionPaymentChargeAction}

@@ -1,3 +1,4 @@
+import { INSURANCE_UNREADABLE_ERROR } from "@/lib/insurance/visit-insurance";
 import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import type { BillTax } from "@/lib/billing/tax/refund-breakdown";
 import { TAX_REDUCTION_UNSUPPORTED_MESSAGE, TAX_TIMEZONE_MISSING_MESSAGE, TAX_UNAVAILABLE_MESSAGE } from "@/lib/billing/tax/refusal-messages";
@@ -198,6 +199,7 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "not_cancellable": return { tone: "blocked", message: "That card payment has already been sent, so it cannot be cancelled. Reload the page to see where it stands." };
     case "card_payment_exists": return { tone: "blocked", message: "This visit already has a card payment, so it cannot be split." };
     case "price_missing": return { tone: "blocked", message: "Check the fee for this visit first: it has no price." };
+    case "insurance_unreadable": return { tone: "blocked", message: INSURANCE_UNREADABLE_ERROR };
     case "no_bill": return { tone: "blocked", message: "This visit has no bill yet. Reload the page and try again." };
     case "split_payments_off": return { tone: "blocked", message: "Split payments are not switched on for this studio." };
     case "not_owner": return { tone: "blocked", message: "Only the studio owner can do that." };
@@ -291,7 +293,7 @@ export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
-  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported",
+  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported", "insurance_unreadable",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -309,7 +311,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "payment_not_refundable": case "not_completed": case "already_settled": case "card_attempt_prepared": case "not_cancellable": case "card_payment_exists":
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
     case "not_failed":
-    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported":
+    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported": case "insurance_unreadable":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }

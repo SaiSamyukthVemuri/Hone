@@ -56,31 +56,33 @@ async function modal(split: unknown, draft?: CheckoutFeeDraft) {
 async function chart(insurance: VisitInsurance, over: Record<string, unknown> = {}) {
   await act(async () => root.render(h(SessionPaymentPrepareCard, {
     sessionId: "s1", clientId: "c1", eligibility, amountResult, isOwner: true, appointmentId: APPT, settlementQuotedAmountCents: 20000,
-    startEmpty: insurance !== null, insuranceNote: insurance ? h(ChartInsuranceNote, { insurance, currency: "usd" }) : null,
+    insurance, insuranceNote: insurance ? h(ChartInsuranceNote, { insurance, currency: "usd" }) : null,
     prepareAction: m.prepare, executeAction: vi.fn(), sendReceiptAction: vi.fn(), refundAction: vi.fn(), ...over,
   } as never)));
 }
 
+const cardOwed = { settledMethod: "still_owes", settledId: "x", settledAmountCents: 20000 };
+
 describe("checkout on an insured visit", () => {
-  it("fills in no amount and offers the client's part, even when the first step carried the full price over", async () => {
+  it("offers the client's part and no card form, even when the first step carried the full price over", async () => {
     await modal({ enabled: true, state: null, insurance: { copayCents: 3000 } }, createCheckoutFeeDraft(20000));
-    expect(final().value).toBe("");
+    expect(final()).toBeNull();
     expect(q('[data-testid="insurance-offer"]')!.textContent).toContain("Insurance pays part of this visit. The copay on file is $30.00 USD. Take only the client's part.");
-    expect(host.textContent).not.toContain("Card total");
+    expect([...host.querySelectorAll("input")].map((i) => i.value)).not.toContain("200.00");
   });
   it("starts the visit's bill at its booked price, not at the empty amount", async () => {
     await modal({ enabled: true, state: null, insurance: { copayCents: 3000 } });
     await act(async () => button("Take the client's part")!.click());
     expect(Object.fromEntries(m.start.mock.calls[0][0].entries())).toEqual({ appointment_id: APPT, reference_fee_cents: "20000" });
   });
-  it("keeps a fee that the owner changed on purpose", async () => {
-    await modal({ enabled: true, state: null, insurance: { copayCents: null } }, { ...createCheckoutFeeDraft(20000), finalFee: "150.00", reason: "Shorter visit" });
-    expect(final().value).toBe("150.00");
-  });
-  it.each([["the read failed", { enabled: false, state: null, insurance: "unreadable" }], ["the whole request failed", new Error("offline")]])("says so and fills in nothing when %s", async (_n, split) => {
+  it.each([["the read failed", { enabled: false, state: null, insurance: "unreadable" }], ["the whole request failed", new Error("offline")]])("takes no payment and says why when %s", async (_n, split) => {
     await modal(split);
-    expect(final().value).toBe("");
-    expect(q('[data-testid="insurance-unreadable"][role="alert"]')!.textContent).toContain("could not check whether insurance pays part of this visit");
+    expect(q('[data-testid="insurance-unreadable"][role="alert"]')!.textContent).toContain("Hone could not check whether insurance pays part of this visit, so payment can't be taken yet.");
+    expect(host.querySelectorAll("input")).toHaveLength(0);
+    m.split.mockResolvedValue({ enabled: false, state: null });
+    await act(async () => button("Check again")!.click());
+    for (let i = 0; i < 5; i += 1) await act(async () => { await Promise.resolve(); });
+    expect(final().value).toBe("200.00");
   });
   it("always goes to the page that knows about insurance", () => {
     expect(completedCheckoutRoute(context() as never, { enabled: false, billed: false, insurance: true })).toEqual({ kind: "full" });
@@ -89,13 +91,14 @@ describe("checkout on an insured visit", () => {
 });
 
 describe("the chart page on an insured visit", () => {
-  it("fills in no amount and says that insurance pays part", async () => {
+  it("says that insurance pays part, with no card form and no price filled in", async () => {
     await chart({ copayCents: 3000 });
-    expect(final().value).toBe("");
+    expect(final()).toBeNull();
     expect(q('[data-testid="insurance-offer"]')!.textContent).toContain("Insurance pays part of this visit. The copay on file is $30.00 USD.");
+    expect([...host.querySelectorAll("input")].map((i) => i.value)).not.toContain("200.00");
   });
   it("does not fill in what is still owed either", async () => {
-    await chart({ copayCents: 3000 }, { settledMethod: "still_owes", settledId: "x", settledAmountCents: 20000 });
+    await chart({ copayCents: 3000 }, cardOwed);
     expect(final().value).toBe("");
   });
   it("still warns beside a card payment that was prepared before", async () => {
@@ -103,10 +106,11 @@ describe("the chart page on an insured visit", () => {
     await chart({ copayCents: 3000 }, { eligibility: { ...eligibility, existingAttempts: [ready] } });
     expect(q('[data-testid="insurance-offer"]')).not.toBeNull();
   });
-  it("says so and fills in nothing when insurance could not be read", async () => {
-    await chart("unreadable");
-    expect(final().value).toBe("");
+  it.each([["nothing is recorded", {}], ["an amount is still owed", cardOwed]])("takes no payment when insurance could not be read and %s", async (_n, over) => {
+    await chart("unreadable", over);
+    expect(final()).toBeNull();
     expect(q('[data-testid="insurance-unreadable"]')).not.toBeNull();
+    expect(host.querySelectorAll('input[inputmode="decimal"]')).toHaveLength(0);
   });
 });
 

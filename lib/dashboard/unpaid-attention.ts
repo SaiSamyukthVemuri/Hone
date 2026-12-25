@@ -12,7 +12,7 @@ import { readInChunks } from "./in-chunks";
 import { readOtherMoneyForms } from "./other-money-forms";
 import { billedOutstanding } from "@/lib/billing/visit-payments-core";
 import { readBilledVisits } from "@/lib/billing/billed-visits";
-import { waitingForInsurer } from "@/lib/insurance/waiting";
+import { clientParts, type ClientPart } from "@/lib/insurance/client-part";
 
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
 export const UNPAID_ROW_CAP = 200;
@@ -221,11 +221,11 @@ export async function loadUnpaidAttention(opts: {
   };
 
   const owedIds = appts.filter((a) => evaluate(a).kind === "owed").map((a) => a.id);
-  let waiting: ReadonlySet<string> = new Set();
+  let parts: ReadonlyMap<string, ClientPart> = new Map();
   if (owedIds.length > 0) {
-    const [other, insurer] = await Promise.all([readOtherMoneyForms(supabase, studioId, owedIds, livemode), waitingForInsurer(supabase, studioId, owedIds)]);
-    if (!other.ok || !insurer.ok) return { ok: false };
-    waiting = insurer.visits;
+    const [other, insurer] = await Promise.all([readOtherMoneyForms(supabase, studioId, owedIds, livemode), clientParts(supabase, studioId, owedIds)]);
+    if (!other.ok || !insurer) return { ok: false };
+    parts = insurer;
     for (const [appt, forms] of other.forms) for (const f of forms) flag(appt, f);
   }
 
@@ -234,7 +234,8 @@ export async function loadUnpaidAttention(opts: {
   let unlisted = 0;
   for (const a of appts) {
     // Constraint: an amount an insurer has yet to answer for is never put to the client.
-    if (waiting.has(a.id)) continue;
+    const part = parts.get(a.id);
+    if (part === "waiting" || part === 0) continue;
     const result = evaluate(a);
     if (result.kind === "paid" || result.kind === "not_applicable") continue;
     const cards = cardsByAppt.get(a.id) ?? [];
@@ -254,7 +255,7 @@ export async function loadUnpaidAttention(opts: {
       endsAt: a.ends_at,
       balance:
         result.kind === "owed"
-          ? { kind: "owed", outstandingCents: result.outstandingCents, currency: result.currency.toLowerCase() }
+          ? { kind: "owed", outstandingCents: Math.min(result.outstandingCents, part ?? result.outstandingCents), currency: result.currency.toLowerCase() }
           : { kind: "unavailable" },
     });
   }

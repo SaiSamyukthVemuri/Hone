@@ -77,6 +77,7 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
+  if ((await visitCopay(who.studioId, appointmentId)) === "unreadable") return refuse("insurance_unreadable");
   await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const row = await callCommand("record_visit_external_payment", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
@@ -173,6 +174,7 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     if (c && prior.data.amount_cents === cents && prior.data.appointment_id === appointmentId && ["ready", "pending_stripe", "succeeded"].includes(String(prior.data.status))) return { ok: true, attemptId: prior.data.id as string, currency: c, amountCents: cents };
     return splitFail(who.studioId, appointmentId, "submission_reused");
   }
+  if ((await visitCopay(who.studioId, appointmentId)) === "unreadable") return splitFail(who.studioId, appointmentId, "insurance_unreadable");
 
   const sess = await admin.from("sessions").select("id").eq("studio_id", who.studioId).eq("appointment_id", appointmentId).is("deleted_at", null)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();

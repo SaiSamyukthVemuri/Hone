@@ -14,20 +14,20 @@ const waiting = () => waitingForInsurer({ rpc }, "s1", ["a1", "a2"]);
 describe("visits that wait for an insurer", () => {
   it("are listed", async () => {
     rpc.mockResolvedValue({ data: ["a2"], error: null });
-    expect(await waiting()).toEqual({ ok: true, visits: new Set(["a2"]) });
+    expect(await waiting()).toEqual(new Set(["a2"]));
   });
   it.each(["PGRST202", "42883"])("are none where the database has no such function (%s)", async (code) => {
     rpc.mockResolvedValue({ data: null, error: { code } });
-    expect(await waiting()).toEqual({ ok: true, visits: new Set() });
+    expect(await waiting()).toEqual(new Set());
     expect(log).not.toHaveBeenCalled();
   });
   it.each(["57014", "42501", "XX000"])("could not be read on any other failure (%s)", async (code) => {
     rpc.mockResolvedValue({ data: null, error: { code } });
-    expect(await waiting()).toEqual({ ok: false });
+    expect(await waiting()).toBeNull();
   });
   it("could not be read when the request itself fails", async () => {
     rpc.mockRejectedValue(new Error("offline"));
-    expect(await waiting()).toEqual({ ok: false });
+    expect(await waiting()).toBeNull();
   });
 });
 

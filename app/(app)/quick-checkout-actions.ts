@@ -3,7 +3,7 @@
 import { readActiveCardForStudioClient } from "@/lib/payment-methods/queries";
 import { savedCardLabel } from "@/lib/payment-methods/card-label";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
-import { splitPaymentsEnabled } from "@/lib/billing/visit-payments";
+import { splitPaymentsEnabled, visitCopay } from "@/lib/billing/visit-payments";
 import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";
 import { getAppointmentPaymentStates, type AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import { loadCardOnFileForStudio, resolveCardOnFileStatus, type CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
@@ -86,15 +86,17 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return null;
   const viewerIsOwner = practitioner.role === "owner";
-  const [referenceCents, jurisdiction, splitEnabled] = await Promise.all([
+  const [referenceCents, jurisdiction, splitEnabled, insurance] = await Promise.all([
     resolveAppointmentQuotedAmountCents(studio.id, appointmentId, studio.timezone, viewerIsOwner),
     getStudioPaymentJurisdiction(studio.id),
     splitPaymentsEnabled(studio.id, appointmentId),
+    visitCopay(studio.id, appointmentId),
   ]);
   return referenceCents === null ? null : {
     referenceCents,
     currency: jurisdiction.ok ? jurisdiction.jurisdiction.currency : null,
-    splitEnabled,
+    splitEnabled: splitEnabled || insurance !== null,
+    ...(insurance ? { insured: true } : {}),
     saleTax: await getAppointmentSaleTax(studio.id, appointmentId),
   };
 }

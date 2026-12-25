@@ -102,7 +102,7 @@ function VisitRow({ v, view, format, receipts }: { v: DocumentVisit; view: Clien
           {v.serviceName && v.scheduledMinutes ? <small className="ml-1 text-xs text-fg-muted">· {v.scheduledMinutes} min</small> : null}
         </span>
         <span>
-          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v.state, collected)}</span>
+          <span className={cx(TAG, PILL_TONE[documentVisitTone(v.state)])}>{visitStateLabel(v.state, collected, v.insurerHold)}</span>
           {methods.map((l, i) => <span key={i} className="block text-xs text-fg-muted">{(SHORT_METHOD_LABEL as Record<string, string | undefined>)[l.kind] ?? l.kind}</span>)}
         </span>
         <span className="text-right font-medium tabular-nums text-fg max-[780px]:text-[13px]">

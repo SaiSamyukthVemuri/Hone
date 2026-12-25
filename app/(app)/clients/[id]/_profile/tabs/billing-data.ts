@@ -108,7 +108,7 @@ export function billingViewFromStatement(
         localDate: v.localDate,
         dateLabel: formatLocalDate(v.localDate),
         method: methodText(v.lines),
-        status: visitStateLabel(v.state, collected),
+        status: visitStateLabel(v.state, collected, v.insurerHold),
         tone: documentVisitTone(v.state),
         amount: recorded === null ? null : format(recorded),
       } satisfies BillingRow,

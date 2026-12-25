@@ -173,6 +173,7 @@ export function QuickCheckoutModal({
   const insured = insurance !== null && insurance !== "unreadable";
   const settledInFull = !!ctx?.settlement?.settledMethod && ctx.settlement.settledMethod !== "still_owes";
   const cardTaken = !!ctx && "eligibility" in ctx && ctx.eligibility.existingAttempts.some((a) => ["pending_stripe", "succeeded"].includes(a.status));
+  const unverified = insurance === "unreadable" && !settledInFull && !cardTaken;
   const partButton = splitOffer !== "split" ? null : (
     <>
       <button
@@ -257,10 +258,10 @@ export function QuickCheckoutModal({
         )}
 
         {insurance && !loading && !splitActive && !settledInFull && !cardTaken && (
-          <InsuredVisitNote insurance={insurance} currency={ctx?.settlement?.currency ?? null} className="mt-3">{partButton}</InsuredVisitNote>
+          <InsuredVisitNote insurance={insurance} currency={ctx?.settlement?.currency ?? null} className="mt-3" onRetry={() => void fetchContext()}>{partButton}</InsuredVisitNote>
         )}
 
-        {!loading && !chartPending && !splitActive && ctx && ctx.ok === false && (
+        {!loading && !chartPending && !splitActive && !unverified && ctx && ctx.ok === false && (
           <div className="mt-4 flex flex-col gap-3" data-testid="quick-checkout-ineligible">
 
             {ctx.settlement?.canRecord && (ctx.settlement.quotedAmountCents !== 0 || ctx.settlement.settledMethod) && (
@@ -315,7 +316,7 @@ export function QuickCheckoutModal({
         {!loading && ctx?.settlement && initialFeeDraft && ctx.settlement.quotedAmountCents !== initialFeeDraft.referenceCents && (
           <p role="status" className="mt-3 text-sm">The booked fee changed. Review the current fee before confirming.</p>
         )}
-        {!loading && !splitActive && ctx && ctx.ok === true && (
+        {!loading && !splitActive && !unverified && ctx && ctx.ok === true && (
           <div className="mt-3 flex flex-col gap-3">
             <div className="text-xs text-neutral-500 dark:text-neutral-400">
               <span className="font-medium text-neutral-700 dark:text-neutral-200">
@@ -333,7 +334,7 @@ export function QuickCheckoutModal({
             <SessionPaymentPrepareCard
               receiptHrefFor={receiptHrefFor ?? staffReceiptHrefFor(ctx)}
               initialFeeDraft={initialFeeDraft}
-              startEmpty={insurance !== null}
+              insurance={insurance}
               onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}
               initialMethod={initialMethod}
@@ -391,6 +392,7 @@ export function QuickCheckoutModal({
               state={split.state}
               collectionEnabled={!!split.enabled}
               insurance={split.insurance ?? null}
+              onRetry={() => void fetchContext()}
               clientId={ctx?.clientId ?? null}
               onChanged={(next) => setSplit((prev) => ({ ...prev, enabled: prev?.enabled ?? true, state: next ?? prev?.state ?? null }))}
             />

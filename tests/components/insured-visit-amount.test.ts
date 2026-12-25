@@ -31,8 +31,12 @@ describe("the amount suggested for an insured visit", () => {
   });
   it("is empty when no copay is on file", () => expect(amount([], { copayCents: null }).value).toBe(""));
   it("is empty after the copay, so the insurer's part is not suggested as a charge", () => expect(amount([3000], { copayCents: 3000 }).value).toBe(""));
-  it("is empty, and says why, when insurance could not be read", () => {
-    expect(amount([], "unreadable")).toEqual({ value: "", help: "Hone could not check what insurance pays on this visit, so no amount is suggested. $200.00 USD is still open." });
+  it("cannot be entered at all when insurance could not be read, and says why", () => {
+    const l = ledger([]), state: SplitState = { ledger: l, balance: visitBalance(l) };
+    host = document.createElement("div"); document.body.append(host); root = createRoot(host);
+    act(() => root!.render(createElement(SplitVisitPayments, { appointmentId: "22222222-2222-4222-8222-222222222222", currency: "usd", country: "US", state, insurance: "unreadable", onChanged: () => {} })));
+    expect(host.querySelector("#split-add-payment")).toBeNull();
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain("could not check whether insurance pays part of this visit");
   });
   it("stays the whole balance on a visit without insurance", () => {
     expect(amount([3000], null)).toEqual({ value: "170.00", help: "Up to $170.00 USD can be collected now." });

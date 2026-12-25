@@ -8,6 +8,7 @@ import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { refundDisplayState } from "@/lib/billing/refund-display-state";
 import { createContext, useContext, useEffect, useId, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
+import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import { checkoutDraftAmount, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft } from "@/components/checkout-fee-fields";
 import { waiveAppointmentFeeAction } from "@/app/(app)/appointment-settlement-actions";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
@@ -168,7 +169,7 @@ export function SessionPaymentPrepareCard({
   onSettlementRecorded,
   initialMethod,
   initialFeeDraft,
-  startEmpty = false,
+  insurance = null,
   insuranceNote = null,
   onDraftObserved,
   onWaiverSelected,
@@ -202,7 +203,7 @@ export function SessionPaymentPrepareCard({
   onSettlementRecorded?: () => void | Promise<void>;
   initialMethod?: CheckoutMethod;
   initialFeeDraft?: CheckoutFeeDraft;
-  startEmpty?: boolean;
+  insurance?: VisitInsurance;
   insuranceNote?: ReactNode;
   onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
   onWaiverSelected?: (selected: boolean) => void;
@@ -214,6 +215,8 @@ export function SessionPaymentPrepareCard({
   cancelReadyAction?: CancelReadyAction;
 }) {
   const router = useRouter();
+  const startEmpty = insurance !== null;
+  const insuredCardBlocked = insurance === "unreadable" || (startEmpty && settledMethod !== "still_owes");
   const [prepareError, setPrepareError] = useState<string | null>(null);
   const [prepareNoCharge, setPrepareNoCharge] = useState<string | null>(null);
   const [prepareBlockingReasons, setPrepareBlockingReasons] = useState<string[]>(
@@ -265,7 +268,7 @@ export function SessionPaymentPrepareCard({
   const mayCollectPayment = settledMethod === null || settledMethod === "still_owes";
   const showPrepareForm =
     eligibility.eligible && !activeAttempt && !prepareJustSucceeded && mayCollectPayment;
-  const eligibleDetails = eligibility.eligible ? eligibility : null;
+  const eligibleDetails = eligibility.eligible && !insuredCardBlocked ? eligibility : null;
 
   const presentation = decideSessionPaymentPresentation({
     attemptStatus: activeAttempt?.status ?? null,
@@ -277,7 +280,7 @@ export function SessionPaymentPrepareCard({
 
   const bookedCents = presentation.bookedAmountCents;
   const freeVisit = presentation.freeNoticeServiceName !== null;
-  const canOfferSettlement = Boolean(appointmentId && canRecordSettlement && !cardMoneyHeld && !prepareJustSucceeded && (!freeVisit || settledMethod));
+  const canOfferSettlement = Boolean(appointmentId && canRecordSettlement && !cardMoneyHeld && insurance !== "unreadable" && !prepareJustSucceeded && (!freeVisit || settledMethod));
   const offerFinishWaiver = Boolean(appointmentId && isOwner && canFinishAndWaive && !canRecordSettlement
     && !visitBilled && !settledMethod && !cardMoneyHeld && !prepareJustSucceeded && (settlementQuotedAmountCents ?? 0) > 0);
   const draftReference = presentation.prepareFormAmount?.amountCents ?? settlementQuotedAmountCents;
@@ -386,6 +389,7 @@ export function SessionPaymentPrepareCard({
     ? undefined
     : needsSavedCard
       ? "Card payment needs an authorized saved card."
+      : insuredCardBlocked ? "Use Take the client's part to charge the card."
       : "Card payment is unavailable for this visit.";
 
   return (
@@ -480,7 +484,7 @@ export function SessionPaymentPrepareCard({
           <NoCardOnFilePanel
             settledMethod={settledMethod}
             settledAmountCents={settledAmountCents}
-            quotedAmountCents={settlementQuotedAmountCents}
+            quotedAmountCents={startEmpty ? null : settlementQuotedAmountCents}
             authoritativelyFree={freeVisit}
           />
         ) : (
