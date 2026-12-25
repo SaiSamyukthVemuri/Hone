@@ -202,6 +202,16 @@ describe("Hone's own payment records become commission", () => {
     await correct(t, v, once, 50000, came, "2026-04-03T15:00:00Z");
     expect(openBook((await read(t.ownerUser, t))!).entries.map((e) => [e.on, e.amount])).toEqual([["2026-03-10", 13500], ["2026-03-20", 4500]]);
   });
+  it("OPS's example: 30%, then 50% above 100.00, and a payment of January typed as 100.00 and corrected to 90.00 in February, is 75.00 for January", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, ALL({ type: "tiers", tiers: [{ from_cents: 0, bps: 3000 }, { from_cents: 10000, bps: 5000 }] }));
+    await recorded(t, await visit(t, t.dov, "2026-01-12"), 10000, "2026-01-12T16:00:00Z");
+    const b = await visit(t, t.dov, "2026-01-20"), came = "2026-01-20T16:00:00Z";
+    await correct(t, b, await recorded(t, b, 10000, came), 9000, came, "2026-02-02T15:00:00Z");
+    const entries = openBook((await read(t.ownerUser, t))!).entries;
+    expect(entries.map((e) => [e.on, e.amount])).toEqual([["2026-01-12", 3000], ["2026-01-20", 4500]]);
+  });
   it("leaves a closed statement alone when a first payment is corrected later, and puts the difference in the next one", async () => {
     const t = await studio();
     await enable(t);
