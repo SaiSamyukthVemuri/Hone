@@ -19,6 +19,7 @@ export const PLATFORM_FEE_STATEMENT =
 export const PLATFORM_FEE_ACCEPT_LABEL = "Accept the 0.5% platform fee";
 export const PLATFORM_FEE_STARTS_NOW = "The fee starts as soon as you accept. It applies from your first treatment payment by card.";
 export const PLATFORM_FEE_ASK_SUPPORT = "Hone has to set up the fee for this studio first. Nothing was changed. Contact Hone support.";
+export const PLATFORM_FEE_CLOSED = "This fee cannot be accepted right now. Nothing was changed. Load the page again.";
 export const PLATFORM_FEE_NOT_TICKED = "Tick the box to accept the fee.";
 export const PLATFORM_FEE_OTHER_WORDING = "These words changed since you opened the page. Load the page again and read them. Nothing was saved.";
 const onThisMachine = (origin: string | undefined): boolean => /^http:\/\/localhost(:\d+)?\/?$/.test(origin ?? "");
