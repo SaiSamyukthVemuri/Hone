@@ -94,6 +94,7 @@ vi.mock("@/lib/supabase/server", () => ({
   },
 }));
 vi.mock("@/lib/commercial/owner-agreement", () => ({ ownerCanChoosePlan: async () => false, readFreeAccessNotice: async () => null }));
+vi.mock("@/lib/commercial/new-offer", () => ({ readNewOffer: async () => ({ offer: null, agreed: null, running: false }) }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     throw new Error("service-role client used by Settings layout");

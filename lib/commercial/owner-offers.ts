@@ -1,10 +1,11 @@
 import { isMissingFunction } from "@/lib/auth/invitation-choices";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
+import { parsePlanKey, type PlanKey } from "@/lib/subscriptions/plans";
 import { readStatement, type Statement } from "./statement";
 
 type Base = { studioId: string; studioName: string; invitationId: string };
-export type OpenOffer = Base & { status: "open"; agreementId: string; statement: Statement; expiresAt: string };
+export type OpenOffer = Base & { status: "open"; agreementId: string; statement: Statement; expiresAt: string; plan: PlanKey | null; paid: boolean };
 export type OwnerOffer = OpenOffer | (Base & { status: "accepted" | "expired" | "withdrawn" });
 
 type Client = { rpc: (fn: "my_studio_offers") => PromiseLike<{ data: unknown; error: unknown }> };
@@ -25,7 +26,7 @@ export async function readOwnerOffers(supabase: Client): Promise<OwnerOffer[] | 
     else {
       const statement = readStatement(row.statement);
       if (status !== "open" || !statement || typeof row.agreement_id !== "string" || typeof row.expires_at !== "string") return null;
-      offers.push({ ...base, status, statement, agreementId: row.agreement_id, expiresAt: row.expires_at });
+      offers.push({ ...base, status, statement, agreementId: row.agreement_id, expiresAt: row.expires_at, plan: parsePlanKey(row.plan), paid: row.paid === true });
     }
   }
   return offers;

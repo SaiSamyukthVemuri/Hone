@@ -7,6 +7,7 @@ import { loadStudios } from "@/lib/admin/studios";
 vi.mock("@/lib/auth/require-platform-admin", () => ({ requirePlatformAdmin: vi.fn() }));
 vi.mock("@/lib/admin/studio-list-sign-in", () => ({ loadStudioListSignIns: vi.fn() }));
 vi.mock("@/lib/admin/studios", () => ({ loadStudios: vi.fn() }));
+vi.mock("@/lib/admin/business/book-reads", () => ({ loadSample: async () => null }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 
 const page = async (params: Record<string, string> = {}) => renderToReadableStream(await StudiosPage({ searchParams: Promise.resolve(params) }));
@@ -58,6 +59,6 @@ it("names what could not be read, and shows it as unknown", async () => {
 it("a search that finds nothing offers every studio again", async () => {
   const text = await html({ q: "nobody" });
   expect(text).toContain("No studio matches");
-  expect(text).toContain("0 of 1");
+  expect(text).toContain("0 of 1 studio");
   expect(text).toContain('value="nobody"');
 });

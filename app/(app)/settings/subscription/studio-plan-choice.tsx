@@ -9,7 +9,7 @@ import { SettingsViewHeading } from "@/components/settings/view-heading";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { HONE_CONTACT } from "@/lib/commercial/statement";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
-import { parsePlanKey } from "@/lib/subscriptions/plans";
+import { parsePlanKey, PLANS, type PlanKey } from "@/lib/subscriptions/plans";
 import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
 
 const REASONS: Record<string, string> = {
@@ -30,8 +30,8 @@ const REASONS: Record<string, string> = {
 
 const contact = <a href={"mailto:" + HONE_CONTACT} className="underline underline-offset-2">{HONE_CONTACT}</a>;
 
-export function StudioPlanChoice({ studio, open, askCountry, query }: {
-  studio: { id: string; name: string }; open: boolean; askCountry: boolean; query: { plan?: string; reason?: string };
+export function StudioPlanChoice({ studio, open, askCountry, query, agreed = null }: {
+  studio: { id: string; name: string }; open: boolean; askCountry: boolean; query: { plan?: string; reason?: string }; agreed?: { plan: PlanKey; headline: string } | null;
 }) {
   const heading = <SettingsViewHeading title="Subscription">{studio.name} has no subscription.</SettingsViewHeading>;
   if (query.reason === "confirming-payment") {
@@ -49,9 +49,10 @@ export function StudioPlanChoice({ studio, open, askCountry, query }: {
     <section className="flex flex-col gap-8">
       {heading}
       {problem && <p role="alert" className="text-sm text-danger-fg">{problem}</p>}
+      {agreed && <p role="status" className="max-w-prose rounded-lg border border-line p-3 text-sm"><strong>Your agreement.</strong> {agreed.headline} Choose {PLANS[agreed.plan].label} to pay this price.</p>}
       <form action={beginStudioPlanCheckout.bind(null, studio.id)} className="grid max-w-prose gap-5">
         <input type="hidden" name="request" value={randomUUID()} />
-        <PlanChoice plan={parsePlanKey(query.plan)}>
+        <PlanChoice plan={parsePlanKey(query.plan) ?? agreed?.plan ?? null}>
           {askCountry && <StudioCountryChoice />}
           <p className="text-sm">
             The plan starts and your card is charged when you pay, also if free time is left. Your clients, team and records stay as they are.

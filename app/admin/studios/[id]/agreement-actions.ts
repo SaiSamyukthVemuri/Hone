@@ -1,9 +1,14 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { loadSample } from "@/lib/admin/business/book-reads";
+import { keepSampleState } from "@/lib/admin/sample-state";
+import { isSampleStudio, sampleOfferForm } from "@/lib/admin/studio-page";
+import { logAdminAction } from "@/lib/audit/admin-actions";
 import { AGREEMENT_COLUMNS, agreementFromRow } from "@/lib/commercial/agreement";
-import { parseStudioForm, readForm, type FieldErrors, type Offer, type StudioForm } from "@/lib/commercial/offer";
-import { commercialOperator, invitationMessage, ownersChoosePlans, runCommand, sendQueued, type Admin } from "@/lib/commercial/server";
+import { CANNOT_PAY, isPaid, parseOffer, parseStudioForm, readForm, type FieldErrors, type Offer, type StudioForm } from "@/lib/commercial/offer";
+import { cannotPay, commercialOperator, endingTarget, invitationMessage, ownersChoosePlans, runCommand, sendQueued, type Admin, type Operator } from "@/lib/commercial/server";
+import { applyOfferPrice, canSetOfferPrice, type OfferPriceResult } from "@/lib/commercial/offer-price";
 import { agreementTerms } from "@/lib/commercial/statement";
 import type { InvitationMailResult } from "@/lib/email/send-studio-invitation";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
@@ -12,7 +17,10 @@ export type ReviseOfferResult =
   | { status: "revised"; mail: InvitationMailResult | null }
   | { status: "invalid"; errors: FieldErrors }
   | { status: "needs_confirmation" | "checkout_open" | "changed" | "has_owner" | "failed" };
-export type SendOfferResult = { status: "queued"; mail: InvitationMailResult | null } | { status: "changed" | "in_progress" | "needs_confirmation" | "checkout_open" | "failed" };
+export type SendOfferResult = { status: "queued"; mail: InvitationMailResult | null } | { status: "changed" | "in_progress" | "needs_confirmation" | "checkout_open" | "cannot_pay" | "failed" };
+export type CurrentOfferResult =
+  | { status: "invalid"; errors: FieldErrors }
+  | { status: "reason" | "offered" | "no_owner" | "closed" | "access_ending" | "running_subscription" | "other_plan" | "same" | "not_here" | "failed" };
 export type WithdrawResult = { status: "withdrawn" | "not_open" | "changed" | "failed" };
 export type ExtendResult = { status: "extended" | "changed" | "not_free_until" | "not_better" | "failed" } | { status: "invalid"; field: "until" | "reason"; message: string };
 
@@ -48,6 +56,7 @@ export async function reviseOfferAction(input: { studioId: string; base: string;
   }, new Date());
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const { details, offer } = parsed.value;
+  if (cannotPay(offer, details.owner_email)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
   const terms = agreementTerms(offer, ownersChoosePlans());
   const message = input.send === true
     ? invitationMessage({ studioId: input.studioId, studioName: studio.name, ownerFirstName: details.owner_first_name, ownerEmail: details.owner_email, statement: terms.statement })
@@ -67,6 +76,7 @@ export async function sendOfferAction(input: { studioId: string; agreementId: st
   if (!valid(input.studioId, input.agreementId, ...(input.after === null ? [] : [input.after]))) return { status: "failed" };
   const [current, agreement] = await Promise.all([readStudio(operator.admin, input.studioId), readAgreement(operator.admin, input.studioId, input.agreementId)]);
   if (!current || !agreement) return { status: "failed" };
+  if (cannotPay(agreement, current.studio.owner_email)) return { status: "cannot_pay" };
   const answer = await runCommand(operator, "send_studio_offer", {
     p_studio: input.studioId, p_agreement: input.agreementId, p_after_message: input.after, p_second_studio: input.secondStudio === true,
     p_message: invitationMessage({ studioId: input.studioId, studioName: current.studio.name, ownerFirstName: current.account.owner_first_name, ownerEmail: current.studio.owner_email.trim().toLowerCase(), statement: agreement.statement }),
@@ -83,6 +93,70 @@ export async function withdrawInvitationAction(studioId: string, agreementId: st
   const answer = await runCommand(operator, "withdraw_studio_invitation", { p_studio: studioId, p_agreement: agreementId }, { action: "studio_invitation_withdrawn", id: studioId });
   done(studioId);
   return { status: pick(answer.status, ["withdrawn", "not_open", "changed"]) };
+}
+
+async function offerToSample(operator: Operator, studioId: string, form: StudioForm, reason: string): Promise<CurrentOfferResult> {
+  const sample = await loadSample();
+  const own = sample && sampleOfferForm(sample, studioId);
+  if (!own) return { status: "failed" };
+  if (sample.states[studioId]?.closure) return { status: "closed" };
+  const parsed = parseOffer(readForm(form), "America/Toronto", new Date());
+  if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
+  if (own.subscriber && !isPaid(parsed.offer.arrangement)) return { status: "running_subscription" };
+  if (own.subscriber && parsed.offer.plan !== own.form.plan) return { status: "other_plan" };
+  const kept = await keepSampleState(operator, sample, studioId, "studio_offer_made", { offer: { ...parsed.offer, reason, at: new Date().toISOString(), by: operator.email } });
+  done(studioId);
+  return { status: kept ? "offered" : "failed" };
+}
+
+// Constraint: the studio keeps what it has until its own owner accepts the new offer in Hone.
+export async function offerToCurrentOwnerAction(input: { studioId: string; form: StudioForm; reason: string }): Promise<CurrentOfferResult> {
+  const operator = await commercialOperator("studio_offer_made", input.studioId);
+  const reason = typeof input.reason === "string" ? input.reason.trim() : "";
+  if (reason.length < 1 || reason.length > 500) return { status: "reason" };
+  if (isSampleStudio(input.studioId)) return offerToSample(operator, input.studioId, input.form, reason);
+  if (!valid(input.studioId)) return { status: "failed" };
+  const [owner, subscriptions] = await Promise.all([
+    endingTarget(operator.admin, input.studioId).catch(() => "unread" as const),
+    operator.admin.rpc("hone_studio_subscriptions", { p_studio: input.studioId }),
+  ]);
+  if (owner === "unread" || subscriptions.error) return { status: "failed" };
+  if (!owner) return { status: "no_owner" };
+  const parsed = parseOffer(readForm(input.form), owner.timezone, new Date());
+  if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
+  const runs = ((subscriptions.data ?? []) as { canceled_at: string | null }[]).some((row) => !row.canceled_at);
+  if (runs && isPaid(parsed.offer.arrangement) && !canSetOfferPrice()) return { status: "not_here" };
+  if (!runs && cannotPay(parsed.offer, owner.ownerEmail)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
+  const answer = await runCommand(operator, "offer_to_current_owner", {
+    p_studio: input.studioId, p_terms: agreementTerms(parsed.offer, ownersChoosePlans(), runs ? "subscriber" : "current"), p_reason: reason,
+  }, { action: "studio_offer_made", id: input.studioId });
+  done(input.studioId);
+  if (answer.status === "free_through_past") return { status: "invalid", errors: { freeThrough: "The last free day cannot be in the past." } };
+  return { status: pick(answer.status, ["offered", "no_owner", "closed", "access_ending", "running_subscription", "other_plan", "same"]) };
+}
+
+export async function withdrawCurrentOfferAction(studioId: string, agreementId: string): Promise<{ status: "withdrawn" | "changed" | "failed" }> {
+  const operator = await commercialOperator("studio_offer_withdrawn", studioId);
+  if (isSampleStudio(studioId)) {
+    const sample = await loadSample();
+    if (!sample?.states[studioId]?.offer) return { status: "changed" };
+    const kept = await keepSampleState(operator, sample, studioId, "studio_offer_withdrawn", { offer: null });
+    done(studioId);
+    return { status: kept ? "withdrawn" : "failed" };
+  }
+  if (!valid(studioId, agreementId)) return { status: "failed" };
+  const answer = await runCommand(operator, "withdraw_current_offer", { p_studio: studioId, p_agreement: agreementId }, { action: "studio_offer_withdrawn", id: studioId });
+  done(studioId);
+  return { status: pick(answer.status, ["withdrawn", "changed"]) };
+}
+
+export async function retryOfferPriceAction(studioId: string): Promise<{ status: OfferPriceResult }> {
+  const operator = await commercialOperator("studio_offer_price_retried", studioId);
+  if (!valid(studioId)) return { status: "unsure" };
+  const status = await applyOfferPrice(operator.admin, studioId);
+  await logAdminAction({ actorUserId: operator.id, actorEmail: operator.email, action: "studio_offer_price_retried", targetType: "studio", targetId: studioId, outcome: status === "applied" ? "succeeded" : "failed" });
+  done(studioId);
+  return { status };
 }
 
 // Constraint: free time only ever gets longer here.

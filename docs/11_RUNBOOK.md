@@ -344,11 +344,31 @@ the subscription by itself.** Every step is by hand, and every write to producti
    void it if the owner does not owe it. A studio without a Hone subscription has no customer there: write that down and go on.
 4. **Verify.** Stripe shows the subscription as Canceled with no next invoice. Hone receives `customer.subscription.deleted` and shows Canceled. A
    cancellation made in Stripe on request sends no Hone email, so the owner's confirmation in step 6 is by hand.
-5. **End access.** There is no screen for this. Prepare one reviewed database change for that studio (memberships, open invitations, public
-   booking, reminders still to be sent) and get it approved. Delete nothing.
+5. **End access.** In Admin, open the studio and archive it (migration `0632`). That ends every sign-in, the booking page and messages to clients.
+   Without `0632` there is no screen for this: prepare one reviewed database change and get it approved. Delete nothing.
 6. **Confirm** to the owner by email: the closing day, that the subscription is cancelled, and that a copy of the records can be requested for 30 days.
 7. **A request for records in those 30 days** passes the same check as step 1. What can be deleted later depends on the record-keeping duties; promise no deletion day.
 8. **One month later**, look once more in Stripe: there must be no new invoice for that customer.
+
+## Hone's own figures in Admin
+
+Overview, Revenue, Subscriptions, Taxes and Studio users share one set of definitions (`lib/admin/business/definitions.ts`). Each page explains its figures under **How these figures are counted**. Migrations `0630` and `0631` must be applied.
+
+1. After each deployment that starts using them, press **Compare with Stripe** once on Overview. It reads the paid invoices, refunds, disputes and fees of Hone's own subscriptions, changes nothing at Stripe, and adds only what is missing. Until then the pages say Unknown, never zero.
+2. After that the billing webhook keeps the record. Its endpoint at Stripe needs these events besides the ones it has: `refund.created`, `refund.updated`, `refund.failed`, `charge.dispute.funds_withdrawn`, `charge.dispute.funds_reinstated`. A comparison also finds what the webhook missed, up to 120 days back from the last good one. It looks at the day an invoice was made, so an older invoice that is paid later comes only through the webhook.
+3. **Sample data** exists only where `KAPPA_OWNER_ACCEPTANCE` is `true`. Its rows live in `hone_sample_rows` and never enter a real figure. **Load the sample data** and **Remove the sample data** touch that table only.
+4. Reviewing an invoice or a registration writes a note for the operator. It changes nothing at Stripe and starts no tax collection.
+
+
+## Suspending or archiving a studio, and problems in Operations
+
+Migrations `0632` to `0635` must be applied.
+
+1. **Suspend** and **Archive** on a studio's page end access for everyone in it at once, and stop its booking page and its messages to clients. Booked visits and records stay. **Give access back** lets the same people in again.
+2. **Pause billing** changes the subscription at Stripe. If Stripe does not answer, the page says so. Read the state at Stripe before you press again.
+3. **Ask for deletion** records a request that a second administrator has to approve. Hone deletes nothing by itself.
+4. In **Operations**, closing a problem needs a note and closes only the alerts you saw. A new alert opens it again. **Send receipt again** sends an email only. It never charges.
+
 
 ## Telling owners about new Terms
 

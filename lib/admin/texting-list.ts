@@ -1,0 +1,39 @@
+import type { StatusTone } from "@/components/ui/status-pill";
+import { displayTextNumber, textingOverview, type TextingFacts, type TextingState } from "@/lib/sms/texting-overview";
+
+export type TextingGroup = "ready" | "waiting" | "trouble" | "off";
+// Constraint: the state comes from the owner's own texting page, so Hone and the owner never read two answers.
+const STATES: Record<TextingState, readonly [TextingGroup, string]> = {
+  active: ["ready", "Sending"],
+  practice: ["ready", "Practice only"],
+  messages_off: ["off", "All texts switched off by the studio"],
+  not_live_yet: ["off", "Approved, sending is not switched on here"],
+  not_set_up: ["off", "Not set up"],
+  setting_up: ["waiting", "Number being set up"],
+  details_needed: ["waiting", "Owner has to finish the details"],
+  waiting_for_approval: ["waiting", "Waiting for approval"],
+  setup_stopped: ["trouble", "Setup stopped"],
+  changes_needed: ["trouble", "Carrier asked for changes"],
+  declined: ["trouble", "Request declined"],
+  suspended: ["trouble", "Suspended by the carrier"],
+  paused: ["trouble", "Paused by Hone"],
+  unavailable: ["trouble", "Could not be read"],
+};
+export const TONES: Record<TextingGroup, StatusTone> = { ready: "success", waiting: "warning", trouble: "danger", off: "neutral" };
+const COUNTRY = { CA: "Canada", US: "United States", missing: "Not known", read_failed: "Not known" } as const;
+
+export type TextingRow = { studioId: string; studio: string; country: "CA" | "US" | null; place: string; number: string | null; own: boolean; group: TextingGroup; label: string; reason: string | null };
+export function textingRow(studioId: string, studio: string, facts: TextingFacts): TextingRow {
+  const standing = textingOverview(facts);
+  const [group, label] = STATES[standing.state];
+  const phone = standing.sendingFrom?.phone ?? (facts.sender !== "unreadable" ? facts.sender?.phoneNumber : null) ?? null;
+  const reason = standing.state === "declined" && facts.shared.kind === "declined" ? facts.shared.reason : standing.state === "changes_needed" ? facts.carrierReason : null;
+  return {
+    studioId, studio, country: facts.country === "CA" || facts.country === "US" ? facts.country : null, place: COUNTRY[facts.country],
+    number: phone ? displayTextNumber(phone) : null, own: standing.sendingFrom ? standing.sendingFrom.kind === "own" : phone !== null, group, label, reason,
+  };
+}
+const ORDER: readonly TextingGroup[] = ["trouble", "waiting", "ready", "off"];
+export const sortRows = (rows: readonly TextingRow[]) => [...rows].sort((a, b) => ORDER.indexOf(a.group) - ORDER.indexOf(b.group) || a.studio.localeCompare(b.studio));
+
+export type AnsweredRequest = { id: string; studioId: string; studio: string; approved: boolean; at: string; reason: string | null };

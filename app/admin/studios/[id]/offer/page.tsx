@@ -1,40 +1,55 @@
 import { notFound, redirect } from "next/navigation";
-import { PageHeader } from "@/components/ui/page-header";
+import { Notice } from "@/components/admin/kit";
+import { loadSample } from "@/lib/admin/business/book-reads";
+import { isSampleStudio, sampleOfferForm } from "@/lib/admin/studio-page";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { EMPTY_FORM, offerFields, type StudioForm } from "@/lib/commercial/offer";
-import { loadStudioCommercial, ownersChoosePlans } from "@/lib/commercial/server";
+import { canSetOfferPrice } from "@/lib/commercial/offer-price";
+import { loadStudioCommercial, ownersChoosePlans, paidOffersOpen } from "@/lib/commercial/server";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
-import { OfferWizard } from "../../offer-wizard";
+import { OfferWizard, type WizardMode } from "../../offer-wizard";
 import { wizardZones } from "../../wizard-zones";
 
 export const dynamic = "force-dynamic";
-export const metadata = { title: "Change the offer · Admin", robots: { index: false, follow: false } };
+export const metadata = { title: "Change offer · Admin", robots: { index: false, follow: false } };
+
+const ALL = { standard: true, dollar: true };
 
 export default async function ChangeOfferPage({ params }: { params: Promise<{ id: string }> }) {
   await requirePlatformAdmin();
   const { id } = await params;
+  const shared = { title: "Change offer", origin: getRequiredAppOrigin(), zones: wizardZones(), planPage: ownersChoosePlans() };
+  if (isSampleStudio(id)) {
+    const sample = await loadSample();
+    const own = sample && sampleOfferForm(sample, id);
+    if (!own) notFound();
+    return <OfferWizard {...shared} mode={{ kind: "current", studioId: id, subscriber: own.subscriber }} initial={own.form} payable={ALL} frontDesk="available" />;
+  }
   if (!STUDIO_ID_SHAPE.test(id)) notFound();
-  const [{ data: studio }, commercial] = await Promise.all([
+  const [{ data: studio, error }, commercial] = await Promise.all([
     createAdminClient().from("studios").select("name, slug, timezone, owner_email").eq("id", id).maybeSingle(),
     loadStudioCommercial(id),
   ]);
+  if (error || !commercial) return <Notice tone="danger" title="The agreement of this studio could not be read">Load the page again before you change anything.</Notice>;
   if (!studio) notFound();
-  const open = commercial?.open;
-  const account = commercial?.account;
-  if (!open || !account || commercial.inForce) redirect(`/admin/studios/${id}`);
-
-  const initial: StudioForm = {
-    ...EMPTY_FORM, name: studio.name, slug: studio.slug ?? "", timezone: studio.timezone, ownerEmail: studio.owner_email, ownerFirstName: account.firstName,
-    ownerLastName: account.lastName, ownerPhone: account.phone ?? "", country: account.country, region: account.region, expectedGoLive: account.expectedGoLive ?? "",
-    acquisitionSource: account.source ?? "", internalNotes: account.notes ?? "", ...offerFields(open),
+  const { open, account, waiting, inForce, paidPlan } = commercial;
+  const known: StudioForm = {
+    ...EMPTY_FORM, name: studio.name, slug: studio.slug ?? "", timezone: studio.timezone, ownerEmail: studio.owner_email, ownerFirstName: account?.firstName ?? "",
+    ownerLastName: account?.lastName ?? "", ownerPhone: account?.phone ?? "", country: account?.country ?? "", region: account?.region ?? "", expectedGoLive: account?.expectedGoLive ?? "",
+    acquisitionSource: account?.source ?? "", internalNotes: account?.notes ?? "",
   };
-  return (
-    <div className="flex flex-col gap-6">
-      <PageHeader title="Change the offer" description={`${studio.name}. The offer the owner has now stops working when you save this one.`} />
-      <OfferWizard mode={{ kind: "revise", studioId: id, base: open.id }} initial={initial} origin={getRequiredAppOrigin()} zones={wizardZones()} planPage={ownersChoosePlans()} frontDesk={await readReceptionistInvites(id)} />
-    </div>
-  );
+  const frontDesk = await readReceptionistInvites(id);
+  if (open) {
+    if (!account) redirect(`/admin/studios/${id}`);
+    return <OfferWizard {...shared} mode={{ kind: "revise", studioId: id, base: open.id }} initial={{ ...known, ...offerFields(open) }} payable={paidOffersOpen()} frontDesk={frontDesk} />;
+  }
+  const mode: WizardMode = { kind: "current", studioId: id, subscriber: paidPlan !== null };
+  const start = waiting ?? inForce;
+  const initial = paidPlan
+    ? { ...known, plan: paidPlan, arrangement: "one_dollar", duration: "ongoing", ...(waiting?.plan === paidPlan ? offerFields(waiting) : {}) }
+    : { ...known, ...(start ? offerFields(start) : {}) };
+  return <OfferWizard {...shared} mode={mode} initial={initial} payable={paidPlan ? (canSetOfferPrice() ? ALL : { standard: false, dollar: false }) : paidOffersOpen()} frontDesk={frontDesk} />;
 }

@@ -103,8 +103,8 @@ it("keeps unsubscribed studios and disabled or unauthorized sessions out", async
   expect(await nav("owner")).toEqual({ items: [], reachable: [] });
   await expect(page()).rejects.toThrow("404");
   await expect(updateBillingCard(studio.id)).rejects.toThrow("redirect /settings");
-  // Only whether free access ends is read, and no billing record.
-  expect(new Set(h.rpc.mock.calls.map(([fn]) => fn))).toEqual(new Set(["my_hone_agreement", "my_access_ending"]));
+  // Only the agreement, an offer to answer and the end of free access are read, and no billing record.
+  expect(new Set(h.rpc.mock.calls.map(([fn]) => fn))).toEqual(new Set(["my_hone_agreement", "my_access_ending", "my_new_offer"]));
   expect(h.portal).not.toHaveBeenCalled();
   expect(h.invoice).not.toHaveBeenCalled();
 });

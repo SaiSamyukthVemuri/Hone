@@ -44,8 +44,9 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@supabase/ssr", () => ({ createServerClient: h.createServerClient }));
 vi.mock("next/headers", () => ({ cookies: h.cookies }));
-// Only the client router is stubbed (buttons on the pages ask for it); redirect and notFound, the refusals under test, stay real.
-vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({}) }));
+vi.mock("next/font/local", () => ({ default: () => ({ variable: "" }) }));
+// Only the client router and its path are stubbed (buttons and filters on the pages ask for them); redirect and notFound, the refusals under test, stay real.
+vi.mock("next/navigation", async (original) => ({ ...(await original<typeof import("next/navigation")>()), useRouter: () => ({}), usePathname: () => "/admin" }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminConstructions += 1;
@@ -81,7 +82,7 @@ const OPEN_OFFER = {
 // fields, so any privileged read that reached a response body would show it.
 function privilegedRow(table: string): Record<string, unknown> {
   const now = new Date("2026-10-24T00:00:00Z").toISOString();
-  const own: Record<string, unknown> = table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent", recipient: "owner@studio.test" }
+  const own: Record<string, unknown> = table === "studios" ? { id: OPEN_OFFER.studio_id, timezone: "America/Toronto" } : table === "hone_studio_agreements" ? OPEN_OFFER : table === "hone_studio_messages" ? { state: "sent", recipient: "owner@studio.test" }
     : table === "hone_access_endings" ? { last_day: "2027-04-30", ends_at: "2027-05-01T07:00:00Z", hone_studio_messages: { state: "sent", recipient: "owner@studio.test" } } : {};
   return {
     id: `${PRIVILEGED}-${table}`,
@@ -93,6 +94,7 @@ function privilegedRow(table: string): Record<string, unknown> {
     name: PRIVILEGED,
     slug: PRIVILEGED,
     owner_email: `${PRIVILEGED}@studio.test`,
+    email: `${PRIVILEGED}@lead.test`,
     actor_email: `${PRIVILEGED}@platform.test`,
     target_type: PRIVILEGED,
     action: PRIVILEGED,
@@ -106,6 +108,15 @@ function privilegedRow(table: string): Record<string, unknown> {
     safe_details: {},
     metadata: {},
     resolved_at: null,
+    ok: true,
+    covers_from: now,
+    finished_at: now,
+    changed_at: now,
+    reviewed_at: now,
+    country: "CA",
+    region: null,
+    registration_number: PRIVILEGED,
+    effective_on: "2026-10-24",
     sms_display_name: PRIVILEGED,
     sms_help_contact: PRIVILEGED,
     ...own,
@@ -136,7 +147,7 @@ function privilegedClient() {
   const waiting = { state: "awaiting_approval", request_id: `${PRIVILEGED}-request`, requested_at: "2026-10-24T00:00:00Z" };
   const schedule = { status: "open", ends_at: "2099-01-01T00:00:00Z", timezone: "UTC", data: { rows: [{ starts_at: "2026-10-24T00:00:00Z", ends_at: "2026-10-24T01:00:00Z", status: "confirmed", practitioner: PRIVILEGED, service: PRIVILEGED }] } };
   const studios = [{ id: STUDIO_B, name: PRIVILEGED, arrangement: null, invited: false, owners: [] }];
-  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], open_support_part: schedule, terms_notice_studios: studios };
+  const answers: Record<string, unknown> = { studio_sms_shared_number_state: waiting, hone_support_history: [], hone_support_overview: { counts: {}, rows: [] }, hone_texting_records: { senders: [], requests: [] }, open_support_part: schedule, terms_notice_studios: studios };
   return { from, rpc: (fn: string) => (h.tables.push("rpc:" + fn), Promise.resolve({ data: answers[fn] ?? null, error: null })) };
 }
 
@@ -222,7 +233,7 @@ const PAGES: PageCase[] = [
   {
     path: "/admin",
     load: () => import("@/app/admin/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
@@ -240,7 +251,7 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/subscriptions",
     load: () => import("@/app/admin/subscriptions/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
@@ -258,13 +269,13 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/ops-alerts",
     load: () => import("@/app/admin/ops-alerts/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
     path: "/admin/revenue",
     load: () => import("@/app/admin/revenue/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
@@ -276,6 +287,12 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/terms-notice",
     load: () => import("@/app/admin/terms-notice/page") as never,
+    props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/support-access",
+    load: () => import("@/app/admin/support-access/page") as never,
     props: () => ({}),
     refusal: "not-found",
   },
@@ -336,7 +353,25 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/taxes",
     load: () => import("@/app/admin/taxes/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/invoices",
+    load: () => import("@/app/admin/taxes/invoices/page") as never,
     props: () => ({}),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/taxes/registration",
+    load: () => import("@/app/admin/taxes/registration/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
+    refusal: "not-found",
+  },
+  {
+    path: "/admin/users",
+    load: () => import("@/app/admin/users/page") as never,
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {

@@ -68,7 +68,7 @@ describe("data privacy: NO client-level clinical data in the console", () => {
     expect(PAGE_CODE).not.toMatch(/\btoken\b|audit_event|\.from\("[^"]*audit/i);
   });
   it("the Overview only counts what waits: no payment, alert or lead row leaves the database", () => {
-    for (const table of ["ops_alerts", "payment_charge_attempts", "demo_requests", "platform_lead_alerts"]) {
+    for (const table of ["payment_charge_attempts", "demo_requests", "platform_lead_alerts"]) {
       expect(COUNTS).toMatch(new RegExp(`from\\("${table}"\\)\\.select\\("id", \\{ count: "exact", head: true \\}\\)`));
     }
     expect(COUNTS).not.toMatch(/\.(insert|update|upsert|delete)\(/);

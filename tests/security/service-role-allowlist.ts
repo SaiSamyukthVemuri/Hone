@@ -56,6 +56,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "claim_hone_subscription_change",
   },
   {
+    path: "app/(app)/settings/subscription/offer-actions.ts",
+    purpose: "Accept Hone's new offer for the signed-in owner's own studio.",
+    why: "accept_current_offer is service-only. The action takes the user from the session, checks that they own the selected studio and that the offer is the one on screen, and the command checks owner, studio and version again.",
+    scopeGuard: "studio.id !== studioId",
+  },
+  {
     path: "app/(app)/settings/subscription/actions.ts",
     purpose: "Reserve a replacement subscription for a canceled studio.",
     why: "The server verifies the selected studio and active owner. The service-only claim checks the original billing owner again and rotates an expired intent only after checking its session at Stripe.",
@@ -607,15 +613,39 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "admin_action_events",
   },
   {
-    path: "app/admin/ops-alerts/actions.ts",
-    purpose: "Operator-only admin console surface.",
-    why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
-    scopeGuard: "isAdmin",
+    path: "lib/commercial/closed-studio.ts",
+    purpose: "The name of the studio that Hone closed, for the page a person of its team sees after signing in.",
+    why: "The person has no active place, so no policy lets them read the studio. The page passes the id of the signed-in person from auth.getUser, the command answers one name only for a studio whose team list holds that id, and it writes nothing.",
+    scopeGuard: "closed_studio_of_person",
+  },
+  {
+    path: "app/admin/business-actions.ts",
+    purpose: "Operator-only: load or remove the sample of the Kappa test site, and compare Hone's money record with Stripe.",
+    why: "No practitioner session; the tables have no client grant. Each action calls requirePlatformAdmin before the service client exists. The sample actions are also refused unless the server runs as the Kappa test site, and touch only hone_sample_rows. The comparison reads Hone's own Stripe account and only adds facts. All are written to the operator audit log.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/book-reads.ts",
+    purpose: "Operator-only figures of Hone's own business: subscription money and tax, Hone's fee, the history of subscriptions, and how many people use Hone.",
+    why: "Cross-studio by design. It calls the platform admin check before the service client exists. It selects the fee and never the treatment amount, counts people by id without a name or an address, reads no client and no visit, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/tax-review-reads.ts",
+    purpose: "Operator-only: paid subscription invoices without tax, and what the operator recorded about them and about Hone's own tax registrations.",
+    why: "Hone's own billing records, which have no client grant. It calls the platform admin check before the service client exists, reads no client of a studio, and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "app/admin/taxes/review-actions.ts",
+    purpose: "Operator-only: record what the operator found about an invoice without tax or about a tax registration of Hone.",
+    why: "The review tables have no client grant. Each action calls requirePlatformAdmin first, accepts only an invoice of the list or a known place, adds one row and an operator audit line without the registration number, and never calls Stripe. In the sample it writes only to hone_sample_rows.",
+    scopeGuard: "requirePlatformAdmin",
   },
   {
     path: "app/admin/revenue/page.tsx",
-    purpose: "Admin: the Hone platform fee taken and returned, by currency, studio and month.",
-    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It selects the fee, never the treatment amount, and writes nothing.",
+    purpose: "Admin: who is exempt from Hone's platform fee. The figures come from lib/admin/business.",
+    why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It writes nothing.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
@@ -687,7 +717,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/admin/leads/page.tsx",
     purpose: "Operator-only list of demo requests, early-access signups and the state of their alert emails.",
-    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read.",
+    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read. It also reads studio names and owner emails, to say which leads became studios.",
     scopeGuard: "requirePlatformAdmin",
   },
   {
@@ -715,6 +745,30 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "requirePlatformAdmin",
   },
   {
+    path: "lib/admin/texting-reads.ts",
+    purpose: "Operator-only texting state of each studio that started: its number, carrier state and answered requests.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. The sender rows come from a service-role-only read command without provider ids. No client, consent or message is selected, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/business/card-volume.ts",
+    purpose: "Operator-only total of card payments that studios took through Hone in a period, per currency.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. Only totals leave the database: no studio, client, visit or payment is named, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/support-reads.ts",
+    purpose: "Operator-only list of support access over all studios.",
+    why: "Cross-studio by design. The platform admin check runs before the service client exists. The support tables have no grant, so a service-role-only read command answers. It opens no part of a studio and writes nothing.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/issue-reads.ts",
+    purpose: "Operator-only Operations: open and closed alerts, the history of closed groups, and the state of a receipt email.",
+    why: "Cross-studio by design. Every read calls the platform admin check before the service client exists. No client, amount or card is selected, and nothing is written.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
     path: "lib/admin/attention-reads.ts",
     purpose: "Operator-only Overview: how many alerts, stuck payments, failed emails and demo requests wait.",
     why: "Cross-studio by design. It calls the platform admin check before the service client exists, reads counts without rows, and writes nothing.",
@@ -730,6 +784,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/admin/studios/[id]/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/studio-page-reads.ts",
+    purpose: "Operator-only facts of one studio: its team, its suspension, its pause, its deletion request and what a decision would touch.",
+    why: "The four tables of 0632 have no browser access, and hone_studio_impact is service-role only. The loader calls requirePlatformAdmin before a client exists. It returns counts, never a client or a chart.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

@@ -2,8 +2,8 @@
 
 import { revalidatePath } from "next/cache";
 import { captureServerEvent } from "@/lib/analytics/server";
-import { parseStudioForm, readForm, type FieldErrors, type StudioForm } from "@/lib/commercial/offer";
-import { commercialOperator, invitationMessage, ownersChoosePlans, runCommand, sendQueued } from "@/lib/commercial/server";
+import { CANNOT_PAY, parseStudioForm, readForm, type FieldErrors, type StudioForm } from "@/lib/commercial/offer";
+import { cannotPay, commercialOperator, invitationMessage, ownersChoosePlans, runCommand, sendQueued } from "@/lib/commercial/server";
 import { agreementTerms } from "@/lib/commercial/statement";
 import type { InvitationMailResult } from "@/lib/email/send-studio-invitation";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
@@ -43,6 +43,7 @@ export async function createStudioAction(input: { draftId: string; revision: num
   const parsed = parseStudioForm(form, new Date());
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const { details, offer } = parsed.value;
+  if (cannotPay(offer, details.owner_email)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
   const terms = agreementTerms(offer, ownersChoosePlans());
   const message = input.send === true
     ? invitationMessage({ studioId: input.draftId, studioName: details.name, ownerFirstName: details.owner_first_name, ownerEmail: details.owner_email, statement: terms.statement })
@@ -61,7 +62,7 @@ export async function createStudioAction(input: { draftId: string; revision: num
     case "already_created": return { status: "already_created", studioId: String(answer.studio_id) };
     case "needs_confirmation":
     case "checkout_open": return { status: answer.status, revision: Number(answer.revision) };
-    case "slug_taken": return { status: "invalid", errors: { slug: "Another studio uses this booking address." }, revision: Number(answer.revision) };
+    case "slug_taken": return { status: "invalid", errors: { slug: "Another studio uses this booking link." }, revision: Number(answer.revision) };
     case "free_through_past": return { status: "invalid", errors: { freeThrough: "The last free day cannot be in the past." } };
     case "changed":
     case "discarded": return { status: answer.status };

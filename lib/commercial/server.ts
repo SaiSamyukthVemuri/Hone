@@ -7,19 +7,19 @@ import { deliverStudioMessage, studioMailDeps, studioInvitationPayload, type Inv
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createClient } from "@/lib/supabase/server";
-import { checkoutAllowedFor, parsePlanKey, type PlanKey } from "@/lib/subscriptions/plans";
+import { acceptanceListActive, billingRuntimeEnabled, checkoutAllowedFor, parsePlanKey, type PlanKey } from "@/lib/subscriptions/plans";
 import { ENDING_COLUMNS, endingFromRow, endingState, type AccessEnding, type EndingState } from "./access-ending";
 import { AGREEMENT_COLUMNS, agreementFromRow, MESSAGE_COLUMNS, messageFromRow, studioClass, type Agreement, type Canceled, type StudioClass, type StudioMessage } from "./agreement";
-import { readForm, type StudioForm } from "./offer";
+import { isPaid, readForm, type Offer, type StudioForm } from "./offer";
 import type { Statement } from "./statement";
 
 export type Admin = ReturnType<typeof createAdminClient>;
 export type Operator = { admin: Admin; id: string; email: string };
 
-export async function commercialOperator(action: string, targetId: string | null): Promise<Operator> {
+export async function commercialOperator(action: string, targetId: string | null, targetType = "studio"): Promise<Operator> {
   const { data: { user } } = await (await createClient()).auth.getUser();
   if (!user?.email || !isAdmin(user)) {
-    await logAdminAction({ actorUserId: user?.id ?? null, actorEmail: user?.email ?? null, action, targetType: "studio", targetId, outcome: "blocked" });
+    await logAdminAction({ actorUserId: user?.id ?? null, actorEmail: user?.email ?? null, action, targetType, targetId, outcome: "blocked" });
     throw new Error("Not authorized.");
   }
   return { admin: createAdminClient(), id: user.id, email: user.email };
@@ -27,18 +27,31 @@ export async function commercialOperator(action: string, targetId: string | null
 
 export type CommandAnswer = Record<string, unknown> & { status: string };
 
-export async function runCommand(operator: Operator, fn: string, args: Record<string, unknown>, target: { action: string; id: string }): Promise<CommandAnswer> {
+export async function runCommand(operator: Operator, fn: string, args: Record<string, unknown>, target: { action: string; id: string; type?: string }): Promise<CommandAnswer> {
   const { data, error } = await operator.admin.rpc(fn, { ...args, p_actor: operator.id, p_actor_email: operator.email });
   const answer = typeof data === "string" ? { status: data } : (data as CommandAnswer | null);
   if (!error && answer && typeof answer.status === "string") return answer;
   console.error(JSON.stringify({ event: "commercial_command_failed", command: fn, code: dbErrorCode(error), timestamp: new Date().toISOString() }));
-  await logAdminAction({ actorUserId: operator.id, actorEmail: operator.email, action: target.action, targetType: "studio", targetId: target.id, outcome: "failed", metadata: { reason: "command_failed" } });
+  await logAdminAction({ actorUserId: operator.id, actorEmail: operator.email, action: target.action, targetType: target.type ?? "studio", targetId: target.id, outcome: "failed", metadata: { reason: "command_failed" } });
   return { status: (error?.message ?? "").includes("free_through_past") ? "free_through_past" : "failed" };
 }
 
 // Constraint: an offer names the page for choosing a plan only while it is open to every owner.
 export function ownersChoosePlans(): boolean {
   return checkoutAllowedFor(process.env, null);
+}
+
+// Constraint: true only once the checkout reads hone_accepted_offer. Before that it would charge the full price.
+export const CHECKOUT_KNOWS_OFFERS = false;
+export type Payable = { standard: boolean; dollar: boolean };
+const payable = (open: boolean): Payable => ({ standard: open, dollar: open && CHECKOUT_KNOWS_OFFERS });
+export const paidOffersOpen = (): Payable => payable(billingRuntimeEnabled(process.env) && (ownersChoosePlans() || acceptanceListActive(process.env)));
+
+// Constraint: a price is offered only to an owner who can really pay it.
+export function cannotPay({ arrangement }: Pick<Offer, "arrangement">, email: string): boolean {
+  if (!isPaid(arrangement)) return false;
+  const can = payable(billingRuntimeEnabled(process.env) && checkoutAllowedFor(process.env, email));
+  return !(arrangement === "one_dollar" ? can.dollar : can.standard);
 }
 
 export function invitationMessage(input: { studioId: string; studioName: string; ownerFirstName: string; ownerEmail: string; statement: Statement }) {
@@ -90,6 +103,7 @@ export type StudioCommercial = {
   canceled: Canceled;
   inForce: Agreement | null;
   open: Agreement | null;
+  waiting: Agreement | null;
   history: Agreement[];
   messages: StudioMessage[];
   account: StudioAccount | null;
@@ -105,7 +119,15 @@ function subscriptionOf(row: SubscriptionRow | undefined): Pick<StudioCommercial
 
 // Constraint: internal, grandfathered and agreed free time are never offered an end.
 export function canEndAccess(c: StudioCommercial | null): boolean {
-  return Boolean(c && !c.paidPlan && !c.canceled && !c.open && !c.ending && (!c.inForce || c.inForce.arrangement === "complimentary"));
+  return Boolean(c && !c.paidPlan && !c.canceled && !c.open && !c.waiting && !c.ending && (!c.inForce || c.inForce.arrangement === "complimentary"));
+}
+
+const unanswered = (row: Agreement) => row.state === "draft" || row.state === "sent";
+// Constraint: with an active owner, an unanswered offer changes nothing yet and is not an invitation.
+async function ownersOf(admin: Admin, studioIds: string[]): Promise<Set<string>> {
+  if (studioIds.length === 0) return new Set();
+  const rows = mustRead(await admin.from("practitioners").select("studio_id").in("studio_id", studioIds).eq("role", "owner").eq("active", true)) as { studio_id: string }[] | null;
+  return new Set((rows ?? []).map((row) => row.studio_id));
 }
 
 const ENDING_READ = `${ENDING_COLUMNS}, hone_studio_messages(${MESSAGE_COLUMNS})`;
@@ -120,13 +142,14 @@ export async function loadStudioCommercial(studioId: string): Promise<StudioComm
   await requirePlatformAdmin();
   const admin = createAdminClient();
   try {
-    const [subscriptions, agreements, messages, account, invitation, ending] = await Promise.all([
+    const [subscriptions, agreements, messages, account, invitation, ending, owners] = await Promise.all([
       admin.rpc("hone_studio_subscriptions", { p_studio: studioId }),
       admin.from("hone_studio_agreements").select(AGREEMENT_COLUMNS).eq("studio_id", studioId).order("version", { ascending: false }),
       admin.from("hone_studio_messages").select(MESSAGE_COLUMNS).eq("studio_id", studioId).eq("kind", "invitation").order("created_at", { ascending: false }).order("id", { ascending: false }).limit(20),
       admin.from("hone_studio_accounts").select("owner_first_name, owner_last_name, owner_phone, business_country, region, expected_go_live, acquisition_source, internal_notes").eq("studio_id", studioId).maybeSingle(),
       admin.from("pending_invitations").select("expires_at").eq("studio_id", studioId).eq("role", "owner").eq("status", "pending").gt("expires_at", new Date().toISOString()).limit(1).maybeSingle(),
       admin.from("hone_access_endings").select(ENDING_READ).eq("studio_id", studioId).is("withdrawn_at", null).maybeSingle(),
+      ownersOf(admin, [studioId]),
     ]);
     const history = ((mustRead(agreements) ?? []) as unknown as Record<string, unknown>[]).map((row) => {
       const agreement = agreementFromRow(row);
@@ -138,7 +161,8 @@ export async function loadStudioCommercial(studioId: string): Promise<StudioComm
       ...subscriptionOf(((mustRead(subscriptions) ?? []) as SubscriptionRow[])[0]),
       history,
       inForce: history.find((row) => row.state === "accepted") ?? null,
-      open: history.find((row) => row.state === "draft" || row.state === "sent") ?? null,
+      open: owners.has(studioId) ? null : history.find(unanswered) ?? null,
+      waiting: owners.has(studioId) ? history.find(unanswered) ?? null : null,
       messages: ((mustRead(messages) ?? []) as unknown as Record<string, unknown>[]).map(messageFromRow),
       account: a && {
         firstName: a.owner_first_name ?? "", lastName: a.owner_last_name ?? "", phone: a.owner_phone, country: a.business_country ?? "", region: a.region ?? "",
@@ -167,9 +191,11 @@ export async function loadOnboardingBoard(): Promise<OnboardingBoard> {
   ]);
   const rows = (mustRead(agreements) ?? []) as unknown as (Record<string, unknown> & { studio_id: string; studios: { name: string; owner_email: string } | null })[];
   const ids = [...new Set(rows.map((row) => row.studio_id))];
-  const [messages, invitations] = ids.length === 0 ? [[], []] : await Promise.all([
+  const waitingFor = rows.filter((row) => row.state !== "accepted").map((row) => row.studio_id);
+  const [messages, invitations, owners] = ids.length === 0 ? [[], [], new Set<string>()] : await Promise.all([
     admin.from("hone_studio_messages").select(MESSAGE_COLUMNS).in("studio_id", ids).eq("kind", "invitation").order("created_at", { ascending: false }).then(mustRead),
     admin.from("pending_invitations").select("studio_id, expires_at").in("studio_id", ids).eq("role", "owner").eq("status", "pending").gt("expires_at", new Date().toISOString()).then(mustRead),
+    ownersOf(admin, waitingFor),
   ]);
   const newest = new Map<string, StudioMessage>();
   for (const row of (messages ?? []) as unknown as Record<string, unknown>[]) if (!newest.has(String(row.studio_id))) newest.set(String(row.studio_id), messageFromRow(row));
@@ -180,7 +206,7 @@ export async function loadOnboardingBoard(): Promise<OnboardingBoard> {
   }));
   return {
     drafts: ((mustRead(drafts) ?? []) as unknown as DraftRow[]).map(draftFromRow),
-    waiting: list.filter((row) => !row.accepted),
+    waiting: list.filter((row) => !row.accepted && !owners.has(row.studioId)),
     accepted: list.filter((row) => row.accepted),
     total: agreements.count ?? list.length,
   };
@@ -202,12 +228,14 @@ export async function loadStudioClasses(): Promise<((studioId: string) => Studio
     ]);
     const ending = new Map(((endings ?? []) as unknown as Record<string, unknown>[]).map((row) => [String(row.studio_id), readEnding(row)]));
     const subscription = new Map(((subscriptions ?? []) as SubscriptionRow[]).map((row) => [row.studio_id, row]));
+    const asked = (agreements ?? []) as unknown as { studio_id: string; state: string }[];
+    const owners = await ownersOf(admin, asked.filter((row) => row.state !== "accepted").map((row) => row.studio_id));
     const byStudio = Map.groupBy((agreements ?? []) as unknown as (Record<string, unknown> & { studio_id: string })[], (row) => row.studio_id);
     return (studioId) => {
       const rows = (byStudio.get(studioId) ?? []).map(agreementFromRow);
       if (rows.includes(null)) return studioClass(null);
       const known = rows as Agreement[];
-      return studioClass({ ...subscriptionOf(subscription.get(studioId)), inForce: known.find((row) => row.state === "accepted") ?? null, open: known.find((row) => row.state !== "accepted") ?? null, ending: ending.get(studioId) });
+      return studioClass({ ...subscriptionOf(subscription.get(studioId)), inForce: known.find((row) => row.state === "accepted") ?? null, open: owners.has(studioId) ? null : known.find((row) => row.state !== "accepted") ?? null, ending: ending.get(studioId) });
     };
   } catch (error) {
     console.error(JSON.stringify({ event: "studio_classes_read_failed", reason: error instanceof Error ? error.message.slice(0, 80) : "unknown", timestamp: new Date().toISOString() }));

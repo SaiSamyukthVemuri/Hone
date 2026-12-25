@@ -33,12 +33,9 @@ export async function loadOverview(): Promise<{ studios: StudioRecord[]; attenti
   await requirePlatformAdmin();
   const admin = createAdminClient();
   const now = Date.now();
-  const alertsOf = (severity: "critical" | "warning") => counted("alerts", () => admin.from("ops_alerts").select("id", { count: "exact", head: true }).eq("severity", severity).is("resolved_at", null));
-  const [records, held, critical, warning, stuckPayments, demoRequests, failedLeadAlerts, unsentEndings, invitationMail, textingRequests, heartbeat] = await Promise.all([
+  const [records, held, stuckPayments, demoRequests, failedLeadAlerts, unsentEndings, invitationMail, textingRequests, heartbeat] = await Promise.all([
     loadStudios(),
     readHeldPurchases(admin),
-    alertsOf("critical"),
-    alertsOf("warning"),
     counted("client payments", () => admin.from("payment_charge_attempts").select("id", { count: "exact", head: true })
       .eq("status", "pending_stripe").lt("updated_at", new Date(now - STUCK_PENDING_THRESHOLD_MINUTES * 60_000).toISOString())),
     counted("demo requests", () => admin.from("demo_requests").select("id", { count: "exact", head: true }).or("status.is.null,status.neq.contacted")),
@@ -61,11 +58,10 @@ export async function loadOverview(): Promise<{ studios: StudioRecord[]; attenti
   const input: AttentionInput = {
     studios: records.studios, held, invitationMail, unsentEndings, stuckPayments, demoRequests, failedLeadAlerts, textingRequests,
     leadEmailsOff: leadAlertConfigurationStatus().state === "blocked",
-    alerts: critical === null || warning === null ? null : { critical, warning },
     scheduler: computeReminderSchedulerStatus(heartbeat, now),
   };
   const missing: [unknown, string][] = [
-    [held, "payments on hold"], [input.alerts, "alerts"], [stuckPayments, "client payments"], [invitationMail, "invitation emails"],
+    [held, "payments on hold"], [stuckPayments, "client payments"], [invitationMail, "invitation emails"],
     [unsentEndings, "notices of ending access"], [demoRequests, "demo requests"], [failedLeadAlerts, "lead emails"], [textingRequests, "texting requests"],
   ];
   return { studios: records.studios, attention: attentionList(input, now), unread: [...records.unread, ...missing.filter(([value]) => value === null).map(([, name]) => name)] };

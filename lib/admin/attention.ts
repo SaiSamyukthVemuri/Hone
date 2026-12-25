@@ -5,13 +5,12 @@ import { SOON_DAYS } from "./lifecycle";
 import type { StudioRecord } from "./studios";
 
 export type AttentionTone = "danger" | "warning" | "info";
-export type Attention = { key: string; tone: AttentionTone; title: string; facts: { text: string; at?: string }[]; href: string };
+export type Attention = { key: string; kind?: string; tone: AttentionTone; title: string; studioId?: string; facts: { text: string; at?: string }[]; href: string };
 export type AttentionInput = {
   studios: readonly StudioRecord[];
   held: HeldPurchase[] | null;
   invitationMail: Map<string, MessageState> | null;
   unsentEndings: string[] | null;
-  alerts: { critical: number; warning: number } | null;
   stuckPayments: number | null;
   scheduler: Pick<ReminderSchedulerStatus, "status" | "lastSuccessAt">;
   demoRequests: number | null;
@@ -31,7 +30,7 @@ const MAIL: Partial<Record<MessageState, { tone: AttentionTone; text: string }>>
 const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 
 function studioAttention(s: StudioRecord, input: AttentionInput, now: number): Attention[] {
-  const item = (what: string, tone: AttentionTone, facts: Attention["facts"]): Attention => ({ key: what + s.id, tone, title: s.name, facts, href: `/admin/studios/${s.id}` });
+  const item = (what: string, tone: AttentionTone, facts: Attention["facts"]): Attention => ({ key: what + s.id, kind: what, tone, title: s.name, studioId: s.id, facts, href: `/admin/studios/${s.id}` });
   const list: Attention[] = [];
   const sub = s.subscription !== "unknown" && s.subscription?.decides ? s.subscription : null;
   if (sub?.unpaidSince && (sub.status === "past_due" || sub.status === "paused")) {
@@ -56,18 +55,16 @@ function studioAttention(s: StudioRecord, input: AttentionInput, now: number): A
 
 // Constraint: an unread source adds nothing here; the caller names it.
 export function attentionList(input: AttentionInput, now: number): Attention[] {
-  const { held, alerts, stuckPayments, scheduler, demoRequests, failedLeadAlerts, leadEmailsOff, textingRequests } = input;
+  const { held, stuckPayments, scheduler, demoRequests, failedLeadAlerts, leadEmailsOff, textingRequests } = input;
   const list: Attention[] = (held ?? []).map((h) => ({
-    key: "held" + h.id, tone: "danger", title: h.studioName, facts: [{ text: "Paid, but on hold without a studio", at: h.heldAt }], href: "/admin/subscriptions#held",
+    key: "held" + h.id, kind: "held", tone: "danger", title: h.studioName, facts: [{ text: "Paid, but on hold without a studio", at: h.heldAt }], href: "/admin/subscriptions#held",
   }));
   if (stuckPayments) list.push({ key: "stuck", tone: "danger", title: count(stuckPayments, "client payment without an answer", "client payments without an answer"), facts: [{ text: "Compare with Stripe" }], href: "/admin/payments/manual-review" });
-  if (alerts?.critical) list.push({ key: "critical", tone: "danger", title: count(alerts.critical, "critical alert", "critical alerts"), facts: [], href: "/admin/ops-alerts" });
   if (scheduler.status !== "healthy") {
     const late = scheduler.status === "degraded";
     list.push({ key: "reminders", tone: late ? "warning" : "danger", title: late ? "Reminders go out late" : "Reminders may not go out", facts: [scheduler.lastSuccessAt ? { text: "Last run", at: scheduler.lastSuccessAt } : { text: "No run recorded" }], href: "/admin/ops-alerts" });
   }
   for (const studio of input.studios) list.push(...studioAttention(studio, input, now));
-  if (alerts?.warning) list.push({ key: "warnings", tone: "warning", title: count(alerts.warning, "warning", "warnings"), facts: [], href: "/admin/ops-alerts" });
   if (leadEmailsOff) list.push({ key: "lead-mail-off", tone: "warning", title: "Emails about new leads are not being sent", facts: [], href: "/admin/leads#lead-alerts" });
   if (failedLeadAlerts) list.push({ key: "lead-mail", tone: "warning", title: count(failedLeadAlerts, "email about a new lead failed", "emails about new leads failed"), facts: [], href: "/admin/leads#lead-alerts" });
   if (textingRequests) list.push({ key: "texting", tone: "info", title: count(textingRequests, "studio waits for texting", "studios wait for texting"), facts: [], href: "/admin/texting-requests" });

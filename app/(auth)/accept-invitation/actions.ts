@@ -31,7 +31,7 @@ function hasConsent(formData: FormData): boolean {
   return consent === "on" || consent === "true";
 }
 
-async function finishAcceptance(res: AcceptResult, userId: string, formData: FormData): Promise<never> {
+async function finishAcceptance(res: AcceptResult, userId: string, formData: FormData, landing?: string): Promise<never> {
   scheduleOwnerSignupAlerts(userId);
 
   if (res.role === "receptionist" && isDeskEnabled()) {
@@ -46,7 +46,7 @@ async function finishAcceptance(res: AcceptResult, userId: string, formData: For
     await clearSelectedStudioId();
   }
   const studio = formData.get("studio");
-  redirect(typeof studio === "string" ? await openStudio(await createClient(), userId, studio) : "/dashboard");
+  redirect(typeof studio === "string" ? await openStudio(await createClient(), userId, studio, landing) : "/dashboard");
 }
 
 export async function acceptInvitationAction(
@@ -148,7 +148,7 @@ export async function acceptOfferAction(_prev: AcceptState, formData: FormData):
   const { data, error } = await createAdminClient().rpc("accept_studio_offer", { p_user: user.id, p_agreement: agreementId });
   const status = (data as AcceptResult | null)?.status;
   if (error || !status) return { error: GENERIC_FAILURE };
-  if (status === "accepted") return finishAcceptance({ ...(data as AcceptResult), role: "owner" }, user.id, formData);
+  if (status === "accepted") return finishAcceptance({ ...(data as AcceptResult), role: "owner" }, user.id, formData, own.paid && own.plan ? "/settings/subscription?plan=" + own.plan : undefined);
   if (status === "changed") return { error: OFFER_CHANGED };
   if (status === "expired" || status === "withdrawn" || status === "none") return { error: OFFER_CLOSED };
   redirect("/no-access?reason=invite-conflict");

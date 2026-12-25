@@ -3,10 +3,11 @@ import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-const h = vi.hoisted(() => ({ create: vi.fn(), save: vi.fn(), revise: vi.fn(), push: vi.fn() }));
+const h = vi.hoisted(() => ({ create: vi.fn(), save: vi.fn(), revise: vi.fn(), offer: vi.fn(), link: vi.fn(async (): Promise<unknown> => ({ status: "free" })), push: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 vi.mock("@/app/admin/studios/new/actions", () => ({ createStudioAction: h.create, saveStudioDraftAction: h.save }));
-vi.mock("@/app/admin/studios/[id]/agreement-actions", () => ({ reviseOfferAction: h.revise }));
+vi.mock("@/app/admin/studios/new/booking-link-action", () => ({ checkBookingLinkAction: h.link }));
+vi.mock("@/app/admin/studios/[id]/agreement-actions", () => ({ reviseOfferAction: h.revise, offerToCurrentOwnerAction: h.offer }));
 import { OfferWizard, type WizardMode } from "@/app/admin/studios/offer-wizard";
 import type { FrontDeskState } from "@/app/admin/studios/front-desk-note";
 import { wizardZones } from "@/app/admin/studios/wizard-zones";
@@ -22,8 +23,8 @@ const full: StudioForm = {
 };
 const zones = wizardZones();
 let host: HTMLDivElement, root: Root;
-const mount = (initial: StudioForm, mode: WizardMode = { kind: "create", draftId: ID, revision: 0 }, over: { planPage?: boolean; frontDesk?: FrontDeskState } = {}) =>
-  act(async () => root.render(createElement(OfferWizard, { mode, initial, origin: ORIGIN, zones, planPage: true, frontDesk: "off", ...over })));
+const mount = (initial: StudioForm, mode: WizardMode = { kind: "create", draftId: ID, revision: 0 }, over: { planPage?: boolean; frontDesk?: FrontDeskState; payable?: { standard: boolean; dollar: boolean } } = {}) =>
+  act(async () => root.render(createElement(OfferWizard, { mode, title: "New studio", initial, origin: ORIGIN, zones, planPage: true, payable: { standard: true, dollar: true }, frontDesk: "off", ...over })));
 const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === name && !b.closest("ol")) as HTMLButtonElement;
 const click = (target: HTMLElement) => act(async () => target.click());
 const title = () => document.querySelector("#step-title")?.textContent;
@@ -32,6 +33,9 @@ const type = (id: string, value: string) => act(async () => {
   Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), "value")!.set!.call(input, value);
   input.dispatchEvent(new Event(input.tagName === "SELECT" ? "change" : "input", { bubbles: true }));
 });
+const radio = (name: string, value: string) => document.querySelector<HTMLInputElement>(`input[name="${name}"][value="${value}"]`)!;
+const preview = () => document.querySelector('[aria-label="Owner preview"]')!.textContent;
+const toStep = (n: number) => click([...document.querySelectorAll<HTMLButtonElement>("ol button")][n]);
 const toReview = () => click([...document.querySelectorAll<HTMLButtonElement>("ol button")][4]);
 
 beforeEach(() => { host = document.body.appendChild(document.createElement("div")); root = createRoot(host); vi.clearAllMocks(); });
@@ -40,7 +44,7 @@ afterEach(async () => { await act(async () => root.unmount()); document.body.inn
 describe("the five steps", () => {
   it("stay on the step whose answers are missing, and name each one", async () => {
     await mount(EMPTY_FORM);
-    await click(button("Continue"));
+    await click(button("Continue to plan"));
     expect(title()).toBe("Studio information");
     expect(document.getElementById("name-error")?.textContent).toBeTruthy();
     expect(document.getElementById("ownerEmail")?.getAttribute("aria-invalid")).toBe("true");
@@ -50,11 +54,11 @@ describe("the five steps", () => {
   it("jumping to the review from the first step still lands on the first missing answer", async () => {
     await mount({ ...full, arrangement: "" });
     await toReview();
-    expect(title()).toBe("Commercial arrangement");
+    expect(title()).toBe("What will this studio pay?");
     expect(document.body.textContent).toContain("Choose an arrangement.");
   });
 
-  it("suggest the booking address until the operator types one, and clear the state when the country changes", async () => {
+  it("suggest the booking link until the operator types one, and clear the state when the country changes", async () => {
     await mount({ ...EMPTY_FORM, country: "CA", region: "BC", timezone: "America/Vancouver" });
     await type("name", "North & Co");
     expect((document.getElementById("slug") as HTMLInputElement).value).toBe("north-and-co");
@@ -67,7 +71,7 @@ describe("the five steps", () => {
   });
 
   it("shows timezone names exactly as the server wrote them, so an older browser draws the same page", async () => {
-    const listed = zones.CA.find((zone) => zone.value === "America/Vancouver")!, name = listed.label;
+    const listed = zones.all.find((zone) => zone.value === "America/Vancouver")!, name = listed.label;
     listed.label = "Named by the server, Vancouver";
     try {
       await mount(full);
@@ -79,17 +83,63 @@ describe("the five steps", () => {
     }
   });
 
-  it("names a missing booking address with the words of its field", async () => {
+  it("names a missing booking link with the words of its field", async () => {
     await mount({ ...full, name: "", slug: "" });
-    await click(button("Continue"));
-    expect(document.getElementById("slug-error")?.textContent).toBe("Booking address is required.");
+    await click(button("Continue to plan"));
+    expect(document.getElementById("slug-error")?.textContent).toBe("Booking link is required.");
   });
 
-  it("offer only what works today and say in one line what does not", async () => {
-    await mount(full);
-    await click([...document.querySelectorAll<HTMLButtonElement>("ol button")][2]);
-    expect([...document.querySelectorAll<HTMLInputElement>('input[name="arrangement"]')].map((i) => i.value)).toEqual(["complimentary", "free_until", "grandfathered", "internal"]);
-    expect(document.body.textContent).toContain("Not available yet: standard paid subscription");
+  it("shows the real booking link, says when it is taken and offers a free one", async () => {
+    vi.useFakeTimers();
+    try {
+      h.link.mockResolvedValue({ status: "taken", instead: "example-studio-2" });
+      await mount(full);
+      expect(document.body.textContent).toContain("twin.example.test/book/example-studio");
+      await act(async () => { await vi.advanceTimersByTimeAsync(600); });
+      expect(document.body.textContent).toContain("Another studio uses this link.");
+      h.link.mockResolvedValue({ status: "free" });
+      await click(button("Use example-studio-2"));
+      expect((document.getElementById("slug") as HTMLInputElement).value).toBe("example-studio-2");
+      expect(document.body.textContent).not.toContain("Another studio uses this link.");
+    } finally { vi.useRealTimers(); }
+  });
+
+  it("suggest the timezone of the place, keep one the operator chose, and find any zone by city", async () => {
+    await mount({ ...full, region: "", timezone: "" });
+    await type("region", "ON");
+    expect((document.getElementById("timezone") as HTMLSelectElement).value).toBe("America/Toronto");
+    expect(document.body.textContent).toMatch(/It is \d{1,2}:\d\d [AP]M there now\. Suggested from the location\./);
+    await type("timezone-search", "Honolulu");
+    expect(document.querySelector('#timezone option[value="Pacific/Honolulu"]')).toBeTruthy();
+    await type("timezone", "Pacific/Honolulu");
+    await type("region", "BC");
+    expect((document.getElementById("timezone") as HTMLSelectElement).value).toBe("Pacific/Honolulu");
+  });
+
+  it("$1 asks how long, and the owner preview names the later price before anything is sent", async () => {
+    await mount({ ...full, plan: "solo", arrangement: "" });
+    await toStep(2);
+    expect(preview()).toContain("The price appears here");
+    await click(radio("pays", "one_dollar"));
+    expect(radio("duration", "ongoing").checked).toBe(true);
+    expect(document.body.textContent).toContain("Renews at $1 until cancelled.");
+    expect(preview()).toMatch(/\$1USD \/ monthPlus applicable tax.*RenewsMonthly at \$1EndsWhen cancelled/);
+    await click(radio("duration", "3"));
+    expect(document.body.textContent).toContain("Then $49 USD per month, from the fourth payment.");
+    expect(preview()).toContain("Then$49 from the fourth payment");
+    await click(radio("pays", "free"));
+    expect(radio("arrangement", "complimentary").checked).toBe(true);
+    expect(preview()).toContain("$0USD / month");
+    await click(radio("pays", "internal"));
+    await click(button("Continue to payment"));
+    expect(document.body.textContent).toContain("Payment methodNot required");
+  });
+
+  it("closes a price that no owner could pay, and says why", async () => {
+    await mount(full, undefined, { payable: { standard: false, dollar: false } });
+    await toStep(2);
+    expect([...document.querySelectorAll<HTMLInputElement>('input[name="pays"]')].filter((i) => i.disabled).map((i) => i.value)).toEqual(["standard", "one_dollar"]);
+    expect(document.body.textContent).toContain("only free access can be offered");
   });
 });
 
@@ -103,7 +153,7 @@ describe("the review", () => {
     expect(frame.getAttribute("srcdoc")).toBe(buildStudioInvitationEmail({ studioId: ID, studioName: "Example Studio", ownerFirstName: "Test", statement, origin: ORIGIN }).html);
     expect(frame.getAttribute("sandbox")).toBe("");
     expect(frame.getAttribute("srcdoc")).not.toContain("Only for Hone");
-    for (const name of ["Save draft", "Create without sending", "Create studio and send invitation", "Edit before sending", "Cancel"]) expect(button(name), name).toBeTruthy();
+    for (const name of ["Save draft", "Create without sending", "Create studio and send invitation", "Cancel"]) expect(button(name), name).toBeTruthy();
   });
 
   it("names the page for choosing a plan only while owners can use it", async () => {
@@ -155,7 +205,7 @@ describe("the review", () => {
   });
 
   it("a refused answer goes back to its field, and a lost answer says a retry is safe", async () => {
-    h.create.mockResolvedValueOnce({ status: "invalid", errors: { slug: "Another studio uses this booking address." }, revision: 1 }).mockRejectedValueOnce(new Error("offline"));
+    h.create.mockResolvedValueOnce({ status: "invalid", errors: { slug: "Another studio uses this booking link." }, revision: 1 }).mockRejectedValueOnce(new Error("offline"));
     await mount(full);
     await toReview();
     await click(button("Create studio and send invitation"));
@@ -184,7 +234,7 @@ describe("a draft", () => {
     h.save.mockResolvedValueOnce({ status: "saved", revision: 1 }).mockResolvedValueOnce({ status: "changed" });
     await mount({ ...EMPTY_FORM, name: "Half" });
     await click(button("Save draft"));
-    expect(document.querySelector('[role="status"]')?.textContent).toContain("no email was sent");
+    expect([...document.querySelectorAll('[role="status"]')].map((s) => s.textContent).join()).toContain("no email was sent");
     expect(window.location.search).toBe("?draft=" + ID);
     await click(button("Save draft"));
     expect(h.save.mock.calls.map((c) => c[1])).toEqual([0, 1]);
@@ -215,4 +265,35 @@ it("changing an existing offer keeps the studio fixed and has no draft", async (
   await click(button("Save and send invitation"));
   expect(h.revise).toHaveBeenCalledWith({ studioId: ID, base: "b1", form: full, send: true, secondStudio: false });
   expect(h.create).not.toHaveBeenCalled();
+});
+
+describe("an offer for a studio that has an owner", () => {
+  const current = (subscriber: boolean): WizardMode => ({ kind: "current", studioId: ID, subscriber });
+  it("starts at the plan, needs a reason, sends no email and says where the owner accepts", async () => {
+    h.offer.mockResolvedValue({ status: "offered" });
+    await mount({ ...full, region: "", country: "", ownerFirstName: "" }, current(false));
+    expect(title()).toBe("Subscription plan");
+    expect(document.querySelectorAll("ol button")).toHaveLength(4);
+    await toStep(3);
+    expect(title()).toBe("Review and offer");
+    expect(document.querySelector("iframe")).toBeNull();
+    await click(button("Make this offer"));
+    expect(document.body.textContent).toContain("Write down why.");
+    expect(h.offer).not.toHaveBeenCalled();
+    await type("reason", "Agreed by phone");
+    await click(button("Make this offer"));
+    expect(h.offer).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ studioId: ID, reason: "Agreed by phone" }));
+    expect(h.push).toHaveBeenCalledWith("/admin/studios/" + ID);
+  });
+  it("a paying studio keeps its plan, cannot be made free here, and hears a refusal in words", async () => {
+    h.offer.mockResolvedValue({ status: "same" });
+    await mount({ ...full, arrangement: "standard" }, current(true));
+    expect(radio("plan", "solo").disabled).toBe(true);
+    await click(button("Continue to arrangement"));
+    expect(radio("pays", "free").disabled && radio("pays", "internal").disabled).toBe(true);
+    await toStep(3);
+    await type("reason", "Test");
+    await click(button("Make this offer"));
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe("This is the price the studio pays already.");
+  });
 });

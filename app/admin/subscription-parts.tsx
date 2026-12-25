@@ -2,7 +2,7 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { buttonClasses } from "@/components/ui/button";
 import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import type { StudioSubscription } from "@/lib/admin/console-reads";
-import { stripePage } from "@/lib/admin/renewals";
+import { stripePage } from "@/lib/admin/stripe-page";
 
 const STATUS: Record<StudioSubscription["status"], { label: string; tone: StatusTone }> = {
   active: { label: "Active", tone: "success" },

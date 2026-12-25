@@ -9,6 +9,7 @@ import { isBillingLive } from "./billing-mode";
 import { readReleasePayments, type HeldBinding } from "./held-purchase.mjs";
 import type { BillingInvoice } from "./invoice-check";
 import { TAX_RATES, taxLines, type InvoiceTaxLine } from "./invoice-taxes";
+import { eventFacts, readMoneySince, type MoneyFact } from "./money-facts";
 import { addTaxRegistration, endTaxRegistration, readTaxRegistrations, readTaxSettings, type NewTaxRegistration, type TaxEnd } from "./tax-registrations";
 
 export interface BillingPrice {
@@ -494,6 +495,8 @@ export function createBillingStripeClient(
       return before ? taxLines(before) : null;
     },
 
+    moneyFacts: (event: { type: string; object: { id: string | null } }) => eventFacts(stripe, live, event),
+    moneySince: (since: number, save: (facts: MoneyFact[]) => Promise<void>) => readMoneySince(stripe, live, since, save),
     taxSettings: () => readTaxSettings(stripe, live),
     taxRegistrations: () => readTaxRegistrations(stripe, live),
     addTaxRegistration: (entry: NewTaxRegistration, key: string) => addTaxRegistration(stripe, live, entry, key),

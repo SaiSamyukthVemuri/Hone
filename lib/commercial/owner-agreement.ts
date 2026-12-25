@@ -42,6 +42,11 @@ const NOTICE_DAYS = 14;
 
 export function freeTimeNotice(agreement: Pick<OwnerAgreement, "freeThrough" | "freeEndsAt" | "newWorkStopsAt">, now: number): string | null {
   const { freeThrough, freeEndsAt, newWorkStopsAt } = agreement;
+  if (!freeThrough && newWorkStopsAt) {
+    return now >= Date.parse(newWorkStopsAt)
+      ? `New bookings and chart entries are paused until you pay for your Hone plan. ${RECORDS_KEPT}`
+      : "You accepted a Hone plan and have not paid for it yet. New bookings and chart entries pause 7 days after you accepted.";
+  }
   if (!freeThrough || !freeEndsAt || !newWorkStopsAt) return null;
   const ends = Date.parse(freeEndsAt), stops = Date.parse(newWorkStopsAt);
   if (now >= stops) return `New bookings and chart entries are paused, because your free time ended on ${longDate(freeThrough)}. ${RECORDS_KEPT}`;

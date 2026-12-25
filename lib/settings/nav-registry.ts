@@ -11,6 +11,7 @@ import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitl
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
 import { ownerCanChoosePlan, readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
+import { readNewOffer } from "@/lib/commercial/new-offer";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { billingRuntimeEnabled } from "@/lib/subscriptions/plans";
 import type { SettingsNavContext, SettingsNavEntry } from "./nav";
@@ -146,7 +147,7 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
         const { billing, error } = await readOwnerBilling(studio.id);
         if (billing || error) return true;
       }
-      return (await ownerCanChoosePlan()) || (await readFreeAccessNotice(studio.id)) !== null;
+      return (await ownerCanChoosePlan()) || (await readFreeAccessNotice(studio.id)) !== null || (await readNewOffer(studio.id)).offer !== null;
     },
     reachableWhenHidden: false,
     order: 105,

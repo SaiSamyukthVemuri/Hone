@@ -449,7 +449,7 @@ describe("ending", () => {
 });
 
 const page = async () => {
-  const { default: Page } = await import("@/app/admin/taxes/page");
+  const { TaxCollection: Page } = await import("@/app/admin/taxes/collection");
   const doc = new DOMParser().parseFromString(renderToStaticMarkup(await Page()), "text/html");
   const section = (title: string) => [...doc.querySelectorAll("section")].find((s) => s.querySelector("h2")?.textContent === title);
   return { doc, text: doc.body.textContent!, rows: (title: string) => [...(section(title)?.querySelectorAll("li") ?? [])].map((li) => [...li.querySelectorAll("span, a")].filter((el) => !el.children.length).map((el) => el.textContent)) };

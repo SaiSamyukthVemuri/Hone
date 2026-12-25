@@ -271,9 +271,10 @@ test("Stripe's fees and Hone's fee: from the first month on, each cost once, and
     const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
     await expect(admin.getByText("Check your email.")).toBeVisible({ timeout: 20_000 });
     await admin.goto(link);
-    await admin.goto("/admin/revenue");
-    const own = admin.getByRole("table", { name: "Hone platform fee by studio" }).getByRole("row", { name: new RegExp(`^${s.studioName} Canada CAD 4 2.00`) });
-    await expect(own).toContainText("Not known for 1 payment");
+    await admin.goto(`/admin/revenue?period=last-month&currency=CAD&q=${encodeURIComponent(s.studioName)}`);
+    const own = admin.getByRole("table", { name: "Revenue by studio" }).getByRole("row", { name: new RegExp(`^${s.studioName}`) });
+    await expect(own).toContainText("1 not complete");
+    await expect(own.getByRole("cell").last()).toHaveText("$1.00");
     for (const width of [1280, 390]) {
       await admin.setViewportSize({ width, height: 900 });
       await noHorizontalScroll(admin, "Hone revenue");

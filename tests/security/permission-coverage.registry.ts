@@ -518,6 +518,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     restartSubscription: "owner(requireOwnerBilling)+admin",
     updateBillingCard: "owner(requireOwnerBilling)",
   },
+  "app/(app)/settings/subscription/offer-actions.ts": {
+    acceptNewOfferAction: "owner(self)+admin",
+  },
   "app/(app)/settings/support-access/actions.ts": {
     answerSupportRequestAction: "owner(self)",
     stopSupportAccessAction: "owner(self)",
@@ -621,9 +624,19 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     markDemoContactedAction: "not_staff(platform_admin)+admin",
     retryLeadAlertAction: "not_staff(platform_admin)+admin",
   },
+  "app/admin/business-actions.ts": {
+    showSampleAction: "not_staff(platform_admin)",
+    loadSampleAction: "not_staff(platform_admin)",
+    removeSampleAction: "not_staff(platform_admin)",
+    compareWithStripeAction: "not_staff(platform_admin)+admin",
+  },
   "app/admin/ops-alerts/actions.ts": {
     sendTestCriticalAlertAction: "not_staff(platform_admin)",
-    resolveOpsAlertAction: "not_staff(platform_admin)+admin",
+  },
+  "app/admin/ops-alerts/issue-actions.ts": {
+    resolveIssueAction: "not_staff(platform_admin)",
+    reopenIssueAction: "not_staff(platform_admin)",
+    sendReceiptAgainAction: "not_staff(platform_admin)",
   },
   "app/admin/rollouts/actions.ts": {
     setRolloutModeAction: "not_staff(platform_admin)",
@@ -636,6 +649,16 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   "app/admin/subscriptions/actions.ts": {
     settleHeldAction: "not_staff(platform_admin)",
     recordHeldAgainAction: "not_staff(platform_admin)",
+  },
+  "app/admin/revenue/export.csv/route.ts": {
+    GET: "not_staff(platform_admin)",
+  },
+  "app/admin/taxes/export.csv/route.ts": {
+    GET: "not_staff(platform_admin)",
+  },
+  "app/admin/taxes/review-actions.ts": {
+    reviewInvoiceAction: "not_staff(platform_admin)+admin",
+    reviewRegistrationAction: "not_staff(platform_admin)+admin",
   },
   "app/admin/taxes/actions.ts": {
     startTaxAction: "not_staff(platform_admin)",
@@ -657,6 +680,21 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     sendOfferAction: "not_staff(platform_admin)",
     withdrawInvitationAction: "not_staff(platform_admin)",
     extendFreeAccessAction: "not_staff(platform_admin)",
+    offerToCurrentOwnerAction: "not_staff(platform_admin)",
+    withdrawCurrentOfferAction: "not_staff(platform_admin)",
+    retryOfferPriceAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/new/booking-link-action.ts": {
+    checkBookingLinkAction: "not_staff(platform_admin)",
+  },
+  "app/admin/studios/[id]/control-actions.ts": {
+    closeStudioAction: "not_staff(platform_admin)",
+    reopenStudioAction: "not_staff(platform_admin)",
+    removeMemberAction: "not_staff(platform_admin)",
+    pauseBillingAction: "not_staff(platform_admin)",
+    resumeBillingAction: "not_staff(platform_admin)",
+    requestDeletionAction: "not_staff(platform_admin)",
+    decideDeletionAction: "not_staff(platform_admin)",
   },
   "app/admin/studios/[id]/access-ending-actions.ts": {
     startAccessEndingAction: "not_staff(platform_admin)",
@@ -1310,12 +1348,34 @@ export const RPC_NAMES: readonly string[] = [
   "hone_admin_studio_facts",
   // 0606: support access. The owner answers and stops as the signed-in user; the operator reads through the server only.
   "hone_support_history",
+  // 0635: what Admin reads, service-role only.
+  "hone_studio_card_volume",
+  "hone_support_overview",
+  "hone_texting_records",
   "open_support_part",
   "my_support_notice",
   "my_support_sessions",
   "my_access_ending",
   "my_hone_agreement",
   "my_studio_offers",
+  // 0633: an offer for a studio that has an owner. The owner reads it as the signed-in user; the server accepts it for them.
+  "my_new_offer",
+  "accept_current_offer",
+  "note_offer_price",
+  // 0630 and 0631: Hone's own money, the history of its subscriptions, and the sample of the test site. Service-role only.
+  "record_hone_money",
+  "sync_hone_subscription_changes",
+  "hone_business_money",
+  "hone_business_paid_until",
+  "hone_business_people",
+  "hone_invoices_without_tax",
+  "load_hone_sample",
+  "keep_hone_sample_review",
+  "remove_hone_sample",
+  // 0632: read by lib/commercial/closed-studio.ts and lib/admin/studio-page-reads.ts, and the sample state. The other commands of 0632 run through runCommand.
+  "closed_studio_of_person",
+  "hone_studio_impact",
+  "keep_hone_sample_state",
   // 0607: the email about new Terms. queue_terms_notices and choose_terms_notice run through runCommand like the commands of 0599.
   "record_terms_notice_delivery",
   "terms_notice_studios",
@@ -1698,12 +1758,32 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   hone_admin_held_purchases: "--sD",
   hone_admin_studio_facts: "--sD",
   hone_support_history: "--sD",
+  hone_support_overview: "--sD",
+  hone_studio_card_volume: "--sD",
+  hone_texting_records: "--sD",
   open_support_part: "--sD",
   my_support_notice: "-u-D",
   my_support_sessions: "-u-D",
   my_access_ending: "-u-D",
   my_hone_agreement: "-u-D",
   my_studio_offers: "-u-D",
+  my_new_offer: "-u-D",
+  accept_current_offer: "--sD",
+  note_offer_price: "--sD",
+  // 0630 and 0631: service-role only.
+  record_hone_money: "--sD",
+  sync_hone_subscription_changes: "--sD",
+  hone_business_money: "--sD",
+  hone_business_paid_until: "--sD",
+  hone_business_people: "--sD",
+  hone_invoices_without_tax: "--sD",
+  load_hone_sample: "--sD",
+  keep_hone_sample_review: "--sD",
+  remove_hone_sample: "--sD",
+  // 0632: service-role only.
+  closed_studio_of_person: "--sD",
+  hone_studio_impact: "--sD",
+  keep_hone_sample_state: "--sD",
   // 0607: service-role only.
   record_terms_notice_delivery: "--sD",
   terms_notice_studios: "--sD",
@@ -1712,7 +1792,7 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
   "app/(app)/settings/support-access/actions.ts",
   // Read: runCommand runs request_support_access and stop_support_access (0606, --sD) and the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
-  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, each named literally by an action that passed commercialOperator. All are --sD.
+  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, and the seven commands of 0632 (close_studio_access, reopen_studio_access, remove_studio_member_by_hone, request_studio_deletion, decide_studio_deletion, ask_billing_pause, settle_billing_pause) and the two of 0633 (offer_to_current_owner, withdraw_current_offer), each named literally by an action that passed commercialOperator. All are --sD.
   "lib/commercial/server.ts",
   // Read: the invitation sender's injected port; it forwards claim_studio_message and finish_studio_message, both listed above.
   "lib/email/send-studio-invitation.ts",

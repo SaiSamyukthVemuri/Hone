@@ -62,6 +62,7 @@ test.describe("the operator makes an offer and the owner finishes alone", () => 
     const mark = markResendLedger();
     await openWizard(page);
     await fillOfferUpToReview(page, studio);
+    await page.getByText("See the invitation email").click();
     await expect(page.frameLocator('iframe[title="Invitation email"]').getByRole("link", { name: "Activate my studio" })).toBeVisible();
     await noSidewaysScroll(page);
     await page.getByRole("button", { name: "Create studio and send invitation" }).click();
@@ -133,10 +134,10 @@ test.describe("the operator makes an offer and the owner finishes alone", () => 
     await expect(page.locator("#timezone")).toHaveValue("America/Toronto");
   });
 
-  test("a reserved booking address is refused beside its field", async ({ page }) => {
+  test("a reserved booking link is refused beside its field", async ({ page }) => {
     await openWizard(page);
     await fillStudioInformation(page, { ...newStudio("Reserved"), slug: "admin" });
-    await page.getByRole("button", { name: "Continue" }).click();
+    await page.getByRole("button", { name: "Continue to plan" }).click();
     await expect(page.locator("#slug-error")).toContainText(/reserved/i);
     await expect(page.getByRole("heading", { name: "Studio information", level: 2 })).toBeVisible();
   });
@@ -194,8 +195,8 @@ test.describe("Admin studio detail privacy (PR #256)", () => {
     await page.getByRole("searchbox", { name: "Search" }).fill(seed.ownerEmail);
     await page.getByRole("button", { name: "Search" }).click();
     const studioLink = page.getByRole("link", { name: seed.studioName, exact: true });
-    const row = page.getByRole("listitem").filter({ has: studioLink });
-    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
+    const row = page.getByRole("row").filter({ has: studioLink });
+    await expect(page.getByRole("main").getByRole("row")).toHaveCount(2);
     const expected = await page.evaluate((iso) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }), lastSignIn);
     await expect(row).toContainText("Signed in " + expected);
     await expect(row).toContainText("Active");

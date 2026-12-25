@@ -143,10 +143,8 @@ describe("ops_alerts is written operator-only when it carries money or a client 
     expect(TEXT.get("app/api/cron/stuck-fee-sweep/route.ts")!).toMatch(/sweepStuckFeeAttempts\(\{\s*admin:\s*createAdminClient\(\)\s*\}\)/);
     const files = [...new Set(reads.map((r) => r.file))].sort();
     expect(files).toEqual([
-      "app/admin/ops-alerts/actions.ts",
-      "app/admin/ops-alerts/page.tsx",
       "app/admin/payments/manual-review/page.tsx",
-      "lib/admin/attention-reads.ts",
+      "lib/admin/issue-reads.ts",
       "lib/billing/stuck-fee-sweep.ts",
       "lib/cron/reminder-heartbeat.ts",
       "lib/google-calendar/sync/reconcile-heartbeat.ts",

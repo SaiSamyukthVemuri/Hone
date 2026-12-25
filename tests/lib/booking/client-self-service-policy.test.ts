@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   clientCancellationDisabledMessage, clientManagePageAllowed,
   clientOnlineBookingDisabledMessage, clientRescheduleDisabledMessage,
-  clientSelfServicePolicyFromStudio,
+  clientSelfServicePolicyFromStudio, studioClosedByHone, studioManagesAppointments,
   DEFAULT_CLIENT_SELF_SERVICE_POLICY
 } from "@/lib/booking/client-self-service-policy";
 vi.mock("server-only", () => ({}));
@@ -136,5 +136,16 @@ describe("studio-managed override",()=>{
     expect(clientSelfServicePolicyFromStudio(row)).toEqual({cancellation:false,reschedule:false,portal:false});
     row.studio_managed_appointments=false;
     expect(clientSelfServicePolicyFromStudio(row)).toEqual({cancellation:true,reschedule:false,portal:true});
+  });
+});
+
+describe("a studio that Hone closed (0632)", () => {
+  const closed = { hone_closed_at: "2026-12-20T10:00:00Z", client_cancellation_enabled: true };
+  it("takes no online booking and no portal, and a client can still cancel", () => {
+    expect(studioManagesAppointments(closed)).toBe(true);
+    expect(clientSelfServicePolicyFromStudio(closed)).toEqual({ cancellation: true, reschedule: false, portal: false });
+  });
+  it("an open studio, and a row from before 0632, are not closed", () => {
+    for (const row of [{ hone_closed_at: null }, {}, null, undefined]) expect(studioClosedByHone(row)).toBe(false);
   });
 });

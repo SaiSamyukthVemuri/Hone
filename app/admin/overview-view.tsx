@@ -1,0 +1,113 @@
+import type { ReactNode } from "react";
+import { AdminHeader, ArrowLink, Card, Meaning, SectionHead, StatStrip, Swatch, Tag } from "@/components/admin/kit";
+import { BookState, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
+import { Ring, RunningChart, type RunningPoint } from "@/components/admin/charts";
+import type { AttentionRow } from "@/lib/admin/issues";
+import { addDays } from "@/lib/booking/tz";
+import { amountOf, changeOf, eligibleOf, movementOf, recurringOf, revenueOf, runningRevenue, signedTax, standingAt, subscriptionRows, taxOf, usersOf, type Book } from "@/lib/admin/business/definitions";
+import { countText, moneyText, percentText } from "@/lib/admin/business/format";
+import { dayOf, endOfDay, filterQuery, longRange, monthName, shortDay, shortRange, type Filters } from "@/lib/admin/business/period";
+
+const URGENCY = { danger: { label: "Urgent", tone: "danger" }, warning: { label: "Soon", tone: "warning" }, info: { label: "To do", tone: "info" } } as const;
+const TREND_DAYS = 24;
+
+export type OverviewProps = {
+  book: Book; sampleMissing: boolean; filters: Filters; attention: AttentionRow[]; unreadAttention: string[];
+  controls: ReactNode; compare: ReactNode; loadSample: ReactNode;
+};
+
+export function OverviewView({ book, sampleMissing, filters, attention, unreadAttention, controls, compare, loadSample }: OverviewProps) {
+  const { period, currency } = filters;
+  const query = filterQuery(filters);
+  const revenue = revenueOf(book, period, currency).total.net;
+  const before = revenueOf(book, period.before, currency).total.net;
+  const at = standingAt(book, endOfDay(period.to));
+  const recurring = recurringOf(book, at, currency);
+  const eligible = eligibleOf(subscriptionRows(book, at));
+  const tax = taxOf(book, period, currency);
+  const users = usersOf(book, eligible);
+  const move = movementOf(book, period);
+  const change = revenue.state === "value" && before.state === "value" ? changeOf(revenue.amount, before.amount) : null;
+  const now = runningRevenue(book, period, currency);
+  const then = runningRevenue(book, period.before, currency);
+  const month = period.key === "mtd" || period.key === "last-month";
+  const names = month ? [monthName(period.from), monthName(period.before.from)] : [shortRange(period), shortRange(period.before)];
+  const trendFrom = addDays(period.to, 1 - TREND_DAYS);
+  const trend = Array.from({ length: TREND_DAYS }, (_, i) => addDays(trendFrom, i));
+  const joined = (book.people ?? []).filter((p) => eligible.some((r) => r.studio.id === p.studioId)).map((p) => dayOf(p.joinedAt));
+  const failed = book.unread.includes("subscriptions");
+  return (
+    <>
+      <AdminHeader title="Overview" facts={[longRange(period), currency, `Compared with ${longRange(period.before, period.before.from.slice(0, 4) !== period.from.slice(0, 4))}`, ...(MODE_FACT[book.mode] ? [MODE_FACT[book.mode]] : [])]} actions={controls} />
+      <BookState book={book} sampleMissing={sampleMissing} compare={compare} loadSample={loadSample} />
+      <StatStrip stats={[
+        { label: "Hone revenue", href: "/admin/revenue" + query, value: moneyValue(revenue, book), trend: { values: now, color: "blue", label: "Revenue, day by day" },
+          ...noteOf(revenue, change === null ? "Nothing to compare with before" : `${percentText(change, true)} over last period`, change === null ? "muted" : change >= 0 ? "good" : "bad") },
+        { label: "Monthly recurring", href: "/admin/subscriptions" + query, value: moneyValue(recurring.figure, book), trend: { values: trend.map((day) => amountOf(recurringOf(book, standingAt(book, endOfDay(day)), currency).figure) ?? 0), color: "green", label: "Monthly recurring in the last 24 days" },
+          ...noteOf(recurring.figure, `${countText(recurring.paying, "paying studio")} of ${eligible.length}`, "good") },
+        { label: "Net tax collected", href: "/admin/taxes" + query, value: moneyValue(tax.net, book), trend: { values: runningRevenue(book, period, currency, (e) => (e.source === "subscription" ? signedTax(e) : 0)), color: "brown", label: "Net tax, day by day" },
+          ...noteOf(tax.net, `${moneyText(amountOf(tax.collected) ?? 0)} collected, ${moneyText(amountOf(tax.refunded) ?? 0)} refunded`) },
+        { label: "Studio users", href: "/admin/users", value: users ? String(users.total) : "Unknown", trend: users ? { values: trend.map((day) => joined.filter((d) => d <= day).length), color: "blue", label: "Users by the day they joined, last 24 days" } : undefined,
+          note: users ? `${users.active} active in 30 days` : "Could not be read", tone: users ? "good" : "bad" },
+      ]} />
+      <div className="mt-[1.375rem] grid gap-[1.1875rem] lg:grid-cols-[minmax(0,655fr)_minmax(0,400fr)]">
+        <Card title={period.to === dayOf(book.now) ? "Revenue to date" : "Revenue"} action={<ArrowLink href={"/admin/revenue" + query}>Breakdown</ArrowLink>}>
+          <RunningChart points={points(period.from, now, then)} name={names[0]!} beforeName={names[1]!}
+            label={`Revenue adds up to ${moneyText(now.at(-1)!)} in ${shortRange(period)}, and to ${moneyText(then.at(-1)!)} in ${shortRange(period.before)}. Use the arrow keys to read each day.`} />
+        </Card>
+        <Card title="Subscriptions" action={<ArrowLink href={"/admin/subscriptions" + query}>Details</ArrowLink>} className="flex flex-col">
+          {failed ? <p className="py-10 text-sm text-fg-muted">The subscriptions could not be read.</p> : (
+            <>
+              <div className="flex flex-1 items-center gap-7 py-[1.1875rem] pl-2">
+                <Ring parts={[{ key: "renew", label: "Auto-renew", value: recurring.renewing, color: "green" }, { key: "end", label: "Ending", value: recurring.ending, color: "orange" }]} total={recurring.paying} unit="paying" />
+                <ul className="flex-1 text-[0.9375rem]">
+                  {([["Auto-renew", recurring.renewing, "green"], ["Ending", recurring.ending, "orange"]] as const).map(([name, n, color]) => (
+                    <li key={name} className="flex min-h-[2.625rem] items-center gap-3"><Swatch color={color} /><span className="flex-1">{name}</span><span className="admin-mono text-lg">{n}</span></li>
+                  ))}
+                </ul>
+              </div>
+              <div className="border-t border-line pt-2.5">
+                <p className="flex items-center justify-between text-[0.9375rem] font-bold">Paid studio churn<span className="admin-mono text-[1.3125rem] font-normal leading-7">{move.churn === null ? "None yet" : percentText(move.churn)}</span></p>
+                <p className="text-[0.8125rem] leading-6 text-fg-muted">{move.opening === 0 ? `No studio was paying on ${shortDay(period.from)}.` : `${move.lost.length} of the ${countText(move.opening, "studio")} paying on ${shortDay(period.from)} cancelled.`}</p>
+              </div>
+            </>
+          )}
+        </Card>
+      </div>
+      <section className="mt-[1.375rem]">
+        <SectionHead title="Needs attention" action={<ArrowLink href="/admin/ops-alerts">Open operations</ArrowLink>} />
+        {unreadAttention.length > 0 ? <p role="alert" className="border-b border-line py-3 text-sm text-danger-fg">Could not read: {unreadAttention.join(", ")}. Reload the page to try again.</p> : null}
+        {attention.length === 0 ? <p className="border-b border-line py-5 text-[0.9375rem] text-fg-muted">{unreadAttention.length > 0 ? "Nothing in what could be read." : "Nothing right now."}</p> : (
+          <ul>
+            {attention.map((row) => (
+              <li key={row.key} className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-4 gap-y-1 border-b border-line px-0.5 py-3 text-[0.9375rem] sm:min-h-[3.8125rem] sm:grid-cols-[6.0625rem_minmax(0,18.6875rem)_minmax(0,1fr)_auto] sm:py-2">
+                <Tag tone={URGENCY[row.tone].tone}>{URGENCY[row.tone].label}</Tag>
+                <span className="text-base font-bold">{row.title}</span>
+                <span className="col-span-2 text-fg-muted sm:col-span-1">{row.detail}</span>
+                <ArrowLink href={row.href} className="col-span-2 sm:col-span-1">{row.action}</ArrowLink>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <Meaning terms={[
+        ["Hone revenue", "What Hone collected from subscriptions without tax, plus Hone's own platform fees, less refunds, reversals and fees given back. What clients pay studios is never in it."],
+        ["Monthly recurring", "The agreed monthly price of every paying studio at the end of the period. Free, past due and paused studios are not in it."],
+        ["Paid studio churn", "Studios that were paying the night before the period and have ended by its last day, divided by all that were paying then. A planned end or a failed payment is not a loss."],
+        ["Studio users", "Each person with an active place in a studio that can use Hone, counted once. Active means signed in or used Hone in the last 30 days."],
+        ["Days", "Whole days in Toronto. CAD and USD are never added together."],
+      ]}><Compared book={book} compare={compare} /></Meaning>
+    </>
+  );
+}
+
+function points(from: string, now: number[], then: number[]): RunningPoint[] {
+  const every = Math.max(1, Math.ceil(now.length / 5));
+  return now.map((value, i) => {
+    const day = addDays(from, i);
+    const d = Number(day.slice(8));
+    const inMonth = now.length <= 31 && now.length > 7;
+    const tick = i === 0 ? shortDay(day) : inMonth ? (d % 6 === 0 && (i > 2) ? (day.slice(0, 7) === from.slice(0, 7) ? String(d) : shortDay(day)) : null) : i % every === 0 ? shortDay(day) : null;
+    return { day: shortDay(day), tick, now: value, before: then[i] ?? null };
+  });
+}
