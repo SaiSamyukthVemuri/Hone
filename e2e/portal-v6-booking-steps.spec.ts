@@ -277,9 +277,9 @@ test.describe("Portal V6 first visit acceptance (HON-142 fixes 1-6)", () => {
 
       // Fix 4: one place for communication choices, referral asked once.
       const preferences = page.getByTestId("communication-preferences");
-      await expect(preferences.getByRole("checkbox", { name: /Text me appointment/ })).toBeVisible();
+      await expect(preferences.getByRole("checkbox", { name: /^I agree to receive appointment confirmations/ })).toBeVisible();
       await expect(page.locator("select[name=referral_source]")).toHaveCount(1);
-      await preferences.getByRole("checkbox", { name: /Text me appointment/ }).check();
+      await preferences.getByRole("checkbox", { name: /^I agree to receive appointment confirmations/ }).check();
       await page.locator("select[name=referral_source]").selectOption("instagram");
       await page.locator(`#finish-agree-${consent.id}`).check();
       await page.locator("#finish-signature").fill(name);
