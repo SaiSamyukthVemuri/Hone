@@ -26,7 +26,7 @@ export function stopSender(sender: string | null, env: Env = process.env, now: D
   return sharedNumberHoldOn(env, now) && mayBeShared(sender, env) ? null : sender;
 }
 
-// Constraint: the shared number answers only a START that lifted a STOP (owner, 25 Dec).
+// Constraint: the shared number answers only a START that brought something back (owner, 25 Dec).
 export function sharedNumberStaysSilent(sender: string | null, env: Env = process.env, now: Date = new Date()): boolean {
   return sharedNumberHoldOn(env, now) && (mayBeShared(sender, env) || normalizePhoneForSms(sender) === currentSmsSender(env));
 }

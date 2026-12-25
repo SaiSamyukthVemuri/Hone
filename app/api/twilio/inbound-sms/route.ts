@@ -234,7 +234,7 @@ export async function POST(req: Request): Promise<Response> {
               ? startEmailOnlyKeptReply(studio)
               : reply === "resumed_email_only"
                 ? `${START_RESUMED_REPLY} ${startEmailOnlyKeptReply(studio)}`
-                : reply === "still_blocked"
+                : reply === "still_blocked" && !sharedNumberStaysSilent(to)
                   ? START_STILL_BLOCKED_REPLY
                   : null;
     return twimlResponse(text === null ? EMPTY_TWIML : messageTwiml(text));

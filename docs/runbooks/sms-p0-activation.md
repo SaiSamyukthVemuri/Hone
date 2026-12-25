@@ -305,8 +305,8 @@ studios that have no approved number of their own:
   released application records the number a STOP was sent to, and only such a STOP can be lifted. `0410` records every earlier STOP without
   a number, and no START lifts one of those, also not after a second STOP. A STOP that arrives after `0410` and before the new application
   leaves only the mark on the client, so it counts as old too. So does an opt-out that only Twilio knows (error 21610). A START gives nobody
-  a consent. On the shared number a START that lifts nothing gets no answer, as today. When a new STOP is lifted while an older one
-  still stands, the client is told that texts can't be turned back on yet.
+  a consent. On the shared number a START that brings nothing back gets no answer, as today, also when it lifts a new STOP while an older
+  one still stands.
 - **Stop conditions.** (1) Set no day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` before a STOP from before that day keeps blocking every number,
   a studio's own number included. Today's code would stop doing that on the day. (2) Do not replace `TWILIO_FROM_NUMBER` by another number
   before STOPs on the old one keep reaching the studios' own numbers. (3) Never call the database function `attribute_legacy_sms_stops`
