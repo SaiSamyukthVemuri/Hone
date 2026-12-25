@@ -114,9 +114,26 @@ describe("the agreement in words", () => {
     for (const o of all) {
       const text = flat(o);
       expect(text).toMatch(/only if you expressly agree to it and its billing terms|unless you expressly agree to the subscription and its billing terms/);
-      expect(text).toContain("Hone takes no fee on them today. Hone's fee of 0.5% can start only after you accept it in Hone.");
+      expect(text).toContain("starts for your studio only after its owner accepts it in Hone and Hone switches it on.");
       expect(text).toContain("To close your account, email privacy@hone.care.");
     }
+  });
+
+  it.each([
+    ["after_acceptance", "Hone's platform fee of 0.5% on eligible client payments starts for your studio only after its owner accepts it in Hone and Hone switches it on. Until then, Hone does not charge your studio this fee."],
+    ["running", "Your studio also pays Hone's platform fee of 0.5% on eligible client payments, which its owner accepted. This offer does not change that fee."],
+    ["exempt", "Your studio is exempt from Hone's platform fee of 0.5%. It neither accepts nor pays the fee, and can still take card payments."],
+  ] as const)("an offer names the fee on client payments as it is for the studio: %s", (fee, sentence) => {
+    const paid = offer({ arrangement: "one_dollar", months: 3 });
+    for (const o of [...all, paid]) {
+      const about = agreementTerms(o, true, "current", fee).statement.sentences.filter((s) => s.includes("0.5%"));
+      expect(about).toEqual([`If your studio takes card payments from its own clients, Stripe's processing fees apply. ${sentence}`]);
+    }
+  });
+
+  it("an agreement saved with older words keeps them", () => {
+    const old = "Hone takes no fee on them today. Hone's fee of 0.5% can start only after you accept it in Hone.";
+    expect(readStatement({ headline: "Free", rows: [], sentences: [old] })?.sentences).toEqual([old]);
   });
 
   it("names the page for choosing a plan only when an owner can choose one there", () => {

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { Notice } from "@/components/admin/kit";
 import { loadSample } from "@/lib/admin/business/book-reads";
+import { readStudioClientFee } from "@/lib/admin/platform-fee";
 import { isSampleStudio, sampleOfferForm } from "@/lib/admin/studio-page";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
@@ -29,11 +30,13 @@ export default async function ChangeOfferPage({ params }: { params: Promise<{ id
     return <OfferWizard {...shared} mode={{ kind: "current", studioId: id, subscriber: own.subscriber }} initial={own.form} payable={ALL} frontDesk="available" />;
   }
   if (!STUDIO_ID_SHAPE.test(id)) notFound();
-  const [{ data: studio, error }, commercial] = await Promise.all([
-    createAdminClient().from("studios").select("name, slug, timezone, owner_email").eq("id", id).maybeSingle(),
+  const admin = createAdminClient();
+  const [{ data: studio, error }, commercial, clientFee] = await Promise.all([
+    admin.from("studios").select("name, slug, timezone, owner_email").eq("id", id).maybeSingle(),
     loadStudioCommercial(id),
+    readStudioClientFee(admin, id),
   ]);
-  if (error || !commercial) return <Notice tone="danger" title="The agreement of this studio could not be read">Load the page again before you change anything.</Notice>;
+  if (error || !commercial || !clientFee) return <Notice tone="danger" title="The agreement of this studio could not be read">Load the page again before you change anything.</Notice>;
   if (!studio) notFound();
   const { open, account, waiting, inForce, paidPlan } = commercial;
   const known: StudioForm = {
@@ -44,12 +47,12 @@ export default async function ChangeOfferPage({ params }: { params: Promise<{ id
   const frontDesk = await readReceptionistInvites(id);
   if (open) {
     if (!account) redirect(`/admin/studios/${id}`);
-    return <OfferWizard {...shared} mode={{ kind: "revise", studioId: id, base: open.id }} initial={{ ...known, ...offerFields(open) }} payable={await paidOffersOpen()} frontDesk={frontDesk} />;
+    return <OfferWizard {...shared} clientFee={clientFee} mode={{ kind: "revise", studioId: id, base: open.id }} initial={{ ...known, ...offerFields(open) }} payable={await paidOffersOpen()} frontDesk={frontDesk} />;
   }
   const mode: WizardMode = { kind: "current", studioId: id, subscriber: paidPlan !== null };
   const start = waiting ?? inForce;
   const initial = paidPlan
     ? { ...known, plan: paidPlan, arrangement: "one_dollar", duration: "ongoing", ...(waiting?.plan === paidPlan ? offerFields(waiting) : {}) }
     : { ...known, ...(start ? offerFields(start) : {}) };
-  return <OfferWizard {...shared} mode={mode} initial={initial} payable={paidPlan ? (changesSubscriptions() ? ALL : { standard: false, dollar: false }) : await paidOffersOpen()} frontDesk={frontDesk} />;
+  return <OfferWizard {...shared} clientFee={clientFee} mode={mode} initial={initial} payable={paidPlan ? (changesSubscriptions() ? ALL : { standard: false, dollar: false }) : await paidOffersOpen()} frontDesk={frontDesk} />;
 }

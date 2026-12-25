@@ -2,6 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { loadSample } from "@/lib/admin/business/book-reads";
+import { readStudioClientFee } from "@/lib/admin/platform-fee";
 import { keepSampleState } from "@/lib/admin/sample-state";
 import { isSampleStudio, sampleOfferForm } from "@/lib/admin/studio-page";
 import { logAdminAction } from "@/lib/audit/admin-actions";
@@ -48,8 +49,8 @@ const valid = (...ids: string[]) => ids.every((id) => STUDIO_ID_SHAPE.test(id));
 export async function reviseOfferAction(input: { studioId: string; base: string; form: StudioForm; send: boolean; secondStudio: boolean }): Promise<ReviseOfferResult> {
   const operator = await commercialOperator("studio_agreement_revised", input.studioId);
   if (!valid(input.studioId, input.base)) return { status: "failed" };
-  const current = await readStudio(operator.admin, input.studioId);
-  if (!current) return { status: "failed" };
+  const [current, fee] = await Promise.all([readStudio(operator.admin, input.studioId), readStudioClientFee(operator.admin, input.studioId)]);
+  if (!current || !fee) return { status: "failed" };
   const { studio, account } = current;
   const parsed = parseStudioForm({
     ...readForm(input.form), name: studio.name, slug: studio.slug ?? "", timezone: studio.timezone, address: studio.address ?? "",
@@ -58,7 +59,7 @@ export async function reviseOfferAction(input: { studioId: string; base: string;
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const { details, offer } = parsed.value;
   if (await cannotPay(offer, details.owner_email)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
-  const terms = agreementTerms(offer, ownersChoosePlans());
+  const terms = agreementTerms(offer, ownersChoosePlans(), "new", fee);
   const message = input.send === true
     ? invitationMessage({ studioId: input.studioId, studioName: studio.name, ownerFirstName: details.owner_first_name, ownerEmail: details.owner_email, statement: terms.statement })
     : null;
@@ -117,11 +118,12 @@ export async function offerToCurrentOwnerAction(input: { studioId: string; form:
   if (reason.length < 1 || reason.length > 500) return { status: "reason" };
   if (isSampleStudio(input.studioId)) return offerToSample(operator, input.studioId, input.form, reason);
   if (!valid(input.studioId)) return { status: "failed" };
-  const [owner, subscriptions] = await Promise.all([
+  const [owner, subscriptions, fee] = await Promise.all([
     endingTarget(operator.admin, input.studioId).catch(() => "unread" as const),
     operator.admin.rpc("hone_studio_subscriptions", { p_studio: input.studioId }),
+    readStudioClientFee(operator.admin, input.studioId),
   ]);
-  if (owner === "unread" || subscriptions.error) return { status: "failed" };
+  if (owner === "unread" || subscriptions.error || !fee) return { status: "failed" };
   if (!owner) return { status: "no_owner" };
   const parsed = parseOffer(readForm(input.form), owner.timezone, new Date());
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
@@ -129,7 +131,7 @@ export async function offerToCurrentOwnerAction(input: { studioId: string; form:
   if (runs && isPaid(parsed.offer.arrangement) && !changesSubscriptions()) return { status: "not_here" };
   if (!runs && (await cannotPay(parsed.offer, owner.ownerEmail))) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
   const answer = await runCommand(operator, "offer_to_current_owner", {
-    p_studio: input.studioId, p_terms: agreementTerms(parsed.offer, ownersChoosePlans(), runs ? "subscriber" : "current"), p_reason: reason,
+    p_studio: input.studioId, p_terms: agreementTerms(parsed.offer, ownersChoosePlans(), runs ? "subscriber" : "current", fee), p_reason: reason,
   }, { action: "studio_offer_made", id: input.studioId });
   done(input.studioId);
   if (answer.status === "free_through_past") return { status: "invalid", errors: { freeThrough: "The last free day cannot be in the past." } };
@@ -166,8 +168,8 @@ export async function extendFreeAccessAction(input: { studioId: string; base: st
   if (!valid(input.studioId, input.base)) return { status: "failed" };
   const reason = typeof input.reason === "string" ? input.reason.trim() : "";
   if (reason.length < 1 || reason.length > 500) return { status: "invalid", field: "reason", message: "Write down why, in 500 characters at most." };
-  const base = await readAgreement(operator.admin, input.studioId, input.base);
-  if (!base) return { status: "failed" };
+  const [base, fee] = await Promise.all([readAgreement(operator.admin, input.studioId, input.base), readStudioClientFee(operator.admin, input.studioId)]);
+  if (!base || !fee) return { status: "failed" };
   if (input.until !== null && !(/^\d{4}-\d{2}-\d{2}$/.test(input.until) && base.freeThrough !== null && input.until > base.freeThrough)) {
     return { status: "invalid", field: "until", message: "Choose a day after the current last free day." };
   }
@@ -175,7 +177,7 @@ export async function extendFreeAccessAction(input: { studioId: string; base: st
     plan: base.plan, practitioners: base.practitioners, receptionists: base.receptionists,
     arrangement: input.until === null ? "complimentary" : "free_until", freeThrough: input.until,
   };
-  const answer = await runCommand(operator, "extend_free_access", { p_studio: input.studioId, p_base: input.base, p_terms: agreementTerms(offer, ownersChoosePlans()), p_reason: reason }, { action: "studio_free_access_extended", id: input.studioId });
+  const answer = await runCommand(operator, "extend_free_access", { p_studio: input.studioId, p_base: input.base, p_terms: agreementTerms(offer, ownersChoosePlans(), "new", fee), p_reason: reason }, { action: "studio_free_access_extended", id: input.studioId });
   done(input.studioId);
   if (answer.status === "free_through_past") return { status: "invalid", field: "until", message: "The last free day cannot be in the past." };
   return { status: pick(answer.status, ["extended", "changed", "not_free_until", "not_better"]) };

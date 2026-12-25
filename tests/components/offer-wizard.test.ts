@@ -12,7 +12,7 @@ import { OfferWizard, type WizardMode } from "@/app/admin/studios/offer-wizard";
 import type { FrontDeskState } from "@/app/admin/studios/front-desk-note";
 import { wizardZones } from "@/app/admin/studios/wizard-zones";
 import { EMPTY_FORM, type StudioForm } from "@/lib/commercial/offer";
-import { buildStatement } from "@/lib/commercial/statement";
+import { buildStatement, type ClientFee } from "@/lib/commercial/statement";
 import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -23,7 +23,7 @@ const full: StudioForm = {
 };
 const zones = wizardZones();
 let host: HTMLDivElement, root: Root;
-const mount = (initial: StudioForm, mode: WizardMode = { kind: "create", draftId: ID, revision: 0 }, over: { planPage?: boolean; frontDesk?: FrontDeskState; payable?: { standard: boolean; dollar: boolean } } = {}) =>
+const mount = (initial: StudioForm, mode: WizardMode = { kind: "create", draftId: ID, revision: 0 }, over: { planPage?: boolean; frontDesk?: FrontDeskState; payable?: { standard: boolean; dollar: boolean }; clientFee?: ClientFee } = {}) =>
   act(async () => root.render(createElement(OfferWizard, { mode, title: "New studio", initial, origin: ORIGIN, zones, planPage: true, payable: { standard: true, dollar: true }, frontDesk: "off", ...over })));
 const button = (name: string) => [...document.querySelectorAll("button")].find((b) => b.textContent?.trim() === name && !b.closest("ol")) as HTMLButtonElement;
 const click = (target: HTMLElement) => act(async () => target.click());
@@ -165,6 +165,15 @@ describe("the review", () => {
     await mount(until, undefined, { planPage: false });
     expect(document.body.textContent).toContain(`To continue after June 30, ${year}, write to hello@hone.care.`);
     expect(document.body.textContent).not.toContain("Settings, Subscription");
+  });
+
+  it("shows the operator the same words about Hone's fee that the owner will read", async () => {
+    await mount(full);
+    await toReview();
+    expect(document.body.textContent).toContain("starts for your studio only after its owner accepts it in Hone");
+    await mount(full, undefined, { clientFee: "running" });
+    expect(document.body.textContent).toContain("which its owner accepted. This offer does not change that fee.");
+    expect(document.body.textContent).not.toContain("only after its owner accepts it");
   });
 
   it("says that Front Desk is still off when the team has a receptionist, until it is on", async () => {

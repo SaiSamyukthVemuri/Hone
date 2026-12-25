@@ -7,7 +7,7 @@ import { actionClass, AdminHeader } from "@/components/admin/kit";
 import { cx, FOCUS_RING } from "@/components/ui/control-base";
 import { CHECKOUT_OPEN, isPaid, parseOffer, parseStudioForm, planSeats, STEPS, stepOf, suggestSlug, type FieldErrors, type StudioField, type StudioForm } from "@/lib/commercial/offer";
 import { suggestedZone } from "@/lib/commercial/region-zones";
-import { teamLabel, type OfferReader } from "@/lib/commercial/statement";
+import { teamLabel, type ClientFee, type OfferReader } from "@/lib/commercial/statement";
 import { matchListedTimezone } from "@/lib/studios/studio-timezone";
 import { parsePlanKey, PLANS } from "@/lib/subscriptions/plans";
 import { offerToCurrentOwnerAction, reviseOfferAction, type CurrentOfferResult } from "./[id]/agreement-actions";
@@ -36,9 +36,9 @@ const REFUSED: Record<Exclude<CurrentOfferResult["status"], "invalid" | "reason"
   failed: FAILED,
 };
 
-type Props = { mode: WizardMode; title: string; initial: StudioForm; origin: string; zones: WizardZones; planPage: boolean; payable: { standard: boolean; dollar: boolean }; frontDesk: FrontDeskState };
+type Props = { mode: WizardMode; title: string; initial: StudioForm; origin: string; zones: WizardZones; planPage: boolean; payable: { standard: boolean; dollar: boolean }; frontDesk: FrontDeskState; clientFee?: ClientFee };
 
-export function OfferWizard({ mode, title, initial, origin, zones, planPage, payable, frontDesk }: Props) {
+export function OfferWizard({ mode, title, initial, origin, zones, planPage, payable, frontDesk, clientFee = "after_acceptance" }: Props) {
   const router = useRouter();
   const current = mode.kind === "current";
   const first = current ? 1 : 0;
@@ -228,7 +228,7 @@ export function OfferWizard({ mode, title, initial, origin, zones, planPage, pay
           {step === 1 && <PlanStep {...fieldProps} locked={reader === "subscriber"} />}
           {step === 2 && <ArrangementStep {...fieldProps} payable={payable} subscriber={reader === "subscriber"} />}
           {step === 3 && <PaymentStep heading={heading} form={form} reader={reader} />}
-          {step === REVIEW && <ReviewStep form={form} zones={zones} studioId={studioId} origin={origin} planPage={planPage} frontDesk={frontDesk} fixed={mode.kind !== "create"} reader={reader} go={go} heading={heading}
+          {step === REVIEW && <ReviewStep form={form} zones={zones} studioId={studioId} origin={origin} planPage={planPage} frontDesk={frontDesk} fixed={mode.kind !== "create"} reader={reader} clientFee={clientFee} go={go} heading={heading}
             reason={reason} setReason={(text) => { setReason(text); setReasonError(null); setDirty(true); }} reasonError={reasonError} />}
         </section>
         <OwnerPreview form={form} subscriber={reader === "subscriber"} />
