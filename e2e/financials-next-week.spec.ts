@@ -152,6 +152,7 @@ test("the dashboard keeps the amount covered until the owner presses Show, and c
   await expect(row).toContainText("$335 CAD");
   await page.reload();
   await expect(row).toContainText("Amounts are covered");
+  expect(await page.content()).not.toMatch(/\$335|33500/);
   await row.getByRole("button", { name: "Show" }).click();
   await expect(row).toContainText("$335 CAD");
   await row.getByRole("link", { name: "Open" }).click();
@@ -169,6 +170,8 @@ test("a practitioner who is not the owner sees none of it", async ({ page }) => 
   expect(await page.content()).not.toContain("Theo Okafor");
   await page.goto("/dashboard");
   await showOverview(page);
+  await page.reload();
+  await expect(page.getByTestId("dashboard-tiles")).toBeVisible();
   await expect(page.getByTestId("dashboard-projected-revenue")).toHaveCount(0);
   await expect(page.getByText("Projected revenue")).toHaveCount(0);
 });
