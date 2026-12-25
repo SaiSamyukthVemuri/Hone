@@ -261,6 +261,24 @@ describe("0516 against a chart start at the same moment, on two connections", ()
 });
 
 describe("0516 and money that is already recorded", () => {
+  it("a visit that already has two charts keeps both, takes no third by linking, and is paid once", async () => {
+    const colleague = await seedMember(A, "link-two-charts");
+    const v = await visit(A);
+    const two = [await chart(A), await chart(A, { practitionerId: colleague.practitionerId })];
+    await adminQuery("update public.sessions set appointment_id = $1 where id = any($2::uuid[])", [v, two]);
+    const seen = async () => (await asUser(A.userId, (q) => q("select to_jsonb(s) as row from public.sessions s where s.appointment_id = $1 order by s.id", [v]))).rows;
+    const before = await seen();
+    expect(before).toHaveLength(2);
+    expect(await link(A.userId, A.studioId, two[0], v)).toBe("already_linked");
+    const walkIn = await chart(A);
+    expect(await link(A.userId, A.studioId, walkIn, v)).toBe("appointment_has_chart");
+    expect(await linkedTo(walkIn)).toBeNull();
+    const pay = () => asUser(A.userId, (q) => q("select result from public.record_appointment_settlement($1, $2, 'paid_cash', 4500, null, false)", [A.studioId, v]));
+    expect((await pay()).rows[0].result).toBe("recorded");
+    expect((await pay()).rows[0].result).toBe("already_settled");
+    expect(await seen()).toEqual(before);
+  });
+
   it("a chart with an older paid price, linked to a paid visit, cannot be paid a second time", async () => {
     const p = await seedQuickCheckoutScenario({ label: "link-paid", withCard: true, cardStatus: "active", withTemplate: true, withSignature: true, signatureCurrent: true, connect: "enabled" });
     await adminQuery("update public.sessions set deleted_at = now() where id = $1", [p.sessionId]);
