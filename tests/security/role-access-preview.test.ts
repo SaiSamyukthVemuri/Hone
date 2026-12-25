@@ -2,6 +2,7 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { NextRequest } from "next/server";
 import { beforeAll, describe, expect, it, vi } from "vitest";
+import { POLICY_PUBLISHED_ON } from "@/lib/legal/policy-dates";
 import { ACCESS_AREAS, type AccessItemId, type AccessLevel, type RoleAccessByRole } from "@/lib/team/role-access";
 import { draftScope } from "@/lib/note-drafts/scope";
 import { notificationsViewer } from "@/lib/notifications/viewer";
@@ -142,7 +143,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   simulateReplyAction: () => [[IDS.record, "STOP"]],
   simulateMissedReplyAction: () => [[IDS.record, "STOP"]],
   answerSharedNumberReviewAction: () => [["approved"]],
-  acceptNewOfferAction: () => [[IDS.studio, IDS.record, null, form({ consent: "on" })]],
+  acceptNewOfferAction: () => [[IDS.studio, IDS.record, null, form({ consent: POLICY_PUBLISHED_ON })]],
 };
 
 // Some actions refuse everybody unless the build is set up for them, and two of these setups exclude each other.

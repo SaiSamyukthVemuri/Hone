@@ -52,9 +52,9 @@ it("refuses a studio's own email, also when its subject begins with the mark", a
   expect(send).not.toHaveBeenCalled();
 });
 
-it("only the two senders of subscription emails say that they are one", () => {
+it("only Hone's own three senders to an owner may use the test site's real email", () => {
   const files = execFileSync("grep", ["-rlE", "getResendTransport\\((mail|\")", "lib", "app"], { encoding: "utf8" }).trim().split("\n").sort();
-  expect(files).toEqual(["lib/email/client.ts", "lib/email/send-studio-welcome.ts", "lib/subscriptions/send-notices.ts"]);
+  expect(files).toEqual(["lib/commercial/access-notice.ts", "lib/email/client.ts", "lib/email/send-studio-welcome.ts", "lib/subscriptions/send-notices.ts"]);
 });
 
 it.each([

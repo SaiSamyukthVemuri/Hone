@@ -14,7 +14,7 @@ const seatStat = (label: string, seats: Seats, note?: string) => ({
 
 function wording(page: StudioPage, key: ControlKey) {
   const base = CONTROLS[key];
-  if (key === "suspend" && page.closure) return { title: "Give access back", text: "Open sign-ins, booking and reminders again.", action: "Review" };
+  if (key === "suspend" && page.closure) return { title: "Give access back", text: page.closure.told ? "Open sign-ins, booking and reminders again." : "The owner has no email about the suspension.", action: "Review" };
   if (key === "archive" && page.closure?.kind === "archived") return { title: "Open the archived studio", text: "Its records were kept.", action: "Review" };
   if (key === "pause" && page.pause) return { title: "Resume billing", text: page.pause.state === "paused" ? "Billing is paused now." : "Stripe has not confirmed the last change.", action: "Review" };
   if (key === "delete" && page.deletion) return { title: "Deletion request", text: page.deletion.state === "approved" ? "Approved. Nothing is deleted." : "Waiting for a second approval.", action: "Open" };

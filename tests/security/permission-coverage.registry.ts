@@ -727,6 +727,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/studios/[id]/control-actions.ts": {
     closeStudioAction: "not_staff(platform_admin)",
+    tellOwnerAction: "not_staff(platform_admin)",
     reopenStudioAction: "not_staff(platform_admin)",
     removeMemberAction: "not_staff(platform_admin)",
     pauseBillingAction: "not_staff(platform_admin)",
@@ -1927,7 +1928,7 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
   "app/(app)/settings/support-access/actions.ts",
   // Read: runCommand runs request_support_access and stop_support_access (0606, --sD) and the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
-  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, and the seven commands of 0632 (close_studio_access, reopen_studio_access, remove_studio_member_by_hone, request_studio_deletion, decide_studio_deletion, ask_billing_pause, settle_billing_pause) and the two of 0633 (offer_to_current_owner, withdraw_current_offer), each named literally by an action that passed commercialOperator. All are --sD.
+  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, and the seven commands of 0632 (close_studio_access, reopen_studio_access, remove_studio_member_by_hone, request_studio_deletion, decide_studio_deletion, ask_billing_pause, settle_billing_pause) and the two of 0633 (offer_to_current_owner, withdraw_current_offer) and the one of 0637 (queue_studio_access_notice), each named literally by an action that passed commercialOperator. All are --sD.
   "lib/commercial/server.ts",
   // Read: the invitation sender's injected port; it forwards claim_studio_message and finish_studio_message, both listed above.
   "lib/email/send-studio-invitation.ts",

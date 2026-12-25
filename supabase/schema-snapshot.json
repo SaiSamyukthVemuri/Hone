@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 427,
+    "count": 428,
     "last": "0666_platform_fee_self_service.sql",
-    "sha256": "64ff6a0149791a0dd12d3957b67c9e1dcab9b8cb686d49ee885fe227b01126c4"
+    "sha256": "5743e7d092d78bc7fb825cf5928b25bb6a4dacd30793a8f5a4229db35b75da4e"
   },
   "public": {
     "tables": [
@@ -870,6 +870,7 @@
       "publish_email_template_draft",
       "purge_abandoned_hone_signups",
       "purge_expired_studio_sms_test_verifications",
+      "queue_studio_access_notice",
       "queue_terms_notices",
       "read_hone_billing_provider_ids",
       "read_hone_paid_signup_content",

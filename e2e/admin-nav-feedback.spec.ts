@@ -154,6 +154,28 @@ test("390 px: long alert names, routes and studio names do not make the admin pa
     await sql("delete from public.studios where id = $1", [studio.studioId]);
   }
 });
+test("a suspended studio whose owner has no email says so, and the button answers", async ({ page }) => {
+  const studio = await insertBareStudio("no-access-email");
+  try {
+    await loginOperator(page);
+    await sql(
+      "select public.close_studio_access($1, 'suspended', 'none', 'Browser check', u.id, u.email) from auth.users u where u.email = 'e2e-operator@harness.local'",
+      [studio.studioId],
+    );
+    await page.goto(`/admin/studios/${studio.studioId}?do=suspend`);
+    const panel = page.locator("#review");
+    await expect(panel.getByText("The owner has no email about the suspension.")).toBeVisible();
+    await expect(page.getByRole("region", { name: "Studio controls" }).getByText("The owner has no email about the suspension.")).toBeVisible();
+    await expectNoSidewaysScroll(page, "the panel for a missing email");
+    await page.screenshot({ path: test.info().outputPath("missing-owner-email.png"), fullPage: true });
+    await panel.getByRole("button", { name: "Send the email" }).click();
+    await expect(panel.getByText("No owner has joined yet, so no email went out.")).toBeVisible();
+    const mails = await sql<{ n: number }>("select count(*)::int as n from public.hone_studio_messages where studio_id = $1", [studio.studioId]);
+    expect(mails[0]!.n).toBe(0);
+  } finally {
+    await sql("delete from public.studios where id = $1", [studio.studioId]).catch(() => undefined);
+  }
+});
 test.describe("on a touch screen", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test("every admin navigation row is 44px tall, and the menu closes on the next page", async ({ page }) => {

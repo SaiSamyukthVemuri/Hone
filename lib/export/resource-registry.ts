@@ -2366,7 +2366,7 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
   hone_studio_messages: {
     kind: "excluded",
     category: "platform",
-    reason: "Migrations 0599 and 0607. Hone's outbox of emails to a studio's owner (invitation, end of free access, new Terms), with the delivery state. It holds no client data, and no API role except the server can read it.",
+    reason: "Migrations 0599, 0607 and 0637. Hone's outbox of emails to a studio's owner (invitation, end of free access, new Terms, access suspended or back), with the delivery state. It holds no client data, and no API role except the server can read it.",
   },
   hone_studio_closures: {
     kind: "pending",

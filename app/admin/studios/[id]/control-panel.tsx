@@ -8,7 +8,7 @@ import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { countText } from "@/lib/admin/business/format";
 import type { ControlKey, StudioPage } from "@/lib/admin/studio-page";
 import {
-  closeStudioAction, decideDeletionAction, pauseBillingAction, removeMemberAction, reopenStudioAction, requestDeletionAction, resumeBillingAction, type ControlState,
+  closeStudioAction, decideDeletionAction, pauseBillingAction, removeMemberAction, reopenStudioAction, requestDeletionAction, resumeBillingAction, tellOwnerAction, type ControlState,
 } from "./control-actions";
 
 type Action = (before: ControlState, form: FormData) => Promise<ControlState>;
@@ -89,6 +89,7 @@ function Close({ kind, ...props }: Props & { kind: "suspended" | "archived" }) {
         <Consequence title="Team access">End sessions and block sign-ins here.</Consequence>
         <Consequence title="Public booking">Stop new bookings. Keep {countText(appointments, "appointment")}.</Consequence>
         <Consequence title="Messages">{reminders > 0 ? `Hold ${countText(reminders, "scheduled reminder")} for review.` : "Send no reminders."}{reminders > 0 ? <span className={cx(HINT, "block")}>Reminders that are still due go out by themselves when the studio reopens.</span> : null}</Consequence>
+        {archive ? null : <Consequence title="Owner">Gets one email about it. Clients get none.</Consequence>}
         {archive ? <Consequence title="Records">Keep {countText(clients, "client record")} and every setting. You can open the studio again.</Consequence> : null}
         {unpaidInvoices > 0 ? <Consequence title="Unpaid">{countText(unpaidInvoices, "invoice")} stays owed.</Consequence> : null}
       </dl>
@@ -121,16 +122,30 @@ function Close({ kind, ...props }: Props & { kind: "suspended" | "archived" }) {
   );
 }
 
+function TellOwner({ page, act }: Props) {
+  const [state, run, pending] = useActionState<ControlState, FormData>(act(tellOwnerAction), null);
+  return (
+    <form action={run} className="mb-4 grid justify-items-start gap-2 rounded-md bg-warning-surface px-3.5 py-3 text-sm leading-6 text-warning-fg">
+      <input type="hidden" name="studio" value={page.id} /><input type="hidden" name="closure" value={page.closure!.id} />
+      <p><strong>The owner has no email about the suspension.</strong> Something stopped before it was written.</p>
+      <Said state={state} />
+      <button type="submit" disabled={pending} className={cx(actionClass("light"), "disabled:opacity-60")}>{pending ? "Sending…" : "Send the email"}</button>
+    </form>
+  );
+}
+
 function Closed(props: Props) {
   const closure = props.page.closure!;
   return (
     <Shell tag={closure.kind === "archived" ? "Archived" : "Suspended"} title={`Open ${props.page.name} again?`}>
+      {closure.told ? null : <TellOwner {...props} />}
       <dl className="m-0 pb-4">
         <Consequence title="Since">{day(closure.at)}, by {closure.by}. {closure.reason}</Consequence>
         <Consequence title="Team access">Give it back to {countText(props.page.team.length, "person", "people")}. They sign in again.</Consequence>
         <Consequence title="Public booking">Take new bookings again.</Consequence>
         <Consequence title="Messages">Send reminders again that are still due.</Consequence>
         <Consequence title="Billing">{props.page.pause ? "Stays paused until you resume it." : "Does not change."}</Consequence>
+        <Consequence title="Owner">Gets one email about it. Clients get none.</Consequence>
       </dl>
       <Form {...props} action={reopenStudioAction} label="Give access back" busy="Opening…"><input type="hidden" name="closure" value={closure.id} /></Form>
     </Shell>

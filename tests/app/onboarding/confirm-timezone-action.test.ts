@@ -42,7 +42,7 @@ vi.mock("@/lib/billing/payment-jurisdiction-server", () => ({
   getStudioPaymentJurisdiction: async (studioId: string) => {
     expect(studioId).toBe("s1");
     if (S.jurisdictionRead !== "ok" || !S.country) return { ok: false, reason: S.jurisdictionRead === "ok" ? "missing" : S.jurisdictionRead };
-    return { ok: true, jurisdiction: { country: S.country, currency: S.country === "CA" ? "cad" : "usd" } };
+    return { ok: true, jurisdiction: { country: S.country, currency: S.country === "CA" ? "cad" : "usd", balance_cents: 48173 } };
   },
 }));
 vi.mock("@/lib/onboarding/state", async (orig) => ({
@@ -116,6 +116,14 @@ describe("confirmStudioTimezoneAction", () => {
     expect(await confirmStudioTimezoneAction("America/Vancouver")).toEqual({ ok: false, error: "timezone_invalid" });
     expect(await confirmStudioTimezoneAction("America/Chicago")).toEqual({ ok: true });
     expect(S.updates).toEqual([{ table: "studios", values: { timezone: "America/Chicago" }, id: "s1" }]);
+  });
+
+  it("answers with done or an error word only: nothing of the payment record reaches the dashboard", async () => {
+    const answers = [await confirmStudioTimezoneAction("America/Vancouver"), await confirmStudioTimezoneAction("America/New_York"), await confirmStudioTimezoneAction("")];
+    for (const answer of answers) {
+      expect(Object.keys(answer).filter((key) => key !== "ok" && key !== "error")).toEqual([]);
+      expect(JSON.stringify(answer)).not.toMatch(/\d|cad|usd|currency|cents/i);
+    }
   });
 
   it("a studio with no payment country may choose any valid zone", async () => {

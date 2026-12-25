@@ -1,4 +1,4 @@
-// 0630 to 0636 stop before they change something when the database is not what they were written for. All in one transaction that is rolled back.
+// 0630 to 0637 stop before they change something when the database is not what they were written for. All in one transaction that is rolled back.
 import { afterAll, describe, expect, it } from "vitest";
 import { ADMIN_MIGRATIONS as NUMBERS, EMPTY_ADMIN_RECORDS, migrationText } from "./helpers/admin-migrations";
 import { adminTx, closePool } from "./helpers/harness";
@@ -21,9 +21,10 @@ const CHANGED: [string, string, string][] = [
   ["0634", "public.hone_commercial_audit(uuid, text, uuid, text, text, text, jsonb)", "alter table public.ops_alerts rename column resolution_note to resolution_other"],
   ["0635", "public.hone_support_state(public.hone_support_sessions)", "alter table public.hone_support_views rename column viewed_at to viewed_other"],
   ["0636", "public.take_refused_text_fallbacks(integer)", "alter table public.studios rename column hone_closed_at to closed_other"],
+  ["0637", "public.claim_studio_message(uuid)", "alter table public.hone_studio_closures rename column ended_at to ended_other"],
 ];
 
-describe("0630 to 0636 on a database that differs", () => {
+describe("0630 to 0637 on a database that differs", () => {
   it("each goes back and applies again, and refuses a second time", () => undone(async (q) => {
     for (const n of NUMBERS.toReversed()) await q(migrationText("rollbacks", n));
     for (const n of NUMBERS) await q(migrationText("migrations", n));

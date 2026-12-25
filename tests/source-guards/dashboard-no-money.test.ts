@@ -207,6 +207,8 @@ const CHECKOUT_BUTTON = "components/checkout-button.tsx";
 const DECIDES_ON_THE_SERVER = ["lib/dashboard/other-money-forms.ts", "lib/dashboard/unpaid-attention.ts", "lib/dashboard/unpaid-dismissal.ts"];
 /** What dashboard files may take from the billing code: words, a rule and an on/off switch. */
 const BILLING_ALLOWED = ["@/lib/billing/appointment-payment-state", "@/lib/billing/checkout-chart-rule"];
+/** One import for one file: the set-up window reads which country the studio's payments run in, for its timezone list. It gets no amount. */
+const ONE_FILE_ALLOWED: Record<string, string> = { [`${DASHBOARD}/onboarding-actions.ts`]: "@/lib/billing/payment-jurisdiction-server" };
 /** Labels of the Analytics tabs, shown on Practice capacity. */
 const FINANCE_ALLOWED = ["@/app/(app)/financials/analytics/analytics-tabs"];
 
@@ -274,7 +276,7 @@ function offences(rel: string, source: string): string[] {
   const finance = imports.filter((s) => {
     const target = resolveLocal(s, rel);
     const specifier = target ? `@/${target.replace(/\.tsx?$/, "")}` : s;
-    return FINANCE_IMPORT.test(specifier) && !BILLING_ALLOWED.includes(specifier) && !FINANCE_ALLOWED.includes(specifier);
+    return FINANCE_IMPORT.test(specifier) && !BILLING_ALLOWED.includes(specifier) && !FINANCE_ALLOWED.includes(specifier) && ONE_FILE_ALLOWED[rel] !== specifier;
   });
   return [...finance.map((s) => `${rel}: imports ${s}`), ...money.map((m) => `${rel}: ${m}`)];
 }
@@ -320,6 +322,15 @@ describe("no dashboard source can bring studio money back", () => {
     ["a Financials component", "x.ts", 'import { a } from "@/app/(app)/financials/practice-figures";'],
   ])("control: refuses %s", (_what, name, source) => {
     expect(offences(`${DASHBOARD}/${name}`, source)).not.toEqual([]);
+  });
+
+  it("control: the country import passes in the set-up actions only, and nothing else from billing passes there", () => {
+    const country = 'import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction-server";';
+    const setUp = `${DASHBOARD}/onboarding-actions.ts`;
+    expect(offences(setUp, country)).toEqual([]);
+    for (const other of [`${DASHBOARD}/page.tsx`, `${DASHBOARD}/onboarding/OnboardingWizard.tsx`, "lib/dashboard/practice-metrics.ts"]) expect(offences(other, country), other).not.toEqual([]);
+    for (const other of ["outstanding-balance", "payment-jurisdiction", "platform-fee-settlement"]) expect(offences(setUp, `import { a } from "@/lib/billing/${other}";`), other).not.toEqual([]);
+    expect(offences(setUp, `${country}\nexport const a = (row: { amount_cents: number }) => row.amount_cents;`)).not.toEqual([]);
   });
 
   it("control: operational source passes", () => {

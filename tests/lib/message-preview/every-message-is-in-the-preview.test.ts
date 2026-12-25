@@ -85,6 +85,7 @@ const NOT_PART_OF_A_VISIT: Record<string, string> = {
   buildWaitlistDeclineOwnerEmail: "goes to the studio",
   buildInvitationEmail: "goes to a new team member",
   buildTermsNoticeEmail: "goes to the studio owner about new Hone terms",
+  buildStudioAccessEmail: "goes to the studio owner when Hone suspends or opens the studio",
   buildStudioWelcomeEmail: "goes to a new studio owner",
   buildStudioInvitationEmail: "goes to a new studio owner",
   buildAccessEndingEmail: "goes to a studio owner, from Hone",
