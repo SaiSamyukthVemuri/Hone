@@ -194,8 +194,8 @@ test.describe("Admin studio detail privacy (PR #256)", () => {
     await page.getByRole("searchbox", { name: "Search" }).fill(seed.ownerEmail);
     await page.getByRole("button", { name: "Search" }).click();
     const studioLink = page.getByRole("link", { name: seed.studioName, exact: true });
-    const row = page.getByRole("listitem").filter({ has: studioLink });
-    await expect(page.getByRole("main").getByRole("listitem")).toHaveCount(1);
+    const row = page.getByRole("row").filter({ has: studioLink });
+    await expect(page.getByRole("main").getByRole("row")).toHaveCount(2);
     const expected = await page.evaluate((iso) => new Date(iso).toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" }), lastSignIn);
     await expect(row).toContainText("Signed in " + expected);
     await expect(row).toContainText("Active");

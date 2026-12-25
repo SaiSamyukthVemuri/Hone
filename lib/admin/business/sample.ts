@@ -7,7 +7,12 @@ export const SAMPLE_NOW = "2026-12-24T21:00:00.000Z";
 export type SampleReceipt = { id: string; studioId: string; attempts: string[] };
 export type SampleInvoiceReview = InvoiceReview & { invoice: string };
 export type SampleInvitation = { id: string; studioName: string; email: string; expiresAt: string };
-export type Sample = { book: Book; receipts: SampleReceipt[]; invitations: SampleInvitation[]; invoiceReviews: SampleInvoiceReview[]; registrations: RegistrationReview[] };
+export type SampleClosure = { kind: "suspended" | "archived"; billing: "pause" | "continue" | "none"; reason: string; at: string; by: string };
+export type SampleStudioState = {
+  closure?: SampleClosure | null; removed?: string[]; pause?: { reason: string; at: string } | null;
+  deletion?: { state: "requested" | "approved"; reason: string; keepUntil: string; note: string; at: string; by: string } | null;
+};
+export type Sample = { states: Record<string, SampleStudioState>; book: Book; receipts: SampleReceipt[]; invitations: SampleInvitation[]; invoiceReviews: SampleInvoiceReview[]; registrations: RegistrationReview[] };
 
 type Spec = { name: string; plan: PlanName; cents: number; day: number; since: string; region: Region; taxOff?: boolean; endsOn?: string; endedOn?: string; pastDueOn?: string; pausedOn?: string };
 type Region = "Region A" | "Region B" | "Region C" | null;
@@ -169,6 +174,10 @@ export function buildSample(): Sample {
     seat(s.id, "receptionist", joined);
   });
 
+  const extra = people.findLast((p) => p.studioId === byName("Linden Studio") && p.role === "practitioner")!;
+  extra.studioId = "sample-studio-f01";
+  const past = (day: string, kind: SampleClosure["kind"], reason: string): SampleStudioState => ({ closure: { kind, billing: "none", reason, at: at(day), by: "operator@example.test" } });
+
   const receipt = (studio: string, n: number, hours: string[]): SampleReceipt => ({ id: `sample-receipt-${n}`, studioId: byName(studio), attempts: hours.map((h) => at(LAST, h)) });
   const invited = names();
   const book: Book = {
@@ -177,6 +186,10 @@ export function buildSample(): Sample {
   };
   return {
     book, invoiceReviews: [], registrations: [],
+    states: {
+      "sample-studio-f12": past(DEC(11), "suspended", "Owner asked for a stop while the lease is settled."),
+      [studios[list.findIndex((s) => s.endedOn === DEC(9))]!.id]: past(DEC(12), "archived", "Studio closed its doors. Records are kept."),
+    },
     receipts: [
       receipt("Linden Studio", 1, ["10:12", "12:05"]), receipt("Linden Studio", 2, ["12:20"]), receipt("Linden Studio", 3, ["12:41", "15:02"]), receipt("Linden Studio", 4, ["13:10"]),
       receipt("Cedar Room", 5, ["13:33", "15:09"]), receipt("Cedar Room", 6, ["14:04"]), receipt("Cedar Room", 7, ["14:26"]),
@@ -186,21 +199,28 @@ export function buildSample(): Sample {
   };
 }
 
-export type SampleRow = { kind: "entry" | "change" | "studio" | "person" | "cost" | "receipt" | "invitation" | "invoice_review" | "registration_review"; id: string; body: unknown };
-export function sampleRows({ book, receipts, invitations }: Sample): SampleRow[] {
+export type SampleRow = { kind: "entry" | "change" | "studio" | "person" | "cost" | "receipt" | "invitation" | "invoice_review" | "registration_review" | "studio_state"; id: string; body: unknown };
+export function sampleRows({ book, receipts, invitations, states }: Sample): SampleRow[] {
   const rows = (kind: SampleRow["kind"], list: readonly unknown[]) => list.map((body, i) => ({ kind, id: String(i).padStart(5, "0"), body }));
   return [
     ...rows("entry", book.entries), ...rows("change", book.changes), ...rows("studio", book.studios), ...rows("person", book.people ?? []), ...rows("cost", book.costs),
     ...rows("receipt", receipts), ...rows("invitation", invitations),
+    ...Object.entries(states).map(([id, body]) => ({ kind: "studio_state" as const, id, body })),
   ];
 }
 export function sampleFromRows(rows: readonly SampleRow[]): Sample | null {
   const of = <T>(kind: SampleRow["kind"]) => rows.filter((r) => r.kind === kind).map((r) => r.body as T);
   const studios = of<BookStudio>("studio");
   if (studios.length === 0) return null;
+  const states = Object.fromEntries(rows.filter((r) => r.kind === "studio_state").map((r) => [r.id, r.body as SampleStudioState]));
+  const changes = of<SubscriptionChange>("change");
+  const last = (id: string) => changes.filter((c) => c.studioId === id).sort((a, b) => a.at.localeCompare(b.at)).at(-1);
+  const pauses = Object.entries(states).flatMap(([id, state]) => { const c = state.pause ? last(id) : undefined; return c ? [{ ...c, state: "paused" as const, at: "2026-12-24T20:59:00.000Z" }] : []; });
+  const removed = new Set(Object.values(states).flatMap((state) => state.removed ?? []));
   return {
+    states,
     book: {
-      now: SAMPLE_NOW, mode: "sample", entries: of("entry"), changes: of("change"), studios, people: of("person"), costs: of("cost"),
+      now: SAMPLE_NOW, mode: "sample", entries: of("entry"), changes: [...changes, ...pauses], studios, people: of<Person>("person").filter((p) => !removed.has(p.key)), costs: of("cost"),
       compared: { state: "ok", at: at(LAST, "15:30"), coversFrom: "2025-10-01T04:00:00.000Z" }, unread: [],
     },
     receipts: of("receipt"), invitations: of("invitation"), invoiceReviews: of("invoice_review"), registrations: of("registration_review"),

@@ -607,6 +607,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAdmin",
   },
   {
+    path: "lib/commercial/closed-studio.ts",
+    purpose: "The name of the studio that Hone closed, for the page a person of its team sees after signing in.",
+    why: "The person has no active place, so no policy lets them read the studio. The page passes the id of the signed-in person from auth.getUser, the command answers one name only for a studio whose team list holds that id, and it writes nothing.",
+    scopeGuard: "closed_studio_of_person",
+  },
+  {
     path: "app/admin/business-actions.ts",
     purpose: "Operator-only: load or remove the sample of the Kappa test site, and compare Hone's money record with Stripe.",
     why: "No practitioner session; the tables have no client grant. Each action calls requirePlatformAdmin before the service client exists. The sample actions are also refused unless the server runs as the Kappa test site, and touch only hone_sample_rows. The comparison reads Hone's own Stripe account and only adds facts. All are written to the operator audit log.",
@@ -748,6 +754,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     path: "app/admin/studios/[id]/page.tsx",
     purpose: "Operator-only admin console surface.",
     why: "No practitioner session; gated by the ADMIN_EMAILS/isAdmin operator check. Cross-studio access is intentional for support/ops, so service-role is required.",
+    scopeGuard: "requirePlatformAdmin",
+  },
+  {
+    path: "lib/admin/studio-page-reads.ts",
+    purpose: "Operator-only facts of one studio: its team, its suspension, its pause, its deletion request and what a decision would touch.",
+    why: "The four tables of 0632 have no browser access, and hone_studio_impact is service-role only. The loader calls requirePlatformAdmin before a client exists. It returns counts, never a client or a chart.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

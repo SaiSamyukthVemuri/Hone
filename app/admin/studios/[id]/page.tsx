@@ -9,7 +9,6 @@ import {
   type StudioPaymentStatus,
 } from "@/lib/payments/admin-payment-status";
 import { buttonClasses } from "@/components/ui/button";
-import { PageHeader } from "@/components/ui/page-header";
 import { loadStudioCommercial } from "@/lib/commercial/server";
 import { readReceptionistInvites } from "@/lib/team-seats/front-desk-rollout";
 import { AgreementSection } from "./agreement-section";
@@ -30,6 +29,12 @@ import {
 import { loadStudioActivity } from "@/lib/admin/studio-activity";
 import { loadStaffSignIns } from "@/lib/admin/staff-sign-in";
 import { StaffSignInSection, StudioActivitySection } from "./activity-sections";
+import { readControl } from "@/lib/admin/studio-page";
+import { loadStudioPage } from "@/lib/admin/studio-page-reads";
+import { StudioView } from "./studio-view";
+
+export const dynamic = "force-dynamic";
+export const metadata = { title: "Studio · Admin", robots: { index: false, follow: false } };
 
 type StudioDetail = {
   id: string;
@@ -156,11 +161,23 @@ async function loadStudioDetail(id: string): Promise<StudioDetail | null> {
 
 export default async function AdminStudioPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   await requirePlatformAdmin();
   const { id } = await params;
+  const page = await loadStudioPage(id);
+  if (!page) notFound();
+  return (
+    <StudioView page={page} control={readControl((await searchParams)?.do)}>
+      {page.sample ? null : <StudioRecords id={id} />}
+    </StudioView>
+  );
+}
+
+async function StudioRecords({ id }: { id: string }) {
   const [studio, commercial, frontDesk] = await Promise.all([loadStudioDetail(id), loadStudioCommercial(id), readReceptionistInvites(id)]);
   if (!studio) notFound();
   const admin = createAdminClient();
@@ -173,14 +190,10 @@ export default async function AdminStudioPage({
   const renewInvitation = studio.practitioner_count === 0 && ownerInviteEnded(studio.owner_invite_status);
 
   return (
-    <div className="flex max-w-3xl flex-col gap-8">
-      <div>
-        <Link href="/admin/studios" className="text-sm text-fg-muted hover:text-fg">Studios</Link>
-        <PageHeader
-          className="mt-2"
-          title={studio.name}
-          description={<>Created <FormattedDateTime iso={studio.created_at} /></>}
-        />
+    <div className="mt-10 flex max-w-3xl flex-col gap-8">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 border-b-2 border-fg/60 pb-2">
+        <h2 className="text-[1.3125rem] font-bold leading-8 tracking-[-0.01em]">More about this studio</h2>
+        <Link href="/admin/studios" className="text-sm font-bold text-success-fg hover:underline">All studios</Link>
       </div>
 
       <section className="grid grid-cols-1 gap-3 rounded-lg border border-line p-4 text-sm sm:grid-cols-2">
@@ -198,11 +211,11 @@ export default async function AdminStudioPage({
         <Row label="Owner invite">{inviteLabel}</Row>
       </section>
 
-      <AgreementSection studioId={studio.id} commercial={commercial} frontDesk={frontDesk} />
+      <div id="agreement" className="scroll-mt-4"><AgreementSection studioId={studio.id} commercial={commercial} frontDesk={frontDesk} /></div>
 
       {!commercial || commercial.paidPlan || commercial.canceled ? (
         <Suspense fallback={<p role="status">Loading the subscription…</p>}>
-          <SubscriptionSection studioId={studio.id} />
+          <div id="subscription" className="scroll-mt-4"><SubscriptionSection studioId={studio.id} /></div>
         </Suspense>
       ) : null}
 

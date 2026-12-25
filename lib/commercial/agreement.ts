@@ -82,7 +82,7 @@ export function messageLabel(message: Pick<StudioMessage, "state" | "errorCode">
   }
 }
 
-export type StudioClass = Label & { key: "paid" | "canceled" | "ending" | Arrangement | "offer" | "none" | "unreadable" };
+export type StudioClass = Label & { plan?: PlanKey; key: "paid" | "canceled" | "ending" | Arrangement | "offer" | "none" | "unreadable" };
 type Ending = { lastDay: string; state: EndingState } | null;
 
 export type Canceled = { plan: PlanKey; at: string } | null;
@@ -90,16 +90,16 @@ export type Canceled = { plan: PlanKey; at: string } | null;
 // Constraint: a failed read is never shown as no subscription.
 export function studioClass(input: { paidPlan: PlanKey | null; canceled?: Canceled; inForce: Pick<Agreement, "plan" | "arrangement" | "freeThrough"> | null; open: { state: AgreementState } | null; ending?: Ending } | null): StudioClass {
   if (!input) return { key: "unreadable", label: "Could not read", tone: "warning", detail: null };
-  if (input.paidPlan) return { key: "paid", label: `${PLANS[input.paidPlan].label}, paid`, tone: "success", detail: null };
+  if (input.paidPlan) return { key: "paid", plan: input.paidPlan, label: `${PLANS[input.paidPlan].label}, paid`, tone: "success", detail: null };
   if (input.canceled) return { key: "canceled", label: `${PLANS[input.canceled.plan].label}, canceled`, tone: "warning", detail: null };
   if (input.ending?.state === "announced") return { key: "ending", label: `Complimentary through ${longDate(input.ending.lastDay)}`, tone: "info", detail: null };
   if (input.ending?.state === "ended") return { key: "ending", label: "Complimentary access ended", tone: "neutral", detail: null };
   if (input.inForce) {
     const { plan, arrangement, freeThrough } = input.inForce;
     const name = PLANS[plan].label;
-    if (arrangement === "free_until" && freeThrough) return { key: arrangement, label: `${name}, free through ${longDate(freeThrough)}`, tone: "info", detail: null };
+    if (arrangement === "free_until" && freeThrough) return { key: arrangement, plan, label: `${name}, free through ${longDate(freeThrough)}`, tone: "info", detail: null };
     const label = { complimentary: "complimentary", grandfathered: "grandfathered", internal: "internal", free_until: "free" }[arrangement];
-    return { key: arrangement, label: `${name}, ${label}`, tone: "neutral", detail: null };
+    return { key: arrangement, plan, label: `${name}, ${label}`, tone: "neutral", detail: null };
   }
   if (input.open) return { key: "offer", label: input.open.state === "sent" ? "Waiting for the owner" : "Not sent yet", tone: "info", detail: null };
   return { key: "none", label: "Existing studio, no subscription", tone: "neutral", detail: null };

@@ -676,6 +676,15 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     withdrawInvitationAction: "not_staff(platform_admin)",
     extendFreeAccessAction: "not_staff(platform_admin)",
   },
+  "app/admin/studios/[id]/control-actions.ts": {
+    closeStudioAction: "not_staff(platform_admin)",
+    reopenStudioAction: "not_staff(platform_admin)",
+    removeMemberAction: "not_staff(platform_admin)",
+    pauseBillingAction: "not_staff(platform_admin)",
+    resumeBillingAction: "not_staff(platform_admin)",
+    requestDeletionAction: "not_staff(platform_admin)",
+    decideDeletionAction: "not_staff(platform_admin)",
+  },
   "app/admin/studios/[id]/access-ending-actions.ts": {
     startAccessEndingAction: "not_staff(platform_admin)",
     resendAccessEndingAction: "not_staff(platform_admin)",
@@ -1340,6 +1349,10 @@ export const RPC_NAMES: readonly string[] = [
   "load_hone_sample",
   "keep_hone_sample_review",
   "remove_hone_sample",
+  // 0632: read by lib/commercial/closed-studio.ts and lib/admin/studio-page-reads.ts, and the sample state. The other commands of 0632 run through runCommand.
+  "closed_studio_of_person",
+  "hone_studio_impact",
+  "keep_hone_sample_state",
   // 0607: the email about new Terms. queue_terms_notices and choose_terms_notice run through runCommand like the commands of 0599.
   "record_terms_notice_delivery",
   "terms_notice_studios",
@@ -1734,6 +1747,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   load_hone_sample: "--sD",
   keep_hone_sample_review: "--sD",
   remove_hone_sample: "--sD",
+  // 0632: service-role only.
+  closed_studio_of_person: "--sD",
+  hone_studio_impact: "--sD",
+  keep_hone_sample_state: "--sD",
   // 0607: service-role only.
   record_terms_notice_delivery: "--sD",
   terms_notice_studios: "--sD",
@@ -1742,7 +1759,7 @@ export const DYNAMIC_RPC_FILES: readonly string[] = [
   // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
   "app/(app)/settings/support-access/actions.ts",
   // Read: runCommand runs request_support_access and stop_support_access (0606, --sD) and the ten operator commands of 0599 (save_studio_draft, discard_studio_draft, create_studio_from_draft, revise_studio_offer,
-  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, each named literally by an action that passed commercialOperator. All are --sD.
+  // send_studio_offer, withdraw_studio_invitation, extend_free_access, start_access_ending, resend_access_ending, withdraw_access_ending) and queue_terms_notices and choose_terms_notice of 0607, and the seven commands of 0632 (close_studio_access, reopen_studio_access, remove_studio_member_by_hone, request_studio_deletion, decide_studio_deletion, ask_billing_pause, settle_billing_pause), each named literally by an action that passed commercialOperator. All are --sD.
   "lib/commercial/server.ts",
   // Read: the invitation sender's injected port; it forwards claim_studio_message and finish_studio_message, both listed above.
   "lib/email/send-studio-invitation.ts",

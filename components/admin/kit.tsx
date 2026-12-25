@@ -35,7 +35,7 @@ export function ArrowLink({ href, children, className }: { href: string; childre
   );
 }
 
-export type Stat = { label: string; value: string; note: ReactNode; tone?: InkTone; href?: string; trend?: { values: number[]; color: Series; label: string } };
+export type Stat = { label: string; value: string; note: ReactNode; tone?: InkTone; href?: string; trend?: { values: number[]; color: Series; label: string }; seats?: { used: number; limit: number } };
 export function StatStrip({ stats }: { stats: Stat[] }) {
   return (
     <dl className="mt-[1.3125rem] grid rounded-lg border border-line bg-surface sm:grid-cols-2 xl:grid-cols-4">
@@ -48,13 +48,21 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
           <dd className="m-0">
             <span className="flex items-center justify-between gap-3 pr-1.5 pt-1">
               <span className="text-[2.0625rem] font-bold leading-[2.75rem] tracking-[-0.02em]">{stat.value}</span>
-              {stat.trend ? <Spark {...stat.trend} /> : null}
+              {stat.trend ? <Spark {...stat.trend} /> : stat.seats ? <SeatBar {...stat.seats} /> : null}
             </span>
             <span className={cx("block pt-[0.1875rem] text-[0.8125rem] leading-[1.375rem]", INK[stat.tone ?? "muted"])}>{stat.note}</span>
           </dd>
         </div>
       ))}
     </dl>
+  );
+}
+
+function SeatBar({ used, limit }: { used: number; limit: number }) {
+  return (
+    <span aria-hidden="true" className="flex w-[4.1875rem] shrink-0 gap-[0.3125rem]">
+      {Array.from({ length: Math.min(12, Math.max(limit, used)) }, (_, i) => <span key={i} className={cx("h-[0.5625rem] flex-1", i >= limit ? "bg-danger-fg" : i >= used && "bg-line-strong/50")} style={i < used && i < limit ? { backgroundColor: SERIES.green } : undefined} />)}
+    </span>
   );
 }
 
