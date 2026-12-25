@@ -188,7 +188,7 @@ describe("0650: what the application reads", () => {
   it("a sender's owner, subaccount, country and the subaccount's state, by studio and by number", async () => {
     const mine = { studio_id: US.studioId, account_owner: "hone", account_sid: usSid, account_country: "US", account_state: "active" };
     expect((await adminQuery(`select * from public.studio_sms_sender_account($1, null)`, [US.studioId])).rows).toEqual([mine]);
-    expect((await adminQuery(`select * from public.studio_sms_sender_account(null, '+16045550100')`)).rows).toEqual([]);
+    expect((await adminQuery(`select * from public.studio_sms_sender_account(null, '+12225550100')`)).rows).toEqual([]);
     expect((await adminQuery(`select * from public.studio_sms_sender_account(null, null)`)).rows).toEqual([]);
   });
   it("a subaccount by its id, and nothing for one Hone never made", async () => {

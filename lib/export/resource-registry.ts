@@ -2568,6 +2568,30 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "A studio owner's request to text from Hone's shared Canadian number and Hone's decision, live once migration 0576 is applied: who asked and when, the answer, when and by whom, and the decline reason. Studio-owned, so PENDING rather than EXCLUDED; field-review-required because requested_by is the Supabase auth user identifier and decided_by names Hone staff. Holds no client data. Revoked from every client role and the service role; written only by request_studio_sms_shared_number and decide_studio_sms_shared_number. No export surface ships yet.",
   },
+  studio_twilio_accounts: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which Twilio subaccount Hone made for a studio, its state and the marks of the check for missed texts, live once migration 0650 is applied. Hone's own provider bookkeeping: a provider identifier and lease times, no client data and nothing the studio wrote. The number itself is in studio_sms_senders. Revoked from every client role and the service role; read and written only by the 0650 commands.",
+  },
+  studio_texting_days: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "How many message parts one Twilio subaccount sent on a day, live once migration 0660 is applied. Counters that hold Hone's spending limits, never a record of a message or a client. Written only by the 0660 commands.",
+  },
+  studio_texting_costs: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "What a studio's texting cost Hone at Twilio per month, live once migration 0660 is applied. Hone's own cost, never charged to a client or shown to a studio. No message and no client data. Written only by the 0660 commands.",
+  },
+  texting_limit_settings: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Hone's one row of texting limits and message prices, live once migration 0660 is applied. It belongs to no studio. Changed only by an operator in the database.",
+  },
   studio_sms_campaign_sweep_attempts: {
     kind: "excluded",
     category: "platform",
