@@ -101,6 +101,7 @@ test("collapse CTA, no-write open/cancel, one-block save, merged observation+rea
 
 // Every control a finger can reach on the chart, by its own box. Names what is too small, so a new control cannot slip in.
 async function tooSmall(page: Page, state: string): Promise<string[]> {
+  expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), `${state}: a finger, not a mouse`).toBe(true);
   return page.getByTestId("charting-view-root").evaluate((root, at) => {
     const small: string[] = [];
     for (const el of root.querySelectorAll<HTMLElement>('button, summary, select, textarea, a[href], input:not([type="checkbox"], [type="radio"], [type="file"], [type="hidden"])')) {
@@ -121,8 +122,8 @@ for (const view of ["new", "current"] as const) {
       const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
       await loginAsOwner(page, seed);
       await page.goto(`/clients/${clientId}/sessions/${sessionId}`);
-      expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "a finger, not a mouse").toBe(true);
-      const shot = (name: string) => page.screenshot({ path: test.info().outputPath(`${view}-${size.width}-${name}.png`), fullPage: true });
+      // Constraint: a full-page picture turns the page's finger back into a mouse, so only the last one may be full.
+      const shot = (name: string, fullPage = false) => page.screenshot({ path: test.info().outputPath(`${view}-${size.width}-${name}.png`), fullPage });
       const small: string[] = [];
 
       const cta = page.getByTestId("add-settings-block-cta");
@@ -141,7 +142,7 @@ for (const view of ["new", "current"] as const) {
       await expect(page.getByTestId(/^edit-area-/).first()).toBeVisible({ timeout: T });
       small.push(...await tooSmall(page, "area saved"));
       await expectNoHorizontalOverflow(page);
-      await shot("2-saved");
+      await shot("2-saved", true);
       expect(small).toEqual([]);
     });
   }

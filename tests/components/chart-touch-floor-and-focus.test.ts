@@ -37,6 +37,37 @@ describe("the chart's chips and probe actions are 44 px for a finger", () => {
   });
 });
 
+describe("every control of the current view is 44 px for a finger", () => {
+  const styles = (view: string, control: string) => {
+    document.body.innerHTML = `<div data-charting-view="${view}"><div class="page">${control}</div></div>`;
+    const node = document.querySelector("[data-control]")!;
+    return Object.assign({}, ...rules.filter((r) => r.media === "(pointer: coarse)"
+      && node.matches(r.selector.replace(/:global\(([^)]*)\)/g, "$1"))).map((r) => r.declarations)) as Record<string, string>;
+  };
+
+  it.each([
+    "<button data-control>Chin</button>",
+    "<input data-control>",
+    "<select data-control></select>",
+    "<details><summary data-control>More</summary></details>",
+    '<div class="header"><p><button data-control>Edit</button></p></div>',
+    '<div data-probe-lot><a data-control href="/x">Manage probe inventory</a></div>',
+  ])("%s", (control) => {
+    expect(styles("current", control)["min-height"]).toBe("2.75rem");
+  });
+
+  it("the way back is as tall by its padding, in both views", () => {
+    for (const view of ["new", "current"]) {
+      expect(styles(view, '<div class="header"><a data-control href="/x">Back</a></div>')["padding-block"]).toBe(".9375rem");
+    }
+  });
+
+  it.each(['<input type="checkbox" data-control>', '<input type="radio" data-control>', "<textarea data-control></textarea>"])(
+    "%s keeps its own size", (control) => {
+      expect(styles("current", control)).toEqual({});
+    });
+});
+
 describe("keyboard focus in the new view", () => {
   const ring = (view: string, control: string) => {
     document.body.innerHTML = `<div data-charting-view="${view}"><div class="page">${control}</div></div>`;
