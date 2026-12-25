@@ -1,6 +1,7 @@
 export const BUSINESS_MENU_LABEL = "Business";
 
 export const BUSINESS_MENU_ITEMS = [
+  { href: "/financials/overview", label: "Overview", testId: "nav-business-overview", match: "section" },
   { href: "/financials", label: "Financials", testId: "nav-business-financials", match: "exact" },
   { href: "/financials/statement", label: "Statements", testId: "nav-business-statement", match: "section" },
   { href: "/financials/analytics", label: "Analytics", testId: "nav-business-analytics", match: "section" },

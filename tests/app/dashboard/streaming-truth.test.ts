@@ -93,11 +93,12 @@ describe("1 — the roster does not wait for the secondary stack", () => {
   it("the secondary stack sits behind exactly one Suspense boundary", () => {
     expect(PAGE_CODE).toContain("fallback={<SecondaryStackSkeleton />}");
     expect(PAGE_CODE).toContain("<SecondaryStack");
-    // The page has two region-wide loading states. A row's birthday badge and the
+    // The page has two region-wide loading states. The covered revenue row, a row's birthday badge and the
     // setup reminder under the panels fill in separately, without delaying the
     // roster or showing a spinner.
     const pageBody = PAGE_CODE.slice(0, PAGE_CODE.indexOf("function AppointmentRow("));
-    expect(pageBody.match(/<Suspense\b/g)?.length ?? 0).toBe(4);
+    expect(pageBody.match(/<Suspense\b/g)?.length ?? 0).toBe(5);
+    expect(PAGE_CODE).toMatch(/<Suspense key=\{`revenue:[^>]*fallback=\{<div [^>]*\/>\}>\s*<ProjectedRevenueRow\b/);
     expect(PAGE_CODE).toMatch(/<AttentionPanel count=\{<Suspense fallback=\{null\}><AttentionCount /);
     expect(PAGE_CODE).toMatch(/<Suspense fallback=\{null\}>\s*<SetupReminders\b/);
     expect(PAGE_CODE).toMatch(/<Suspense fallback=\{null\}>\s*<BirthdayTodayBadge/);

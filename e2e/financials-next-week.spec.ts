@@ -41,59 +41,129 @@ test.beforeAll(async () => {
   await sql("insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id) values ($1,$2,'paid_cash',10000,'cad',12000,$3)", [s, ids.done, zone!.owner]);
 });
 
-test("the owner sees next week by day, opens an appointment and comes back to the same place", async ({ page }, info) => {
+test("the owner sees next week on the Business overview, opens a day and an appointment, and comes back to the same place", async ({ page, browser }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
   await loginAsOwner(page, seed);
   await page.goto("/financials");
+  await expect(page.getByRole("heading", { level: 1, name: "Financials" })).toBeVisible();
+  await expect(page.getByTestId("booked-ahead")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("financials-1440.png") });
+
+  await page.goto("/financials/overview");
   const section = page.getByTestId("booked-ahead");
   await expect(section).toContainText("$335.00 CAD");
-  await expect(section).toContainText("4 appointments booked");
-  await expect(section).toContainText("1 without a price, not in the amount");
-  const lines = section.getByRole("listitem");
-  await expect(lines).toHaveCount(7);
-  await expect(section.getByText("No bookings")).toHaveCount(4);
+  await expect(section).toContainText("4 appointments, 1 no price");
+  await expect(section).toContainText("4% booked");
+  await expect(section).toContainText("4 h booked, 92 h open");
+  await expect(section.getByRole("listitem")).toHaveCount(7);
   await expect(section.getByText("Closed")).toHaveCount(1);
-  await expect(section.getByTestId("booked-hours")).toHaveText(/4 h booked\s*92 h open\s*4% booked/);
-  await expect(section).not.toContainText("Priya Raman");
-  await expect(section).toContainText(/This week so far\s*Completed\s*\$120\.00 CAD\s*Collected for this week's visits\s*\$100\.00 CAD/);
+  await expect(section.getByRole("list").getByRole("button")).toHaveCount(2);
+  await expect(section).not.toContainText("Mara Lindqvist");
+  const height = (await section.boundingBox())!.height;
+  expect(height).toBeGreaterThanOrEqual(150);
+  expect(height).toBeLessThanOrEqual(200);
+  await page.screenshot({ path: info.outputPath("overview-1440.png") });
 
-  const monday = section.getByRole("button", { name: /3 appointments, 1 without a price/ });
+  const monday = section.getByRole("button", { name: /^Monday, .*3 appointments, 1 without a price, \$215\.00 CAD$/ });
   await monday.focus();
   await page.keyboard.press("Enter");
   await expect(monday).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(new RegExp("day=" + day.mon));
-  await expect(section.getByRole("link", { name: /Mara Lindqvist/ })).toContainText("$95.00 CAD");
-  await expect(section.getByRole("link", { name: /Theo Okafor/ })).toContainText(/1 h, .*E2E Member/);
-  await expect(section.getByRole("link", { name: /June Castellanos/ })).toContainText("No price");
-  for (const [name, width, height] of [["1440", 1440, 900], ["768", 768, 1024], ["390", 390, 844]] as const) {
-    await page.setViewportSize({ width, height });
-    expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), name + " sideways").toBeLessThanOrEqual(0);
-    for (const control of await section.locator("a, button").all()) expect((await control.boundingBox())!.height, name).toBeGreaterThanOrEqual(44);
-    await page.screenshot({ path: info.outputPath(`next-week-${name}.png`) });
-    await page.screenshot({ path: info.outputPath(`next-week-${name}-full.png`), fullPage: true });
-  }
+  await expect(section.getByRole("listitem").filter({ hasText: "Mara Lindqvist" })).toContainText("$95.00 CAD");
+  await expect(section.getByRole("listitem").filter({ hasText: "Theo Okafor" })).toContainText(/1 h, .*E2E Member/);
+  await expect(section.getByRole("listitem").filter({ hasText: "June Castellanos" })).toContainText("No price");
+  await expect(section).not.toContainText("Priya Raman");
+  await page.screenshot({ path: info.outputPath("overview-day-1440.png") });
 
   for (const back of ["browser", "page"] as const) {
     await section.getByRole("link", { name: /Theo Okafor/ }).click();
     await expect(page).toHaveURL(new RegExp("/calendar/" + ids.second));
     if (back === "browser") await page.goBack();
-    else await page.getByRole("link", { name: "← Financials" }).click();
-    await expect(page).toHaveURL(new RegExp("/financials\\?.*day=" + day.mon));
+    else await page.getByRole("link", { name: "← Overview" }).click();
+    await expect(page).toHaveURL(new RegExp("/financials/overview\\?.*day=" + day.mon));
     await expect(section.getByRole("link", { name: /Theo Okafor/ })).toBeVisible();
   }
   await page.reload();
   await expect(section.getByRole("link", { name: /Theo Okafor/ })).toBeVisible();
+  await monday.click();
+  await expect(monday).toHaveAttribute("aria-expanded", "false");
 
-  await section.getByRole("link", { name: "Week after next" }).click();
-  await expect(section).toContainText("No appointments booked");
+  await section.getByRole("link", { name: "Week after" }).click();
+  await expect(section).toContainText(/No appointments booked for these days\. \d+ h( \d+)? open\./);
+  await expect(section.getByRole("listitem")).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath("overview-none-1440.png") });
   await section.getByRole("link", { name: "Rest of this week" }).click();
   await expect(page).toHaveURL(/ahead=this/);
   await expect(section.getByRole("link", { name: "Rest of this week" })).toHaveAttribute("aria-current", "true");
+  await expect(section).toContainText(/Completed so far\s*\$120\.00 CAD\s*Collected for this week's visits\s*\$100\.00 CAD/);
+
+  const storageState = await page.context().storageState();
+  for (const [width, tall] of [[820, 1180], [390, 844]] as const) {
+    const touch = await browser.newContext({ storageState, baseURL: info.project.use.baseURL, viewport: { width, height: tall }, hasTouch: true, isMobile: true });
+    const small = await touch.newPage();
+    const inside = small.getByTestId("booked-ahead");
+    const fits = async (name: string) => {
+      expect(await small.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth), name + " sideways").toBeLessThanOrEqual(0);
+      await small.screenshot({ path: info.outputPath(name + "-" + width + ".png") });
+    };
+    await small.goto("/financials/overview");
+    await expect(inside).toContainText("$335.00 CAD");
+    await fits("overview");
+    await inside.getByRole("button", { name: /^Monday/ }).tap();
+    await expect(inside.getByRole("link", { name: /Theo Okafor/ })).toBeVisible();
+    for (const control of await inside.locator("a, button").all()) expect((await control.boundingBox())!.height, String(width)).toBeGreaterThanOrEqual(44);
+    await fits("overview-day");
+    await small.goto("/dashboard");
+    const covered = small.getByTestId("dashboard-projected-revenue");
+    await covered.scrollIntoViewIfNeeded();
+    await expect(covered).toContainText("4 appointments, 4% booked");
+    await fits("dashboard-covered");
+    await covered.getByRole("button", { name: "Show" }).tap();
+    await expect(covered).toContainText("$335.00 CAD");
+    await fits("dashboard-shown");
+    await touch.close();
+  }
+});
+
+test("the dashboard keeps the amount covered until the owner presses Show, and covers it again on the next visit", async ({ page }, info) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await loginAsOwner(page, seed);
+  await page.goto("/dashboard");
+  const row = page.getByTestId("dashboard-projected-revenue");
+  await expect(row).toContainText("4 appointments, 4% booked");
+  await expect(row).toContainText("Amounts are covered, because clients can see this screen.");
+  expect(await page.content()).not.toMatch(/335\.00|33500/);
+  await row.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath("dashboard-covered-1440.png") });
+  const answer = page.waitForResponse((r) => r.request().method() === "POST" && r.url().includes("/dashboard"));
+  await row.getByRole("button", { name: "Show" }).click();
+  await expect(row).toContainText("$335.00 CAD");
+  expect(await (await answer).text()).not.toMatch(/Mara Lindqvist|Theo Okafor/);
+  await expect(row.getByRole("listitem")).toHaveCount(7);
+  await page.screenshot({ path: info.outputPath("dashboard-shown-1440.png") });
+  await row.getByRole("button", { name: "Hide" }).click();
+  await expect(row).not.toContainText("$335.00");
+  await row.getByRole("button", { name: "Show" }).click();
+  await expect(row).toContainText("$335.00 CAD");
+  await page.reload();
+  await expect(row).toContainText("Amounts are covered");
+  await row.getByRole("button", { name: "Show" }).click();
+  await expect(row).toContainText("$335.00 CAD");
+  await row.getByRole("link", { name: "Open" }).click();
+  await expect(page).toHaveURL(/\/financials\/overview/);
+  await page.goBack();
+  await expect(row).toContainText("Amounts are covered");
+  await expect(row).not.toContainText("$335.00");
 });
 
 test("a practitioner who is not the owner sees none of it", async ({ page }) => {
   await loginByMagicLink(page, member.email);
-  await page.goto("/financials");
+  await page.goto("/financials/overview");
   await expect(page.getByText("Only the studio owner can see studio financials.")).toBeVisible();
   await expect(page.getByTestId("booked-ahead")).toHaveCount(0);
   expect(await page.content()).not.toContain("Theo Okafor");
+  await page.goto("/dashboard");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.getByTestId("dashboard-projected-revenue")).toHaveCount(0);
+  await expect(page.getByText("Projected revenue")).toHaveCount(0);
 });

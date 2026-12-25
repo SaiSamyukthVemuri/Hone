@@ -79,10 +79,10 @@ describe("calendar return-nav wiring (source pins)", () => {
   });
 });
 
-describe("an appointment opened from Financials", () => {
+describe("an appointment opened from the Business overview", () => {
   it("goes back to the same week and the same open day", () => {
-    expect(appointmentReturn({ from: "financials", ahead: "after", day: "2027-01-04" })).toEqual({ href: "/financials?ahead=after&day=2027-01-04", label: "Financials" });
-    expect(appointmentReturn({ from: "financials", ahead: "https://evil.test", day: "x" })).toEqual({ href: "/financials?ahead=next", label: "Financials" });
+    expect(appointmentReturn({ from: "overview", ahead: "after", day: "2027-01-04" })).toEqual({ href: "/financials/overview?ahead=after&day=2027-01-04", label: "Overview" });
+    expect(appointmentReturn({ from: "overview", ahead: "https://evil.test", day: "x" })).toEqual({ href: "/financials/overview?ahead=next", label: "Overview" });
   });
   it("from anywhere else goes back to the calendar as before", () => {
     expect(appointmentReturn({ from: "elsewhere", view: "week", week: "2026-07-06" })).toEqual({ href: "/calendar?view=week&week=2026-07-06", label: "Calendar" });

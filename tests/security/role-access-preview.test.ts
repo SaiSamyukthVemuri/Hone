@@ -124,6 +124,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   retryFailedDeliveriesAction: () => [[null, form({ confirmRetry: "on" })]],
   readServiceBookAction: () => [[IDS.studio, "2030-01-01", "2030-01-31"]],
   readOutstandingAction: () => [[IDS.studio]],
+  showProjectedRevenueAction: () => [[IDS.studio]],
   importHistoryAction: () => [[IDS.studio, "2020-01-01", "2020-01-31"]],
   retryUnknownDeliveriesAction: () => [[null, form({ confirmRetryUnknown: "on" })]],
   loadEditSlotsAction: () => [[{ appointmentId: IDS.record, localDate: "2030-01-02", durationMinutes: 60, practitionerId: IDS.practitioner }]],
