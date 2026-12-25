@@ -9,7 +9,7 @@ export type NavCategory =
 
 export type NavVisibility = "practitioner" | "owner";
 
-export type NavFeatureFlag = "googleCalendar";
+export type NavFeatureFlag = "googleCalendar" | "unpaidBalances";
 
 export type NavEntry = {
   id: string;
@@ -27,6 +27,7 @@ export type NavEntry = {
 export type NavSearchContext = {
   isOwner: boolean;
   googleCalendarEnabled: boolean;
+  unpaidBalancesEnabled?: boolean;
 };
 
 export const NAV_ENTRIES: readonly NavEntry[] = [
@@ -202,6 +203,17 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     visibility: "owner",
     priority: 94,
   },
+  {
+    id: "financials-outstanding",
+    title: "Outstanding balances",
+    category: "Navigation",
+    href: "/financials/outstanding",
+    description: "Clients who owe for finished visits, with Collect",
+    keywords: ["outstanding", "outstanding balances", "owed", "owing", "unpaid", "balances", "collect", "debtors", "accounts receivable"],
+    visibility: "owner",
+    requiresFlag: "unpaidBalances",
+    priority: 97,
+  },
 
   {
     id: "records-sterile",
@@ -253,6 +265,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["sounds", "sound", "play sounds", "mute sounds", "audio", "volume", "mute", "chime", "notification sound"],
     visibility: "practitioner",
     priority: 206,
+  },
+  {
+    id: "settings-my-availability",
+    title: "My availability",
+    category: "Settings",
+    href: "/settings/my-availability",
+    description: "Your own weekly hours, days off and one-off changes",
+    keywords: ["my availability", "my hours", "my schedule", "day off", "days off", "time off", "working hours", "when i work"],
+    visibility: "practitioner",
+    priority: 205,
   },
   {
     id: "settings-calendar-feed",
@@ -379,6 +401,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     priority: 330,
   },
   {
+    id: "settings-practitioner-choice",
+    title: "Let clients choose a practitioner",
+    category: "Settings",
+    href: "/settings/booking/link",
+    description: "Let new clients pick a practitioner or Any available when they book a first visit",
+    keywords: ["choose a practitioner", "pick a practitioner", "practitioner choice", "any available", "choose staff", "select practitioner"],
+    visibility: "owner",
+    priority: 333,
+  },
+  {
     id: "settings-buffer",
     title: "Time between appointments",
     category: "Settings",
@@ -417,6 +449,16 @@ export const NAV_ENTRIES: readonly NavEntry[] = [
     keywords: ["machines", "machine", "default machine", "turn on a machine", "equipment", "device", "devices", "laser", "model", "unit", "add machine", "my machines"],
     visibility: "owner",
     priority: 365,
+  },
+  {
+    id: "settings-care-shortcuts",
+    title: "Care shortcuts",
+    category: "Settings",
+    href: "/settings/care-shortcuts",
+    description: "Care your studio gives often, offered on every chart and recorded only when a practitioner saves it",
+    keywords: ["care shortcuts", "care provided", "new shortcut", "add shortcut", "shortcut", "shortcuts", "aftercare product", "post treatment", "hydraplus", "chart shortcut"],
+    visibility: "owner",
+    priority: 366,
   },
   {
     id: "settings-team",
@@ -1143,6 +1185,7 @@ export function isNavEntryVisible(entry: NavEntry, ctx: NavSearchContext): boole
   if (entry.requiresFlag === "googleCalendar" && !ctx.googleCalendarEnabled) {
     return false;
   }
+  if (entry.requiresFlag === "unpaidBalances" && ctx.unpaidBalancesEnabled !== true) return false;
   return true;
 }
 

@@ -41,6 +41,7 @@ const h = vi.hoisted(() => {
   function query(table: string) {
     const filters: Filter[] = [];
     const answer = () => {
+      if (filters.some(([op, c]) => op === "eq" && /_email_fallback$/.test(String(c)))) return { data: [], error: null };
       if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       const sms24 = filters.some(([op, c]) => op === "is" && c === "sms_reminder_24h_sent_at");
       const rows = [APPT, { ...APPT, id: "00000000-0000-4000-8000-000000000002" }].slice(0, state.appointments);
@@ -48,7 +49,7 @@ const h = vi.hoisted(() => {
     };
     const b: Record<string, unknown> = {};
     for (const m of ["select", "order", "limit", "abortSignal", "not", "filter", "range", "or"]) b[m] = () => b;
-    for (const op of ["eq", "is", "lt", "gte", "lte"]) {
+    for (const op of ["eq", "is", "lt", "gt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);
         return b;
@@ -157,7 +158,7 @@ describe("the reminder cron counts provider requests, not database misses", () =
     h.state.claim = "error";
     const response = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
     expect(response.status).toBe(500);
-    expect(h.state.rpcs).toEqual(["sms_destination_blocked", "claim_appointment_reminder_v2"]);
+    expect(h.state.rpcs).toEqual(["sms_destination_blocked", "claim_appointment_reminder_v2", "take_refused_text_fallbacks"]);
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.heartbeat).toEqual([]);
     expect(h.state.alerts).toEqual([expect.objectContaining({ event: "cron_route_failed" })]);

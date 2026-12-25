@@ -28,7 +28,7 @@ export async function readRecordedPaymentReceiptIdentity(studioId: string, clien
       readWithPreferredName((includePreferred) => supabase.from("clients")
         .select(`name, ${preferredNameColumn(includePreferred)}id`)
         .eq("studio_id", studioId).eq("id", clientId).maybeSingle()),
-      supabase.from("studios").select("name, owner_email, postcare_contact_email").eq("id", studioId).maybeSingle(),
+      supabase.from("studios").select("name, owner_email, postcare_contact_email, timezone").eq("id", studioId).maybeSingle(),
       readLegalIdentity(supabase, clientId),
     ]);
     if (client.error || studio.error) return identityReadFailed(dbErrorCode(client.error ?? studio.error));
@@ -41,6 +41,7 @@ export async function readRecordedPaymentReceiptIdentity(studioId: string, clien
         studioContactEmail: studioClientContactEmail(studio.data),
         clientName: clientCommunicationName(clientFields),
         documentClientName: legal.ok && legal.value ? clientLegalName(legal.value) : null,
+        timezone: studio.data.timezone,
       },
     };
   } catch (error) {

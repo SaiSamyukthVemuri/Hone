@@ -190,8 +190,8 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
         }
       }
     }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
   }, [open, submitting, onClose]);
 
   useEffect(() => {

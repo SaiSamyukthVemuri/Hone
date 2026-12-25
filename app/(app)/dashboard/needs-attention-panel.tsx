@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { PendingLink } from "@/components/pending-link";
+import { CompletedVisitCheckout } from "@/components/completed-visit-checkout";
 import { useRouter } from "next/navigation";
 import type { AttentionClient, NeedsAttention } from "@/lib/dashboard/needs-attention-model";
 import { cardHasReaction } from "@/lib/dashboard/attention-card";
@@ -54,7 +55,7 @@ function DismissButton({ api, identity, what }: { api: DismissApi; identity: { i
   );
 }
 
-function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
+function ClientCard({ card, api, onCollect }: { card: AttentionClient; api: DismissApi; onCollect: (appointmentId: string) => void }) {
   return (
     <li data-attention-client={card.clientId} data-attention-tier={card.tier} className="min-w-0 px-4 py-3">
       <ul className="flex flex-col gap-3">
@@ -81,9 +82,21 @@ function ClientCard({ card, api }: { card: AttentionClient; api: DismissApi }) {
             </div>
             <span className="flex flex-wrap items-center gap-1">
               <DismissButton api={api} identity={itemIdentity(item)} what={`${card.clientName}, ${item.label}`} />
-              <PendingLink href={item.href} className={ACTION_CLASS}>
-                {item.actionLabel}
-              </PendingLink>
+              {item.checkoutAppointmentId ? (
+                <button
+                  type="button"
+                  data-testid="attention-collect"
+                  aria-label={`${item.actionLabel}: ${card.clientName}`}
+                  onClick={() => onCollect(item.checkoutAppointmentId!)}
+                  className={ACTION_CLASS}
+                >
+                  {item.actionLabel}
+                </button>
+              ) : (
+                <PendingLink href={item.href} className={ACTION_CLASS}>
+                  {item.actionLabel}
+                </PendingLink>
+              )}
             </span>
           </li>
         ))}
@@ -167,16 +180,7 @@ function DismissedView({ rows, isOwner, restore, busy }: { rows: ReadonlyArray<D
   );
 }
 
-export function NeedsAttentionPanel({
-  needs,
-  dismissed = [],
-  isOwner = false,
-  dismissalsEnabled = false,
-  dismissalsUnavailable = false,
-  unpaid = null,
-  unpaidAll = false,
-  unpaidHrefs = { all: "?unpaid=all", recent: "?" },
-}: {
+type NeedsAttentionPanelProps = {
   needs: NeedsAttention;
   dismissed?: ReadonlyArray<DismissedRow>;
   isOwner?: boolean;
@@ -185,7 +189,29 @@ export function NeedsAttentionPanel({
   unpaid?: { windowDays: number | null; notReturned: number; unlisted: number } | null;
   unpaidAll?: boolean;
   unpaidHrefs?: { all: string; recent: string };
-}) {
+};
+
+export function NeedsAttentionPanel(props: NeedsAttentionPanelProps) {
+  const [collecting, setCollecting] = useState<string | null>(null);
+  return (
+    <>
+      <NeedsAttentionList {...props} onCollect={setCollecting} />
+      {collecting !== null && <CompletedVisitCheckout key={collecting} appointmentId={collecting} onClose={() => setCollecting(null)} />}
+    </>
+  );
+}
+
+function NeedsAttentionList({
+  needs,
+  dismissed = [],
+  isOwner = false,
+  dismissalsEnabled = false,
+  dismissalsUnavailable = false,
+  unpaid = null,
+  unpaidAll = false,
+  unpaidHrefs = { all: "?unpaid=all", recent: "?" },
+  onCollect,
+}: NeedsAttentionPanelProps & { onCollect: (appointmentId: string) => void }) {
   const [expanded, setExpanded] = useState(unpaidAll);
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -272,7 +298,7 @@ export function NeedsAttentionPanel({
           className="-mx-4 flex flex-col divide-y divide-line border-y border-line"
         >
           {listed.map((card) => (
-            <ClientCard key={card.clientId} card={card} api={api} />
+            <ClientCard key={card.clientId} card={card} api={api} onCollect={onCollect} />
           ))}
           {needs.studioItems.length > 0 && <StudioCard items={needs.studioItems} api={api} />}
         </ul>

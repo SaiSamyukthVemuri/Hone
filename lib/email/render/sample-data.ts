@@ -6,7 +6,7 @@ import type { ActionKey, BrandingOverrides, ConsentFormsOutstanding, EmailData, 
 export const SAMPLE_SCENARIO_KEYS = ["default", "botanical", "multi", "us", "canada", "missing"] as const;
 export type SampleScenarioKey = (typeof SAMPLE_SCENARIO_KEYS)[number];
 
-export type SampleKind = "booking" | "waitlist" | "forms" | "portal";
+export type SampleKind = "booking" | "waitlist" | "forms" | "portal" | "payment";
 
 export type SampleScenario = { label: string; branding: BrandingOverrides; data: EmailData };
 
@@ -64,16 +64,17 @@ export function sampleEmailData(input: {
     change: { previousStartsAt: new Date(startsAt.getTime() - 26 * 3_600_000), cancelledBy: "client" },
     actions: {
       manage: SAMPLE_LINK,
+      reschedule: SAMPLE_LINK,
+      cancel: SAMPLE_LINK,
       addToCalendar: googleCalendarUrl(event),
       ...(input.intake ? { completeIntake: SAMPLE_LINK } : {}),
       ...(input.portal ? { openPortal: SAMPLE_LINK } : {}),
-      ...(input.studio.address ? { directions: SAMPLE_LINK } : {}),
-      managePreferences: SAMPLE_LINK,
       bookAgain: SAMPLE_LINK,
       claimOpening: SAMPLE_LINK,
       completeIntake: SAMPLE_LINK,
     },
     expiresLabel: "tomorrow at 5:00 PM",
+    refund: { amountLabel: "$30.00 CAD", originalAmountLabel: "$90.00 CAD" },
     postcare: SAMPLE_POSTCARE,
     test: false,
   };

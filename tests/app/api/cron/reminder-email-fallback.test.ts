@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { claimRowV2 } from "../../../fixtures/reminder-claim-v2";
+vi.mock("@/lib/intake/queries", async (original) => ({ ...(await original<typeof import("@/lib/intake/queries")>()), stampIntakeLinkIssued: async (_a: unknown, id: string) => { h.state.stampedIntakes.push(id); } }));
 vi.mock("@/lib/sms/phone-suppression-lookup", () => ({ lookupPhoneWideSuppression: async () => ({ ok: true, suppressed: h.state.phoneSuppressed }) }));
 const h = vi.hoisted(() => {
   const START = "2026-10-09T17:00:00.000Z";
@@ -50,6 +51,14 @@ const h = vi.hoisted(() => {
     prefsReads: 0,
     handoverReads: 0,
     forceQuietWait: false,
+    failOn: null as null | "due_read" | "handover_read" | "handover_stamp" | "preferences" | "throw" | "refused_read",
+    stampFailuresLeft: 0,
+    heartbeats: 0,
+    refused: [] as string[],
+    openIntake: false,
+    stampedIntakes: [] as string[],
+    confirmations: [] as Array<Record<string, unknown>>,
+    alerts: [] as Array<{ event: string; severity: string; safeDetails?: Record<string, unknown> }>,
     freshClient,
   };
   const APPT = {
@@ -119,6 +128,7 @@ const h = vi.hoisted(() => {
       if (table === "studios") return { data: [{ id: "synthetic-studio", timezone: "America/Vancouver" }], error: null };
       if (table === "client_reminder_preferences") {
         state.prefsReads += 1;
+        if (state.failOn === "preferences") return { data: null, error: { code: "57014" } };
         return { data: state.prefs, error: null };
       }
       if (table !== "appointments") return { data: [], error: null };
@@ -130,6 +140,8 @@ const h = vi.hoisted(() => {
       const rows: Array<{ id: string; starts_at: string; archived: boolean; real: boolean }> = [];
       const fallbackRead = filters.some(([op, c]) => op === "not" && c === "sms_reminder_24h_fallback_due_at");
       const handoverRead = filters.some(([op, c]) => op === "eq" && c === "sms_reminder_24h_send_attempts");
+      if (fallbackRead && state.failOn === "throw") throw new Error("connection reset");
+      if ((fallbackRead && state.failOn === "due_read") || (handoverRead && state.failOn === "handover_read")) return { data: null, error: { code: "57014" } };
       if (handoverRead) {
         if (state.emailSent.has(APPT.id) || state.smsSentAt.has(APPT.id) || !realRowPasses()) return { data: [], error: null };
         state.handoverReads += 1;
@@ -176,10 +188,12 @@ const h = vi.hoisted(() => {
       };
     }
     b.maybeSingle = () => {
+      if (select.includes("studio:studios!inner(*)")) return Promise.resolve({ data: rowFor({ id: APPT.id, starts_at: APPT.starts_at, archived: false, real: true }, embeddedClient(select)), error: null });
       if (state.discovered && state.archiveAfterDiscovery) {
         state.client.archived_at = "2026-10-09T12:00:00Z";
         state.archiveAfterDiscovery = false;
       }
+      if (table === "client_intake_forms" && state.openIntake) return Promise.resolve({ data: { id: "intake-1", status: "in_progress" }, error: null });
       if (table === "clients" || table === "studios") {
         const src = (table === "clients" ? state.client : APPT.studio) as Record<string, unknown>;
         const cols = select.split(",").map((c) => c.trim()).filter(Boolean);
@@ -231,12 +245,21 @@ const h = vi.hoisted(() => {
       }
       if (fn === "mark_reminder_email_fallback_due") {
         state.markArgs.push(args);
+        if (state.stampFailuresLeft > 0) {
+          state.stampFailuresLeft -= 1;
+          return Promise.resolve({ data: null, error: { code: "57014" } });
+        }
+        if (state.failOn === "handover_stamp") return Promise.resolve({ data: null, error: { code: "57014" } });
         const fresh = args?.p_starts_at === APPT.starts_at && state.due24For !== APPT.starts_at;
         if (fresh) {
           state.due24 = new Date().toISOString();
           state.due24For = APPT.starts_at;
         }
         return Promise.resolve({ data: fresh, error: null });
+      }
+      if (fn === "take_refused_text_fallbacks") {
+        if (state.failOn === "refused_read") return Promise.resolve({ data: null, error: { code: "57014" } });
+        return Promise.resolve({ data: state.refused.filter((id) => !state.emailSent.has(id)).map((appointment_id) => ({ appointment_id })), error: null });
       }
       if (fn === "settle_sms_message") {
         state.smsSentAt.add(APPT.id);
@@ -275,8 +298,8 @@ vi.mock("@/lib/sms/reminder-quiet-hours", async (importOriginal) => {
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => h.admin }));
 vi.mock("@/lib/email/reminder-authority-mode", () => ({ detectReminderAuthorityMode: async () => "legacy" }));
 vi.mock("@/lib/cron/auth", () => ({ isAuthorizedCronRequest: () => true }));
-vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () => Promise.resolve() }));
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
+vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: async () => { h.state.heartbeats += 1; } }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: (typeof h.state.alerts)[number]) => { h.state.alerts.push(a); } }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
 vi.mock("@/lib/reminders/appointment-reminder-claim", async (importOriginal) => (await import("../../../fixtures/reminder-claim-v2")).legacyEmailClaimAdapter(importOriginal as never));
 vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
@@ -295,6 +318,7 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
       if (ok) h.state.emailSent.add(id);
       else h.state.emailReleases.push({ id, ok });
     },
+    sendBookingConfirmationToClient: async (p: Record<string, unknown>) => { h.state.confirmations.push(p); return { ok: true }; },
     send24hReminderToClient: async (p: { clientEmail: string; practitionerDisplayName: string | null }) => {
       h.state.emailSends.push(p.clientEmail);
       h.state.reminderPractitionerNames.push(p.practitionerDisplayName);
@@ -307,7 +331,7 @@ vi.mock("@/lib/email/send-appointment", async (importOriginal) => {
   };
 });
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-const ENV_KEYS = ["APPOINTMENT_SIGNING_SECRET", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "NEXT_PUBLIC_APP_URL"] as const;
+const ENV_KEYS = ["APPOINTMENT_SIGNING_SECRET", "INTAKE_SIGNING_SECRET", "VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "NEXT_PUBLIC_APP_URL"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -316,6 +340,7 @@ beforeEach(() => {
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   delete process.env.VERCEL_ENV;
   process.env.APPOINTMENT_SIGNING_SECRET = "s".repeat(48);
+  process.env.INTAKE_SIGNING_SECRET = "i".repeat(48);
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = "+15550001111";
@@ -349,6 +374,17 @@ beforeEach(() => {
   s.prefsReads = 0;
   s.handoverReads = 0;
   s.forceQuietWait = false;
+  s.failOn = null;
+  s.stampFailuresLeft = 0;
+  s.heartbeats = 0;
+  s.alerts = [];
+  s.refused = [];
+  s.openIntake = false;
+  s.stampedIntakes = [];
+  s.confirmations = [];
+  h.APPT.studio.confirmation_email_fallback = false;
+  h.APPT.studio.send_confirmation_sms = false;
+  (h.APPT.studio as Record<string, unknown>).send_confirmation_emails = true;
   h.APPT.starts_at = h.START;
   h.APPT.sms_reminder_24h_send_attempts = 0;
   h.APPT.studio.reminder_24h_email_fallback = true;
@@ -732,5 +768,168 @@ describe("a fallback stamped for an earlier start time", () => {
     await run();
     expect(fetchMock).not.toHaveBeenCalled();
     expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+});
+
+describe("Codex finding: a run that could not finish the fallback work is not a healthy run", () => {
+  const get = async () => GET(new Request("https://hone.care/api/cron/appointment-reminders"));
+  const fallbackAlerts = () => h.state.alerts.filter((a) => a.event === "reminder_email_fallback_incomplete");
+  const closedWindow = () => {
+    h.APPT.starts_at = "2026-10-09T14:00:00.000Z";
+    vi.setSystemTime(new Date("2026-10-08T15:30:00.000Z"));
+  };
+
+  it.each([
+    ["the read of due fallback emails fails", "due_read", "due_read"],
+    ["the read of due fallback emails throws", "throw", "pass_failed"],
+  ] as const)("when %s, the run answers 500, keeps the old heartbeat and alerts", async (_n, failOn, reason) => {
+    h.state.failOn = failOn;
+    expect((await get()).status).toBe(500);
+    expect(h.state.heartbeats).toBe(0);
+    expect(fallbackAlerts()).toEqual([expect.objectContaining({ severity: "warning", safeDetails: { failure_reasons: [reason] } })]);
+  });
+
+  it("when the read of pending handovers fails, the run answers 500", async () => {
+    closedWindow();
+    h.state.failOn = "handover_read";
+    expect((await get()).status).toBe(500);
+    expect(h.state.heartbeats).toBe(0);
+    expect(fallbackAlerts()[0]?.safeDetails).toEqual({ failure_reasons: ["handover_read"] });
+  });
+
+  it("when a refused text cannot be handed over to email, the run answers 500", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    h.state.failOn = "handover_stamp";
+    expect((await get()).status).toBe(500);
+    expect(h.state.heartbeats).toBe(0);
+    expect(fallbackAlerts()[0]?.safeDetails).toEqual({ failure_reasons: ["handover_stamp"] });
+  });
+
+  it("when the client's reminder choices cannot be read, nothing is sent and the run answers 500", async () => {
+    h.state.failOn = "preferences";
+    expect((await get()).status).toBe(500);
+    expect(h.state.heartbeats).toBe(0);
+    expect(h.state.emailSends).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("control: the next clean run sends the stamped email and refreshes the heartbeat", async () => {
+    h.state.client.phone = NO_COUNTRY_CODE;
+    h.state.failOn = "due_read";
+    expect((await get()).status).toBe(500);
+    expect(h.state.emailSends).toEqual([]);
+    h.state.failOn = null;
+    h.state.alerts = [];
+    expect((await get()).status).toBe(200);
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(h.state.heartbeats).toBe(1);
+    expect(fallbackAlerts()).toEqual([]);
+  });
+});
+
+describe("Codex finding: a failed handover to email is not lost once the database recovers", () => {
+  const get = async () => GET(new Request("https://hone.care/api/cron/appointment-reminders"));
+
+  it("a number no text can reach is handed over before the claim, so the next run can still send the email", async () => {
+    h.state.client.phone = "+44 7700 900123";
+    h.state.failOn = "handover_stamp";
+    expect((await get()).status).toBe(500);
+    expect(h.state.rpcs).not.toContain("claim_appointment_reminder_v2");
+    expect(h.state.emailSends).toEqual([]);
+    h.state.failOn = null;
+    expect((await get()).status).toBe(200);
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("the same number still gets the email when the database recovers only after the email window closed", async () => {
+    h.APPT.starts_at = "2026-10-09T14:00:00.000Z";
+    vi.setSystemTime(new Date("2026-10-08T15:30:00.000Z"));
+    h.state.client.phone = "+44 7700 900123";
+    h.state.forceQuietWait = true;
+    h.state.failOn = "handover_stamp";
+    expect((await get()).status).toBe(500);
+    h.state.failOn = null;
+    await run();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("a text refused after the claim is handed over again in the same run when the first stamp fails", async () => {
+    delete process.env.TWILIO_ACCOUNT_SID;
+    h.state.stampFailuresLeft = 1;
+    await run();
+    expect(h.state.rpcs).toContain("claim_appointment_reminder_v2");
+    expect(h.state.markArgs).toHaveLength(2);
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+    expect(h.state.heartbeats).toBe(1);
+  });
+
+  it("control: a text the provider was asked about is never handed over by the retry", async () => {
+    fetchMock.mockImplementation(() => Promise.resolve(new Response(JSON.stringify({ code: 21211 }), { status: 400 })));
+    h.state.stampFailuresLeft = 1;
+    await run();
+    await run();
+    expect(h.state.markArgs).toEqual([]);
+    expect(h.state.emailSends).toEqual([]);
+  });
+});
+
+// Sam, 24 Dec 2026: a landline is only reported after the text was handed over (0623).
+describe("a number that refuses texts for good", () => {
+  const confirmations = () => { h.APPT.studio.confirmation_email_fallback = true; h.APPT.studio.send_confirmation_sms = true; h.state.refused = [h.APPT.id]; };
+  it("asks on every run, and a studio that did not choose the fallback gets no email from it", async () => {
+    h.state.refused = [h.APPT.id];
+    await run();
+    expect(h.state.rpcs).toContain("take_refused_text_fallbacks");
+    expect(h.state.confirmations).toEqual([]);
+  });
+  it("emails the confirmation once, with the manage links and never the practitioner's email", async () => {
+    confirmations();
+    await run();
+    await run();
+    expect(h.state.confirmations).toHaveLength(1);
+    expect(h.state.confirmations[0]).toMatchObject({ clientEmail: "client@example.test", practitionerDisplayName: null });
+    expect(String(h.state.confirmations[0]!.cancellationUrl)).toMatch(/^https:\/\/hone\.care\/cancel\/.+/);
+    expect(h.state.emailResults.filter((r) => r.ok)).toHaveLength(1);
+  });
+  it("carries the link to an intake form that is still open", async () => {
+    confirmations();
+    h.state.openIntake = true;
+    await run();
+    expect(String(h.state.confirmations[0]!.intakeUrl)).toContain("/intake/");
+    expect(h.state.stampedIntakes).toEqual(["intake-1"]);
+  });
+  it.each([["archived", { archived_at: "2026-01-01T00:00:00Z" }], ["without an email", { email: null, pending_email: null }]])("sends nothing to a client who is %s", async (_n, over) => {
+    confirmations();
+    Object.assign(h.state.client, over);
+    await run();
+    expect(h.state.confirmations).toEqual([]);
+  });
+  it("a reminder it stamped as due goes by email in the same run, although the text was handed over", async () => {
+    h.state.smsSentAt.add(h.APPT.id);
+    h.state.due24 = "2026-10-08T17:00:00.000Z";
+    h.state.due24For = h.START;
+    await run();
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(h.state.emailSends).toEqual(["client@example.test"]);
+  });
+  it("a reminder it stamped as due stays unsent for a client who turned email reminders off", async () => {
+    h.state.smsSentAt.add(h.APPT.id);
+    h.state.due24 = "2026-10-08T17:00:00.000Z";
+    h.state.due24For = h.START;
+    h.state.prefs = [{ reminder: "email_24h", enabled: false }];
+    await run();
+    expect(h.state.emailSends).toEqual([]);
+    expect(h.state.confirmations).toEqual([]);
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+  it("a read that fails is reported and never marks the run healthy", async () => {
+    h.state.failOn = "refused_read";
+    const res = await GET(new Request("https://hone.care/api/cron/appointment-reminders"));
+    expect(res.status).toBe(500);
+    expect(h.state.heartbeats).toBe(0);
+    expect(h.state.alerts).toEqual([expect.objectContaining({ event: "reminder_email_fallback_incomplete", safeDetails: { failure_reasons: ["refused_read"] } })]);
   });
 });

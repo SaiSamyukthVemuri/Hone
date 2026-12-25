@@ -38,6 +38,7 @@ export async function loadClientsWithNoNextBooking(
           )
           .eq("studio_id", studioId)
           .is("archived_at", null)
+          .is("paused_at", null)
           .eq("seen.status", "completed")
           .lte("seen.starts_at", nowIso)
           .eq("ahead.status", "confirmed")

@@ -9,10 +9,13 @@ import {
   EDIT_NOTES_MAX,
   editChanges,
   editDurationOptions,
+  editPractitionerReady,
   editServiceReady,
   editStartInstant,
   normalizeEditNotes,
 } from "@/lib/appointments/edit-appointment";
+import { SameDayWarningDialog } from "@/components/booking/SameDayWarningDialog";
+import type { SameDayWarning } from "@/lib/booking/same-day-shared";
 import { actionFailureMessage } from "@/lib/actions/action-result";
 import { resolveAuthoritativeSessionPaymentAmount } from "@/lib/billing/session-payment-amount";
 import {
@@ -29,6 +32,7 @@ const TIME_RE = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
 type Props = {
   open: boolean;
   appointmentId: string;
+  showPrices?: boolean;
   onClose: () => void;
   onSaved: (r: Extract<EditAppointmentResult, { ok: true }>) => void;
 };
@@ -37,7 +41,7 @@ function money(cents: number): string {
   return `$${(cents / 100).toFixed(2)}`;
 }
 
-export default function EditAppointmentDialog({ open, appointmentId, onClose, onSaved }: Props) {
+export default function EditAppointmentDialog({ open, appointmentId, showPrices = false, onClose, onSaved }: Props) {
   const [ctx, setCtx] = useState<EditAppointmentContext | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [serviceId, setServiceId] = useState("");
@@ -50,6 +54,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   const [refusal, setRefusal] = useState<{ code: string; text: string } | null>(null);
   const [alternatives, setAlternatives] = useState<{ start: string; label: string }[] | null>(null);
   const [override, setOverride] = useState(false);
+  const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
   const loadReq = useRef(0);
   const panelRef = useRef<HTMLDivElement>(null);
   const openerRef = useRef<HTMLElement | null>(null);
@@ -74,7 +79,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     void (async () => {
       let res: Awaited<ReturnType<typeof loadEditAppointmentAction>>;
       try {
-        res = await loadEditAppointmentAction({ appointmentId });
+        res = await loadEditAppointmentAction({ appointmentId, showPrices });
       } catch {
         if (req === loadReq.current) setLoadError("Could not load this appointment. Please try again.");
         return;
@@ -87,12 +92,13 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
       setCtx(res.context);
       reset(res.context);
     })();
-  }, [appointmentId, reset]);
+  }, [appointmentId, showPrices, reset]);
 
   useEffect(() => {
     if (!open) return;
     openerRef.current = (document.activeElement as HTMLElement) ?? null;
     setSubmitting(false);
+    setSameDay(null);
     load();
     const t = window.setTimeout(() => panelRef.current?.focus(), 0);
     return () => {
@@ -104,6 +110,13 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
   useEffect(() => {
     if (!open) return;
     function onKey(e: KeyboardEvent) {
+      if (sameDay) {
+        if (e.key !== "Escape") return;
+        e.preventDefault();
+        e.stopPropagation();
+        if (!submitting) setSameDay(null);
+        return;
+      }
       if (e.key === "Escape") {
         e.preventDefault();
         e.stopPropagation();
@@ -124,9 +137,10 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
         }
       }
     }
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [open, submitting, onClose]);
+    // Constraint: capture, so one Escape closes only the top layer whatever order the listeners were added in.
+    document.addEventListener("keydown", onKey, true);
+    return () => document.removeEventListener("keydown", onKey, true);
+  }, [open, submitting, sameDay, onClose]);
 
   const tz = ctx?.timezone ?? "UTC";
   const service = ctx?.services.find((s) => s.id === serviceId) ?? null;
@@ -161,6 +175,13 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
       serviceId,
       originalDuration: ctx.appointment.durationMinutes,
       duration,
+    });
+  const practitionerReady =
+    !!ctx &&
+    editPractitionerReady({
+      originalPractitionerId: ctx.appointment.practitionerId,
+      practitionerId,
+      practitionerRequired: ctx.practitionerRequired,
     });
 
   const changed = useMemo(() => {
@@ -218,8 +239,8 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     })();
   };
 
-  const save = () => {
-    if (!ctx || !start || submitting || changed.length === 0 || !serviceReady || !practitionerId) return;
+  const save = (sameDayAck: string | null = null) => {
+    if (!ctx || !start || submitting || changed.length === 0 || !serviceReady || !practitionerReady) return;
     setSubmitting(true);
     setRefusal(null);
     const notesChanged = changed.includes("notes");
@@ -243,6 +264,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
           notesChanged,
           notes: notesChanged ? normalizeEditNotes(notes) : null,
           outsideAvailabilityConfirmed: override,
+          sameDayAck,
         });
       } catch (caught) {
         setSubmitting(false);
@@ -254,6 +276,10 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
         return;
       }
       setSubmitting(false);
+      if ("sameDay" in res) {
+        setSameDay(res.sameDay);
+        return;
+      }
       setRefusal({ code: res.code, text: res.error });
       if (res.code === "conflict") loadAlternatives(date);
     })();
@@ -266,14 +292,14 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
     : "";
   const endLabel = end && ctx ? formatTimeForStudio(end, tz, ctx.timeFormat) : null;
   const startLabel = start && ctx ? formatTimeForStudio(start, tz, ctx.timeFormat) : null;
-  const canSave = !!ctx && !!start && changed.length > 0 && serviceReady && !!practitionerId && !submitting;
+  const canSave = !!ctx && !!start && changed.length > 0 && serviceReady && practitionerReady && !submitting;
   const disabledReason = !ctx
     ? null
     : !start
       ? "Choose a date and start time."
       : !serviceReady
         ? "Choose a service."
-        : !practitionerId
+        : !practitionerReady
           ? "Choose a practitioner."
           : changed.length === 0
             ? "Change a detail to save."
@@ -475,7 +501,7 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
             <Button variant="quiet" onClick={() => { if (!submitting) onClose(); }} disabled={submitting}>Cancel</Button>
             <Button
               variant="primary"
-              onClick={save}
+              onClick={() => save()}
               disabled={!canSave}
               pending={submitting}
               aria-describedby={disabledReason ? "edit-save-reason" : undefined}
@@ -486,6 +512,16 @@ export default function EditAppointmentDialog({ open, appointmentId, onClose, on
           </div>
         </div>
       </div>
+      <SameDayWarningDialog
+        warning={sameDay}
+        audience="staff"
+        pending={submitting}
+        onKeepBoth={(ack) => {
+          setSameDay(null);
+          save(ack);
+        }}
+        onChooseAnother={() => setSameDay(null)}
+      />
     </div>
   );
 }

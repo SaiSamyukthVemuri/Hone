@@ -12,6 +12,7 @@ type Props = {
   size?: ButtonSize;
   className?: string;
   onSaved?: () => void;
+  showPrices?: boolean;
 };
 
 export function EditAppointmentButton({
@@ -21,6 +22,7 @@ export function EditAppointmentButton({
   size = "md",
   className,
   onSaved,
+  showPrices = false,
 }: Props) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -42,6 +44,7 @@ export function EditAppointmentButton({
       <EditAppointmentDialog
         open={open}
         appointmentId={appointmentId}
+        showPrices={showPrices}
         onClose={() => setOpen(false)}
         onSaved={(r) => {
           setOpen(false);

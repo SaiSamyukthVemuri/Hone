@@ -613,7 +613,7 @@ describe("strict money parsing is enforced at the decision boundary", () => {
   const REJECTED = [
     "",
     "1e2",
-    "2000.01",
+    "1000000.00",
   ];
 
   for (const raw of REJECTED) {
@@ -632,17 +632,17 @@ describe("strict money parsing is enforced at the decision boundary", () => {
         referenceCents: SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
         ceilingCents: SESSION_PAYMENT_AMOUNT_CEILING_CENTS,
         expectedReferenceRaw: String(SESSION_PAYMENT_AMOUNT_CEILING_CENTS),
-        requestedFinalRaw: "2000.00",
+        requestedFinalRaw: "999999.99",
         adjustmentReasonRaw: "",
         internalNoteRaw: "",
         actorIsOwner: true,
       }),
-    ).toMatchObject({ kind: "prepare", amountCents: 200_000 });
+    ).toMatchObject({ kind: "prepare", amountCents: 99_999_999 });
   });
 
   it("refuses an authored total above the ceiling instead of clamping", () => {
     const d = decide({
-      requestedFinalRaw: "2500.00",
+      requestedFinalRaw: "1000000.00",
       adjustmentReasonRaw: "Aftercare product",
     });
     expect(d.kind).toBe("reject");

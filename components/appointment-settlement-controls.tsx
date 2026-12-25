@@ -1,12 +1,15 @@
 "use client";
 
+import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
-import { useEffect, useState, useTransition, type ReactNode } from "react";
-import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
+import { CorrectSettledPayment } from "@/components/correct-payment-form";
+import { useEffect, useId, useState, useTransition, type ReactNode } from "react";
+import { CHOOSE_METHOD_FIRST, CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
   CheckoutFeeFields, WaiverFeeFields, checkoutDraftAmount, checkoutReceivedCents, isReceivedMethod,
   settlementFormData, useCheckoutFeeDraft, waivedVisitData, type CheckoutFeeDraft,
 } from "@/components/checkout-fee-fields";
+import { usePressGuard } from "@/components/use-press-guard";
 import { useRouter } from "next/navigation";
 import {
   recordAppointmentSettlementAction,
@@ -18,11 +21,13 @@ import {
 import {
   SETTLEMENT_ACTION_LABEL,
   SETTLEMENT_BADGE_LABEL,
+  isExternallyCollected,
   type SettlementMethod,
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
-import { formatCadFromCents } from "@/lib/billing/cad-amount";
-import { settlementCoverage } from "@/lib/billing/settlement-coverage";
+import { parseCadAmountToCents, formatCadFromCents } from "@/lib/billing/cad-amount";
+import { balanceOwingText, NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL, settledPayment } from "@/lib/billing/part-paid";
+import { formatRecordedTax, type RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
 
 type Props = {
@@ -45,9 +50,12 @@ type Props = {
   settledAmountCents?: number | null;
   settledQuotedCents?: number | null;
   settledSubtotalCents?: number | null;
+  settledFeeTax?: RecordedTax | null;
+  settledOtherCurrency?: boolean;
   defaultAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   onRecorded?: () => void | Promise<void>;
+  collectBalance?: ReactNode;
 };
 
 export function AppointmentSettlementControls({
@@ -70,9 +78,12 @@ export function AppointmentSettlementControls({
   settledAmountCents = null,
   settledQuotedCents = null,
   settledSubtotalCents = null,
+  settledFeeTax = null,
+  settledOtherCurrency = false,
   defaultAmountCents = null,
   saleTax = null,
   onRecorded,
+  collectBalance = null,
 }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -100,36 +111,55 @@ export function AppointmentSettlementControls({
   const defaultTaxLine = !draft && defaultAmountCents !== null && defaultAmountCents > 0 && saleTax
     ? formatSaleTaxLine(saleTaxBreakdown(defaultAmountCents, saleTax))
     : null;
+  const confirmLabel = open === null ? "Record payment"
+    : open === "waived" || zeroWaiver ? (finishVisit ? "Finish & waive fee" : "Record waiver")
+    : open === "still_owes" ? "Record amount owed"
+    : receivedCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(receivedCents, currency)}`;
+  const press = usePressGuard(confirmLabel, open === null || pending);
+  const chooseId = useId();
+  const chooseFirst = open === null && !pending && !stripeForm && !finishVisit;
 
   if (settledMethod) {
+    const payment = typeof settledAmountCents !== "number" ? null : settledPayment({
+      method: settledMethod, amountCents: settledAmountCents, quotedAmountCents: settledQuotedCents,
+      subtotalCents: settledSubtotalCents, feeTax: settledFeeTax, otherCurrency: settledOtherCurrency,
+    });
+    const part = payment?.kind === "part" ? payment.partPaid : null;
+    const receivedAs = SETTLEMENT_BADGE_LABEL[settledMethod].replace(/^Paid · /, "");
+    const taxText = part || payment?.kind === "nothing_paid" || settledMethod === "still_owes"
+      ? formatRecordedTax(settledFeeTax, formatCadFromCents, part?.paidCents ?? 0)
+      : null;
     return (
       <div
         data-testid="appointment-settlement-recorded"
         className="rounded-md border border-neutral-200 bg-neutral-50 p-3 text-xs text-neutral-700 dark:border-neutral-800 dark:bg-neutral-900/40 dark:text-neutral-300"
       >
         <span className="font-medium">
-          {SETTLEMENT_BADGE_LABEL[settledMethod]}
+          {payment?.kind === "part" ? `${PART_PAID_LABEL} · ${receivedAs}`
+            : payment?.kind === "not_confirmed" ? `${PAYMENT_NOT_CONFIRMED_LABEL} · ${receivedAs}`
+            : payment?.kind === "nothing_paid" ? SETTLEMENT_BADGE_LABEL.still_owes
+            : SETTLEMENT_BADGE_LABEL[settledMethod]}
         </span>
-        {typeof settledAmountCents === "number" && (
+        {typeof settledAmountCents === "number" && payment?.kind === "settled" && (
           <> {"·"} {formatCadFromCents(settledAmountCents)}</>
         )}
-        {typeof settledAmountCents === "number" &&
-          (() => {
-            const cover = settlementCoverage(settledMethod, settledAmountCents, settledQuotedCents, settledSubtotalCents);
-            return cover.kind === "part" ? (
-              <p className="mt-1 font-medium">
-                Part paid {"·"} {formatCadFromCents(cover.shortfallCents)} still owed of{" "}
-                {formatCadFromCents(cover.quotedCents)}
-                {cover.beforeTax ? " before tax" : ""}
-              </p>
-            ) : null;
-          })()}
+        {part && <p data-testid="settled-part-paid" className="mt-1 font-medium tabular-nums">{partPaidText(part)}</p>}
+        {payment?.kind === "nothing_paid" && <p className="mt-1 font-medium tabular-nums">{balanceOwingText(payment.totalCents)}</p>}
+        {taxText && <p data-testid="settled-fee-tax" className="mt-1">{taxText}</p>}
+        {(part || payment?.kind === "nothing_paid") && (collectBalance && isOwner
+          ? <div className="mt-2">{collectBalance}</div>
+          : <p data-testid="settled-no-second-payment" className="mt-1">{NO_SECOND_PAYMENT_NOTE}</p>)}
         <p className="mt-1 text-neutral-500 dark:text-neutral-400">
           Recorded by the studio, not verified by Hone.
           {isOwner
             ? " Only the studio owner can correct this, and the original record is kept."
             : " Ask the studio owner if this needs correcting."}
         </p>
+        {isOwner && settledId && isExternallyCollected(settledMethod) && typeof settledAmountCents === "number" && settledAmountCents > 0 && !settledOtherCurrency && (
+          <CorrectSettledPayment appointmentId={appointmentId} settledId={settledId} method={settledMethod} amountCents={settledAmountCents} currency={currency ?? "cad"}
+            owedCents={typeof settledQuotedCents === "number" ? Math.max(0, settledQuotedCents + (settledFeeTax?.taxCents ?? 0) - settledAmountCents) : null}
+            onCorrected={async () => { router.refresh(); await onRecorded?.(); }} />
+        )}
         {isOwner && settledMethod === "still_owes" && settledId && (
           <ReceivedPaymentCorrection
             appointmentId={appointmentId}
@@ -198,9 +228,6 @@ export function AppointmentSettlementControls({
     });
   };
 
-  const enteredCents = receivedCents;
-  const confirmPaymentLabel = enteredCents === null ? "Confirm payment" : `Confirm payment · ${formatMoney(enteredCents, currency)}`;
-
   return (
     <div
       data-testid="appointment-settlement-controls"
@@ -209,6 +236,7 @@ export function AppointmentSettlementControls({
       <CheckoutMethodPicker
         method={open ?? (stripeForm ? "stripe" : null)}
         onSelect={method => {
+          press.changedByPerson();
           setError(null);
           if (method === "waived" && open !== "waived") setWaiverReason(zeroWaiver ? draft?.reason ?? "" : "");
           setOpen(method === "stripe" ? null : method);
@@ -234,14 +262,14 @@ export function AppointmentSettlementControls({
         </p>
       )}
 
-      {open && (
+      {(open || chooseFirst) && (
         <div className="mt-3 flex flex-col gap-2">
-          {open === "waived" ? (
+          {chooseFirst ? <p id={chooseId} className="text-sm">{CHOOSE_METHOD_FIRST}</p> : open === "waived" ? (
             draft ? <WaiverFeeFields referenceCents={draft.referenceCents} reason={waiverReason}
               onReasonChange={setWaiverReason} currency={currency} disabled={pending} />
               : <p role="status" className="text-sm">The original fee could not be confirmed. Reopen checkout before waiving it.</p>
           ) : draft ? (
-            <CheckoutFeeFields draft={draft} onChange={changeDraft} currency={currency}
+            <CheckoutFeeFields draft={draft} onChange={next => { press.changedByPerson(); changeDraft(next); }} currency={currency}
               showReceived={isReceivedMethod(open)} disabled={pending} saleTax={saleTax} />
           ) : <label className="text-xs text-neutral-700 dark:text-neutral-300">
             {open === "still_owes" ? "Amount still owed" : "Amount collected"}
@@ -250,7 +278,7 @@ export function AppointmentSettlementControls({
               value={amount}
               disabled={pending}
               data-testid="settlement-amount"
-              onChange={(e) => setAmount(e.target.value)}
+              onChange={(e) => { press.changedByPerson(); setAmount(e.target.value); }}
               className="mt-1 block w-40 rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
             {defaultTaxLine && (
@@ -260,7 +288,7 @@ export function AppointmentSettlementControls({
               <span data-testid="checkout-tax-refused" role="status" className="mt-1 block text-amber-800 dark:text-amber-300">{taxRefusal}</span>
             )}
           </label>}
-          {open !== "waived" && !zeroWaiver && <label className="text-xs text-neutral-700 dark:text-neutral-300">
+          {open && open !== "waived" && !zeroWaiver && <label className="text-xs text-neutral-700 dark:text-neutral-300">
             Note (optional, kept internal)
             <input
               value={note}
@@ -271,17 +299,20 @@ export function AppointmentSettlementControls({
               className="mt-1 block w-full rounded-md border border-neutral-300 px-2 py-2 text-sm dark:border-neutral-700 dark:bg-neutral-950"
             />
           </label>}
-          {zeroWaiver && open !== "waived" && <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>}
+          {zeroWaiver && open && open !== "waived" && <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>}
           <div>
             <button
               type="button"
-              disabled={pending || (taxRefusal !== null && open !== "waived" && !zeroWaiver)}
+              disabled={pending || (taxRefusal !== null && open !== null && open !== "waived" && !zeroWaiver)}
               data-testid={`settlement-confirm-${open}`}
-              onClick={() => submit(open)}
-              className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
+              aria-describedby={chooseFirst ? chooseId : undefined}
+              {...press.buttonProps}
+              onClick={() => { if (press.accepts() && open) submit(open); }}
+              className="inline-flex min-h-[44px] items-center rounded-md bg-neutral-900 px-4 text-sm font-medium text-white disabled:opacity-50 aria-disabled:cursor-not-allowed aria-disabled:opacity-50 dark:bg-neutral-100 dark:text-neutral-900"
             >
-              {pending ? "Recording..." : open === "waived" || zeroWaiver ? (finishVisit ? "Finish & waive fee" : "Record waiver") : open === "still_owes" ? "Record amount owed" : confirmPaymentLabel}
+              {pending ? "Recording..." : confirmLabel}
             </button>
+            <span role="status" className="sr-only">{press.announcement}</span>
           </div>
         </div>
       )}
@@ -300,12 +331,8 @@ export function AppointmentSettlementControls({
 }
 
 function parseAmountToCents(raw: string): number | null {
-  const text = raw.trim();
-  if (!/^\d{1,5}(\.\d{1,2})?$/.test(text)) return null;
-  const cents = Math.round(Number.parseFloat(text) * 100);
-  return Number.isSafeInteger(cents) && cents >= 0 && cents <= 200000
-    ? cents
-    : null;
+  const parsed = parseCadAmountToCents(raw, SESSION_PAYMENT_AMOUNT_CEILING_CENTS);
+  return parsed.ok ? parsed.cents : null;
 }
 
 const RECEIVED_METHODS = ["paid_cash", "paid_e_transfer", "paid_other_external"] as const;

@@ -129,6 +129,21 @@ describe("the gate", () => {
     await wipe(S);
   });
 });
+describe("capacity OFF, switch OFF: a booking with no practitioner is unchanged", () => {
+  it("keeps the legacy rule (sole active owner) and equals v1", async () => {
+    const r = await bookV2(S, at(16, 10), null);
+    expect(r.result).toBe("created");
+    expect(r.practitioner_id).toBe(S.ownerId);
+    await wipe(S);
+  });
+  it("can never confirm an assignment the service does not allow", async () => {
+    await pin(S, S.p1);
+    const r = await bookV2(S, at(17, 10), null);
+    expect(r.result).not.toBe("created");
+    expect(await appts(S)).toEqual([]);
+    await wipe(S);
+  });
+});
 describe("capacity OFF, switch ON", () => {
   beforeAll(() => setSwitch(S, true));
   afterAll(() => setSwitch(S, false));
@@ -165,17 +180,24 @@ describe("capacity OFF, switch ON", () => {
     expect((await bookV2(S, at(15, 10), S.p2)).result).toBe("created");
     await wipe(S);
   });
-  it("No preference keeps the legacy rule (sole active owner) and equals v1", async () => {
-    const r = await bookV2(S, at(16, 10), null);
+  it("Any available is the resolver's pick, not the owner by default (0566)", async () => {
+    const when = at(16, 10);
+    const pick = (await adminQuery(
+      `select public.resolve_public_any_available_practitioner($1,$2,$3::timestamptz,$3::timestamptz + interval '60 minutes') r`,
+      [S.studioId, S.serviceId, when],
+    )).rows[0].r;
+    expect(pick).not.toBeNull();
+    const r = await bookV2(S, when, null);
     expect(r.result).toBe("created");
-    expect(r.practitioner_id).toBe(S.ownerId);
+    expect(r.practitioner_id).toBe(pick);
     await wipe(S);
   });
-  it("No preference can never confirm an assignment the service does not allow", async () => {
+  it("Any available is only ever a practitioner the service allows", async () => {
     await pin(S, S.p1);
     const r = await bookV2(S, at(17, 10), null);
-    expect(r.result).not.toBe("created");
-    expect(await appts(S)).toEqual([]);
+    expect(r.result).toBe("created");
+    expect(r.practitioner_id).toBe(S.p1);
+    expect(await appts(S)).toEqual([{ practitioner_id: S.p1, capacity_enabled: false }]);
     await wipe(S);
   });
   it("refuses a practitioner whose only name is their email, on both commands, writing nothing", async () => {

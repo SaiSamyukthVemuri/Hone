@@ -6,6 +6,7 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getSessionPaymentStripe } from "@/lib/stripe/session-payment-stripe";
 import { recordOpsAlert } from "@/lib/ops/alerts";
+import { notifyClientOfRefundSafely } from "@/lib/billing/refund-confirmation-email";
 
 const FAILURE_CODE_MAX = 100;
 const MODE_MISMATCH_MESSAGE = "This payment's mode does not match the current deployment mode.";
@@ -110,6 +111,7 @@ export async function refundCardPaymentPartial(args: { row: PendingRefundRow; fe
     if (refund.status === "succeeded") {
       const f = await finish("succeeded", refund.id, refund.status, null, args.feeReturnedCents);
       if (f.ok) {
+        await notifyClientOfRefundSafely({ studioId: row.studioId, refundId: row.id });
         if (hasPlatformFee) await settlePlatformFeeAfterRefund({ id: attempt.id as string, studioId: row.studioId, clientId: (attempt.client_id as string | null) ?? null });
         return { outcome: f.result === "already_settled" ? "already_settled" : "succeeded", message: "Refund recorded." };
       }

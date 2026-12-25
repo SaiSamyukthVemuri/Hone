@@ -78,15 +78,12 @@ for (const w of WIDTHS) {
         if ((await toggle.getAttribute("aria-checked")) !== "true") await toggle.click();
         await expect(page.getByTestId("charting-view-root")).toHaveAttribute("data-charting-view", "new", { timeout: T });
         await page.getByRole("button", { name: "Checkout", exact: true }).last().click();
-        const modal = page.getByTestId("quick-checkout-modal");
-        await expect(modal).toBeVisible({ timeout: T });
-        await modal.getByRole("button", { name: w.method, exact: true }).click();
-        await modal.getByRole("button", { name: /^Confirm payment/ }).click();
+        const dialog = page.getByRole("alertdialog");
+        await dialog.getByRole("button", { name: w.method, exact: true }).click({ timeout: T });
+        await dialog.getByRole("button", { name: "Record $120.00 CAD", exact: true }).click();
         await expect.poll(() => settlementMethods(seed.appointmentId), { timeout: T }).toEqual([w.recorded]);
+        await expect(dialog).toHaveCount(0, { timeout: T });
         await shot(page, `${w.width}-paid`);
-        // Constraint: the dialog may close itself after a recorded payment, so a missing close button is fine.
-        await page.getByTestId("quick-checkout-close").click({ timeout: 3_000 }).catch(() => undefined);
-        await expect(modal).toHaveCount(0, { timeout: T });
       });
 
       let ownerNumber = "";
@@ -106,7 +103,7 @@ for (const w of WIDTHS) {
       await test.step("that client sees the same receipt in the portal; another client of the studio is refused", async () => {
         const portal = await portalPage(browser, seed, seed.clientId, { width: w.width, height: w.height });
         try {
-          await portal.goto("/portal/receipts");
+          await portal.goto("/portal?view=payments");
           const link = portal.getByTestId("portal-receipts").getByRole("link", { name: new RegExp(`^View receipt for ${w.method},`) });
           await expect(link).toHaveCount(1, { timeout: T });
           const href = await link.getAttribute("href");
@@ -119,8 +116,9 @@ for (const w of WIDTHS) {
 
           const other = await portalPage(browser, seed, stranger.clientId, { width: w.width, height: w.height });
           try {
-            await other.goto("/portal/receipts");
-            await expect(other.getByTestId("portal-receipts").getByRole("link", { name: /^View receipt for/ })).toHaveCount(0);
+            await other.goto("/portal?view=payments");
+            await expect(other.getByText("No receipts yet.")).toBeVisible({ timeout: T });
+            await expect(other.getByRole("link", { name: /^View receipt for/ })).toHaveCount(0);
             expect((await other.request.get(`${href}/download`)).status()).toBe(404);
             expect((await other.goto(href!))?.status()).toBe(404);
           } finally {

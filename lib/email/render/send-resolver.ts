@@ -1,7 +1,7 @@
 import { resolveTheme } from "./designs";
 import { parseBranding, parseTemplateContent } from "./parse";
 import { renderEmail } from "./render";
-import { TEMPLATES, type TemplateKey } from "./registry";
+import { TEMPLATES, type SendableTemplateKey, type TemplateKey } from "./registry";
 import { shapeForTemplate } from "./sample-data";
 import type { BrandingOverrides, EmailData, RenderedEmail } from "./types";
 import { withReference } from "@/lib/email/subject-reference";
@@ -18,7 +18,7 @@ export type ResolvedEmail = RenderedEmail & ({ source: "published"; version: num
 
 export type ResolveInput = {
   studioId: string;
-  templateKey: TemplateKey;
+  templateKey: SendableTemplateKey;
   fallback: RenderedEmail;
   data: () => EmailData;
   subjectReference?: string | null;

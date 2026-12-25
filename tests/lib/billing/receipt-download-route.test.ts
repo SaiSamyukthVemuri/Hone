@@ -72,7 +72,7 @@ beforeEach(() => {
   mocks.recordedRows.mockResolvedValue({ ok: true, rows: [] });
   mocks.recordedCollection.mockResolvedValue({ ok: true, payments: [recordedPayment] });
   mocks.recordedIdentity.mockResolvedValue({ ok: true, identity: {
-    studioName: "Example Studio", studioContactEmail: null, clientName: "Example Client", documentClientName: null,
+    studioName: "Example Studio", studioContactEmail: null, clientName: "Example Client", documentClientName: null, timezone: "America/Toronto",
   } });
 });
 
@@ -246,7 +246,7 @@ describe("period-wide card receipts", () => {
     const bytes = new Uint8Array(await response.arrayBuffer());
     expect((await PDFDocument.load(bytes)).getPageCount()).toBe(3);
     const text = await extractPdfText(bytes);
-    expect(text).toContain("Studio-recorded payment receipt");
+    expect(text).toContain("Thank you for your payment of $50.00 CAD");
     expect(text).toContain("$10.00 CAD");
     expect(text).toContain("$40.00 CAD");
   });

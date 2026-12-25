@@ -1,13 +1,16 @@
 "use server";
 
+import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
+import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { safeLog } from "@/lib/logging/safe-log";
 import {
+  isExternallyCollected,
   isPractitionerMethod,
   isSettlementMethod,
   SETTLEMENT_ACTION_LABEL,
@@ -92,11 +95,15 @@ function readId(rows: unknown): string | null {
   return typeof row?.settlement_id === "string" ? row.settlement_id : null;
 }
 
+function freezeCollected(studioId: string, method: SettlementMethod, amountCents: number, settlementId: string | null): void {
+  if (settlementId && amountCents > 0 && isExternallyCollected(method)) freezeReceiptOnceRecorded(studioId, { source: "settlement", id: settlementId });
+}
+
 function parseAmountCents(raw: FormDataEntryValue | null): number | null {
   const text = typeof raw === "string" ? raw.trim() : "";
-  if (!/^\d{1,7}$/.test(text)) return null;
+  if (!/^\d{1,8}$/.test(text)) return null;
   const n = Number.parseInt(text, 10);
-  return Number.isSafeInteger(n) && n >= 0 && n <= 200000 ? n : null;
+  return n <= SESSION_PAYMENT_AMOUNT_CEILING_CENTS ? n : null;
 }
 
 function parseNote(raw: FormDataEntryValue | null): string | null {
@@ -186,6 +193,7 @@ export async function recordAppointmentSettlementAction(
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   if (code === "recorded" || code === "already_settled") {
+    if (code === "recorded") freezeCollected(studioId, method, amountCents, readId(data));
     await refresh();
     return {
       ok: true,
@@ -392,6 +400,7 @@ export async function supersedeAppointmentSettlementAction(
   const code = readCode(data);
   if (!code) return { ok: false, code: "unavailable", message: NOT_AUTHORIZED };
   if (code === "corrected") {
+    freezeCollected(studioId, method, amountCents, readId(data));
     await refresh();
     return {
       ok: true,

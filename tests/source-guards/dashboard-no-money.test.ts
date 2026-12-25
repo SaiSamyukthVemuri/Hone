@@ -140,6 +140,7 @@ describe("an owner's dashboard shows no amount when the studio has money", () =>
     h.stored = [{ itemKey: "unpaid:a2", instanceToken: `c${OWED_CENTS}` }];
     const closed = await stack.NeedsAttentionSection(needsProps());
     expect(renderToStaticMarkup(closed)).toContain("Visit not fully paid");
+    expect(renderToStaticMarkup(closed)).toContain("Collect");
     expectNoMoney(renderToStaticMarkup(closed), "Needs attention");
     expectNoMoney(sentProps(closed), "the data sent with Needs attention");
     // The dismissed list stands behind one press. All unpaid visits opens the panel, so both are checked.
@@ -198,8 +199,8 @@ describe("control: a class name with a number in it hides nothing", () => {
 const ROOT = path.resolve(__dirname, "../..");
 const DASHBOARD = "app/(app)/dashboard";
 
-/** The checkout window opened on purpose for one client. Its row words are checked above. */
-const CHECKOUT = "components/appointment-checkout-cell.tsx";
+/** The checkout window opened on purpose for one client, from a visit row or from Collect. The words on the page before it opens are checked above. */
+const CHECKOUT = ["components/appointment-checkout-cell.tsx", "components/completed-visit-checkout.tsx"];
 /** Opens the same window from End of day. The button itself is checked like any other file. */
 const CHECKOUT_BUTTON = "components/checkout-button.tsx";
 /** Server modules that compare amounts to decide "paid" or "not fully paid". They send words and keys only. */
@@ -256,7 +257,7 @@ function dashboardFiles(): string[] {
   const seen = new Set(sourceFiles(DASHBOARD));
   const queue = [...seen];
   for (let rel = queue.shift(); rel; rel = queue.shift()) {
-    if (rel === CHECKOUT || rel === CHECKOUT_BUTTON) continue;
+    if (CHECKOUT.includes(rel) || rel === CHECKOUT_BUTTON) continue;
     for (const specifier of scan(rel, readFileSync(path.join(ROOT, rel), "utf8")).imports) {
       const target = resolveLocal(specifier, rel);
       if (target && inScope(target) && !seen.has(target)) {
@@ -280,7 +281,7 @@ function offences(rel: string, source: string): string[] {
 
 describe("no dashboard source can bring studio money back", () => {
   const files = dashboardFiles();
-  const exempt = [CHECKOUT, ...DECIDES_ON_THE_SERVER];
+  const exempt = [...CHECKOUT, ...DECIDES_ON_THE_SERVER];
 
   it("reads the real dashboard: its page, its panels, its modules and its components", () => {
     for (const rel of [

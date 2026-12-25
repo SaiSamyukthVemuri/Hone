@@ -9,10 +9,9 @@ export const SYSTEM_EMAIL_KEYS = ["team_invitation"] as const;
 export type SystemEmailKey = (typeof SYSTEM_EMAIL_KEYS)[number];
 
 export type SystemInputs = {
-  team_invitation: { inviteeEmail: string; inviteeDisplayName: string | null; studioName: string; inviterName: string };
+  team_invitation: { inviteeEmail: string; inviteeDisplayName: string | null; studioName: string; inviterName: string; signInUrl: string };
 };
 
-const SIGN_IN_URL = "https://hone.care/login";
 const HONE: StudioFacts = { name: "Hone", phone: null, email: "hello@hone.care", website: "https://hone.care", address: null };
 export const HONE_THEME: Theme = resolveTheme({ studioName: "Hone", global: { designKey: "hone_default" } });
 
@@ -42,8 +41,8 @@ function invitationBody(i: SystemInputs["team_invitation"]): string {
     h1(`You've been invited to ${i.studioName}.`),
     p(`${greeting},`),
     p(`${i.inviterName} invited you to join ${i.studioName} on Hone, the charting tool for electrolysis and laser practitioners.`),
-    p(`To join the team, sign in at hone.care using ${i.inviteeEmail}. You'll be added to ${i.studioName} automatically.`),
-    lockedButton(HONE_THEME, SIGN_IN_URL, "Sign in"),
+    p(`To join the team, sign in with ${i.inviteeEmail} and accept the invitation to join ${i.studioName}.`),
+    lockedButton(HONE_THEME, i.signInUrl, "Sign in to Hone"),
   ].join("");
 }
 

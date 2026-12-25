@@ -42,7 +42,7 @@ import type {
   AppointmentRepairState,
 } from "../appointment-repair-contract";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
-import { getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "@/lib/billing/appointment-payment-state";
+import { appointmentPartPaid, appointmentUnconfirmedCents, getAppointmentPaymentStates, isBilledVisit, refundReviewedNote } from "@/lib/billing/appointment-payment-state";
 import { calendarReturnHref } from "../calendar-return";
 import { PractitionerCancelForm } from "../PractitionerCancelForm";
 import { PostcareSendButton } from "../PostcareSendButton";
@@ -497,6 +497,8 @@ export default async function AppointmentDetailPage({
             paymentState={checkoutPaymentState}
             billed={checkoutBilled}
             refundReviewedNote={checkoutReviewedNote}
+            partPaid={checkoutStates ? appointmentPartPaid(checkoutStates, id) : null}
+            unconfirmedCents={checkoutStates ? appointmentUnconfirmedCents(checkoutStates, id) : 0}
           />
         </section>
       )}
@@ -627,7 +629,7 @@ export default async function AppointmentDetailPage({
               Edit the service, length, time or notes. It stays the same appointment.
             </p>
             {(isOwner || data.practitioner_id === practitioner.id) && (
-              <EditAppointmentButton appointmentId={id} variant="primary" />
+              <EditAppointmentButton appointmentId={id} variant="primary" showPrices />
             )}
             <MoveAppointmentButton
               appointment={{

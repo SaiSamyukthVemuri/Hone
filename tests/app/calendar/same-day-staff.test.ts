@@ -14,14 +14,18 @@ const s = vi.hoisted(() => ({
   rpc: vi.fn(),
   appt: null as Record<string, unknown> | null,
   slotStart: "",
+  cardMode: null as "test" | null,
+  cardVerified: true,
 }));
+
+vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: async () => s.cardVerified }));
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/permissions/observe-permission", () => ({ observePermission: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
   getCurrentPractitionerWithStudio: async () => ({
     practitioner: { id: "prac-a", role: "owner", active: true },
-    studio: { id: "studio-1", name: "Synthetic Studio", timezone: "America/Toronto", default_appointment_duration_minutes: 60, buffer_minutes: 0 },
+    studio: { id: "studio-1", name: "Synthetic Studio", timezone: "America/Toronto", default_appointment_duration_minutes: 60, buffer_minutes: 0, booking_all_card_mode: s.cardMode },
   }),
 }));
 vi.mock("@/lib/supabase/server", () => ({
@@ -77,6 +81,8 @@ function bookForm(startsAt: string, extra: Record<string, string> = {}) {
 beforeEach(() => {
   s.rows = [];
   s.rlsReads.length = 0;
+  s.cardMode = null;
+  s.cardVerified = true;
   s.rpc.mockReset().mockImplementation(async (fn: string) =>
     fn === "create_internal_appointment_v2"
       ? { data: [{ result: "created", appointment_id: "new-appt" }], error: null }
@@ -122,6 +128,25 @@ describe("HON-301 staff booking", () => {
     s.rows = [{ id: OTHER_ID, starts_at: at(DAY, "09:00"), duration_minutes: 60, status: "confirmed" }];
     const out = await bookAppointmentForClientAction(bookForm(at(DAY, "21:00"), { allow_outside_availability: "true" }));
     expect(out).toMatchObject({ ok: false, code: "same_day" });
+  });
+});
+
+describe("HON-301 staff booking at a studio that needs a saved card", () => {
+  beforeEach(() => {
+    s.cardMode = "test";
+    s.slotStart = at(DAY, "15:00");
+    s.rows = [{ id: OTHER_ID, starts_at: at(DAY, "09:00"), duration_minutes: 60, status: "confirmed" }];
+  });
+
+  it("refuses for the card before asking about the same day, so nobody answers a question for nothing", async () => {
+    s.cardVerified = false;
+    const out = await bookAppointmentForClientAction(bookForm(at(DAY, "15:00")));
+    expect(out).toEqual({ ok: false, error: expect.stringContaining("Could not verify an authorized card") });
+    expect(s.rlsReads).toHaveLength(0);
+  });
+
+  it("asks once the card is verified", async () => {
+    expect(await bookAppointmentForClientAction(bookForm(at(DAY, "15:00")))).toMatchObject({ ok: false, code: "same_day" });
   });
 });
 

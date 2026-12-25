@@ -161,11 +161,12 @@ describe("malformed input is REJECTED, never normalised", () => {
 
 describe("the ceiling rejects rather than clamps", () => {
   it("accepts exactly the ceiling", () => {
-    expect(cents("2000.00")).toBe(CEILING);
+    expect(CEILING).toBe(99_999_999);
+    expect(cents("999999.99")).toBe(CEILING);
   });
 
   it("rejects one cent above the ceiling", () => {
-    expect(parseCadAmountToCents("2000.01", CEILING)).toEqual({
+    expect(parseCadAmountToCents("1000000.00", CEILING)).toEqual({
       ok: false,
       reason: "above_ceiling",
     });

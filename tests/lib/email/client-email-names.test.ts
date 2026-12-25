@@ -113,6 +113,7 @@ const RULES: Record<string, Rule> = {
   "appointment.ts": { kind: "rendered-via-sender", mentions: 9, note: "client confirmation: type-only; practitioner new-booking and cancellation Client row render clientName; the senders load the communication name" },
   "card-declined.ts": { kind: "rendered-via-sender", mentions: 2, note: "the greeting renders clientName; lib/billing/card-declined-email.ts passes clientCommunicationName (preferred name first)" },
   "consent-request.ts": { kind: "no-name", mentions: 0, note: "names the studio and the form titles only" },
+  "refund-confirmation.ts": { kind: "rendered-via-sender", mentions: 2, note: "the greeting renders clientName; lib/billing/refund-confirmation-email.ts passes clientCommunicationName (preferred name first)" },
   "intake-reminder.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "intake-request.ts": { kind: "no-name", mentions: 0, note: "names the studio only" },
   "invitation.ts": { kind: "staff-or-prospect", mentions: 3, note: "a staff invitee, not a client" },
@@ -124,6 +125,7 @@ const RULES: Record<string, Rule> = {
   "postcare.ts": { kind: "type-only", mentions: 1, note: "clientName is a type field; the template renders no client name (pinned by the preview-name test)" },
   "reminders.ts": { kind: "type-only", mentions: 2, note: "clientName is a type field in two builders; neither renders it" },
   "terms-notice.ts": { kind: "staff-or-prospect", mentions: 6, note: "the studio owner, not a client (new Terms and Privacy Policy)" },
+  "waitlist-client-notices.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-decline-owner.ts": { kind: "no-name", mentions: 0, note: "" },
   "waitlist-invitation.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "waitlist-recipient-proof.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
@@ -233,4 +235,21 @@ describe("every caller hands its existing admin client to the sender", () => {
       expect(calls).toBe(n);
     });
   }
+});
+
+describe("intake and portal senders are handed the client to name", () => {
+  const strip = (p: string) => readFileSync(p, "utf8");
+  it("both intake request sends pass the client as recipient", () => {
+    const src = strip("app/(app)/clients/[id]/intake/actions.ts");
+    expect([...src.matchAll(/sendIntakeUpdateRequestToClient\(\{[^}]*recipient: \{ clientId: auth\.client\.id, storedName: auth\.client\.name, nameReader: createAdminClient\(\) \}/g)].length).toBe(2);
+  });
+  it("the reminder cron passes the client to the intake reminder", () => {
+    const src = strip("app/api/cron/appointment-reminders/route.ts");
+    expect(src).toMatch(/sendIntakeReminderToClient\(\{[^}]*recipient: \{ clientId: appt\.client_id, storedName: clientName, nameReader: admin \}/);
+    expect(src).toContain("const clientName = appt.client.name;");
+  });
+  it("the portal message passes the client", () => {
+    const src = strip("app/(app)/clients/[id]/portal-messages-actions.ts");
+    expect(src).toMatch(/portalMessageEmail\(studio, portalLoginUrl, undefined, \{ clientId, storedName: client\.name, nameReader: admin \}\)/);
+  });
 });

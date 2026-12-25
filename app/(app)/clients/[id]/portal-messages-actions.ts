@@ -140,7 +140,7 @@ export async function createPortalMessageAction(
   } else {
     const portalLoginUrl =
       `${getRequiredAppOrigin()}/portal/login?studio=${encodeURIComponent(studio.slug)}`;
-    const tmpl = await portalMessageEmail(studio, portalLoginUrl);
+    const tmpl = await portalMessageEmail(studio, portalLoginUrl, undefined, { clientId, storedName: client.name, nameReader: admin });
     const sendResult = await sendEmailSafely({
       studioIdentity: {
         displayName: studio.name,

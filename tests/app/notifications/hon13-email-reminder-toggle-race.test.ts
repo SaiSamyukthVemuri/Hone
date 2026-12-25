@@ -38,7 +38,7 @@ const h = vi.hoisted(() => {
     const filters: Filter[] = [];
     const b: Record<string, unknown> = {};
     for (const m of ["select", "order", "limit", "abortSignal", "not", "filter", "update", "range", "or"]) b[m] = () => b;
-    for (const op of ["eq", "is", "lt", "gte", "lte"]) {
+    for (const op of ["eq", "is", "lt", "gt", "gte", "lte"]) {
       b[op] = (column: string, value: unknown) => {
         filters.push([op, column, value]);
         return b;
@@ -56,8 +56,9 @@ const h = vi.hoisted(() => {
       });
     b.then = (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) => {
       const is24 = filters.some(([op, c]) => op === "is" && c === "reminder_24h_sent_at");
+      const fallbackRead = filters.some(([op, c]) => op === "eq" && /_email_fallback$/.test(String(c)));
       if (table === "studios") return Promise.resolve({ data: [{ id: APPT.studio.id, timezone: APPT.studio.timezone }], error: null }).then(resolve, reject);
-      return Promise.resolve({ data: table === "appointments" && is24 ? [APPT] : [], error: null }).then(resolve, reject);
+      return Promise.resolve({ data: table === "appointments" && is24 && !fallbackRead ? [APPT] : [], error: null }).then(resolve, reject);
     };
     return b;
   }

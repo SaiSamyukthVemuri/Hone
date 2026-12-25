@@ -102,7 +102,7 @@ describe("Email templates navigation", () => {
   });
 
   it("offers an Email templates button on the Client messages page for owners only", async () => {
-    const base = { id: "s-1", name: "Sample Studio", send_confirmation_emails: true, send_24h_reminders: true, send_2h_reminders: false, send_intake_reminders: true, send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false, send_waitlist_invitation_sms: false, postcare_delivery_mode: "manual" };
+    const base = { id: "s-1", created_at: "2026-05-01T00:00:00Z", name: "Sample Studio", send_confirmation_emails: true, send_24h_reminders: true, send_2h_reminders: false, send_intake_reminders: true, send_confirmation_sms: false, send_24h_sms_reminders: false, send_2h_sms_reminders: false, send_waitlist_invitation_sms: false, postcare_delivery_mode: "manual" };
     vi.stubEnv("NEXT_PUBLIC_APP_ORIGIN", "https://preview.example");
     queries.requirePractitionerWithStudio.mockResolvedValue({ practitioner: { id: "p-1", role: "owner" }, studio: base, user: { id: "u-1" } });
     const owner = renderToStaticMarkup(await MessagesPage());
@@ -114,6 +114,8 @@ describe("Email templates navigation", () => {
     const keys = [...overview.required, ...overview.optional, overview.intakeReminder].map((r) => r.templateKey).filter(Boolean);
     expect(keys.length).toBeGreaterThan(5);
     for (const key of keys) expect(owner, String(key)).toContain(`href="${EDITOR}?template=${key}"`);
+    expect(owner).toContain("Text only");
+    expect(owner).not.toContain("being prepared");
     queries.requirePractitionerWithStudio.mockResolvedValue({ practitioner: { id: "p-2", role: "practitioner" }, studio: base, user: { id: "u-2" } });
     expect(renderToStaticMarkup(await MessagesPage())).not.toContain(EDITOR);
     vi.unstubAllEnvs();

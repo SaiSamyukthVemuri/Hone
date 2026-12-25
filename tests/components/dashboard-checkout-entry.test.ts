@@ -2,6 +2,7 @@
 import { act, createElement } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { clearWindowTimersAfterEach } from "../helpers/window-timers";
 import { AppointmentCheckoutCell } from "@/components/appointment-checkout-cell";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
@@ -31,6 +32,7 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
 });
+clearWindowTimersAfterEach();
 async function render(
   status: string,
   startsAt?: string,
@@ -263,11 +265,11 @@ describe("checkout for a confirmed dashboard visit", () => {
     expect(complete).not.toHaveBeenCalled();
   });
   it.each([
-    ["chargeable", "no_card", "E-transfer", "paid_e_transfer"],
-    ["no_session", "card_on_file", "E-transfer", "paid_e_transfer"],
-    ["chargeable", "unavailable", null, null],
-    ["chargeable", null, null, null],
-  ] as const)("uses a local default for %s / %s and carries it through explicit completion", async (state, card, label, method) => {
+    ["chargeable", "no_card", "E-transfer"],
+    ["no_session", "card_on_file", "E-transfer"],
+    ["chargeable", "unavailable", null],
+    ["chargeable", null, null],
+  ] as const)("uses a local default for %s / %s and leaves the choice open in the next sheet", async (state, card, label) => {
     complete.mockResolvedValue({ok: true});
     await render("confirmed", past, state, card);
     await click("Checkout");
@@ -277,7 +279,8 @@ describe("checkout for a confirmed dashboard visit", () => {
     await click("Complete appointment");
     const completionBody: FormData = complete.mock.calls[0][0];
     expect([...completionBody.entries()]).toEqual([["appointment_id", appointmentId]]);
-    expect(checkout()?.getAttribute("data-method")).toBe(method);
+    expect(checkout()).not.toBeNull();
+    expect(checkout()!.getAttribute("data-method")).toBeNull();
   });
   describe("fresh eligibility when the dialog opens", () => {
     it("enables and preselects Stripe when the visit was charted after the page loaded", async () => {
@@ -306,7 +309,7 @@ describe("checkout for a confirmed dashboard visit", () => {
       await click("Checkout");
       expect(button("Card").disabled).toBe(true);
       expect(host.textContent).toContain("A treatment chart is needed for card checkout.");
-      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+      expect(host.querySelector('[aria-pressed="true"]')).toBeNull();
     });
     it("does not override a method the owner already chose, and falls back to the page values when the read fails", async () => {
       let resolve!: (v: unknown) => void;
@@ -324,8 +327,8 @@ describe("checkout for a confirmed dashboard visit", () => {
       expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
     });
     it.each([
-      ["no_session", "card_on_file", "E-transfer", "A treatment chart is needed for card checkout."],
-      ["chargeable", "no_card", "E-transfer", "This client has no saved card."],
+      ["no_session", "card_on_file", null, "A treatment chart is needed for card checkout."],
+      ["chargeable", "no_card", null, "This client has no saved card."],
       ["chargeable", "unavailable", null, "Card status could not be verified."],
     ] as const)("drops a Stripe choice made from the page snapshot when the fresh read (%s / %s) makes Stripe unavailable", async (state, card, label, reason) => {
       let resolve!: (v: unknown) => void;
@@ -458,7 +461,7 @@ describe("checkout for a confirmed dashboard visit", () => {
       await act(async () => { window.dispatchEvent(new Event("focus")); });
       expect(pendingReads.length).toBe(2);
     });
-    it("falls back when a Stripe choice becomes unavailable on a re-read", async () => {
+    it("leaves the choice open when a Stripe choice becomes unavailable on a re-read", async () => {
       vi.useFakeTimers();
       loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "unavailable" });
       await render("confirmed", past, "chargeable", "card_on_file");
@@ -467,7 +470,7 @@ describe("checkout for a confirmed dashboard visit", () => {
       loadState.mockResolvedValue({ paymentState: "chargeable", cardOnFile: "no_card" });
       await tick(5000);
       expect(button("Card").disabled).toBe(true);
-      expect(button("E-transfer").getAttribute("aria-pressed")).toBe("true");
+      expect(host.querySelector('[aria-pressed="true"]')).toBeNull();
     });
   });
   it.each(["paid", "processing", "free", "unavailable", "settled_waived"] as const)(

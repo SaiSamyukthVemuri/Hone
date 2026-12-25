@@ -213,7 +213,7 @@ describe("0232: privilege matrix", () => {
   });
 });
 describe("0490: gallery and visit labels agree", () => {
-  const details = `select public.set_treatment_image_details($1,$2,'Stored title','Stored note','Cheek','left','2026-11-17',$3) id`;
+  const details = `select public.set_treatment_image_details($1,$2,'Stored title','Stored note','Cheek','left','2026-11-17',$3,null) id`;
   const label = (id: string) => adminQuery(`select capture_stage, gallery_stage, photo_title, practitioner_note
     from public.treatment_images where id = $1`, [id]).then((result) => result.rows[0]);
 
@@ -242,8 +242,48 @@ describe("0490: gallery and visit labels agree", () => {
   });
 });
 
+describe("0490: two people editing one photo never silently overwrite each other", () => {
+  const edit = `select public.set_treatment_image_details($1,$2,$3,$4,null,null,null,$5,$6::jsonb) id`;
+  const started = (over: Record<string, string | null> = {}) =>
+    JSON.stringify({ title: null, note: null, area: null, side: null, taken_on: null, kind: null, ...over });
+
+  it("refuses a stale save on a live photo and keeps the first save, then accepts the value it now holds", async () => {
+    const id = await image(A, A.clientId, { sessionId: visitA.sessionId });
+    expect((await userQuery(A.userId, edit, [id, A.clientId, "First", "First note", "before", started()])).rows[0].id).toBe(id);
+    expect(await refusal(userQuery(A.userId, edit, [id, A.clientId, "Second", null, null, started()]))).toMatchObject({ code: "HN409" });
+    const row = () => adminQuery(`select photo_title, practitioner_note, capture_stage from public.treatment_images where id = $1`, [id]).then((r) => r.rows[0]);
+    expect(await row()).toEqual({ photo_title: "First", practitioner_note: "First note", capture_stage: "before" });
+    const held = started({ title: "First", note: "First note", kind: "before" });
+    expect((await userQuery(A.userId, edit, [id, A.clientId, "Second", null, null, held])).rows[0].id).toBe(id);
+    expect(await row()).toEqual({ photo_title: "Second", practitioner_note: null, capture_stage: null });
+  });
+
+  it("refuses a stale save when the note alone was changed through the note editor", async () => {
+    const id = await image(A, A.clientId);
+    await userQuery(A.userId, NOTE, [id, A.clientId, "Colleague note"]);
+    expect(await refusal(userQuery(A.userId, edit, [id, A.clientId, "Title", null, null, started()]))).toMatchObject({ code: "HN409" });
+  });
+
+  it("starts an archived photo from its original label, then compares its gallery annotation", async () => {
+    const visit = await seedSession(A);
+    const id = await image(A, A.clientId, { sessionId: visit.sessionId });
+    await userQuery(A.userId, STAGE, [id, A.clientId, "before"]);
+    await userQuery(A.userId, NOTE, [id, A.clientId, "Chart note"]);
+    await seedLegacyRecordStatus(visit.sessionId, "finalized");
+    const first = started({ kind: "before" });
+    expect((await userQuery(A.userId, edit, [id, A.clientId, "Gallery", null, null, first])).rows[0].id).toBe(id);
+    expect(await refusal(userQuery(A.userId, edit, [id, A.clientId, "Stale", null, null, first]))).toMatchObject({ code: "HN409" });
+    expect((await userQuery(A.userId, edit, [id, A.clientId, "Next", null, null, started({ title: "Gallery" })])).rows[0].id).toBe(id);
+  });
+
+  it("another studio gets null, not a stale-save answer that would reveal the photo", async () => {
+    const id = await image(A, A.clientId);
+    expect((await userQuery(B.userId, edit, [id, A.clientId, "Probe", null, null, started({ title: "Guess" })])).rows[0].id).toBeNull();
+  });
+});
+
 describe("0490: gallery annotations on archived session photos", () => {
-  const annotate = `select public.set_treatment_image_details($1,$2,'Gallery view',$3,'Cheek','left','2026-11-17','other') id`;
+  const annotate = `select public.set_treatment_image_details($1,$2,'Gallery view',$3,'Cheek','left','2026-11-17','other',null) id`;
   const gallery = `select photo_title, gallery_note, gallery_stage, photo_taken_on::text
     from public.treatment_photo_gallery_details where image_id = $1`;
 

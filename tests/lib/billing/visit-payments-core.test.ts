@@ -11,8 +11,10 @@ describe("parseDollarsToCents", () => {
     expect(parseDollarsToCents("75")).toBe(7500);
     expect(parseDollarsToCents("75.5")).toBe(7550);
     expect(parseDollarsToCents(" 75.05 ")).toBe(7505);
-    for (const bad of ["", "0", "0.00", "-5", "5.", ".5", "1,000", "1.234", "$5", "5e2", "abc", "2001"]) expect(parseDollarsToCents(bad), bad).toBeNull();
-    expect(parseDollarsToCents("2000")).toBe(200000);
+    for (const bad of ["", "0", "0.00", "-5", "5.", ".5", "1,000", "1.234", "$5", "5e2", "abc", "1000000", "1000000.00"]) expect(parseDollarsToCents(bad), bad).toBeNull();
+    for (const [raw, cents] of [["0.01", 1], ["1", 100], ["500", 50000], ["1999.99", 199999], ["2000", 200000], ["2000.01", 200001], ["2500", 250000], ["5000", 500000], ["10000", 1000000], ["999999.99", 99999999]] as const) {
+      expect(parseDollarsToCents(raw), raw).toBe(cents);
+    }
     expect(parseDollarsToCents(75 as unknown)).toBeNull();
   });
 });

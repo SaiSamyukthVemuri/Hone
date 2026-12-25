@@ -252,6 +252,7 @@ type RescheduleSlotContext = {
     default_appointment_duration_minutes: number;
     buffer_minutes: number;
     practitioner_capacity_enabled: boolean;
+    practitioner_hours_enabled: boolean;
     public_booking_horizon_months: number;
   };
   durationMinutes: number;
@@ -266,7 +267,7 @@ async function loadRescheduleSlotContext(
   const { data: studio } = await admin
     .from("studios")
     .select(
-      "id, timezone, default_appointment_duration_minutes, buffer_minutes, practitioner_capacity_enabled, public_booking_horizon_months",
+      "id, timezone, default_appointment_duration_minutes, buffer_minutes, practitioner_capacity_enabled, practitioner_hours_enabled, public_booking_horizon_months",
     )
     .eq("id", original.studio_id)
     .maybeSingle();
@@ -280,6 +281,7 @@ async function loadRescheduleSlotContext(
       buffer_minutes: studio.buffer_minutes,
       practitioner_capacity_enabled:
         studio.practitioner_capacity_enabled === true,
+      practitioner_hours_enabled: studio.practitioner_hours_enabled === true,
       public_booking_horizon_months: studio.public_booking_horizon_months,
     },
     durationMinutes: original.duration_minutes,
@@ -504,6 +506,7 @@ export async function fetchNextAvailableDateForRescheduleAction(params: {
       bufferMinutes: ctx.studio.buffer_minutes,
       serviceDurationMinutes: ctx.durationMinutes,
       practitionerCapacityEnabled: ctx.studio.practitioner_capacity_enabled,
+      practitionerHoursEnabled: ctx.studio.practitioner_hours_enabled,
       practitionerId: ctx.practitionerId,
       excludeReservation: ctx.excludeReservation,
     },

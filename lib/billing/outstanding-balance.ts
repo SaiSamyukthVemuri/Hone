@@ -1,5 +1,6 @@
 import type { SettlementMethod } from "@/lib/billing/settlement-types";
-import { divRoundHalfUp } from "@/lib/billing/tax/engine";
+import type { UnknownReason } from "@/lib/finance/statement-document";
+import { taxOnRecordedFee, type RecordedTaxLine } from "@/lib/billing/tax/recorded-sale-tax";
 
 export type OutstandingCard = {
   status: string | null;
@@ -15,7 +16,7 @@ export type OutstandingSettlement = {
   amountCents: number;
   currency?: string | null;
   taxCents?: number | null;
-  taxRateMilliPct?: number | null;
+  taxLines?: ReadonlyArray<RecordedTaxLine>;
 };
 
 export type OutstandingInput = {
@@ -81,12 +82,12 @@ export function outstandingForAppointment(input: OutstandingInput): Outstanding 
     return { kind: "amount_unavailable" };
   }
   if (input.quoteCents === 0) return { kind: "not_applicable" };
-  if (input.settlements.some((s) => (s.taxCents ?? 0) > 0 && typeof s.taxRateMilliPct !== "number")) {
-    return { kind: "amount_unavailable" };
+  let quoteTaxCents = 0;
+  for (const s of input.settlements) {
+    const tax = taxOnRecordedFee(input.quoteCents, s);
+    if (tax === null) return { kind: "amount_unavailable" };
+    quoteTaxCents = Math.max(quoteTaxCents, tax.taxCents);
   }
-  const rate = input.settlements.find((s) => typeof s.taxRateMilliPct === "number")?.taxRateMilliPct ?? null;
-  if (rate !== null && (!Number.isSafeInteger(rate) || rate < 0)) return { kind: "amount_unavailable" };
-  const quoteTaxCents = rate === null ? 0 : Number(divRoundHalfUp(BigInt(input.quoteCents) * BigInt(rate), 100000n));
 
   if ((input.unprovenMoney ?? []).length > 0) return { kind: "amount_unavailable" };
 
@@ -127,6 +128,25 @@ export function outstandingForAppointment(input: OutstandingInput): Outstanding 
     cardKeptCents,
     collectedCents,
   };
+}
+
+export type AmountUnavailableReason = UnknownReason | "refunded" | "fee_not_recorded";
+
+export function amountUnavailableReason(input: Pick<OutstandingInput, "quoteCents" | "studioCurrency" | "cards" | "settlements" | "unprovenMoney">): AmountUnavailableReason {
+  const kept = input.cards.map(cardKept);
+  if ((input.unprovenMoney ?? []).length > 0 || kept.some((k) => k === null)) return "payment_unresolved";
+  const charged = input.cards.filter((c) => c.status === "succeeded");
+  const collected = input.settlements.filter((s) => COLLECTED.has(s.method) && s.amountCents > 0);
+  const currencies = [...charged, ...collected].flatMap((m) => (m.currency ? [m.currency.toLowerCase()] : []));
+  if (new Set([...currencies, ...(input.studioCurrency ? [input.studioCurrency.toLowerCase()] : [])]).size > 1) return "other_currency";
+  const held = kept.reduce<number>((n, k) => n + (k ?? 0), 0) + collected.reduce((n, s) => n + s.amountCents, 0);
+  const returned = charged.some((c) => c.refundStatus === "succeeded");
+  if (returned && held === 0) return "refunded";
+  if (typeof input.quoteCents !== "number" || input.quoteCents < 0) return held === 0 ? "no_payment_record" : "fee_not_recorded";
+  const fee = input.quoteCents;
+  if (charged.some((c) => !c.currency) || input.settlements.some((s) => taxOnRecordedFee(fee, s) === null)) return "unreadable_record";
+  if (returned) return "refund_credit_unverified";
+  return held > 0 ? "partial_payment_unverified" : "unreadable_record";
 }
 
 export type OutstandingLoad =

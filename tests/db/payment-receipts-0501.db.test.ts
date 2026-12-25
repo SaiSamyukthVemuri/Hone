@@ -1,7 +1,8 @@
 import { randomUUID } from "node:crypto";
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { adminQuery, asRole, asUser, closePool, seedMember, type SeededStudio } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
+import { useTaxPilot } from "./helpers/tax-pilot";
 
 // Rows from pg are untyped; the assertions below pin their shape.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -9,8 +10,11 @@ type Row = Record<string, any>;
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Row[] }>;
 const created: string[] = [];
 
+let restoreTaxMode: () => Promise<void>;
+beforeAll(async () => { restoreTaxMode = await useTaxPilot(); });
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
+  await restoreTaxMode();
   await closePool();
 });
 
@@ -251,6 +255,29 @@ describe("0501 frozen snapshot: an issued receipt never changes", () => {
     });
   });
 
+  it("a waiver freezes the visit's own fee, so a part waiver keeps its remaining balance, and a payment carries no fee", async () => {
+    const priced = async () => {
+      const s = await seedQuickCheckoutScenario({ appointmentStatus: "completed", withSession: true, attempt: "none",
+        bookedService: { name: "Synthetic service", priceCents: 8000 } });
+      created.push(s.studioId);
+      return s;
+    };
+    const part = await priced();
+    expect((await issue(part, "settlement", await settle(part, part.appointmentId, "waived", 5000))).snapshot)
+      .toMatchObject({ fee_cents: 8000, waived_cents: 5000, amount_paid_cents: 0 });
+
+    const zeroed = await priced();
+    const adjusted = await owner(zeroed, (q) => q(
+      `select * from public.record_adjusted_appointment_settlement(p_studio_id => $1, p_appointment_id => $2, p_method => 'waived', p_amount_cents => 8000,
+         p_note => null, p_livemode => false, p_reference_fee_cents => 8000, p_final_fee_cents => 0, p_fee_adjustment_reason => 'Synthetic reason')`,
+      [zeroed.studioId, zeroed.appointmentId]));
+    expect(adjusted.rows[0].result).toBe("recorded");
+    expect((await issue(zeroed, "settlement", adjusted.rows[0].settlement_id)).snapshot).toMatchObject({ fee_cents: 8000, waived_cents: 8000 });
+
+    const paid = await priced();
+    expect((await issue(paid, "settlement", await settle(paid, paid.appointmentId, "paid_cash", 8000))).snapshot).toMatchObject({ fee_cents: null });
+  });
+
   it("a superseded payment keeps its issued receipt, unchanged, and reports the adjustment live", async () => {
     const s = await studio();
     const payment = await settle(s, s.appointmentId);
@@ -323,11 +350,73 @@ describe("0501 portal issue: service_role only, and only the payment's own clien
     expect(issued.refunds).toEqual([]);
   });
 
+  it("reads a card charge's refunds and open review for its own client only", async () => {
+    const s = await studio("succeeded");
+    const card = (await adminQuery(`select id from public.payment_charge_attempts where studio_id = $1 and status = 'succeeded'`, [s.studioId])).rows[0].id;
+    const refunds = (studioId: string, clientId: string) =>
+      asRole("service_role", (q) => q(`select public.client_card_receipt_refunds($1,$2,$3) r`, [studioId, clientId, card])).then((r) => r.rows[0].r);
+    expect(await refunds(s.studioId, s.clientId)).toEqual({ refunds: [], under_review: false });
+    await adminQuery(
+      `insert into public.payment_refunds (studio_id, appointment_id, attempt_id, amount_cents, currency, kind, reason, status, submission_id)
+       select studio_id, appointment_id, id, 500, currency, 'payment_reversal', 'Synthetic refund', 'pending_stripe', $2 from public.payment_charge_attempts where id = $1`,
+      [card, randomUUID()]);
+    const read = await refunds(s.studioId, s.clientId);
+    expect(read.refunds).toEqual([expect.objectContaining({ amount_cents: 500, currency: "cad", status: "pending_stripe" })]);
+    expect(Object.keys(read.refunds[0]).sort()).toEqual(["amount_cents", "currency", "id", "status"]);
+    const other = await studio();
+    expect(await refunds(other.studioId, other.clientId)).toBeNull();
+    expect(await refunds(s.studioId, other.clientId)).toBeNull();
+  });
+
   it.each(["anon", "authenticated"] as const)("%s cannot call the portal command", async (role) => {
     const s = await studio();
     await expect(asRole(role, (q) => q(`select * from public.issue_client_payment_receipt($1,$2,'settlement',$3)`, [s.studioId, s.clientId, randomUUID()])))
       .rejects.toMatchObject({ code: "42501" });
     await expect(asRole(role, (q) => q(`select * from public.list_client_payment_receipts($1,$2)`, [s.studioId, s.clientId])))
       .rejects.toMatchObject({ code: "42501" });
+    await expect(asRole(role, (q) => q(`select public.client_card_receipt_refunds($1,$2,$3)`, [s.studioId, s.clientId, randomUUID()])))
+      .rejects.toMatchObject({ code: "42501" });
+  });
+});
+
+describe("0501 legal name: frozen at issue, and never given to service_role", () => {
+  const legal = (s: PaymentScenario, given: string) => owner(s, (q) => q(
+    `insert into public.client_legal_identities (client_id, studio_id, legal_given_name, legal_middle_name, legal_family_name) values ($1,$2,$3,'  ','Example')
+     on conflict (client_id) do update set legal_given_name = excluded.legal_given_name returning client_id`, [s.clientId, s.studioId, given]));
+
+  it("a later edit of the legal name does not change the issued receipt, first opened by the owner or by the client", async () => {
+    for (const opener of ["owner", "client"] as const) {
+      const s = await studio();
+      await legal(s, " Issued  ");
+      const payment = await settle(s, s.appointmentId);
+      if (opener === "client") {
+        const seen = await adminQuery(`select * from public.issue_client_payment_receipt($1,$2,'settlement',$3)`, [s.studioId, s.clientId, payment]);
+        expect(seen.rows[0].result).toBe("issued");
+        expect(JSON.stringify(seen.rows[0].snapshot)).not.toMatch(/legal_name"|Issued/);
+      } else expect((await issue(s, "settlement", payment)).snapshot.client_legal_name).toBe("Issued Example");
+      await legal(s, "Edited");
+      expect((await issue(s, "settlement", payment)).snapshot.client_legal_name).toBe("Issued Example");
+      await expect(adminQuery(`update public.payment_receipts set client_legal_name = 'Edited' where payment_id = $1`, [payment])).rejects.toMatchObject({ code: "23514" });
+    }
+  });
+
+  it("a client with no legal name keeps none, even after one is recorded", async () => {
+    const s = await studio();
+    const payment = await settle(s, s.appointmentId);
+    expect((await issue(s, "settlement", payment)).snapshot).toHaveProperty("client_legal_name", null);
+    await legal(s, "Added");
+    expect((await issue(s, "settlement", payment)).snapshot).toHaveProperty("client_legal_name", null);
+  });
+
+  it("the owner reads the frozen name; service_role reads the receipt without it", async () => {
+    const s = await studio();
+    await legal(s, "Issued");
+    const payment = await settle(s, s.appointmentId);
+    await issue(s, "settlement", payment);
+    const column = `select client_legal_name from public.payment_receipts where payment_id = $1`;
+    expect((await owner(s, (q) => q(column, [payment]))).rows).toEqual([{ client_legal_name: "Issued Example" }]);
+    await expect(asRole("service_role", (q) => q(column, [payment]))).rejects.toMatchObject({ code: "42501" });
+    await expect(asRole("service_role", (q) => q(`select public.payment_receipt_legal_name($1,$2)`, [s.studioId, s.clientId]))).rejects.toMatchObject({ code: "42501" });
+    expect((await asRole("service_role", (q) => q(`select receipt_number, snapshot from public.payment_receipts where payment_id = $1`, [payment]))).rows).toHaveLength(1);
   });
 });

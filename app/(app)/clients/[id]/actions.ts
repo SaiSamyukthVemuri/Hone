@@ -401,6 +401,66 @@ export async function unarchiveClientAction(formData: FormData): Promise<ActionR
   redirect(`/clients/${clientId}`);
 }
 
+const CLIENT_NOT_FOUND = "That client could not be found. Reload the page and try again.";
+
+export async function pauseClientAction(formData: FormData): Promise<ActionResult> {
+  const clientId = formData.get("client_id");
+  if (typeof clientId !== "string" || !clientId) return actionFailed(CLIENT_NOT_FOUND);
+
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  try {
+    await assertClientVisible(studio.id, clientId);
+  } catch {
+    return actionFailed(CLIENT_NOT_FOUND);
+  }
+
+  const supabase = await createClient();
+  const nowIso = new Date().toISOString();
+  const { error } = await supabase
+    .from("clients")
+    .update({
+      paused_at: nowIso,
+      paused_by: practitioner.id,
+    })
+    .eq("id", clientId)
+    .eq("studio_id", studio.id)
+    .is("paused_at", null)
+    .is("archived_at", null);
+  if (error) return actionFailed(userFacingDbFailure("pause the client", error, "pause_client_failed"));
+
+  revalidatePath(`/clients/${clientId}`);
+  revalidatePath("/clients");
+  redirect(`/clients/${clientId}`);
+}
+
+export async function resumeClientAction(formData: FormData): Promise<ActionResult> {
+  const clientId = formData.get("client_id");
+  if (typeof clientId !== "string" || !clientId) return actionFailed(CLIENT_NOT_FOUND);
+
+  const { studio } = await getCurrentPractitionerWithStudio();
+  try {
+    await assertClientVisible(studio.id, clientId);
+  } catch {
+    return actionFailed(CLIENT_NOT_FOUND);
+  }
+
+  const supabase = await createClient();
+  const { error } = await supabase
+    .from("clients")
+    .update({
+      paused_at: null,
+      paused_by: null,
+    })
+    .eq("id", clientId)
+    .eq("studio_id", studio.id)
+    .not("paused_at", "is", null);
+  if (error) return actionFailed(userFacingDbFailure("resume the client", error, "resume_client_failed"));
+
+  revalidatePath(`/clients/${clientId}`);
+  revalidatePath("/clients");
+  redirect(`/clients/${clientId}`);
+}
+
 export async function addClientPricingAction(formData: FormData): Promise<ActionResult> {
   const clientId = formData.get("client_id");
   if (typeof clientId !== "string" || !clientId)

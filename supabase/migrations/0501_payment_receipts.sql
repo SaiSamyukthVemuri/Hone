@@ -18,15 +18,22 @@
 --                                                           service_role only, for the client portal after the app's
 --                                                           portal ownership check. Re-checks in SQL that the payment
 --                                                           belongs to that client of that studio.
+--   client_card_receipt_refunds(studio, client, attempt)     service_role only, for the client portal: the refunds and the
+--                                                           open refund review of that client's own card charge, so the
+--                                                           client's card receipt shows what was returned.
 --   claim_payment_receipt_send(studio, source, payment)     owner only. Takes the send claim (none or failed -> sending).
 --   settle_payment_receipt_send(studio, source, payment, outcome, failure_code)
 --                                                           owner only. sending -> sent, failed, or released (none).
 --
 -- FROZEN. snapshot is written once, at issue, by payment_receipt_snapshot from database rows only (never from the
--- caller): amounts, currency, method, subtotal, tax and its itemized lines, the tax registration of the sale's own tax
--- settings version, payment and appointment dates, service, client name and the studio's business details. A later
--- edit to the studio, client, service or tax settings never changes an issued receipt. Refunds, voids and
+-- caller): amounts, a waiver's original fee, currency, method, subtotal, tax and its itemized lines, the tax
+-- registration of the sale's own tax settings version, payment and appointment dates, service, client name and the
+-- studio's business details. A later edit to the studio, client, service or tax settings never changes an issued receipt. Refunds, voids and
 -- supersessions are read live and shown after the frozen sale, so the original history stays as issued.
+--
+-- LEGAL NAME. client_legal_name is frozen at issue beside the snapshot, not inside it: legal names are readable only by the
+-- studio's signed-in members (0266), never by service_role, and the portal commands return the snapshot to service_role.
+-- service_role has no grant on that column, and only issue_payment_receipt (owner only) returns it.
 --
 -- PREREQUISITES. Reads sale_tax_lines and the tax columns of 0442, 0446 and 0460, so those apply first.
 --
@@ -36,8 +43,9 @@
 --
 -- WHO. Every command resolves the actor with session_actor_practitioner and refuses anyone but an owner of the studio.
 -- EXECUTE is revoked from public, anon and service_role and granted to authenticated only. The tables are readable by
--- the studio's owners and service_role; nobody writes them directly. issue_client_payment_receipt is the one
--- service_role command: revoked from public, anon and authenticated.
+-- the studio's owners and service_role; nobody writes them directly. The three portal commands
+-- (list_client_payment_receipts, issue_client_payment_receipt, client_card_receipt_refunds) are service_role only:
+-- revoked from public, anon and authenticated.
 begin;
 set local lock_timeout = '5s';
 
@@ -54,6 +62,7 @@ create table public.payment_receipts (
   receipt_number     integer not null check (receipt_number >= 1),
   issued_at          timestamptz not null default now(),
   snapshot           jsonb not null check (jsonb_typeof(snapshot) = 'object' and snapshot ->> 'v' = '1'),
+  client_legal_name  text,
   send_status        text check (send_status in ('sending', 'sent', 'failed')),
   send_claimed_at    timestamptz,
   sent_at            timestamptz,
@@ -76,8 +85,8 @@ begin
     if not exists (select 1 from public.studios s where s.id = old.studio_id) then return old; end if;
     raise exception 'payment_receipts: a receipt is never deleted' using errcode = '23514';
   end if;
-  if (new.id, new.studio_id, new.source, new.payment_id, new.receipt_number, new.issued_at, new.snapshot)
-     is distinct from (old.id, old.studio_id, old.source, old.payment_id, old.receipt_number, old.issued_at, old.snapshot) then
+  if (new.id, new.studio_id, new.source, new.payment_id, new.receipt_number, new.issued_at, new.snapshot, new.client_legal_name)
+     is distinct from (old.id, old.studio_id, old.source, old.payment_id, old.receipt_number, old.issued_at, old.snapshot, old.client_legal_name) then
     raise exception 'payment_receipts: an issued receipt never changes' using errcode = '23514';
   end if;
   return new;
@@ -92,7 +101,9 @@ create policy "payment_receipts_owner_select" on public.payment_receipts for sel
   using (public.is_studio_owner(payment_receipts.studio_id));
 revoke all on public.payment_receipt_counters from public, anon, authenticated, service_role;
 revoke all on public.payment_receipts from public, anon, authenticated, service_role;
-grant select on public.payment_receipts to authenticated, service_role;
+grant select on public.payment_receipts to authenticated;
+grant select (id, studio_id, source, payment_id, receipt_number, issued_at, snapshot, send_status, send_claimed_at, sent_at, send_failure_code)
+  on public.payment_receipts to service_role;
 
 -- A payment can be receipted only while it is a current, collected (or waived) payment of this studio.
 create function public.payment_receipt_eligible(p_studio_id uuid, p_source text, p_payment_id uuid) returns boolean
@@ -122,7 +133,7 @@ declare
   v_appointment uuid; v_method text; v_amount integer; v_currency text; v_paid_at timestamptz;
   v_sale_kind text; v_sale_id uuid; v_settings uuid; v_subtotal integer; v_tax integer; v_tax_date date;
   v_tax_scope text := 'payment';
-  v_bill_id uuid; v_bill_total integer; v_client uuid; v_found boolean := false;
+  v_bill_id uuid; v_bill_total integer; v_fee integer; v_client uuid; v_found boolean := false;
   v_out jsonb;
 begin
   if p_source = 'charge_attempt' then
@@ -145,9 +156,12 @@ begin
     left join public.visit_bills b on b.id = e.bill_id and b.studio_id = e.studio_id
     where e.id = p_payment_id and e.studio_id = p_studio_id;
   elsif p_source = 'settlement' then
+    -- A waiver whose fee was set to $0.00 keeps the booked fee it forgave in reference_fee_cents.
     select true, t.appointment_id, t.method, t.amount_cents, t.currency, t.recorded_at,
-           'settlement', t.id, t.tax_settings_id, t.subtotal_cents, t.tax_cents, t.tax_date
-      into v_found, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date
+           'settlement', t.id, t.tax_settings_id, t.subtotal_cents, t.tax_cents, t.tax_date,
+           case when t.method = 'waived' then coalesce(nullif(t.quoted_amount_cents, 0), t.reference_fee_cents, t.quoted_amount_cents) end
+      into v_found, v_appointment, v_method, v_amount, v_currency, v_paid_at, v_sale_kind, v_sale_id, v_settings, v_subtotal, v_tax, v_tax_date,
+           v_fee
     from public.appointment_settlements t
     where t.id = p_payment_id and t.studio_id = p_studio_id;
   end if;
@@ -165,6 +179,7 @@ begin
     'currency', v_currency,
     'amount_paid_cents', case when v_method = 'waived' then 0 else v_amount end,
     'waived_cents', case when v_method = 'waived' then v_amount end,
+    'fee_cents', v_fee,
     'paid_at', v_paid_at,
     'tax_scope', v_tax_scope,
     'bill', case when v_bill_id is not null then jsonb_build_object('id', v_bill_id, 'total_cents', v_bill_total) end,
@@ -195,6 +210,15 @@ begin
   where st.id = p_studio_id;
   return v_out;
 end;
+$$;
+
+-- The client's legal name as the studio records it today, on one line. Null when none is recorded.
+create function public.payment_receipt_legal_name(p_studio_id uuid, p_client_id uuid) returns text
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select nullif(btrim(regexp_replace(concat_ws(' ', l.legal_given_name, l.legal_middle_name, l.legal_family_name), '\s+', ' ', 'g')), '')
+  from public.client_legal_identities l
+  where l.studio_id = p_studio_id and l.client_id = p_client_id;
 $$;
 
 -- What happened to the payment after issue, read live: the receipt itself never changes.
@@ -246,6 +270,21 @@ as $$
   ) rows (source, payment_id, method, amount_cents, currency, paid_at, livemode)
   order by paid_at desc, payment_id desc
   limit 500;
+$$;
+
+-- Portal: the refunds of one client's own card charge, read live. Null when the charge is not that client's.
+create function public.client_card_receipt_refunds(p_studio_id uuid, p_client_id uuid, p_attempt_id uuid) returns jsonb
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select jsonb_build_object(
+    'refunds', coalesce((select jsonb_agg(jsonb_build_object('id', r.id, 'currency', r.currency, 'amount_cents', r.amount_cents,
+                                                             'status', r.status) order by r.id)
+                         from public.payment_refunds r
+                         where r.studio_id = p_studio_id and r.attempt_id = a.id and not r.legacy), '[]'::jsonb),
+    'under_review', exists (select 1 from public.payment_refund_reviews v
+                            where v.studio_id = p_studio_id and v.attempt_id = a.id and v.resolved_at is null))
+  from public.payment_charge_attempts a
+  where a.id = p_attempt_id and a.studio_id = p_studio_id and a.client_id = p_client_id;
 $$;
 
 -- The issuing core, shared by the owner and portal commands. Callers authorize first.
@@ -306,8 +345,9 @@ begin
   end if;
   update public.payment_receipt_counters c set last_number = c.last_number + 1
   where c.studio_id = p_studio_id returning c.last_number into v_number;
-  insert into public.payment_receipts (studio_id, source, payment_id, receipt_number, snapshot)
-  values (p_studio_id, p_source, p_payment_id, v_number, v_snapshot)
+  insert into public.payment_receipts (studio_id, source, payment_id, receipt_number, snapshot, client_legal_name)
+  values (p_studio_id, p_source, p_payment_id, v_number, v_snapshot,
+          public.payment_receipt_legal_name(p_studio_id, (v_snapshot ->> 'client_id')::uuid))
   returning payment_receipts.issued_at into v_issued;
   return query select 'issued'::text, v_number, v_issued, v_snapshot,
     public.payment_receipt_current_state(p_studio_id, p_source, p_payment_id),
@@ -319,12 +359,20 @@ create function public.issue_payment_receipt(p_studio_id uuid, p_source text, p_
 returns table (result text, receipt_number integer, issued_at timestamptz, snapshot jsonb, current_state text, refunds jsonb)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
+declare
+  v record;
 begin
   perform public.session_actor_practitioner(p_studio_id);
   if not public.is_studio_owner(p_studio_id) then
     raise exception 'payment receipts: owner only' using errcode = '42501';
   end if;
-  return query select * from public.payment_receipt_issue_core(p_studio_id, p_source, p_payment_id);
+  select * into v from public.payment_receipt_issue_core(p_studio_id, p_source, p_payment_id);
+  -- A second statement, so it sees the row the core has just written.
+  return query select v.result, v.receipt_number, v.issued_at,
+    v.snapshot || jsonb_build_object('client_legal_name', (
+      select r.client_legal_name from public.payment_receipts r
+      where r.studio_id = p_studio_id and r.source = p_source and r.payment_id = p_payment_id)),
+    v.current_state, v.refunds;
 end;
 $$;
 
@@ -404,10 +452,12 @@ $$;
 revoke all privileges on function public.payment_receipts_guard() from public, anon, authenticated, service_role;
 revoke all privileges on function public.payment_receipt_eligible(uuid, text, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.payment_receipt_snapshot(uuid, text, uuid) from public, anon, authenticated, service_role;
+revoke all privileges on function public.payment_receipt_legal_name(uuid, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.payment_receipt_current_state(uuid, text, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.payment_receipt_issue_core(uuid, text, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.payment_receipt_refunds(uuid, text, uuid) from public, anon, authenticated, service_role;
 revoke all privileges on function public.list_client_payment_receipts(uuid, uuid) from public, anon, authenticated;
+revoke all privileges on function public.client_card_receipt_refunds(uuid, uuid, uuid) from public, anon, authenticated;
 revoke all privileges on function public.issue_payment_receipt(uuid, text, uuid) from public, anon, service_role;
 revoke all privileges on function public.issue_client_payment_receipt(uuid, uuid, text, uuid) from public, anon, authenticated;
 revoke all privileges on function public.claim_payment_receipt_send(uuid, text, uuid) from public, anon, service_role;
@@ -415,6 +465,7 @@ revoke all privileges on function public.settle_payment_receipt_send(uuid, text,
 grant execute on function public.issue_payment_receipt(uuid, text, uuid) to authenticated;
 grant execute on function public.issue_client_payment_receipt(uuid, uuid, text, uuid) to service_role;
 grant execute on function public.list_client_payment_receipts(uuid, uuid) to service_role;
+grant execute on function public.client_card_receipt_refunds(uuid, uuid, uuid) to service_role;
 grant execute on function public.claim_payment_receipt_send(uuid, text, uuid) to authenticated;
 grant execute on function public.settle_payment_receipt_send(uuid, text, uuid, text, text) to authenticated;
 

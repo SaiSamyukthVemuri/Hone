@@ -17,6 +17,7 @@ import { readSoundPreferences } from "@/lib/sounds/preferences";
 import { notificationsViewer } from "@/lib/notifications/viewer";
 import { SearchProvider } from "./SearchProvider";
 import { BusinessMenu } from "./BusinessMenu";
+import { unpaidBalancesEnabled } from "@/lib/rollouts/unpaid-switch";
 import { SignOutFlightProvider } from "./signout-flight";
 import { BlockDraftScope } from "@/components/block-draft-scope";
 import { draftScope } from "@/lib/note-drafts/scope";
@@ -78,6 +79,7 @@ export default async function AppLayout({
         practitioner.role === "owner" ? readSupportNotice(studio.id) : null,
       ]),
   );
+  const showOutstanding = practitioner.role === "owner" && unpaidBalancesEnabled();
 
   return (
     <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
@@ -159,7 +161,7 @@ export default async function AppLayout({
                 Records
               </PrimaryNavLink>
 
-              {practitioner.role === "owner" && <BusinessMenu />}
+              {practitioner.role === "owner" && <BusinessMenu showOutstanding={showOutstanding} />}
             </nav>
           </div>
           <HeaderCluster
@@ -171,6 +173,7 @@ export default async function AppLayout({
             admin={admin}
             canSwitchStudio={canSwitchStudio}
             showWaitlist={showWaitlist}
+            showOutstanding={showOutstanding}
           />
         </div>
       </header>

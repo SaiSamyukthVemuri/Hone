@@ -40,7 +40,7 @@ export function isPractitionerMethod(
   );
 }
 
-export function isExternallyCollected(method: SettlementMethod): boolean {
+export function isExternallyCollected(method: SettlementMethod): method is (typeof EXTERNALLY_COLLECTED_METHODS)[number] {
   return (EXTERNALLY_COLLECTED_METHODS as readonly string[]).includes(method);
 }
 
@@ -66,6 +66,7 @@ export type AppointmentSettlement = {
   amountCents: number;
   quotedAmountCents: number | null;
   subtotalCents: number | null;
+  currency?: string | null;
   recordedAt: string;
   supersedesId: string | null;
 };

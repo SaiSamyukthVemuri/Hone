@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { FIELD_LABELS, inlinesToText, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
+import { FIELD_LABELS, MESSAGE_TEXT_MAX, inlinesToText, messageProblem, richToText, textToInlines, textToRich } from "@/lib/email/render/editor-text";
+import { parseTemplateContent } from "@/lib/email/render/parse";
 import { TEMPLATE_KEYS, TEMPLATES } from "@/lib/email/render/registry";
 import { FIELD_KEYS, type FieldKey } from "@/lib/email/render/types";
 
@@ -48,5 +49,30 @@ describe("editor text", () => {
         }
       }
     }
+  });
+});
+
+describe("text the editor accepts can be saved", () => {
+  const saves = (text: string) => {
+    const content = TEMPLATES.appointment_reminder.defaultContent();
+    const allowed = new Set(TEMPLATES.appointment_reminder.fields);
+    const target = content.sections.find((s) => "body" in s)!;
+    const sections = content.sections.map((s) => (s === target ? { ...s, body: textToRich(text, allowed) } : s));
+    return parseTemplateContent({ ...content, sections }, "appointment_reminder");
+  };
+
+  it("one unbroken paragraph at the editor's limit", () => {
+    expect(saves("a".repeat(MESSAGE_TEXT_MAX))).not.toBeNull();
+  });
+
+  it.each([
+    ["paragraphs", "\n\n", ""],
+    ["list lines", "\n", "- "],
+  ])("50 %s save, and 51 are named before saving", (_name, joiner, prefix) => {
+    const text = (n: number) => Array.from({ length: n }, (_, i) => `${prefix}Line ${i}`).join(joiner);
+    expect(messageProblem(textToRich(text(50), ALL))).toBeNull();
+    expect(saves(text(50))).not.toBeNull();
+    expect(messageProblem(textToRich(text(51), ALL))).toMatch(/ 51 (paragraphs|lines)\. Shorten it to 50 or fewer/);
+    expect(saves(text(51))).toBeNull();
   });
 });

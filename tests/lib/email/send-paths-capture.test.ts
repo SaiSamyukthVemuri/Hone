@@ -7,7 +7,9 @@ const state = vi.hoisted(() => ({
   built: [] as { subject: string; html: string; text: string }[],
   failRender: false,
   resolverCalls: 0,
+  missing: null as "column" | "tables" | null,
 }));
+const MISSING_COLUMN = { code: "42703", message: "column studios.email_templates_activated_at does not exist" };
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
@@ -15,10 +17,16 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     from(table: string) {
       const filters: [string, unknown][] = [];
+      let columns = "";
+      const failure = () => {
+        if (state.missing === "column" && table === "studios" && columns.includes("email_templates_activated_at")) return MISSING_COLUMN;
+        if (state.missing === "tables" && table.startsWith("studio_email_")) return { code: "PGRST205", message: `Could not find the table 'public.${table}' in the schema cache` };
+        return null;
+      };
       const q = {
-        select: () => q,
+        select: (c: string) => ((columns = c), q),
         eq: (col: string, val: unknown) => (filters.push([col, val]), q),
-        maybeSingle: async () => ({ data: (state.tables[table] ?? []).find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
+        maybeSingle: async () => failure() ? { data: null, error: failure() } : ({ data: (state.tables[table] ?? []).find((r) => filters.every(([c, v]) => r[c] === v)) ?? null, error: null }),
       };
       return q;
     },
@@ -50,6 +58,7 @@ const { portalMessageEmail } = await import("@/lib/email/render/send-paths");
 const { notifyAppointmentMoved } = await import("@/lib/email/notify-appointment-moved");
 const { createAdminClient } = await import("@/lib/supabase/admin-server");
 const { TEMPLATES } = await import("@/lib/email/render/registry");
+const { resolveTheme } = await import("@/lib/email/render/designs");
 const { sendStudioContact } = await import("@/lib/email/render/send-data");
 type Key = import("@/lib/email/render/registry").TemplateKey;
 
@@ -111,6 +120,7 @@ beforeEach(() => {
   state.built.length = 0;
   state.failRender = false;
   state.resolverCalls = 0;
+  state.missing = null;
   state.tables = {
     appointments: [{ id: APPT_ID, studio_id: STUDIO_ID, starts_at: start.toISOString(), ends_at: new Date(start.getTime() + 3_600_000).toISOString(), duration_minutes: 60, client: { name: "Jordan Sample", email: "client@harness.local" }, service: { name: "Electrolysis" }, studio: { name: "Sample Studio", timezone: "America/Toronto", address: null, owner_email: "owner@sample.example", postcare_contact_email: null }, practitioner: { display_name: "Avery" } }],
   };
@@ -139,6 +149,16 @@ describe.each(Object.entries(PATHS))("%s", (_name, path) => {
     }
   });
 
+  it("sends the code email byte for byte before the migration adds the switch or the tables", async () => {
+    for (const missing of ["column", "tables"] as const) {
+      publish(path.key, "Owner wording");
+      state.missing = missing;
+      const sent = await path.run();
+      expect(sent, missing).toEqual(state.built.at(-1));
+      expect(sent.subject, missing).not.toContain("Owner wording");
+    }
+  });
+
   it("falls back to the code email when the published version fails to render", async () => {
     publish(path.key, "Owner wording");
     state.failRender = true;
@@ -162,6 +182,38 @@ describe("emails Hone owns stay off the resolver", () => {
     for (const file of ["lib/email/render/locked.ts", "lib/email/render/system.ts", "lib/email/templates/portal-magic-link.ts", "lib/email/templates/waitlist-recipient-proof.ts", "lib/email/templates/invitation.ts", "lib/email/templates/studio-welcome.ts", "app/portal/login/actions.ts"]) {
       expect(readFileSync(file, "utf8"), file).not.toMatch(/send-resolver|send-paths/);
     }
+  });
+});
+
+describe("a first visit booked with an existing client's email", () => {
+  const ASK = "Already a client of Sample Studio? Sign in to your client portal with this email and this visit moves to your account";
+  const confirm = (returningClientMatch: boolean) => appt.sendBookingConfirmationToClient({ ...reminder, appBaseUrl: ORIGIN, returningClientMatch });
+
+  it("a published confirmation keeps the sign-in line that moves the visit to their account", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await confirm(true);
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain(`${ASK}:\n${PORTAL}`);
+    expect(last().html).toContain("with this email and this visit moves to your account.");
+    expect(last().text.split(PORTAL)).toHaveLength(2);
+  });
+
+  it("keeps it even when the owner hid or removed the portal section, before the sign-off", async () => {
+    const sections = TEMPLATES.booking_confirmation.defaultContent().sections;
+    for (const kept of [sections.map((s) => (s.kind === "portal" ? { ...s, hidden: true } : s)), sections.filter((s) => s.kind !== "portal")]) {
+      publish("booking_confirmation", "Owner wording");
+      state.tables.studio_email_template_versions[0].content = { ...TEMPLATES.booking_confirmation.defaultContent(), sections: kept, subject: [{ type: "text", text: "Owner wording" }] };
+      await confirm(true);
+      expect(last().subject.startsWith("Owner wording")).toBe(true);
+      expect(last().text).toContain(ASK);
+    }
+  });
+
+  it("every other published confirmation keeps the owner's portal wording", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await confirm(false);
+    expect(last().text).not.toContain("Already a client of");
+    expect(last().text).toContain("Your appointments, forms and care instructions are in your secure client portal.");
   });
 });
 
@@ -221,6 +273,39 @@ describe("published templates carry the real facts of each path", () => {
     expect(last().text).not.toContain("Hello Jordan");
   });
 
+  it("a published cancellation carries the reason staff gave, escaped", async () => {
+    publishWith("appointment_cancelled", "Hello ", ["client.firstName"]);
+    await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan Sample", clientName: "Jordan Sample", studio: studio as never, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: "Closed for <snow>", isClient: true, appointmentId: APPT_ID });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Reason: Closed for <snow>");
+    expect(last().html).toContain("Reason: Closed for &lt;snow&gt;");
+  });
+
+  it("a published cancellation names the appointment's practitioner", async () => {
+    publishWith("appointment_cancelled", "Hello ", ["client.firstName"]);
+    await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan Sample", clientName: "Jordan Sample", studio: studio as never, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: null, isClient: true, appointmentId: APPT_ID, practitionerName: "Robin" });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("with Robin");
+  });
+
+  it("a published waitlist invitation greets the waitlist entry by name", async () => {
+    publishWith("waitlist_invitation", "Hello ", ["client.firstName"]);
+    await sendWaitlistInvitationEmail({
+      studio: { id: STUDIO_ID, name: "Sample Studio", timezone: "America/Toronto" }, invitationId: "44444444-4444-4444-8444-444444444444", recipientEmail: "client@harness.local", recipientName: "Jordan Sample",
+      invitationUrl: CLAIM, issuedAt: new Date(Date.now() - 60_000), expiresAt: new Date(Date.now() + 48 * 3_600_000),
+      transport: { emails: { send: async (p: { subject: string; html: string; text: string }) => (state.sent.push({ subject: p.subject, html: p.html, text: p.text }), { data: { id: "msg_3" }, error: null }) } } as never,
+    });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Hello Jordan");
+  });
+
+  it("a published cancellation with no reason shows no reason line", async () => {
+    publishWith("appointment_cancelled", "Hello ", ["client.firstName"]);
+    await appt.sendCancellationEmail({ to: "client@harness.local", recipientName: "Jordan Sample", clientName: "Jordan Sample", studio: studio as never, serviceName: "Electrolysis", durationMinutes: 60, startsAt: start, actorName: "Avery", actorRole: "owner", reason: "   ", isClient: true, appointmentId: APPT_ID });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).not.toContain("Reason:");
+  });
+
   it.each([["24h", "send24hReminderToClient"], ["2h", "send2hReminderToClient"]] as const)("a published %s reminder greets the client by their preferred name", async (_kind, fn) => {
     publishWith("appointment_reminder", "Hello ", ["client.firstName"]);
     const q: Record<string, unknown> = {};
@@ -232,6 +317,62 @@ describe("published templates carry the real facts of each path", () => {
     expect(last().subject.startsWith("Owner wording")).toBe(true);
     expect(last().text).toContain("Hello Fern");
     expect(last().text).not.toContain("Hello Jordan");
+  });
+
+  function fernReader() {
+    const q: Record<string, unknown> = {};
+    q.select = () => q;
+    q.eq = () => q;
+    q.maybeSingle = async () => ({ data: { id: "client-1", studio_id: STUDIO_ID, name: "Jordan Sample", preferred_name: "Fern" }, error: null });
+    return { from: () => q };
+  }
+  const recipient = () => ({ clientId: "client-1", storedName: "Jordan Sample", nameReader: fernReader() });
+
+  it("a published intake request greets the client by their preferred name", async () => {
+    publishWith("intake_request", "Hello ", ["client.firstName"]);
+    await appt.sendIntakeUpdateRequestToClient({ studioId: STUDIO_ID, clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), intakeUrl: INTAKE, intakeId: "33333333-3333-4333-8333-333333333333", recipient: recipient() });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Hello Fern");
+  });
+
+  it("a published intake reminder greets the client by their preferred name", async () => {
+    publishWith("intake_reminder", "Hello ", ["client.firstName"]);
+    await appt.sendIntakeReminderToClient({ studioId: STUDIO_ID, kind: "24h", clientEmail: "client@harness.local", studioName: "Sample Studio", studioContact: sendStudioContact(studio), startsAt: start, endsAt: new Date(start.getTime() + 3_600_000), durationMinutes: 60, serviceName: "Electrolysis", practitionerName: "Avery", timezone: "America/Toronto", intakeUrl: INTAKE, appointmentId: APPT_ID, recipient: recipient() });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain("Hello Fern");
+  });
+
+  it("a published portal message greets the client by their preferred name", async () => {
+    publishWith("portal_message", "Hello ", ["client.firstName"]);
+    const email = await portalMessageEmail({ id: STUDIO_ID, name: "Sample Studio", timezone: "America/Toronto" }, PORTAL, undefined, recipient());
+    expect(email.subject.startsWith("Owner wording")).toBe(true);
+    expect(email.text).toContain("Hello Fern");
+  });
+
+  const TT = "Treatment time so far: 45m · This will be session 2.";
+  it("a published booking confirmation keeps the studio's treatment-time line", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await appt.sendBookingConfirmationToClient({ ...reminder, treatmentTimeLine: TT, appBaseUrl: ORIGIN });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain(TT);
+    expect(last().html).toContain(`font-family:Georgia, serif; font-style:italic; color:${resolveTheme({ studioName: "Sample Studio", global: { designKey: "botanical" } }).heroText};">${TT}</p>`);
+  });
+
+  it.each([["24h", "send24hReminderToClient"], ["2h", "send2hReminderToClient"]] as const)("a published %s reminder keeps the studio's treatment-time line", async (_kind, fn) => {
+    publish("appointment_reminder", "Owner wording");
+    await appt[fn]({ ...reminder, treatmentTimeLine: TT });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).toContain(TT);
+  });
+
+  it("a published confirmation or reminder has no treatment-time line when the studio has it off", async () => {
+    publish("booking_confirmation", "Owner wording");
+    await appt.sendBookingConfirmationToClient({ ...reminder, treatmentTimeLine: null, appBaseUrl: ORIGIN });
+    expect(last().text).not.toContain("Treatment time");
+    publish("appointment_reminder", "Owner wording");
+    await appt.send24hReminderToClient({ ...reminder, treatmentTimeLine: null });
+    expect(last().subject.startsWith("Owner wording")).toBe(true);
+    expect(last().text).not.toContain("Treatment time");
   });
 
   it("a missed-appointment email can name the appointment it is about", async () => {

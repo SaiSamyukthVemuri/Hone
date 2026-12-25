@@ -130,7 +130,7 @@ describe("visit_bills", () => {
          values ($1,$2,$3,$4,$5,$6,$7)`,
         [s.studioId, s.appointmentId, ccy, total, s.practitionerId, ref, why],
       );
-    await expect(ins(200001, "cad", null, null)).rejects.toThrow(/visit_bills_total_check/);
+    await expect(ins(100000000, "cad", null, null)).rejects.toThrow(/visit_bills_total_check/);
     await expect(ins(1000, "eur", null, null)).rejects.toThrow(/visit_bills_currency_check/);
     await expect(ins(1000, "cad", 5000, null)).rejects.toThrow(/visit_bills_reference_check/);
   });
@@ -178,7 +178,7 @@ describe("visit_external_payments", () => {
     await ins(5000, submission);
     await expect(ins(5000, submission)).rejects.toThrow(/visit_external_payments_submission_key|duplicate key/);
     await expect(ins(0, randomUUID())).rejects.toThrow(/amount_check/);
-    await expect(ins(200001, randomUUID())).rejects.toThrow(/amount_check/);
+    await expect(ins(100000000, randomUUID())).rejects.toThrow(/amount_check/);
   });
 });
 describe("payment_refunds", () => {

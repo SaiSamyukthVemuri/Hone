@@ -32,13 +32,14 @@ create policy "Practitioners read their studio photo annotations"
 
 create function public.set_treatment_image_details(
   p_image_id uuid, p_client_id uuid, p_title text, p_note text, p_area text,
-  p_side text, p_taken_on date, p_kind text
+  p_side text, p_taken_on date, p_kind text, p_expected jsonb
 ) returns uuid
 language plpgsql security definer set search_path = ''
 as $$
 declare
   v_studio uuid;
   v_record_status text;
+  v_current jsonb;
   v_id uuid;
 begin
   select t.studio_id, s.record_status into v_studio, v_record_status
@@ -55,6 +56,28 @@ begin
   end if;
   if p_kind is not null and p_kind not in ('before', 'after', 'other') then
     raise exception 'Invalid photo type.' using errcode = 'check_violation';
+  end if;
+
+  -- p_expected is what the editor started from (null only for a new photo). The photo row is locked above, so a
+  -- mismatch means someone else saved first: refuse with HN409, the stale-save code 0547 uses, and write nothing.
+  if p_expected is not null then
+    select case
+        when v_record_status in ('finalized', 'void') and d.image_id is not null then jsonb_build_object(
+          'title', d.photo_title, 'note', d.gallery_note, 'area', d.photo_area,
+          'side', d.photo_side, 'taken_on', d.photo_taken_on, 'kind', d.gallery_stage)
+        when v_record_status in ('finalized', 'void') then jsonb_build_object(
+          'title', null, 'note', null, 'area', null,
+          'side', null, 'taken_on', null, 'kind', coalesce(t.capture_stage, t.gallery_stage))
+        else jsonb_build_object(
+          'title', t.photo_title, 'note', nullif(t.practitioner_note, ''), 'area', t.photo_area,
+          'side', t.photo_side, 'taken_on', t.photo_taken_on, 'kind', coalesce(t.capture_stage, t.gallery_stage))
+      end into v_current
+      from public.treatment_images t
+      left join public.treatment_photo_gallery_details d on d.image_id = t.id
+     where t.id = p_image_id;
+    if v_current is distinct from p_expected then
+      raise exception 'changed_elsewhere: the photo details were changed by someone else' using errcode = 'HN409';
+    end if;
   end if;
 
   -- The archived chart remains read-only. Only the gallery may store an annotation for its photo.
@@ -104,18 +127,18 @@ declare
 begin
   v_id := public.create_treatment_image_metadata(p_id, p_client_id, p_session_id, p_session_block_id,
     p_storage_bucket, p_storage_path, p_original_filename, p_content_type, p_size_bytes);
-  if public.set_treatment_image_details(v_id, p_client_id, p_title, p_note, p_area, p_side, p_taken_on, p_kind) is null then
+  if public.set_treatment_image_details(v_id, p_client_id, p_title, p_note, p_area, p_side, p_taken_on, p_kind, null) is null then
     raise exception 'Could not save the image.' using errcode = 'check_violation';
   end if;
   return v_id;
 end;
 $$;
 
-revoke all on function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text)
+revoke all on function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text,jsonb)
   from public, anon, authenticated, service_role;
 revoke all on function public.create_treatment_image_with_details(uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,text,text,text,date,text)
   from public, anon, authenticated, service_role;
-grant execute on function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text) to authenticated;
+grant execute on function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text,jsonb) to authenticated;
 grant execute on function public.create_treatment_image_with_details(uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,text,text,text,date,text) to authenticated;
 
 -- A visit label change supersedes Other in the same authorized write.

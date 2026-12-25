@@ -1,8 +1,9 @@
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { randomUUID } from "node:crypto";
 import { parseReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 import { adminQuery, asRole, asUser, closePool } from "./helpers/harness";
 import { cleanupPaymentScenario, seedQuickCheckoutScenario, type PaymentScenario } from "./helpers/payment-seed";
+import { useTaxPilot } from "./helpers/tax-pilot";
 
 // X2 (Codex P2 on receipt-snapshot.ts:85): a 0461 price reduction supersedes a taxed visit bill with a replacement
 // that has scalar tax and no sale_tax_lines. A payment on the replacement bill still gets a frozen receipt with the
@@ -17,10 +18,13 @@ type Visit = PaymentScenario & { serviceId: string };
 type Row = Record<string, any>;
 type Q = (t: string, p?: unknown[]) => Promise<{ rows: Row[] }>;
 
+let restoreTaxMode: () => Promise<void>;
+beforeAll(async () => { restoreTaxMode = await useTaxPilot(); });
 afterAll(async () => {
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await adminQuery(`delete from public.platform_rollout_studios where rollout_key in ('split_payments', 'studio_taxes') and studio_id = any($1::uuid[])`, [created])
     .catch(() => undefined);
+  await restoreTaxMode();
   await closePool();
 });
 

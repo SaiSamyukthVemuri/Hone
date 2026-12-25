@@ -4,12 +4,13 @@ import { useRef, useState, useTransition } from "react";
 import { PendingButton } from "@/components/pending-button";
 import { actionFailureMessage, isActionFailure, type ActionResult } from "@/lib/actions/action-result";
 
-export function UnarchiveClientForm({ action, clientId, variant, size, busyLabel, children }: {
+export function UnarchiveClientForm({ action, clientId, variant, size, busyLabel, failureMessage, children }: {
   action: (formData: FormData) => Promise<ActionResult>;
   clientId: string;
   variant: "primary" | "secondary";
   size?: "sm";
   busyLabel?: string;
+  failureMessage?: string;
   children: React.ReactNode;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -30,7 +31,7 @@ export function UnarchiveClientForm({ action, clientId, variant, size, busyLabel
             if (isActionFailure(result)) startTransition(() => setError(result.error));
           } catch (err) {
             if (String((err as { digest?: unknown } | null)?.digest ?? "").startsWith("NEXT_REDIRECT")) throw err;
-            startTransition(() => setError(actionFailureMessage(err, "Could not unarchive this client. Check your connection and try again.")));
+            startTransition(() => setError(actionFailureMessage(err, failureMessage ?? "Could not unarchive this client. Check your connection and try again.")));
           } finally {
             submitting.current = false;
           }

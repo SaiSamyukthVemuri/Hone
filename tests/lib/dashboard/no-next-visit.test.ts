@@ -61,10 +61,11 @@ describe("clients seen before with nothing booked", () => {
     ]);
   });
 
-  it("asks for completed visits up to now, confirmed visits after now, and clients who are not archived", async () => {
+  it("asks for completed visits up to now, confirmed visits after now, and clients who are neither archived nor paused", async () => {
     await loadClientsWithNoNextBooking(owner, "studio-1", NOW);
     expect(called("eq", "studio_id", "studio-1")).toBe(true);
     expect(called("is", "archived_at", null)).toBe(true);
+    expect(called("is", "paused_at", null)).toBe(true);
     expect(called("eq", "seen.status", "completed") && called("lte", "seen.starts_at", NOW)).toBe(true);
     expect(called("eq", "ahead.status", "confirmed") && called("gt", "ahead.starts_at", NOW)).toBe(true);
     expect(called("eq", "seen.practitioner_id")).toBe(false);

@@ -30,6 +30,7 @@ const identity = {
   studioContactEmail: "payments@willow.example",
   clientName: "Dana",
   documentClientName: "Dana Reed",
+  timezone: "America/Toronto",
 };
 const payment = {
   id: paymentId, studio_id: studioId, appointment_id: appointmentId,
@@ -55,8 +56,12 @@ function respond(tables: Record<string, unknown[] | Response>) {
     if (rows instanceof Response) return rows.clone();
     if (!rows) throw new Error(`Unexpected query of ${table}`);
     const offset = Number(url.searchParams.get("offset") ?? 0);
+    const received = url.searchParams.get("received_at");
+    const kept = received === null ? rows : rows.filter((row) => ((row as { received_at?: string | null }).received_at ?? null) === null === (received === "is.null"));
+    const order = String(url.searchParams.get("order")).split(".")[0];
+    if (received !== null) kept.sort((a, b) => String((b as Record<string, unknown>)[order]).localeCompare(String((a as Record<string, unknown>)[order])));
     const limit = Number(url.searchParams.get("limit") ?? rows.length);
-    const data = rows.slice(offset, offset + limit);
+    const data = kept.slice(offset, offset + limit);
     return Response.json(data, { headers: { "content-range": `${offset}-${offset + data.length - 1}/${rows.length}` } });
   });
 }
@@ -88,7 +93,7 @@ describe("owner-only recorded payment receipt source", () => {
   it.each([
     ["paid_cash", "Cash", "usd", "$50.00 USD"],
     ["paid_e_transfer", "E-transfer", "cad", "$50.00 CAD"],
-    ["paid_other_external", "Other external", "usd", "$50.00 USD"],
+    ["paid_other_external", "Other", "usd", "$50.00 USD"],
   ] as const)("preserves the historical method and currency for %s", async (method, label, currency, amount) => {
     respond({ appointment_settlements: [{ ...settledPayment, method, currency }] });
     const result = await loadOwnerRecordedPaymentReceipt(legacy);
@@ -97,11 +102,12 @@ describe("owner-only recorded payment receipt source", () => {
     expect(result.payment).toMatchObject({ method, currency, confirmedAt: null, netCents: 5000, tax: null });
     const pdf = await renderReceiptPdf(buildRecordedPaymentReceiptDocument(result.payment, identity, "000042"));
     const preview = await extractPdfText(pdf);
-    expect(preview).toContain("Studio-recorded payment receipt");
+    expect(preview).toContain("Payment receipt");
+    expect(preview).toContain(`Thank you for your payment of ${amount}`);
     expect(preview).toContain("Dana Reed");
     expect(preview).toContain(label);
     expect(preview).toContain(amount);
-    expect(preview).toContain("outside Hone");
+    expect(preview).not.toMatch(/outside Hone|studio-recorded|external|UTC/i);
     expect(preview).not.toContain("Charged");
     expect(preview).not.toContain("Confirmed:");
   });
@@ -187,8 +193,8 @@ describe("owner-only recorded payment receipt source", () => {
     expect(tax?.get("sale_kind")).toBe("eq.settlement");
     expect(tax?.get("sale_id")).toBe(`eq.${paymentId}`);
     const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
-    expect(document.detailRows).toContainEqual({ label: "Tax", value: "$13.00 CAD", monospace: false });
-    expect(document.detailRows.some((row) => row.label === "Original visit total")).toBe(false);
+    expect(document.detailRows).toContainEqual({ label: "HST (13%)", value: "$13.00 CAD", monospace: false });
+    expect(document.detailRows.some((row) => row.label === "Visit total")).toBe(false);
   });
 
   it.each([
@@ -240,20 +246,20 @@ describe("owner-only recorded payment receipt source", () => {
   });
 
   it.each([
-    [1200, "$38.00 CAD", "partial refund"],
-    [5000, "$0.00 CAD", "full refund"],
+    [1200, "$38.00 CAD", "$12.00 CAD of this payment was refunded."],
+    [5000, "$0.00 CAD", "This payment was refunded in full."],
   ])("renders a truthful PDF including the original payment and %s cents returned", async (amount_cents, retained, wording) => {
     respond({ visit_external_payments: [splitPayment], sale_tax_lines: [saleTax], payment_refunds: [{ ...refund, amount_cents }] });
     const result = await loadOwnerRecordedPaymentReceipt(external);
     if (!result.ok) throw new Error(result.reason);
     const document = buildRecordedPaymentReceiptDocument(result.payment, identity, "000042");
-    expect(document.detailRows).toContainEqual({ label: "Amount retained", value: retained, monospace: false });
-    expect(document.detailRows).toContainEqual({ label: "Visit tax", value: "$13.00 CAD", monospace: false });
-    expect(document.taxDisclaimer).toContain("original visit bill");
+    expect(document.detailRows).toContainEqual({ label: "Paid after refund", value: retained, monospace: false });
+    expect(document.detailRows).toContainEqual({ label: "HST (13%)", value: "$13.00 CAD", monospace: false });
+    expect(document.taxDisclaimer).toContain("whole visit");
     const bytes = await renderReceiptPdf(document);
     expect(await pdfPageCount(bytes)).toBe(1);
     const text = (await extractPdfText(bytes)).replace(/\s+/g, " ");
-    for (const value of [wording, "Confirmed:", "Refunds recorded:", "$50.00 CAD", retained, "$113.00 CAD", "$13.00 CAD", "$2.00 CAD", "HST"]) {
+    for (const value of [wording, "Date:", "Refunded:", "$50.00 CAD", retained, "$113.00 CAD", "$13.00 CAD", "$2.00 CAD", "HST"]) {
       expect(text).toContain(value);
     }
   });
@@ -277,9 +283,31 @@ describe("owner list of recorded payment originals", () => {
     expect(requests("visit_external_payments")[0]?.searchParams.get("limit")).toBe("10");
   });
 
+  it("ranks a corrected payment by the day the money was received, before the limit", async () => {
+    const day = (n: number) => `2026-04-${String(n).padStart(2, "0")}T15:00:00Z`;
+    const visit = (i: number) => ({ appointment_id: uid(600 + i), appointment: { ...payment.appointment, id: uid(600 + i) } });
+    const corrected = Array.from({ length: 10 }, (_, i) => ({ ...settledPayment, ...visit(i), id: uid(700 + i), recorded_at: day(28), received_at: `2026-01-${String(i + 1).padStart(2, "0")}T15:00:00Z` }));
+    const received = { ...settledPayment, ...visit(20), id: uid(720), recorded_at: day(28), received_at: day(9) };
+    const plain = Array.from({ length: 10 }, (_, i) => ({ ...settledPayment, ...visit(30 + i), id: uid(730 + i), recorded_at: day(i + 1), received_at: null }));
+    respond({ appointment_settlements: [...corrected, ...plain, received], visit_external_payments: [] });
+    const result = await loadOwnerRecordedPaymentReceipts(recent);
+    expect(result.ok && result.rows.map((row) => row.recordedAt)).toEqual([10, 9, 9, 8, 7, 6, 5, 4, 3, 2].map(day));
+    expect(result.ok && result.rows.some((row) => row.id === received.id)).toBe(true);
+  });
+
   it("fails closed when the two sources claim the same visit", async () => {
-    respond({ appointment_settlements: [settledPayment], visit_external_payments: [splitPayment] });
+    const both = { appointment_settlements: [settledPayment], visit_external_payments: [splitPayment] };
+    respond({ ...both, visit_bills: [{ appointment_id: settledPayment.appointment_id, opening_settlement_id: null }] });
     await expect(loadOwnerRecordedPaymentReceipts(recent)).resolves.toEqual({ ok: false, reason: "not_viewable" });
+  });
+
+  it("lists a part payment and the payment on its balance bill", async () => {
+    respond({
+      appointment_settlements: [settledPayment], visit_external_payments: [splitPayment],
+      visit_bills: [{ appointment_id: settledPayment.appointment_id, opening_settlement_id: settledPayment.id }],
+    });
+    const result = await loadOwnerRecordedPaymentReceipts(recent);
+    expect(result.ok && result.rows.map((row) => row.source).sort()).toEqual(["settlement", "visit_external_payment"]);
   });
 
   it("paginates all rows and checks exact local dates across the clocks changing", async () => {

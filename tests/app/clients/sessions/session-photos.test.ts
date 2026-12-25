@@ -39,7 +39,7 @@ describe("session photos: the Photos tab's trust boundary", () => {
   it("labels areas exactly as the Photos tab does, including 0128 structured areas", () => {
     expect(helper).toMatch(/getSessionBlockAreasByBlockIds\(/);
     expect(helper).toMatch(/structured_areas:/);
-    expect(helper).toMatch(/treatmentPhotoAreaLabel\(r\.session_block_id, block\)/);
+    expect(helper).toMatch(/photoAreaDescription\(details, r\.session_block_id, block, \{ includeScope: true \}\)/);
   });
 });
 

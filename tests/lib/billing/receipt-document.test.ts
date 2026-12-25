@@ -263,3 +263,21 @@ describe("USD receipt currency follows the recorded payment", () => {
     expect(email.subject.includes("TEST MODE")).toBe(!livemode);
   });
 });
+
+describe("a card receipt is dated in the studio's time zone", () => {
+  const evening = (over: Partial<Parameters<typeof buildReceiptDocument>[0]>) => buildReceiptDocument({
+    studioName: "Willow", studioContactEmail: null, clientName: "Dana", reasonLabel: "Session payment", amountCents: 100, currencyCode: "cad",
+    paidAt: new Date("2027-01-01T01:30:00Z"), livemode: true, settlement: { kind: "card", last4: "4242", stripePaymentIntentId: "pi", stripeChargeId: null }, ...over,
+  });
+  it("8:30 pm on December 31 in Toronto stays December 31, in the row and in the file name", () => {
+    const doc = evening({ timezone: "America/Toronto" });
+    expect(doc.detailRows.find((r) => r.label === "Date")?.value).toBe("December 31, 2026 at 8:30 p.m.");
+    expect(doc.pdfFileName).toBe("receipt-2026-12-31.pdf");
+  });
+  it("a test-mode charge follows the same rule", () => {
+    expect(evening({ timezone: "America/Toronto", livemode: false }).detailRows.find((r) => r.label === "Charged")?.value).toBe("December 31, 2026 at 8:30 p.m.");
+  });
+  it("without a known studio time zone it says UTC", () => {
+    expect(evening({}).detailRows.find((r) => r.label === "Date")?.value).toBe("2027-01-01 01:30 UTC");
+  });
+});

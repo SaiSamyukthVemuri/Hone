@@ -62,6 +62,8 @@ export function BookAppointment({
   const [loading, startLoading] = useTransition();
   const [booking, startBooking] = useTransition();
   const [sameDay, setSameDay] = useState<SameDayWarning | null>(null);
+  // Constraint: Keep both books exactly what the warning describes, not what the form says by then.
+  const askedRef = useRef<FormData | null>(null);
   const [overrideEnabled, setOverrideEnabled] = useState(false);
   const [overrideTime, setOverrideTime] = useState("");
   const [overrideConfirmed, setOverrideConfirmed] = useState(false);
@@ -151,6 +153,12 @@ export function BookAppointment({
     setOpen(true);
     if (serviceId && date) loadForService(serviceId, date);
   }
+  function handleClose() {
+    if (booking) return;
+    askedRef.current = null;
+    setSameDay(null);
+    setOpen(false);
+  }
   function handleService(v: string) {
     setServiceId(v);
     if (v && date) loadForService(v, date);
@@ -174,7 +182,7 @@ export function BookAppointment({
     ? (eligible.find((p) => p.id === target)?.displayName ?? "")
     : currentPractitionerName;
 
-  function handleConfirm(sameDayAck: string | null = null) {
+  function handleConfirm() {
     if (!serviceId || !canConfirm) return;
     setError(null);
     const fd = new FormData();
@@ -190,10 +198,22 @@ export function BookAppointment({
       if (!pickedSlot) return;
       fd.set("starts_at", pickedSlot.start);
     }
-    if (sameDayAck) fd.set(SAME_DAY_ACK_FIELD, sameDayAck);
+    send(fd);
+  }
+
+  function keepBoth(ack: string) {
+    const fd = askedRef.current;
+    if (!fd) return;
+    setError(null);
+    fd.set(SAME_DAY_ACK_FIELD, ack);
+    send(fd);
+  }
+
+  function send(fd: FormData) {
     startBooking(async () => {
       const r = await bookAppointmentForClientAction(fd);
       if (!r.ok && "sameDay" in r) {
+        askedRef.current = fd;
         setSameDay(r.sameDay);
         return;
       }
@@ -236,8 +256,9 @@ export function BookAppointment({
         <h3 className="text-base font-medium">Book appointment</h3>
         <button
           type="button"
-          onClick={() => setOpen(false)}
-          className="text-xs text-neutral-500 hover:underline"
+          onClick={handleClose}
+          disabled={booking}
+          className="text-xs text-neutral-500 hover:underline disabled:opacity-50"
         >
           Close
         </button>
@@ -415,7 +436,7 @@ export function BookAppointment({
         <div className="flex items-center gap-3">
           <button
             type="button"
-            onClick={() => handleConfirm()}
+            onClick={handleConfirm}
             disabled={!canConfirm || booking}
             className="rounded-md bg-neutral-900 px-5 py-2.5 text-sm font-medium text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
           >
@@ -430,7 +451,7 @@ export function BookAppointment({
         warning={sameDay}
         audience="staff"
         pending={booking}
-        onKeepBoth={(ack) => handleConfirm(ack)}
+        onKeepBoth={keepBoth}
         onChooseAnother={() => {
           setSameDay(null);
           setPickedSlot(null);

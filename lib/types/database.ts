@@ -32,6 +32,7 @@ export type Studio = {
   practitioner_capacity_enabled?: boolean;
   appointment_edit_notice_enabled?: boolean;
   practitioner_capacity_booking_enabled?: boolean;
+  practitioner_hours_enabled?: boolean;
   onboarding_v2_enabled?: boolean;
   new_client_admission_mode?: string;
   new_client_admission_mode_set_at?: string | null;
@@ -71,6 +72,7 @@ export type Studio = {
   postcare_review_prompt_text: string | null;
   postcare_contact_email: string | null;
   postcare_delivery_mode?: "manual" | "auto_on_complete";
+  email_templates_activated_at?: string | null;
   notify_practitioner_on_new_booking: boolean;
   cancellation_policy_text: string | null;
   no_show_policy_text: string | null;
@@ -91,6 +93,8 @@ export type Studio = {
   reminder_24h_email_fallback?: boolean;
   reminder_2h_email_fallback?: boolean;
   send_waitlist_invitation_sms?: boolean;
+  send_waitlist_invitation_reminder_email?: boolean;
+  send_waitlist_withdrawn_email?: boolean;
 
   client_cancellation_enabled: boolean;
   client_reschedule_enabled: boolean;
@@ -314,6 +318,8 @@ export type Appointment = {
   postcare_email_sent_at: string | null;
   postcare_email_send_attempts: number;
   postcare_email_claimed_at: string | null;
+  postcare_override_text?: string | null;
+  postcare_skipped_at?: string | null;
   postcare_email_failed_at: string | null;
   postcare_email_last_error: string | null;
   postcare_email_last_attempt_at: string | null;
@@ -542,6 +548,8 @@ export type Client = {
   created_by: string | null;
   archived_at: string | null;
   archived_by: string | null;
+  paused_at: string | null;
+  paused_by: string | null;
   awaiting_first_booking: boolean;
   sms_consent_at: string | null;
   sms_consent_source: "public_booking" | "practitioner" | "import" | null;

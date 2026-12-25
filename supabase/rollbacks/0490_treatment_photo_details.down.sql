@@ -29,7 +29,7 @@ end;
 $migration$;
 
 drop function public.create_treatment_image_with_details(uuid,uuid,uuid,uuid,text,text,text,text,bigint,text,text,text,text,date,text);
-drop function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text);
+drop function public.set_treatment_image_details(uuid,uuid,text,text,text,text,date,text,jsonb);
 drop table public.treatment_photo_gallery_details;
 alter table public.treatment_images
   drop column photo_title, drop column photo_area, drop column photo_side, drop column photo_taken_on, drop column gallery_stage;

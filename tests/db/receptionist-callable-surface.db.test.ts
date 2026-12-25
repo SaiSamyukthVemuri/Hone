@@ -287,6 +287,7 @@ beforeAll(async () => {
      values ($1,$2,$3,1000,'cad','payment_reversal','synthetic','succeeded',$4,now(),$5,$5)`, [A.studioId, apptId, extId, randomUUID(), A.practitionerId]);
   imageId = randomUUID();
   await adminQuery(`insert into public.treatment_images (id, studio_id, client_id, session_id, session_block_id, storage_path, content_type, size_bytes) values ($1,$2,$3,$4,$5,$6,'image/jpeg',1024)`, [imageId, A.studioId, A.clientId, sessionId, blockId, `${A.studioId}/${A.clientId}/${imageId}.jpg`]);
+  await adminQuery("insert into public.treatment_photo_gallery_details (image_id, photo_title) values ($1, 'Photo gallery role probe')", [imageId]);
   await adminQuery(
     `insert into public.client_profile_changes (studio_id, client_id, fields, changed_by, portal_session_id)
      values ($1,$2,array['preferred_name'],'client_portal',$3)`, [A.studioId, A.clientId, randomUUID()],
@@ -298,7 +299,6 @@ beforeAll(async () => {
   await adminQuery(
     `insert into public.studio_intake_questions (studio_id, questions) values ($1,'[]'::jsonb)`, [A.studioId],
   );
-  await adminQuery("insert into public.treatment_photo_gallery_details (image_id, photo_title) values ($1, 'Photo gallery role probe')", [imageId]);
   // The Hone subscription record (0387-0389, 0602) for studio A, so the owner-only commands have a real paid row to reach and the five tables below hold a row.
   const attemptId = randomUUID();
   await adminQuery(

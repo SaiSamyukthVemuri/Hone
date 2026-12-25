@@ -37,11 +37,11 @@ async function seed(label: string): Promise<Fixture> {
     `insert into public.studios (id, name, owner_email, timezone, buffer_minutes, slug, public_booking_horizon_months)
      values ($1,$2,$3,'UTC',0,$4,3)`,
     [studioId, `S0519 ${label}`, `${tag}-owner@harness.local`, tag]);
-  await enableFrontDesk(studioId);
   await adminQuery(
     `insert into public.practitioners (id, studio_id, user_id, display_name, email, role, active)
      values ($1,$2,$3,'Owner Then',$4,'owner',true), ($5,$2,$6,'Member Then',$7,'practitioner',true)`,
     [ownerId, studioId, ownerUserId, `${tag}-owner@harness.local`, memberId, memberUserId, `${tag}-member@harness.local`]);
+  await enableFrontDesk(studioId);
   await adminQuery(
     "insert into public.studio_receptionists (id, studio_id, display_name, active) values ($1,$2,'Desk Then',true)",
     [deskId, studioId]);
