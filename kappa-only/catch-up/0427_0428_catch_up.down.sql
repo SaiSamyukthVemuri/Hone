@@ -122,6 +122,8 @@ begin
 end;
 $$;
 
+-- Its answer has other columns, so it is dropped and made again with the same grants.
+drop function public.waitlist_start_reply_entries(text,text);
 create or replace function public.waitlist_start_reply_entries(
   p_sender text,
   p_phone  text
@@ -152,6 +154,8 @@ as $$
               and s.status = 'active'
            having pg_catalog.count(*) = 1);
 $$;
+revoke execute on function public.waitlist_start_reply_entries(text,text) from public, anon, authenticated, service_role;
+grant execute on function public.waitlist_start_reply_entries(text,text) to service_role;
 
 drop function public.sms_carry_shared_stops_to_approved_senders();
 
