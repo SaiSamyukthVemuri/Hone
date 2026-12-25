@@ -7,7 +7,10 @@ import { CONSENT_COOKIE, encodeChoice } from "../lib/tracking-consent/choice";
 // token at build time, so its own requests are checked when one is given.
 test.use({ storageState: { cookies: [], origins: [] } });
 
-const TOOLS = /\/(_vercel\/(insights|speed-insights)|ingest)\//;
+// Sentry's error reports always run. Everything else it can send counts as optional.
+const TOOLS = /\/(_vercel\/(insights|speed-insights)\/|ingest\/|monitoring(\?|$))/;
+const sentryTypes = (body: string | null) =>
+  (body ?? "").split("\n").flatMap((line) => /^\{"type":"(\w+)"/.exec(line)?.[1] ?? []).filter((type) => type !== "event");
 const POSTHOG = Boolean(process.env.NEXT_PUBLIC_POSTHOG_PROJECT_TOKEN);
 // The sign-up page answers 404 until paid sign-up is open, so it is checked when the run opens it.
 const PAGES = process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true" ? ["/", "/signup?plan=solo"] : ["/"];
@@ -22,7 +25,9 @@ async function watch(page: Page) {
     as("userAgentData", undefined);
   });
   await page.route(TOOLS, (route) => {
-    sent.push(new URL(route.request().url()).pathname);
+    const { pathname } = new URL(route.request().url());
+    if (pathname !== "/monitoring") sent.push(pathname);
+    else sent.push(...sentryTypes(route.request().postData()).map((type) => `/monitoring:${type}`));
     return route.fulfill({ status: 200, contentType: "application/javascript", body: "" });
   });
   return sent;

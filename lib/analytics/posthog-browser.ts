@@ -3,6 +3,13 @@ import { browserMayRun } from "@/lib/tracking-consent/browser-choice";
 
 let started: Promise<void> | null = null;
 
+// Security: the library repeats failed requests and reads this at each sending. No yes, no request.
+const askAtSending = {
+  get signal() {
+    return browserMayRun("analytics") ? undefined : AbortSignal.abort();
+  },
+};
+
 // Security: loaded only after a yes, and every event asks again, so a withdrawn yes stops at once.
 export function startPostHog(): Promise<void> {
   if (!browserMayRun("analytics")) return Promise.resolve();
@@ -22,6 +29,7 @@ export function startPostHog(): Promise<void> {
       capture_performance: false,
       // Security: no queue. It holds events for seconds and would send them after a withdrawn yes.
       request_batching: false,
+      fetch_options: askAtSending as object,
       capture_pageview: true,
       capture_pageleave: true,
       autocapture: {

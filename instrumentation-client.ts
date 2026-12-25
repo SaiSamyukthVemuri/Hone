@@ -10,6 +10,7 @@ import {
   scrubTransactionEvent,
   tracesSampleRate,
 } from "@/lib/observability/sentry-scrub";
+import { sendAllowedOnly } from "@/lib/observability/browser-transport";
 import { clearLegacyPostHogStorage } from "@/lib/analytics/legacy-posthog-storage";
 import { isClientPage } from "@/lib/analytics/client-pages";
 import { browserMayRun } from "@/lib/tracking-consent/browser-choice";
@@ -32,6 +33,7 @@ Sentry.init({
 
   sendDefaultPii: false,
   tunnel: "/monitoring",
+  transport: (options) => sendAllowedOnly(Sentry.makeFetchTransport(options)),
 
   // Constraint: traces need a yes and never run on a studio's client pages; error reports always run.
   tracesSampler: () => (browserMayRun("analytics") && !isClientPage(window.location.pathname) ? tracesSampleRate() : 0),
