@@ -15,6 +15,7 @@ export function HeaderCluster({
   showWaitlist,
   showOutstanding = false,
   commissions,
+  insurance,
 }: {
   unreadPersisted: number;
   computedUnread: number;
@@ -26,6 +27,7 @@ export function HeaderCluster({
   showWaitlist: boolean;
   showOutstanding?: boolean;
   commissions: CommissionLink;
+  insurance: boolean;
 }) {
   return (
     <>
@@ -53,6 +55,7 @@ export function HeaderCluster({
         showWaitlist={showWaitlist}
         showOutstanding={showOutstanding}
         commissions={commissions}
+        insurance={insurance}
       />
     </div>
     </>

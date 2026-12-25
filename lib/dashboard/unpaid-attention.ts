@@ -15,6 +15,7 @@ import { readOtherMoneyForms } from "./other-money-forms";
 import { billedOutstanding, billedPartPaid, billedUnconfirmedCents } from "@/lib/billing/visit-payments-core";
 import { isExternallyCollected } from "@/lib/billing/settlement-types";
 import { readBilledVisits } from "@/lib/billing/billed-visits";
+import { waitingForInsurer } from "@/lib/insurance/waiting";
 
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
 export const UNPAID_ROW_CAP = 200;
@@ -270,14 +271,18 @@ export async function evaluateFinishedVisits(
   };
 
   const owedIds = appts.filter((a) => evaluate(a).kind === "owed").map((a) => a.id);
+  let waiting: ReadonlySet<string> = new Set();
   if (owedIds.length > 0) {
-    const other = await readOtherMoneyForms(supabase, studioId, owedIds, livemode);
+    const [other, insurer] = await Promise.all([readOtherMoneyForms(supabase, studioId, owedIds, livemode), waitingForInsurer(supabase, studioId, owedIds)]);
+    waiting = insurer;
     if (!other.ok) return { ok: false };
     for (const [appt, forms] of other.forms) for (const f of forms) flag(appt, f);
   }
 
   const outcomes: FinishedVisitOutcome[] = [];
   for (const a of appts) {
+    // Constraint: an amount an insurer has yet to answer for is never put to the client.
+    if (waiting.has(a.id)) continue;
     const result = evaluate(a);
     if (result.kind === "paid" || result.kind === "not_applicable") continue;
     const cards = cardsByAppt.get(a.id) ?? [];

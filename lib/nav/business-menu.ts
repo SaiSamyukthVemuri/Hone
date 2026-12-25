@@ -14,7 +14,10 @@ export const OUTSTANDING_MENU_ITEM = { href: "/financials/outstanding", label: "
 export type CommissionLink = "studio" | "own" | null;
 export const MY_EARNINGS_ITEM = { href: "/earnings", label: "My earnings" } as const;
 
-export const businessMenuItems = (commissions: boolean, showOutstanding = false) => [...BUSINESS_MENU_ITEMS, ...(showOutstanding ? [OUTSTANDING_MENU_ITEM] : []), ...(commissions ? [COMMISSIONS_MENU_ITEM] : [])];
+export const INSURANCE_MENU_ITEM = { href: "/insurance", label: "Insurance", testId: "nav-business-insurance", match: "section" } as const;
+
+export const businessMenuItems = (commissions: boolean, showOutstanding = false, insurance = false) =>
+  [...BUSINESS_MENU_ITEMS, ...(showOutstanding ? [OUTSTANDING_MENU_ITEM] : []), ...(commissions ? [COMMISSIONS_MENU_ITEM] : []), ...(insurance ? [INSURANCE_MENU_ITEM] : [])];
 
 export function isBusinessPath(pathname: string | null): boolean {
   if (!pathname) return false;

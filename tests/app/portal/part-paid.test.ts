@@ -2,10 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PortalPartPaid } from "@/app/portal/PortalPartPaid";
 
-const h = vi.hoisted(() => ({ rows: [] as unknown, error: null as unknown, rpc: vi.fn() }));
+const h = vi.hoisted(() => ({ rows: [] as unknown, error: null as unknown, waiting: [] as string[], rpc: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: async (...args: unknown[]) => { h.rpc(...args); return { data: h.rows, error: h.error }; } }),
+  createAdminClient: () => ({ rpc: async (...args: unknown[]) => { h.rpc(...args); return args[0] === "insurance_waiting_visits" ? { data: h.waiting, error: null } : { data: h.rows, error: h.error }; } }),
 }));
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -18,13 +18,16 @@ const amounts = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]+)<\/dt><dd[^
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
-  Object.assign(h, { rows: [row()], error: null });
+  Object.assign(h, { rows: [row()], error: null, waiting: [] });
 });
 
 describe("part-paid visits in the client portal", () => {
   it("shows the approved total, paid and balance owing, asked only for the signed-in client", async () => {
     const html = await render();
-    expect(h.rpc.mock.calls).toEqual([["list_client_part_paid_visits", { p_studio_id: "studio", p_client_id: "client" }]]);
+    expect(h.rpc.mock.calls).toEqual([
+      ["list_client_part_paid_visits", { p_studio_id: "studio", p_client_id: "client" }],
+      ["insurance_waiting_visits", { p_studio_id: "studio", p_appointment_ids: ["a1"] }],
+    ]);
     expect(html).toContain("Part paid");
     expect(amounts(html)).toEqual(["Total $113.00 CAD", "Paid $50.00 CAD", "Remaining balance $63.00 CAD"]);
     expect(html).toContain("Mar 20, 2026");
@@ -62,6 +65,14 @@ describe("part-paid visits in the client portal", () => {
     const html = await render();
     expect(html).toContain("We couldn’t check your visit balances. Please try again.");
     expect(html).not.toContain("private detail");
+  });
+
+  it("leaves out a visit whose balance waits for the insurer, and keeps the client's own", async () => {
+    h.rows = [row(), row({ appointment_id: "a2", service_name: "Consultation" })];
+    h.waiting = ["a1"];
+    const html = await render();
+    expect(html).toContain("Consultation");
+    expect(html).not.toContain("Electrolysis 30");
   });
 
   it("offers no way to pay", async () => {

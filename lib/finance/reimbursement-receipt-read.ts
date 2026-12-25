@@ -13,6 +13,7 @@ import { readInChunks } from "@/lib/dashboard/in-chunks";
 import { studioClientContactEmail } from "@/lib/email/studio-identity";
 import { loadClientStatementRead } from "@/lib/finance/client-statement-read";
 import { buildStatementDocument } from "@/lib/finance/statement-document";
+import { visitsPaidByInsurer } from "@/lib/insurance/insurer-payments";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
 
@@ -115,13 +116,14 @@ export async function loadReimbursementReceipt(args: {
   if (!built.ok) return { ok: false, refusal: "unavailable" };
 
   const visitIds = built.document.visits.map((v) => v.appointmentId);
-  const [legal, client, records, sales] = await Promise.all([
+  const [legal, client, records, sales, insurerPaid] = await Promise.all([
     readLegalIdentity(supabase, clientId),
     supabase.from("clients").select("name, date_of_birth").eq("id", clientId).eq("studio_id", studio.id).maybeSingle(),
     readVisitRecords(supabase, studio.id, visitIds),
     readVisitSales(supabase, studio.id, visitIds),
+    visitsPaidByInsurer(supabase, studio.id, visitIds).catch(() => null),
   ]);
-  if (!legal.ok || client.error || !client.data || !records || !sales) return { ok: false, refusal: "unavailable" };
+  if (!legal.ok || client.error || !client.data || !records || !sales || !insurerPaid) return { ok: false, refusal: "unavailable" };
   const row = client.data as { name: string | null; date_of_birth: string | null };
 
   return {
@@ -134,6 +136,7 @@ export async function loadReimbursementReceipt(args: {
       client: { id: clientId, documentName: insurerDocumentName({ name: row.name, ...legal.value }), dateOfBirth: row.date_of_birth },
       records,
       sales,
+      insurerPaid,
     }),
   };
 }

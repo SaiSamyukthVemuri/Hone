@@ -1,6 +1,7 @@
 import "server-only";
 
 import { partPaid, type PartPaid } from "@/lib/billing/part-paid";
+import { waitingForInsurer } from "@/lib/insurance/waiting";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 
@@ -38,14 +39,19 @@ function visitMoney(row: Row): PortalPartPaidVisit["money"] {
 
 // Security: the studio and client come only from the portal session; SQL returns only that client's visits.
 export async function listPortalPartPaidVisits(session: { studioId: string; clientId: string }): Promise<PortalPartPaidVisit[] | null> {
-  const { data, error } = await createAdminClient().rpc("list_client_part_paid_visits", {
+  const admin = createAdminClient();
+  const { data, error } = await admin.rpc("list_client_part_paid_visits", {
     p_studio_id: session.studioId, p_client_id: session.clientId,
   });
   if (error) {
     console.error(JSON.stringify({ event: "portal_part_paid_read_failed", code: dbErrorCode(error) }));
     return null;
   }
-  return ((data ?? []) as Row[]).map((row) => ({
+  const rows = (data ?? []) as Row[];
+  // Constraint: a balance that waits for an insurer is never shown, and an unreadable answer shows none.
+  const waiting = (await waitingForInsurer(admin, session.studioId, rows.map((row) => row.appointment_id))) as ReadonlySet<string> | null;
+  if (!waiting) return null;
+  return rows.filter((row) => !waiting.has(row.appointment_id)).map((row) => ({
     id: row.appointment_id, startsAt: row.starts_at, serviceName: row.service_name, currency: row.currency, money: visitMoney(row),
   }));
 }

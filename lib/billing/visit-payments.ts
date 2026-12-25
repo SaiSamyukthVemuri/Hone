@@ -2,6 +2,7 @@ import "server-only";
 import { isPreparedChargeExpired, isRecordedExpiry } from "@/lib/billing/prepared-charge-expiry-rule";
 import { dbFailureCode } from "@/lib/logging/error-class";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { insurerPaymentIds } from "@/lib/insurance/insurer-payments";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -20,13 +21,13 @@ export type SplitPaymentsSwitch = "on" | "off" | "unknown";
 const SWITCH_RETRY_MS = [250, 750];
 
 // Constraint: a failed read is "unknown", so checkout never tells a studio that its switch is off.
-export async function readSplitPaymentsSwitch(studioId: string): Promise<SplitPaymentsSwitch> {
+export async function readSplitPaymentsSwitch(studioId: string, appointmentId?: string): Promise<SplitPaymentsSwitch> {
   let failure: unknown = null;
   for (let attempt = 0; attempt <= SWITCH_RETRY_MS.length; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, SWITCH_RETRY_MS[attempt - 1]));
     try {
       const { data, error } = await createAdminClient().rpc("platform_rollout_enabled_for", { p_key: SPLIT_PAYMENTS_KEY, p_studio: studioId });
-      if (!error) return data === true ? "on" : "off";
+      if (!error) return data === true ? "on" : appointmentId ? await visitTakesParts(studioId, appointmentId) : "off";
       failure = error;
     } catch (thrown) {
       failure = thrown;
@@ -36,8 +37,27 @@ export async function readSplitPaymentsSwitch(studioId: string): Promise<SplitPa
   return "unknown";
 }
 
-export async function splitPaymentsEnabled(studioId: string): Promise<boolean> {
-  return (await readSplitPaymentsSwitch(studioId)) === "on";
+// Constraint: the database decides. An insured visit, or a bill opened for one, can always be paid in parts.
+async function visitTakesParts(studioId: string, appointmentId: string): Promise<SplitPaymentsSwitch> {
+  const { data, error } = await createAdminClient().rpc("visit_takes_bill_payments", { p_studio_id: studioId, p_appointment_id: appointmentId });
+  if (!error) return data === true ? "on" : "off";
+  const missing = ["PGRST202", "42883", "42501"].includes(error.code);
+  if (!missing) throw error;
+  return "off";
+}
+
+export async function splitPaymentsEnabled(studioId: string, appointmentId?: string): Promise<boolean> {
+  return (await readSplitPaymentsSwitch(studioId, appointmentId)) === "on";
+}
+
+export async function visitCopay(studioId: string, appointmentId: string): Promise<{ copayCents: number | null } | null> {
+  try {
+    const { data, error } = await createAdminClient().rpc("insurance_visit_copay", { p_studio_id: studioId, p_appointment_id: appointmentId });
+    const row = error ? null : (Array.isArray(data) ? data[0] : data) as { covered: boolean; copay_cents: number | null } | null | undefined;
+    return row?.covered === true ? { copayCents: row.copay_cents } : null;
+  } catch {
+    return null;
+  }
 }
 
 export async function visitIsBilled(studioId: string, appointmentId: string): Promise<boolean> {
@@ -182,13 +202,16 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
       if (!preview.ok) return { ok: false };
       bill = preview.bill;
     }
+    const externalRows = (externals.data ?? []) as Record<string, unknown>[];
+    const fromInsurer = await insurerPaymentIds(supabase, studioId, externalRows.flatMap((r) => (r.method === "paid_other_external" && typeof r.id === "string" ? [r.id] : [])));
     const ext: LedgerExternal[] = [];
-    for (const r of (externals.data ?? []) as Record<string, unknown>[]) {
+    for (const r of externalRows) {
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
       ext.push({
         kind: "external", id: r.id, method: r.method as ExternalMethod, amountCents: r.amount_cents as number,
         state: r.state as LedgerExternal["state"], at: String(r.state === "confirmed" ? r.confirmed_at ?? r.recorded_at : r.recorded_at), note: typeof r.note === "string" ? r.note : null,
         ...(r.state === "voided" && typeof r.confirmed_at === "string" ? { correctedReason: String(r.void_reason ?? "") } : {}),
+          ...(fromInsurer.has(r.id) ? { insurer: true } : {}),
       });
     }
     const testAttempts = new Set<string>(((cards.data ?? []) as Record<string, unknown>[]).flatMap((c) => (typeof c.id === "string" && c.stripe_livemode !== true ? [c.id] : [])));

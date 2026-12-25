@@ -10,6 +10,8 @@ import { launchNav } from "@/app/(app)/settings/launch/nav";
 import { calendarNav } from "@/app/(app)/settings/calendar/nav";
 import { getNewClientAdmissionMode } from "@/lib/booking/new-client-admission";
 import { newClientWaitlistCommitIsDurable } from "@/lib/booking/new-client-waitlist-durability-bridge";
+import { insuranceAccess } from "@/lib/insurance/server";
+import { INSURANCE_SETTINGS_PATH } from "@/lib/insurance/words";
 import { createClient } from "@/lib/supabase/server";
 import { hasActiveWaitlistEntries } from "@/lib/waitlist/operator-queue-presence";
 import { ownerCanChoosePlan, readFreeAccessNotice } from "@/lib/commercial/owner-agreement";
@@ -129,6 +131,16 @@ export const SETTINGS_NAV: ReadonlyArray<SettingsNavEntry> = [
   { id: "machines", group: "studio", label: "Machines", href: "/settings/machines", roles: OWNER, order: 80 },
   { id: "care-shortcuts", group: "studio", label: "Care shortcuts", href: "/settings/care-shortcuts", roles: OWNER, order: 85 },
   { id: "consent", group: "studio", label: "Consent forms", href: "/settings/consent", roles: OWNER, order: 90 },
+  {
+    id: "insurance",
+    group: "studio",
+    label: "Insurance",
+    href: INSURANCE_SETTINGS_PATH,
+    roles: OWNER,
+    visibleWhen: async ({ studio }) => (await insuranceAccess(studio.id)).available,
+    reachableWhenHidden: false,
+    order: 95,
+  },
   {
     id: "payments",
     group: "studio",

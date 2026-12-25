@@ -26,6 +26,7 @@ export function MobileMenu({
   showWaitlist = false,
   showOutstanding = false,
   commissions = null,
+  insurance = false,
 }: {
   admin: boolean;
   displayName: string;
@@ -35,6 +36,7 @@ export function MobileMenu({
   showWaitlist?: boolean;
   showOutstanding?: boolean;
   commissions?: CommissionLink;
+  insurance?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
@@ -253,7 +255,7 @@ export function MobileMenu({
                 >
                   {BUSINESS_MENU_LABEL}
                 </span>
-                {businessMenuItems(commissions === "studio", showOutstanding).map((item) => workItem(item, true))}
+                {businessMenuItems(commissions === "studio", showOutstanding, insurance).map((item) => workItem(item, true))}
               </div>
             )}
             <div className="mt-0.5 flex flex-col gap-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">

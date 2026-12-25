@@ -15,6 +15,7 @@ import type {
 } from "@/lib/billing/recorded-payment-receipt";
 import { chunkIds } from "@/lib/dashboard/in-chunks";
 import { fetchAllRows } from "@/lib/export/paginate";
+import { insurerPaymentIds } from "@/lib/insurance/insurer-payments";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createClient } from "@/lib/supabase/server";
 
@@ -236,6 +237,7 @@ async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { sou
   if (error) return readFailed(dbErrorCode(error));
   if (!data) return { ok: false, reason: "not_found" };
   const row = data as unknown as PaymentRow & TaxRow & { bill?: BillRow; bill_id?: string };
+  if (row.method === "paid_other_external" && source === "visit_external_payment" && (await insurerPaymentIds(supabase, scope.studioId, [id])).size > 0) return { ok: false, reason: "not_found" };
   const found = toSummary(scope, source, row);
   if (!found || found.id !== id) return { ok: false, reason: "not_viewable" };
   const summary = { ...found, serviceName: row.appointment?.service?.name ?? null };
@@ -384,10 +386,13 @@ export async function loadOwnerRecordedPaymentReceipts(
         : await readComplete((from, to) => read(from === 0).range(from, to).overrideTypes<PaymentRow[], { merge: false }>());
       if (!result.ok) return result;
       const seen = new Set<string>();
+      const others = source === "visit_external_payment" ? result.rows.filter((row) => row.method === "paid_other_external").map((row) => row.id) : [];
+      const fromInsurer = await insurerPaymentIds(supabase, args.studioId, others);
       for (const row of result.rows) {
         const summary = toSummary(args, source, row);
         if (!summary || seen.has(summary.id)) return { ok: false, reason: "not_viewable" };
         seen.add(summary.id);
+        if (fromInsurer.has(summary.id)) continue;
         if ("startLocal" in period) {
           const date = localDateString(new Date(summary.confirmedAt ?? summary.recordedAt), args.studioTimezone);
           if (date < period.startLocal || date >= period.endLocalExclusive) continue;

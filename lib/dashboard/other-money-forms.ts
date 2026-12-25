@@ -13,6 +13,8 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "commission_payments", form: "commission marked as paid", handling: "not_money", note: "What a studio owes its practitioners. Never settles or offsets a visit balance." },
   { table: "commission_statement_lines", form: "commission statement lines", handling: "not_money", note: "What a studio owes its practitioners. Never settles or offsets a visit balance." },
   { table: "commission_statements", form: "commission statements", handling: "not_money", note: "What a studio owes its practitioners. Never settles or offsets a visit balance." },
+  { table: "insurance_claims", form: "what a claim asks for and what is expected", handling: "not_money", note: "A claim is not a payment. Nothing here was received." },
+  { table: "insurance_payments", form: "which claim an insurer's payment was for", handling: "not_money", note: "The money itself is the visit_external_payments row it names, counted there once." },
   { table: "practice_budgets", form: "Books budgets", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_finance_settings", form: "Books finance settings", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "hone_studio_agreements", form: "what a studio owes Hone for its plan (0599)", handling: "not_money", note: "Between Hone and the studio. Never a client's money and never on a visit." },

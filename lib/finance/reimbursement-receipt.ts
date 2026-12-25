@@ -19,7 +19,7 @@ export function reimbursementReceiptHref(clientId: string, range?: Reimbursement
   return range ? `${base}?from=${range.startLocal}&to=${range.endLocalInclusive}` : base;
 }
 
-export type LeftOutReason = "not_confirmed" | "not_fully_paid" | "refunded" | "nothing_paid" | "no_service" | "includes_fee";
+export type LeftOutReason = "not_confirmed" | "not_fully_paid" | "refunded" | "nothing_paid" | "no_service" | "includes_fee" | "insurer_paid";
 
 export const LEFT_OUT_COPY: Record<LeftOutReason, string> = {
   not_confirmed: "Payment not confirmed",
@@ -28,6 +28,7 @@ export const LEFT_OUT_COPY: Record<LeftOutReason, string> = {
   nothing_paid: "Nothing was paid",
   no_service: "No service recorded",
   includes_fee: "Includes a cancellation or no-show fee",
+  insurer_paid: "An insurer already paid part of this visit. Use the superbill",
 };
 
 export type VisitSale = { totalCents: number; taxCents: number; registration: string | null };
@@ -65,7 +66,8 @@ type RefundKind = "refunded_partial" | "refunded_card_session" | "refunded_card_
 const sumOf = (v: DocumentVisit, kind: RefundKind) => v.lines.reduce((n, l) => n + (l.kind === kind ? l.cents ?? 0 : 0), 0);
 const treatmentRefundCents = (v: DocumentVisit) => v.refundedCents - sumOf(v, "refunded_card_fee");
 
-function leaveOutReason(v: DocumentVisit, serviceName: string | null): LeftOutReason | null {
+function leaveOutReason(v: DocumentVisit, serviceName: string | null, insurerPaid: boolean): LeftOutReason | null {
+  if (insurerPaid) return "insurer_paid";
   if (v.lines.some((l) => l.kind === "collected_card_fee")) return "includes_fee";
   if (treatmentRefundCents(v) > 0 && keptCents(v) <= 0 && v.reasons.every((r) => r === "refund_credit_unverified")) return "refunded";
   if (v.state === "unknown") return "not_confirmed";
@@ -86,12 +88,13 @@ export function buildReimbursementReceipt(args: {
   client: ReimbursementClient;
   records: ReadonlyMap<string, VisitRecord>;
   sales: ReadonlyMap<string, VisitSale>;
+  insurerPaid?: ReadonlySet<string>;
 }): ReimbursementReceipt {
   const visits: ReimbursementVisit[] = [];
   const leftOut: ReimbursementReceipt["leftOut"] = [];
   for (const v of args.document.visits) {
     const { serviceName = null, practitioners = [] } = args.records.get(v.appointmentId) ?? {};
-    const reason = leaveOutReason(v, serviceName);
+    const reason = leaveOutReason(v, serviceName, args.insurerPaid?.has(v.appointmentId) ?? false);
     if (reason !== null || serviceName === null) {
       leftOut.push({ appointmentId: v.appointmentId, localDate: v.localDate, why: LEFT_OUT_COPY[reason ?? "no_service"] });
       continue;

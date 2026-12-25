@@ -42,6 +42,16 @@ describe("the split payments switch: a read that fails is not an answer", () => 
     expect(logged).toEqual([]);
   });
 
+  it.each([
+    ["an insured visit takes parts", { data: true, error: null }, "on"],
+    ["any other visit keeps the studio's switch", { data: false, error: null }, "off"],
+    ["a database without 0671 keeps the studio's switch", { data: null, error: { code: "42501" } }, "off"],
+    ["an unreadable answer is unknown", { data: null, error: { code: "57014" } }, "unknown"],
+  ] as const)("with the switch off, %s", async (_what, visit, expected) => {
+    db.answers = expected === "unknown" ? [{ data: false, error: null }, visit, { data: false, error: null }, visit, { data: false, error: null }, visit] : [{ data: false, error: null }, visit];
+    expect(await settle(readSplitPaymentsSwitch("s1", "v1"))).toBe(expected);
+  });
+
   it("a read that keeps failing is unknown, never off, and is logged without the studio", async () => {
     db.answers = [badGateway];
     expect(await settle(readSplitPaymentsSwitch("studio-secret"))).toBe("unknown");

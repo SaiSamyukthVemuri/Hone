@@ -22,6 +22,12 @@ export const GATE_RULES: readonly Rule[] = [
   [/createClientForCalendarBookingAction|sendPostcareEmailAction/, "clients-edit"],
   [/^app\/\(app\)\/calendar\//, "calendar-change"],
 
+  [/^app\/\(app\)\/insurance\/actions.*SettingsAction/, "settings-studio"],
+  [/insurance\/month-end\/worksheet/, "reports-download"],
+  [/insurance\/(claim-actions|claims\/|superbill\/)/, "payments-take"],
+  [/insurance\/(month-end|report)\//, "reports-see"],
+  [/^app\/\(app\)\/insurance\//, "clients-edit"],
+
   [/clients\/duplicates\/|dashboard\/no-next-visit/, "clients-lists"],
   [/global-search-actions|\(app\)\/clients\/(page|groups)/, "clients-find"],
   [/receipts\//, "payments-history"],

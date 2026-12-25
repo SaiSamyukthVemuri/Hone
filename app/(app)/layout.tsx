@@ -36,6 +36,7 @@ import {
 } from "@/lib/supabase/queries";
 import { isAdmin } from "@/lib/admin";
 import { commissionAccess } from "@/lib/commissions/server";
+import { insuranceAccess } from "@/lib/insurance/server";
 import { MY_EARNINGS_ITEM } from "@/lib/nav/business-menu";
 import { todayInTz } from "@/lib/booking/tz";
 import { loadDisinfectantNotices } from "@/lib/notifications/disinfectant-alerts";
@@ -67,7 +68,7 @@ export default async function AppLayout({
     (await timed("shell.memberships", () => listActiveStudioMemberships()))
       .length > 1;
 
-  const [unreadPersisted, overdueDisinfectantCount, showWaitlist, access] = await timed(
+  const [unreadPersisted, overdueDisinfectantCount, showWaitlist, access, insurance] = await timed(
     "shell.support-reads",
     () =>
       Promise.all([
@@ -80,6 +81,7 @@ export default async function AppLayout({
           }),
         ),
         timed("shell.commissions-nav", () => commissionAccess(studio.id)),
+        practitioner.role === "owner" ? timed("shell.insurance-nav", () => insuranceAccess(studio.id)) : null,
         practitioner.role === "owner" ? readFreeAccessNotice(studio.id) : null,
         practitioner.role === "owner" ? readSupportNotice(studio.id) : null,
       ]),
@@ -174,7 +176,7 @@ export default async function AppLayout({
                   {MY_EARNINGS_ITEM.label}
                 </PrimaryNavLink>
               )}
-              {practitioner.role === "owner" && <BusinessMenu commissions={commissions === "studio"} showOutstanding={showOutstanding} />}
+              {practitioner.role === "owner" && <BusinessMenu commissions={commissions === "studio"} showOutstanding={showOutstanding} insurance={insurance?.enabled === true} />}
             </nav>
           </div>
           <HeaderCluster
@@ -188,6 +190,7 @@ export default async function AppLayout({
             showWaitlist={showWaitlist}
             showOutstanding={showOutstanding}
             commissions={commissions}
+            insurance={insurance?.enabled === true}
           />
         </div>
       </header>

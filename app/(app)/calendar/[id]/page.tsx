@@ -15,7 +15,7 @@ import { practitionerIntakeReviewHref } from "@/lib/dashboard/today-intake";
 import { getTreatmentPlansForClient } from "@/lib/treatment-plans/queries";
 import { FITZPATRICK_TYPES } from "@/lib/constants";
 import { referralSourceLabel } from "@/lib/booking/referral-source";
-import { resolveTimeFormat } from "@/lib/booking/tz";
+import { localDateString, resolveTimeFormat } from "@/lib/booking/tz";
 import { MoveAppointmentButton } from "../MoveAppointmentButton";
 import { EditAppointmentButton } from "../EditAppointmentButton";
 import { FormattedDateTime } from "@/components/formatted-date-time";
@@ -31,6 +31,7 @@ import type { AppointmentPrepLoad } from "@/lib/sessions/last-treatment-loader";
 import { AppointmentPrepMemoryCard } from "@/components/appointment-prep-memory-card";
 import { ConsultationNotesCard } from "@/components/consultation-notes-card";
 import { getClinicalNotesSummary } from "@/lib/clinical-notes/queries";
+import { VisitInsurance } from "@/components/insurance/visit-card";
 import { PinnedNotesReadonly } from "@/components/pinned-notes-readonly";
 import { resolvePractitionerColor } from "@/lib/practitioner-colors";
 import { AppointmentLifecycleActions } from "../AppointmentLifecycleActions";
@@ -376,6 +377,8 @@ export default async function AppointmentDetailPage({
       )}
 
       <PinnedNotesReadonly notes={pinnedNotes} />
+
+      <VisitInsurance studioId={studio.id} visitId={id} clientId={data.client?.id ?? null} day={localDateString(new Date(data.starts_at), studio.timezone)} />
 
       {data.client?.allergies && (
         <section

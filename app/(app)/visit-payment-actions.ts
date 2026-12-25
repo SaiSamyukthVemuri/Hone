@@ -7,7 +7,7 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { CARD_PAYMENT_MINIMUM_CENTS } from "@/lib/billing/session-payment-types";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
-import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled } from "@/lib/billing/visit-payments";
+import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled, visitCopay } from "@/lib/billing/visit-payments";
 import {
   commandNote, parseDollarsToCents, visitBalance, type CommandNote, type ExternalMethod, type VisitBalance, type VisitLedger,
 } from "@/lib/billing/visit-payments-core";
@@ -39,14 +39,14 @@ async function finish(studioId: string, appointmentId: string, code: string, id:
 
 const refuse = (code: string): SplitActionResult => ({ ok: false, code, note: commandNote(code), state: null });
 
-export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null }> {
+export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null; insurance?: { copayCents: number | null } | null }> {
   const who = await owner();
   if (!who || !UUID.test(appointmentId)) return { enabled: false, state: null };
-  const enabled = await splitPaymentsEnabled(who.studioId);
+  const enabled = await splitPaymentsEnabled(who.studioId, appointmentId);
   const load = await loadVisitLedger(who.studioId, appointmentId);
   const state = load.ok ? { ledger: load.ledger, balance: visitBalance(load.ledger) } : null;
   if (!enabled && !state?.ledger.bill) return { enabled: false, state: null };
-  return { enabled, state };
+  return { enabled, state, insurance: enabled ? await visitCopay(who.studioId, appointmentId) : null };
 }
 
 // Constraint: a payment sends the balance its screen showed, so an outdated second device takes nothing.
@@ -204,7 +204,7 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const load = await loadVisitLedger(who.studioId, appointmentId);
   if (!load.ok) return splitFail(who.studioId, appointmentId, "unavailable");
   if (!load.ledger.bill?.opening) {
-    const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
+    const splitSwitch = await readSplitPaymentsSwitch(who.studioId, appointmentId);
     if (splitSwitch !== "on") return splitFail(who.studioId, appointmentId, splitSwitch === "off" ? "split_payments_off" : "unavailable");
   }
   if (!load.ledger.bill || (load.ledger.bill.unsaved && str(formData.get("balance_cents")) === "")) return splitFail(who.studioId, appointmentId, "no_bill");
@@ -283,7 +283,7 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
   if (row.data.status === "failed") return { outcome: "failed", message: "The card was not charged.", state: await after() };
 
   if (row.data.status !== "pending_stripe") {
-    const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
+    const splitSwitch = await readSplitPaymentsSwitch(who.studioId, appointmentId);
     if (splitSwitch !== "on") {
       const state = await after();
       if (!state?.ledger.bill?.opening) {
