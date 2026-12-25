@@ -43,7 +43,7 @@ describe("the public policy names what Hone does", () => {
   });
 
   it("keeps the versions of November 22, 2026 readable", () => {
-    for (const old of [words(OldPrivacy), words(OldTerms)]) expect(old).toContain("Last updated November 22, 2026");
+    for (const old of [words(OldPrivacy), words(OldTerms)]) expect(old).toMatch(/Last updated:? November 22, 2026/);
     expect(PRIVACY).toContain("We corrected this policy on");
     expect(TERMS).toContain("We corrected facts in these Terms on");
   });
