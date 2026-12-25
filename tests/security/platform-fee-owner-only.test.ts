@@ -36,6 +36,7 @@ describe("who can meet the platform fee", () => {
       "lib/admin/business/card-volume.ts",
       "lib/admin/business/definitions.ts",
       "lib/admin/business/sample.ts",
+      "lib/admin/business/studio-revenue.ts",
       "lib/admin/business/transactions.ts",
       "lib/admin/issues.ts",
       "lib/admin/platform-fee.ts",

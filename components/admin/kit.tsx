@@ -132,6 +132,14 @@ export const TH = "admin-mono whitespace-nowrap border-b border-line py-2.5 pr-3
 export const TD = "border-b border-line py-2.5 pr-3 leading-6 sm:pr-4 last:pr-0.5";
 export const NUM = "admin-mono text-right text-sm sm:text-base";
 
+export function PhoneFacts({ facts }: { facts: readonly (readonly [string, ReactNode])[] }) {
+  return (
+    <dl className="mt-1 grid grid-cols-[minmax(0,1fr)_auto] gap-x-3 text-sm font-normal leading-6 sm:hidden">
+      {facts.map(([name, value]) => <div key={name} className="contents"><dt className="text-fg-muted">{name}</dt><dd className="admin-mono m-0 text-right">{value}</dd></div>)}
+    </dl>
+  );
+}
+
 export function Pager({ page, pages, href, label }: { page: number; pages: number; href: (page: number) => string; label: string }) {
   if (pages < 2) return null;
   const step = (to: number, text: string) => (to < 1 || to > pages ? <span className="min-w-24" /> : <Link href={href(to)} className={actionClass("light", "px-5")}>{text}</Link>);

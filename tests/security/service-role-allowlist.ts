@@ -793,8 +793,8 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/admin/studios/page.tsx",
-    purpose: "Operator-only studio directory: the last sign-in of the studios on the shown page.",
-    why: "No practitioner session; gated by the platform admin check. It reads sign-in times of staff accounts only, never a client.",
+    purpose: "Operator-only studio directory: the last sign-in of the studios on the shown page. Sorted by money, it also shows what each studio paid Hone.",
+    why: "No practitioner session; gated by the platform admin check. It reads sign-in times of staff accounts only, never a client. The money comes through the Admin book read, which holds only amounts paid to Hone.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

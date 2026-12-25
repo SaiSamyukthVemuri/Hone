@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { FormattedDateTime } from "@/components/formatted-date-time";
-import { amountOf, currenciesOf, historyUnknown, notCompared, revenueOf, type Book, type Figure } from "@/lib/admin/business/definitions";
+import { amountOf, currenciesOf, historyUnknown, missingOf, notCompared, revenueOf, type Book, type Figure } from "@/lib/admin/business/definitions";
 import type { SampleGap } from "@/lib/admin/business/book-reads";
 import { countText, figureText, moneyText } from "@/lib/admin/business/format";
 import { filterQuery, REPORT_TIME_ZONE, type Filters } from "@/lib/admin/business/period";
@@ -23,10 +23,10 @@ export function BookState({ book, sampleGap, compare, loadSample }: { book: Book
 
 // Constraint: money in another currency is named beside the figures, never inside them.
 export function OtherCurrencies({ book, filters, path }: { book: Book; filters: Filters; path: string }) {
-  const others = currenciesOf(book).filter((c) => c !== filters.currency).map((c) => [c, amountOf(revenueOf(book, filters.period, c).total.net)] as const).filter(([, cents]) => cents !== null && cents !== 0);
-  return others.map(([c, cents]) => (
+  const others = currenciesOf(book).filter((c) => c !== filters.currency).map((c) => [c, revenueOf(book, filters.period, c).total.net] as const).filter(([, net]) => net.state === "unknown" || (net.state !== "failed" && net.amount !== 0));
+  return others.map(([c, net]) => (
     <p key={c} className="mt-3 flex flex-wrap items-center gap-x-3 text-sm text-fg-muted">
-      <span>Hone also collected {moneyText(cents!)} {c} in this period. It is in no {filters.currency} amount on this page.</span>
+      <span>{net.state === "unknown" ? `Hone also has money in ${c} in this period, but how much is not known.` : `Hone also collected ${moneyText(amountOf(net)!)} ${c} in this period.`} It is in no {filters.currency} amount on this page.</span>
       <ArrowLink href={path + filterQuery({ ...filters, currency: c })}>Show {c}</ArrowLink>
     </p>
   ));
@@ -38,15 +38,16 @@ export function Compared({ book, compare }: { book: Book; compare: ReactNode }) 
   return <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3"><p>Compared with Stripe <FormattedDateTime iso={book.compared.at} timeZone={REPORT_TIME_ZONE} />.</p>{compare}</div>;
 }
 
-const known = (figure: Figure, book: Book) => !(notCompared(book) && figure.state !== "failed" && figure.amount === 0);
+const known = (figure: Figure, book: Book) => !(notCompared(book) && amountOf(figure) === 0);
 export const NOT_CONFIRMED = "Not confirmed with Stripe yet";
 export const historyNote = (book: Book) => (book.unread.includes("subscriptions") ? "Could not be read" : NOT_CONFIRMED);
 export const usersNote = (book: Book): { note: string; tone: InkTone } => (book.people && historyUnknown(book) && !book.unread.includes("subscriptions") ? { note: NOT_CONFIRMED, tone: "muted" } : { note: "Could not be read", tone: "bad" });
-export const canDraw = (figure: Figure, book: Book) => figure.state !== "failed" && known(figure, book);
+export const canDraw = (figure: Figure, book: Book) => amountOf(figure) !== null && known(figure, book);
 export const moneyValue = (figure: Figure, book: Book, text: (f: Figure) => string = figureText) => (known(figure, book) ? text(figure) : "Unknown");
 export function noteOf(figure: Figure, book: Book, note: string, tone: InkTone = "muted"): { note: string; tone: InkTone } {
   if (figure.state === "failed") return { note: "Could not be read", tone: "bad" };
-  if (figure.state === "incomplete") return { note: `${countText(figure.missing, "record")} not complete`, tone: "warn" };
+  if (missingOf(figure) > 0) return { note: `${countText(missingOf(figure), "record")} not complete`, tone: "warn" };
   return known(figure, book) ? { note, tone } : { note: NOT_CONFIRMED, tone: "muted" };
 }
+export const NotComplete = ({ figure }: { figure: Figure }) => (figure.state === "incomplete" ? <span className="block font-sans text-xs font-normal leading-5 text-warning-fg">Not complete</span> : null);
 export const MODE_FACT: Record<Book["mode"], string | null> = { live: null, test: "Stripe test money", sample: null };

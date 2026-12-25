@@ -1,54 +1,57 @@
 import { matches, readSort, sortKey, sortStudios, type SortBy, type SortKey } from "../studio-find";
-import { entriesIn, notCompared, signedNet, standingAt, type Book, type MoneyEntry } from "./definitions";
+import { amountOf, entriesIn, netOf, notCompared, standingAt, type Book, type Figure, type MoneyEntry } from "./definitions";
 import { one, type Filters, type RawParams } from "./period";
 
-export type StudioSum = { subscription: number; fees: number; total: number; missing: number };
+export type StudioSum = { subscription: Figure; fees: Figure; total: Figure };
 // Constraint: "complete" is the only state in which zero means that nothing was paid.
 export type StudioHistory = "complete" | "partial" | "unknown";
+// Constraint: dates and tenure count every currency. "plan" is set when the plan is paid in another.
 export type StudioRevenue = {
   id: string | null; name: string; currency: string; addedAt: string | null; lastActivityAt: string | null | "unknown";
   period: StudioSum; lifetime: StudioSum; firstPaidAt: string | null; lastPaidAt: string | null; tenureDays: number | null; history: StudioHistory;
+  plan: { currency: string; ended: boolean } | null;
 };
 
-function sumOf(entries: readonly MoneyEntry[]): StudioSum {
-  const sum = { subscription: 0, fees: 0, total: 0, missing: 0 };
-  for (const e of entries) {
-    const net = signedNet(e) ?? 0;
-    sum[e.source === "subscription" ? "subscription" : "fees"] += net;
-    sum.total += net;
-    if (e.taxCents === null || !e.settled) sum.missing += 1;
-  }
-  return sum;
-}
+const sumOf = (book: Book, entries: readonly MoneyEntry[]): StudioSum => ({
+  subscription: netOf(book, entries.filter((e) => e.source === "subscription")), fees: netOf(book, entries.filter((e) => e.source === "platform_fee")), total: netOf(book, entries),
+});
 
 export function revenueByStudio(book: Book, { period, currency }: Filters): StudioRevenue[] {
   const now = Date.parse(book.now);
   const standing = standingAt(book, now + 1);
   const studios = new Map(book.studios.map((s) => [s.id, s]));
   const ever = Map.groupBy(book.entries.filter((e) => e.currency === currency), (e) => e.studioId);
+  const plans = Map.groupBy(book.entries.filter((e) => e.source === "subscription" && e.kind === "payment" && e.totalCents > 0), (e) => e.studioId);
   const inPeriod = Map.groupBy(entriesIn(book, period, currency), (e) => e.studioId);
   const subscribed = [...standing.values()].filter((c) => c.currency === currency && c.state !== "ended" && c.monthlyCents !== 0 && studios.has(c.studioId)).map((c) => c.studioId);
   return [...new Set([...ever.keys(), ...subscribed])].map((id): StudioRevenue => {
     const studio = id === null ? undefined : studios.get(id);
     const own = ever.get(id) ?? [];
     const change = id === null ? undefined : standing.get(id);
-    const paid = own.filter((e) => e.source === "subscription" && e.kind === "payment" && e.totalCents > 0).map((e) => e.at).sort();
-    const first = paid[0] ?? null;
+    const payments = (plans.get(id) ?? []).toSorted((a, b) => a.at.localeCompare(b.at));
+    const paidHere = payments.some((e) => e.currency === currency);
+    const first = payments[0]?.at ?? null;
+    const runs = change && change.state !== "ended" && change.monthlyCents !== 0;
+    const planCurrency = runs ? change.currency : payments.at(-1)?.currency ?? currency;
     const until = change?.state === "ended" ? Date.parse(change.at) : now;
     const used = (book.people ?? []).filter((p) => p.studioId === id).map((p) => p.lastUsedAt).filter((at) => at !== null).sort().at(-1) ?? null;
-    const paysWithoutRecord = paid.length === 0 && change?.state === "active" && change.monthlyCents !== 0;
+    const paysWithoutRecord = !paidHere && change?.currency === currency && change.state === "active" && change.monthlyCents !== 0;
     return {
       id, name: studio?.name ?? "Removed studio", currency, addedAt: studio?.createdAt ?? null,
       lastActivityAt: !studio ? "unknown" : studio.lastActivityAt !== undefined ? studio.lastActivityAt : book.people ? used : "unknown",
-      period: sumOf(inPeriod.get(id) ?? []), lifetime: sumOf(own), firstPaidAt: first, lastPaidAt: paid.at(-1) ?? null,
+      period: sumOf(book, inPeriod.get(id) ?? []), lifetime: sumOf(book, own), firstPaidAt: first, lastPaidAt: payments.at(-1)?.at ?? null,
       tenureDays: first === null || id === null ? null : Math.max(0, Math.floor((until - Date.parse(first)) / 86_400_000)),
-      history: notCompared(book) || book.unread.length > 0 ? (paid.length > 0 ? "partial" : "unknown") : paysWithoutRecord ? "partial" : "complete",
+      history: notCompared(book) || book.unread.length > 0 ? (paidHere ? "partial" : "unknown") : paysWithoutRecord ? "partial" : "complete",
+      plan: planCurrency === currency ? null : { currency: planCurrency, ended: !runs },
     };
   });
 }
 
 // Constraint: null when zero would be a guess.
-export const knownAmount = (row: StudioRevenue, cents: number): number | null => (cents === 0 && row.history !== "complete" ? null : cents);
+export function knownAmount({ history }: Pick<StudioRevenue, "history">, figure: Figure): number | null {
+  const cents = amountOf(figure);
+  return cents === 0 && history !== "complete" ? null : cents;
+}
 
 export const REVENUE_SORTS = ["total", "lifetime", "subscription", "fees", "paid", "tenure", "activity", "added", "name"] as const satisfies readonly SortKey[];
 type RevenueSort = (typeof REVENUE_SORTS)[number];

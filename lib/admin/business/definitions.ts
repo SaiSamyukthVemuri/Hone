@@ -50,8 +50,12 @@ export const notCompared = (book: Pick<Book, "mode" | "compared">) => book.mode 
 // Constraint: an empty history that was never compared with Stripe does not say who pays. Never count it.
 export const historyUnknown = (book: Pick<Book, "mode" | "compared" | "changes" | "unread">) => book.unread.includes("subscriptions") || (notCompared(book) && book.changes.length === 0);
 
-export type Figure = { state: "value"; amount: number } | { state: "incomplete"; amount: number; missing: number } | { state: "failed" };
-export const amountOf = (f: Figure): number | null => (f.state === "failed" ? null : f.amount);
+// Constraint: with nothing known behind it a figure is "unknown", never zero.
+export type Figure = { state: "value"; amount: number } | { state: "incomplete"; amount: number; missing: number } | { state: "unknown"; missing: number } | { state: "failed" };
+export const amountOf = (f: Figure): number | null => (f.state === "failed" || f.state === "unknown" ? null : f.amount);
+export const missingOf = (f: Figure): number => (f.state === "incomplete" || f.state === "unknown" ? f.missing : 0);
+const figureOf = (amount: number, known: number, missing: number): Figure =>
+  missing === 0 ? { state: "value", amount } : known === 0 ? { state: "unknown", missing } : { state: "incomplete", amount, missing };
 
 const SIGN: Record<MoneyKind, 1 | -1> = { payment: 1, refund_failed: 1, dispute_won: 1, refund: -1, dispute: -1 };
 export const isReturn = (e: MoneyEntry) => e.kind !== "payment";
@@ -67,14 +71,18 @@ export function entriesIn(book: Pick<Book, "entries">, range: DayRange, currency
 function sum(book: Pick<Book, "unread">, entries: readonly MoneyEntry[], pick: (e: MoneyEntry) => number | null, unsettledCounts = true): Figure {
   if (book.unread.includes("money")) return { state: "failed" };
   let amount = 0;
+  let known = 0;
   let missing = 0;
   for (const e of entries) {
     const part = pick(e);
     if (part === null || (unsettledCounts && !e.settled)) missing += 1;
-    amount += part ?? 0;
+    if (part === null) continue;
+    known += 1;
+    amount += part;
   }
-  return missing > 0 ? { state: "incomplete", amount, missing } : { state: "value", amount };
+  return figureOf(amount, known, missing);
 }
+export const netOf = (book: Pick<Book, "unread">, entries: readonly MoneyEntry[]): Figure => sum(book, entries, signedNet);
 
 export type SourceLine = { collected: Figure; returned: Figure; net: Figure };
 export type Revenue = { total: SourceLine; subscription: SourceLine; fees: SourceLine };
@@ -83,7 +91,7 @@ export function revenueOf(book: Book, range: DayRange, currency: string): Revenu
   const all = entriesIn(book, range, currency);
   const line = (list: MoneyEntry[]): SourceLine => ({
     collected: sum(book, list.filter((e) => !isReturn(e)), signedNet, false),
-    returned: sum(book, list, (e) => (isReturn(e) ? signedNet(e) : 0)),
+    returned: sum(book, list, (e) => (isReturn(e) ? signedNet(e) : e.settled ? 0 : null)),
     net: sum(book, list, signedNet),
   });
   return { total: line(all), subscription: line(all.filter((e) => e.source === "subscription")), fees: line(all.filter((e) => e.source === "platform_fee")) };
@@ -133,7 +141,7 @@ export function recurringOf(book: Book, at: Standing, currency: string): Recurri
   }
   const ending = paying.filter((c) => c.endsAt).length;
   return {
-    figure: book.unread.includes("subscriptions") ? { state: "failed" } : missing > 0 ? { state: "incomplete", amount, missing } : { state: "value", amount },
+    figure: book.unread.includes("subscriptions") ? { state: "failed" } : figureOf(amount, own.length - missing, missing),
     paying: paying.length, inCurrency: own.length, renewing: paying.length - ending, ending, rates: [...rates.values()].sort((a, b) => b.cents - a.cents),
   };
 }
@@ -158,7 +166,7 @@ export function movementOf(book: Pick<Book, "changes">, range: DayRange): Moveme
 
 export const SUBSCRIPTION_GROUPS = ["paying", "renewing", "ending", "left", "past_due", "paused", "free", "trial", "grandfathered", "canceled", "internal"] as const;
 export type SubscriptionGroup = (typeof SUBSCRIPTION_GROUPS)[number];
-export type SubscriptionRow = { studio: BookStudio; change: SubscriptionChange | null; groups: SubscriptionGroup[] };
+export type SubscriptionRow = { studio: BookStudio; change: SubscriptionChange | null; groups: SubscriptionGroup[]; removed?: true };
 export function subscriptionRows(book: Book, at: Standing): SubscriptionRow[] {
   return book.studios.flatMap((studio): SubscriptionRow[] => {
     const change = at.get(studio.id) ?? null;

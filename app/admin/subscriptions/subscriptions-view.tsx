@@ -7,7 +7,7 @@ import { eligibleOf, historyUnknown, movementOf, recurringOf, standingAt, subscr
 import type { SampleGap } from "@/lib/admin/business/book-reads";
 import { countText, moneyText, percentText } from "@/lib/admin/business/format";
 import { dayOf, endOfDay, filterQuery, fullDay, shortDay, shortMonth, type Filters } from "@/lib/admin/business/period";
-import { GROUP_NAME, monthlyOf, nextDate, planName, renewalOf, subscriptionList, type SubscriptionQuery } from "@/lib/admin/business/subscription-list";
+import { GROUP_NAME, monthlyOf, nextDate, planName, renewalOf, studioWord, subscriptionList, type SubscriptionQuery } from "@/lib/admin/business/subscription-list";
 import { PAGE_ROWS } from "@/lib/admin/business/transactions";
 import { stripePage } from "@/lib/admin/stripe-page";
 import { MoreGroups } from "./more-groups";
@@ -101,9 +101,10 @@ export function SubscriptionsView({ book, sampleGap, filters, query, controls, c
                   return (
                     <tr key={row.studio.id} className="group/row relative">
                       <th scope="row" className={cx(TD, "w-[29.8%] py-[0.96875rem] text-left text-base font-bold")}>
-                        <Link href={sample ? "/admin/revenue" + filterQuery(filters, { q: row.studio.name }) + "#transactions" : "/admin/studios/" + row.studio.id} className={cx("rounded-sm after:absolute after:inset-0 group-hover/row:text-success-fg", FOCUS_RING)}>
+                        {row.removed ? row.studio.name : <Link href={sample ? "/admin/revenue" + filterQuery(filters, { q: row.studio.name }) + "#transactions" : "/admin/studios/" + row.studio.id} className={cx("rounded-sm after:absolute after:inset-0 group-hover/row:text-success-fg", FOCUS_RING)}>
                           {row.studio.name}<span aria-hidden="true" className="ml-2.5 opacity-0 group-hover/row:opacity-100">→</span>
-                        </Link>
+                        </Link>}
+                        {studioWord(row) ? <span className="block text-sm font-normal text-fg-muted">{studioWord(row)}</span> : null}
                       </th>
                       <td className={cx(TD, "whitespace-nowrap")}>{planName(row)}</td>
                       <td className={cx(TD, NUM)}>{cents === null ? "Unknown" : moneyText(cents) + (priced === currency ? "" : " " + priced)}</td>
