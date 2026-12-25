@@ -123,7 +123,15 @@ const RULES = [
     pattern: /customers\.create/g,
     allowlist: [
       "lib/stripe/setup-intent.ts",
+      "lib/subscriptions/billing-client.ts",
     ],
+    exactly: 2,
+    stripComments: true,
+  },
+  {
+    name: "testClocks.create",
+    pattern: /\btestClocks\.create\b/g,
+    allowlist: ["lib/subscriptions/billing-client.ts"],
     exactly: 1,
     stripComments: true,
   },
@@ -348,6 +356,7 @@ const CLASSIFIED_WRITE_PATTERNS = [
   /charges\.create/,
   /checkout\.sessions\.create/,
   /^stripe\.billingPortal\.sessions\.create$/,
+  /^stripe\.testHelpers\.testClocks\.create$/,
   /customers\.create/,
   /setupIntents\.create/,
   /accounts\.createLoginLink/,

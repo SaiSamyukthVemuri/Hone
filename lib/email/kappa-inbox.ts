@@ -11,8 +11,10 @@ const onKappa = () =>
   process.env.VERCEL_PROJECT_ID === "prj_9hobrfstLFazRbAr1sGHsfiJLlZl" &&
   process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") === "https://ilchljxdcmizltvnjptz.supabase.co";
 
-// Security: the only real email Kappa sends: a "[Test]" subscription email to the one inbox its owner approved.
-export function isSubscriptionTestMail(to: string | string[], subject: string): boolean {
+// Security: Kappa's only real email: a "[Test]" one to its approved inbox, from its production deployment alone.
+export function isSubscriptionTestMail(message: { to: string | string[]; subject: string }): boolean {
+  const { to, subject } = message;
+  if (process.env.VERCEL !== "1" || process.env.VERCEL_ENV !== "production" || "cc" in message || "bcc" in message) return false;
   const inbox = (process.env.HONE_BILLING_TEST_RECIPIENT ?? "").trim().toLowerCase();
   const only = Array.isArray(to) ? (to.length === 1 ? to[0] : "") : to;
   return onKappa() && inbox !== "" && only.trim().toLowerCase() === inbox && subject.startsWith("[Test] ") &&

@@ -36,7 +36,7 @@ export async function sendDueNotices(to: NoticeReceiver, limit: number, purchase
         ? db.rpc("claim_hone_owner_subscription_notice", {})
         : db.rpc("claim_hone_subscription_notice", { p_recipient: to.recipient });
     };
-    const transport = getResendTransport();
+    const transport = getResendTransport("subscription");
     if (!transport) throw new Error("Mail unavailable");
     const origin = getRequiredAppOrigin();
     for (let count = 0; count < limit; count++) {

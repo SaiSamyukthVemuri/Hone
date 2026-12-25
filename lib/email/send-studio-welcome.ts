@@ -159,7 +159,7 @@ export function studioWelcomeDeps(
   admin: { rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: unknown }> },
   origin: string,
 ): StudioWelcomeDeps {
-  return { rpc: (fn, args) => admin.rpc(fn, args), transport: getResendTransport(), origin, testInbox: process.env.HONE_BILLING_TEST_RECIPIENT, fake: isE2eFakeResendEnabled() };
+  return { rpc: (fn, args) => admin.rpc(fn, args), transport: getResendTransport("subscription"), origin, testInbox: process.env.HONE_BILLING_TEST_RECIPIENT, fake: isE2eFakeResendEnabled() };
 }
 
 export async function drainStudioWelcomes(deps: StudioWelcomeDeps, max = 10): Promise<number> {

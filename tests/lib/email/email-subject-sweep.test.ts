@@ -211,6 +211,7 @@ const DECISIONS: Record<string, Decision[]> = {
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],
 };
 const SEND_SITES: Record<string, string[] | { inline: string }> = {
+  "lib/email/client.ts": { inline: "transport wrapper of the test site: sends what its callers built" },
   "lib/email/send-appointment.ts": [
     "buildClientConfirmationEmail", "buildPractitionerNotificationEmail", "buildCancellationEmail",
     "build24hReminderEmail", "build2hReminderEmail", "buildIntakeReminderEmail", "buildNoShowFollowupEmail",
