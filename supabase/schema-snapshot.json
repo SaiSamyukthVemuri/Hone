@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 402,
-    "last": "0632_studio_access_controls.sql",
-    "sha256": "d549a78cf580c469fad729eb1db26d02e9e6595fc15df93fb7b04ca2e21981c0"
+    "count": 403,
+    "last": "0633_paid_offers.sql",
+    "sha256": "cdc42974112e592c0a09266798dc7d357a53a4488d0d84bf029fe96827119f98"
   },
   "public": {
     "tables": [
@@ -77,6 +77,7 @@
       "hone_invoice_tax_reviews",
       "hone_money_entries",
       "hone_money_syncs",
+      "hone_offer_prices",
       "hone_renewal_invoices",
       "hone_sample_rows",
       "hone_signup_attempts",
@@ -262,6 +263,7 @@
       "_touch_manual_fee_charge_attempts_updated_at",
       "_whole_session_copy_fingerprint",
       "_whole_session_copy_source_id",
+      "accept_current_offer",
       "accept_studio_offer",
       "accept_studio_platform_fee",
       "ack_client_id_photo_object_deletion",
@@ -589,6 +591,7 @@
       "guard_sterile_item_used_up_writer",
       "guard_treatment_reading_history_immutable",
       "handle_new_user",
+      "hone_accepted_offer",
       "hone_access_ending",
       "hone_access_endings_guard",
       "hone_add_agreement",
@@ -612,6 +615,7 @@
       "hone_invoices_without_tax",
       "hone_lock_owner_signup",
       "hone_lock_studio_plan",
+      "hone_offer_price",
       "hone_offer_to_owner",
       "hone_owe_booking_page_review",
       "hone_owner_signup_state",
@@ -704,6 +708,7 @@
       "my_hone_billing_status",
       "my_hone_solo_impact",
       "my_hone_team_seats",
+      "my_new_offer",
       "my_pending_invitation",
       "my_pending_invitations",
       "my_studio_offers",
@@ -720,8 +725,10 @@
       "new_client_waitlist_invitations_server_timestamps",
       "new_client_waitlist_resolve_owner",
       "note_chart_edited_after_completion",
+      "note_offer_price",
       "note_sms_send_destination",
       "note_studio_owner_activation",
+      "offer_to_current_owner",
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
@@ -1191,6 +1198,7 @@
       "whole_session_copy_source_descriptor",
       "withdraw_access_ending",
       "withdraw_client_id_photo_consent",
+      "withdraw_current_offer",
       "withdraw_studio_invitation",
       "withdraw_studio_tax",
       "write_appointment_audit",
