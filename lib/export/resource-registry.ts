@@ -1459,6 +1459,78 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "Cash, e-transfer and other transfer payments recorded against a visit (migration 0393), including transfers still pending confirmation and voided ones. Customer-owned financial truth with a free-text note. NOT included in this CSV export yet: field review first (the note field, and pending and voided rows).",
   },
+  commission_settings: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Whether a studio tracks practitioner commissions, from which day, its pay period, and whether practitioners see their own earnings (migration 0620). Customer-owned configuration with no free text. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_agreements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Each version of a commission agreement (migration 0620): who it is for, its dates and rates. Insert-only. It shows what a colleague is paid. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  visit_contribution_sets: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The owner's answer to who worked on a visit and how its payment is split (migration 0620), with a free-text reason. Insert-only. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  visit_contributions: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Each person in a visit_contribution_sets row with minutes or share (migration 0620). Exported together with its set. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_statements: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Final commission statements (migration 0620): person, period and totals. Insert-only. The owner downloads these from Business > Commissions today. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_statement_lines: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "The lines frozen in each commission statement (migration 0620), with how each amount was worked out. The owner downloads these from Business > Commissions today. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_adjustments: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "Bonuses and corrections the owner added (migration 0620), with a free-text reason. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_payments: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 1,
+    fieldReviewRequired: true,
+    reason:
+      "When the owner marked a commission statement as paid outside Hone (migration 0620), with a free-text reason when undone. No bank details. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
+  commission_events: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "Who changed commission records and when (migration 0620). Codes and ids only. NOT included in this CSV export yet: practitioner pay needs a field review first.",
+  },
   payment_refund_reviews: {
     kind: "pending",
     ticket: "TRUTH-01B",

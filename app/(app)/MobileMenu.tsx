@@ -13,7 +13,7 @@ import { SignOutFlightReporter } from "./SignOutFlightReporter";
 import { useGettingStartedCompleteOnOpen } from "./use-getting-started-complete";
 import { Presence } from "@/components/motion/presence";
 import { cx, NAV_ROW_FEEDBACK, PRESS_TRANSITION } from "@/components/ui/control-base";
-import { BUSINESS_MENU_ITEMS, BUSINESS_MENU_LABEL, OUTSTANDING_MENU_ITEM } from "@/lib/nav/business-menu";
+import { businessMenuItems, BUSINESS_MENU_LABEL, MY_EARNINGS_ITEM, type CommissionLink } from "@/lib/nav/business-menu";
 import { spinnerClasses } from "@/components/ui/spinner";
 import { isCurrentSection, NAV_LINK_CURRENT, type NavMatch } from "./PrimaryNavLink";
 
@@ -25,6 +25,7 @@ export function MobileMenu({
   canSwitchStudio,
   showWaitlist = false,
   showOutstanding = false,
+  commissions = null,
 }: {
   admin: boolean;
   displayName: string;
@@ -33,6 +34,7 @@ export function MobileMenu({
   canSwitchStudio: boolean;
   showWaitlist?: boolean;
   showOutstanding?: boolean;
+  commissions?: CommissionLink;
 }) {
   const [open, setOpen] = useState(false);
   const setupComplete = useGettingStartedCompleteOnOpen(open, role === "owner");
@@ -239,6 +241,7 @@ export function MobileMenu({
               { href: "/calendar", label: "Calendar" },
               ...(showWaitlist ? [{ href: WAITLIST_PATH, label: "Waitlist" }] : []),
               { href: "/records", label: "Records" },
+              ...(commissions === "own" ? [MY_EARNINGS_ITEM] : []),
             ].map((item) => workItem(item, false))}
 
             {role === "owner" && (
@@ -250,8 +253,7 @@ export function MobileMenu({
                 >
                   {BUSINESS_MENU_LABEL}
                 </span>
-                {BUSINESS_MENU_ITEMS.map((item) => workItem(item, true))}
-                {showOutstanding && workItem(OUTSTANDING_MENU_ITEM, true)}
+                {businessMenuItems(commissions === "studio", showOutstanding).map((item) => workItem(item, true))}
               </div>
             )}
             <div className="mt-0.5 flex flex-col gap-0.5 border-t border-neutral-200 pt-1 dark:border-neutral-800">

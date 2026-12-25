@@ -236,5 +236,13 @@ describe("rollback", () => {
           insert into public.platform_rollouts (key) values ('${key}') on conflict do nothing;`);
       }
     }
+    const hasCommissions = Boolean((await adminQuery(`select to_regclass('public.commission_settings') as t`)).rows[0].t);
+    if (hasCommissions) {
+      const { d } = (await adminQuery(`select pg_get_constraintdef(oid) as d from pg_constraint where conname = 'platform_rollouts_key_check'`)).rows[0];
+      const keyList = [...String(d).matchAll(/'([a-z0-9_]+)'/g)].map((m) => `'${m[1]}'`).concat("'commissions'").join(", ");
+      await adminQuery(`alter table public.platform_rollouts drop constraint platform_rollouts_key_check;
+        alter table public.platform_rollouts add constraint platform_rollouts_key_check check (key in (${keyList}));
+        insert into public.platform_rollouts (key) values ('commissions');`);
+    }
   });
 });
