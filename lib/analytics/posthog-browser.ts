@@ -20,6 +20,8 @@ export function startPostHog(): Promise<void> {
       capture_exceptions: false,
       capture_heatmaps: false,
       capture_performance: false,
+      // Security: no queue. It holds events for seconds and would send them after a withdrawn yes.
+      request_batching: false,
       capture_pageview: true,
       capture_pageleave: true,
       autocapture: {
