@@ -16,7 +16,7 @@ import { useDialogKeyboard } from "@/components/use-dialog-keyboard";
 import { useReturnFocus } from "@/components/use-return-focus";
 import { PortraitControl } from "./PortraitControl";
 import { CaptureStageControl } from "./CaptureStageControl";
-import { PhotoUploadForm, photoSessionDateLabel, type SessionAttachOption } from "./PhotoUploadForm";
+import { PhotoUploadForm, usePhotoSessionDateLabel, type SessionAttachOption } from "./PhotoUploadForm";
 import { GridPhoto } from "./GridPhoto";
 import { formatStudioDate } from "@/lib/clients/last-visit";
 import { PhotoCardEdit, PhotoDetailsEditor } from "./PhotoDetailsEditor";
@@ -81,6 +81,7 @@ export function TreatmentImagesManager({
   portraitImageId?: string | null;
   portraitEnabled?: boolean;
 }) {
+  const photoSessionDateLabel = usePhotoSessionDateLabel();
   const [modal, setModal] = useState<Row | null>(null);
   const [preview, setPreview] = useState<PhotoPreviewState | null>(null);
   const previewOpener = useRef<HTMLElement | null>(null);

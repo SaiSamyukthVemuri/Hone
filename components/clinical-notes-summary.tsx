@@ -7,6 +7,7 @@ import type {
   ClinicalNoteWithAuthor,
 } from "@/lib/types/database";
 import { authorLabel } from "@/lib/attribution";
+import { formatClinicalDate } from "@/lib/clinical-notes/clinical-date";
 
 type KindSummary = { latest: ClinicalNoteWithAuthor | null; total: number };
 
@@ -14,16 +15,6 @@ const KIND_LABEL: Record<ClinicalNoteKind, string> = {
   consultation: "Consultation notes",
   skin_hair_analysis: "Skin & hair analysis",
 };
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
 
 export function ClinicalNotesSummary({
   clientId,
@@ -61,7 +52,7 @@ export function ClinicalNotesSummary({
               </span>
               {data.latest && (
                 <span className="text-[11px] text-neutral-500">
-                  {formatDate(data.latest.occurred_at)}
+                  {formatClinicalDate(data.latest.occurred_at)}
                   {` · ${authorLabel(data.latest.author_name)}`}
                 </span>
               )}

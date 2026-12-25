@@ -4,6 +4,8 @@ import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { getClientById } from "@/lib/supabase/queries";
 import { clientDisplayName } from "@/lib/clients/identity";
+import { formatInZone } from "@/lib/booking/tz";
+import { formatClinicalDate } from "@/lib/clinical-notes/clinical-date";
 import { getClinicalNotesForExport } from "@/lib/clinical-notes/queries";
 import type { ClinicalNoteKind, ClinicalNoteWithAuthor } from "@/lib/types/database";
 import { PrintButton } from "./print-button";
@@ -14,16 +16,6 @@ const KIND_LABEL: Record<ClinicalNoteKind, string> = {
   consultation: "Consultation notes",
   skin_hair_analysis: "Skin & hair analysis",
 };
-
-function formatDate(iso: string): string {
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return "";
-  return d.toLocaleDateString(undefined, {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
-}
 
 function sortNewestFirst(
   notes: ClinicalNoteWithAuthor[],
@@ -61,7 +53,7 @@ export default async function ClinicalNotesPrintPage({
         <div className="flex flex-col gap-1">
           <h1 className="min-w-0 [overflow-wrap:anywhere] text-lg font-semibold">Clinical notes: {clientDisplayName(client)}</h1>
           <p className="text-xs text-neutral-500">
-            {studio.name} · exported {formatDate(new Date().toISOString())}
+            {studio.name} · exported {formatInZone(new Date(), studio.timezone, "en-US", { year: "numeric", month: "long", day: "numeric" })}
           </p>
         </div>
         <div className="flex items-center gap-3 print:hidden">
@@ -91,7 +83,7 @@ export default async function ClinicalNotesPrintPage({
                 >
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                     <span className="text-sm font-medium">
-                      {formatDate(note.occurred_at)}
+                      {formatClinicalDate(note.occurred_at, { options: { month: "long" } })}
                     </span>
                     <span className="text-[11px] text-neutral-500">
                       {note.author_name ?? "Unknown practitioner"}

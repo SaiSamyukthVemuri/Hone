@@ -2,14 +2,15 @@
 
 import { useState } from "react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { useStudioZone } from "@/components/studio-clock";
+import { formatInZone } from "@/lib/booking/tz";
 import { DRAFT_COPY, DRAFT_MAYBE_SAVED, draftMatchesSavedLabel, draftRestoredLabel, draftSavedLabel } from "@/lib/note-drafts/types";
 import type { DraftSavedElsewhere } from "@/lib/note-drafts/saved-elsewhere";
 import type { DraftState } from "@/lib/note-drafts/draft-saver";
 
-function hhmm(iso: string | null): string {
-  if (!iso) return "";
-  const d = new Date(iso);
-  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+function clockText(iso: string | null, zone: string): string {
+  const at = new Date(iso ?? NaN);
+  return Number.isNaN(at.getTime()) ? "" : formatInZone(at, zone, "en-GB", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 }
 
 export function NoteDraftsUnavailableNotice() {
@@ -45,6 +46,8 @@ export function NoteDraftStatus({
   onUseTheirs: () => void;
   onDiscard: () => void;
 }) {
+  const zone = useStudioZone() ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const hhmm = (iso: string | null) => clockText(iso, zone);
   const [confirmTheirs, setConfirmTheirs] = useState(false);
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   let line: string | null = null;
