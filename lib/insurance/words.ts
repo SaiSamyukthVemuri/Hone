@@ -19,7 +19,7 @@ export type TextField = { key: string; label: string; hint?: string; type?: "tex
 export function practiceFields(country: Country): TextField[] {
   const us = country === "US";
   return [
-    { key: "legal_name", label: "Legal business name" },
+    { key: "business_name", label: "Legal business name" },
     { key: "address", label: "Billing address", wide: true },
     { key: "phone", label: "Billing phone" },
     { key: "contact", label: "Billing contact" },

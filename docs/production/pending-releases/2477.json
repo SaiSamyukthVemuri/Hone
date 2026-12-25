@@ -1,0 +1,10 @@
+{
+  "pr": 2477,
+  "runtime": true,
+  "migrations": [
+    "supabase/migrations/0670_insurance_records.sql"
+  ],
+  "release_receipt": "01-ops/2477-release-receipt.json",
+  "deploy_before_apply": "requires_apply_first",
+  "deploy_before_apply_reason": "The insurance pages call the commands of 0670. Without them the pages stay hidden, so nothing breaks, but the owner cannot switch insurance on."
+}

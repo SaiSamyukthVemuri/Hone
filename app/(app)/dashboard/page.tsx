@@ -583,9 +583,9 @@ export default async function DashboardPage({
         </div>
       </header>
 
-      <Suspense fallback={null}><InsuranceNotice studioId={studio.id} timezone={studio.timezone} /></Suspense>
-
       <BirthdaysPlace birthdays={birthdayRows} later={birthdays} today={todayLocal} accentColor={studio.birthday_reminder_color} />
+
+      <InsuranceNotice studioId={studio.id} timezone={studio.timezone} />
 
       {practitioner.role === "practitioner" && <StaffWelcome role="practitioner" membershipId={practitioner.id} />}
 

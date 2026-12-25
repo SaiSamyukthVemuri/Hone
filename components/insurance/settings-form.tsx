@@ -70,7 +70,7 @@ export function PayerForm({ payer, onDone }: { payer?: Payer; onDone?: () => voi
   const [details, setDetails] = useState(payer?.details ?? {});
   const save = (archived: boolean) => saveInsuranceAction("payer", { id, revision: payer?.revision ?? null, data: { name, details: texts(details), archived } });
   return (
-    <SaveForm testId="payer-form" label={payer ? "Save" : "Add insurer"} onSave={() => (name.trim() === "" ? Promise.resolve({ ok: false as const, error: "Enter the insurer's name." }) : save(false))}
+    <SaveForm testId="payer-form" label={payer?.archived_at ? "Use again" : payer ? "Save" : "Add insurer"} onSave={() => (name.trim() === "" ? Promise.resolve({ ok: false as const, error: "Enter the insurer's name." }) : save(false))}
       onDone={() => { if (!payer) { setName(""); setDetails({}); setId(crypto.randomUUID()); } onDone?.(); }}
       extra={payer && !payer.archived_at ? <Button variant="quiet" onClick={() => void save(true).then((r) => { if (r.ok) window.location.reload(); })}>Stop using</Button> : undefined}>
       <FieldLabel label="Insurer" required><input value={name} maxLength={120} onChange={(e) => setName(e.target.value)} className={fieldControlClass()} /></FieldLabel>

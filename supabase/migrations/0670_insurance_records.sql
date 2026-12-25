@@ -16,8 +16,11 @@
 -- ACCESS. Owners. Practitioners only when the owner allows it, and never settings or provider numbers. Front desk: none.
 -- No role holds a write grant; the commands below are the only writers and take the person from auth.uid().
 -- With insurance off for a studio, every read returns nothing. The records stay and come back when it is turned on again.
--- AMOUNTS are whole minor units of the studio's payment currency. Insurance cannot be turned on before that currency is
--- set, so the commands that set it from history (0214, 0570) can never meet these rows; the _minor names say so.
+-- AMOUNTS are whole minor units, with the currency they were written in beside them (amounts_in). They are what a plan says,
+-- never money that moved, so the commands that read a studio's payment history (0214, 0500, 0570) do not count them; the
+-- names say so. A studio that later changes its country keeps each amount in its own currency.
+-- EDIT OR REPLACE. Editing a record corrects it, for past visits too; every version stays in insurance_history. New cover
+-- from a date is a new case that replaces the old one, and each visit keeps the case of its own day.
 -- A diagnosis is text somebody recorded, with who said it. Hone never writes one.
 begin;
 set local lock_timeout = '5s';
@@ -72,9 +75,9 @@ create table public.insurance_settings (
   enabled             boolean not null default false,
   -- Who else may see and add client insurance: nobody, or every active practitioner.
   practitioner_access boolean not null default false,
-  -- Who bills: legal_name, address, phone, contact, email, npi, tax_id, taxonomy, place_of_service.
+  -- Who bills: business_name, address, phone, contact, email, npi, tax_id, taxonomy, place_of_service.
   practice            jsonb not null default '{}'::jsonb constraint insurance_settings_practice_check check (public.insurance_texts_valid(practice,
-                        array['legal_name', 'address', 'phone', 'contact', 'email', 'npi', 'tax_id', 'taxonomy', 'place_of_service'])),
+                        array['business_name', 'address', 'phone', 'contact', 'email', 'npi', 'tax_id', 'taxonomy', 'place_of_service'])),
   -- The studio's own procedure codes, each for a service or for everything.
   codes               jsonb not null default '[]'::jsonb constraint insurance_settings_codes_check check (public.insurance_codes_valid(codes, false)),
   track_approvals     boolean not null default true,
@@ -117,6 +120,7 @@ create table public.insurance_cases (
   rank               text not null default 'primary' check (rank in ('primary', 'secondary')),
   starts_on          date,
   ends_on            date,
+  amounts_in         text not null check (amounts_in in ('cad', 'usd')),
   copay_minor        integer check (copay_minor between 0 and 200000),
   deductible_minor   integer check (deductible_minor between 0 and 100000000),
   coinsurance_bps    integer check (coinsurance_bps between 0 and 10000),
@@ -132,11 +136,12 @@ create table public.insurance_cases (
   constraint insurance_cases_dates_check check (ends_on is null or starts_on is null or ends_on >= starts_on),
   constraint insurance_cases_id_studio_key unique (id, studio_id),
   constraint insurance_cases_id_client_key unique (id, client_id, studio_id),
-  constraint insurance_cases_replaces_key unique (replaces_id),
   constraint insurance_cases_client_fk foreign key (client_id, studio_id) references public.clients (id, studio_id),
   constraint insurance_cases_payer_fk foreign key (payer_id, studio_id) references public.insurance_payers (id, studio_id),
   constraint insurance_cases_replaces_fk foreign key (replaces_id, client_id, studio_id) references public.insurance_cases (id, client_id, studio_id)
 );
+-- One replacement at a time. A mistaken one can be archived and made again.
+create unique index insurance_cases_replaces_key on public.insurance_cases (replaces_id) where archived_at is null;
 create index insurance_cases_client_idx on public.insurance_cases (studio_id, client_id);
 
 create table public.insurance_authorizations (
@@ -154,6 +159,7 @@ create table public.insurance_authorizations (
   details       jsonb not null default '{}'::jsonb constraint insurance_authorizations_details_check check (public.insurance_texts_valid(details, array['service', 'notes'])),
   archived_at   timestamptz,
   revision      integer not null default 1,
+  created_at    timestamptz not null default now(),
   updated_at    timestamptz not null default now(),
   constraint insurance_authorizations_dates_check check (ends_on is null or starts_on is null or ends_on >= starts_on),
   constraint insurance_authorizations_id_studio_key unique (id, studio_id),
@@ -205,6 +211,7 @@ create table public.insurance_documents (
   created_at        timestamptz not null default now(),
   updated_at        timestamptz not null default now(),
   constraint insurance_documents_ready_check check (state <> 'ready' or sha256 is not null),
+  constraint insurance_documents_approval_check check (authorization_id is null or case_id is not null),
   constraint insurance_documents_id_studio_key unique (id, studio_id),
   constraint insurance_documents_client_fk foreign key (client_id, studio_id) references public.clients (id, studio_id),
   constraint insurance_documents_case_fk foreign key (case_id, client_id, studio_id) references public.insurance_cases (id, client_id, studio_id),
@@ -224,6 +231,8 @@ create table public.insurance_visits (
   authorization_id   uuid,
   -- What this visit uses of the approval, when the studio states it. Empty means one visit, or the minutes on the chart.
   uses               integer check (uses between 0 and 1000),
+  -- True when a person chose it. A kept default may still take a later approval or replacement for its own day.
+  chosen             boolean not null default false,
   revision           integer not null default 1,
   updated_at         timestamptz not null default now(),
   constraint insurance_visits_case_check check ((coverage = 'insurance') = (case_id is not null) and (case_id is null) = (case_revision is null)
@@ -251,24 +260,34 @@ create table public.insurance_history (
 );
 create index insurance_history_subject_idx on public.insurance_history (studio_id, subject, subject_id, id desc);
 
+-- A save that changes nothing adds no version.
+create function public.insurance_next_version() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp
+as $$
+declare v jsonb := to_jsonb(new); o jsonb := to_jsonb(old);
+begin
+  if (v - 'updated_at') = (o - 'updated_at') then return old; end if;
+  -- A visit row follows its appointment when a booking is linked to the client's own record (0495).
+  if (v->>'studio_id') is distinct from (o->>'studio_id') or (tg_table_name <> 'insurance_visits' and (v->>'client_id') is distinct from (o->>'client_id')) then
+    raise exception '%: a record never moves to another client or studio', tg_table_name using errcode = '23514';
+  end if;
+  new.revision := old.revision + 1;
+  new.updated_at := now();
+  return new;
+end;
+$$;
+-- After the write, so a row that was proposed and not stored leaves no trace.
 create function public.insurance_keep_history() returns trigger
 language plpgsql security definer set search_path = pg_catalog, pg_temp
 as $$
 declare v jsonb := to_jsonb(new); v_actor uuid;
 begin
-  if tg_op = 'UPDATE' then
-    new.revision := old.revision + 1;
-    new.updated_at := now();
-    v := to_jsonb(new);
-    if (v->>'studio_id') is distinct from (to_jsonb(old)->>'studio_id') or (v->>'client_id') is distinct from (to_jsonb(old)->>'client_id') then
-      raise exception '%: a record never moves to another client or studio', tg_table_name using errcode = '23514';
-    end if;
-  end if;
+  if tg_op = 'UPDATE' and old is not distinct from new then return null; end if;
   select p.id into v_actor from public.practitioners p where p.studio_id = new.studio_id and p.user_id = auth.uid() and p.active limit 1;
   insert into public.insurance_history (studio_id, subject, subject_id, client_id, action, revision, actor_id, snapshot)
   values (new.studio_id, tg_table_name, coalesce(v->>'id', v->>'appointment_id', v->>'studio_id')::uuid, (v->>'client_id')::uuid,
           case tg_op when 'INSERT' then 'added' else 'changed' end, (v->>'revision')::integer, v_actor, v);
-  return new;
+  return null;
 end;
 $$;
 create function public.insurance_never_changes() returns trigger
@@ -278,7 +297,8 @@ do $$
 declare t text;
 begin
   foreach t in array array['insurance_settings', 'insurance_practitioners', 'insurance_payers', 'insurance_cases', 'insurance_authorizations', 'insurance_documents', 'insurance_visits'] loop
-    execute format('create trigger %I before insert or update on public.%I for each row execute function public.insurance_keep_history()', t || '_history', t);
+    execute format('create trigger %I before update on public.%I for each row execute function public.insurance_next_version()', t || '_version', t);
+    execute format('create trigger %I after insert or update on public.%I for each row execute function public.insurance_keep_history()', t || '_history', t);
   end loop;
   foreach t in array array['insurance_checks', 'insurance_history'] loop
     execute format('create trigger %I before update on public.%I for each row execute function public.insurance_never_changes()', t || '_fixed', t);
@@ -324,19 +344,29 @@ end;
 $$;
 revoke all on sequence public.insurance_history_id_seq from public, anon, authenticated, service_role;
 
--- What somebody chose for a visit. A visit the client moved to another time carries the choice made for the first one.
+-- What somebody chose for a visit. A visit moved to another time, once or often, carries the nearest earlier choice.
 create function public.insurance_visit_row(p_appointment_id uuid) returns setof public.insurance_visits
 language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
-  select v.* from public.appointments a join public.insurance_visits v on v.studio_id = a.studio_id and v.client_id = a.client_id and v.appointment_id in (a.id, a.rescheduled_from_appointment_id)
-   where a.id = p_appointment_id order by (v.appointment_id = a.id) desc limit 1
+  with recursive chain as (
+    select a.id, a.studio_id, a.client_id, a.rescheduled_from_appointment_id as before_id, 0 as step from public.appointments a where a.id = p_appointment_id
+    union all
+    select b.id, c.studio_id, c.client_id, b.rescheduled_from_appointment_id, c.step + 1
+      from chain c join public.appointments b on b.id = c.before_id and b.studio_id = c.studio_id where c.step < 50
+  )
+  select v.* from chain c join public.insurance_visits v on v.appointment_id = c.id and v.studio_id = c.studio_id and v.client_id = c.client_id order by c.step limit 1
 $$;
+-- The studio's calendar day of a moment.
+create function public.insurance_local_day(p_studio_id uuid, p_at timestamptz) returns date
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$ select (p_at at time zone coalesce(s.timezone, 'America/Toronto'))::date from public.studios s where s.id = p_studio_id $$;
+-- An empty start means the day the record was made: it never claims visits from before anyone knew of it.
 create function public.insurance_visit_default(p_studio_id uuid, p_client_id uuid, p_day date, p_rank text) returns uuid
 language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
   select c.id from public.insurance_cases c
    where c.studio_id = p_studio_id and c.client_id = p_client_id and c.rank = p_rank and c.archived_at is null
-     and (c.starts_on is null or c.starts_on <= p_day) and (c.ends_on is null or c.ends_on >= p_day)
+     and coalesce(c.starts_on, public.insurance_local_day(p_studio_id, c.created_at)) <= p_day and (c.ends_on is null or c.ends_on >= p_day)
    order by c.starts_on desc nulls last, c.created_at desc limit 1
 $$;
 create function public.insurance_authorization_default(p_studio_id uuid, p_case_id uuid, p_day date) returns uuid
@@ -344,17 +374,17 @@ language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
   select a.id from public.insurance_authorizations a
    where a.studio_id = p_studio_id and a.case_id = p_case_id and a.archived_at is null
-     and (a.starts_on is null or a.starts_on <= p_day) and (a.ends_on is null or a.ends_on >= p_day)
+     and coalesce(a.starts_on, public.insurance_local_day(p_studio_id, a.created_at)) <= p_day and (a.ends_on is null or a.ends_on >= p_day)
    order by a.ends_on nulls last, a.id limit 1
 $$;
 -- Keeps the insurance a finished visit used before the client's case changes under it.
 create function public.insurance_keep_visits(p_studio_id uuid, p_client_id uuid, p_appointment_id uuid default null) returns void
 language sql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
-  insert into public.insurance_visits (appointment_id, studio_id, client_id, coverage, case_id, case_revision, second_case_id, authorization_id, uses)
+  insert into public.insurance_visits (appointment_id, studio_id, client_id, coverage, case_id, case_revision, second_case_id, authorization_id, uses, chosen)
   select a.id, a.studio_id, a.client_id, coalesce(m.coverage, 'insurance'), c.id, c.revision,
          case when m.appointment_id is not null then m.second_case_id else public.insurance_visit_default(a.studio_id, a.client_id, d.on_day, 'secondary') end,
-         case when m.appointment_id is not null then m.authorization_id else public.insurance_authorization_default(a.studio_id, c.id, d.on_day) end, m.uses
+         case when m.appointment_id is not null then m.authorization_id else public.insurance_authorization_default(a.studio_id, c.id, d.on_day) end, m.uses, coalesce(m.chosen, false)
     from public.appointments a
     join public.studios s on s.id = a.studio_id
     cross join lateral (select (a.starts_at at time zone coalesce(s.timezone, 'America/Toronto'))::date as on_day) d
@@ -363,6 +393,19 @@ as $$
    where a.studio_id = p_studio_id and a.client_id = p_client_id and a.status = 'completed' and (p_appointment_id is null or a.id = p_appointment_id)
      and (c.id is not null or m.coverage = 'self_pay')
   on conflict (appointment_id) do nothing
+$$;
+-- 0671 replaces this when claims exist: a visit on a live claim keeps its insurance until the claim is corrected.
+create function public.insurance_visit_locked(p_appointment_id uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp as $$ select false $$;
+-- A finished visit nobody chose for takes the approval that covers its day, also when the letter is entered later or its dates
+-- are corrected. Visits with another approval, and visits on a claim, stay as they are.
+create function public.insurance_match_approval(p_studio_id uuid, p_authorization_id uuid) returns void
+language sql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+  update public.insurance_visits v set authorization_id = public.insurance_authorization_default(v.studio_id, v.case_id, public.insurance_local_day(a.studio_id, a.starts_at))
+    from public.appointments a, public.insurance_authorizations z
+   where z.id = p_authorization_id and z.studio_id = p_studio_id and z.archived_at is null and v.studio_id = z.studio_id and v.case_id = z.case_id and not v.chosen
+     and (v.authorization_id is null or v.authorization_id = z.id) and a.id = v.appointment_id and not public.insurance_visit_locked(v.appointment_id)
 $$;
 
 create function public.insurance_day(p jsonb, p_key text) returns date
@@ -373,14 +416,15 @@ language sql immutable set search_path = pg_catalog, pg_temp
 as $$ select nullif(p->>p_key, '')::integer $$;
 
 -- One command for every record a person edits. p_revision is the version the form showed; an older one is refused, so two
--- people never overwrite each other. A new row carries the id its form made, so a repeated submit adds nothing.
+-- people never overwrite each other. A new row carries the id its form made: a repeated submit adds nothing, and one sent again
+-- with a correction after a lost answer corrects the first.
 create function public.insurance_save(p_studio_id uuid, p_kind text, p_id uuid, p_revision integer, p_data jsonb)
 returns table (result text, id uuid, revision integer)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 #variable_conflict use_column
 declare
-  v_role text; v_rev integer; v_client uuid; v_archive boolean; v_case public.insurance_cases%rowtype;
+  v_role text; v_rev integer; v_client uuid; v_archive boolean; v_case public.insurance_cases%rowtype; v_in text;
 begin
   if p_id is null or p_kind is null or jsonb_typeof(p_data) is distinct from 'object' or pg_column_size(p_data) > 60000 then
     return query select 'invalid'::text, null::uuid, null::integer; return;
@@ -424,7 +468,7 @@ begin
 
   if p_kind = 'payer' then
     select x.revision into v_rev from public.insurance_payers x where x.studio_id = p_studio_id and x.id = p_id;
-    if v_rev is not null and p_revision is null then return query select 'saved'::text, p_id, v_rev; return; end if;
+    if v_rev = 1 and p_revision is null then p_revision := 1; end if;
     if coalesce(v_rev, 0) <> coalesce(p_revision, 0) then return query select 'changed'::text, null::uuid, v_rev; return; end if;
     if not v_archive and exists (select 1 from public.insurance_payers x where x.studio_id = p_studio_id and x.id <> p_id and x.archived_at is null
                                    and lower(btrim(x.name)) = lower(btrim(p_data->>'name'))) then
@@ -441,13 +485,14 @@ begin
 
   if p_kind = 'case' then
     select * into v_case from public.insurance_cases x where x.studio_id = p_studio_id and x.id = p_id for update;
-    if found and p_revision is null then return query select 'saved'::text, p_id, v_case.revision; return; end if;
+    if v_case.revision = 1 and p_revision is null then p_revision := 1; end if;
     if coalesce(v_case.revision, 0) <> coalesce(p_revision, 0) then return query select 'changed'::text, null::uuid, v_case.revision; return; end if;
     v_client := coalesce(v_case.client_id, (p_data->>'client_id')::uuid);
     if not exists (select 1 from public.clients c where c.id = v_client and c.studio_id = p_studio_id)
        or not exists (select 1 from public.insurance_payers y where y.id = (p_data->>'payer_id')::uuid and y.studio_id = p_studio_id) then
       return query select 'not_found'::text, null::uuid, null::integer; return;
     end if;
+    select j.payment_currency into v_in from public.studio_payment_jurisdictions j where j.studio_id = p_studio_id;
     perform public.insurance_keep_visits(p_studio_id, v_client);
     if v_case.id is null then
       if p_data ? 'replaces_id' then
@@ -458,14 +503,23 @@ begin
            and (o.starts_on is null or o.starts_on < public.insurance_day(p_data, 'starts_on'));
         if not found then return query select 'start_needed'::text, null::uuid, null::integer; return; end if;
       end if;
-      insert into public.insurance_cases as x (id, studio_id, client_id, payer_id, rank, starts_on, ends_on, copay_minor, deductible_minor, coinsurance_bps, details, diagnoses, replaces_id)
-      values (p_id, p_studio_id, v_client, (p_data->>'payer_id')::uuid, coalesce(p_data->>'rank', 'primary'), public.insurance_day(p_data, 'starts_on'), public.insurance_day(p_data, 'ends_on'),
+      insert into public.insurance_cases as x (id, studio_id, client_id, payer_id, rank, starts_on, ends_on, amounts_in, copay_minor, deductible_minor, coinsurance_bps, details, diagnoses, replaces_id)
+      values (p_id, p_studio_id, v_client, (p_data->>'payer_id')::uuid, coalesce(p_data->>'rank', 'primary'), public.insurance_day(p_data, 'starts_on'), public.insurance_day(p_data, 'ends_on'), v_in,
               public.insurance_whole(p_data, 'copay_minor'), public.insurance_whole(p_data, 'deductible_minor'), public.insurance_whole(p_data, 'coinsurance_bps'),
               coalesce(p_data->'details', '{}'), coalesce(p_data->'diagnoses', '[]'), (p_data->>'replaces_id')::uuid)
       returning x.revision into v_rev;
+      -- Visits finished since the new cover began, and kept on the old one only by default, move to it.
+      update public.insurance_visits v set case_id = case when v.case_id = (p_data->>'replaces_id')::uuid then p_id else v.case_id end,
+             case_revision = case when v.case_id = (p_data->>'replaces_id')::uuid then v_rev else v.case_revision end,
+             authorization_id = case when v.case_id <> (p_data->>'replaces_id')::uuid then v.authorization_id end,
+             second_case_id = case when v.second_case_id = (p_data->>'replaces_id')::uuid then p_id else v.second_case_id end
+        from public.appointments a
+       where v.studio_id = p_studio_id and v.client_id = v_client and not v.chosen and (p_data->>'replaces_id')::uuid in (v.case_id, v.second_case_id)
+         and a.id = v.appointment_id and public.insurance_local_day(p_studio_id, a.starts_at) >= public.insurance_day(p_data, 'starts_on')
+         and not public.insurance_visit_locked(v.appointment_id);
     else
       update public.insurance_cases x set payer_id = (p_data->>'payer_id')::uuid, rank = coalesce(p_data->>'rank', 'primary'), starts_on = public.insurance_day(p_data, 'starts_on'),
-        ends_on = public.insurance_day(p_data, 'ends_on'), copay_minor = public.insurance_whole(p_data, 'copay_minor'), deductible_minor = public.insurance_whole(p_data, 'deductible_minor'),
+        ends_on = public.insurance_day(p_data, 'ends_on'), amounts_in = v_in, copay_minor = public.insurance_whole(p_data, 'copay_minor'), deductible_minor = public.insurance_whole(p_data, 'deductible_minor'),
         coinsurance_bps = public.insurance_whole(p_data, 'coinsurance_bps'), details = coalesce(p_data->'details', '{}'), diagnoses = coalesce(p_data->'diagnoses', '[]'),
         archived_at = case when v_archive then coalesce(x.archived_at, now()) end
        where x.id = p_id returning x.revision into v_rev;
@@ -475,7 +529,7 @@ begin
 
   if p_kind = 'authorization' then
     select x.revision, x.case_id into v_rev, v_case.id from public.insurance_authorizations x where x.studio_id = p_studio_id and x.id = p_id for update;
-    if v_rev is not null and p_revision is null then return query select 'saved'::text, p_id, v_rev; return; end if;
+    if v_rev = 1 and p_revision is null then p_revision := 1; end if;
     if coalesce(v_rev, 0) <> coalesce(p_revision, 0) then return query select 'changed'::text, null::uuid, v_rev; return; end if;
     select * into v_case from public.insurance_cases x where x.studio_id = p_studio_id and x.id = coalesce(v_case.id, (p_data->>'case_id')::uuid);
     if not found then return query select 'not_found'::text, null::uuid, null::integer; return; end if;
@@ -491,19 +545,22 @@ begin
         details = coalesce(p_data->'details', '{}'), archived_at = case when v_archive then coalesce(x.archived_at, now()) end
        where x.id = p_id returning x.revision into v_rev;
     end if;
+    perform public.insurance_match_approval(p_studio_id, p_id);
     return query select 'saved'::text, p_id, v_rev; return;
   end if;
   return query select 'invalid'::text, null::uuid, null::integer;
-exception when check_violation or not_null_violation or invalid_text_representation or invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range or foreign_key_violation then
+exception when check_violation or not_null_violation or invalid_text_representation or invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range or foreign_key_violation or unique_violation then
   return query select 'invalid'::text, null::uuid, null::integer;
 end;
 $$;
 
+-- The stored request is made from the form, the case and the answers: the same submit twice is one check, and an answer corrected
+-- after a lost reply is a second check, which is then the latest.
 create function public.insurance_record_check(p_studio_id uuid, p_case_id uuid, p_request_id uuid, p_data jsonb) returns table (result text, id uuid)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 #variable_conflict use_column
-declare v_case public.insurance_cases%rowtype; v_id uuid; v_actor uuid;
+declare v_case public.insurance_cases%rowtype; v_id uuid; v_actor uuid; v_request uuid := md5(p_request_id::text || p_case_id::text || p_data::text)::uuid;
 begin
   if public.insurance_role(p_studio_id) is null then return query select 'not_authorized'::text, null::uuid; return; end if;
   v_actor := public.session_actor_practitioner(p_studio_id);
@@ -514,9 +571,9 @@ begin
   end if;
   insert into public.insurance_checks as k (studio_id, client_id, case_id, result, treatment, checked_at, next_check_on, details, source, recorded_by, request_id)
   values (p_studio_id, v_case.client_id, v_case.id, p_data->>'result', coalesce(p_data->>'treatment', 'not_stated'), coalesce((p_data->>'checked_at')::timestamptz, now()),
-          public.insurance_day(p_data, 'next_check_on'), coalesce(p_data->'details', '{}'), case when p_data->>'simulated' = 'true' then 'simulated' else 'manual' end, v_actor, p_request_id)
+          public.insurance_day(p_data, 'next_check_on'), coalesce(p_data->'details', '{}'), case when p_data->>'simulated' = 'true' then 'simulated' else 'manual' end, v_actor, v_request)
   on conflict (studio_id, request_id) do nothing returning k.id into v_id;
-  if v_id is null then select k.id into v_id from public.insurance_checks k where k.studio_id = p_studio_id and k.request_id = p_request_id and k.case_id = p_case_id; end if;
+  if v_id is null then select k.id into v_id from public.insurance_checks k where k.studio_id = p_studio_id and k.request_id = v_request; end if;
   return query select case when v_id is null then 'invalid' else 'saved' end::text, v_id;
 exception when check_violation or not_null_violation or invalid_text_representation or invalid_datetime_format or datetime_field_overflow then
   return query select 'invalid'::text, null::uuid;
@@ -535,19 +592,19 @@ begin
   select a.client_id into v_client from public.appointments a where a.id = p_appointment_id and a.studio_id = p_studio_id;
   if v_client is null then return query select 'not_found'::text, null::integer; return; end if;
   perform pg_advisory_xact_lock(hashtextextended('insurance:' || p_studio_id::text, 0));
-  select v.revision into v_rev from public.insurance_visits v where v.appointment_id = p_appointment_id;
+  select v.revision into v_rev from public.insurance_visits v where v.appointment_id = p_appointment_id and v.client_id = v_client;
   if coalesce(v_rev, 0) <> coalesce(p_revision, 0) then return query select 'changed'::text, v_rev; return; end if;
-  if to_regprocedure('public.insurance_visit_locked(uuid)') is not null and public.insurance_visit_locked(p_appointment_id) then
+  if public.insurance_visit_locked(p_appointment_id) then
     return query select 'claim_exists'::text, v_rev; return;
   end if;
   if not v_self then
     select * into v_case from public.insurance_cases c where c.id = (p_data->>'case_id')::uuid and c.studio_id = p_studio_id and c.client_id = v_client;
     if not found then return query select 'not_found'::text, v_rev; return; end if;
   end if;
-  insert into public.insurance_visits as v (appointment_id, studio_id, client_id, coverage, case_id, case_revision, second_case_id, authorization_id, uses)
+  insert into public.insurance_visits as v (appointment_id, studio_id, client_id, coverage, case_id, case_revision, second_case_id, authorization_id, uses, chosen)
   values (p_appointment_id, p_studio_id, v_client, case when v_self then 'self_pay' else 'insurance' end, v_case.id, v_case.revision,
-          case when not v_self then nullif(p_data->>'second_case_id', '')::uuid end, case when not v_self then nullif(p_data->>'authorization_id', '')::uuid end, public.insurance_whole(p_data, 'uses'))
-  on conflict (appointment_id) do update set coverage = excluded.coverage, case_id = excluded.case_id, case_revision = excluded.case_revision,
+          case when not v_self then nullif(p_data->>'second_case_id', '')::uuid end, case when not v_self then nullif(p_data->>'authorization_id', '')::uuid end, public.insurance_whole(p_data, 'uses'), true)
+  on conflict (appointment_id) do update set client_id = excluded.client_id, chosen = true, coverage = excluded.coverage, case_id = excluded.case_id, case_revision = excluded.case_revision,
     second_case_id = excluded.second_case_id, authorization_id = excluded.authorization_id, uses = excluded.uses
   returning v.revision into v_rev;
   return query select 'saved'::text, v_rev;
@@ -555,9 +612,6 @@ exception when check_violation or not_null_violation or invalid_text_representat
   return query select 'invalid'::text, null::integer;
 end;
 $$;
--- 0671 replaces this when claims exist: a visit on a live claim keeps its insurance until the claim is corrected.
-create function public.insurance_visit_locked(p_appointment_id uuid) returns boolean
-language sql stable security definer set search_path = pg_catalog, pg_temp as $$ select false $$;
 
 -- Files. The row comes first; storage accepts exactly the path that row names, once, and shows it only while it is ready.
 create function public.insurance_document_start(p_studio_id uuid, p_id uuid, p_data jsonb) returns table (result text, path text)
@@ -568,6 +622,10 @@ declare v_path text := p_studio_id::text || '/' || p_id::text;
 begin
   if public.insurance_role(p_studio_id) is null then return query select 'not_authorized'::text, null::text; return; end if;
   if exists (select 1 from public.insurance_documents d where d.id = p_id) then
+    -- The same file sent again, perhaps under another type after the first try failed.
+    update public.insurance_documents d set client_id = (p_data->>'client_id')::uuid, case_id = nullif(p_data->>'case_id', '')::uuid, authorization_id = nullif(p_data->>'authorization_id', '')::uuid,
+           kind = p_data->>'kind', file_name = btrim(p_data->>'file_name'), media_type = p_data->>'media_type', size_bytes = public.insurance_whole(p_data, 'size_bytes'), expires_on = public.insurance_day(p_data, 'expires_on')
+     where d.id = p_id and d.studio_id = p_studio_id and d.state = 'uploading';
     return query select case when d.state = 'uploading' then 'started' else 'invalid' end::text, d.storage_path
       from public.insurance_documents d where d.id = p_id and d.studio_id = p_studio_id; return;
   end if;
@@ -644,16 +702,17 @@ end;
 $$;
 
 -- How much of an approval is used by finished visits and held by booked ones. Each visit counts once: it has one row, or its default.
--- before: used and held by visits earlier than p_at, so a list can say which booking runs past the approval.
-create function public.insurance_approval_use(p_studio_id uuid, p_authorization_id uuid, p_at timestamptz) returns table (used integer, booked integer, before integer)
+-- before: used and held by visits earlier than p_at. own: what p_visit_id itself uses, or null when nobody has said how many units.
+-- Together they say which booking runs past the approval.
+create function public.insurance_approval_use(p_studio_id uuid, p_authorization_id uuid, p_at timestamptz, p_visit_id uuid) returns table (used integer, booked integer, before integer, own integer)
 language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
   with z as (select * from public.insurance_authorizations a where a.id = p_authorization_id and a.studio_id = p_studio_id),
   v as (
-    select a.status, a.starts_at, coalesce(iv.uses, case z.unit when 'visits' then 1 when 'minutes' then
+    select a.id, a.status, a.starts_at, coalesce(iv.uses, case z.unit when 'visits' then 1 when 'minutes' then
              coalesce(case when a.status = 'completed' then (select sum(sb.minutes_performed)::integer from public.sessions se join public.session_blocks sb on sb.session_id = se.id and sb.deleted_at is null
                           where se.studio_id = p_studio_id and se.appointment_id = a.id and se.deleted_at is null and se.record_status <> 'void') end,
-                      (extract(epoch from a.ends_at - a.starts_at) / 60)::integer) else 0 end) as uses
+                      (extract(epoch from a.ends_at - a.starts_at) / 60)::integer) end) as uses
       from z join public.appointments a on a.studio_id = p_studio_id and a.client_id = z.client_id and a.status in ('confirmed', 'completed')
       join public.studios st on st.id = p_studio_id
       left join lateral (select * from public.insurance_visit_row(a.id)) iv on true
@@ -662,7 +721,7 @@ as $$
                     (a.starts_at at time zone coalesce(st.timezone, 'America/Toronto'))::date) = z.id end
   )
   select coalesce(sum(uses) filter (where status = 'completed'), 0)::integer, coalesce(sum(uses) filter (where status = 'confirmed'), 0)::integer,
-         coalesce(sum(uses) filter (where starts_at < p_at), 0)::integer from v
+         coalesce(sum(uses) filter (where starts_at < p_at), 0)::integer, max(uses) filter (where id = p_visit_id) from v
 $$;
 
 -- Everything the screens need to say how a visit stands, in one read. Statuses are worked out in lib/insurance/status.ts,
@@ -698,10 +757,13 @@ select coalesce(jsonb_agg(jsonb_build_object(
     'case', case when c.id is not null then jsonb_build_object('id', c.id, 'payer', py.name, 'payer_id', c.payer_id, 'starts_on', c.starts_on, 'ends_on', c.ends_on, 'archived', c.archived_at is not null,
               'member', c.details ? 'member_id', 'diagnosis', jsonb_array_length(c.diagnoses) > 0) end,
     'second_case_id', p.second_case_id,
-    'approval', case when z.id is not null then jsonb_build_object('id', z.id, 'starts_on', z.starts_on, 'ends_on', z.ends_on, 'unit', z.unit, 'approved', z.approved, 'used', z.used_before + n.used, 'booked', n.booked, 'before', z.used_before + n.before,
-              'letter', exists (select 1 from public.insurance_documents d where d.authorization_id = z.id and d.state = 'ready')) end,
+    'approval', case when z.id is not null then jsonb_build_object('id', z.id, 'starts_on', z.starts_on, 'ends_on', z.ends_on, 'unit', z.unit, 'approved', z.approved, 'used', z.used_before + n.used, 'booked', n.booked, 'before', z.used_before + n.before, 'own', n.own,
+              'letter', exists (select 1 from public.insurance_documents d where d.studio_id = p_studio_id and d.authorization_id = z.id and d.state = 'ready')) end,
     'check', (select jsonb_build_object('result', k.result, 'treatment', k.treatment, 'on', (k.checked_at at time zone (select tz from cfg))::date, 'next_check_on', k.next_check_on, 'source', k.source)
-                from public.insurance_checks k where k.studio_id = p_studio_id and k.case_id = c.id order by k.checked_at desc, k.recorded_at desc limit 1)
+                from public.insurance_checks k where k.studio_id = p_studio_id and k.case_id = c.id 
+                 -- A finished visit is judged by the last answer of its day, or the first one after it.
+                 order by case when p.status = 'completed' and (k.checked_at at time zone (select tz from cfg))::date > p.on_day then 1 else 0 end,
+                          case when p.status = 'completed' and (k.checked_at at time zone (select tz from cfg))::date > p.on_day then k.checked_at end, k.checked_at desc, k.recorded_at desc limit 1)
   ) order by p.starts_at, p.id), '[]'::jsonb)
   from pick p
   left join public.insurance_cases c on c.id = p.case_id
@@ -713,15 +775,15 @@ select coalesce(jsonb_agg(jsonb_build_object(
               from public.sessions se left join public.session_blocks sb on sb.session_id = se.id and sb.studio_id = se.studio_id and sb.deleted_at is null
              where se.studio_id = p_studio_id and se.appointment_id = p.id and se.deleted_at is null and se.record_status <> 'void' group by se.id) x
     having count(*) > 0) ch on true
-  left join lateral (select * from public.insurance_approval_use(p_studio_id, z.id, p.starts_at)) n on z.id is not null
+  left join lateral (select * from public.insurance_approval_use(p_studio_id, z.id, p.starts_at, p.id)) n on z.id is not null
 $$;
-revoke execute on function public.insurance_texts_valid(jsonb, text[]), public.insurance_codes_valid(jsonb, boolean), public.insurance_keep_history(), public.insurance_never_changes(),
+revoke execute on function public.insurance_texts_valid(jsonb, text[]), public.insurance_codes_valid(jsonb, boolean), public.insurance_keep_history(), public.insurance_next_version(), public.insurance_never_changes(),
   public.insurance_offered(uuid), public.insurance_role(uuid), public.insurance_access(uuid), public.insurance_visit_default(uuid, uuid, date, text), public.insurance_authorization_default(uuid, uuid, date),
-  public.insurance_keep_visits(uuid, uuid, uuid), public.insurance_day(jsonb, text), public.insurance_whole(jsonb, text), public.insurance_save(uuid, text, uuid, integer, jsonb),
+  public.insurance_keep_visits(uuid, uuid, uuid), public.insurance_match_approval(uuid, uuid), public.insurance_local_day(uuid, timestamptz), public.insurance_day(jsonb, text), public.insurance_whole(jsonb, text), public.insurance_save(uuid, text, uuid, integer, jsonb),
   public.insurance_record_check(uuid, uuid, uuid, jsonb), public.insurance_set_visit(uuid, uuid, integer, jsonb), public.insurance_visit_locked(uuid),
   public.insurance_document_start(uuid, uuid, jsonb), public.insurance_document_ready(uuid, uuid, text, integer, text), public.insurance_document_remove(uuid, uuid, text),
   public.insurance_note_use(uuid, text, uuid, text), public.insurance_file_allowed(text, text), public.insurance_visit_facts(uuid, date, date, uuid, uuid), public.insurance_visit_row(uuid),
-  public.insurance_approval_use(uuid, uuid, timestamptz) from public, anon, authenticated, service_role;
+  public.insurance_approval_use(uuid, uuid, timestamptz, uuid) from public, anon, authenticated, service_role;
 grant execute on function public.insurance_offered(uuid), public.insurance_role(uuid), public.insurance_access(uuid), public.insurance_save(uuid, text, uuid, integer, jsonb), public.insurance_record_check(uuid, uuid, uuid, jsonb),
   public.insurance_set_visit(uuid, uuid, integer, jsonb), public.insurance_document_start(uuid, uuid, jsonb), public.insurance_document_remove(uuid, uuid, text),
   public.insurance_note_use(uuid, text, uuid, text), public.insurance_file_allowed(text, text), public.insurance_visit_facts(uuid, date, date, uuid, uuid) to authenticated;

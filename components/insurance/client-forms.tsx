@@ -15,10 +15,12 @@ import { More, SaveForm, TextFields } from "./save-form";
 
 const bad = (error: string) => Promise.resolve({ ok: false as const, error });
 
-export function CaseForm({ clientId, payers, row, replaces, today }: { clientId: string; payers: Payer[]; row?: InsuranceCase; replaces?: string; today: string }) {
+export function CaseForm({ clientId, payers, row, replaces, currency, today }: { clientId: string; payers: Payer[]; row?: InsuranceCase; replaces?: InsuranceCase; currency: "cad" | "usd" | null; today: string }) {
+  // Constraint: an amount written in another currency is entered again, never carried over.
+  const same = row?.amounts_in === currency;
   const [id, setId] = useState(() => row?.id ?? crypto.randomUUID());
-  const blank = { payer_id: payers.length === 1 ? payers[0].id : "", rank: "primary" as "primary" | "secondary", starts_on: replaces ? today : "", ends_on: "", copay: "", deductible: "", coinsurance: "" };
-  const [f, setF] = useState(row ? { payer_id: row.payer_id, rank: row.rank, starts_on: row.starts_on ?? "", ends_on: row.ends_on ?? "", copay: minorText(row.copay_minor), deductible: minorText(row.deductible_minor), coinsurance: row.coinsurance_bps === null ? "" : String(row.coinsurance_bps / 100) } : blank);
+  const blank = { payer_id: payers.length === 1 ? payers[0].id : "", rank: replaces?.rank ?? "primary", starts_on: today, ends_on: "", copay: "", deductible: "", coinsurance: "" };
+  const [f, setF] = useState(row ? { payer_id: row.payer_id, rank: row.rank, starts_on: row.starts_on ?? "", ends_on: row.ends_on ?? "", copay: same ? minorText(row.copay_minor) : "", deductible: same ? minorText(row.deductible_minor) : "", coinsurance: row.coinsurance_bps === null ? "" : String(row.coinsurance_bps / 100) } : blank);
   const [details, setDetails] = useState(row?.details ?? {});
   const [codes, setCodes] = useState<Code[]>(row?.diagnoses ?? []);
   const set = (x: Partial<typeof f>) => setF({ ...f, ...x });
@@ -32,13 +34,14 @@ export function CaseForm({ clientId, payers, row, replaces, today }: { clientId:
     if (diagnoses.some((c) => !c.by)) return bad("Say who recorded each diagnosis.");
     return saveInsuranceAction("case", {
       id, revision: row?.revision ?? null,
-      data: { client_id: clientId, payer_id: f.payer_id, rank: f.rank, starts_on: f.starts_on, ends_on: f.ends_on, copay_minor: copay, deductible_minor: deductible, coinsurance_bps: coinsurance, details: texts(details), diagnoses, archived, ...(replaces ? { replaces_id: replaces } : {}) },
+      data: { client_id: clientId, payer_id: f.payer_id, rank: f.rank, starts_on: f.starts_on, ends_on: f.ends_on, copay_minor: copay, deductible_minor: deductible, coinsurance_bps: coinsurance, details: texts(details), diagnoses, archived, ...(replaces ? { replaces_id: replaces.id } : {}) },
     });
   };
   const [main, more] = [CASE_FIELDS.slice(0, 3), CASE_FIELDS.slice(3)];
   return (
     <SaveForm testId="case-form" onSave={() => save()} label={row ? "Save" : replaces ? "Replace insurance" : "Add insurance"} onDone={() => { if (!row) { setF(blank); setDetails({}); setCodes([]); setId(crypto.randomUUID()); } }}
       extra={row && !row.archived_at ? <Archive onArchive={() => save(true)} /> : undefined}>
+      {row && <p className="text-sm text-fg-muted">This corrects the record, for past visits too. When the client gets new insurance, use Replace instead.</p>}
       <div className="grid gap-4 sm:grid-cols-2">
         <FieldLabel label="Insurer" required>
           <select value={f.payer_id} onChange={(e) => set({ payer_id: e.target.value })} className={fieldControlClass()}>
@@ -46,7 +49,7 @@ export function CaseForm({ clientId, payers, row, replaces, today }: { clientId:
           </select>
         </FieldLabel>
         <FieldLabel label="Pays"><select value={f.rank} onChange={(e) => set({ rank: e.target.value as "primary" | "secondary" })} className={fieldControlClass()}><option value="primary">First</option><option value="secondary">Second</option></select></FieldLabel>
-        <FieldLabel label="Coverage starts" required={Boolean(replaces)}><input type="date" value={f.starts_on} onChange={(e) => set({ starts_on: e.target.value })} className={fieldControlClass()} /></FieldLabel>
+        <FieldLabel label="Coverage starts" required={Boolean(replaces)} hint="Finished visits from this day on use it too."><input type="date" value={f.starts_on} onChange={(e) => set({ starts_on: e.target.value })} className={fieldControlClass()} /></FieldLabel>
         <FieldLabel label="Coverage ends"><input type="date" value={f.ends_on} onChange={(e) => set({ ends_on: e.target.value })} className={fieldControlClass()} /></FieldLabel>
       </div>
       <TextFields fields={main} value={details} onChange={setDetails} />
@@ -108,7 +111,7 @@ export function ApprovalForm({ caseId, row }: { caseId: string; row?: Approval }
     <SaveForm testId="approval-form" onSave={() => save()} label={row ? "Save" : "Add approval"} onDone={() => { if (!row) { setF(blank); setDetails({}); setId(crypto.randomUUID()); } }} extra={row && !row.archived_at ? <Archive onArchive={() => save(true)} /> : undefined}>
       <div className="grid gap-4 sm:grid-cols-3">
         <FieldLabel label="Approval number"><input value={f.number} maxLength={80} autoComplete="off" onChange={(e) => set({ number: e.target.value })} className={fieldControlClass()} /></FieldLabel>
-        <FieldLabel label="Starts"><input type="date" value={f.starts_on} onChange={(e) => set({ starts_on: e.target.value })} className={fieldControlClass()} /></FieldLabel>
+        <FieldLabel label="Starts" hint="Empty means from today."><input type="date" value={f.starts_on} onChange={(e) => set({ starts_on: e.target.value })} className={fieldControlClass()} /></FieldLabel>
         <FieldLabel label="Ends"><input type="date" value={f.ends_on} onChange={(e) => set({ ends_on: e.target.value })} className={fieldControlClass()} /></FieldLabel>
         <FieldLabel label="Approved"><input inputMode="numeric" value={f.approved} onChange={(e) => set({ approved: e.target.value })} className={fieldControlClass()} /></FieldLabel>
         <FieldLabel label="Counted in"><select value={f.unit} onChange={(e) => set({ unit: e.target.value as Unit })} className={fieldControlClass()}>{Object.entries(UNIT).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></FieldLabel>
@@ -155,9 +158,10 @@ export function UploadForm({ clientId, cases, approvals }: { clientId: string; c
       const approval = approvals.find((a) => a.id === f.target);
       const started = await startDocumentAction({ id: file.id, client: clientId, caseId: approval?.case_id ?? f.target, approvalId: approval?.id ?? "", kind: f.kind, fileName: file.file.name, type: file.file.type, size: file.file.size, expiresOn: f.expiresOn });
       if (!started.ok) return fail(started.error);
-      await new Promise<void>((done, stop) => {
+      const url = started.url;
+      if (url) await new Promise<void>((done, stop) => {
         const x = new XMLHttpRequest();
-        x.open("PUT", started.url);
+        x.open("PUT", url);
         x.setRequestHeader("content-type", file.file.type);
         x.upload.onprogress = (e) => { if (e.lengthComputable) setProgress(Math.round((e.loaded / e.total) * 95)); };
         x.onload = () => (x.status < 300 || x.status === 409 ? done() : stop(new Error("refused")));

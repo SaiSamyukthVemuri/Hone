@@ -3,7 +3,7 @@
   "migrations": {
     "count": 401,
     "last": "0670_insurance_records.sql",
-    "sha256": "7abbcf57eecc554f7cf0d77c5a7e687da7a529a69941be925cc4566c7d91e025"
+    "sha256": "6629ae435ff2423e06a03c5520691b4416fb6e0ad414252339fa2ec7ebdd2622"
   },
   "public": {
     "tables": [
@@ -675,7 +675,10 @@
       "insurance_file_allowed",
       "insurance_keep_history",
       "insurance_keep_visits",
+      "insurance_local_day",
+      "insurance_match_approval",
       "insurance_never_changes",
+      "insurance_next_version",
       "insurance_note_use",
       "insurance_offered",
       "insurance_record_check",

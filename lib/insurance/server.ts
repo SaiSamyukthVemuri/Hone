@@ -27,7 +27,7 @@ export const insuranceAccess = cache(async (studioId: string): Promise<Insurance
 export type Code = { code?: string; text?: string; by?: string; on?: string; minutes?: string; service_id?: string };
 export type Payer = { id: string; name: string; details: Record<string, string>; archived_at: string | null; revision: number };
 export type InsuranceCase = {
-  id: string; client_id: string; payer_id: string; rank: "primary" | "secondary"; starts_on: string | null; ends_on: string | null; copay_minor: number | null; deductible_minor: number | null;
+  id: string; client_id: string; payer_id: string; rank: "primary" | "secondary"; starts_on: string | null; ends_on: string | null; amounts_in: "cad" | "usd"; copay_minor: number | null; deductible_minor: number | null;
   coinsurance_bps: number | null; details: Record<string, string>; diagnoses: Code[]; replaces_id: string | null; archived_at: string | null; revision: number; created_at: string;
 };
 export type Approval = { id: string; case_id: string; number: string | null; starts_on: string | null; ends_on: string | null; unit: Unit; approved: number | null; used_before: number; details: Record<string, string>; archived_at: string | null; revision: number };
@@ -67,7 +67,7 @@ export async function loadClientInsurance(studioId: string, clientId: string): P
   const supabase = await createClient();
   const [payers, cases, approvals, checks, documents] = await Promise.all([
     loadPayers(studioId),
-    supabase.from("insurance_cases").select("id, client_id, payer_id, rank, starts_on, ends_on, copay_minor, deductible_minor, coinsurance_bps, details, diagnoses, replaces_id, archived_at, revision, created_at").eq("studio_id", studioId).eq("client_id", clientId).order("created_at", { ascending: false }),
+    supabase.from("insurance_cases").select("id, client_id, payer_id, rank, starts_on, ends_on, amounts_in, copay_minor, deductible_minor, coinsurance_bps, details, diagnoses, replaces_id, archived_at, revision, created_at").eq("studio_id", studioId).eq("client_id", clientId).order("created_at", { ascending: false }),
     supabase.from("insurance_authorizations").select("id, case_id, number, starts_on, ends_on, unit, approved, used_before, details, archived_at, revision").eq("studio_id", studioId).eq("client_id", clientId).order("ends_on", { ascending: false }),
     supabase.from("insurance_checks").select("id, case_id, result, treatment, checked_at, next_check_on, details, source, recorded_by").eq("studio_id", studioId).eq("client_id", clientId).order("checked_at", { ascending: false }).limit(50),
     supabase.from("insurance_documents").select("id, case_id, authorization_id, kind, file_name, size_bytes, expires_on, created_at").eq("studio_id", studioId).eq("client_id", clientId).eq("state", "ready").order("created_at", { ascending: false }),
