@@ -82,6 +82,12 @@ describe("the privacy notice", () => {
     expect(tools()).toBe(0);
     expect(document.cookie).toContain(CONSENT_COOKIE);
   });
+  it("Cancel is a button of its own, so it does not fade over from the dark Accept button", async () => {
+    await page();
+    const accept = button("Accept analytics");
+    await press("Manage preferences");
+    expect(button("Cancel")).not.toBe(accept);
+  });
   it("preferences start with analytics off; saving them unchanged is a no", async () => {
     await page();
     await press("Manage preferences");

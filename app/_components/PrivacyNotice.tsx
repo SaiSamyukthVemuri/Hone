@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { SwitchRow } from "@/components/ui/switch";
@@ -58,7 +58,7 @@ export function PrivacyNotice() {
         {preferences ? "Cookie preferences" : "Your privacy matters"}
       </h2>
       {preferences ? (
-        <>
+        <Fragment key="preferences">
           <div className="mt-2 divide-y divide-line">
             <SwitchRow label="Essential" description="Sign-in, security and settings you choose. Always on." checked disabled readOnly />
             <SwitchRow label="Analytics" description={blocked ? GPC_NOTE : "Shows us how Hone is used, so we can improve it."} checked={!blocked && analytics} disabled={blocked} onChange={(e) => setAnalytics(e.currentTarget.checked)} />
@@ -71,9 +71,9 @@ export function PrivacyNotice() {
               </>
             )}
           </div>
-        </>
+        </Fragment>
       ) : (
-        <>
+        <Fragment key="notice">
           <p className="mt-1.5 text-sm text-fg-muted">
             We use essential cookies to keep Hone secure and working. With your permission, we also use analytics to understand how our website is used and improve it.
           </p>
@@ -82,7 +82,7 @@ export function PrivacyNotice() {
             <Button variant="primary" onClick={() => save(false)}>Essential only</Button>
             <Button className="col-span-2" onClick={showPreferences}>Manage preferences</Button>
           </div>
-        </>
+        </Fragment>
       )}
       <Link href="/privacy" className="mt-2 inline-flex min-h-11 items-center text-sm underline underline-offset-4 pointer-fine:min-h-8">Privacy Policy</Link>
     </section>
