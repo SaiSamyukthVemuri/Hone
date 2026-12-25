@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { AdminHeader, actionClass, FIELD, NUM, Pager, SectionHead, StatStrip, TABLE, Tag, TD, TH } from "@/components/admin/kit";
+import { AdminHeader, actionClass, Choice, FIELD, NUM, Pager, SectionHead, StatStrip, TABLE, Tag, TD, TH } from "@/components/admin/kit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -94,17 +94,6 @@ function Search({ query, filtered }: { query: DirectoryQuery; filtered: boolean 
         </div>
       </details>
     </form>
-  );
-}
-
-function Choice({ name, label, value, any, options }: { name: string; label: string; value: string | null; any?: string; options: [string, string][] }) {
-  return (
-    <label className="min-w-0 text-sm font-bold">{label}
-      <select name={name} defaultValue={value ?? ""} className={cx(FIELD, "mt-1 block h-11 w-full px-3 font-normal")}>
-        {any ? <option value="">{any}</option> : null}
-        {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
-      </select>
-    </label>
   );
 }
 

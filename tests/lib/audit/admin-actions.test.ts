@@ -121,7 +121,7 @@ describe("admin actions are wired to the audit log (source pins)", () => {
   });
   it("the /admin audit page is isAdmin-gated + reads via the helper + no raw JSON dump", () => {
     expect(PAGE).toMatch(/isAdmin\(user\)/);
-    expect(PAGE).toMatch(/getRecentAdminActionEvents\(/);
+    expect(PAGE).toMatch(/readAdminActionEvents\(/);
     expect(PAGE).not.toMatch(/JSON\.stringify\(.*metadata/);
     expect(PAGE).not.toMatch(/stripe|sendEmail|twilio|sendSms/i);
   });

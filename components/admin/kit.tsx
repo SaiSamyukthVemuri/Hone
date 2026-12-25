@@ -158,6 +158,17 @@ export function SearchBox({ action, name = "q", value, placeholder, kept, classN
   );
 }
 
+export function Choice({ name, label, value, any, options }: { name: string; label: string; value: string | null; any?: string; options: [string, string][] }) {
+  return (
+    <label className="min-w-0 text-sm font-bold">{label}
+      <select name={name} defaultValue={value ?? ""} className={cx(FIELD, "mt-1 block h-11 w-full px-3 font-normal")}>
+        {any ? <option value="">{any}</option> : null}
+        {options.map(([key, text]) => <option key={key} value={key}>{text}</option>)}
+      </select>
+    </label>
+  );
+}
+
 export function Notice({ tone = "warning", title, children }: { tone?: "warning" | "danger" | "info"; title: string; children?: ReactNode }) {
   return (
     <div role={tone === "danger" ? "alert" : "status"} className={cx("mt-5 rounded-lg px-4 py-3 text-sm", TAG[tone])}>

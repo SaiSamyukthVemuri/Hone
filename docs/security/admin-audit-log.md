@@ -74,9 +74,9 @@ missed row that is itself alerted. Revisit if a stricter compliance posture is r
 
 ## How to inspect
 
-- **In-app:** `/admin/audit` (admin-only) shows the 50 most recent events with safe columns
-  (time, actor, action, outcome, studio, target, safe metadata) — no raw JSON dump. Linked
-  from the `/admin` console "Operator references".
+- **In-app:** `/admin/audit` (admin-only) shows every event, 50 on a page, newest first, with search
+  (administrator, studio, action), filters (area, result, days) and safe columns (time, administrator, plain action
+  text, studio, result, safe metadata), no raw JSON dump. Linked from the Admin menu.
 - **SQL (read-only, service-role):**
   `select created_at, actor_email, action, outcome, studio_id, target_type, target_id, metadata
    from public.admin_action_events order by created_at desc limit 50;`
