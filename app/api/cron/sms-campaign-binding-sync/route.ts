@@ -3,7 +3,7 @@ import { isAuthorizedCronRequest } from "@/lib/cron/auth";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { campaignStatusReaderFor } from "@/lib/sms/provider";
 import { syncCampaignBindings } from "@/lib/sms/campaign-binding-sync";
-import { alertIfSameAccount, statusReadsOpen } from "@/lib/sms/twilio-account";
+import { alertIfSameAccount, honeParentCredentials, legacyCredentials } from "@/lib/sms/twilio-account";
 
 export const maxDuration = 120;
 
@@ -12,7 +12,7 @@ export async function GET(req: Request) {
     return NextResponse.json({ ok: false, error: "Unauthorized" }, { status: 401 });
   }
   await alertIfSameAccount();
-  if (!statusReadsOpen("ca") && !statusReadsOpen("us")) {
+  if (!legacyCredentials() && !honeParentCredentials()) {
     return NextResponse.json({ ok: true, skipped: "live_provisioning_not_armed" });
   }
   const summary = await syncCampaignBindings({ admin: createAdminClient(), readerFor: campaignStatusReaderFor });

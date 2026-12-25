@@ -135,7 +135,7 @@ vi.mock("@/lib/cron/reminder-heartbeat", () => ({ recordReminderRunSuccess: () =
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: (a: { event: string; studioId?: string; safeDetails?: unknown }) => { h.state.alerts.push(a.studioId ? { event: a.event, details: a.safeDetails, studioId: a.studioId } as never : { event: a.event, details: a.safeDetails }); return Promise.resolve(); } }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://hone.care" }));
 import { GET } from "@/app/api/cron/appointment-reminders/route";
-const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_CANADIAN_OWN_NUMBERS"] as const;
+const ENV_KEYS = ["VERCEL_ENV", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_HONE_REGISTRATION_ENABLED"] as const;
 const saved: Partial<Record<(typeof ENV_KEYS)[number], string | undefined>> = {};
 let twilio: ReturnType<typeof vi.fn>;
 let logs: string[];
@@ -143,7 +143,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"] });
   for (const k of ENV_KEYS) saved[k] = process.env[k];
   delete process.env.VERCEL_ENV;
-  delete process.env.HONE_SMS_CANADIAN_OWN_NUMBERS;
+  delete process.env.TWILIO_HONE_REGISTRATION_ENABLED;
   process.env.TWILIO_ACCOUNT_SID = `AC${"1".repeat(32)}`;
   process.env.TWILIO_AUTH_TOKEN = "token";
   process.env.TWILIO_FROM_NUMBER = "+15550001111";

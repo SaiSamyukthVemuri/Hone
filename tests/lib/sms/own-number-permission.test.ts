@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "live", pickerWebhookUrls: () => ({}) }));
-vi.mock("@/lib/sms/test-phone-verification", () => ({ pickerVerificationProvider: () => ({}) }));
 import { adoptExistingStudioSmsSender } from "@/lib/sms/adoption";
 import { provisionStudioSmsSender } from "@/lib/sms/provisioning";
 import { ownNumberSetupOpen } from "@/lib/sms/setup-availability";
@@ -12,12 +11,12 @@ const STUDIO = "44444444-4444-4444-8444-444444444444";
 const OTHER = "55555555-5555-4555-8555-555555555555";
 const EXISTING = "2026-12-22T23:59:59.999Z";
 const NEW = "2026-12-23T00:00:00.000Z";
-const NUMBERS = { CA: { path: "dedicated", phoneNumber: "+16045550100" }, US: { path: "toll_free", phoneNumber: "+18445550123" } } as const;
+const PHONE = "+18445550123";
 class Claimed extends Error {}
 const store = { claim: async () => { throw new Claimed(); } };
 const attempt = async (run: typeof provisionStudioSmsSender | typeof adoptExistingStudioSmsSender, studioCreatedAt: string, country: "CA" | "US") => {
   try {
-    const out = await run({ store, studioId: STUDIO, studioCreatedAt, actorUserId: "owner", country, areaCode: null, phoneNumber: NUMBERS[country].phoneNumber } as never);
+    const out = await run({ store, studioId: STUDIO, studioCreatedAt, actorUserId: "owner", country, areaCode: null, phoneNumber: PHONE } as never);
     return "reason" in out ? out.reason : out.result;
   } catch (error) {
     if (error instanceof Claimed) return "accepted";
@@ -28,7 +27,7 @@ const attempt = async (run: typeof provisionStudioSmsSender | typeof adoptExisti
 beforeEach(() => {
   vi.stubEnv("VERCEL_ENV", "production");
   vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
-  vi.stubEnv("TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "sms@example.test");
+  vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "sms@example.test");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -54,7 +53,7 @@ describe.each(["CA", "US"] as const)("who may set up text messages in production
     vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", named);
     const studio = { studioId: STUDIO, studioCreatedAt };
     expect(studioMaySetUpTexts(studio)).toBe(maySetUp);
-    expect(ownNumberSetupOpen(studio, NUMBERS[country].path, country === "US" ? "us" : "ca")).toBe(maySetUp);
+    expect(ownNumberSetupOpen(studio)).toBe(maySetUp);
     const answer = maySetUp ? "accepted" : "studio_not_allowlisted";
     expect(await attempt(provisionStudioSmsSender, studioCreatedAt, country)).toBe(answer);
     expect(await attempt(adoptExistingStudioSmsSender, studioCreatedAt, country)).toBe(answer);

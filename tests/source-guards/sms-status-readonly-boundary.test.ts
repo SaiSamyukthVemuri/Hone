@@ -133,7 +133,7 @@ describe("the number picker: owner-only, one provider gate, no send of its own",
     const code = codeOnly(read(ACTIONS));
     expect(code).toMatch(/^"use server";/m);
     expect(code).toMatch(/practitioner\.role !== "owner"/);
-    expect(code).toContain("pickerProviderKind(process.env, account)");
+    expect(code).toContain("pickerProviderKind(process.env)");
     expect(code).not.toContain("resolveProvisioningProvider");
     expect(code).not.toContain("liveProvisioningArmed");
     expect(code).not.toContain("provisionStudioSmsSender");

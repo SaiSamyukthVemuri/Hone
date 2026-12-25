@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY, US_STUDIO_ACCOUNT } from "@/tests/fixtures/twilio-accounts";
 
 const resolution = vi.hoisted(() => ({ current: null as unknown }));
 vi.mock("@/lib/sms/studio-sender", async (importOriginal) => {
@@ -27,10 +28,10 @@ const db = {
 };
 const readStudio = async (id: string) => (id === STUDIO ? { id, name: "Glow Studio" } : null);
 const token = () => generateWaitlistReconsentToken({ studioId: STUDIO, entryId: ENTRY, phoneE164: E164, issuedAt: NOW });
-const SHARED = { ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: "+16045550100" };
-const OWN = { ok: true, source: "studio", account: "ca", messagingServiceSid: `MG${"1".repeat(32)}`, senderE164: "+16045550142" };
+const SHARED = { ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: "+16045550100" };
+const OWN = { ok: true, source: "studio", account: LEGACY, messagingServiceSid: `MG${"1".repeat(32)}`, senderE164: "+16045550142" };
 
-const US_OWN = { ...OWN, account: "us", senderE164: "+18445550123" };
+const US_OWN = { ...OWN, account: US_STUDIO_ACCOUNT, senderE164: "+18445550123" };
 
 beforeEach(() => {
   process.env.APPOINTMENT_SIGNING_SECRET = "x".repeat(48);

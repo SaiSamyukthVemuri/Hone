@@ -3,14 +3,14 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { currentMessagingServiceSid, currentSmsSender } from "./consent-ledger";
 import { rpcAcrossStackSignatures } from "./stack-objects";
 import type { SmsDestinationScope } from "./phone";
-import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission } from "./studio-allowlist";
+import { SMS_STUDIO_ALLOWLIST_ENV, sharedSenderPermission, studioMaySendSms } from "./studio-allowlist";
 import { SMS_SHARED_SENDER_COUNTRIES_ENV, sharedSenderCountries } from "./shared-sender-countries";
 import { readStudioSmsCountry } from "./studio-country";
 import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
 import { onSyntheticKappa, syntheticSharedSender } from "./kappa-simulation";
 import { readSharedNumberSetup } from "./shared-number-setup";
-import { accountAgrees, checkSenderAccount } from "./sender-account";
-import { accountForCountry, accountForNumber, alertIfSameAccount, sendingCredentials, type TwilioAccount } from "./twilio-account";
+import { senderAccountFor } from "./sender-account";
+import { alertIfSameAccount, LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";
 
 export type StudioSenderRefusal =
   | "no_active_sender"
@@ -20,8 +20,8 @@ export type StudioSenderRefusal =
 // Constraint: an approved own number wins; else the shared one, for a Canadian studio listed or approved by Hone.
 export type StudioSenderResolution =
   | { ok: true; source: "studio"; account: TwilioAccount; messagingServiceSid: string; senderE164: string }
-  | { ok: true; source: "shared"; account: "ca"; messagingServiceSid: string | null; senderE164: string }
-  | { ok: false; reason: StudioSenderRefusal; usSendingClosed?: true };
+  | { ok: true; source: "shared"; account: TwilioAccount; messagingServiceSid: string | null; senderE164: string }
+  | { ok: false; reason: StudioSenderRefusal; sendingClosed?: true };
 
 type SenderRow = { messaging_service_sid: string | null; phone_number: string | null };
 
@@ -60,43 +60,24 @@ export async function resolveStudioSmsSender(
     return { ok: false, reason: "read_failed" };
   }
 
-  // Security: the studio's verified country picks the account, never the recipient; no other account is tried.
-  const country = await readStudioSmsCountry(admin, studioId);
-  const account = accountForCountry(country);
-  if (!account) {
-    console.error(JSON.stringify({ event: "sms_own_sender_without_country", country, timestamp: new Date().toISOString() }));
-    return { ok: false, reason: "read_failed" };
-  }
-  if (accountForNumber(number, env) !== account) {
-    await alertCountryMismatch(studioId);
-    return { ok: false, reason: "read_failed" };
-  }
-  if (!accountAgrees(await checkSenderAccount(admin, account, { studioId, phoneNumber: number }))) return { ok: false, reason: "read_failed" };
-  if (account === "us" && !onSyntheticKappa() && !sendingCredentials("us", env)) {
+  // Security: the owner stored on the sender picks the account, never a country; no other account is tried.
+  const owned = await senderAccountFor(admin, { studioId, phoneNumber: number });
+  if (!owned.ok) return owned.reason === "stopped" ? { ok: false, reason: "no_active_sender", sendingClosed: true } : { ok: false, reason: "read_failed" };
+  if (owned.account.owner === "hone" && !onSyntheticKappa() && !sendingOpen(owned.account, env)) {
     await alertIfSameAccount(env);
-    return { ok: false, reason: "no_active_sender", usSendingClosed: true };
+    return { ok: false, reason: "no_active_sender", sendingClosed: true };
   }
 
-  return { ok: true, source: "studio", account, messagingServiceSid: sid, senderE164: number };
+  return { ok: true, source: "studio", account: owned.account, messagingServiceSid: sid, senderE164: number };
 }
 
-const alertedMismatch = new Set<string>();
-async function alertCountryMismatch(studioId: string): Promise<void> {
-  console.error(JSON.stringify({ event: "sms_sender_country_mismatch", timestamp: new Date().toISOString() }));
-  if (alertedMismatch.has(studioId)) return;
-  alertedMismatch.add(studioId);
-  try {
-    const { recordOpsAlert } = await import("@/lib/ops/alerts");
-    await recordOpsAlert({
-      severity: "critical",
-      event: "sms_sender_country_mismatch",
-      message: "A studio's own texting number is not from the studio's verified country, so none of its texts are sent.",
-      studioId,
-      route: "lib/sms/studio-sender",
-      safeDetails: {},
-    });
-  } catch {
-  }
+// Security: Canada only, and only the shared number or a number bought in the older account.
+export async function legacyAccountServes(admin: SupabaseClient, studioId: string): Promise<boolean> {
+  if ((await readStudioSmsCountry(admin, studioId)) !== "CA") return false;
+  const owned = await senderAccountFor(admin, { studioId });
+  if (owned.ok) return owned.account.owner === "legacy";
+  if (owned.reason !== "no_sender") return false;
+  return studioMaySendSms(studioId) || (await readSharedNumberSetup(admin, studioId)).kind === "approved";
 }
 
 async function sharedSenderFor(
@@ -146,7 +127,7 @@ async function sharedSenderFor(
   if (!legacy.ok) return { ok: false, reason: "read_failed" };
   // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
   if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
-  return { ok: true, source: "shared", account: "ca", messagingServiceSid: service, senderE164: from };
+  return { ok: true, source: "shared", account: LEGACY_ACCOUNT, messagingServiceSid: service, senderE164: from };
 }
 
 let alertedAllowlist: string | undefined;

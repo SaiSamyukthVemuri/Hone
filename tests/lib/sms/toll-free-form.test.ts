@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { US_STUDIO_ACCOUNT } from "@/tests/fixtures/twilio-accounts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import type { TollfreeVerificationReading } from "@/lib/sms/provider/types";
@@ -55,8 +56,8 @@ function world(recorded: Recorded, twilio: TollfreeVerificationReading | null) {
       actor: { role: "owner", studioId: STUDIO },
       sender: { status: "awaiting_verification", phone_number: PHONE },
       starter: provider,
-      reader: provider,
-      env: { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "verification@example.test" },
+      reader: { provider, account: US_STUDIO_ACCOUNT },
+      env: { TWILIO_HONE_NOTIFICATION_EMAIL: "verification@example.test" },
       businessType: "",
       approvedCustomerProfileSid: async () => null,
       rateLimit: async () => ({ allowed: true }),
@@ -68,7 +69,7 @@ const REFUSED = { status: "requires_information", missing: `Carrier codes: 30498
 
 beforeEach(() => {
   alerts.length = 0;
-  vi.stubEnv("TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "verification@example.test");
+  vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "verification@example.test");
 });
 
 describe("opening Twilio's form", () => {

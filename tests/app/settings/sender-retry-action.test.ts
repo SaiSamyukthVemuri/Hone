@@ -11,7 +11,8 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ session: 
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: mocks.admin }));
 vi.mock("@/lib/sms/sender-status", async (load) => ({ ...(await load<object>()), readOwnStudioSmsSender: mocks.read }));
 vi.mock("@/lib/sms/sender-setup-recovery", () => ({ readOwnSenderRecovery: mocks.recover }));
-vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerConnect: mocks.connect, pickerSelect: mocks.select }));
+vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerRefusal: () => null, pickerConnect: mocks.connect, pickerSelect: mocks.select }));
+vi.mock("@/lib/sms/studio-twilio", () => ({ accountForSetup: async () => ({ ok: true, account: { owner: "hone", accountSid: `AC${"3".repeat(32)}` } }), studioTwilioAccount: async () => null, studioStatusReader: async () => null }));
 vi.mock("@/lib/sms/provider", () => ({ fakeSmsProvisioningProvider: () => ({ name: "fake" }) }));
 
 const { retrySavedSenderNumberAction, selectSenderNumberAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");

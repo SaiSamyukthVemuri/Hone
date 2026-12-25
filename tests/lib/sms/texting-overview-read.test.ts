@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({
   sender: vi.fn(), resolve: vi.fn(), pause: vi.fn(), country: vi.fn(), reading: vi.fn(), registration: vi.fn(), listed: vi.fn(), request: vi.fn(),
@@ -26,7 +27,7 @@ beforeEach(() => {
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC-test");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "token-test");
   m.sender.mockResolvedValue({ ok: true, sender: { status: "active", phone_number: NUMBER } });
-  m.resolve.mockResolvedValue({ ok: true, source: "studio", account: "ca", senderE164: NUMBER, messagingServiceSid: "MG-test" });
+  m.resolve.mockResolvedValue({ ok: true, source: "studio", account: LEGACY, senderE164: NUMBER, messagingServiceSid: "MG-test" });
   m.pause.mockResolvedValue("not_paused");
   m.country.mockResolvedValue("CA");
   m.reading.mockResolvedValue({ approval: "approved", texting: "none", reason: null });

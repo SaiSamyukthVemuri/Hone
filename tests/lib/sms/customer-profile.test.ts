@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
-import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+import { HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 import type { CustomerProfileStatus } from "@/lib/sms/provider/types";
 import {
   approvedProfileSid,
@@ -16,7 +16,7 @@ import { startTollFreeVerification } from "@/lib/sms/toll-free-verification";
 const STUDIO = "11111111-1111-4111-8111-111111111111";
 const OWNER = { role: "owner", studioId: STUDIO };
 const PRIMARY = `BU${"a".repeat(32)}`;
-const ENV = { TWILIO_US_PRIMARY_PROFILE_SID: PRIMARY, TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
+const ENV = { TWILIO_HONE_PRIMARY_PROFILE_SID: PRIMARY, TWILIO_HONE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
 const SID = `BU${"b".repeat(32)}`;
 const CUSTOMER = `tri1.us1.trusthub.AC${"0".repeat(32)}.customer.${SID}`;
 const WAITING = { status: "awaiting_verification", phone_number: "+18445550123" };
@@ -42,7 +42,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
     const m = memoryStore();
     const out = await startCustomerProfile({ actor: OWNER, sender: WAITING, store: m.store, provider, env: ENV });
     expect(out).toEqual({ ok: true, sessionId: expect.stringMatching(/^inq_/), sessionToken: expect.any(String) });
-    expect(provider.profileInquiries).toEqual([{ primaryProfileSid: PRIMARY, notificationEmail: ENV.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL, resumeCustomerId: null }]);
+    expect(provider.profileInquiries).toEqual([{ primaryProfileSid: PRIMARY, notificationEmail: ENV.TWILIO_HONE_NOTIFICATION_EMAIL, resumeCustomerId: null }]);
     expect(m.writes).toHaveLength(1);
     expect(m.writes[0]![2]).toBe("draft");
   });
@@ -65,9 +65,9 @@ describe("a registered business's own profile, verified inside Hone", () => {
   });
   it.each([
     ["a non-owner", { ...OWNER, role: "practitioner" }, ENV, "not_owner"],
-    ["no primary profile", OWNER, { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: ENV.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL }, "not_configured"],
-    ["a malformed primary profile", OWNER, { ...ENV, TWILIO_US_PRIMARY_PROFILE_SID: "BU123" }, "not_configured"],
-    ["no notification address", OWNER, { TWILIO_US_PRIMARY_PROFILE_SID: PRIMARY }, "not_configured"],
+    ["no primary profile", OWNER, { TWILIO_HONE_NOTIFICATION_EMAIL: ENV.TWILIO_HONE_NOTIFICATION_EMAIL }, "not_configured"],
+    ["a malformed primary profile", OWNER, { ...ENV, TWILIO_HONE_PRIMARY_PROFILE_SID: "BU123" }, "not_configured"],
+    ["no notification address", OWNER, { TWILIO_HONE_PRIMARY_PROFILE_SID: PRIMARY }, "not_configured"],
   ] as const)("refuses %s without calling the provider", async (_l, actor, env, reason) => {
     const provider = new FakeSmsProvisioningProvider();
     expect(await startCustomerProfile({ actor, sender: WAITING, store: memoryStore().store, provider, env })).toEqual({ ok: false, reason });
@@ -120,7 +120,7 @@ describe("a registered business's own profile, verified inside Hone", () => {
 
 describe("the toll-free verification names the business's profile once it is approved", () => {
   const sender = { status: "awaiting_verification", phone_number: "+18445550123" };
-  const env = { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "n@hone.test" };
+  const env = { TWILIO_HONE_NOTIFICATION_EMAIL: "n@hone.test" };
   it("a registered business with an approved profile passes it", async () => {
     const starter = new FakeSmsProvisioningProvider();
     const sid = approvedProfileSid({ updatedAt: "snapshot", customerProfileSid: SID, customerId: CUSTOMER, status: "approved" });
@@ -150,7 +150,7 @@ function stubFetch(res: { status: number; json: unknown }) {
 describe("twilioCustomerProfileProvider", () => {
   beforeEach(() => {
     calls = [];
-    for (const [name, value] of Object.entries(US_OPEN_ENV)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
@@ -161,7 +161,7 @@ describe("twilioCustomerProfileProvider", () => {
 
   it("a new profile is one POST to Customers/Initialize with the primary profile and notification address", async () => {
     stubFetch(OK);
-    const out = await (await twilio()).twilioCustomerProfileProvider("us").startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: null });
+    const out = await (await twilio()).twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: null });
     expect(out).toEqual({ ok: true, session: { inquiryId: "inq_abc", sessionToken: "tok", customerId: CUSTOMER } });
     expect(calls).toHaveLength(1);
     expect(calls[0]!.method).toBe("POST");
@@ -172,14 +172,14 @@ describe("twilioCustomerProfileProvider", () => {
   });
   it("a resume posts to the profile's own Initialize, and an answer for another profile is refused", async () => {
     stubFetch({ status: 200, json: OK.json });
-    expect((await (await twilio()).twilioCustomerProfileProvider("us").startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: CUSTOMER })).ok).toBe(true);
+    expect((await (await twilio()).twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: CUSTOMER })).ok).toBe(true);
     expect(calls[0]!.url).toBe(`https://trusthub.twilio.com/v1/ComplianceInquiries/Customers/${CUSTOMER}/Initialize`);
     const other = CUSTOMER.replace(SID, `BU${"c".repeat(32)}`);
-    expect(await (await twilio()).twilioCustomerProfileProvider("us").startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: other })).toMatchObject({ ok: false, code: "provider_resource_mismatch" });
+    expect(await (await twilio()).twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: other })).toMatchObject({ ok: false, code: "provider_resource_mismatch" });
   });
   it("a response without a well-formed customer id is unparseable", async () => {
     stubFetch({ status: 201, json: { ...OK.json, customer_id: "BU123" } });
-    expect(await (await twilio()).twilioCustomerProfileProvider("us").startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: null })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
+    expect(await (await twilio()).twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: null })).toMatchObject({ ok: false, code: "provider_response_unparseable" });
   });
   it.each([
     ["draft", "draft"],
@@ -190,14 +190,14 @@ describe("twilioCustomerProfileProvider", () => {
     ["something-new", null],
   ] as const)("reads status %s as %s, GET only", async (raw, mapped) => {
     stubFetch({ status: 200, json: { sid: SID, status: raw } });
-    expect(await (await twilio()).twilioCustomerProfileProvider("us").readCustomerProfile({ customerProfileSid: SID })).toEqual({ ok: true, status: mapped });
+    expect(await (await twilio()).twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).readCustomerProfile({ customerProfileSid: SID })).toEqual({ ok: true, status: mapped });
     expect(calls[0]).toMatchObject({ method: "GET", url: `https://trusthub.twilio.com/v1/CustomerProfiles/${SID}` });
   });
   it("the toll-free form names the profile only when one is given", async () => {
     stubFetch({ status: 201, json: { inquiry_id: "inq_x", inquiry_session_token: "t" } });
     const { twilioTollfreeInquiryStarter } = await twilio();
-    await twilioTollfreeInquiryStarter("us").startTollfreeInquiry({ phoneNumber: "+18445550123", notificationEmail: "n@hone.test", businessType: "business", customerProfileSid: SID });
-    await twilioTollfreeInquiryStarter("us").startTollfreeInquiry({ phoneNumber: "+18445550123", notificationEmail: "n@hone.test", businessType: "business" });
+    await twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT).startTollfreeInquiry({ phoneNumber: "+18445550123", notificationEmail: "n@hone.test", businessType: "business", customerProfileSid: SID });
+    await twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT).startTollfreeInquiry({ phoneNumber: "+18445550123", notificationEmail: "n@hone.test", businessType: "business" });
     expect(new URLSearchParams(calls[0]!.body).get("CustomerProfileSid")).toBe(SID);
     expect(new URLSearchParams(calls[1]!.body).has("CustomerProfileSid")).toBe(false);
   });
@@ -207,21 +207,21 @@ describe("the business profile writes only with the live provider (previews shar
   it("both profile actions return before any provider or write unless provisioning is live", () => {
     const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
     const start = src.slice(src.indexOf("export async function startCustomerProfileAction"), src.indexOf("export async function refreshCustomerProfileAction"));
-    expect(start).toContain("const kind = await usProviderKind(admin, studio.id);");
-    expect(start).toContain("provider: customerProfileProviderFor(kind, studio.id),");
-    expect(start).toContain('return kind === "fake" ? { ok: true, synthetic: true } : out;');
-    expect(start).toContain("env: verificationEnv(kind),");
+    expect(start).toContain("const form = await formAccount(admin, studio.id);");
+    expect(start).toContain("provider: !form ? null : customerProfileProviderFor(form, studio.id),");
+    expect(start).toContain('return form?.kind === "fake" ? { ok: true, synthetic: true } : out;');
+    expect(start).toContain("env: verificationEnv(form?.kind ?? null),");
     const availability = readFileSync("lib/sms/setup-availability.ts", "utf8");
     expect(availability).toContain('if (kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {');
     expect(src).toMatch(/import \{[^}]*\bverificationEnv\b[^}]*\} from "@\/lib\/sms\/setup-availability";/);
     expect(start).not.toContain("fakeSmsProvisioningProvider");
-    expect(src).toContain('return kind === "live" ? twilioCustomerProfileProvider : kind === "fake" ? fakeSmsProvisioningProvider() : null;');
+    expect(src).toContain('return form.kind === "live" ? twilioCustomerProfileProvider(form.account) : fakeSmsProvisioningProvider(studioId, form.account);');
     const picker = readFileSync("lib/sms/sender-picker.ts", "utf8");
     expect(picker, "on a Vercel deployment the fake kind is reachable only on Kappa's own synthetic database").toMatch(
       /if \(process\.env\.KAPPA_OWNER_ACCEPTANCE === "true"\) return "fake";[\s\S]*if \(env\.HONE_SMS_PROVISIONING_FAKE === "allow" && !env\.VERCEL_ENV\) return "fake";/,
     );
     const refresh = src.slice(src.indexOf("export async function refreshCustomerProfileAction"));
-    expect(refresh.indexOf('if (!statusReadsOpen("us") || accountForCountry(await readStudioSmsCountry(admin, studio.id)) !== "us") return { ok: false };')).toBeLessThan(refresh.indexOf("refreshCustomerProfile("));
+    expect(refresh.indexOf("studioTwilioAccount(admin, studio.id)")).toBeLessThan(refresh.indexOf("refreshCustomerProfile("));
     expect(refresh).not.toContain("fakeSmsProvisioningProvider");
   });
 });

@@ -9,13 +9,13 @@ vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: asy
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
 vi.mock("@/lib/sms/sender-status", async (load) => ({ ...(await load<object>()), readOwnStudioSmsSender: async () => ({ ok: true, sender: null }) }));
-vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerSelect: m.select }));
+vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerRefusal: () => null, pickerSelect: m.select }));
+vi.mock("@/lib/sms/studio-twilio", () => ({ accountForSetup: async () => ({ ok: true, account: { owner: "hone", accountSid: `AC${"3".repeat(32)}` } }), studioTwilioAccount: async () => null, studioStatusReader: async () => null }));
 vi.mock("@/lib/sms/provider", () => ({ fakeSmsProvisioningProvider: () => ({}), twilioProvisioningProvider: () => ({}) }));
 vi.mock("@/lib/sms/test-phone-verification", () => ({ createTestVerificationStore: () => ({}), pickerVerificationProvider: () => ({}), startOwnerTestVerification: m.start }));
 
 const { sendTestNumberCodeAction, selectSenderNumberAction } = await import("@/app/(app)/settings/integrations/text-messaging/actions");
 beforeEach(() => {
-  vi.stubEnv("HONE_SMS_CANADIAN_OWN_NUMBERS", "true");
   m.start.mockResolvedValue({ ok: true, verificationId: "v1" });
 });
 

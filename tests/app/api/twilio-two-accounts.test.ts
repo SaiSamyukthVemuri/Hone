@@ -1,9 +1,12 @@
 import crypto from "node:crypto";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { CA_ACCOUNT_ENV, CA_ACCOUNT_SID, CA_AUTH_TOKEN, US_ACCOUNT_ENV, US_ACCOUNT_SID, US_AUTH_TOKEN } from "../../fixtures/us-twilio-account";
+import { CA_SUB_SID, CA_SUB_TOKEN, HONE_ENV, LEGACY_ENV, LEGACY_SID, LEGACY_TOKEN, PARENT_SID, PARENT_TOKEN, US_SUB_SID, US_SUB_TOKEN } from "../../fixtures/twilio-accounts";
+import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 
-const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], help: 0, stored: "absent" as "absent" | "broken" | "ca" | "us" | null, reads: 0 }));
+type Stored = "absent" | "broken" | "none" | "legacy" | "us" | "ca" | null;
+const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], help: 0, stored: "us" as Stored, known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
 vi.unmock("@/lib/sms/sender-account-read");
+vi.unmock("@/lib/sms/subaccount-key");
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string }) => void h.alerts.push(a.event) }));
 vi.mock("@/lib/sms/consent-ledger-store", async (load) => ({
   ...(await load<object>()),
@@ -22,12 +25,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
     };
     return {
       from: page,
-      rpc: (fn: string, args: unknown) => {
+      rpc: (fn: string, args: Record<string, unknown>) => {
         if (fn === "studio_sms_sender_account") {
           h.reads += 1;
           if (h.stored === "absent") return Promise.resolve({ data: null, error: { code: "PGRST202", message: "Could not find the function public.studio_sms_sender_account(p_phone_number, p_studio_id) in the schema cache", hint: null } });
           if (h.stored === "broken") return Promise.resolve({ data: null, error: { code: "08006", message: "connection lost" } });
-          return Promise.resolve({ data: [{ studio_id: null, twilio_account: h.stored }], error: null });
+          const sid = h.stored === "us" ? US_SUB_SID : h.stored === "ca" ? CA_SUB_SID : null;
+          const row = { studio_id: null, account_owner: sid ? "hone" : h.stored, account_sid: sid, account_country: null, account_state: sid ? "active" : null };
+          return Promise.resolve({ data: h.stored === "none" ? [] : [row], error: null });
+        }
+        if (fn === "studio_twilio_account") {
+          const name = args.p_account_sid === US_SUB_SID ? "us" : args.p_account_sid === CA_SUB_SID ? "ca" : null;
+          return Promise.resolve({ data: name ? [{ studio_id: name, account_sid: args.p_account_sid, state: h.known[name] }] : [], error: null });
         }
         if (fn === "sms_help_studio_for_number") {
           h.help += 1;
@@ -44,12 +53,14 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 const inbound = (await import("@/app/api/twilio/inbound-sms/route")).POST;
 const status = (await import("@/app/api/twilio/message-status/route")).POST;
+const { forgetAllSubaccountKeys, REREAD_GAP_MS } = await import("@/lib/sms/subaccount-key");
 
 const SHARED = "+16045550100";
 const TOLL_FREE = "+18445550123";
 const CLIENT = "+16045550199";
 const ROW = "0b8f1c1e-6a52-4c0e-9f3e-2f6c3c1a7d10";
-const ACCOUNTS = { ca: { sid: CA_ACCOUNT_SID, token: CA_AUTH_TOKEN }, us: { sid: US_ACCOUNT_SID, token: US_AUTH_TOKEN } };
+const ACCOUNTS = { legacy: { sid: LEGACY_SID, token: LEGACY_TOKEN }, us: { sid: US_SUB_SID, token: US_SUB_TOKEN }, ca: { sid: CA_SUB_SID, token: CA_SUB_TOKEN }, parent: { sid: PARENT_SID, token: PARENT_TOKEN } };
+let twilio: ReturnType<typeof madeUpTwilio>;
 type Name = keyof typeof ACCOUNTS;
 
 function signed(path: string, params: Record<string, string>, token: string): Request {
@@ -72,17 +83,23 @@ beforeEach(() => {
   h.alerts.length = 0;
   h.help = 0;
   h.reads = 0;
-  h.stored = "absent";
-  for (const [name, value] of Object.entries({ ...CA_ACCOUNT_ENV, ...US_ACCOUNT_ENV, TWILIO_FROM_NUMBER: SHARED, TWILIO_WEBHOOK_BASE_URL: "https://hone.care", HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "2026-01-01" })) vi.stubEnv(name, value);
+  h.stored = "us";
+  h.known = { us: "active", ca: "active" };
+  forgetAllSubaccountKeys();
+  twilio = madeUpTwilio({});
+  vi.stubGlobal("fetch", twilio.fetch);
+  for (const [name, value] of Object.entries({ ...LEGACY_ENV, ...HONE_ENV, TWILIO_FROM_NUMBER: SHARED, TWILIO_WEBHOOK_BASE_URL: "https://hone.care", HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: "2026-01-01" })) vi.stubEnv(name, value);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
 });
 afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
 });
 
-describe.each([["ca", SHARED], ["us", TOLL_FREE]] as const)("the %s account, for its own number, with US sending and registration both off", (account, number) => {
+describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("the %s account, for its own number, with sending and registration both off", (account, number) => {
   it("STOP and START are recorded for that number", async () => {
     expect((await text(account, number, "STOP")).status).toBe(200);
     expect((await text(account, number, "START")).status).toBe(200);
@@ -95,16 +112,22 @@ describe.each([["ca", SHARED], ["us", TOLL_FREE]] as const)("the %s account, for
     expect((await report(account, number)).status).toBe(200);
     expect(h.reports).toHaveLength(1);
   });
-  it("the other account's token is refused on both routes, and nothing is touched", async () => {
-    const other = ACCOUNTS[account === "ca" ? "us" : "ca"].token;
-    expect((await text(account, number, "STOP", other)).status).toBe(403);
-    expect((await report(account, number, other)).status).toBe(403);
+  it("no other account's token is taken on either route, and nothing is touched", async () => {
+    for (const other of (Object.keys(ACCOUNTS) as Name[]).filter((name) => name !== account)) {
+      forgetAllSubaccountKeys();
+      expect((await text(account, number, "STOP", ACCOUNTS[other].token)).status, other).toBe(account === "legacy" ? 403 : 503);
+      forgetAllSubaccountKeys();
+      expect((await report(account, number, ACCOUNTS[other].token)).status, other).toBe(account === "legacy" ? 403 : 503);
+    }
     expect([h.keywords, h.reports, h.alerts]).toEqual([[], [], []]);
   });
 });
 
-describe("an account that posts for the other account's number", () => {
-  it.each([["us", SHARED], ["ca", TOLL_FREE]] as const)("%s: a STOP still counts, a START changes nothing, HELP names no studio, a report changes nothing, and Hone is told", async (account, number) => {
+describe("an account that posts for another account's number", () => {
+  it.each([
+    ["us", SHARED, "none"], ["legacy", TOLL_FREE, "us"], ["ca", TOLL_FREE, "us"], ["us", TOLL_FREE, "legacy"], ["us", TOLL_FREE, null], ["us", TOLL_FREE, "none"],
+  ] as const)("%s for %s, stored %s: a STOP still counts, a START changes nothing, HELP names no studio, a report changes nothing, and Hone is told", async (account, number, stored) => {
+    h.stored = stored;
     await text(account, number, "START");
     expect(h.keywords).toEqual([]);
     expect(await (await text(account, number, "HELP")).text()).not.toContain("Maple Studio");
@@ -113,75 +136,98 @@ describe("an account that posts for the other account's number", () => {
     expect(h.keywords).toEqual([{ sender: number, kind: "stop" }]);
     expect((await report(account, number)).status).toBe(200);
     expect(h.reports).toEqual([]);
-    expect(new Set(h.alerts)).toEqual(new Set(["twilio_inbound_number_on_other_account"]));
+    expect(h.alerts).toContain("twilio_inbound_number_on_other_account");
   });
 });
 
-describe("the account stored on the sender decides for a studio's own number", () => {
-  it.each(["ca", null] as const)("stored %s, posted by the US account: STOP counts, START changes nothing, HELP names no studio, a report changes nothing", async (value) => {
-    h.stored = value;
-    await text("us", TOLL_FREE, "START");
-    expect(await (await text("us", TOLL_FREE, "HELP")).text()).not.toContain("Maple Studio");
+describe("the owner stored on the sender", () => {
+  it.each(["broken", "absent"] as const)("%s: STOP counts, START is not lost silently, and Twilio is asked to send the report again", async (stored) => {
+    h.stored = stored;
     await text("us", TOLL_FREE, "STOP");
     expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
-    expect((await report("us", TOLL_FREE)).status).toBe(200);
-    expect([h.reports, h.help]).toEqual([[], 0]);
-  });
-  it("unreadable: STOP counts, START changes nothing and is reported as a failed record, and Twilio is asked to send the report again", async () => {
-    h.stored = "broken";
-    await text("us", TOLL_FREE, "START");
-    expect(h.alerts).toEqual(["twilio_inbound_start_record_failed"]);
-    await text("us", TOLL_FREE, "STOP");
-    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
-    expect((await report("us", TOLL_FREE)).status).toBe(500);
+    if (stored === "broken") {
+      await text("us", TOLL_FREE, "START");
+      expect(h.alerts).toEqual(["twilio_inbound_start_record_failed"]);
+      expect((await report("us", TOLL_FREE)).status).toBe(500);
+    }
     expect(h.reports).toEqual([]);
   });
-  it("a STOP never waits for that read", async () => {
-    h.stored = "ca";
-    await text("us", TOLL_FREE, "STOP");
-    expect([h.keywords.length, h.reads]).toEqual([1, 0]);
-  });
-  it("stored us: all of it works as before", async () => {
-    h.stored = "us";
-    await text("us", TOLL_FREE, "STOP");
-    await text("us", TOLL_FREE, "START");
-    expect(h.keywords).toHaveLength(2);
-    expect((await report("us", TOLL_FREE)).status).toBe(200);
-    expect(h.reports).toHaveLength(1);
-  });
-  it("the shared Canadian number is never looked up, so a failing read cannot touch it", async () => {
+  it("is never read for the shared number, so a failing read cannot touch it", async () => {
     h.stored = "broken";
-    await text("ca", SHARED, "STOP");
-    await text("ca", SHARED, "START");
-    expect(await (await text("ca", SHARED, "HELP")).text()).toContain("Maple Studio");
-    expect((await report("ca", SHARED)).status).toBe(200);
+    await text("legacy", SHARED, "STOP");
+    await text("legacy", SHARED, "START");
+    expect(await (await text("legacy", SHARED, "HELP")).text()).toContain("Maple Studio");
+    expect((await report("legacy", SHARED)).status).toBe(200);
     expect([h.keywords.length, h.reports.length, h.reads]).toEqual([2, 1, 0]);
   });
 });
 
 describe("the same post again, as Twilio does when an answer is late", () => {
-  it.each([["ca", SHARED], ["us", TOLL_FREE]] as const)("%s: no post makes Hone ask Twilio for anything, so it can buy and send nothing", async (account, number) => {
-    const twilio = vi.fn();
-    vi.stubGlobal("fetch", twilio);
+  it.each([["legacy", SHARED, []], ["us", TOLL_FREE, ["parent"]]] as const)("%s: no post makes Hone buy or send; at most the account's key is read, once", async (account, number, calls) => {
     for (let i = 0; i < 2; i += 1) {
       for (const body of ["STOP", "START", "HELP", "thanks"]) await text(account, number, body);
       await report(account, number);
     }
-    vi.unstubAllGlobals();
-    expect(twilio).not.toHaveBeenCalled();
+    expect(twilio.calls).toEqual(calls);
     expect(h.reports).toHaveLength(2);
   });
 });
 
-describe("a post that names no account, or one Hone does not know", () => {
-  it.each([undefined, `AC${"9".repeat(32)}`])("AccountSid %s is held to the Canadian token, as before", async (sid) => {
-    const params = { ...(sid ? { AccountSid: sid } : {}), From: CLIENT, To: SHARED, Body: "STOP", MessageSid: `SM${"1".repeat(32)}` };
-    expect((await inbound(signed("/api/twilio/inbound-sms", params as Record<string, string>, CA_AUTH_TOKEN))).status).toBe(200);
-    expect((await inbound(signed("/api/twilio/inbound-sms", params as Record<string, string>, US_AUTH_TOKEN))).status).toBe(403);
+describe("which key checks a post", () => {
+  it("no account id: the older account's token, as before", async () => {
+    const params = { From: CLIENT, To: SHARED, Body: "STOP", MessageSid: `SM${"1".repeat(32)}` };
+    expect((await inbound(signed("/api/twilio/inbound-sms", params, LEGACY_TOKEN))).status).toBe(200);
+    expect((await inbound(signed("/api/twilio/inbound-sms", params, US_SUB_TOKEN))).status).toBe(403);
+    expect(twilio.calls).toEqual([]);
   });
-  it("with no US account set, a post naming the US account is held to the Canadian token too", async () => {
-    vi.stubEnv("TWILIO_US_AUTH_TOKEN", "");
-    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(403);
+  it.each([["an account Hone never made", `AC${"9".repeat(32)}`], ["Hone's own parent account", PARENT_SID]])("%s is refused whatever key signed it, and Twilio is not asked", async (_name, sid) => {
+    for (const token of [LEGACY_TOKEN, PARENT_TOKEN, US_SUB_TOKEN]) {
+      const params = { AccountSid: sid, From: CLIENT, To: TOLL_FREE, Body: "STOP", MessageSid: `SM${"1".repeat(32)}` };
+      expect((await inbound(signed("/api/twilio/inbound-sms", params, token))).status).toBe(403);
+    }
+    expect([twilio.calls, h.keywords]).toEqual([[], []]);
+  });
+  it("Twilio does not give the key: 503, so Twilio sends the STOP again and it is recorded then", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-05T12:00:00Z"), toFake: ["Date"] });
+    twilio.goDown("parent", "error");
+    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(503);
     expect(h.keywords).toEqual([]);
+    twilio.comeBack();
+    vi.setSystemTime(Date.now() + 15_000);
+    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(200);
+    expect(h.keywords).toHaveLength(1);
+  });
+  it("a key replaced at Twilio is read once more and then accepted; the old one no longer is", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-05T12:00:00Z"), toFake: ["Date"] });
+    await text("us", TOLL_FREE, "STOP");
+    const next = "e".repeat(32);
+    twilio.tokens.us = next;
+    vi.setSystemTime(Date.now() + REREAD_GAP_MS);
+    expect((await text("us", TOLL_FREE, "STOP", next)).status).toBe(200);
+    vi.setSystemTime(Date.now() + REREAD_GAP_MS);
+    expect((await text("us", TOLL_FREE, "STOP", US_SUB_TOKEN)).status).toBe(403);
+  });
+  it("a flood of badly signed posts for a known account asks Twilio at most once a minute", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-05T12:00:00Z"), toFake: ["Date"] });
+    await text("us", TOLL_FREE, "STOP");
+    const answers = new Set<number>();
+    for (let i = 0; i < 50; i += 1) answers.add((await text("us", TOLL_FREE, "STOP", "f".repeat(32))).status);
+    expect(answers).toEqual(new Set([503]));
+    expect(twilio.calls).toEqual(["parent"]);
+    expect(h.keywords).toHaveLength(1);
+  });
+  it("a suspended account's STOP still counts, and its key is not kept", async () => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-05T12:00:00Z"), toFake: ["Date"] });
+    h.known.us = "suspended";
+    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(200);
+    vi.setSystemTime(Date.now() + 10_000);
+    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(200);
+    expect([h.keywords.length, twilio.calls]).toEqual([2, ["parent", "parent"]]);
+  });
+  it("a closed account is refused without a question to Twilio, even with its key in memory", async () => {
+    await text("us", TOLL_FREE, "STOP");
+    h.known.us = "closed";
+    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(403);
+    expect(twilio.calls).toEqual(["parent"]);
   });
 });

@@ -1,6 +1,8 @@
 import "server-only";
 import { outboundSmsFence } from "../twilio";
-import { registrationCredentials, sendingCredentials, twilioCredentials, type TwilioAccount, type TwilioCredentials } from "../twilio-account";
+import { accountCredentials, registrationCredentials, sendingCredentials } from "../account-credentials";
+import { forgetSubaccountKey } from "../subaccount-key";
+import type { TwilioAccount, TwilioCredentials } from "../twilio-account";
 import { isSupportedSmsDestination } from "../phone";
 import { classifyAssociation } from "./association";
 import {
@@ -77,6 +79,7 @@ async function request(
       body: init.form ? init.form.toString() : undefined,
       signal: controller.signal,
     });
+    if (res.status === 401) forgetSubaccountKey(creds.accountSid);
     let json: unknown = null;
     try {
       json = await res.json();
@@ -119,7 +122,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
   async searchAvailableNumbers(
     input: SearchNumbersInput,
   ): Promise<ProviderResult<{ candidates: AvailableNumberCandidate[] }>> {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const params = new URLSearchParams();
@@ -156,7 +159,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     country: string;
     phoneNumber: string;
   }): Promise<ProviderResult<{ available: boolean }>> {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const params = new URLSearchParams();
@@ -188,7 +191,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     phoneNumber: string;
     expectedMessagingServiceSid: string;
   }): Promise<ProviderResult<{ facts: OwnedNumberFacts }>> {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const url =
@@ -296,7 +299,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
   async readMessagingServiceConfig(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ config: MessagingServiceConfig }>> {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const res = await request(
@@ -321,7 +324,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
   async lookupResourcesByClaim(
     claimKey: string,
   ): Promise<ProviderResult<{ found: ClaimedResources }>> {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const tag = claimFriendlyName(claimKey);
@@ -413,7 +416,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     claimKey: string;
     serviceLabel: string;
   }): Promise<ProviderResult<{ messagingServiceSid: string }>> {
-    const creds = twilioCredentials(account);
+    const creds = await registrationCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
@@ -435,7 +438,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     claimKey: string;
     phoneNumber: string;
   }): Promise<ProviderResult<{ phoneNumberSid: string; phoneNumber: string }>> {
-    const creds = registrationCredentials(account);
+    const creds = await registrationCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
@@ -471,7 +474,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     messagingServiceSid: string;
     phoneNumberSid: string;
   }): Promise<ProviderAck> {
-    const creds = twilioCredentials(account);
+    const creds = await registrationCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
@@ -492,7 +495,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     messagingServiceSid: string;
     inboundWebhookUrl: string;
   }): Promise<ProviderAck> {
-    const creds = twilioCredentials(account);
+    const creds = await registrationCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
@@ -513,7 +516,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
     messagingServiceSid: string;
     statusCallbackUrl: string;
   }): Promise<ProviderAck> {
-    const creds = twilioCredentials(account);
+    const creds = await registrationCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
@@ -537,7 +540,7 @@ export const twilioProvisioningProvider = (account: TwilioAccount): SmsProvision
   }): Promise<ProviderResult<{ messageSid: string; sentFrom: string | null }>> {
     if (!outboundSmsFence().allowed) return providerError("provider_not_configured", false);
     if (!isSupportedSmsDestination(input.to)) return providerError("provider_rejected", false);
-    const creds = sendingCredentials(account);
+    const creds = await sendingCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const form = new URLSearchParams();
@@ -565,7 +568,7 @@ export const twilioCampaignStatusReader = (account: TwilioAccount): CampaignStat
   async readCampaignStatus(input: {
     messagingServiceSid: string;
   }): Promise<ProviderResult<{ campaign: CampaignReading }>> {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
 
     const res = await request(
@@ -587,7 +590,7 @@ export const twilioCampaignStatusReader = (account: TwilioAccount): CampaignStat
   async readTollfreeVerification(input: {
     phoneNumber: string;
   }): Promise<ProviderResult<{ verification: TollfreeVerificationReading }>> {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
     const none: TollfreeVerificationReading = { verificationSid: null, status: null, editAllowed: false, editExpiration: null, errorCodes: [], numberOwned: true };
 
@@ -639,7 +642,7 @@ export const twilioCampaignStatusReader = (account: TwilioAccount): CampaignStat
 
 export const twilioTollfreeInquiryStarter = (account: TwilioAccount): TollfreeInquiryStarter => ({
   async startTollfreeInquiry(input) {
-    const creds = registrationCredentials(account);
+    const creds = await registrationCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
     const form = new URLSearchParams();
     form.set("TollfreePhoneNumber", input.phoneNumber);
@@ -668,7 +671,7 @@ const CUSTOMER_PROFILE_STATUS: Record<string, CustomerProfileStatus> = {
 
 export const twilioCustomerProfileProvider = (account: TwilioAccount): CustomerProfileProvider => ({
   async startCustomerProfileInquiry(input) {
-    const creds = registrationCredentials(account);
+    const creds = await registrationCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
     if (input.resumeCustomerId !== null && !CUSTOMER_ID.test(input.resumeCustomerId)) return providerError("provider_rejected", false);
     const form = new URLSearchParams();
@@ -690,7 +693,7 @@ export const twilioCustomerProfileProvider = (account: TwilioAccount): CustomerP
   },
 
   async readCustomerProfile(input) {
-    const creds = twilioCredentials(account);
+    const creds = await accountCredentials(account);
     if (!creds) return providerError("provider_not_configured", false);
     if (!PROFILE_SID.test(input.customerProfileSid)) return providerError("provider_rejected", false);
     const res = await request(creds, `${TRUSTHUB_BASE}/CustomerProfiles/${encodeURIComponent(input.customerProfileSid)}`, { method: "GET" });

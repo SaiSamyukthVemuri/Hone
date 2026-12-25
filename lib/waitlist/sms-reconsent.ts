@@ -28,10 +28,10 @@ type StudioReader = (studioId: string) => Promise<{ id: string; name?: string | 
 
 export const WAITLIST_RECONSENT_OFFER_TIMEOUT_MS = 1500;
 
-// Constraint: an own number only (0428), never a US studio's: the code leaves the Canadian account.
+// Constraint: an own number only (0428) and only in the older account, because the code leaves that account.
 async function reconsentSenderE164(db: Db, studioId: string): Promise<string | null> {
   const sender = await resolveStudioSmsSender(db as unknown as Parameters<typeof resolveStudioSmsSender>[0], studioId);
-  return sender.ok && sender.source === "studio" && sender.account === "ca" ? sender.senderE164 : null;
+  return sender.ok && sender.source === "studio" && sender.account.owner === "legacy" ? sender.senderE164 : null;
 }
 
 type Resolved = { studioId: string; entryId: string; storedPhone: string; studioName: string; senderNumber: string; nonceHash: Buffer };

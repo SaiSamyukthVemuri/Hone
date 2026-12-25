@@ -373,13 +373,13 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   TWILIO_ACCOUNT_SID: "AC00000000000000000000000000000000",
   TWILIO_AUTH_TOKEN: "dummy-twilio-token",
   TWILIO_FROM_NUMBER: "+15555550100",
-  // HON-250: number setup runs on the in-memory fake provider (never live: HONE_SMS_CANADIAN_OWN_NUMBERS stays unset).
+  // HON-250: number setup runs on the in-memory fake provider (never live: TWILIO_HONE_REGISTRATION_ENABLED stays unset).
   HONE_SMS_PROVISIONING_FAKE: "allow",
   TWILIO_WEBHOOK_BASE_URL: E2E_APP_ORIGIN,
-  TWILIO_US_ACCOUNT_SID: "AC22222222222222222222222222222222",
-  TWILIO_US_AUTH_TOKEN: "2".repeat(32),
-  TWILIO_US_SENDING_ENABLED: "true",
-  TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@harness.local",
+  TWILIO_HONE_ACCOUNT_SID: "AC22222222222222222222222222222222",
+  TWILIO_HONE_AUTH_TOKEN: "2".repeat(32),
+  TWILIO_HONE_SENDING_ENABLED: "true",
+  TWILIO_HONE_NOTIFICATION_EMAIL: "texting-verifications@harness.local",
   ...SMS_HASH_TEST_ENV,
   STRIPE_SECRET_KEY: "sk_test_dummy",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy",

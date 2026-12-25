@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import { checkAppointmentSmsPermission, readSmsPermissionFacts, recordSmsConsent, recordSmsKeyword } from "@/lib/sms/consent-ledger-store";
 import { readLegacyStopSender, readStudioSmsPauseState } from "@/lib/sms/studio-pause";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
@@ -106,7 +107,7 @@ describe.runIf(chainHas0427)("new_app_old_schema: this branch deployed before 04
     await inRolledBackTx(async (q) => {
       await before0423(q);
       const admin = rpcOver(q) as never;
-      expect(await resolveStudioSmsSender(admin, S.studioId, env(S.studioId))).toEqual({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED });
+      expect(await resolveStudioSmsSender(admin, S.studioId, env(S.studioId))).toEqual({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: SHARED });
       expect(await readStudioSmsPauseState(admin, S.studioId)).toBe("not_paused");
       expect(await readLegacyStopSender(admin)).toEqual({ ok: true, sender: null });
       const c = await seedPhoneClient(q, S.studioId);
@@ -125,7 +126,7 @@ describe.runIf(chainHas0427)("new_app_old_schema: this branch deployed before 04
       const admin = rpcOver(q) as never;
       expect(await readStudioSmsPauseState(admin, S.studioId)).toBe("not_paused");
       expect(await readLegacyStopSender(admin)).toEqual({ ok: true, sender: null });
-      expect(await resolveStudioSmsSender(admin, S.studioId, env(S.studioId))).toEqual({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED });
+      expect(await resolveStudioSmsSender(admin, S.studioId, env(S.studioId))).toEqual({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: SHARED });
       const c = await seedPhoneClient(q, S.studioId);
       expect(await book(q, c, "practitioner_requested")).toEqual({ ok: true, rows: 2 });
       expect(await verdict(q, c, SHARED, null)).toEqual({ ok: true });

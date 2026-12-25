@@ -217,7 +217,7 @@ describe("logging discipline", () => {
       "",
     );
     expect(src).not.toMatch(/formParams\.(To|Body)\b/);
-    expect(src.match(/formParams\.From\b.*/g)).toEqual(["formParams.From ?? null;"]);
+    expect(src.match(/formParams\.From\b.*/g)).toEqual(["formParams.From ?? null);"]);
   });
 });
 describe("MSG-007 success-path log privacy", () => {

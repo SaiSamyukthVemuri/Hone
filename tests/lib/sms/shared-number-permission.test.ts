@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 vi.unmock("@/lib/sms/studio-allowlist");
 vi.unmock("@/lib/sms/studio-country");
@@ -13,7 +14,7 @@ const FROM = "+16045550100";
 const KAPPA_FROM = "+14165550100";
 const AT = "2026-12-21T12:00:00+00:00";
 const ENV = { TWILIO_FROM_NUMBER: FROM, HONE_SMS_STUDIO_ALLOWLIST: LISTED };
-const shared = (senderE164: string) => ({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164 });
+const shared = (senderE164: string) => ({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164 });
 const NO_SENDER = { ok: false, reason: "no_active_sender" };
 
 type Answer = { data: unknown; error: unknown };

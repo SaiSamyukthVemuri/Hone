@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
 // The real allowlist and payment-country reads run here: the active Canadian studio and the US studio differ only in what the database says.
@@ -212,7 +213,7 @@ describe("B. each single change that would silence the active Canadian studio (t
   });
 
   it("control: with no change the active Canadian studio is admitted, so every row above is refused by its own change", async () => {
-    expect(await resolveStudioSmsSender(admin, ACTIVE_CA)).toEqual({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED_FROM });
+    expect(await resolveStudioSmsSender(admin, ACTIVE_CA)).toEqual({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: SHARED_FROM });
   });
 });
 

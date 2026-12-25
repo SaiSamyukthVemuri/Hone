@@ -52,14 +52,14 @@ let w: World;
 let provider: Provider;
 const found: Record<string, unknown> = {};
 
-const US_ACCOUNT_SET = { TWILIO_US_ACCOUNT_SID: US_ACCOUNT, TWILIO_US_AUTH_TOKEN: "b".repeat(32) };
-const US_ACCOUNT_ON = { ...US_ACCOUNT_SET, TWILIO_US_REGISTRATION_ENABLED: "true", TWILIO_US_SENDING_ENABLED: "true" };
+const US_ACCOUNT_SET = { TWILIO_HONE_ACCOUNT_SID: US_ACCOUNT, TWILIO_HONE_AUTH_TOKEN: "b".repeat(32) };
+const US_ACCOUNT_ON = { ...US_ACCOUNT_SET, TWILIO_HONE_REGISTRATION_ENABLED: "true", TWILIO_HONE_SENDING_ENABLED: "true" };
 const US_SETTINGS: Partial<Record<Stage, Record<string, string>>> = {
   "7-us-account-present": US_ACCOUNT_SET, "8-us-account-on": US_ACCOUNT_ON, "9-us-account-failing": US_ACCOUNT_ON, "10-back-to-previous": US_ACCOUNT_ON,
 };
 
 const productionEnv = () => {
-  for (const name of Object.keys(process.env)) if (name.startsWith("TWILIO_US_")) delete process.env[name];
+  for (const name of Object.keys(process.env)) if (/^TWILIO_(HONE|US)_/.test(name)) delete process.env[name];
   for (const name of ["VERCEL", "VERCEL_ENV", "TWILIO_MESSAGING_SERVICE_SID", "TWILIO_VERIFY_SERVICE_SID", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "HONE_SMS_STUDIO_ALLOWLIST", "HONE_SMS_SHARED_SENDER_COUNTRIES", "HONE_SMS_SHARED_NUMBER_HOLD_UNTIL", "OPS_ALERT_EMAILS", "UPSTASH_REDIS_REST_URL", "UPSTASH_REDIS_REST_TOKEN"]) delete process.env[name];
   Object.assign(process.env, {
     NEXT_PUBLIC_SUPABASE_URL: E2E_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY: E2E_SERVICE_ROLE_KEY, NEXT_PUBLIC_APP_ORIGIN: ORIGIN,

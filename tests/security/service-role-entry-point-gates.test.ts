@@ -9,7 +9,7 @@ export const GATES: Record<string, RegExp> = {
   platform_admin: /\b(isAdmin|requirePlatformAdmin|commercialOperator)\s*\(/,
   portal_session: /\b(getCurrentPortalSession|requirePortalSessionForAction)\s*\(/,
   token_proof: /\b(verifyIntakeToken|verifyCancellationToken|resolveInvitation|consumeOAuthState)\s*\(/,
-  webhook_signature: /\b(validateTwilioFormRequest|constructEvent)\s*\(/,
+  webhook_signature: /\b(webhookSigner|constructEvent)\s*\(/,
   cron_secret: /\bisAuthorizedCronRequest\s*\(/,
 };
 export const GATE_EXCEPTIONS: Record<string, string> = {

@@ -7,7 +7,7 @@ import { isSyntheticSender, onSyntheticKappa } from "./kappa-simulation";
 import { FakeSmsProvisioningProvider } from "./provider";
 import type { CampaignStatusReader } from "./provider/types";
 import { campaignStatusForSender } from "./sender-status";
-import { accountForNumber } from "./twilio-account";
+import { senderAccountFor } from "./sender-account";
 
 export type SimulatedReview = "Pending" | "Needs changes" | "Approved";
 export type SimulatedReviewForm = "number" | "business_profile";
@@ -54,10 +54,10 @@ export async function recordSimulatedReview(input: {
 }): Promise<boolean> {
   const { admin, studioId, form, review } = input;
   if (!onSyntheticKappa() || !isSyntheticSender(input.senderPhone)) return false;
-  const account = accountForNumber(input.senderPhone);
   if (form === "number") {
-    if (!account) return false;
-    return (await syncStudioCampaignBinding({ admin, provider: simulatedCarrier(review), account, studioId })).result === "recorded";
+    const owned = await senderAccountFor(admin, { studioId });
+    if (!owned.ok) return false;
+    return (await syncStudioCampaignBinding({ admin, provider: simulatedCarrier(review), account: owned.account, studioId })).result === "recorded";
   }
   const store = createCustomerProfileStore(admin);
   const profile = await store.read(studioId);

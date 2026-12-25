@@ -1,9 +1,9 @@
 # Runbook: Twilio account suspension, and pausing one studio's texts
 
-Hone uses **two Twilio accounts**: the Canadian one (Hone's shared number) and the US one (each US studio's own toll-free number, with its
-own Messaging Service). If one studio's traffic draws carrier filtering or a Twilio compliance action, Twilio may suspend the **whole
-account** it is on. That stops the texts of every studio on that account, including STOP and HELP replies. The other account goes on, and
-Hone never sends one account's texts through the other (§9).
+Hone uses **two parent accounts at Twilio**: the older one (Hone's shared number and every number bought before `0650`) and the commercial
+one, where each new studio has a **subaccount of its own** with its own number and Messaging Service. If one studio's traffic draws carrier
+filtering or a Twilio compliance action, Twilio may suspend its subaccount alone, or a parent account with everything in it. Everything on
+the suspended account stops, STOP and HELP replies included. The rest goes on, and Hone never sends one account's texts through another (§9).
 
 This runbook covers how to:
 
@@ -127,9 +127,9 @@ The global stop is a pause of every studio with an approved row (2a, no deploy),
 | Texts from Hone's shared number for the studios on the list, Verify | set `HONE_SMS_STUDIO_ALLOWLIST` to `00000000-0000-0000-0000-000000000000` (a list naming no real studio) and redeploy, or pause each of those studios (2a, no deploy) |
 | Texts from Hone's shared number for a studio approved at `/admin/texting-requests` | pause that studio (2a); the list does not stop it |
 | Texts from a studio's own approved number | pause that studio (2a); the allowlist does not stop them |
-| Texts from every US studio's own number | unset `TWILIO_US_SENDING_ENABLED` and redeploy; STOP requests are still received. Keep the US account and token set |
+| Texts from every studio's own number on the commercial account | unset `TWILIO_HONE_SENDING_ENABLED` and redeploy; STOP requests are still received. Keep the account and token set |
 | Waitlist phone verification | unset `HONE_MOBILE_VERIFICATION_LIVE` |
-| Owner sender setup (number purchase and adoption, test texts) | unset `TWILIO_US_REGISTRATION_ENABLED` (and `HONE_SMS_CANADIAN_OWN_NUMBERS`, if it was set) and redeploy. Removing a name from `HONE_SMS_OWN_NUMBER_STUDIOS` only stops a studio from before 23 December 2026 |
+| Owner sender setup (number purchase and adoption, test texts) | unset `TWILIO_HONE_REGISTRATION_ENABLED` and redeploy. Removing a name from `HONE_SMS_OWN_NUMBER_STUDIOS` only stops a studio from before 23 December 2026 |
 
 **Never empty or unset `HONE_SMS_STUDIO_ALLOWLIST` to stop texts.** Before the shared-sender change (HON-93) is deployed, unset or
 empty keeps every studio on the shared number. After it, unset or empty refuses every studio without an approved request, but the production build gate
@@ -225,7 +225,7 @@ Pause the studio (2a) as soon as one studio clearly stands out. Investigate afte
 1. Twilio confirms the account, or campaign, is reinstated.
 2. Confirm inbound STOP handling works (the inbound route answers and records), before any outbound text resumes.
 3. Restore `HONE_SMS_STUDIO_ALLOWLIST` for the unaffected studios, then redeploy and verify.
-4. Re-arm `HONE_MOBILE_VERIFICATION_LIVE` if it was unset, then redeploy. The US switches are separate, see
+4. Re-arm `HONE_MOBILE_VERIFICATION_LIVE` if it was unset, then redeploy. The switches of the commercial account are separate, see
    `sms-p0-activation.md` §2d.
 5. Resume the offending studio last, and only after its campaign is `verified` again and its content issue is fixed:
 
@@ -235,51 +235,57 @@ Pause the studio (2a) as soon as one studio clearly stands out. Investigate afte
 
 6. Watch `sms_delivery_failed` for that studio for the next sends.
 
-## 8. When to move to per-studio subaccounts
+## 8. Subaccounts
 
-This is a product decision for the owner. These are the criteria to bring them:
+Decided on 24 December 2026: every new studio, in Canada or the United States, has a subaccount of its own under Hone's commercial account.
+One studio's suspension then stops that studio alone. A suspension of the parent account stops all of them. Numbers bought before `0650`
+stay on the older account; none is moved by itself.
 
-- Any account-level suspension, or a credible threat of one, caused by a single studio.
-- The number of studios grows to the point where one studio's mistake affecting everyone is no longer acceptable.
-- A studio's traffic profile differs sharply from the others (volume, purpose, content).
+## 9. An account on the commercial side is suspended
 
-The cost of moving:
-
-- Twilio credentials per subaccount.
-- Inbound STOP/HELP signature validation must use the right subaccount's token and fail closed. This is not yet confirmed.
-- Number and Messaging Service migration per studio.
-
-## 9. The US account is suspended
-
-- **What Hone does by itself:** Twilio answers every request on that account with an error (for an account that is not active, HTTP 403 and
-  code 20005, https://www.twilio.com/docs/api/errors/20005). Hone records each US text as not sent and raises `sms_send_failed`. It asks the
-  Canadian account for nothing in its place. Emails go on, and so do all Canadian texts. The daily check records nothing for the US numbers.
-- **What to do:** turn `TWILIO_US_SENDING_ENABLED` and `TWILIO_US_REGISTRATION_ENABLED` off and redeploy, so Hone stops asking. Keep the US
-  account id and token set, so a STOP that Twilio still passes on can be verified. Then §6 with the US account.
+- **One studio's subaccount.** Twilio answers its requests with an error (code 20005 for an account that is not active,
+  https://www.twilio.com/docs/api/errors/20005). Hone records each text as not sent and raises `sms_send_failed`. Emails go on, and so do
+  the texts of every other studio.
+  1. Pause the studio (2a).
+  2. Record the suspension, so Hone stops using the account and forgets its key. In the database console, with the owner's yes:
+     `select public.set_studio_twilio_account_state('<studio uuid>', 'suspended');` It answers `suspended`. Only an operator can do this;
+     the application has no right to.
+  3. Then §6. When Twilio opens the subaccount again, the same command with `'active'`, then resume the studio (§7, step 5).
+- **The parent account.** Every studio's own number stops at once.
+  1. Turn `TWILIO_HONE_SENDING_ENABLED` and `TWILIO_HONE_REGISTRATION_ENABLED` off and redeploy, so Hone stops sending and buying. The daily
+     check goes on and warns once a day for each studio. Keep the account id and token set, so a STOP that Twilio still passes on can be verified.
+  2. Then §6 with that account.
 - **Not known:** whether Twilio still passes on an incoming STOP while an account is suspended. Its public pages do not say. Before
-  sending opens again, compare the US account's message log with Hone's records.
+  sending opens again, compare the account's message log with Hone's records.
 
 ## 10. A studio closes
 
 Hone has no command that closes a studio's texting or gives a number back to Twilio. Nothing happens by itself: until somebody pauses the
-studio, reminders of appointments that are still booked go on, and a US number goes on costing its monthly fee.
+studio, reminders of appointments that are still booked go on, and its own number goes on costing its monthly fee.
 
 1. **Pause the studio (2a).** From then on no text goes out for it, from its own number or the shared one. Do this for every studio that closes.
-2. **Canadian studio on Hone's shared number:** done. Never release the shared number: other studios text from it.
-3. **US studio with its own toll-free number:** wait until no STOP or START for its texts can still matter, at the earliest the day after its
-   last text, and agree the day with the owner. Then release the number by hand, below.
+2. **Studio on Hone's shared number:** done. Never release the shared number: other studios text from it.
+3. **Studio with its own number:** wait until no STOP or START for its texts can still matter, at the earliest the day after its last text,
+   and agree the day with the owner. Then release the number by hand, below.
 
-### Give a US number back (Twilio Console, the US account)
+### Give a studio's number back (Twilio Console)
 
 Needs the owner's yes. Source: https://www.twilio.com/docs/usage/manage-unused-resources.
 
-1. Check at the top of the Console that you are in the **US** account. Compare its account id with `TWILIO_US_ACCOUNT_SID`.
+1. Read the studio's `account_owner` and `account_sid` on its sender. At the top of the Console, open that account: for `hone`, the subaccount
+   with that id under the commercial account. Compare the whole id.
 2. Check the pause: `node scripts/sms-studio-pause.mjs --studio <studio uuid> --state` says paused.
-3. Open Communications, then Phone numbers & senders, then Buy and manage. Find the studio's number under My inventory. Compare all its digits,
-   and write down the Messaging Service it belongs to.
-4. Open the menu next to it, choose Release Number, type the number, and confirm. Twilio stops the monthly charge at once. The number can be
+3. **Tell the studio's owner before you release.** When the number is gone, the next daily check also writes to the owner that Hone is looking
+   into their number.
+4. Open Communications, then Phone numbers & senders, then Buy and manage. Find the studio's number under My inventory. Compare all its digits,
+   and write down the Messaging Service it belongs to. If the number has an emergency address, remove the address first.
+5. Open the menu next to it, choose Release Number, type the number, and confirm. Twilio stops the monthly charge at once. The number can be
    restored for 10 days, then it can go to somebody else.
-5. Leave the number's Messaging Service until those 10 days are over. Deleting one cannot be undone. Then open Communications, Messaging,
-   Services, find the service you wrote down, check that it has no number, and delete it.
-6. Keep the studio paused. Hone still shows the number on the studio's row. The next daily check sees that the number is not on the account,
-   records it as suspended and tells Hone once. The studio cannot choose another number until an engineer has ended that row.
+6. Leave the number's Messaging Service and the subaccount until those 10 days are over. Deleting a service cannot be undone, and neither
+   can closing a subaccount. Then open Communications, Messaging, Services, find the service you wrote down, check that it has no number,
+   and delete it.
+7. Keep the studio paused. Hone still shows the number on the studio's row. The next daily check sees that the number is not on the account,
+   records it as suspended and tells Hone once. The studio cannot get another number until an engineer has ended that row.
+8. Close the subaccount last, after the row is ended: in the Console, then in Hone with
+   `select public.set_studio_twilio_account_state('<studio uuid>', 'closed');`. It answers `release_the_number_first` while the row is still in
+   use. A closed account is never opened again.

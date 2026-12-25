@@ -17,12 +17,11 @@ import {
   startOwnerTestVerification,
 } from "@/lib/sms/test-phone-verification";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
-import { studioTwilioAccount } from "@/lib/sms/sender-account";
-import { accountForCountry, statusReadsOpen } from "@/lib/sms/twilio-account";
+import { accountForSetup, studioStatusReader, studioTwilioAccount } from "@/lib/sms/studio-twilio";
+import { statusReadsOpen, type TwilioAccount } from "@/lib/sms/twilio-account";
 import { studioMaySetUpTexts } from "@/lib/sms/studio-allowlist";
 import { studioSmsPaused } from "@/lib/sms/studio-pause";
 import {
-  campaignStatusReaderFor,
   fakeSmsProvisioningProvider,
   twilioCustomerProfileProvider,
   twilioProvisioningProvider,
@@ -31,6 +30,7 @@ import {
 import {
   pickerConnect,
   pickerProviderKind,
+  pickerRefusal,
   pickerSearch,
   pickerSelect,
   type PickerContext,
@@ -57,6 +57,8 @@ const CLAIM_BOUND: ReadonlySet<string> = new Set(["provisioning", "error", "awai
 
 type ActionContext = PickerContext & { admin: ReturnType<typeof createAdminClient>; providerKind: "live" | "fake" | null };
 
+const ACCOUNT_REFUSAL = { busy: "account_busy", stopped: "account_stopped", unavailable: "account_unavailable", country_not_confirmed: "country_not_confirmed" } as const;
+
 async function context(): Promise<ActionContext | PickerActionState> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" || !practitioner.user_id) {
@@ -73,9 +75,17 @@ async function context(): Promise<ActionContext | PickerActionState> {
   if (!ownNumberPath(confirmedCountry)) {
     return { ok: false, message: pickerMessage({ ok: false, reason: confirmedCountry ? "own_number_not_offered" : "country_not_confirmed" }) };
   }
-  const account = accountForCountry(confirmedCountry);
-  if (!account) return { ok: false, message: pickerMessage({ ok: false, reason: "country_not_confirmed" }) };
-  const kind = pickerProviderKind(process.env, account);
+  const kind = pickerProviderKind(process.env);
+  const actor = { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioCreatedAt: studio.created_at, studioName: studio.name };
+  const refused = pickerRefusal({ actor, provider: kind });
+  if (refused || !kind) return { ok: false, message: pickerMessage({ ok: false, reason: refused ?? "not_available" }) };
+  // Constraint: a studio's subaccount is made at its owner's first step here, never at sign-up.
+  const made = await accountForSetup({ admin, studioId: studio.id, kind, holdsNumber: !sender.ok || (sender.sender?.status !== "released" && Boolean(sender.sender?.phone_number)) });
+  if (!made.ok) {
+    if (made.reason === "stopped") await tellHone(studio.id, { why: "account_stopped", codes: [] });
+    return { ok: false, message: pickerMessage({ ok: false, reason: ACCOUNT_REFUSAL[made.reason] }) };
+  }
+  const account: TwilioAccount = made.account;
   return {
     admin,
     providerKind: kind,
@@ -84,17 +94,17 @@ async function context(): Promise<ActionContext | PickerActionState> {
     holdsClaim: !sender.ok || (sender.sender !== null && CLAIM_BOUND.has(sender.sender.status)),
     rateLimit: (action) =>
       limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders }),
-    actor: { role: practitioner.role, userId: practitioner.user_id, studioId: studio.id, studioCreatedAt: studio.created_at, studioName: studio.name },
+    actor,
     env: process.env,
-    provider: kind === "live" ? twilioProvisioningProvider(account) : kind === "fake" ? fakeSmsProvisioningProvider(studio.id, account) : null,
+    provider: kind === "live" ? twilioProvisioningProvider(account) : fakeSmsProvisioningProvider(studio.id, account),
     store: createProvisioningStore(admin, account),
     consents: createOwnerConsentRecorder(admin),
     testVerifications: createTestVerificationStore(admin),
   };
 }
 
-function customerProfileProviderFor(kind: "live" | "fake" | null, studioId: string) {
-  return kind === "live" ? twilioCustomerProfileProvider("us") : kind === "fake" ? fakeSmsProvisioningProvider(studioId, "us") : null;
+function customerProfileProviderFor(form: { kind: "live" | "fake"; account: TwilioAccount }, studioId: string) {
+  return form.kind === "live" ? twilioCustomerProfileProvider(form.account) : fakeSmsProvisioningProvider(studioId, form.account);
 }
 
 const text = (form: FormData, key: string) => {
@@ -132,10 +142,8 @@ async function textingNow(out: { ok: boolean }, studioId: string): Promise<"shar
 
 // Constraint: the studio's own account is asked; null means that account is closed or disagrees with the sender.
 async function answerCheck(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<(() => Promise<boolean>) | null> {
-  const account = await studioTwilioAccount(admin, studioId);
-  const provider = account && campaignStatusReaderFor(account);
-  if (!account || !provider) return null;
-  return async () => (await syncStudioCampaignBinding({ admin, provider, account, studioId })).result === "recorded";
+  const reader = await studioStatusReader(admin, studioId);
+  return reader && (async () => (await syncStudioCampaignBinding({ admin, ...reader, studioId })).result === "recorded");
 }
 
 async function checkCampaignAfterSetup(studioId: string): Promise<void> {
@@ -246,10 +254,7 @@ async function connectNumber(
   return { ok: out.ok, message: pickerMessage(out, await textingNow(out, ctx.actor.studioId)), ...refusedFields(out, form) };
 }
 
-function ownerCodeProvider(ctx: ActionContext) {
-  const account = accountForCountry(ctx.confirmedCountry);
-  return pickerVerificationProvider(pickerProviderKind(ctx.env, account), account);
-}
+const ownerCodeProvider = (ctx: ActionContext) => pickerVerificationProvider(pickerProviderKind(ctx.env));
 
 export async function sendTestNumberCodeAction(phone: string): Promise<TestCodeState> {
   const ctx = await context();
@@ -296,9 +301,11 @@ export async function checkTestNumberCodeAction(input: { verificationId: string;
   return { ok: true, message: testCodeMessage({ ok: true, step: "verified" }), verificationId, verified: true };
 }
 
-// Security: toll-free forms and business profiles exist in the US account only.
-async function usProviderKind(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<"live" | "fake" | null> {
-  return (await studioTwilioAccount(admin, studioId)) === "us" ? pickerProviderKind(process.env, "us") : null;
+// Security: toll-free forms and business profiles are filed in the studio's own subaccount only.
+async function formAccount(admin: ReturnType<typeof createAdminClient>, studioId: string): Promise<{ kind: "live" | "fake"; account: TwilioAccount } | null> {
+  const account = await studioTwilioAccount(admin, studioId);
+  const kind = pickerProviderKind(process.env);
+  return account?.owner === "hone" && kind ? { kind, account } : null;
 }
 
 export type TollFreeVerificationStart = { ok: true; synthetic: true } | { ok: true; sessionId: string; sessionToken: string } | { ok: false; message: string; changed?: boolean };
@@ -308,20 +315,20 @@ export async function startTollFreeVerificationAction(businessType: string): Pro
   if (practitioner.role !== "owner") return { ok: false, message: verificationStartMessage("not_owner") };
   const [smsRead, requestHeaders] = await Promise.all([createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id)), headers()]);
   const admin = createAdminClient();
-  const kind = await usProviderKind(admin, studio.id);
+  const form = await formAccount(admin, studio.id);
   const out = await openTollFreeForm({
     admin,
     actor: { role: practitioner.role, studioId: studio.id },
     sender: smsRead.ok ? smsRead.sender : null,
-    starter: kind === "live" ? twilioTollfreeInquiryStarter("us") : kind === "fake" ? fakeSmsProvisioningProvider(studio.id, "us") : null,
-    reader: kind === "live" ? campaignStatusReaderFor("us") : null,
-    env: verificationEnv(kind),
+    starter: !form ? null : form.kind === "live" ? twilioTollfreeInquiryStarter(form.account) : fakeSmsProvisioningProvider(studio.id, form.account),
+    reader: form?.kind === "live" ? await studioStatusReader(admin, studio.id) : null,
+    env: verificationEnv(form?.kind ?? null),
     businessType,
     approvedCustomerProfileSid: async () => approvedProfileSid(await createCustomerProfileStore(admin).read(studio.id)),
     rateLimit: () => limitTokenRoute({ routeClass: "sms_number_refresh", token: studio.id, headers: requestHeaders }),
   });
   if (!out.ok) return { ok: false, message: verificationStartMessage(out.reason), changed: out.changed };
-  return kind === "fake" ? { ok: true, synthetic: true } : out;
+  return form?.kind === "fake" ? { ok: true, synthetic: true } : out;
 }
 
 export async function refreshTollFreeVerificationAction(): Promise<{ ok: boolean }> {
@@ -357,28 +364,29 @@ export async function startCustomerProfileAction(): Promise<TollFreeVerification
   if (practitioner.role !== "owner") return { ok: false, message: customerProfileMessage("not_owner") };
   const smsRead = await createClient().then((supabase) => readOwnStudioSmsSender(supabase, studio.id));
   const admin = createAdminClient();
-  const kind = await usProviderKind(admin, studio.id);
+  const form = await formAccount(admin, studio.id);
   const out = await startCustomerProfile({
     actor: { role: practitioner.role, studioId: studio.id },
     sender: smsRead.ok ? smsRead.sender : null,
     store: createCustomerProfileStore(admin),
-    provider: customerProfileProviderFor(kind, studio.id),
-    env: verificationEnv(kind),
+    provider: !form ? null : customerProfileProviderFor(form, studio.id),
+    env: verificationEnv(form?.kind ?? null),
   });
   revalidatePath("/settings/integrations/text-messaging");
   if (!out.ok) return { ok: false, message: customerProfileMessage(out.reason) };
-  return kind === "fake" ? { ok: true, synthetic: true } : out;
+  return form?.kind === "fake" ? { ok: true, synthetic: true } : out;
 }
 
 export async function refreshCustomerProfileAction(): Promise<{ ok: boolean }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return { ok: false };
   const admin = createAdminClient();
-  if (!statusReadsOpen("us") || (await studioTwilioAccount(admin, studio.id)) !== "us") return { ok: false };
+  const account = await studioTwilioAccount(admin, studio.id);
+  if (account?.owner !== "hone" || !statusReadsOpen(account)) return { ok: false };
   const out = await refreshCustomerProfile({
     actor: { role: practitioner.role, studioId: studio.id },
     store: createCustomerProfileStore(admin),
-    provider: twilioCustomerProfileProvider("us"),
+    provider: twilioCustomerProfileProvider(account),
   });
   revalidatePath("/settings/integrations/text-messaging");
   return { ok: out.ok };

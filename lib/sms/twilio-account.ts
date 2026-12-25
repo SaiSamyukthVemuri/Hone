@@ -1,110 +1,79 @@
 import "server-only";
-import { onSyntheticKappa, syntheticWebhookAccounts } from "./kappa-simulation";
-import { isSmsDestinationInScope } from "./phone";
-import { PROFILE_SID, TOLL_FREE_E164 } from "./provider/types";
+import { onSyntheticKappa, SYNTHETIC_LEGACY_SID, syntheticKey } from "./kappa-simulation";
+import { ACCOUNT_SID, AUTH_TOKEN, PROFILE_SID } from "./provider/types";
 
-export type TwilioAccount = "ca" | "us";
+// Constraint: legacy is the account in use before 0650; a hone account is one studio's own subaccount.
+export type TwilioAccount = { readonly owner: "legacy" } | { readonly owner: "hone"; readonly accountSid: string };
 export type TwilioCredentials = { accountSid: string; authToken: string };
 type Env = Readonly<Record<string, string | undefined>>;
 
-const ACCOUNT_SID = /^AC[0-9a-fA-F]{32}$/;
-const AUTH_TOKEN = /^[0-9a-fA-F]{32}$/;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export type UsAccountProblem = "not_set" | "malformed" | "same_as_canadian";
+export const LEGACY_ACCOUNT: TwilioAccount = { owner: "legacy" };
 
-export function usAccountProblem(env: Env = process.env): UsAccountProblem | null {
-  const sid = env.TWILIO_US_ACCOUNT_SID ?? "";
-  const token = env.TWILIO_US_AUTH_TOKEN ?? "";
-  if (!sid && !token) return "not_set";
-  if (!ACCOUNT_SID.test(sid) || !AUTH_TOKEN.test(token)) return "malformed";
-  return sid.toLowerCase() === env.TWILIO_ACCOUNT_SID?.trim().toLowerCase() ? "same_as_canadian" : null;
-}
+export const sameAccount = (a: TwilioAccount, b: TwilioAccount): boolean =>
+  a.owner === "hone" ? b.owner === "hone" && a.accountSid === b.accountSid : b.owner === "legacy";
 
-// Security: one account never stands in for the other; a missing or malformed US value closes the US side only.
-export function twilioCredentials(account: TwilioAccount, env: Env = process.env): TwilioCredentials | null {
-  if (account === "us" && usAccountProblem(env) !== null) return null;
-  const accountSid = account === "us" ? env.TWILIO_US_ACCOUNT_SID : env.TWILIO_ACCOUNT_SID;
-  const authToken = account === "us" ? env.TWILIO_US_AUTH_TOKEN : env.TWILIO_AUTH_TOKEN;
+export const legacyAccountSid = (env: Env = process.env): string | null => onSyntheticKappa() ? SYNTHETIC_LEGACY_SID : env.TWILIO_ACCOUNT_SID?.trim().toLowerCase() || null;
+
+export function legacyCredentials(env: Env = process.env): TwilioCredentials | null {
+  const { TWILIO_ACCOUNT_SID: accountSid, TWILIO_AUTH_TOKEN: authToken } = env;
   return accountSid && authToken ? { accountSid, authToken } : null;
 }
 
-export function sendingCredentials(account: TwilioAccount, env: Env = process.env): TwilioCredentials | null {
-  if (account === "us" && env.TWILIO_US_SENDING_ENABLED !== "true") return null;
-  return twilioCredentials(account, env);
+// Constraint: a request from the older account is checked with this token alone, as before.
+export const legacyAuthToken = (env: Env = process.env): string | null => syntheticKey(SYNTHETIC_LEGACY_SID) ?? (env.TWILIO_AUTH_TOKEN || null);
+
+export type HoneAccountProblem = "not_set" | "malformed" | "same_as_legacy";
+
+export function honeAccountProblem(env: Env = process.env): HoneAccountProblem | null {
+  const sid = env.TWILIO_HONE_ACCOUNT_SID ?? "";
+  const token = env.TWILIO_HONE_AUTH_TOKEN ?? "";
+  if (!sid && !token) return "not_set";
+  if (!ACCOUNT_SID.test(sid) || !AUTH_TOKEN.test(token)) return "malformed";
+  return sid.toLowerCase() === legacyAccountSid(env) ? "same_as_legacy" : null;
 }
 
-export const CANADIAN_OWN_NUMBERS_ENV = "HONE_SMS_CANADIAN_OWN_NUMBERS";
-
-// Security: credentials alone never open buying a number or filing a form; each account has its own switch.
-export function registrationCredentials(account: TwilioAccount, env: Env = process.env): TwilioCredentials | null {
-  const open = account === "us" ? env.TWILIO_US_REGISTRATION_ENABLED : env[CANADIAN_OWN_NUMBERS_ENV];
-  return open === "true" ? twilioCredentials(account, env) : null;
+// Security: the parent's key makes subaccounts and reads their keys; it never buys, texts or reads for a studio.
+export function honeParentCredentials(env: Env = process.env): TwilioCredentials | null {
+  if (honeAccountProblem(env) !== null) return null;
+  return { accountSid: env.TWILIO_HONE_ACCOUNT_SID!, authToken: env.TWILIO_HONE_AUTH_TOKEN! };
 }
 
-export const usRegistrationOpen = (env: Env = process.env): boolean => registrationCredentials("us", env) !== null;
+// Security: credentials alone open nothing; buying and filing have one switch, texting another.
+export const honeRegistrationOpen = (env: Env = process.env): boolean =>
+  env.TWILIO_HONE_REGISTRATION_ENABLED === "true" && honeParentCredentials(env) !== null;
 
-// Constraint: Twilio's answers on US numbers are still read while US registration is switched off.
-export function statusReadsOpen(account: TwilioAccount, env: Env = process.env): boolean {
-  return (account === "us" ? twilioCredentials("us", env) : registrationCredentials("ca", env)) !== null;
-}
+export const sendingOpen = (account: TwilioAccount, env: Env = process.env): boolean =>
+  account.owner === "legacy" ? legacyCredentials(env) !== null : env.TWILIO_HONE_SENDING_ENABLED === "true" && honeParentCredentials(env) !== null;
 
-export function accountForCountry(country: string | null | undefined): TwilioAccount | null {
-  return country === "US" ? "us" : country === "CA" ? "ca" : null;
-}
-
-const CANADA = new Set(["CA"] as const);
-const UNITED_STATES = new Set(["US"] as const);
+// Constraint: Twilio's answers are still read while registration and texting are switched off.
+export const statusReadsOpen = (account: TwilioAccount, env: Env = process.env): boolean =>
+  (account.owner === "legacy" ? legacyCredentials(env) : honeParentCredentials(env)) !== null;
 
 export const isSharedNumber = (e164: string, env: Env = process.env): boolean => e164 === env.TWILIO_FROM_NUMBER;
 
-// Constraint: Hone sets up toll-free numbers for US studios only; the shared number is always Canadian.
-export function accountForNumber(e164: string, env: Env = process.env): TwilioAccount | null {
-  if (isSharedNumber(e164, env)) return "ca";
-  if (TOLL_FREE_E164.test(e164) || isSmsDestinationInScope(e164, UNITED_STATES)) return "us";
-  return isSmsDestinationInScope(e164, CANADA) ? "ca" : null;
-}
-
-// Security: AccountSid only picks which token must match; any account but the US one gets the Canadian token.
-export function webhookAccount(postedAccountSid: string | undefined, env: Env = process.env): { account: TwilioAccount; authToken: string | null } {
-  const synthetic = syntheticWebhookAccounts();
-  if (synthetic) {
-    const account = postedAccountSid === synthetic.us.accountSid ? "us" : "ca";
-    return { account, authToken: synthetic[account].authToken };
-  }
-  const us = twilioCredentials("us", env);
-  if (us && postedAccountSid === us.accountSid) return { account: "us", authToken: us.authToken };
-  return { account: "ca", authToken: env.TWILIO_AUTH_TOKEN || null };
-}
-
-// Constraint: without a US account every number is the Canadian account's, exactly as before.
-export function numberIsOnOtherAccount(e164: string | null, account: TwilioAccount, env: Env = process.env): boolean {
-  if (!e164 || (!twilioCredentials("us", env) && !onSyntheticKappa())) return false;
-  const owner = accountForNumber(e164, env);
-  return owner !== null && owner !== account;
-}
-
-export function usPrimaryProfileSid(env: Env = process.env): string | null {
-  const sid = env.TWILIO_US_PRIMARY_PROFILE_SID?.trim() ?? "";
+export function honePrimaryProfileSid(env: Env = process.env): string | null {
+  const sid = env.TWILIO_HONE_PRIMARY_PROFILE_SID?.trim() ?? "";
   return PROFILE_SID.test(sid) ? sid : null;
 }
 
-export function usNotificationEmail(env: Env = process.env): string | null {
-  const email = env.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL?.trim() ?? "";
+export function honeNotificationEmail(env: Env = process.env): string | null {
+  const email = env.TWILIO_HONE_NOTIFICATION_EMAIL?.trim() ?? "";
   return EMAIL.test(email) ? email : null;
 }
 
 let alertedSameAccount = false;
 export async function alertIfSameAccount(env: Env = process.env): Promise<void> {
-  if (alertedSameAccount || usAccountProblem(env) !== "same_as_canadian") return;
+  if (alertedSameAccount || honeAccountProblem(env) !== "same_as_legacy") return;
   alertedSameAccount = true;
-  console.error(JSON.stringify({ event: "sms_us_account_same_as_canadian", timestamp: new Date().toISOString() }));
+  console.error(JSON.stringify({ event: "sms_hone_account_same_as_legacy", timestamp: new Date().toISOString() }));
   try {
     const { recordOpsAlert } = await import("@/lib/ops/alerts");
     await recordOpsAlert({
       severity: "critical",
-      event: "sms_us_account_same_as_canadian",
-      message: "TWILIO_US_ACCOUNT_SID names the Canadian account, so US texting stays closed. Set it to the US account.",
+      event: "sms_hone_account_same_as_legacy",
+      message: "TWILIO_HONE_ACCOUNT_SID names the account that was in use before, so texting for new studios stays closed. Set it to Hone's commercial account.",
       route: "lib/sms/twilio-account",
       safeDetails: {},
     });

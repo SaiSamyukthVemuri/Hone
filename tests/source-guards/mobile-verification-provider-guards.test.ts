@@ -191,14 +191,14 @@ const ADAPTER = `${DIR}/twilio-verify-provider.ts`;
 const FLOW = "lib/waitlist/mobile-verification-flow.ts";
 
 describe("the live path is reachable only through the flag", () => {
-  it("the switch, the Canadian credentials and the Verify service are required by the ONE shared predicate", () => {
+  it("the switch, the older account's credentials and the Verify service are required by the ONE shared predicate", () => {
     // Read from ./arming.ts: one definition below both index.ts and the adapter (index imports the adapter) leaves one enforcement point.
     const ARMING = read(`${DIR}/arming.ts`);
     const body = ARMING.slice(ARMING.indexOf("export function liveMobileVerificationArmed"));
     const upToBrace = body.slice(0, body.indexOf("\n}"));
     for (const needle of [
       "REAL_PROVIDER_FLAG",
-      'twilioCredentials("ca") !== null',
+      "legacyCredentials() !== null",
       "VERIFY_SERVICE_SID",
     ]) {
       expect(upToBrace, `${needle} is not required to arm`).toContain(needle);
@@ -273,8 +273,8 @@ describe("the adapter cannot leak what it holds", () => {
   });
 
   it("gets the Auth Token from exactly one place and never interpolates it into a message", () => {
-    // One source, always the Canadian account. A second would be a second place to get the credential from.
-    expect([...CODE.matchAll(/twilioCredentials\("ca"\)/g)]).toHaveLength(1);
+    // One source, always the older account. A second would be a second place to get the credential from.
+    expect([...CODE.matchAll(/legacyCredentials\(\)/g)]).toHaveLength(1);
     expect(CODE).not.toMatch(/TWILIO_(US_)?AUTH_TOKEN/);
     // Exactly one INTERPOLATION of the value, into the Authorization header; the name legitimately appears elsewhere.
     const interpolations = [...CODE.matchAll(/\$\{[^}]*authToken[^}]*\}/g)];

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
-import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+import { HONE_OPEN_ENV, LEGACY } from "../../fixtures/twilio-accounts";
 vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: async () => "US" }));
 const alerts: Array<Record<string, unknown>> = [];
 vi.mock("@/lib/ops/alerts", () => ({
@@ -131,7 +131,7 @@ describe("status mapping to 0229's vocabulary", () => {
 describe("recording a check", () => {
   it("records the provider's status for the live active sender, with the expected sender, phone, service and context 'evidence'", async () => {
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect(d.writes).toEqual([
       {
         p_studio_id: STUDIO,
@@ -157,7 +157,7 @@ describe("recording a check", () => {
       }
       return original(fn, args);
     }) as typeof original;
-    const out = await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO });
+    const out = await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO });
     expect(d.writes[0]!.p_expected_checked_at).toBe(T1);
     expect(out).toEqual({ result: "refused", reason: "binding_changed" });
     expect(d.binding()!.campaign_status).toBe("suspended");
@@ -165,10 +165,10 @@ describe("recording a check", () => {
 });
 describe("telling the owner texting is ready", () => {
   beforeEach(() => {
-    for (const [name, value] of Object.entries(US_OPEN_ENV)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   });
   afterEach(() => vi.unstubAllEnvs());
-  const sync = (d: ReturnType<typeof db>) => syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO });
+  const sync = (d: ReturnType<typeof db>) => syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO });
   it("writes one notice when the carrier's approval is first recorded, and none on later checks", async () => {
     const d = db();
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "PENDING" } };
@@ -216,7 +216,7 @@ describe("a read error writes nothing, so it can never write verified", () => {
   it("the provider read fails: no write, and an ops alert", async () => {
     provider = new FakeSmsProvisioningProvider({ campaigns: { [MG]: { campaignSid: QE, status: "VERIFIED" } }, campaignReadFails: "provider_unavailable" });
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
     expect(d.writes).toEqual([]);
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toMatchObject({ event: "sms_campaign_binding_check_failed", studioId: STUDIO });
@@ -225,19 +225,19 @@ describe("a read error writes nothing, so it can never write verified", () => {
   it("an answer 0229 would not accept: no write", async () => {
     provider = new FakeSmsProvisioningProvider({ campaigns: { [MG]: { campaignSid: "QE-not-a-sid", status: "VERIFIED" } } });
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "failed", reason: "provider_read_failed" });
     expect(d.writes).toEqual([]);
   });
   it("the state read fails: no provider call and no write", async () => {
     const d = db({ stateFails: true });
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
     expect(provider.calls.campaignRead).toBe(0);
     expect(d.writes).toEqual([]);
   });
   it("no live sender, or one that is not active: nothing to check", async () => {
-    expect(await syncStudioCampaignBinding({ admin: db({ senders: [] }).admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
+    expect(await syncStudioCampaignBinding({ admin: db({ senders: [] }).admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
     const notActive = db({ senders: [{ id: SENDER_ID, status: "provisioning", phone_number: PHONE, messaging_service_sid: MG }] });
-    expect(await syncStudioCampaignBinding({ admin: notActive.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
+    expect(await syncStudioCampaignBinding({ admin: notActive.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "skipped", reason: "no_active_sender" });
     expect(provider.calls.campaignRead).toBe(0);
     expect(notActive.writes).toEqual([]);
   });
@@ -248,17 +248,17 @@ describe("a read error writes nothing, so it can never write verified", () => {
         { id: "33333333-3333-4333-8333-333333333333", status: "active", phone_number: "+12125550456", messaging_service_sid: `MG${"c".repeat(32)}` },
       ],
     });
-    expect(await syncStudioCampaignBinding({ admin: two.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
+    expect(await syncStudioCampaignBinding({ admin: two.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "failed", reason: "state_read_failed" });
     expect(two.writes).toEqual([]);
   });
 });
 describe("a downgrade stops sends through 0423", () => {
-  const ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_US_ACCOUNT_SID", "TWILIO_US_AUTH_TOKEN", "TWILIO_US_REGISTRATION_ENABLED", "TWILIO_US_SENDING_ENABLED"] as const;
+  const ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "TWILIO_HONE_ACCOUNT_SID", "TWILIO_HONE_AUTH_TOKEN", "TWILIO_HONE_REGISTRATION_ENABLED", "TWILIO_HONE_SENDING_ENABLED"] as const;
   const saved: Record<string, string | undefined> = {};
   let fetchMock: ReturnType<typeof vi.fn>;
   beforeEach(() => {
     for (const k of ENV) saved[k] = process.env[k];
-    Object.assign(process.env, US_OPEN_ENV);
+    Object.assign(process.env, HONE_OPEN_ENV);
     process.env.VERCEL_ENV = "production";
     process.env.SMS_PHONE_HASH_KEYS = JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") });
     process.env.SMS_PHONE_HASH_ACTIVE_KEY = "k1";
@@ -287,19 +287,19 @@ describe("a downgrade stops sends through 0423", () => {
     } as never);
   it("verified sends; the carrier suspends the campaign; once a STOP stands on the studio's own number, the next text is not sent", async () => {
     const d = db({ ownNumberKeyword: true });
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect((await send(d.admin)).ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledTimes(1);
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });  it("verified sends; the carrier suspends the campaign; with no studio on the shared-number allowlist nothing more is sent, never from its suspended number", async () => {
     const d = db();
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "recorded", status: "verified" });
     expect((await send(d.admin)).ok).toBe(true);
     provider.script.campaigns = { [MG]: { campaignSid: QE, status: "SUSPENDED" } };
-    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: "us", studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
+    expect(await syncStudioCampaignBinding({ admin: d.admin, provider, account: LEGACY, studioId: STUDIO })).toEqual({ result: "recorded", status: "suspended" });
     expect(await send(d.admin)).toEqual({ ok: false, skipped: true, reason: "no_approved_sender" });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
@@ -455,7 +455,8 @@ describe("right after the picker sets up a number", () => {
     const { readFileSync } = await import("node:fs");
     const src = readFileSync("app/(app)/settings/integrations/text-messaging/actions.ts", "utf8");
     const hook = src.match(/async function checkCampaignAfterSetup[\s\S]*?\n}\n/)?.[0] ?? "";
-    expect(src).toContain("const provider = account && campaignStatusReaderFor(account);");
+    expect(src).toContain("const reader = await studioStatusReader(admin, studioId);");
+    expect(readFileSync("lib/sms/studio-twilio.ts", "utf8")).toContain("const provider = account && campaignStatusReaderFor(account);");
     expect(hook).toContain("await (await answerCheck(createAdminClient(), studioId))?.();");
     expect(hook).toMatch(/catch/);
     expect(src.match(/if \(out\.ok\) await checkCampaignAfterSetup\(ctx\.actor\.studioId\);/g)).toHaveLength(2);

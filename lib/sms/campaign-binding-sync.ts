@@ -5,9 +5,8 @@ import { readCarrierAnswer, writeCarrierAnswer } from "./carrier-answer";
 import { notifySendingOpened, notifyTextingReady, notifyVerificationNews } from "./texting-ready-notice";
 import { isRefused, verificationChange, type HoneTask, type RecordedVerification, type RegistrationStatus } from "./toll-free-decision";
 import { tollFreeFormConfigured } from "./toll-free-verification";
-import { readStudioSmsCountry } from "./studio-country";
-import { accountAgrees, checkSenderAccount } from "./sender-account";
-import { accountForCountry, accountForNumber, usRegistrationOpen, type TwilioAccount } from "./twilio-account";
+import { checkSenderAccount, senderAccountFor } from "./sender-account";
+import { honeRegistrationOpen, type TwilioAccount } from "./twilio-account";
 import { PROVIDER_REQUEST_TIMEOUT_MS, TOLL_FREE_E164, type CampaignReading, type CampaignStatusReader } from "./provider/types";
 
 
@@ -98,13 +97,9 @@ export async function syncStudioCampaignBinding(args: {
     await alert(studioId, "sender_shape", null);
     return { result: "failed", reason: "state_read_failed" };
   }
-  // Security: a number from the other country is never looked up in this account, or it would read as "not owned".
-  if (accountForNumber(sender.phone_number) !== args.account) {
-    await alert(studioId, "sender_country_mismatch", null);
-    return { result: "failed", reason: "state_read_failed" };
-  }
+  // Security: a number of another account is never looked up in this one, or it would read as "not owned".
   const stored = await checkSenderAccount(admin, args.account, { studioId, phoneNumber: sender.phone_number });
-  if (!accountAgrees(stored)) {
+  if (stored !== "same") {
     await alert(studioId, "sender_account", stored);
     return { result: "failed", reason: "state_read_failed" };
   }
@@ -223,7 +218,7 @@ async function syncTollfreeVerification(args: {
     return { result: "failed", reason: "provider_read_failed" };
   }
   const formConfigured = tollFreeFormConfigured(process.env);
-  const formOpen = formConfigured && usRegistrationOpen();
+  const formOpen = formConfigured && honeRegistrationOpen();
   const change = verificationChange(read.verification, existing, { now: new Date(), formOpen });
   if (change.kind === "none") {
     if (change.skipped === "unknown_status") await alert(studioId, "tollfree_unknown_status", null);
@@ -290,7 +285,7 @@ export const SWEEP_ROUTE_MAX_DURATION_SECONDS = 120;
 // Constraint: Reserve all three requests before the RPC stamps a studio as swept.
 export const MAX_PROVIDER_REQUESTS_PER_STUDIO = 3;
 export const SWEEP_DATABASE_RESERVE_MS = 10_000;
-// Constraint: twice, for the last studio and for the one US failure whose time is given back to the run.
+// Constraint: twice: the last studio, and the one failure of Hone's account whose time is given back.
 export const SWEEP_BUDGET_MS =
   SWEEP_ROUTE_MAX_DURATION_SECONDS * 1000 - 2 * MAX_PROVIDER_REQUESTS_PER_STUDIO * PROVIDER_REQUEST_TIMEOUT_MS - SWEEP_DATABASE_RESERVE_MS;
 
@@ -305,17 +300,19 @@ export type CampaignSweepSummary = {
   deferred: number;
 };
 
-async function syncByCountry(
+async function syncByAccount(
   admin: SupabaseClient,
   studioId: string,
   readerFor: (account: TwilioAccount) => CampaignStatusReader | null,
 ): Promise<{ account: TwilioAccount | null; out: CampaignSyncOutcome & { bindingRefreshDeferred?: true } }> {
-  const country = await readStudioSmsCountry(admin, studioId);
-  const account = accountForCountry(country);
-  if (!account) {
-    await alert(studioId, "studio_country", country);
-    return { account, out: { result: "failed", reason: "state_read_failed" } };
+  const owned = await senderAccountFor(admin, { studioId });
+  if (!owned.ok) {
+    if (owned.reason === "no_sender") return { account: null, out: { result: "skipped", reason: "no_active_sender" } };
+    if (owned.reason === "stopped") return { account: null, out: { result: "skipped", reason: "account_closed" } };
+    await alert(studioId, "sender_account", owned.reason);
+    return { account: null, out: { result: "failed", reason: "state_read_failed" } };
   }
+  const { account } = owned;
   const provider = readerFor(account);
   if (!provider) return { account, out: { result: "skipped", reason: "account_closed" } };
   return { account, out: await syncStudioCampaignBinding({ admin, provider, account, studioId }) };
@@ -332,8 +329,8 @@ export async function syncCampaignBindings(args: {
   let deadline = started + Math.min(args.budgetMs ?? SWEEP_BUDGET_MS, SWEEP_BUDGET_MS);
   const summary: CampaignSweepSummary = { checked: 0, recorded: 0, refused: 0, skipped: 0, failed: 0, read_failed: false, stopped_early: false, deferred: 0 };
   const seen = new Set<string>();
-  let usDown = false;
-  const readerFor = (account: TwilioAccount) => (account === "us" && usDown ? null : args.readerFor(account));
+  let honeDown = false;
+  const readerFor = (account: TwilioAccount) => (account.owner === "hone" && honeDown ? null : args.readerFor(account));
   while (summary.checked < SWEEP_MAX_PER_RUN) {
     // Constraint: claim one studio at a time, so a budget cut-off leaves the rest unstamped for the next run.
     if (now() >= deadline) {
@@ -350,11 +347,11 @@ export async function syncCampaignBindings(args: {
     seen.add(studioId);
     summary.checked += 1;
     const before = now();
-    const { account, out } = await syncByCountry(args.admin, studioId, readerFor);
+    const { account, out } = await syncByAccount(args.admin, studioId, readerFor);
     const waited = now() - before;
-    // Constraint: a US account that does not answer is asked once per run and never uses up Canadian studios' time.
-    if (account === "us" && out.result === "failed" && out.reason === "provider_read_failed" && waited >= PROVIDER_REQUEST_TIMEOUT_MS) {
-      usDown = true;
+    // Constraint: a silent parent account is asked once per run and never uses up the other studios' time.
+    if (account?.owner === "hone" && out.result === "failed" && out.reason === "provider_read_failed" && waited >= PROVIDER_REQUEST_TIMEOUT_MS) {
+      honeDown = true;
       deadline += waited;
     }
     if (out.bindingRefreshDeferred) summary.deferred += 1;

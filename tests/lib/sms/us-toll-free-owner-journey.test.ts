@@ -2,7 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
-import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+import { HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 import type { TollfreeVerificationReading } from "@/lib/sms/provider/types";
 import { verificationForSender, senderApproval } from "@/lib/sms/sender-status";
 import { checkOwnerTestVerification, startOwnerTestVerification } from "@/lib/sms/test-phone-verification";
@@ -185,7 +185,7 @@ const sendToClient = (textingOn = true) =>
     manageUrl: null,
   } as never);
 
-const PROCESS_ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST", "TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "TWILIO_US_ACCOUNT_SID", "TWILIO_US_AUTH_TOKEN", "TWILIO_US_REGISTRATION_ENABLED", "TWILIO_US_SENDING_ENABLED"] as const;
+const PROCESS_ENV = ["VERCEL_ENV", "SMS_PHONE_HASH_KEYS", "SMS_PHONE_HASH_ACTIVE_KEY", "TWILIO_ACCOUNT_SID", "TWILIO_AUTH_TOKEN", "TWILIO_FROM_NUMBER", "HONE_SMS_STUDIO_ALLOWLIST", "TWILIO_HONE_NOTIFICATION_EMAIL", "TWILIO_HONE_ACCOUNT_SID", "TWILIO_HONE_AUTH_TOKEN", "TWILIO_HONE_REGISTRATION_ENABLED", "TWILIO_HONE_SENDING_ENABLED"] as const;
 const saved: Record<string, string | undefined> = {};
 let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
@@ -202,8 +202,8 @@ beforeEach(() => {
   sendNotes.length = 0;
   carrierBlocked.clear();
   for (const k of PROCESS_ENV) saved[k] = process.env[k];
-  Object.assign(process.env, US_OPEN_ENV);
-  process.env.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL = FORM_ENV.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL;
+  Object.assign(process.env, HONE_OPEN_ENV);
+  process.env.TWILIO_HONE_NOTIFICATION_EMAIL = FORM_ENV.TWILIO_HONE_NOTIFICATION_EMAIL;
   process.env.VERCEL_ENV = "production";
   process.env.SMS_PHONE_HASH_KEYS = ENV.SMS_PHONE_HASH_KEYS;
   process.env.SMS_PHONE_HASH_ACTIVE_KEY = "k1";
@@ -234,7 +234,7 @@ async function provisionTollFree(): Promise<string> {
   return chosen;
 }
 
-const FORM_ENV = { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
+const FORM_ENV = { TWILIO_HONE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
 const reviewAndResubmit = () => {
   const row = store.live(STUDIO)!;
   return openTollFreeForm({
@@ -242,14 +242,14 @@ const reviewAndResubmit = () => {
     actor: { role: "owner", studioId: STUDIO },
     sender: { status: row.status, phone_number: row.phoneNumber },
     starter: provider,
-    reader: provider,
+    reader: { provider, account: US_STUDIO_ACCOUNT },
     env: FORM_ENV,
     businessType: "",
     approvedCustomerProfileSid: async () => null,
     rateLimit: async () => ({ allowed: true }),
   });
 };
-const sweep = () => syncStudioCampaignBinding({ admin, provider, account: "us", studioId: STUDIO });
+const sweep = () => syncStudioCampaignBinding({ admin, provider, account: US_STUDIO_ACCOUNT, studioId: STUDIO });
 const sentFrom = (call: number) => new URLSearchParams(String((fetchMock.mock.calls[call] as unknown as [string, RequestInit])[1].body)).get("From");
 
 describe("a US studio owner gets the studio's own toll-free number inside Hone, and texts start only once it is approved", () => {
@@ -334,7 +334,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     else expect(out).toMatchObject({ ok: false, result: "failed" });
   });
 
-  it("parks only a saved Canadian toll-free sender for verification with no purchase or test", async () => {
+  it("parks a saved Canadian toll-free sender for verification with no purchase or test", async () => {
     const phoneNumber = "+18445550199";
     const messagingServiceSid = `MG${"b".repeat(32)}`;
     const claim = await store.claim({ studioId: STUDIO, actorUserId: OWNER, country: "CA", areaCode: null, phoneNumber });
@@ -349,7 +349,6 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
     const savedRetry = { senderId: claim.senderId, phoneNumber, messagingServiceSid };
     const context = { ...ctx(), confirmedCountry: "CA" as const };
     const input = { country: "CA", phoneNumber, messagingServiceSid, testDestination: "", testVerificationId: "", identity: IDENTITY, consent: CONSENT };
-    expect(await pickerConnect(context, input)).toMatchObject({ ok: false, reason: "invalid_input" });
     for (const mismatch of [{ phoneNumber: "+18445550198" }, { messagingServiceSid: `MG${"c".repeat(32)}` }]) {
       expect(await pickerConnect({ ...context, savedRetry }, { ...input, ...mismatch })).toMatchObject({ ok: false, reason: "invalid_input" });
     }
@@ -408,7 +407,7 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
       actor: { role: "owner", studioId: STUDIO },
       sender: { status: row.status, phone_number: row.phoneNumber },
       starter: provider,
-      env: { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
+      env: { TWILIO_HONE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" },
       businessType,
     });
     expect(out).toMatchObject({ ok: true, sessionId: expect.any(String), sessionToken: expect.any(String) });
@@ -484,10 +483,10 @@ describe("a US studio owner gets the studio's own toll-free number inside Hone, 
   it("approved before Hone opened US sending: the owner hears it is approved, then once that texting is ready when sending opens", async () => {
     const number = await provisionTollFree();
     provider.script = { tollfreeVerifications: { [number]: reading("TWILIO_APPROVED") } };
-    process.env.TWILIO_US_SENDING_ENABLED = "";
+    process.env.TWILIO_HONE_SENDING_ENABLED = "";
     for (let day = 0; day < 2; day += 1) await sweep();
     expect(notices.map((n) => n.title)).toEqual(["Your number is approved"]);
-    process.env.TWILIO_US_SENDING_ENABLED = "true";
+    process.env.TWILIO_HONE_SENDING_ENABLED = "true";
     noticesError = { code: "57014" };
     expect(await sweep()).toMatchObject({ result: "recorded" });
     expect(notices).toHaveLength(1);

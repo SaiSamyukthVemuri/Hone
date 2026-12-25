@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PICKER_IDLE } from "@/lib/sms/sender-picker-copy";
-import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+import { CA_STUDIO_ACCOUNT, HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => {
   const reached: string[] = [];
@@ -15,7 +15,7 @@ const m = vi.hoisted(() => {
       reached.push(`${name}.${String(key)}`);
       return answers[`${name}.${String(key)}`] ?? { ok: false, result: "error", reason: "provider_unavailable" };
     } });
-  return { reached, recorder, country: vi.fn(), recovery: vi.fn() };
+  return { reached, recorder, country: vi.fn(), recovery: vi.fn(), sender: vi.fn(), setup: vi.fn(), told: vi.fn() };
 });
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
@@ -24,7 +24,9 @@ vi.mock("@/lib/rate-limit/public", () => ({ limitTokenRoute: async () => ({ allo
 vi.mock("@/lib/supabase/queries", () => ({ getCurrentPractitionerWithStudio: async () => ({ practitioner: { role: "owner", user_id: "owner" }, studio: { id: "studio", name: "Maple Studio" } }) }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({}) }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({}) }));
-vi.mock("@/lib/sms/sender-status", async (load) => ({ ...(await load<object>()), readOwnStudioSmsSender: async () => ({ ok: true, sender: { id: "sender", status: "error" } }) }));
+vi.mock("@/lib/sms/sender-status", async (load) => ({ ...(await load<object>()), readOwnStudioSmsSender: m.sender }));
+vi.mock("@/lib/sms/studio-twilio", () => ({ accountForSetup: m.setup, studioTwilioAccount: async () => null, studioStatusReader: async () => null }));
+vi.mock("@/lib/sms/campaign-binding-sync", async (load) => ({ ...(await load<object>()), tellHone: m.told }));
 vi.mock("@/lib/sms/sender-setup-recovery", () => ({ readOwnSenderRecovery: m.recovery }));
 vi.mock("@/lib/sms/provider", () => ({ twilioProvisioningProvider: () => m.recorder("provider"), campaignStatusReaderFor: () => m.recorder("provider") }));
 vi.mock("@/lib/sms/provisioning-store", () => ({ createProvisioningStore: () => m.recorder("store") }));
@@ -56,7 +58,10 @@ const search = (country: string) => {
 beforeEach(() => {
   m.reached.length = 0;
   m.recovery.mockReset();
-  for (const [name, value] of Object.entries(US_OPEN_ENV)) vi.stubEnv(name, value);
+  m.told.mockReset();
+  m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: null } });
+  m.setup.mockReset().mockResolvedValue({ ok: true, account: US_STUDIO_ACCOUNT });
+  for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC-test");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "token-test");
   vi.stubEnv("TWILIO_WEBHOOK_BASE_URL", "https://twin.example.test");
@@ -77,28 +82,66 @@ const EVERY_ACTION: [string, () => Promise<{ ok: boolean; message: string | null
   ["check a mobile code", () => actions.checkTestNumberCodeAction({ verificationId: "v1", phone: "+16045550101", code: "123456" })],
 ];
 
-describe("a Canadian studio cannot set up its own number", () => {
+describe("a Canadian studio sets up its own toll-free number, and never a local one", () => {
   beforeEach(() => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
-    m.recovery.mockResolvedValue({ attempt: { method: "saved", country: "CA", phoneNumber: LOCAL, areaCode: null }, messagingServiceSid: SERVICE });
+    m.setup.mockResolvedValue({ ok: true, account: CA_STUDIO_ACCOUNT });
   });
-  it.each(EVERY_ACTION)("%s: refused with the way forward, and no provider, claim, consent or code is touched", async (_name, run) => {
-    const out = await run();
-    expect(out).toMatchObject({ ok: false, message: expect.stringContaining("Ask for Hone's shared number instead.") });
+  it("Hone picks the number: with none posted, it is searched for on the studio's own account", async () => {
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "CA"));
+    expect(m.setup).toHaveBeenCalledExactlyOnceWith({ admin: {}, studioId: "studio", kind: "live", holdsNumber: false });
+    expect(m.reached).toEqual(["consents.record", "provider.searchAvailableNumbers"]);
+  });
+  it("a local number is refused before the agreement, the claim or Twilio", async () => {
+    for (const run of [actions.selectSenderNumberAction, actions.connectSenderNumberAction]) {
+      expect(await run(PICKER_IDLE, setup(LOCAL, "CA"))).toMatchObject({ ok: false });
+    }
     expect(m.reached).toEqual([]);
-    expect(m.recovery).not.toHaveBeenCalled();
+  });
+  it("a number that is held already is announced, so its stored account is used", async () => {
+    m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "error", phone_number: TOLL_FREE } });
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup(TOLL_FREE, "CA"));
+    expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: true }));
+  });
+  it("a number that was given back is not held, so the studio starts on an account of its own", async () => {
+    m.sender.mockResolvedValue({ ok: true, sender: { id: "sender", status: "released", phone_number: TOLL_FREE } });
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "CA"));
+    expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: false }));
+  });
+  it("a sender that cannot be read counts as a held number, so no new account can come of it", async () => {
+    m.sender.mockResolvedValue({ ok: false });
+    await actions.selectSenderNumberAction(PICKER_IDLE, setup("", "CA"));
+    expect(m.setup).toHaveBeenCalledWith(expect.objectContaining({ holdsNumber: true }));
+  });
+  it.each(EVERY_ACTION)("%s with a stopped account: refused, nothing is touched, and Hone really is told", async (_name, run) => {
+    m.setup.mockResolvedValue({ ok: false, reason: "stopped" });
+    expect(await run()).toMatchObject({ ok: false, message: expect.stringContaining("Hone has been told") });
+    expect(m.told).toHaveBeenCalledExactlyOnceWith("studio", { why: "account_stopped", codes: [] });
+    expect(m.reached).toEqual([]);
+  });
+  it.each(["busy", "unavailable", "country_not_confirmed"])("an account that is %s is a wait, not a call to Hone", async (reason) => {
+    m.setup.mockResolvedValue({ ok: false, reason });
+    expect(await search("CA")).toMatchObject({ ok: false });
+    expect(m.told).not.toHaveBeenCalled();
+    expect(m.reached).toEqual([]);
   });
 });
 
-describe("a studio whose country is not confirmed", () => {
+describe("a studio whose country is not confirmed or not served", () => {
+  it("a country Hone does not serve makes no account", async () => {
+    m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "MX", currency: "mxn" } });
+    expect(await search("")).toMatchObject({ ok: false, message: expect.stringContaining("studios in Canada and the United States") });
+    expect(m.setup).not.toHaveBeenCalled();
+  });
   it.each(EVERY_ACTION)("%s: refused before anything is touched", async (_name, run) => {
     m.country.mockResolvedValue({ ok: false, reason: "read_failed" });
     expect(await run()).toMatchObject({ ok: false, message: expect.stringContaining("Confirm your studio's country first.") });
     expect(m.reached).toEqual([]);
+    expect(m.setup).not.toHaveBeenCalled();
   });
 });
 
-describe("a US studio still can", () => {
+describe("a US studio can", () => {
   beforeEach(() => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "US", currency: "usd" } });
   });

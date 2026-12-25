@@ -1,6 +1,8 @@
 import crypto from "node:crypto";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
-import { sendingCredentials, type TwilioAccount } from "./twilio-account";
+import { sendingCredentials } from "./account-credentials";
+import { forgetSubaccountKey } from "./subaccount-key";
+import { LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
   FREE_TEXT_STOP_PHRASES,
@@ -66,8 +68,8 @@ export function outboundSmsFence(
   return { allowed: true };
 }
 
-export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env, account: TwilioAccount = "ca"): boolean {
-  return outboundSmsFence(env).allowed && sendingCredentials(account, env) !== null;
+export function outboundSmsDeliveryAuthorized(env: NodeJS.ProcessEnv = process.env, account: TwilioAccount = LEGACY_ACCOUNT): boolean {
+  return outboundSmsFence(env).allowed && sendingOpen(account, env);
 }
 
 function providerErrorCodeOf(parsed: unknown): number | undefined {
@@ -117,7 +119,7 @@ export async function sendSmsSafely(
   }
 
 
-  const credentials = sendingCredentials(params.account);
+  const credentials = await sendingCredentials(params.account);
   if (!credentials) {
     return {
       ok: false,
@@ -210,7 +212,10 @@ export async function sendSmsSafely(
       };
     }
 
-    const retryable = res.status === 429 || res.status >= 500;
+    // Constraint: a studio's key can be replaced at Twilio; a refused text was not sent, so it may be tried again.
+    const keyReplaced = res.status === 401 && params.account.owner === "hone";
+    if (keyReplaced) forgetSubaccountKey(accountSid);
+    const retryable = keyReplaced || res.status === 429 || res.status >= 500;
     const errorTag = `twilio_http_${res.status}`;
     return {
       ok: false,

@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
-import { US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+import { HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
 
 const NUMBER = "+18445550123";
-const ENV = { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
+const ENV = { TWILIO_HONE_NOTIFICATION_EMAIL: "texting-verifications@hone.test" };
 const OWNER = { role: "owner", studioId: "11111111-1111-4111-8111-111111111111" };
 const waiting = { status: "awaiting_verification", phone_number: NUMBER };
 
@@ -14,7 +14,7 @@ describe("starting a toll-free verification inside Hone", () => {
     const starter = new FakeSmsProvisioningProvider();
     const out = await startTollFreeVerification({ actor: OWNER, sender: waiting, starter, env: ENV, businessType: "business" });
     expect(out).toEqual({ ok: true, sessionId: expect.stringMatching(/^inq_/), sessionToken: expect.any(String) });
-    expect(starter.inquiries).toEqual([{ phoneNumber: NUMBER, notificationEmail: ENV.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL, businessType: "business" }]);
+    expect(starter.inquiries).toEqual([{ phoneNumber: NUMBER, notificationEmail: ENV.TWILIO_HONE_NOTIFICATION_EMAIL, businessType: "business" }]);
   });
   it("a sole proprietor gets the sole-proprietor pathway", async () => {
     const starter = new FakeSmsProvisioningProvider();
@@ -32,7 +32,7 @@ describe("starting a toll-free verification inside Hone", () => {
     ["a number still being set up", OWNER, { status: "provisioning", phone_number: NUMBER }, "business", ENV, "no_waiting_number"],
     ["an unknown business type", OWNER, waiting, "llc", ENV, "invalid_input"],
     ["no notification address", OWNER, waiting, "business", {}, "not_configured"],
-    ["a malformed notification address", OWNER, waiting, "business", { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "nope" }, "not_configured"],
+    ["a malformed notification address", OWNER, waiting, "business", { TWILIO_HONE_NOTIFICATION_EMAIL: "nope" }, "not_configured"],
   ] as const)("refuses %s without calling the provider", async (_l, actor, sender, businessType, env, reason) => {
     const starter = new FakeSmsProvisioningProvider();
     expect(await startTollFreeVerification({ actor, sender, starter, env, businessType })).toEqual({ ok: false, reason });
@@ -76,13 +76,13 @@ function stubFetch(res: { status: number; json: unknown }) {
 describe("twilioTollfreeInquiryStarter", () => {
   beforeEach(() => {
     calls = [];
-    for (const [name, value] of Object.entries(US_OPEN_ENV)) vi.stubEnv(name, value);
+    for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
-  const starter = async () => (await import("@/lib/sms/provider/twilio-provider")).twilioTollfreeInquiryStarter("us");
+  const starter = async () => (await import("@/lib/sms/provider/twilio-provider")).twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT);
   const OK = { status: 201, json: { inquiry_id: "inq_abc", inquiry_session_token: "tok_xyz", registration_id: "HH" + "c".repeat(32) } };
 
   it("initializes a toll-free inquiry for the number with Hone's notification address, one POST", async () => {
@@ -139,8 +139,7 @@ describe("checking the carrier's answer reads the live provider only", () => {
     expect(gate).toBeLessThan(fn.indexOf("await check()"));
     expect(fn).not.toContain("fakeSmsProvisioningProvider");
     const check = src.slice(src.indexOf("async function answerCheck"), src.indexOf("async function checkCampaignAfterSetup"));
-    expect(check).toContain("const account = await studioTwilioAccount(admin, studioId);");
-    expect(check).toContain("const provider = account && campaignStatusReaderFor(account);");
-    expect(check.indexOf("if (!account || !provider) return null;")).toBeLessThan(check.indexOf("syncStudioCampaignBinding("));
+    expect(check).toContain("const reader = await studioStatusReader(admin, studioId);");
+    expect(check).toContain("return reader && (async () => (await syncStudioCampaignBinding({ admin, ...reader, studioId }))");
   });
 });

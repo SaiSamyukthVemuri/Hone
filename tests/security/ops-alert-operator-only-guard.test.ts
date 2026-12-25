@@ -80,7 +80,8 @@ const STAYS_STUDIO_READABLE = [
   "lib/sms/campaign-binding-sync.ts::sms_campaign_binding_check_failed",
   "lib/sms/campaign-binding-sync.ts::sms_number_needs_hone",
   "lib/sms/sender-account.ts::sms_sender_account_mismatch",
-  "lib/sms/studio-sender.ts::sms_sender_country_mismatch",
+  "lib/sms/sender-account.ts::sms_sender_account_unknown",
+  "lib/sms/studio-subaccount.ts::sms_studio_subaccount_unclear",
   "lib/waitlist/invite-to-book-adapter.ts::sms_send_failed",
 ];
 const DYNAMIC_STUDIO_DETAILS = [

@@ -64,7 +64,7 @@ async function phoneWideStopSkip(
 
 // Constraint: the alarm never changes the refusal; the consent gate already passed, so texting is on.
 async function alarmIfAllowlistRefused(studioId: string, refusal: Extract<StudioSenderResolution, { ok: false }>): Promise<void> {
-  if (refusal.reason !== "no_active_sender" || refusal.usSendingClosed) return;
+  if (refusal.reason !== "no_active_sender" || refusal.sendingClosed) return;
   try {
     const { alarmActiveStudioNotAllowlisted } = await import("./allowlist-alarm");
     await alarmActiveStudioNotAllowlisted({ studioId, textingEnabled: true });

@@ -24,7 +24,7 @@ import {
 //
 // No real Twilio call is reachable: the fake is used directly here, and in
 // production resolveProvisioningProvider() returns it unless
-// HONE_SMS_CANADIAN_OWN_NUMBERS is set, which nothing sets.
+// TWILIO_HONE_REGISTRATION_ENABLED is set, which nothing sets.
 
 const STUDIO_A = "studio-a";
 const STUDIO_B = "studio-b";

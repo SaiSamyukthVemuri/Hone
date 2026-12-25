@@ -41,12 +41,11 @@ function carrierRefusal(facts: TextingFacts, correctable: boolean, now: Date): R
   return { correction, summary: summarizeRejections(answer.codes, correction.kind !== "with_hone") };
 }
 
-function setupOptions(facts: TextingFacts, ability: SetupAbility): SetupPath[] {
-  const options: SetupPath[] = [];
-  if (ability.sharedNumberOpen && facts.country === "CA" && (facts.shared.kind === "not_requested" || facts.shared.kind === "declined")) options.push("shared");
+// Constraint: a studio is shown one way, its own number first, so nobody has to choose between kinds of number.
+function setupPath(facts: TextingFacts, ability: SetupAbility): SetupPath | null {
   const own = ownNumberPath(facts.country);
-  if (ability.ownNumberOpen && own) options.push(own);
-  return options;
+  if (ability.ownNumberOpen && own) return own;
+  return ability.sharedNumberOpen && facts.country === "CA" && (facts.shared.kind === "not_requested" || facts.shared.kind === "declined") ? "shared" : null;
 }
 
 // Constraint: a studio texting from the shared number still has to see what its own number is waiting for.
@@ -68,7 +67,8 @@ function ownNumberProgress(facts: TextingFacts, phone: string | null): OwnNumber
 
 export function textingSetupView(facts: TextingFacts, ability: SetupAbility, now: Date = new Date()): TextingSetupView {
   const overview = textingOverview(facts);
-  const resume = ownNumberPath(facts.country) ? ability.resume : null;
+  // Constraint: a number of a way that is closed, such as a Canadian local number, is Hone's to finish.
+  const resume = ability.resume && pathForNumber(ability.resume.phoneNumber) === ownNumberPath(facts.country) ? ability.resume : null;
   const own = startedSender(facts);
   const phone = own?.phoneNumber ?? null;
   const path = pathForNumber(phone);
@@ -98,10 +98,10 @@ export function textingSetupView(facts: TextingFacts, ability: SetupAbility, now
     case "not_set_up":
     case "declined": {
       if (facts.sender && facts.sender !== "unreadable" && BETWEEN_NUMBERS.has(facts.sender.status)) return { kind: "stopped", reason: "setting_up", phone: null };
-      const [first, ...rest] = setupOptions(facts, ability);
-      if (!first) return { kind: "closed", reason: facts.country === "missing" ? "country_missing" : "not_open" };
-      if (facts.shared.kind === "declined") return { kind: "changes_needed", path: "shared", reason: facts.shared.reason, options: [first, ...rest] };
-      return { kind: "setup", step: 1, options: [first, ...rest] };
+      const open = setupPath(facts, ability);
+      if (!open) return { kind: "closed", reason: facts.country === "missing" ? "country_missing" : "not_open" };
+      if (open === "shared" && facts.shared.kind === "declined") return { kind: "changes_needed", path: "shared", reason: facts.shared.reason, options: [open] };
+      return { kind: "setup", step: 1, options: [open] };
     }
   }
 }

@@ -87,15 +87,16 @@ describe("step 1: choose your number", () => {
     expect(heading().textContent).toBe(options[0] === "shared" ? "Your number" : "Choose your number");
     expect(button("Find numbers") !== undefined).toBe(searches);
   });
-  it("the United States sees toll-free numbers only, with no area code and no shared number", async () => {
-    finds(TOLL_FREE);
-    await show(flow({ options: ["toll_free"], country: "US" }));
-    expect(heading().textContent).toBe("Choose your toll-free number");
-    expect(field("areaCode")).toBeNull();
+  it.each(["US", "CA"] as const)("a studio's own number in %s: Hone picks it, with no list, no area code and no shared number", async (country) => {
+    await show(flow({ options: ["toll_free"], country }));
+    expect(heading().textContent).toBe("Your studio's texting number");
+    for (const name of ["numberChoice", "areaCode", "phoneNumber"]) expect(field(name), name).toBeNull();
+    expect(button("Find numbers")).toBeUndefined();
+    expect(host.textContent).toContain("Hone picks a toll-free number for your studio.");
     expect(host.textContent).not.toMatch(/shared|Canadian/i);
-    await press("Find numbers");
-    expect(sentBy(calls.search)).toEqual({ country: "US" });
-    expect(host.textContent).toContain("(844) 555-0123");
+    await press("Continue");
+    expect(shownStep()).toBe("2");
+    expect(calls.search).not.toHaveBeenCalled();
   });
   it("a bad area code is refused beside the field before any search", async () => {
     await show(flow({ options: ["dedicated"] }));
@@ -109,9 +110,9 @@ describe("step 1: choose your number", () => {
 
 describe("what the owner agrees to", () => {
   it.each<[SetupPath, "CA" | "US", string]>([["shared", "CA", "consentSharedNumber"], ["dedicated", "CA", "consentTestText"], ["toll_free", "US", "consentTestText"]])("%s: two unticked statements in the recorded wording, and every disclosure under Learn more", async (path, country, second) => {
-    finds(path === "toll_free" ? TOLL_FREE : CANDIDATE);
+    finds(CANDIDATE);
     await show(flow({ options: [path], country }));
-    if (path !== "shared") await press("Find numbers");
+    if (path === "dedicated") await press("Find numbers");
     await press("Continue");
     const boxes = [...host.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
     expect(boxes.map((b) => [b.name, b.checked, b.required])).toEqual([["consentClientsOptIn", false, true], [second, false, true]]);
@@ -139,9 +140,9 @@ describe("what the details step says without opening Learn more", () => {
     ["dedicated", "CA", "Client texts start once the phone carrier approves the number."],
     ["toll_free", "US", "No texts go to clients until the phone carrier approves this number."],
   ])("%s: client texts wait for the phone carrier", async (path, country, line) => {
-    finds(path === "toll_free" ? TOLL_FREE : CANDIDATE);
+    finds(CANDIDATE);
     await show(flow({ options: [path], country }));
-    await press("Find numbers");
+    if (path === "dedicated") await press("Find numbers");
     await press("Continue");
     for (const text of [PUBLIC_CONTACT, AGREED, line]) expect(visible()).toContain(text);
     if (path === "dedicated") expect(field("testDestination").closest("label")!.textContent).toContain("Message and data rates may apply.");
@@ -357,18 +358,17 @@ describe("an own local number, with the mobile check", () => {
   });
 });
 
-describe("the United States number", () => {
-  it("has no mobile check and claims the number at the end of the details", async () => {
-    finds(TOLL_FREE);
+describe("the studio's own number", () => {
+  it.each(["US", "CA"] as const)("%s: no mobile check, and Hone picks the number at the end of the details", async (country) => {
     calls.select.mockResolvedValue({ ok: true, message: "Reserved." });
-    await show(flow({ options: ["toll_free"], country: "US" }));
-    await press("Find numbers");
+    await show(flow({ options: ["toll_free"], country }));
     await press("Continue");
     expect(field("testDestination")).toBeNull();
     await tick("consentClientsOptIn");
     await tick("consentTestText");
     await press("Continue");
-    expect(sentBy(calls.select)).toMatchObject({ phoneNumber: "+18445550123", country: "US", consentClientsOptIn: "yes", consentTestText: "yes" });
+    expect(sentBy(calls.select)).toMatchObject({ consentClientsOptIn: "yes", consentTestText: "yes" });
+    expect(sentBy(calls.select)).not.toHaveProperty("phoneNumber");
     expect(host.textContent).not.toContain("Request submitted");
     expect(calls.refresh).toHaveBeenCalledTimes(1);
   });
@@ -394,7 +394,7 @@ describe("the United States number", () => {
     await press("Continue");
     expect(visible()).not.toContain("Finish setting up");
     expect(host.textContent).toContain("That number was just taken.");
-    expect(button("Find numbers")).toBeTruthy();
+    expect(button("Continue")).toBeTruthy();
   });
 });
 

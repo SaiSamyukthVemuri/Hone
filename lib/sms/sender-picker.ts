@@ -12,11 +12,12 @@ import { adoptExistingStudioSmsSender, type AdoptionOutcome } from "./adoption";
 import { SMS_STATUS_CALLBACK_PATH } from "./delivery-ledger";
 import { normalizePhoneForSms } from "./phone";
 import { pickerConsentFor } from "./sender-picker-copy";
+import { ownNumberPath } from "./own-number-countries";
 import type { OwnerConsentRecorder } from "./owner-consent";
 import { SEARCH_LIMITS, TOLL_FREE_E164, type AvailableNumberCandidate, type SenderNumberType, type SmsProvisioningProvider } from "./provider/types";
 import type { RateLimitResult } from "@/lib/rate-limit/public";
 import { STUDIO_NOT_ALLOWLISTED, studioMaySetUpTexts } from "./studio-allowlist";
-import { registrationCredentials, type TwilioAccount } from "./twilio-account";
+import { honeRegistrationOpen } from "./twilio-account";
 
 
 export const SENDER_PICKER_COUNTRIES = ["US", "CA"] as const;
@@ -47,6 +48,7 @@ export type PickerContext = {
 export type PickerRateLimitedAction = "refresh" | "submit";
 
 export const PICKER_PAGE_SIZE = 5;
+const NUMBERS_TRIED_PER_PRESS = 3;
 
 export type PickerConsent = { testText: boolean; clientsOptIn: boolean };
 export type PickerIdentity = { displayName: string; helpContact: string; confirmed: boolean };
@@ -64,6 +66,8 @@ export type PickerRefusal =
   | "country_not_confirmed"
   | "rate_limited"
   | "number_taken"
+  | "no_number_free"
+  | "search_failed"
   | typeof STUDIO_NOT_ALLOWLISTED;
 
 export type PickerSearchResult =
@@ -75,11 +79,10 @@ export type PickerConnectResult = AdoptionOutcome | { ok: false; result: "refuse
 
 const MESSAGING_SERVICE_SID = /^MG[0-9a-fA-F]{32}$/;
 
-export function pickerProviderKind(env: PickerEnv, account: TwilioAccount | null): "live" | "fake" | null {
-  if (!account) return null;
+export function pickerProviderKind(env: PickerEnv): "live" | "fake" | null {
   // Constraint: Kappa synthetic staging walks setup on the fake provider; Twilio is never reached.
   if (process.env.KAPPA_OWNER_ACCEPTANCE === "true") return "fake";
-  if (registrationCredentials(account, env)) return "live";
+  if (honeRegistrationOpen(env)) return "live";
   // Security: the fake provider writes sender rows; local or CI only, never a Vercel deployment.
   if (env.HONE_SMS_PROVISIONING_FAKE === "allow" && !env.VERCEL_ENV) return "fake";
   return null;
@@ -108,7 +111,7 @@ export function pickerTestBody(studioName: string): string {
   return `Hone: this number is now set up to send ${name}'s appointment texts. No reply needed.`;
 }
 
-function gate(ctx: PickerContext): PickerRefusal | null {
+export function pickerRefusal(ctx: Pick<PickerContext, "actor"> & { provider: unknown }): PickerRefusal | null {
   if (ctx.actor.role !== "owner") return "not_owner";
   if (!ctx.provider) return "not_available";
   // Constraint: checked before the agreement, the texting name or any question to Twilio.
@@ -153,10 +156,7 @@ async function preClaimGate(
   return written.ok ? null : "consent_record_failed";
 }
 
-// Constraint: a US studio's own number is toll-free (verified in Hone); US local numbers wait for 10DLC.
-export function senderNumberTypeFor(country: SenderPickerCountry): SenderNumberType {
-  return country === "US" ? "toll_free" : "local";
-}
+export const senderNumberTypeFor = (country: SenderPickerCountry): SenderNumberType => (ownNumberPath(country) === "toll_free" ? "toll_free" : "local");
 
 // Security: the country comes from the studio's confirmed jurisdiction; a posted one may only agree with it.
 function confirmedCountry(ctx: PickerContext, posted: string): SenderPickerCountry | "country_not_confirmed" | "invalid_input" {
@@ -176,14 +176,14 @@ export async function pickerSearch(
   ctx: PickerContext,
   input: { country: string; areaCode: string | null; page?: number },
 ): Promise<PickerSearchResult> {
-  const refused = gate(ctx);
+  const refused = pickerRefusal(ctx);
   if (refused) return { ok: false, reason: refused };
   const country = confirmedCountry(ctx, input.country);
   if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, reason: country };
   const numberType = senderNumberTypeFor(country);
   const page = input.page ?? 0;
   if (!Number.isInteger(page) || page < 0 || page >= MAX_PAGES) return { ok: false, reason: "invalid_input" };
-  // Constraint: US numbers are the lowest-cost standard toll-free numbers; no area-code, vanity or premium search.
+  // Constraint: only the lowest-cost standard toll-free numbers; no area-code, vanity or premium search.
   if (numberType === "toll_free" && input.areaCode) return { ok: false, reason: "invalid_input" };
   if (!(await ctx.rateLimit("refresh")).allowed) return { ok: false, reason: "rate_limited" };
   const limit = PICKER_PAGE_SIZE * (page + 1);
@@ -209,21 +209,24 @@ export async function pickerSelect(
   ctx: PickerContext,
   input: { country: string; areaCode: string | null; phoneNumber: string; testDestination: string; testVerificationId: string; consent: PickerConsent; identity: PickerIdentity },
 ): Promise<PickerSelectResult> {
-  const refused = gate(ctx);
+  const refused = pickerRefusal(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
   const urls = pickerWebhookUrls(ctx.env);
   if (!urls) return { ok: false, result: "refused", reason: "webhook_base_missing" };
   const country = confirmedCountry(ctx, input.country);
   if (country === "country_not_confirmed" || country === "invalid_input") return { ok: false, result: "refused", reason: country };
-  const chosen = normalizePhoneForSms(input.phoneNumber);
-  const legacy = country === "US" && chosen && !TOLL_FREE_E164.test(chosen);
-  const retry = legacy ? await ctx.recoverLocal?.() : null;
-  if (!chosen || (legacy ? retry?.phoneNumber !== chosen : (country === "US") !== TOLL_FREE_E164.test(chosen))) {
+  const wantsTollFree = senderNumberTypeFor(country) === "toll_free";
+  // Constraint: no posted number means Hone picks it; a posted one is a saved attempt being finished.
+  const honePicks = wantsTollFree && input.phoneNumber.trim() === "";
+  const chosen = honePicks ? null : normalizePhoneForSms(input.phoneNumber);
+  const localRetry = wantsTollFree && chosen !== null && !TOLL_FREE_E164.test(chosen);
+  const retry = localRetry ? await ctx.recoverLocal?.() : null;
+  if (!honePicks && (!chosen || (localRetry ? retry?.phoneNumber !== chosen : wantsTollFree !== TOLL_FREE_E164.test(chosen)))) {
     return { ok: false, result: "refused", reason: "invalid_input" };
   }
-  if (TOLL_FREE_E164.test(chosen) && input.areaCode) return { ok: false, result: "refused", reason: "invalid_input" };
+  const tollFree = chosen === null || TOLL_FREE_E164.test(chosen);
+  if (tollFree && input.areaCode) return { ok: false, result: "refused", reason: "invalid_input" };
   if (!(await ctx.rateLimit("submit")).allowed) return { ok: false, result: "refused", reason: "rate_limited" };
-  const tollFree = TOLL_FREE_E164.test(chosen);
   const testDestination = tollFree ? null : normalizePhoneForSms(input.testDestination);
   if (!tollFree && !testDestination) return { ok: false, result: "refused", reason: "invalid_input" };
   const noConsent = await preClaimGate(
@@ -234,32 +237,42 @@ export async function pickerSelect(
     input.identity,
   );
   if (noConsent) return { ok: false, result: "refused", reason: noConsent };
-  if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
-  const outcome = await provisionStudioSmsSender({
+  const buy = (phoneNumber: string) => provisionStudioSmsSender({
     store: ctx.store,
     provider: ctx.provider!,
     studioId: ctx.actor.studioId,
     studioCreatedAt: ctx.actor.studioCreatedAt,
     actorUserId: ctx.actor.userId,
     country,
-    areaCode: country === "US" ? retry?.areaCode ?? null : input.areaCode,
+    areaCode: wantsTollFree ? retry?.areaCode ?? null : input.areaCode,
     recoverySenderId: retry?.senderId,
-    phoneNumber: input.phoneNumber,
+    phoneNumber,
     inboundWebhookUrl: urls.inbound,
     statusCallbackUrl: urls.status,
     testDestination: testDestination ?? "",
     serviceLabel: `Hone studio ${ctx.actor.studioId}`,
     testBody: pickerTestBody(ctx.actor.studioName),
   });
-  if (outcome.result === "failed" && outcome.claimReleased) return { ok: false, result: "refused", reason: "number_taken" };
-  return outcome;
+  if (chosen !== null) {
+    if (!(await numberStillAvailable(ctx, country, chosen))) return { ok: false, result: "refused", reason: "number_taken" };
+    const outcome = await buy(chosen);
+    return outcome.result === "failed" && outcome.claimReleased ? { ok: false, result: "refused", reason: "number_taken" } : outcome;
+  }
+  const found = await searchAvailableSenderNumbers({ provider: ctx.provider!, country, areaCode: null, numberType: "toll_free", limit: SEARCH_LIMITS.min });
+  if (!found.ok) return { ok: false, result: "refused", reason: found.reason === "no_numbers_available" ? "no_number_free" : "search_failed" };
+  // Constraint: a number taken meanwhile gives its claim back, so the same press tries the next one.
+  for (const candidate of found.candidates.slice(0, NUMBERS_TRIED_PER_PRESS)) {
+    const outcome = await buy(candidate.phoneNumber);
+    if (outcome.result !== "failed" || !outcome.claimReleased) return outcome;
+  }
+  return { ok: false, result: "refused", reason: "no_number_free" };
 }
 
 export async function pickerConnect(
   ctx: PickerContext,
   input: { country: string; phoneNumber: string; messagingServiceSid: string; testDestination: string; testVerificationId: string; consent: PickerConsent; identity: PickerIdentity },
 ): Promise<PickerConnectResult> {
-  const refused = gate(ctx);
+  const refused = pickerRefusal(ctx);
   if (refused) return { ok: false, result: "refused", reason: refused };
   const urls = pickerWebhookUrls(ctx.env);
   if (!urls) return { ok: false, result: "refused", reason: "webhook_base_missing" };

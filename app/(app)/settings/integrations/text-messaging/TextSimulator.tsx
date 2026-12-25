@@ -120,7 +120,7 @@ export function TextSimulator({ visits }: { visits: SimulatorVisit[] }) {
           </div>
           <div role="status" className="flex flex-col gap-2 text-sm">
             {result ? <p>{result.message}</p> : null}
-            {result?.account ? <p>{result.account === "us" ? "Sent by the US Twilio account." : "Sent by the Canadian Twilio account."}</p> : null}
+            {result?.account ? <p>{result.account.owner === "hone" ? `Twilio account used: this studio's own, ending ${result.account.accountSid.slice(-4)}.` : "Twilio account used: the older one, which holds the shared number."}</p> : null}
             {result?.body ? <p className="whitespace-pre-wrap break-words rounded-md border border-line p-3">{result.body}</p> : null}
             {result?.note ? <p>{result.note}</p> : null}
             {result?.consentPath ? <a className="underline" href={result.consentPath} target="_blank" rel="noreferrer">Open the client&apos;s agreement page</a> : null}

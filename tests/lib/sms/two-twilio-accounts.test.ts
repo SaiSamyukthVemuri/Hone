@@ -1,35 +1,33 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
-import { twoAccountTwilio } from "@/tests/lib/sms/helpers/two-account-twilio";
-import { CA_ACCOUNT_ENV, CA_ACCOUNT_SID, CA_AUTH_TOKEN, US_ACCOUNT_ENV, US_ACCOUNT_SID, US_AUTH_TOKEN, US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
+import { HONE_ENV, HONE_OPEN_ENV, LEGACY, LEGACY_ENV, LEGACY_SID, LEGACY_TOKEN, PARENT_SID, PARENT_TOKEN, US_STUDIO_ACCOUNT, US_SUB_SID, US_SUB_TOKEN } from "../../fixtures/twilio-accounts";
+import { accountCredentials, registrationCredentials, sendingCredentials } from "@/lib/sms/account-credentials";
 vi.unmock("@/lib/sms/studio-allowlist");
+vi.mock("@/lib/sms/sender-account-read", async (load) => {
+  const { US_STUDIO_ACCOUNT: account } = await import("@/tests/fixtures/twilio-accounts");
+  const stored = { state: "stored", studioId: null, account, country: "US", stopped: false };
+  return { ...(await load<object>()), readStoredSenderAccount: vi.fn(async () => stored) };
+});
 vi.unmock("@/lib/sms/studio-country");
 vi.unmock("@/lib/sms/studio-pause");
 const alerts = vi.hoisted(() => [] as Array<{ event: string; severity: string }>);
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string; severity: string }) => void alerts.push(a), claimOpsAlertOnce: async (a: { event: string; severity: string }) => (alerts.push(a), "claimed") }));
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import { providerError, PROVIDER_REQUEST_TIMEOUT_MS } from "@/lib/sms/provider/types";
+import { readStoredSenderAccount } from "@/lib/sms/sender-account-read";
+import type { TwilioAccount } from "@/lib/sms/twilio-account";
 import { syncCampaignBindings } from "@/lib/sms/campaign-binding-sync";
 import { startCustomerProfile } from "@/lib/sms/customer-profile";
-import { ownNumberPath } from "@/lib/sms/own-number-countries";
+import { OWN_NUMBER_WAYS, ownNumberPath } from "@/lib/sms/own-number-countries";
 import { send24hReminderSmsToClient, send2hReminderSmsToClient, sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
-import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/toll-free-verification";
 import { twilioCustomerProfileProvider, twilioProvisioningProvider, twilioTollfreeInquiryStarter } from "@/lib/sms/provider/twilio-provider";
 import { redactOpsAlertDetails, redactOpsAlertMessage } from "@/lib/ops/redact";
 import { redactString } from "@/lib/observability/sentry-scrub";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
-import {
-  accountForNumber,
-  alertIfSameAccount,
-  numberIsOnOtherAccount,
-  registrationCredentials,
-  sendingCredentials,
-  statusReadsOpen,
-  twilioCredentials,
-  usAccountProblem,
-} from "@/lib/sms/twilio-account";
+import { alertIfSameAccount, honeAccountProblem, legacyCredentials, sendingOpen, statusReadsOpen } from "@/lib/sms/twilio-account";
 
 const CANADIAN = "11111111-1111-4111-8111-111111111111";
 const AMERICAN = "22222222-2222-4222-8222-222222222222";
@@ -84,7 +82,7 @@ const admin = {
   },
 } as unknown as SupabaseClient;
 
-let twilio: ReturnType<typeof twoAccountTwilio>;
+let twilio: ReturnType<typeof madeUpTwilio>;
 const setEnv = (values: Record<string, string>) => {
   for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value);
 };
@@ -94,11 +92,11 @@ beforeEach(() => {
   paused = null;
   own = { [AMERICAN]: [{ messaging_service_sid: SERVICE, phone_number: TOLL_FREE }] };
   countries = { [CANADIAN]: "CA", [AMERICAN]: "US" };
-  twilio = twoAccountTwilio({ ca: [SHARED], us: [TOLL_FREE] });
+  twilio = madeUpTwilio({ legacy: [SHARED], us: [TOLL_FREE] });
   vi.stubGlobal("fetch", twilio.fetch);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  setEnv({ ...CA_ACCOUNT_ENV, TWILIO_FROM_NUMBER: SHARED, TWILIO_MESSAGING_SERVICE_SID: "", HONE_SMS_STUDIO_ALLOWLIST: CANADIAN, VERCEL_ENV: "production", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" });
+  setEnv({ ...LEGACY_ENV, TWILIO_FROM_NUMBER: SHARED, TWILIO_MESSAGING_SERVICE_SID: "", HONE_SMS_STUDIO_ALLOWLIST: CANADIAN, VERCEL_ENV: "production", SMS_PHONE_HASH_KEYS: JSON.stringify({ k1: Buffer.alloc(32, 0x5a).toString("base64") }), SMS_PHONE_HASH_ACTIVE_KEY: "k1" });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -125,13 +123,13 @@ async function everyText(studioId: string) {
 
 describe("the studio that texts today from the shared Canadian number, whatever the US settings are", () => {
   const SETTINGS: Array<[string, Record<string, string>]> = [
-    ["US account present, all closed", US_ACCOUNT_ENV],
-    ["US token missing", { TWILIO_US_ACCOUNT_SID: US_ACCOUNT_SID }],
-    ["US account malformed", { TWILIO_US_ACCOUNT_SID: "nonsense", TWILIO_US_AUTH_TOKEN: "x", TWILIO_US_SENDING_ENABLED: "yes please" }],
-    ["US registration on", { ...US_ACCOUNT_ENV, TWILIO_US_REGISTRATION_ENABLED: "true" }],
-    ["US sending on", { ...US_ACCOUNT_ENV, TWILIO_US_SENDING_ENABLED: "true" }],
-    ["US all on", US_OPEN_ENV],
-    ["the Canadian account named as the US one", { ...US_OPEN_ENV, TWILIO_US_ACCOUNT_SID: CA_ACCOUNT_SID }],
+    ["commercial account present, all closed", HONE_ENV],
+    ["its token missing", { TWILIO_HONE_ACCOUNT_SID: PARENT_SID }],
+    ["its id malformed", { TWILIO_HONE_ACCOUNT_SID: "nonsense", TWILIO_HONE_AUTH_TOKEN: "x", TWILIO_HONE_SENDING_ENABLED: "yes please" }],
+    ["registration on", { ...HONE_ENV, TWILIO_HONE_REGISTRATION_ENABLED: "true" }],
+    ["sending on", { ...HONE_ENV, TWILIO_HONE_SENDING_ENABLED: "true" }],
+    ["all on", HONE_OPEN_ENV],
+    ["the older account named as the commercial one", { ...HONE_OPEN_ENV, TWILIO_HONE_ACCOUNT_SID: LEGACY_SID }],
   ];
   async function today() {
     const results = await everyText(CANADIAN);
@@ -142,7 +140,7 @@ describe("the studio that texts today from the shared Canadian number, whatever 
   it("sends four texts, once each, from the shared number on the Canadian account", async () => {
     const { sent, results } = await today();
     expect(results).toEqual([...Array(3).fill(expect.objectContaining({ ok: true })), { state: "accepted" }]);
-    expect(sent.map(({ account, from, to, service }) => ({ account, from, to, service }))).toEqual(Array(4).fill({ account: "ca", from: SHARED, to: PHONE, service: null }));
+    expect(sent.map(({ account, from, to, service }) => ({ account, from, to, service }))).toEqual(Array(4).fill({ account: "legacy", from: SHARED, to: PHONE, service: null }));
   });
   it.each(SETTINGS)("%s: the same texts, words, sender and count", async (_name, settings) => {
     const before = await today();
@@ -152,7 +150,7 @@ describe("the studio that texts today from the shared Canadian number, whatever 
   });
   it.each(["error", "timeout", "suspended"] as const)("the US account is down (%s): the same texts, and the US account is never asked", async (how) => {
     const before = await today();
-    setEnv(US_OPEN_ENV);
+    setEnv(HONE_OPEN_ENV);
     twilio.goDown("us", how);
     expect(await today()).toEqual(before);
     expect(twilio.calls).not.toContain("us");
@@ -168,8 +166,8 @@ describe("a US studio with its own toll-free number", () => {
   ];
   it.each([
     ["no US account", {}],
-    ["sending off", { ...US_ACCOUNT_ENV, TWILIO_US_REGISTRATION_ENABLED: "true" }],
-    ["sending set to something other than true", { ...US_ACCOUNT_ENV, TWILIO_US_SENDING_ENABLED: "TRUE" }],
+    ["sending off", { ...HONE_ENV, TWILIO_HONE_REGISTRATION_ENABLED: "true" }],
+    ["sending set to something other than true", { ...HONE_ENV, TWILIO_HONE_SENDING_ENABLED: "TRUE" }],
   ])("%s: nothing is sent, no account is asked, and no alarm says a listed studio went silent", async (_name, settings) => {
     setEnv(settings);
     expect(await everyText(AMERICAN)).toEqual(NOTHING);
@@ -177,100 +175,94 @@ describe("a US studio with its own toll-free number", () => {
     expect(alerts).toEqual([]);
   });
   it.each([true, false])("sending on (registration on: %s): every text leaves from its own number on the US account", async (registration) => {
-    setEnv({ ...US_ACCOUNT_ENV, TWILIO_US_SENDING_ENABLED: "true", TWILIO_US_REGISTRATION_ENABLED: String(registration) });
+    setEnv({ ...HONE_ENV, TWILIO_HONE_SENDING_ENABLED: "true", TWILIO_HONE_REGISTRATION_ENABLED: String(registration) });
     await everyText(AMERICAN);
     expect(twilio.sent.map(({ account, from, service }) => ({ account, from, service }))).toEqual(Array(4).fill({ account: "us", from: TOLL_FREE, service: SERVICE }));
     expect(twilio.refused).toEqual([]);
   });
   it.each(["error", "timeout", "suspended"] as const)("the US account is down (%s): the Canadian account is never tried instead", async (how) => {
-    setEnv(US_OPEN_ENV);
+    setEnv(HONE_OPEN_ENV);
     twilio.goDown("us", how);
     await everyText(AMERICAN);
     expect(twilio.sent).toEqual([]);
     expect(new Set(twilio.calls)).toEqual(new Set(["us"]));
   });
   it("a US studio that Hone paused because it closed sends nothing, and the Canadian studio texts as before", async () => {
-    setEnv(US_OPEN_ENV);
+    setEnv(HONE_OPEN_ENV);
     paused = AMERICAN;
     expect(await everyText(AMERICAN)).toEqual(NOTHING);
     expect(twilio.calls).toEqual([]);
     await everyText(CANADIAN);
-    expect(twilio.sent.map((t) => t.account)).toEqual(Array(4).fill("ca"));
+    expect(twilio.sent.map((t) => t.account)).toEqual(Array(4).fill("legacy"));
   });
-  it.each([["US", AMERICAN, "us"], ["Canadian", CANADIAN, "ca"]] as const)("a %s job that runs again sends no text twice", async (_name, id, account) => {
-    setEnv(US_OPEN_ENV);
+  it.each([["US", AMERICAN, "us"], ["Canadian", CANADIAN, "legacy"]] as const)("a %s job that runs again sends no text twice", async (_name, id, account) => {
+    setEnv(HONE_OPEN_ENV);
     claimedOnce = new Set();
     await everyText(id);
     await everyText(id);
     expect(twilio.sent).toHaveLength(4);
     expect(new Set(twilio.calls)).toEqual(new Set([account]));
   });
-  it.each(["missing", "broken"] as const)("a country that is %s sends nothing", async (country) => {
-    setEnv(US_OPEN_ENV);
+  it.each(["CA", "missing", "broken"] as const)("the country (%s) never picks the account of a number of its own", async (country) => {
+    setEnv(HONE_OPEN_ENV);
     countries[AMERICAN] = country;
     await everyText(AMERICAN);
-    expect(twilio.calls).toEqual([]);
-  });
-  it("a number from the other country sends nothing and tells Hone", async () => {
-    setEnv(US_OPEN_ENV);
-    countries[AMERICAN] = "CA";
-    expect(await resolveStudioSmsSender(admin, AMERICAN)).toEqual({ ok: false, reason: "read_failed" });
-    await everyText(AMERICAN);
-    expect(twilio.calls).toEqual([]);
-    expect(alerts).toEqual([
-      expect.objectContaining({ event: "sms_sender_country_mismatch", severity: "critical" }),
-      expect.objectContaining({ event: "sms_send_failed", severity: "warning", safeDetails: { sms_type: "confirmation", reason: "sender_read_failed" } }),
-    ]);
+    expect(new Set(twilio.calls)).toEqual(new Set(["us"]));
   });
 });
 
 describe("the account module", () => {
-  it("names what is wrong with the US account, and no US value ever closes the Canadian one", () => {
+  it("names what is wrong with the commercial account, and none of its values ever closes the older one", async () => {
     const cases = [
       [{}, "not_set"],
-      [{ TWILIO_US_ACCOUNT_SID: US_ACCOUNT_SID }, "malformed"],
-      [{ ...US_ACCOUNT_ENV, TWILIO_US_AUTH_TOKEN: "short" }, "malformed"],
-      [{ ...US_ACCOUNT_ENV, TWILIO_US_ACCOUNT_SID: CA_ACCOUNT_SID }, "same_as_canadian"],
-      [US_ACCOUNT_ENV, null],
+      [{ TWILIO_HONE_ACCOUNT_SID: PARENT_SID }, "malformed"],
+      [{ ...HONE_ENV, TWILIO_HONE_AUTH_TOKEN: "short" }, "malformed"],
+      [{ ...HONE_ENV, TWILIO_HONE_ACCOUNT_SID: LEGACY_SID }, "same_as_legacy"],
+      [HONE_ENV, null],
     ] as const;
-    for (const [us, problem] of cases) {
-      const env = { ...CA_ACCOUNT_ENV, ...us };
-      expect(usAccountProblem(env)).toBe(problem);
-      expect(twilioCredentials("us", env)).toEqual(problem === null ? { accountSid: US_ACCOUNT_SID, authToken: US_AUTH_TOKEN } : null);
-      expect(twilioCredentials("ca", env)).toEqual({ accountSid: CA_ACCOUNT_SID, authToken: CA_AUTH_TOKEN });
+    for (const [hone, problem] of cases) {
+      vi.unstubAllEnvs();
+      setEnv({ ...LEGACY_ENV, TWILIO_HONE_ACCOUNT_SID: "", TWILIO_HONE_AUTH_TOKEN: "", ...hone });
+      expect(honeAccountProblem()).toBe(problem);
+      expect(await accountCredentials(US_STUDIO_ACCOUNT)).toEqual(problem === null ? { accountSid: US_SUB_SID, authToken: US_SUB_TOKEN } : null);
+      expect(await accountCredentials(LEGACY)).toEqual({ accountSid: LEGACY_SID, authToken: LEGACY_TOKEN });
+      expect(legacyCredentials()).toEqual({ accountSid: LEGACY_SID, authToken: LEGACY_TOKEN });
     }
   });
-  it("registration and sending open separately; the check of Twilio's answers needs neither", () => {
-    const env = { ...CA_ACCOUNT_ENV, ...US_ACCOUNT_ENV };
-    expect([registrationCredentials("us", env), sendingCredentials("us", env), statusReadsOpen("us", env)]).toEqual([null, null, true]);
-    expect(registrationCredentials("us", { ...env, TWILIO_US_REGISTRATION_ENABLED: "true" })).not.toBeNull();
-    expect(sendingCredentials("us", { ...env, TWILIO_US_REGISTRATION_ENABLED: "true" })).toBeNull();
-    expect(registrationCredentials("us", { ...env, TWILIO_US_SENDING_ENABLED: "true" })).toBeNull();
+  it("registration and sending open separately; the check of Twilio's answers needs neither", async () => {
+    const open = async () => [await registrationCredentials(US_STUDIO_ACCOUNT), await sendingCredentials(US_STUDIO_ACCOUNT)].map((c) => c !== null);
+    setEnv(HONE_ENV);
+    expect(await open()).toEqual([false, false]);
+    expect(statusReadsOpen(US_STUDIO_ACCOUNT)).toBe(true);
+    setEnv({ TWILIO_HONE_REGISTRATION_ENABLED: "true" });
+    expect(await open()).toEqual([true, false]);
+    setEnv({ TWILIO_HONE_REGISTRATION_ENABLED: "", TWILIO_HONE_SENDING_ENABLED: "true" });
+    expect(await open()).toEqual([false, true]);
   });
-  it("the old switch opens nothing: a number is never bought on the Canadian account by it", () => {
-    const env = { ...CA_ACCOUNT_ENV, HONE_SMS_PROVISIONING_LIVE: "true" };
-    expect(registrationCredentials("ca", env)).toBeNull();
-    expect(ownNumberPath("CA", env)).toBeNull();
-    expect(ownNumberPath("CA", { ...env, HONE_SMS_CANADIAN_OWN_NUMBERS: "true" })).toBe("dedicated");
-    expect(ownNumberPath("US", {})).toBe("toll_free");
+  it("nothing opens buying or filing in the older account, whatever old or new name is set", async () => {
+    setEnv({ ...HONE_OPEN_ENV, HONE_SMS_PROVISIONING_LIVE: "true", HONE_SMS_CANADIAN_OWN_NUMBERS: "true", TWILIO_US_REGISTRATION_ENABLED: "true" });
+    expect(await registrationCredentials(LEGACY)).toBeNull();
+    expect(sendingOpen(LEGACY)).toBe(true);
   });
-  it("a number belongs to one account; without a US account nothing is on the other one", () => {
-    const env = { ...CA_ACCOUNT_ENV, ...US_ACCOUNT_ENV, TWILIO_FROM_NUMBER: SHARED };
-    expect([SHARED, "+16045550111", TOLL_FREE, "+12125550123", "+447700900123"].map((n) => accountForNumber(n, env))).toEqual(["ca", "ca", "us", "us", null]);
-    expect(accountForNumber(TOLL_FREE, { ...env, TWILIO_FROM_NUMBER: TOLL_FREE })).toBe("ca");
-    expect([numberIsOnOtherAccount(TOLL_FREE, "ca", env), numberIsOnOtherAccount(TOLL_FREE, "us", env), numberIsOnOtherAccount(SHARED, "us", env)]).toEqual([true, false, true]);
-    expect(numberIsOnOtherAccount(TOLL_FREE, "ca", CA_ACCOUNT_ENV)).toBe(false);
+  it("the parent's own key is never a studio's", async () => {
+    setEnv(HONE_OPEN_ENV);
+    expect(JSON.stringify([await accountCredentials(US_STUDIO_ACCOUNT), await sendingCredentials(US_STUDIO_ACCOUNT)])).not.toContain(PARENT_TOKEN);
+    expect(await accountCredentials({ owner: "hone", accountSid: PARENT_SID })).toBeNull();
+  });
+  it("a new studio of either country gets a toll-free number; the Canadian local way stays closed", () => {
+    expect(["US", "CA", "GB", null].map(ownNumberPath)).toEqual(["toll_free", "toll_free", null, null]);
+    expect(OWN_NUMBER_WAYS.ca_local).toMatchObject({ open: false, registration: "canada_10dlc" });
   });
   it("one alert when both accounts are the same, naming no account", async () => {
-    const env = { ...CA_ACCOUNT_ENV, ...US_ACCOUNT_ENV, TWILIO_US_ACCOUNT_SID: CA_ACCOUNT_SID };
+    const env = { ...LEGACY_ENV, ...HONE_ENV, TWILIO_HONE_ACCOUNT_SID: LEGACY_SID };
     await alertIfSameAccount(env);
     await alertIfSameAccount(env);
-    expect(alerts.filter((a) => a.event === "sms_us_account_same_as_canadian").length).toBeLessThanOrEqual(1);
-    expect(JSON.stringify([alerts, vi.mocked(console.error).mock.calls])).not.toContain(CA_ACCOUNT_SID);
+    expect(alerts.filter((a) => a.event === "sms_hone_account_same_as_legacy").length).toBeLessThanOrEqual(1);
+    expect(JSON.stringify([alerts, vi.mocked(console.error).mock.calls])).not.toContain(LEGACY_SID);
   });
   it("the shared redaction hides the new values in alerts and error reports", () => {
-    const values = [US_ACCOUNT_SID, US_AUTH_TOKEN, `BU${"c".repeat(32)}`, "texting@hone.test"];
-    const alert = JSON.stringify(redactOpsAlertDetails({ TWILIO_US_ACCOUNT_SID: values[0], TWILIO_US_AUTH_TOKEN: values[1], profile: values[2], mail: values[3] })) + redactOpsAlertMessage(values.join(" and "));
+    const values = [PARENT_SID, PARENT_TOKEN, `BU${"c".repeat(32)}`, "texting@hone.test"];
+    const alert = JSON.stringify(redactOpsAlertDetails({ TWILIO_HONE_ACCOUNT_SID: values[0], TWILIO_HONE_AUTH_TOKEN: values[1], profile: values[2], mail: values[3] })) + redactOpsAlertMessage(values.join(" and "));
     for (const value of values) expect(alert).not.toContain(value);
     expect(redactString(`POST https://api.twilio.com/2010-04-01/Accounts/${values[0]}/Messages.json for ${values[2]}`)).not.toMatch(/AC2{32}|BUc{32}/);
   });
@@ -278,48 +270,49 @@ describe("the account module", () => {
 
 describe("registration on the US account", () => {
   const PRIMARY = `BU${"a".repeat(32)}`;
-  const FORM = { TWILIO_US_PRIMARY_PROFILE_SID: PRIMARY, TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "texting@hone.test" };
+  const FORM = { TWILIO_HONE_PRIMARY_PROFILE_SID: PRIMARY, TWILIO_HONE_NOTIFICATION_EMAIL: "texting@hone.test" };
   const actor = { role: "owner", studioId: AMERICAN };
   const sender = { status: "awaiting_verification", phone_number: TOLL_FREE };
   it("with registration off, nothing is searched for, bought or opened on either account", async () => {
-    setEnv({ ...US_ACCOUNT_ENV, TWILIO_US_SENDING_ENABLED: "true" });
-    const provider = twilioProvisioningProvider("us");
+    setEnv({ ...HONE_ENV, TWILIO_HONE_SENDING_ENABLED: "true" });
+    const provider = twilioProvisioningProvider(US_STUDIO_ACCOUNT);
     const answers = [
       await provider.purchaseNumber({ phoneNumber: TOLL_FREE, attemptToken: "a", smsWebhookUrl: "https://example.test/in" } as never),
-      await twilioProvisioningProvider("ca").purchaseNumber({ phoneNumber: TOLL_FREE, attemptToken: "a", smsWebhookUrl: "https://example.test/in" } as never),
-      await twilioTollfreeInquiryStarter("us").startTollfreeInquiry({ phoneNumber: TOLL_FREE, notificationEmail: "n@hone.test", businessType: "business" }),
-      await twilioCustomerProfileProvider("us").startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: null }),
+      await twilioProvisioningProvider(LEGACY).purchaseNumber({ phoneNumber: TOLL_FREE, attemptToken: "a", smsWebhookUrl: "https://example.test/in" } as never),
+      await twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT).startTollfreeInquiry({ phoneNumber: TOLL_FREE, notificationEmail: "n@hone.test", businessType: "business" }),
+      await twilioCustomerProfileProvider(US_STUDIO_ACCOUNT).startCustomerProfileInquiry({ primaryProfileSid: PRIMARY, notificationEmail: "n@hone.test", resumeCustomerId: null }),
     ];
     for (const answer of answers) expect(answer).toMatchObject({ ok: false, code: "provider_not_configured" });
     expect(twilio.calls).toEqual([]);
   });
   it("Hone's own primary profile is never named as a studio's, and Twilio is not asked", async () => {
-    setEnv({ ...US_OPEN_ENV, ...FORM });
-    expect(await startTollFreeVerification({ actor, sender, starter: twilioTollfreeInquiryStarter("us"), env: process.env, businessType: "business", approvedCustomerProfileSid: PRIMARY })).toEqual({ ok: false, reason: "not_configured" });
+    setEnv({ ...HONE_OPEN_ENV, ...FORM });
+    expect(await startTollFreeVerification({ actor, sender, starter: twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT), env: process.env, businessType: "business", approvedCustomerProfileSid: PRIMARY })).toEqual({ ok: false, reason: "not_configured" });
     const store = { read: async () => ({ customerId: "x", customerProfileSid: PRIMARY, status: "draft" }), record: vi.fn() };
-    expect(await startCustomerProfile({ actor, sender, store: store as never, provider: twilioCustomerProfileProvider("us"), env: process.env })).toEqual({ ok: false, reason: "not_configured" });
+    expect(await startCustomerProfile({ actor, sender, store: store as never, provider: twilioCustomerProfileProvider(US_STUDIO_ACCOUNT), env: process.env })).toEqual({ ok: false, reason: "not_configured" });
     expect(twilio.calls).toEqual([]);
   });
   it("Twilio's limit on form sessions (HTTP 500) is one request and the words to try again", async () => {
-    setEnv({ ...US_OPEN_ENV, ...FORM });
+    setEnv({ ...HONE_OPEN_ENV, ...FORM });
     const limit = vi.fn(async () => new Response("{}", { status: 500 }));
     vi.stubGlobal("fetch", limit);
-    const out = await startTollFreeVerification({ actor, sender, starter: twilioTollfreeInquiryStarter("us"), env: process.env, businessType: "business" });
+    const out = await startTollFreeVerification({ actor, sender, starter: twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT), env: process.env, businessType: "business" });
     expect(out).toEqual({ ok: false, reason: "unavailable" });
     expect(limit).toHaveBeenCalledTimes(1);
     expect(verificationStartMessage("unavailable")).toMatch(/again/);
   });
 });
 
-describe("one job run over both countries", () => {
-  const ids = { us1: "00000000-0000-4000-8000-000000000001", ca: "00000000-0000-4000-8000-000000000002", us2: "00000000-0000-4000-8000-000000000003", us3: "00000000-0000-4000-8000-000000000004" };
-  const PHONES: Record<string, string> = { [ids.us1]: "+12125550101", [ids.ca]: "+16045550111", [ids.us2]: "+12125550102", [ids.us3]: "+12125550103" };
-  function run(wait: number) {
-    const queue = [ids.us1, ids.ca, ids.us2, ids.us3];
-    let now = 0;
-    const asked: string[] = [];
-    Object.assign(countries, { [ids.us1]: "US", [ids.ca]: "CA", [ids.us2]: "US", [ids.us3]: "US" });
-    const db = {
+describe("one job run over all studios", () => {
+  const ids = { new1: "00000000-0000-4000-8000-000000000001", older: "00000000-0000-4000-8000-000000000002", new2: "00000000-0000-4000-8000-000000000003", new3: "00000000-0000-4000-8000-000000000004" };
+  const PHONES: Record<string, string> = { [ids.new1]: "+12125550101", [ids.older]: "+16045550111", [ids.new2]: "+12125550102", [ids.new3]: "+12125550103" };
+  const healthy = () => new FakeSmsProvisioningProvider({ campaigns: { [SERVICE]: { campaignSid: `QE${"b".repeat(32)}`, status: "PENDING" } } });
+  function database(queue: string[]) {
+    vi.mocked(readStoredSenderAccount).mockImplementation(async (_admin, key) => {
+      const studioId = "studioId" in key ? key.studioId : null;
+      return { state: "stored", studioId, account: studioId === ids.older ? LEGACY : US_STUDIO_ACCOUNT, country: null, stopped: false };
+    });
+    return {
       from: chain,
       rpc: (fn: string, a: Record<string, unknown> = {}) => {
         const ok = (data: unknown) => Promise.resolve({ data, error: null });
@@ -329,33 +322,34 @@ describe("one job run over both countries", () => {
         return ok([{ result: "recorded" }]);
       },
     } as unknown as SupabaseClient;
-    const healthy = new FakeSmsProvisioningProvider({ campaigns: { [SERVICE]: { campaignSid: `QE${"b".repeat(32)}`, status: "PENDING" } } });
-    const readerFor = (account: "ca" | "us") => ({
-      readTollfreeVerification: healthy.readTollfreeVerification.bind(healthy),
+  }
+  function run(wait: number) {
+    let now = 0;
+    const asked: string[] = [];
+    const well = healthy();
+    const readerFor = (account: TwilioAccount) => ({
+      readTollfreeVerification: well.readTollfreeVerification.bind(well),
       readCampaignStatus: async (input: { messagingServiceSid: string }) => {
-        asked.push(account);
-        if (account === "ca") return healthy.readCampaignStatus(input);
+        asked.push(account.owner);
+        if (account.owner === "legacy") return well.readCampaignStatus(input);
         now += wait;
         return providerError("provider_timeout", true);
       },
     });
-    return { asked, out: syncCampaignBindings({ admin: db, readerFor, now: () => now }) };
+    return { asked, out: syncCampaignBindings({ admin: database([ids.new1, ids.older, ids.new2, ids.new3]), readerFor, now: () => now }) };
   }
-  it("a US account that does not answer is asked once; the Canadian studio after it is still checked", async () => {
+  it("a commercial account that does not answer is asked once; the older account's studio after it is still checked", async () => {
     const { asked, out } = run(3 * PROVIDER_REQUEST_TIMEOUT_MS);
     expect(await out).toMatchObject({ checked: 4, recorded: 1, failed: 1, skipped: 2, stopped_early: false });
-    expect(asked).toEqual(["us", "ca"]);
+    expect(asked).toEqual(["hone", "legacy"]);
   });
-  it("a US answer that fails at once stops nobody, so one studio's trouble never hides the next", async () => {
+  it("an answer that fails at once stops nobody, so one studio's trouble never hides the next", async () => {
     const { asked, out } = run(10);
     expect(await out).toMatchObject({ checked: 4, recorded: 1, failed: 3, skipped: 0 });
-    expect(asked).toEqual(["us", "ca", "us", "us"]);
+    expect(asked).toEqual(["hone", "legacy", "hone", "hone"]);
   });
-  it("with the US account closed, US studios are skipped and the Canadian one is checked", async () => {
-    const queue = [ids.us1, ids.ca];
-    Object.assign(countries, { [ids.us1]: "US", [ids.ca]: "CA" });
-    const db = { from: chain, rpc: async (fn: string, a: Record<string, unknown> = {}) => ({ error: null, data: fn === "studio_sms_campaign_sweep_batch" ? queue.splice(0, 1).map((studio_id) => ({ studio_id })) : fn === "get_live_studio_sms_sender_registration_state" ? { senders: [{ id: "s", status: "active", phone_number: PHONES[String(a.p_studio_id)], messaging_service_sid: SERVICE }], registrations: [], campaign_bindings: [] } : [{ result: "recorded" }] }) } as unknown as SupabaseClient;
-    const reader = new FakeSmsProvisioningProvider({ campaigns: { [SERVICE]: { campaignSid: `QE${"b".repeat(32)}`, status: "PENDING" } } });
-    expect(await syncCampaignBindings({ admin: db, readerFor: (account) => (account === "ca" ? reader : null) })).toMatchObject({ checked: 2, recorded: 1, skipped: 1, failed: 0 });
+  it("with the commercial account closed, its studios are skipped and the older account's one is checked", async () => {
+    const well = healthy();
+    expect(await syncCampaignBindings({ admin: database([ids.new1, ids.older]), readerFor: (account) => (account.owner === "legacy" ? well : null) })).toMatchObject({ checked: 2, recorded: 1, skipped: 1, failed: 0 });
   });
 });

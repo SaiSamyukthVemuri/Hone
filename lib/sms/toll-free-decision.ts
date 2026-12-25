@@ -8,7 +8,7 @@ export type RegistrationStatus = "pending" | "requires_information" | "approved"
 export type RecordedVerification = { status: string; missing_information?: string | null; provider_reference?: string | null; updated_at?: string | null };
 
 export type HoneTask = {
-  why: "number_not_owned" | "unknown_status" | "not_correctable" | "reason_unclear" | "hone_part" | "hone_pages" | "form_closed" | "request_closed" | "campaign_refused" | "setup_stopped";
+  why: "number_not_owned" | "unknown_status" | "not_correctable" | "reason_unclear" | "hone_part" | "hone_pages" | "form_closed" | "request_closed" | "campaign_refused" | "setup_stopped" | "account_stopped";
   codes: readonly number[];
 };
 

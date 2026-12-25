@@ -8,6 +8,8 @@ import { sendBookingConfirmationSmsToClient } from "@/lib/sms/send-appointment";
 import { InMemoryProvisioningStore } from "./helpers/in-memory-provisioning-store";
 import { InMemoryOwnerConsentRecorder } from "./helpers/in-memory-owner-consent-recorder";
 const APPROVING_VERIFY = { start: async () => "started" as const, check: async () => "approved" as const };
+// Constraint: the Canadian local way is closed in the app; this file opens it to keep its rules proved until it is offered.
+vi.mock("@/lib/sms/own-number-countries", () => ({ ownNumberPath: () => null }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 const STUDIO = "66666666-6666-4666-8666-666666666666";
 const OWNER = "user-owner-a";

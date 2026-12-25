@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { HONE_OPEN_ENV, LEGACY } from "@/tests/fixtures/twilio-accounts";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SharedNumberState } from "@/lib/sms/shared-number-setup";
 
@@ -26,6 +27,7 @@ vi.mock("@/lib/sms/kappa-carrier-review", () => ({ readSimulatedRegistration: m.
 vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: m.smsCountry }));
 vi.mock("@/lib/sms/studio-allowlist", async (load) => ({ ...(await load<object>()), studioMaySendSms: m.listed, studioMaySetUpTexts: m.own }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: () => "fake", pickerWebhookUrls: () => ({}) }));
+vi.mock("@/lib/sms/studio-twilio", () => ({ studioStatusReader: async () => null }));
 vi.mock("@/lib/sms/test-phone-verification", () => ({ pickerVerificationProvider: () => ({}) }));
 vi.mock("@/lib/sms/customer-profile", async (load) => ({ ...(await load<object>()), createCustomerProfileStore: () => ({ read: m.profile }) }));
 vi.mock("@/app/(app)/settings/integrations/text-messaging/simulator-visits", () => ({ readSimulatorVisits: m.visits }));
@@ -45,11 +47,15 @@ const inCountry = (country: "CA" | "US") => {
 const onKappa = () => vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
 const sharedApproved = () => {
   m.shared.mockResolvedValue({ kind: "approved" });
-  m.resolved.mockResolvedValue({ ok: true, source: "shared", account: "ca", messagingServiceSid: null, senderE164: SHARED_NUMBER });
+  m.resolved.mockResolvedValue({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164: SHARED_NUMBER });
   m.reading.mockResolvedValue({ approval: "pending", texting: "shared", reason: null });
 };
 const AWAITING: SharedNumberState = { kind: "awaiting_approval", requestedAt: "2026-12-21T20:00:00Z" };
 const SHARED_STATES: SharedNumberState[] = [{ kind: "not_requested" }, AWAITING, { kind: "declined", reason: null }, { kind: "approved" }, { kind: "unreadable" }];
+const onlySharedOpen = () => {
+  vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
+  vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "");
+};
 const steps = (html: string) => [...html.matchAll(/data-step="[a-z]+" data-step-state="([a-z]+)"/g)].map((m) => m[1]);
 const view = (html: string) => /data-setup-view="([a-z_]+)"/.exec(html)?.[1];
 const card = (html: string) => /data-texting-status="([a-z_]+)"/.exec(html)?.[1];
@@ -77,7 +83,9 @@ beforeEach(() => {
   vi.stubEnv("VERCEL_ENV", "production");
   vi.stubEnv("TWILIO_ACCOUNT_SID", "AC-test");
   vi.stubEnv("TWILIO_AUTH_TOKEN", "token-test");
-  vi.stubEnv("TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "verification@example.test");
+  for (const [name, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(name, value);
+  vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "verification@example.test");
+  vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "");
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -94,8 +102,9 @@ describe("the texting setup page", () => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
     expect(await render()).not.toContain("kappa-real-form");
   });
-  it("Canada, nothing set up: progress first, then the shared number alone", async () => {
+  it("Canada, only the shared number open: progress first, then the shared number alone", async () => {
     m.own.mockReturnValue(true);
+    onlySharedOpen();
     const html = await render();
     expect(view(html)).toBe("setup");
     expect(steps(html)).toEqual(["current", "todo", "todo"]);
@@ -111,7 +120,7 @@ describe("the texting setup page", () => {
     expect(html).toMatch(/<a class="[^"]*min-h-11[^"]*" href="\/settings\/payments\/country">Set your studio's country<\/a>/);
   });
   it.each<[string, () => void]>([
-    ["the shared number cannot be requested yet", () => { m.own.mockReturnValue(true); m.shared.mockResolvedValue({ kind: "not_available" }); }],
+    ["the shared number cannot be requested yet", () => { m.own.mockReturnValue(true); m.shared.mockResolvedValue({ kind: "not_available" }); onlySharedOpen(); }],
     ["setup is not open for this studio", () => { m.own.mockReturnValue(false); }],
     ["setup is not open for this US studio", () => { m.own.mockReturnValue(false); inCountry("US"); }],
   ])("says calmly that setup isn't open, with no button, when %s", async (_name, arrange) => {
@@ -129,8 +138,9 @@ describe("the texting setup page", () => {
     expect(html).not.toMatch(/shared sender|messages are sent|no sender configured/i);
     expect(html).not.toContain("data-texting-status");
   });
-  it("a declined Canadian studio sees why and can ask again for the shared number, never for its own", async () => {
+  it("a declined Canadian studio sees why and can ask again where only the shared number is open", async () => {
     m.own.mockReturnValue(true);
+    onlySharedOpen();
     m.shared.mockResolvedValue({ kind: "declined", reason: null });
     const html = await render();
     expect(view(html)).toBe("changes_needed");
@@ -141,6 +151,7 @@ describe("the texting setup page", () => {
   });
   it("the details are prefilled from the studio only", async () => {
     m.own.mockReturnValue(true);
+    onlySharedOpen();
     m.shared.mockResolvedValue({ kind: "declined", reason: "Add your studio's name." });
     const html = await render();
     expect(view(html)).toBe("changes_needed");
@@ -149,13 +160,13 @@ describe("the texting setup page", () => {
     expect(html).toContain('value="care@maple.example"');
     expect(html).not.toMatch(/private@owner|5550999/);
   });
-  it.each<SharedNumberState>([{ kind: "not_available" }, ...SHARED_STATES])("the United States is offered only its own toll-free number, whatever a shared request reads ($kind)", async (shared) => {
-    inCountry("US");
+  it.each((["US", "CA"] as const).flatMap((country) => [{ kind: "not_available" } as SharedNumberState, ...SHARED_STATES].filter((s) => country === "US" || s.kind === "not_available" || s.kind === "not_requested" || s.kind === "declined").map((shared) => ({ country, shared }))))("a new studio is offered only its own number, whatever a shared request reads ($country, $shared.kind)", async ({ country, shared }) => {
+    inCountry(country);
     m.shared.mockResolvedValue(shared);
     m.listed.mockReturnValue(true);
     const html = await render();
     expect(html).toContain('data-testid="sender-picker"');
-    expect(html).toContain("Choose your toll-free number");
+    expect(html).toContain("Your studio's texting number");
     expect(html).not.toMatch(/number-choice|shared-number|shared number/i);
   });
   it("a US studio on the shared-number list is still offered only its own toll-free number", async () => {
@@ -164,7 +175,7 @@ describe("the texting setup page", () => {
     m.own.mockReturnValue(true);
     const html = await render();
     expect(view(html)).toBe("setup");
-    expect(html).toContain("Choose your toll-free number");
+    expect(html).toContain("Your studio's texting number");
     expect(html).not.toMatch(/Texting enabled|shared number/i);
   });
   it("a return after asking for the shared number lands on the submitted request and nothing else", async () => {
@@ -243,7 +254,7 @@ describe("the texting setup page", () => {
   });
   it("a refused US request asks for the correction by Twilio's last day, in the studio's own time", async () => {
     vi.useFakeTimers({ now: new Date("2026-12-22T12:00:00Z"), toFake: ["Date"] });
-    vi.stubEnv("TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL", "verification@example.test");
+    vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "verification@example.test");
     try {
       inCountry("US");
       ownNumber("awaiting_verification", "needs_changes", "+18445550123");

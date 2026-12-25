@@ -1,13 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { twoAccountTwilio } from "@/tests/lib/sms/helpers/two-account-twilio";
-import { CA_ACCOUNT_ENV, CA_ACCOUNT_SID, CA_AUTH_TOKEN, US_ACCOUNT_SID, US_AUTH_TOKEN, US_OPEN_ENV } from "../../fixtures/us-twilio-account";
+import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
+import { CA_STUDIO_ACCOUNT, HONE_OPEN_ENV, LEGACY, LEGACY_ENV, LEGACY_SID, LEGACY_TOKEN, PARENT_SID, US_STUDIO_ACCOUNT, US_SUB_SID, US_SUB_TOKEN } from "../../fixtures/twilio-accounts";
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => undefined }));
 vi.mock("@/lib/notifications/practitioner-notifications", () => ({ recordPractitionerNotificationAndWait: async () => undefined }));
 import {
   campaignStatusReaderFor,
-  liveProvisioningArmed,
-  resolveProvisioningProvider,
   twilioCampaignStatusReader,
   twilioCustomerProfileProvider,
   twilioProvisioningProvider,
@@ -49,30 +47,30 @@ const STEPS: { [K in keyof Methods]: (account: TwilioAccount) => Promise<{ ok: b
   startCustomerProfileInquiry: (a) => twilioCustomerProfileProvider(a).startCustomerProfileInquiry({ primaryProfileSid: BU, notificationEmail: "n@hone.test", resumeCustomerId: null }),
   readCustomerProfile: (a) => twilioCustomerProfileProvider(a).readCustomerProfile({ customerProfileSid: BU }),
 };
-const text = (account: TwilioAccount) => sendSmsSafely({ account, to: CLIENT, body: "hello", from: account === "us" ? TOLL_FREE : SHARED, messagingServiceSid: null, destinations: new Set(["CA"]) });
+const text = (account: TwilioAccount) => sendSmsSafely({ account, to: CLIENT, body: "hello", from: account.owner === "hone" ? TOLL_FREE : SHARED, messagingServiceSid: null, destinations: new Set(["CA"]) });
 const steps = Object.entries({ ...STEPS, sendSmsSafely: text });
 
-const BAD_US: Array<[string, Record<string, string>]> = [
-  ["both missing", { TWILIO_US_ACCOUNT_SID: "", TWILIO_US_AUTH_TOKEN: "" }],
-  ["the token missing", { TWILIO_US_AUTH_TOKEN: "" }],
-  ["the account missing", { TWILIO_US_ACCOUNT_SID: "" }],
-  ["a malformed account", { TWILIO_US_ACCOUNT_SID: "AC123" }],
-  ["a malformed token", { TWILIO_US_AUTH_TOKEN: "not a token" }],
-  ["a space after the account", { TWILIO_US_ACCOUNT_SID: `${US_ACCOUNT_SID} ` }],
-  ["the Canadian account", { TWILIO_US_ACCOUNT_SID: CA_ACCOUNT_SID }],
-  ["the Canadian account and token", { TWILIO_US_ACCOUNT_SID: CA_ACCOUNT_SID, TWILIO_US_AUTH_TOKEN: CA_AUTH_TOKEN }],
+const BAD_SETTINGS: Array<[string, Record<string, string>]> = [
+  ["both missing", { TWILIO_HONE_ACCOUNT_SID: "", TWILIO_HONE_AUTH_TOKEN: "" }],
+  ["the token missing", { TWILIO_HONE_AUTH_TOKEN: "" }],
+  ["the account missing", { TWILIO_HONE_ACCOUNT_SID: "" }],
+  ["a malformed account", { TWILIO_HONE_ACCOUNT_SID: "AC123" }],
+  ["a malformed token", { TWILIO_HONE_AUTH_TOKEN: "not a token" }],
+  ["a space after the account", { TWILIO_HONE_ACCOUNT_SID: `${PARENT_SID} ` }],
+  ["the older account", { TWILIO_HONE_ACCOUNT_SID: LEGACY_SID }],
+  ["the older account and token", { TWILIO_HONE_ACCOUNT_SID: LEGACY_SID, TWILIO_HONE_AUTH_TOKEN: LEGACY_TOKEN }],
 ];
 const setEnv = (values: Record<string, string>) => {
   for (const [name, value] of Object.entries(values)) vi.stubEnv(name, value);
 };
-let twilio: ReturnType<typeof twoAccountTwilio>;
+let twilio: ReturnType<typeof madeUpTwilio>;
 beforeEach(() => {
-  twilio = twoAccountTwilio({ ca: [SHARED], us: [TOLL_FREE] });
+  twilio = madeUpTwilio({ legacy: [SHARED], us: [TOLL_FREE], ca: [TOLL_FREE] });
   vi.stubGlobal("fetch", twilio.fetch);
   vi.spyOn(console, "log").mockImplementation(() => undefined);
   vi.spyOn(console, "error").mockImplementation(() => undefined);
-  // Every switch is on, both accounts', so only the credentials can stop a step.
-  setEnv({ ...CA_ACCOUNT_ENV, ...US_OPEN_ENV, HONE_SMS_CANADIAN_OWN_NUMBERS: "true", TWILIO_FROM_NUMBER: SHARED, VERCEL_ENV: "production", HONE_SMS_PROVISIONING_FAKE: "allow" });
+  // Every switch is on, so only the credentials can stop a step.
+  setEnv({ ...LEGACY_ENV, ...HONE_OPEN_ENV, TWILIO_FROM_NUMBER: SHARED, VERCEL_ENV: "production", HONE_SMS_PROVISIONING_FAKE: "allow" });
 });
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -80,22 +78,22 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe.each(BAD_US)("US settings with %s, while the Canadian account is complete and every switch is on", (_name, bad) => {
+describe.each(BAD_SETTINGS)("commercial account settings with %s, while the older account is complete and every switch is on", (_name, bad) => {
   beforeEach(() => setEnv(bad));
-  it.each(steps)("%s asks neither account", async (_step, run) => {
-    expect((await run("us")).ok).toBe(false);
+  it.each(steps)("%s asks no account", async (_step, run) => {
+    expect((await run(US_STUDIO_ACCOUNT)).ok).toBe(false);
     expect(twilio.calls).toEqual([]);
   });
-  it("the US side is closed, not replaced by the Canadian one or the fake", () => {
-    expect([liveProvisioningArmed("us"), campaignStatusReaderFor("us"), pickerProviderKind(process.env, "us")]).toEqual([false, null, null]);
-    expect(resolveProvisioningProvider("us").name).toBe("fake");
+  it("the new side is closed, not replaced by the older account", () => {
+    vi.stubEnv("HONE_SMS_PROVISIONING_FAKE", "");
+    expect([campaignStatusReaderFor(US_STUDIO_ACCOUNT), pickerProviderKind(process.env)]).toEqual([null, null]);
   });
-  it("a US owner's search, purchase and connection stop before a claim, a consent record or a question to Twilio", async () => {
+  it("an owner's search, purchase and connection stop before a claim, a consent record or a question to Twilio", async () => {
     const touched = vi.fn();
     const untouched = new Proxy({}, { get: () => touched });
     const ctx = {
       actor: { role: "owner", userId: "u", studioId: "22222222-2222-4222-8222-222222222222", studioCreatedAt: "2026-12-23T00:00:00Z", studioName: "Maple" }, env: process.env,
-      provider: pickerProviderKind(process.env, "us") ? twilioProvisioningProvider("us") : null, store: untouched, consents: untouched, testVerifications: untouched, confirmedCountry: "US", holdsClaim: false, rateLimit: touched,
+      provider: pickerProviderKind(process.env) ? twilioProvisioningProvider(US_STUDIO_ACCOUNT) : null, store: untouched, consents: untouched, testVerifications: untouched, confirmedCountry: "US", holdsClaim: false, rateLimit: touched,
     } as never;
     const form = { country: "US", areaCode: null, phoneNumber: TOLL_FREE, testDestination: "", testVerificationId: "", consent: { testText: true, clientsOptIn: true }, identity: { displayName: "Maple", helpContact: "help@maple.example", confirmed: true } };
     expect(await pickerSearch(ctx, { country: "US", areaCode: null })).toEqual({ ok: false, reason: "not_available" });
@@ -104,20 +102,31 @@ describe.each(BAD_US)("US settings with %s, while the Canadian account is comple
     expect(touched).not.toHaveBeenCalled();
     expect(twilio.calls).toEqual([]);
   });
-  it("a Canadian text goes out as before", async () => {
-    expect(await text("ca")).toMatchObject({ ok: true });
-    expect(twilio.calls).toEqual(["ca"]);
+  it("a text of the older account goes out as before", async () => {
+    expect(await text(LEGACY)).toMatchObject({ ok: true });
+    expect(twilio.calls).toEqual(["legacy"]);
   });
 });
 
-describe("with both accounts complete", () => {
-  it.each(steps)("%s asks only the account it is given", async (_step, run) => {
-    for (const account of ["us", "ca"] as const) {
+// The older account is only read and texted from: Hone buys, changes and files nothing there.
+const OLDER_ACCOUNT_STEPS = new Set(["searchAvailableNumbers", "isNumberAvailable", "lookupResourcesByClaim", "lookupOwnedNumber", "readMessagingServiceConfig", "sendProvisioningTest", "readCampaignStatus", "readTollfreeVerification", "readCustomerProfile", "sendSmsSafely"]);
+describe("with every setting complete", () => {
+  it.each(steps)("%s asks only the studio's own subaccount, never another studio's, the parent or the older account", async (_step, run) => {
+    for (const [account, name] of [[US_STUDIO_ACCOUNT, "us"], [CA_STUDIO_ACCOUNT, "ca"]] as const) {
       twilio.calls.length = 0;
       await run(account);
-      expect(new Set(twilio.calls)).toEqual(new Set([account]));
+      expect(new Set(twilio.calls)).toEqual(new Set([name]));
     }
     expect(twilio.refused.filter((r) => r === "credentials")).toEqual([]);
+  });
+  it.each(steps)("%s for the older account: read or text only", async (step, run) => {
+    const out = await run(LEGACY);
+    expect(new Set(twilio.calls)).toEqual(new Set(OLDER_ACCOUNT_STEPS.has(step) ? ["legacy"] : []));
+    if (!OLDER_ACCOUNT_STEPS.has(step)) expect(out).toMatchObject({ ok: false, code: "provider_not_configured" });
+  });
+  it("a subaccount Hone does not know is given no key, so nothing is asked", async () => {
+    for (const [, run] of steps) expect((await run({ owner: "hone", accountSid: `AC${"9".repeat(32)}` })).ok).toBe(false);
+    expect(twilio.calls).toEqual([]);
   });
 });
 
@@ -128,7 +137,7 @@ describe("Twilio refused a US number and the owner corrects it", () => {
     const asked: Array<{ account: string; what: string }> = [];
     vi.stubGlobal("fetch", vi.fn(async (url: string, init: RequestInit) => {
       const user = Buffer.from(new Headers(init.headers).get("authorization")!.replace("Basic ", ""), "base64").toString();
-      asked.push({ account: user === `${US_ACCOUNT_SID}:${US_AUTH_TOKEN}` ? "us" : "other", what: `${init.method} ${new URL(url).pathname.replace(/AC[0-9a-f]{32}/, "{account}")}` });
+      asked.push({ account: user === `${US_SUB_SID}:${US_SUB_TOKEN}` ? "us" : "other", what: `${init.method} ${new URL(url).pathname.replace(/AC[0-9a-f]{32}/, "{account}")}` });
       if (url.includes("/IncomingPhoneNumbers.json")) return Response.json({ incoming_phone_numbers: [{ sid: PN, phone_number: TOLL_FREE }] });
       if (url.includes("/Tollfree/Verifications")) return Response.json({ verifications: [{ sid: HH, status: "TWILIO_REJECTED", edit_allowed: true, edit_expiration: LAST_DAY, error_code: 30498, rejection_reasons: [] }] });
       return Response.json({ inquiry_id: "inq_1", inquiry_session_token: "session-1", registration_id: HH }, { status: 201 });
@@ -146,12 +155,12 @@ describe("Twilio refused a US number and the owner corrects it", () => {
     } as unknown as SupabaseClient;
     const open = () => openTollFreeForm({
       admin, actor: { role: "owner", studioId: "22222222-2222-4222-8222-222222222222" }, sender: { status: "awaiting_verification", phone_number: TOLL_FREE },
-      starter: twilioTollfreeInquiryStarter("us"), reader: twilioCampaignStatusReader("us"), env: { TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL: "n@hone.test" },
+      starter: twilioTollfreeInquiryStarter(US_STUDIO_ACCOUNT), reader: { provider: twilioCampaignStatusReader(US_STUDIO_ACCOUNT), account: US_STUDIO_ACCOUNT }, env: { TWILIO_HONE_NOTIFICATION_EMAIL: "n@hone.test" },
       businessType: "", approvedCustomerProfileSid: async () => null, rateLimit: async () => ({ allowed: true }),
     });
     return { asked, open };
   }
-  it("the answer is read and the form opened on the US account, for the same number, and nothing is bought", async () => {
+  it("the answer is read and the form opened in the studio's own subaccount, for the same number, and nothing is bought", async () => {
     const { asked, open } = world();
     expect(await open()).toMatchObject({ ok: true });
     expect(asked).toEqual([
@@ -160,9 +169,9 @@ describe("Twilio refused a US number and the owner corrects it", () => {
       { account: "us", what: "POST /v1/ComplianceInquiries/Tollfree/Initialize" },
     ]);
   });
-  it("with US settings that no longer work, the form stays closed and the Canadian account is not asked", async () => {
+  it("with settings that no longer work, the form stays closed and the older account is not asked", async () => {
     const { asked, open } = world();
-    setEnv({ TWILIO_US_ACCOUNT_SID: CA_ACCOUNT_SID });
+    setEnv({ TWILIO_HONE_ACCOUNT_SID: LEGACY_SID });
     expect(await open()).toMatchObject({ ok: false, reason: "unavailable" });
     expect(asked).toEqual([]);
   });

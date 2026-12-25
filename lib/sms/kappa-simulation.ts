@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import crypto from "node:crypto";
 import type { SendSmsResult } from "./twilio";
-import type { TwilioAccount, TwilioCredentials } from "./twilio-account";
+import type { TwilioAccount } from "./twilio-account";
 
 export type SimulatedCarrier = "accepts" | "unreachable";
 export type SimulatedText = { to: string; from: string; body: string; messageSid: string; ledgerId: string | null; account: TwilioAccount };
@@ -50,20 +50,18 @@ export function simulatedSend(params: { to: string; from: string | null; body: s
   return { ok: true, messageSid };
 }
 
-// Security: a random key per process and account, never stored or shown.
-const SYNTHETIC_ACCOUNTS: Record<TwilioAccount, TwilioCredentials> = {
-  ca: { accountSid: `AC${"c".repeat(32)}`, authToken: crypto.randomBytes(32).toString("hex") },
-  us: { accountSid: `AC${"5".repeat(32)}`, authToken: crypto.randomBytes(32).toString("hex") },
-};
+export const SYNTHETIC_LEGACY_SID = `AC${"c".repeat(32)}`;
+const PROCESS_SECRET = crypto.randomBytes(32);
 
-// Security: for webhook signatures only; the provider and sending code never receive these made-up credentials.
-export function syntheticWebhookAccounts(): Record<TwilioAccount, TwilioCredentials> | null {
-  return onSyntheticKappa() ? SYNTHETIC_ACCOUNTS : null;
+// Security: a made-up signing key of this process for each account, never stored, shown or used to send.
+export function syntheticKey(accountSid: string): string | null {
+  return onSyntheticKappa() ? crypto.createHmac("sha256", PROCESS_SECRET).update(accountSid).digest("hex").slice(0, 32) : null;
 }
 
 export function simulatedWebhookRequest(account: TwilioAccount, pathAndQuery: string, message: Record<string, string>): Request {
-  if (!onSyntheticKappa()) throw new Error("Webhooks are simulated on synthetic Kappa only.");
-  const { accountSid, authToken } = SYNTHETIC_ACCOUNTS[account];
+  const accountSid = account.owner === "hone" ? account.accountSid : SYNTHETIC_LEGACY_SID;
+  const authToken = syntheticKey(accountSid);
+  if (!authToken) throw new Error("Webhooks are simulated on synthetic Kappa only.");
   const form = { ...message, AccountSid: accountSid };
   const url = `${(process.env.TWILIO_WEBHOOK_BASE_URL ?? WEBHOOK_ORIGIN).replace(/\/+$/, "")}${pathAndQuery}`;
   const payload = Object.keys(form).sort().reduce((signed, key) => signed + key + form[key as keyof typeof form], url);

@@ -1,5 +1,5 @@
 import { TOLL_FREE_E164, type TollfreeBusinessType, type TollfreeInquiryStarter } from "@/lib/sms/provider/types";
-import { usNotificationEmail, usPrimaryProfileSid } from "@/lib/sms/twilio-account";
+import { honeNotificationEmail, honePrimaryProfileSid } from "@/lib/sms/twilio-account";
 
 export type TollFreeVerificationRefusal =
   | "not_owner"
@@ -26,7 +26,7 @@ export function verifiableTollFreeNumber(sender: { status: string; phone_number:
 }
 
 export function tollFreeFormConfigured(env: Readonly<Record<string, string | undefined>>): boolean {
-  return usNotificationEmail(env) !== null;
+  return honeNotificationEmail(env) !== null;
 }
 
 export async function startTollFreeVerification(input: {
@@ -45,11 +45,11 @@ export async function startTollFreeVerification(input: {
   const businessType = input.correction ? null : BUSINESS_TYPES.find((t) => t === input.businessType);
   if (businessType === undefined) return { ok: false, reason: "invalid_input" };
   if (!input.starter) return { ok: false, reason: "provisioning_off" };
-  const notificationEmail = usNotificationEmail(input.env);
+  const notificationEmail = honeNotificationEmail(input.env);
   if (!notificationEmail) return { ok: false, reason: "not_configured" };
   const profile = businessType === "sole_proprietor" ? null : (input.approvedCustomerProfileSid ?? null);
   // Security: Twilio takes only the studio's own approved profile, never Hone's primary one.
-  if (profile && profile === usPrimaryProfileSid(input.env)) return { ok: false, reason: "not_configured" };
+  if (profile && profile === honePrimaryProfileSid(input.env)) return { ok: false, reason: "not_configured" };
   const out = await input.starter.startTollfreeInquiry({
     phoneNumber: phone,
     notificationEmail,

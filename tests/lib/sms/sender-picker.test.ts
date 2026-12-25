@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
+// Constraint: the Canadian local way is closed in the app; this file opens it to keep its rules proved until it is offered.
+vi.mock("@/lib/sms/own-number-countries", () => ({ ownNumberPath: () => null }));
 import {
   pickerConnect,
   pickerProviderKind,
@@ -8,6 +10,7 @@ import {
   pickerWebhookUrls,
   type PickerContext,
 } from "@/lib/sms/sender-picker";
+import { HONE_ENV } from "@/tests/fixtures/twilio-accounts";
 import { FakeSmsProvisioningProvider } from "@/lib/sms/provider/fake-provider";
 import { InMemoryProvisioningStore, type Membership } from "./helpers/in-memory-provisioning-store";
 import { InMemoryTestVerificationStore } from "./helpers/in-memory-test-verification-store";
@@ -75,17 +78,19 @@ beforeEach(() => {
 });
 describe("which provider answers: fail closed", () => {
   it("live Twilio only when armed AND credentialed", () => {
-    expect(pickerProviderKind({ HONE_SMS_CANADIAN_OWN_NUMBERS: "true", TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" }, "ca")).toBe("live");
-    expect(pickerProviderKind({ HONE_SMS_CANADIAN_OWN_NUMBERS: "true", TWILIO_ACCOUNT_SID: "AC1" }, "ca")).toBeNull();
-    expect(pickerProviderKind({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" }, "ca")).toBeNull();
+    const hone = HONE_ENV;
+    expect(pickerProviderKind({ ...hone, TWILIO_HONE_REGISTRATION_ENABLED: "true" })).toBe("live");
+    expect(pickerProviderKind({ TWILIO_HONE_ACCOUNT_SID: hone.TWILIO_HONE_ACCOUNT_SID, TWILIO_HONE_REGISTRATION_ENABLED: "true" })).toBeNull();
+    expect(pickerProviderKind(hone)).toBeNull();
+    expect(pickerProviderKind({ TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t", TWILIO_HONE_REGISTRATION_ENABLED: "true" }), "the older account never opens it").toBeNull();
   });
   it("the fake only when explicitly allowed, and never on a production deployment", () => {
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow" }, "ca")).toBe("fake");
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "preview" }, "ca"), "a preview deployment can reach real data").toBeNull();
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "development" }, "ca")).toBeNull();
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "production" }, "ca")).toBeNull();
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "yes" }, "ca")).toBeNull();
-    expect(pickerProviderKind({}, "ca")).toBeNull();
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow" })).toBe("fake");
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "preview" }), "a preview deployment can reach real data").toBeNull();
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "development" })).toBeNull();
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "production" })).toBeNull();
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "yes" })).toBeNull();
+    expect(pickerProviderKind({})).toBeNull();
   });
   it("the inbound webhook asks Twilio to retry a 5xx, so an unrecorded STOP is retried; the status callback does not", () => {
     const urls = pickerWebhookUrls({ TWILIO_WEBHOOK_BASE_URL: BASE });

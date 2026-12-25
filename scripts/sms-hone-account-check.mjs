@@ -1,12 +1,12 @@
 #!/usr/bin/env node
 // Security: every paid or submitting step needs exact words typed by a person at a terminal.
 import { createInterface } from "node:readline/promises";
-import { canadianIdMissing, sameAccount, US_SETTINGS } from "./sms-us-account-readiness.mjs";
+import { HONE_SETTINGS, olderIdMissing, sameAccount } from "./sms-hone-account-readiness.mjs";
 
 const API = "https://api.twilio.com/2010-04-01";
 const TRUSTHUB = "https://trusthub.twilio.com/v1";
 const MESSAGING = "https://messaging.twilio.com/v1";
-const CHECK_NUMBER = "hone-us-account-check";
+const CHECK_NUMBER = "hone-account-check";
 const TIMEOUT_MS = 15_000;
 
 export const STEPS = {
@@ -26,8 +26,8 @@ const stop = (why) => {
 };
 
 function client(env, fetchImpl) {
-  const sid = env.TWILIO_US_ACCOUNT_SID;
-  const authorization = `Basic ${Buffer.from(`${sid}:${env.TWILIO_US_AUTH_TOKEN}`).toString("base64")}`;
+  const sid = env.TWILIO_HONE_ACCOUNT_SID;
+  const authorization = `Basic ${Buffer.from(`${sid}:${env.TWILIO_HONE_AUTH_TOKEN}`).toString("base64")}`;
   return async (url, form) => {
     let res;
     try {
@@ -59,15 +59,15 @@ async function verification(call, number) {
 }
 
 const formSession = (call, env, number) =>
-  call(`${TRUSTHUB}/ComplianceInquiries/Tollfree/Initialize`, { TollfreePhoneNumber: number.e164, NotificationEmail: env.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL.trim() });
+  call(`${TRUSTHUB}/ComplianceInquiries/Tollfree/Initialize`, { TollfreePhoneNumber: number.e164, NotificationEmail: env.TWILIO_HONE_NOTIFICATION_EMAIL.trim() });
 
 export async function runStep(step, { env, fetchImpl, ask, showForm }) {
   if (!Object.hasOwn(STEPS, step)) return { ok: false, line: `Choose one step: ${Object.keys(STEPS).join(", ")}.` };
-  const bad = US_SETTINGS.filter(({ name, ok }) => !env[name] || !ok(env[name])).map(({ name }) => name);
+  const bad = HONE_SETTINGS.filter(({ name, ok }) => !env[name] || !ok(env[name])).map(({ name }) => name);
   if (bad.length > 0) return { ok: false, line: `Missing or malformed: ${bad.join(", ")}. No request was made.` };
-  if (canadianIdMissing(env)) return { ok: false, line: "Enter TWILIO_ACCOUNT_SID, the Canadian account id, too. No request was made." };
-  if (sameAccount(env)) return { ok: false, line: "The US account is the Canadian account. No request was made." };
-  const sid = env.TWILIO_US_ACCOUNT_SID;
+  if (olderIdMissing(env)) return { ok: false, line: "Enter TWILIO_ACCOUNT_SID, the older account's id, too. No request was made." };
+  if (sameAccount(env)) return { ok: false, line: "Hone's commercial account is the older account. No request was made." };
+  const sid = env.TWILIO_HONE_ACCOUNT_SID;
   const call = client(env, fetchImpl);
   const owner = async (words) => {
     const typed = await ask(`${STEPS[step]}.\nTo go on, type exactly: ${words}\n> `);
@@ -77,21 +77,21 @@ export async function runStep(step, { env, fetchImpl, ask, showForm }) {
   try {
     if (step === "account") {
       const account = await call(`${API}/Accounts/${sid}.json`);
-      const profileSid = env.TWILIO_US_PRIMARY_PROFILE_SID.trim();
+      const profileSid = env.TWILIO_HONE_PRIMARY_PROFILE_SID.trim();
       const profile = await call(`${TRUSTHUB}/CustomerProfiles/${profileSid}`);
       const ok = account.status === "active" && account.type === "Full" && profile.status === "twilio-approved";
       return { ok, line: `Account: ${account.status}, ${account.type}. Primary profile: ${profile.status}. Check number: ${(await checkNumber(call, sid)) ? "bought" : "none"}.` };
     }
     if (step === "profile-session") {
       const out = await call(`${TRUSTHUB}/ComplianceInquiries/Customers/Initialize`, {
-        PrimaryProfileSid: env.TWILIO_US_PRIMARY_PROFILE_SID.trim(),
-        NotificationEmail: env.TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL.trim(),
+        PrimaryProfileSid: env.TWILIO_HONE_PRIMARY_PROFILE_SID.trim(),
+        NotificationEmail: env.TWILIO_HONE_NOTIFICATION_EMAIL.trim(),
       });
       return { ok: Boolean(out.inquiry_id && out.inquiry_session_token && out.customer_id), line: "A business profile session opened. Nothing was submitted." };
     }
     if (step === "buy-number") {
       if (await checkNumber(call, sid)) stop("The check number is already bought. No second one is bought.");
-      await owner("Yes, buy one US toll-free number");
+      await owner("Yes, buy one toll-free number");
       const list = await call(`${API}/Accounts/${sid}/AvailablePhoneNumbers/US/TollFree.json?SmsEnabled=true&PageSize=1`);
       const number = list?.available_phone_numbers?.[0]?.phone_number;
       if (typeof number !== "string") stop("Twilio has no toll-free number to offer now.");
@@ -116,7 +116,7 @@ export async function runStep(step, { env, fetchImpl, ask, showForm }) {
     const phone = (await ask("Your own mobile number, written as +1 and ten digits:\n> ")).trim();
     if (!/^\+1[2-9][0-9]{2}[2-9][0-9]{6}$/.test(phone)) stop("That is not a number written as +1 and ten digits. Nothing was sent.");
     await owner(`Yes, send one text to my phone ending ${last4(phone)}`);
-    const sent = await call(`${API}/Accounts/${sid}/Messages.json`, { To: phone, From: number.e164, Body: "Hone: this is one test text from the US number. Reply STOP to opt out." });
+    const sent = await call(`${API}/Accounts/${sid}/Messages.json`, { To: phone, From: number.e164, Body: "Hone: this is one test text from Hone's check number. Reply STOP to opt out." });
     return { ok: Boolean(sent.sid), line: "Twilio accepted one text. See on your phone that it arrived." };
   } catch (err) {
     if (err instanceof Stop) return { ok: false, line: err.message };
@@ -124,7 +124,7 @@ export async function runStep(step, { env, fetchImpl, ask, showForm }) {
   }
 }
 
-const FORM_PAGE = `<!doctype html><meta charset="utf-8"><title>Hone US account check</title><div id="root"></div><script type="module" src="/form.js"></script>`;
+const FORM_PAGE = `<!doctype html><meta charset="utf-8"><title>Hone account check</title><div id="root"></div><script type="module" src="/form.js"></script>`;
 const FORM_CODE = `import { createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { TwilioComplianceEmbed } from "@twilio/twilio-compliance-embed-react";
@@ -141,7 +141,7 @@ async function showForm(session, untilClosed) {
     server: { host: "127.0.0.1" },
     plugins: [
       {
-        name: "hone-us-account-check",
+        name: "hone-account-check",
         resolveId: (id) => (id === "/form.js" ? "\0form.js" : null),
         load: (id) => (id === "\0form.js" ? FORM_CODE : null),
         configureServer(vite) {

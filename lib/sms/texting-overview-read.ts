@@ -11,7 +11,7 @@ import { readStudioSmsPauseState } from "./studio-pause";
 import { resolveStudioSmsSender, type StudioSenderResolution } from "./studio-sender";
 import type { TextingDelivery, TextingFacts, TextingRoute } from "./texting-overview";
 import { outboundSmsDeliveryAuthorized, outboundSmsFence } from "./twilio";
-import type { TwilioAccount } from "./twilio-account";
+import { LEGACY_ACCOUNT, type TwilioAccount } from "./twilio-account";
 
 function routeOf(resolution: StudioSenderResolution): TextingRoute {
   if (!resolution.ok) return { kind: resolution.reason === "no_active_sender" ? "none" : "unreadable" };
@@ -77,7 +77,7 @@ export async function readTextingFacts(input: {
       shared,
       route,
       pause,
-      delivery: deliveryFor(route, resolution.ok ? resolution.account : "ca"),
+      delivery: deliveryFor(route, resolution.ok ? resolution.account : LEGACY_ACCOUNT),
       switches: studio,
     };
   } catch {

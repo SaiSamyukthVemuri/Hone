@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { SmsSkipReason } from "@/lib/sms/delivery-ledger";
 import { resolveStudioSmsSender, skipReasonForSenderRefusal, type StudioSenderResolution } from "@/lib/sms/studio-sender";
 import type { SendSmsResult } from "@/lib/sms/twilio";
+import { sameAccount } from "@/lib/sms/twilio-account";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 
@@ -12,7 +13,7 @@ async function studioSkip(admin: SupabaseClient, studioId: string, first: Approv
   const now = await resolveStudioSmsSender(admin, studioId);
   if (!now.ok) return skipReasonForSenderRefusal(now.reason);
   const unchanged =
-    now.source === first.source && now.account === first.account && now.senderE164 === first.senderE164 && now.messagingServiceSid === first.messagingServiceSid;
+    now.source === first.source && sameAccount(now.account, first.account) && now.senderE164 === first.senderE164 && now.messagingServiceSid === first.messagingServiceSid;
   return unchanged ? null : "no_approved_sender";
 }
 

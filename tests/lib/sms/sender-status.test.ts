@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { LEGACY, US_STUDIO_ACCOUNT } from "@/tests/fixtures/twilio-accounts";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
@@ -152,14 +153,14 @@ describe("a released sender is reachable, not filtered away (#749 review)", () =
 });
 describe("approved, not merely active", () => {
   it("approval is derived from 0423's answer for this exact number", () => {
-    expect(senderApproval({ ok: true, source: "studio", account: "us", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123")).toBe("approved");
+    expect(senderApproval({ ok: true, source: "studio", account: US_STUDIO_ACCOUNT, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123")).toBe("approved");
     expect(senderApproval({ ok: false, reason: "no_active_sender" }, "+15555550123")).toBe("pending");
-    expect(senderApproval({ ok: true, source: "studio", account: "us", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550999" }, "+15555550123")).toBe("unknown");
+    expect(senderApproval({ ok: true, source: "studio", account: US_STUDIO_ACCOUNT, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550999" }, "+15555550123")).toBe("unknown");
     expect(senderApproval({ ok: false, reason: "read_failed" }, "+15555550123")).toBe("unknown");
     expect(senderApproval({ ok: false, reason: "ambiguous_active_sender" }, "+15555550123")).toBe("unknown");
   });
   it("an allowlisted studio still texting from Hone's shared sender is not shown as approved for its own number", () => {
-    const shared = { ok: true as const, source: "shared" as const, account: "ca" as const, messagingServiceSid: null, senderE164: "+15555550123" };
+    const shared = { ok: true as const, source: "shared" as const, account: LEGACY, messagingServiceSid: null, senderE164: "+15555550123" };
     expect(senderApproval(shared, "+15555550123")).toBe("pending");
     expect(senderApproval(shared, "+15555550999", "failed")).toBe("rejected");
     expect(senderApproval(shared, null)).toBe("pending");
@@ -169,7 +170,7 @@ describe("approved, not merely active", () => {
     expect(senderApproval(none, "+15555550123", "failed")).toBe("rejected");
     expect(senderApproval(none, "+15555550123", "suspended")).toBe("suspended");
     for (const c of ["pending", "in_progress", "none", "unrecognized", null]) expect(senderApproval(none, "+15555550123", c)).toBe("pending");
-    expect(senderApproval({ ok: true, source: "studio", account: "us", messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123", "failed")).toBe("approved");
+    expect(senderApproval({ ok: true, source: "studio", account: US_STUDIO_ACCOUNT, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" }, "+15555550123", "failed")).toBe("approved");
     expect(senderApproval({ ok: false, reason: "read_failed" }, "+15555550123", "failed")).toBe("unknown");
   });
   it("campaignStatusForSender reads only THIS live active sender's binding, for this exact number", () => {
@@ -205,9 +206,9 @@ describe("approved, not merely active", () => {
   });
 });
 describe("what the owner is told matches what actually sends: shared versus none versus approved", () => {
-  const SHARED = { ok: true as const, source: "shared" as const, account: "ca" as const, messagingServiceSid: null, senderE164: "+15555550100" };
+  const SHARED = { ok: true as const, source: "shared" as const, account: LEGACY, messagingServiceSid: null, senderE164: "+15555550100" };
   const NONE = { ok: false as const, reason: "no_active_sender" as const };
-  const STUDIO = { ok: true as const, source: "studio" as const, account: "us" as const, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" };
+  const STUDIO = { ok: true as const, source: "studio" as const, account: US_STUDIO_ACCOUNT, messagingServiceSid: `MG${"a".repeat(32)}`, senderE164: "+15555550123" };
   it("senderTexting reads the lookup's answer: shared only for a shared answer", () => {
     expect(senderTexting(SHARED)).toBe("shared");
     expect(senderTexting(NONE)).toBe("none");

@@ -23,6 +23,7 @@ const send = (over: Record<string, string | null> = {}) => {
 beforeEach(() => {
   vi.clearAllMocks();
   vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", "");
+  vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
   m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: STUDIO });
   m.limit.mockResolvedValue({ allowed: true });
   m.rpc.mockResolvedValue({ data: "requested", error: null });
@@ -30,6 +31,11 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllEnvs());
 
 describe("asking for Hone's shared number", () => {
+  it.each(["", "TRUE", undefined])("with its own switch at %j nobody may ask, and nothing is read or written", async (value) => {
+    vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", value);
+    expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
+    expect(m.admin).not.toHaveBeenCalled();
+  });
   it("a studio from before that moment is refused before anything is read or written, unless Hone names it", async () => {
     m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: EXISTING });
     expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });

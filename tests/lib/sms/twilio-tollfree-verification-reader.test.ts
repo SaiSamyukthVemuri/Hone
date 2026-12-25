@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { US_ACCOUNT_ENV } from "../../fixtures/us-twilio-account";
+import { HONE_ENV, US_STUDIO_ACCOUNT, US_SUB_SID } from "../../fixtures/twilio-accounts";
 
 type Recorded = { url: string; method: string };
 let calls: Recorded[] = [];
@@ -17,14 +17,14 @@ function stubFetch(responses: Array<{ status: number; json: unknown }>) {
 }
 beforeEach(() => {
   calls = [];
-  for (const [name, value] of Object.entries(US_ACCOUNT_ENV)) vi.stubEnv(name, value);
+  for (const [name, value] of Object.entries(HONE_ENV)) vi.stubEnv(name, value);
 });
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
 });
 async function reader() {
-  return (await import("@/lib/sms/provider/twilio-provider")).twilioCampaignStatusReader("us");
+  return (await import("@/lib/sms/provider/twilio-provider")).twilioCampaignStatusReader(US_STUDIO_ACCOUNT);
 }
 const NUMBER = "+18445550123";
 const PN = `PN${"a".repeat(32)}`;
@@ -33,12 +33,12 @@ const owned = { status: 200, json: { incoming_phone_numbers: [{ sid: PN, phone_n
 const NONE = { verificationSid: null, status: null, editAllowed: false, editExpiration: null, errorCodes: [], numberOwned: true };
 
 describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
-  it("looks the number up on Hone's account, then lists verifications filtered by that number's PN sid, GET only", async () => {
+  it("looks the number up on the studio's own account, then lists verifications filtered by that number's PN sid, GET only", async () => {
     stubFetch([owned, { status: 200, json: { verifications: [] } }]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toEqual({ ok: true, verification: NONE });
     expect(calls.map((c) => c.method)).toEqual(["GET", "GET"]);
     const lookup = new URL(calls[0].url);
-    expect(lookup.pathname).toBe(`/2010-04-01/Accounts/${US_ACCOUNT_ENV.TWILIO_US_ACCOUNT_SID}/IncomingPhoneNumbers.json`);
+    expect(lookup.pathname).toBe(`/2010-04-01/Accounts/${US_SUB_SID}/IncomingPhoneNumbers.json`);
     expect(lookup.searchParams.get("PhoneNumber")).toBe(NUMBER);
     const list = new URL(calls[1].url);
     expect(`${list.origin}${list.pathname}`).toBe("https://messaging.twilio.com/v1/Tollfree/Verifications");
@@ -158,7 +158,7 @@ describe("twilioCampaignStatusReader.readTollfreeVerification", () => {
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code });
   });
   it("no credentials: no request at all", async () => {
-    vi.stubEnv("TWILIO_US_AUTH_TOKEN", "");
+    vi.stubEnv("TWILIO_HONE_AUTH_TOKEN", "");
     stubFetch([owned]);
     expect(await (await reader()).readTollfreeVerification({ phoneNumber: NUMBER })).toMatchObject({ ok: false, code: "provider_not_configured" });
     expect(calls).toHaveLength(0);

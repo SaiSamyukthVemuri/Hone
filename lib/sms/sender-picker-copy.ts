@@ -60,7 +60,16 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "country_not_confirmed":
       return "Confirm your studio's country first. Texting setup follows it. Nothing was set up.";
     case "own_number_not_offered":
-      return "Canadian studios can't set up their own number yet. Ask for Hone's shared number instead. Nothing was set up.";
+      return "Texting is available to studios in Canada and the United States. Nothing was set up.";
+    case "no_number_free":
+    case "search_failed":
+      return "Hone could not get a number for your studio just now. Try again in a few minutes. Nothing was set up.";
+    case "account_busy":
+      return "Setup is already running for this studio. Try again in two minutes.";
+    case "account_stopped":
+      return "Hone needs to finish setting up texting for your studio. Hone has been told, and you don't need to do anything. Email reminders still go out.";
+    case "account_unavailable":
+      return "Hone could not start your texting setup just now. Try again in a few minutes. Nothing was set up.";
     case "consent_record_failed":
       return "Your confirmation could not be saved, so nothing was set up. Try again.";
     case "identity_invalid":

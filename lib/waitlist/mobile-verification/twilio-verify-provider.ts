@@ -1,7 +1,7 @@
 import "server-only";
 import { outboundSmsFence } from "@/lib/sms/twilio";
-import { readStudioSmsCountry } from "@/lib/sms/studio-country";
-import { accountForCountry, twilioCredentials } from "@/lib/sms/twilio-account";
+import { legacyAccountServes } from "@/lib/sms/studio-sender";
+import { legacyCredentials } from "@/lib/sms/twilio-account";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { liveMobileVerificationArmed } from "./arming";
 import { isSupportedSmsDestination } from "@/lib/sms/phone";
@@ -25,20 +25,20 @@ type Config = {
   serviceSid: string;
 };
 
-async function isCanadianStudio(studioId: string): Promise<boolean> {
+async function servedByLegacyAccount(studioId: string): Promise<boolean> {
   try {
-    return accountForCountry(await readStudioSmsCountry(createAdminClient(), studioId)) === "ca";
+    return await legacyAccountServes(createAdminClient(), studioId);
   } catch {
     return false;
   }
 }
 
-// Security: codes leave the Canadian account only, so a US studio, or an unreadable country, gets none.
+// Security: codes leave the older account only; any other studio, or an unreadable answer, gets none.
 async function readConfig(studioId: string): Promise<Config | null> {
   if (!liveMobileVerificationArmed()) return null;
-  const credentials = twilioCredentials("ca");
+  const credentials = legacyCredentials();
   const serviceSid = process.env.TWILIO_VERIFY_SERVICE_SID;
-  if (!credentials || !serviceSid || !(await isCanadianStudio(studioId))) return null;
+  if (!credentials || !serviceSid || !(await servedByLegacyAccount(studioId))) return null;
   return { ...credentials, serviceSid };
 }
 

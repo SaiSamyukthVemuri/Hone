@@ -6,7 +6,7 @@ import {
   type CustomerProfileStatus,
 } from "@/lib/sms/provider/types";
 import { verifiableTollFreeNumber } from "@/lib/sms/toll-free-verification";
-import { usNotificationEmail, usPrimaryProfileSid } from "@/lib/sms/twilio-account";
+import { honeNotificationEmail, honePrimaryProfileSid } from "@/lib/sms/twilio-account";
 
 export type StudioCustomerProfile = { updatedAt: string; customerProfileSid: string; customerId: string; status: CustomerProfileStatus };
 
@@ -56,7 +56,7 @@ export type CustomerProfileRefusal =
 type Env = Readonly<Record<string, string | undefined>>;
 
 export function businessFormConfigured(env: Env): boolean {
-  return usPrimaryProfileSid(env) !== null && usNotificationEmail(env) !== null;
+  return honePrimaryProfileSid(env) !== null && honeNotificationEmail(env) !== null;
 }
 
 export async function startCustomerProfile(input: {
@@ -69,8 +69,8 @@ export async function startCustomerProfile(input: {
   if (input.actor.role !== "owner") return { ok: false, reason: "not_owner" };
   if (!verifiableTollFreeNumber(input.sender)) return { ok: false, reason: "no_waiting_number" };
   if (!input.provider) return { ok: false, reason: "provisioning_off" };
-  const primaryProfileSid = usPrimaryProfileSid(input.env);
-  const notificationEmail = usNotificationEmail(input.env);
+  const primaryProfileSid = honePrimaryProfileSid(input.env);
+  const notificationEmail = honeNotificationEmail(input.env);
   if (!primaryProfileSid || !notificationEmail) return { ok: false, reason: "not_configured" };
   const existing = await input.store.read(input.actor.studioId);
   if (existing === "error") return { ok: false, reason: "unavailable" };

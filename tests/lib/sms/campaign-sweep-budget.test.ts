@@ -3,6 +3,10 @@ import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { CampaignStatusReader } from "@/lib/sms/provider/types";
+vi.mock("@/lib/sms/sender-account-read", async (load) => {
+  const { US_STUDIO_ACCOUNT: account } = await import("@/tests/fixtures/twilio-accounts");
+  return { ...(await load<object>()), readStoredSenderAccount: async () => ({ state: "stored", studioId: null, account, country: "US", stopped: false }) };
+});
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: () => Promise.resolve() }));
 vi.mock("@/lib/sms/studio-country", () => ({ readStudioSmsCountry: async () => "US" }));
 const sync = await import("@/lib/sms/campaign-binding-sync");

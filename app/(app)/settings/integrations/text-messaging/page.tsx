@@ -13,13 +13,12 @@ import { readOwnSenderRecovery } from "@/lib/sms/sender-setup-recovery";
 import { ownNumberPath } from "@/lib/sms/own-number-countries";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
-import { businessFormOpen, ownNumberSetupOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
+import { businessFormOpen, ownNumberSetupOpen, sharedNumberRequestsOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
 import { correctByLabel } from "@/lib/sms/carrier-answer";
-import { studioMaySetUpTexts } from "@/lib/sms/studio-allowlist";
 import { startedSender, type TextingFacts } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
-import { accountForCountry, statusReadsOpen } from "@/lib/sms/twilio-account";
+import { studioStatusReader } from "@/lib/sms/studio-twilio";
 import { pathForNumber, textingSetupView, type Refusal } from "@/lib/sms/texting-setup-view";
 import { CheckForAnswer } from "./CheckForAnswer";
 import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
@@ -42,8 +41,7 @@ const CHECKED_STATUSES: ReadonlySet<string> = new Set(["awaiting_verification", 
 
 function waitsForAnswer(facts: TextingFacts): boolean {
   const own = startedSender(facts);
-  const account = accountForCountry(facts.country);
-  return own !== null && CHECKED_STATUSES.has(own.status) && facts.approval !== "approved" && account !== null && statusReadsOpen(account);
+  return own !== null && CHECKED_STATUSES.has(own.status) && facts.approval !== "approved";
 }
 
 export default async function TextMessagingSetupPage() {
@@ -57,17 +55,17 @@ export default async function TextMessagingSetupPage() {
   const admin = createAdminClient();
   const [facts, recovery, identity] = await Promise.all([
     readTextingFacts({ session, admin, studio }),
-    (pickerProviderKind(process.env, "us") ?? pickerProviderKind(process.env, "ca")) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
+    pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
     readStudioSmsIdentity(admin, studio.id),
   ]);
   const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
-  const account = accountForCountry(facts.country);
-  const ownPath = ownNumberPath(facts.country);
   const country = facts.country === "US" ? "US" : "CA";
-  const resumable = recovery !== null && ownNumberSetupOpen(setupStudio, pathForNumber(recovery.attempt.phoneNumber), account);
+  const ownNumberOpen = ownNumberPath(facts.country) !== null && ownNumberSetupOpen(setupStudio);
+  const resumable = recovery !== null && ownNumberOpen;
+  const askTwilioAgain = waitsForAnswer(facts) && (await studioStatusReader(admin, studio.id)) !== null;
   const view = textingSetupView(facts, {
-    sharedNumberOpen: studioMaySetUpTexts(setupStudio),
-    ownNumberOpen: ownPath !== null && ownNumberSetupOpen(setupStudio, ownPath, account),
+    sharedNumberOpen: sharedNumberRequestsOpen(setupStudio),
+    ownNumberOpen,
     carrierFormOpen: tollFreeFormOpen(),
     resume: resumable ? recovery.attempt : null,
   });
@@ -157,7 +155,7 @@ export default async function TextMessagingSetupPage() {
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
       <div className="flex flex-col gap-5">{content()}</div>
-      {waitsForAnswer(facts) ? <CheckForAnswer /> : null}
+      {askTwilioAgain ? <CheckForAnswer /> : null}
       {showsRealForm ? <KappaRealForm state={realForm.kind === "ready" ? { kind: "ready" } : realForm} /> : null}
     </section>
   );

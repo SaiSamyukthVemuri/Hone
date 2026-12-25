@@ -9,7 +9,6 @@ const { createElement } = await import("react");
 const { TestNumberVerification } = await import("@/app/(app)/settings/integrations/text-messaging/TestNumberVerification");
 const { testCodeMessage } = await import("@/lib/sms/sender-picker-copy");
 const { pickerVerificationProvider } = await import("@/lib/sms/test-phone-verification");
-const { TwilioVerifyProvider } = await import("@/lib/waitlist/mobile-verification");
 describe("the code step", () => {
   it("starts with the number field and a send button, and NO verification id for the setup form to submit", () => {
     const html = renderToStaticMarkup(createElement(TestNumberVerification) as ReactNode);
@@ -62,23 +61,16 @@ describe("the Verify provider: the fenced live adapter only when live Verify is 
     try { fn(); } finally { vi.unstubAllEnvs(); }
   };
   it("unarmed, or armed without any one piece: null, so nothing is stored or sent", () => {
-    withEnv({}, () => expect(pickerVerificationProvider("live", "ca")).toBeNull());
+    withEnv({}, () => expect(pickerVerificationProvider("live")).toBeNull());
     for (const drop of Object.keys(ARMED)) {
       const env: Record<string, string> = { ...ARMED };
       delete env[drop];
-      withEnv(env, () => expect(pickerVerificationProvider("live", "ca"), drop).toBeNull());
+      withEnv(env, () => expect(pickerVerificationProvider("live"), drop).toBeNull());
     }
   });
-  it("armed: the live Twilio Verify adapter (which fences every request), never the fake", () => {
-    withEnv(ARMED, () => expect(pickerVerificationProvider("live", "ca")).toBeInstanceOf(TwilioVerifyProvider));
-  });
-  it("a US studio starts no code text, because code texts go out from the Canadian account", () => {
-    withEnv(ARMED, () => expect(pickerVerificationProvider("live", "us")).toBeNull());
-  });
-  it("armed Verify but provisioning fake or off (HONE_SMS_CANADIAN_OWN_NUMBERS unset): null, so no real code text goes out", () => {
+  it("armed: still none, because code texts serve a Canadian local number, a way that is closed", () => {
     withEnv(ARMED, () => {
-      expect(pickerVerificationProvider("fake", "ca")).toBeNull();
-      expect(pickerVerificationProvider(null, "ca")).toBeNull();
+      for (const kind of ["live", "fake", null] as const) expect(pickerVerificationProvider(kind)).toBeNull();
     });
   });
 });

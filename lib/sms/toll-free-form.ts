@@ -4,6 +4,7 @@ import type { RateLimitResult } from "@/lib/rate-limit/public";
 import { closeRequest, syncStudioCampaignBinding } from "./campaign-binding-sync";
 import { correctionFor, readCarrierAnswer } from "./carrier-answer";
 import type { CampaignStatusReader, TollfreeInquiryStarter } from "./provider/types";
+import type { TwilioAccount } from "./twilio-account";
 import { verificationForSender } from "./sender-status";
 import { startTollFreeVerification, tollFreeFormConfigured, verifiableTollFreeNumber, type TollFreeVerificationRefusal } from "./toll-free-verification";
 
@@ -35,7 +36,7 @@ export async function openTollFreeForm(input: {
   actor: { role: string; studioId: string };
   sender: { status: string; phone_number: string | null } | null;
   starter: TollfreeInquiryStarter | null;
-  reader: CampaignStatusReader | null;
+  reader: { provider: CampaignStatusReader; account: TwilioAccount } | null;
   env: Readonly<Record<string, string | undefined>>;
   businessType: unknown;
   approvedCustomerProfileSid: () => Promise<string | null>;
@@ -52,7 +53,7 @@ export async function openTollFreeForm(input: {
 
   const currentAccess = async (): Promise<FormAccess> => {
     if (reader) {
-      const synced = await syncStudioCampaignBinding({ admin, provider: reader, account: "us", studioId: actor.studioId });
+      const synced = await syncStudioCampaignBinding({ admin, ...reader, studioId: actor.studioId });
       if (synced.result === "failed" || (synced.result === "skipped" && synced.reason === "unknown_status")) return "unreadable";
     }
     const { data, error } = await admin.rpc("get_live_studio_sms_sender_registration_state", { p_studio_id: actor.studioId });

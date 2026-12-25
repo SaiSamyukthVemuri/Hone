@@ -7,7 +7,7 @@ import { limitTokenRoute } from "@/lib/rate-limit/public";
 import type { SetupFieldErrors } from "@/lib/sms/sender-picker-copy";
 import { requestSharedNumber, type SharedNumberRequestResult } from "@/lib/sms/shared-number-setup";
 import { parseHelpContact, parseSmsDisplayName, SMS_DISPLAY_NAME_MAX } from "@/lib/sms/sms-identity";
-import { studioMaySetUpTexts } from "@/lib/sms/studio-allowlist";
+import { sharedNumberRequestsOpen } from "@/lib/sms/setup-availability";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
@@ -43,7 +43,7 @@ const ticked = (form: FormData, key: string): boolean => ["yes", "on"].includes(
 export async function requestSharedNumberAction(_prev: SharedNumberActionState, form: FormData): Promise<SharedNumberActionState> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" || !practitioner.user_id) return ANSWER.not_owner;
-  if (!studioMaySetUpTexts({ studioId: studio.id, studioCreatedAt: studio.created_at })) return NOT_OPEN;
+  if (!sharedNumberRequestsOpen({ studioId: studio.id, studioCreatedAt: studio.created_at })) return NOT_OPEN;
 
   const name = parseSmsDisplayName(field(form, "smsDisplayName"));
   const contact = parseHelpContact(field(form, "helpContact"));

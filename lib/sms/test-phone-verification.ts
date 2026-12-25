@@ -3,9 +3,9 @@ import { createHmac } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { liveMobileVerificationArmed, resolveMobileVerificationProvider, syntheticMobileVerificationProvider, type MobileVerificationProvider } from "@/lib/waitlist/mobile-verification";
 import { loadPhoneHashKeyring } from "./phone-hash-core";
+import { OWN_NUMBER_WAYS } from "./own-number-countries";
 import { normalizePhoneForSms } from "./phone";
 import { TEST_CODE_LIMITS } from "./sender-picker-copy";
-import type { TwilioAccount } from "./twilio-account";
 
 export const TEST_VERIFICATION_TTL_SECONDS = TEST_CODE_LIMITS.ttlSeconds;
 export const MAX_STARTS_PER_NUMBER_PER_HOUR = TEST_CODE_LIMITS.startsPerNumberPerHour;
@@ -52,11 +52,10 @@ function logUnavailable(step: "start" | "check" | "consume", cause: UnavailableC
 
 export type StartFailure = "invalid_number" | "unavailable" | "rate_limited" | "not_owner" | "send_failed" | "not_allowlisted";
 
-// Constraint: code texts go out from the Canadian account only, so a US studio never starts one.
-export function pickerVerificationProvider(provisioning: "live" | "fake" | null, account: TwilioAccount | null): MobileVerificationProvider | null {
-  if (account !== "ca") return null;
+// Constraint: code texts serve the local-number way only, which is closed for both countries.
+export function pickerVerificationProvider(provisioning: "live" | "fake" | null): MobileVerificationProvider | null {
   if (provisioning === "fake") return syntheticMobileVerificationProvider();
-  if (provisioning !== "live") return null;
+  if (provisioning !== "live" || !OWN_NUMBER_WAYS.ca_local.open) return null;
   if (!liveMobileVerificationArmed()) return null;
   return resolveMobileVerificationProvider();
 }

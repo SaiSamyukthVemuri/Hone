@@ -294,17 +294,16 @@ describe("the US toll-free studio is its own studio, with its number setup open"
 
   it("of the studios from before, only that one may set up a number, on the fake provider, with the approval form open", async () => {
     const { E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID, E2E_WEB_SERVER_ENV } = await lane();
-    vi.stubEnv("HONE_SMS_CANADIAN_OWN_NUMBERS", "");
     vi.stubEnv("VERCEL_ENV", "");
     for (const [k, v] of Object.entries(E2E_WEB_SERVER_ENV)) if (/^(HONE_SMS_|TWILIO_)/.test(k)) vi.stubEnv(k, v);
     vi.doUnmock("@/lib/sms/studio-allowlist");
     const { ownNumberSetupOpen, tollFreeFormOpen } = await import("@/lib/sms/setup-availability");
     const { pickerProviderKind } = await import("@/lib/sms/sender-picker");
-    expect(pickerProviderKind(process.env, "us")).toBe("fake");
+    expect(pickerProviderKind(process.env)).toBe("fake");
     const before = (studioId: string) => ({ studioId, studioCreatedAt: "2026-12-22T23:59:59.999Z" });
-    expect(ownNumberSetupOpen(before(E2E_US_TOLL_FREE_STUDIO_ID), "toll_free", "us")).toBe(true);
+    expect(ownNumberSetupOpen(before(E2E_US_TOLL_FREE_STUDIO_ID))).toBe(true);
     expect(tollFreeFormOpen()).toBe(true);
-    for (const id of E2E_SMS_STUDIO_IDS) expect(ownNumberSetupOpen(before(id), "toll_free", "us"), id).toBe(false);
+    for (const id of E2E_SMS_STUDIO_IDS) expect(ownNumberSetupOpen(before(id)), id).toBe(false);
   });
 });
 

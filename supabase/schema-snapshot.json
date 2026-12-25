@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 400,
-    "last": "0607_terms_notice.sql",
-    "sha256": "91c581eb7f11fb743df1d3c40c2b02fd7eb104f6b7734b8ae78a40b42b9bee22"
+    "count": 401,
+    "last": "0650_studio_sms_sender_account.sql",
+    "sha256": "8f6a27b9b087ed120d908e0bc2ea4c4a6d70d815710c91c4f3c065c19e9271f6"
   },
   "public": {
     "tables": [
@@ -209,6 +209,7 @@
       "studio_taxes",
       "studio_timed_blocks",
       "studio_tracking_providers",
+      "studio_twilio_accounts",
       "studio_waitlist_admission_policy",
       "studio_waitlist_admission_rounds",
       "studio_welcome_emails",
@@ -313,6 +314,7 @@
       "authorize_hone_subscription_notice",
       "begin_appointment_email_message",
       "begin_appointment_sms_message",
+      "begin_studio_twilio_account",
       "begin_waitlist_invitation_proof",
       "begin_waitlist_sms_reconsent",
       "bind_hone_checkout",
@@ -956,6 +958,7 @@
       "save_email_template_draft",
       "save_studio_draft",
       "save_studio_email_branding",
+      "save_studio_twilio_account",
       "save_weekly_availability",
       "seed_studio_machine_settings",
       "send_studio_offer",
@@ -1003,6 +1006,7 @@
       "set_studio_tax_collection",
       "set_studio_tax_service_choice",
       "set_studio_tax_settings",
+      "set_studio_twilio_account_state",
       "set_studio_waitlist_admission_policy",
       "set_treatment_image_capture_stage",
       "set_treatment_image_details",
@@ -1079,7 +1083,9 @@
       "studio_sms_pause_state",
       "studio_sms_paused",
       "studio_sms_resource_recorded",
+      "studio_sms_sender_account",
       "studio_sms_sender_owner_consents_guard",
+      "studio_sms_senders_account_guard",
       "studio_sms_senders_refuse_platform_number",
       "studio_sms_senders_server_timestamps",
       "studio_sms_senders_transition_guard",
@@ -1091,6 +1097,7 @@
       "studio_tax_settings_guard",
       "studio_taxes_guard",
       "studio_took_card_payment",
+      "studio_twilio_account",
       "studios_admission_mode_guard",
       "studios_identity_guard",
       "studios_manual_fee_setting_audit",

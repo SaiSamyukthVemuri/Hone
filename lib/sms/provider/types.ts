@@ -114,6 +114,8 @@ export interface TollfreeInquiryStarter {
 }
 
 export const CUSTOMER_ID = /^[A-Za-z0-9._-]{1,160}\.customer\.BU[0-9a-fA-F]{32}$/;
+export const ACCOUNT_SID = /^AC[0-9a-fA-F]{32}$/;
+export const AUTH_TOKEN = /^[0-9a-fA-F]{32}$/;
 export const PROFILE_SID = /^BU[0-9a-fA-F]{32}$/;
 
 export type CustomerProfileStatus = "draft" | "pending_review" | "in_review" | "approved" | "rejected";

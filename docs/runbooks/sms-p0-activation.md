@@ -54,7 +54,7 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 | 18 | **HON-219, a registered business verifies its own business profile** | **`0464`** | **Migration first:** after `0463`, apply and verify `0464` from the exact reviewed head, then merge and deploy. It adds `studio_sms_customer_profiles` (one Twilio secondary customer profile per studio; `service_role` select only) and its one writer `record_studio_sms_customer_profile`, `service_role` only, which never replaces a studio's profile with another. The application uses what it adds, so it is apply-first. Applying it before the application ships changes nothing for the current application, which never reads the table. | Pending. |
 | 19 | **Allowlist alarm daily claim (HON-93)**, one operator alert per studio per UTC day | **`0513`** | **Migration first:** apply and verify the unique index on `ops_alerts` before the alarm change deploys. Until then the alarm keeps its read-then-insert check. The apply refuses if two alarms for one studio already exist on one UTC day. No row changes. | Pending-ness is derived below. Hosted apply is a separate operator approval. |
 | 20 | **HON-93, a Canadian studio asks for Hone's shared number** | **`0576`** | **Migration first:** apply and verify `0576` from the exact reviewed head, then merge and deploy. Until it is applied, the application reads the missing command as "no request", so only studios on the existing list use the shared number and nobody can ask for it. Hone answers a request at `/admin/texting-requests`, which calls `decide_studio_sms_shared_number` (`service_role` only), records the answer in the admin audit log and tells the owner. | Pending-ness is derived below. Hosted apply is a separate owner approval. An approval lets one studio text from the number at once, without a deployment; it changes no provider setting and sends nothing by itself. |
-| 21 | **HON-93, the Twilio account that owns each sender is stored** | **`0650`** | **Migration first:** after `0576`, apply and verify `0650` from the exact reviewed head, then merge and deploy. It adds `studio_sms_senders.twilio_account` (`ca` or `us`), which the database fills from the studio's verified country when a sender is made and never changes again, and `studio_sms_sender_account` (`service_role` only), which the application reads. The application before this release never reads the column and goes on as before; a studio on the shared number has no sender row and is not touched. Until it is applied, the application works the account out from the number and the country, as before. Its way back is refused while a sender in the US account is in use. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+| 21 | **HON-93, the Twilio account that owns each sender is stored** | **`0650`** | **Migration first:** after `0576`, apply and verify `0650` from the exact reviewed head, then merge and deploy. It adds `studio_twilio_accounts` (one Twilio subaccount for each studio, under Hone's commercial account) and three columns on `studio_sms_senders`: `account_owner` (`legacy` or `hone`), `account_sid` and `account_country`. Every sender that holds a number when it is applied becomes `legacy`; the database writes the owner of every later one when a claim is made, and never changes it. Before the apply, count the senders by status, country and whether they hold a number, and stop when a row is not expected. The application before this release never reads these and goes on as before; a studio on the shared number has no sender row and is not touched. Its way back is refused while a `hone` sender or a subaccount exists. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
 
 **One release (rows 10 to 21).** These rows ship together from one head, so the strictest order in them governs: apply `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576` and `0650` in that (numeric) order, then merge and deploy at once. The application before this release keeps working on the new schema. The gap has one cost: a client who agrees to texts on the old booking form after `0409` is applied and before the new application is live has consent on the client row only, so the new application texts them nothing until that consent is copied into the ledger (their email is unaffected). Run the release outside booking hours, and count and copy those consents straight after the deploy: §6, *Consents the older application took*.
 
@@ -177,9 +177,9 @@ select count(*) filter (where send_waitlist_invitation_sms) from public.studios;
   - **`SMS_PHONE_HASH_KEYS` and `SMS_PHONE_HASH_ACTIVE_KEY`** (0423): both unset is plaintext mode, which keeps texting and STOP working until hashed rows exist. Set both together, as a sensitive variable, before the backfill below. One without the other, or a malformed value, fails the production build (`sms-phone-hash-env`); at run time it would skip every text and answer every inbound STOP with 500. A different key in Production and in Preview; the operator generates them (`openssl rand -base64 32`), and the escrow copy is held by the owner only. After 0423 is applied, and with the owner's authorization for the target database, run `scripts/sms-keyword-hash-backfill.mjs` (dry run, then `--apply`, then `--verify`). **The database URL is a credential and never goes on the command line** (the script refuses `--db-url`): the owner types it with `read -rs HONE_BACKFILL_DB_URL`, runs `export HONE_BACKFILL_DB_URL`, runs the one command, then `unset HONE_BACKFILL_DB_URL`. The same goes for the keys: set only in that one shell; the contract migration that drops the plaintext column is proposed only when `--verify` reports `contract_allowed: true`.
   - **`TWILIO_WEBHOOK_BASE_URL`** = `https://hone.care`. Without it no delivery reports are requested: sends still work, but outcomes stop at `accepted` / `unknown`.
 - **Who may start the setup:** every studio created from 23 December 2026 on, and an earlier one only when `HONE_SMS_OWN_NUMBER_STUDIOS` names it. In the setup the owner ticks that they accept the SMS Terms; Hone saves the account, the time, the wording version, both exact texts and the date of the SMS Terms page (`lib/sms/setup-consent.ts`). A studio that already texts keeps its texts and is asked nothing.
-- **A studio's own number is US toll-free only for now.** The page offers a Canadian studio the shared number alone, and the server refuses own-number search, selection, connection, a saved retry and the mobile code for it, whatever `HONE_SMS_OWN_NUMBER_STUDIOS` says (`lib/sms/own-number-countries.ts`). The approval check reads only the US campaign for a local number, so a new Canadian one would wait forever. A Canadian studio that already has its own approved number keeps it.
-- **US numbers use a second Twilio account** with its own settings, §2d. `HONE_SMS_PROVISIONING_LIVE`, `HONE_TWILIO_PRIMARY_PROFILE_SID` and `HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL` are read no more. Leave them unset: an application rolled back to the release before this one reads them again, and would buy US numbers on the Canadian account.
-- **A Canadian studio's own number stays closed.** `HONE_SMS_CANADIAN_OWN_NUMBERS` set to `true` opens it on the page and the server alike; unset closes both. A Canadian studio that already has its own approved number keeps it.
+- **A studio's own number is a toll-free number that Hone picks,** in Canada and the United States alike, on Hone's commercial Twilio account, §2d. The owner sees no list and no area code. A Canadian local number stays closed in the code (`lib/sms/own-number-countries.ts`): it needs a carrier registration of its own, and Twilio has published no way for an application to file one. A studio that already has its own approved number keeps it.
+- **Nobody new may ask for Hone's shared number.** `HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED` set to `true` opens the request on the page and the server alike; leave it unset until Twilio has answered in writing whether studios may share a number. A studio that already texts from it, or whose request is waiting, keeps everything as it is.
+- **Old names are read no more:** `HONE_SMS_PROVISIONING_LIVE`, `HONE_TWILIO_PRIMARY_PROFILE_SID`, `HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL`, `HONE_SMS_CANADIAN_OWN_NUMBERS` and every `TWILIO_US_*` name. Leave them unset: an application rolled back to the release before this one reads the first three again, and would buy numbers on the older account. The readiness check in §2d names each one that is still set.
 - **`HONE_SMS_NON_PRODUCTION_SENDS` must be unset everywhere**, previews especially: they run against the production database.
 - **No Twilio Console change is needed.** The StatusCallback is set per message. `/api/twilio/message-status` verifies the signature with the existing Auth Token.
 
@@ -290,61 +290,71 @@ entry or an approval changes none of its texting switches. The US studio is not 
 
 Rollback: revert the deploy. Do not unset the allowlist to "restore" the old rule: on this change, unset means nobody.
 
-## 2d. The US Twilio account (toll-free numbers of US studios)
+## 2d. Hone's commercial Twilio account (each studio's own number)
 
-Hone uses two Twilio accounts. The `TWILIO_*` names are the Canadian one: Hone's shared number and the waitlist phone check. The
-`TWILIO_US_*` names are the US one: every US studio's own toll-free number. The studio's verified country picks the account, never the
-client's phone, and one account is never tried in place of the other. Only `lib/sms/twilio-account.ts` reads either set.
+Hone uses two parent accounts at Twilio. The `TWILIO_*` names are the older one: Hone's shared number, the waitlist phone check and every
+number bought before `0650`. The `TWILIO_HONE_*` names are the commercial one: every new studio, in Canada or the United States, gets a
+subaccount of its own there, with its own toll-free number, Messaging Service and verification. The owner stored on the sender picks the
+account, never the studio's country or the client's phone, and one account is never tried in place of another. Only
+`lib/sms/twilio-account.ts` reads either set.
 
 | Name | What it does | Without it |
 |---|---|---|
-| `TWILIO_US_ACCOUNT_SID`, `TWILIO_US_AUTH_TOKEN` | the US account | US texting is closed; STOP and delivery reports from US numbers cannot be verified |
-| `TWILIO_US_PRIMARY_PROFILE_SID` | Hone's approved primary business profile on the US account | a registered business cannot open its profile; sole proprietors are not affected |
-| `TWILIO_US_TOLLFREE_NOTIFICATION_EMAIL` | a Hone address that receives Twilio's verification updates | the verification form does not open |
-| `TWILIO_US_REGISTRATION_ENABLED` | exactly `true`: US studios can choose a number and send their request. **Each number chosen costs money from then on** | closed |
-| `TWILIO_US_SENDING_ENABLED` | exactly `true`: approved US numbers send | closed; the owner sees an approved number that is not sending yet |
+| `TWILIO_HONE_ACCOUNT_SID`, `TWILIO_HONE_AUTH_TOKEN` | the commercial parent account. Hone uses it to make subaccounts and to read their keys, for nothing else | setup and texting from studios' own numbers are closed; STOP and delivery reports for them cannot be verified |
+| `TWILIO_HONE_PRIMARY_PROFILE_SID` | Hone's approved primary business profile | a registered business cannot open its profile; sole proprietors are not affected |
+| `TWILIO_HONE_NOTIFICATION_EMAIL` | a Hone address that receives Twilio's verification updates | the verification form does not open |
+| `TWILIO_HONE_REGISTRATION_ENABLED` | exactly `true`: studios can get a number and send their request. **Each number costs money from then on** | closed |
+| `TWILIO_HONE_SENDING_ENABLED` | exactly `true`: approved numbers on this account send | closed; the owner sees an approved number that is not sending yet |
 
-- All are optional and never fail a build. A missing or malformed value closes the US side only; Canadian texts, booking, sign-in and
-  payments do not read them. If the US account is the same as the Canadian one, the US side closes and Hone raises
-  `sms_us_account_same_as_canadian`.
-- **When `TWILIO_US_SENDING_ENABLED` opens,** a studio approved earlier is told "Texting is ready" by the next check
+- All are optional and never fail a build. A missing or malformed value closes the commercial side only; texts from the older account,
+  booking, sign-in and payments do not read them. If both names hold the same account, the commercial side closes and Hone raises
+  `sms_hone_account_same_as_legacy`.
+- **Subaccounts.** Hone makes one at the owner's first setup step, never at sign-up. Its name at Twilio is a random reference, so one that
+  was made and not saved is found again instead of made twice. Its key is read from the parent when it is needed, kept in memory for ten
+  minutes at most, and never stored or logged.
+- **When `TWILIO_HONE_SENDING_ENABLED` opens,** a studio approved earlier is told "Texting is ready" by the next check
   (`sms-campaign-binding-sync`, three a day), once, however often the check runs. Nobody has to tell them by hand.
-- **A new auth token in Twilio must reach Vercel and be deployed at once.** Until then every STOP from a US number is refused, because Hone
-  checks it with the old token. Twilio's own STOP block still holds. The same is true of the Canadian token and its number.
-- **Known limit:** each check starts new studios for 20 seconds. A US account that answers slowly, without failing, can use that time up.
-  The studios after it, Canadian ones too, wait for the next of the day's three checks, where they come first. The job does not know a studio's country before it takes it from the queue, so the fix
-  needs a change to `studio_sms_campaign_sweep_batch` (a migration). Until then, look at `stopped_early` in the job's answer.
-- **To stop the US side, turn the two switches off. Never remove the account and token while a US number is alive:** Twilio would keep
+- **A new auth token on the parent must reach Vercel and be deployed at once.** Hone cannot read a subaccount's key with the old one, so a
+  STOP sent to a studio's own number cannot be verified until then. Twilio's own STOP block still holds. A new token on a subaccount
+  needs nothing: when a signature does not fit the key in memory, Hone reads the key again, once a minute at most.
+- **Not yet proved with Twilio:** which key signs the messages of a subaccount. Hone accepts only the key of the account stored for that
+  number. Prove it on the owner's computer before the sending switch opens.
+- **Known limit:** each check starts new studios for 20 seconds. An account that answers slowly, without failing, can use that time up.
+  The studios after it wait for the next of the day's three checks, where they come first. Look at `stopped_early` in the job's answer.
+- **To stop this side, turn the two switches off. Never remove the account and token while a number on it is alive:** Twilio would keep
   posting STOP requests for that number, and Hone could no longer verify them. With both switches off, STOP, START, HELP, delivery
   reports and the check of Twilio's answers keep working.
-- **Not settings, on purpose:** a US sender number or Messaging Service (each studio has its own, and a global one could replace it), a US
-  webhook address (both accounts post to the same two addresses, and the posted account picks the token), and US Verify: codes leave
-  the Canadian account only, so the waitlist page that sends one is closed for US studios. Their waitlist emails carry no link to it, the
-  page answers that the link can't be used, and the code sender itself refuses a studio that is not Canadian. Their clients get waitlist
-  texts by saying Yes on the join form, and email otherwise.
-- **Webhook addresses, the same for both accounts:** `https://hone.care/api/twilio/inbound-sms` and
+- **Not settings, on purpose:** a sender number or Messaging Service for the commercial account (each studio has its own, and a global one
+  could replace it), a webhook address of its own (every account posts to the same two addresses, and the posted account picks the key),
+  and Verify: codes leave the older account only, so the waitlist page that sends one is closed for US studios. Their waitlist
+  emails carry no link to it, the page answers that the link can't be used, and the code sender itself refuses a studio that is not
+  Canadian. Their clients get waitlist texts by saying Yes on the join form, and email otherwise.
+- **Webhook addresses, the same for every account:** `https://hone.care/api/twilio/inbound-sms` and
   `https://hone.care/api/twilio/message-status`. Hone sets both on each studio's Messaging Service, and names the second again on each message.
-- **Check what is set, names only:** `node scripts/sms-us-account-readiness.mjs` prints present or absent and whether the form is right,
-  never a value. It needs `TWILIO_ACCOUNT_SID` as well, to see that the two accounts differ. The controlled check of the real account is `node scripts/sms-us-account-check.mjs`; every step that costs money or
-  submits something refuses to run without the owner's exact words.
-- **Alerts:** `sms_sender_country_mismatch` (a studio's own number is not from its verified country, so none of its texts go out),
-  `sms_sender_account_mismatch` (the account stored on a sender is not the one about to be used, or none is stored; Hone stopped before asking
-  Twilio for anything) and `twilio_inbound_number_on_other_account` (a text arrived from one account for a number of the other).
-- **When `sms_sender_account_mismatch` arrives:** compare the sender's `twilio_account` with the studio's verified country. Never change the
-  value by hand: the database refuses it. An empty one is filled by the studio's next claim, once its country is verified and while no
-  number was bought on the row. A number released before `0650` has no value and never gets one: a late delivery report or a START for it
-  raises this alert, is not recorded and needs nothing. A STOP for it counts.
+- **Check what is set, names only:** `node scripts/sms-hone-account-readiness.mjs` prints present or absent and whether the form is right,
+  never a value, and stops when an old name is still set. It needs `TWILIO_ACCOUNT_SID` as well, to see that the two accounts differ. The
+  controlled check of the real account is `node scripts/sms-hone-account-check.mjs`; every step that costs money or submits something
+  refuses to run without the owner's exact words.
+- **Alerts:** `sms_sender_account_unknown` (a studio's number has no stored owner, so nothing was asked of Twilio and no text went out),
+  `sms_sender_account_mismatch` (the account about to be used is not the one stored on the sender; Hone stopped before asking Twilio),
+  `sms_studio_subaccount_unclear` (a studio's subaccount could not be told apart from another; setup stopped before anything was
+  bought) and `twilio_inbound_number_on_other_account` (a text arrived from one account for a number of another).
+- **When `sms_sender_account_unknown` or `sms_sender_account_mismatch` arrives:** read the sender's `account_owner` and `account_sid`, and
+  find in the Twilio Console which account holds the number. Never change the stored values by hand: the database refuses it. An empty owner is
+  written by the studio's next claim, while no number was bought on the row. A number bought by the application before this release
+  after `0650` was applied has none: give that number back, end the row, and let the studio start again.
 - **When `twilio_inbound_number_on_other_account` arrives:** a STOP in that text was recorded and needs nothing. A START was **not** recorded:
   the client stays stopped, and got no reply.
-  1. The alert names the account that posted and the message id. Look the message up in that account's Twilio Console to see the number and
-     whether the text was START.
-  2. Find why that account holds the number: a number bought or moved by hand, or `TWILIO_US_ACCOUNT_SID` naming the wrong account. Put
+  1. The alert names which parent account posted, and the message id. Look the message up in that account's Twilio Console to see the
+     number and whether the text was START.
+  2. Find why that account holds the number: a number bought or moved by hand, or `TWILIO_HONE_ACCOUNT_SID` naming the wrong account. Put
      the number or the setting right first, or the next text is refused in the same way.
   3. **Never record the START for the client.** Once it is right, the studio may ask the client, in person, by phone or by email, to send
      START to the number again if they still want texts. Until then nothing is sent to them.
-- **Rollback:** the release before this one knows one account only. Turn both switches off first. Its US numbers would then be asked for
-  on the Canadian account, which refuses them, so US texts stop and Canadian ones go on. Each refused text raises `sms_send_failed`. That release also cannot verify a STOP sent to a
-  US number: keep the rollback short, and compare the US account's message log with Hone's records before US sending opens again.
+- **Rollback:** the release before this one knows one account only. Turn both switches off first. The studios' own numbers would then be asked for
+  on the older account, which refuses them, so their texts stop and those of the shared number go on. Each refused text raises
+  `sms_send_failed`. That release also cannot verify a STOP sent to a studio's own number: keep the rollback short, and compare the
+  subaccounts' message logs with Hone's records before the sending switch opens again.
 
 ## 3. Controlled live test (operator's own phone, explicit approval)
 
@@ -682,7 +692,7 @@ E2E_SUPABASE_URL=... HONE_LOCAL_DB_URL=... node scripts/rehearse-texting-continu
 The database must have the migrations production has and none of this release's. The run seeds one Canadian studio on the shared number,
 drives both applications against a fake Twilio, and stops at the first difference from `tests/db/rehearsal/texting-continuity/expected.ts`.
 `REHEARSAL_TWO_HOUR_TEXTS=off` gives that studio no two-hour texts; `REHEARSAL_HOLD_UNTIL=YYYY-MM-DD` sets the shared number's day.
-It also runs that studio beside a US studio with its own approved number while the US account is present, on, and failing.
+It also runs that studio beside a US studio with its own approved number while the commercial account is present, on, and failing.
 `--previous <checkout of the release before this one>` ends the run by going back to that release.
 It runs the recovery SQL of §6 as printed there, so a change to that SQL is tested by running this again.
 
