@@ -40,7 +40,7 @@ export function ArrowLink({ href, children, className }: { href: string; childre
   );
 }
 
-export type Stat = { label: string; value: string; note: ReactNode; tone?: InkTone; href?: string; trend?: { values: number[]; color: Series; label: string }; seats?: { used: number; limit: number } };
+export type Stat = { label: string; value: string; unit?: string; note: ReactNode; tone?: InkTone; href?: string; trend?: { values: number[]; color: Series; label: string }; seats?: { used: number; limit: number } };
 export function StatStrip({ stats }: { stats: Stat[] }) {
   return (
     <dl className="mt-[1.3125rem] grid rounded-lg border border-line bg-surface sm:grid-cols-2 xl:grid-cols-4">
@@ -52,7 +52,7 @@ export function StatStrip({ stats }: { stats: Stat[] }) {
           </dt>
           <dd className="m-0">
             <span className="flex items-center justify-between gap-3 pr-1.5 pt-1">
-              <span className="text-[2.0625rem] font-bold leading-[2.75rem] tracking-[-0.02em]">{stat.value}</span>
+              <span className="text-[2.0625rem] font-bold leading-[2.75rem] tracking-[-0.02em]">{stat.value}{stat.unit && stat.value !== "Unknown" ? <span className="ml-1.5 text-sm font-bold tracking-normal text-fg-muted">{stat.unit}</span> : null}</span>
               {stat.trend ? <Spark {...stat.trend} /> : stat.seats ? <SeatBar {...stat.seats} /> : null}
             </span>
             <span className={cx("block pt-[0.1875rem] text-[0.8125rem] leading-[1.375rem]", INK[stat.tone ?? "muted"])}>{stat.note}</span>
@@ -154,11 +154,15 @@ export function Tabs({ tabs, label, more }: { tabs: TabItem[]; label: string; mo
 }
 
 export const FIELD = cx("rounded-md border border-line bg-surface px-[0.9375rem] text-[0.9375rem] placeholder:text-fg-muted hover:border-line-strong", FOCUS_RING);
-export function SearchBox({ action, name = "q", value, placeholder, kept, className }: { action: string; name?: string; value: string; placeholder: string; kept: Record<string, string>; className?: string }) {
+export function SearchBox({ action, name = "q", value, placeholder, kept = {}, className, children }: { action: string; name?: string; value: string; placeholder: string; kept?: Record<string, string>; className?: string; children?: ReactNode }) {
   return (
     <form action={action} role="search" className={className}>
       {Object.entries(kept).map(([key, text]) => <input key={key} type="hidden" name={key} value={text} />)}
-      <input type="search" name={name} defaultValue={value} placeholder={placeholder} aria-label={placeholder} className={cx(FIELD, "h-12 w-full")} />
+      <div className="flex gap-2">
+        <input type="search" name={name} defaultValue={value} maxLength={100} placeholder={placeholder} aria-label={placeholder} className={cx(FIELD, "h-12 min-w-0 flex-1 border-line-strong")} />
+        <button type="submit" className={actionClass("dark", "h-12 px-5")}>Search</button>
+      </div>
+      {children}
     </form>
   );
 }

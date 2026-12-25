@@ -52,7 +52,7 @@ it("names what could not be read, and shows it as unknown", async () => {
   vi.mocked(loadStudios).mockResolvedValue({ studios: [record({ lifecycle: { key: "unknown", stopsAt: null }, lastActivityAt: "unknown", subscription: "unknown" })], unread: ["subscriptions"] });
   const text = await html();
   expect(text).toContain("Could not read: subscriptions");
-  expect(text).toContain("Last work unknown");
+  expect(text).toContain("Last activity unknown");
   expect(text).not.toContain("No work yet");
 });
 

@@ -38,8 +38,8 @@ export function Menu({ label, name, trigger, children }: { label: ReactNode; nam
 export const ITEM = cx("flex min-h-[44px] items-center rounded-md px-3 text-sm pointer-fine:min-h-9", NAV_ROW_FEEDBACK);
 const FIELD = cx("mt-1 block min-h-[44px] w-full rounded-md border border-line-strong bg-surface px-2 text-sm pointer-fine:min-h-9", FOCUS_RING);
 
-export type FilterState = { period: PeriodKey; from: string; to: string; currency: string; currencies: string[]; today: string };
-export function PageFilters({ period, from, to, currency, currencies, today }: FilterState) {
+export type FilterState = { withMoney?: boolean; period: PeriodKey; from: string; to: string; currency: string; currencies: string[]; today: string };
+export function PageFilters({ withMoney = true, period, from, to, currency, currencies, today }: FilterState) {
   const pathname = usePathname();
   const search = useSearchParams();
   const href = (next: Record<string, string>) => {
@@ -54,9 +54,10 @@ export function PageFilters({ period, from, to, currency, currencies, today }: F
   const mark = (here: boolean) => ({ "aria-current": here ? "true" as const : undefined, className: cx(ITEM, here && "font-bold") });
   return (
     <>
-      <Menu name="Currency" label={currency}>
+      {withMoney ? <Menu name="Currency" label={`Amounts in ${currency}`}>
+        <p className="px-3 pb-2 pt-1.5 text-[0.8125rem] leading-5 text-fg-muted">Money is shown in one currency at a time and never added together. Numbers of studios and users count every currency.</p>
         <ul>{currencies.map((c) => <li key={c}><Link href={href({ currency: c })} {...mark(c === currency)}>{c}</Link></li>)}</ul>
-      </Menu>
+      </Menu> : null}
       <Menu name="Period" label={PERIODS.find((p) => p.key === period)!.label}>
         <ul>{PERIODS.filter((p) => p.key !== "custom").map((p) => <li key={p.key}><Link href={href({ period: p.key })} {...mark(p.key === period)}>{p.label}</Link></li>)}</ul>
         <form action={pathname} className="mt-1 border-t border-line px-3 pb-2 pt-3 text-sm">

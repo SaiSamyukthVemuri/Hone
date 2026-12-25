@@ -1,9 +1,10 @@
+import { matches } from "../studio-find";
 import { subscriptionRows, SUBSCRIPTION_GROUPS, type Book, type Standing, type SubscriptionGroup, type SubscriptionRow } from "./definitions";
 import { dayOf, one, shortDay, type RawParams } from "./period";
 import { readPage } from "./transactions";
 
 export const GROUP_NAME: Record<SubscriptionGroup, string> = {
-  paying: "Paying", past_due: "Past due", paused: "Paused", free: "Free", canceled: "Cancelled", ending: "Scheduled to end", trial: "Trial", grandfathered: "Grandfathered", internal: "Internal",
+  paying: "Paying", past_due: "Past due", paused: "Paused", free: "Free", canceled: "Cancelled", renewing: "Auto-renewing", ending: "Scheduled to end", left: "Left in the period", trial: "Trial", grandfathered: "Grandfathered", internal: "Internal",
 };
 export type SubscriptionQuery = { show: SubscriptionGroup; q: string; page: number };
 export const readSubscriptionQuery = (params: RawParams): SubscriptionQuery =>
@@ -40,11 +41,11 @@ export function nextDate(row: SubscriptionRow, today: string): string {
 export const monthlyOf = (row: SubscriptionRow): number | null => (isGiven(row) ? 0 : row.change!.monthlyCents);
 
 export type SubscriptionList = { rows: SubscriptionRow[]; counts: Record<SubscriptionGroup, number> };
-export function subscriptionList(book: Book, at: Standing, { show, q }: SubscriptionQuery): SubscriptionList {
-  const all = subscriptionRows(book, at);
-  const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-  const order = show === "canceled" ? -1 : 1;
-  const rows = all.filter((r) => r.groups.includes(show) && words.every((word) => r.studio.name.toLowerCase().includes(word)))
+export function subscriptionList(book: Book, at: Standing, { show, q }: SubscriptionQuery, lost: readonly string[]): SubscriptionList {
+  const left = new Set(lost);
+  const all = subscriptionRows(book, at).map((r): SubscriptionRow => (left.has(r.studio.id) ? { ...r, groups: [...r.groups, "left"] } : r));
+  const order = show === "canceled" || show === "left" ? -1 : 1;
+  const rows = all.filter((r) => r.groups.includes(show) && matches(r.studio.name, q))
     .sort((a, b) => order * (nextAt(a) ?? "9").localeCompare(nextAt(b) ?? "9") || a.studio.name.localeCompare(b.studio.name));
   return { rows, counts: Object.fromEntries(SUBSCRIPTION_GROUPS.map((g) => [g, all.filter((r) => r.groups.includes(g)).length])) as SubscriptionList["counts"] };
 }

@@ -1,13 +1,14 @@
 import Link from "next/link";
 import { Suspense } from "react";
-import { AdminHeader, actionClass, Choice, FIELD, NUM, Pager, SectionHead, StatStrip, TABLE, Tag, TD, TH } from "@/components/admin/kit";
+import { AdminHeader, actionClass, Choice, NUM, Pager, SearchBox, SectionHead, StatStrip, TABLE, Tag, TD, TH } from "@/components/admin/kit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { EmptyState } from "@/components/ui/empty-state";
 import { loadSample } from "@/lib/admin/business/book-reads";
 import { countText } from "@/lib/admin/business/format";
 import { LIFECYCLES, type LifecycleKey } from "@/lib/admin/lifecycle";
-import { COUNTRIES, DEALS, directoryHref, directoryQuery, findStudios, PLAN_GROUPS, PLAN_NAMES, planGroup, SETUP, setupOf, SORTS, USED, type DirectoryQuery } from "@/lib/admin/studio-directory";
+import { COUNTRIES, DEALS, DIRECTORY_SORTS, directoryHref, directoryQuery, findStudios, PLAN_GROUPS, PLAN_NAMES, planGroup, SETUP, setupOf, USED, type DirectoryQuery } from "@/lib/admin/studio-directory";
+import { sortOptions } from "@/lib/admin/studio-find";
 import { loadStudioListSignIns, type StudioListSignIn } from "@/lib/admin/studio-list-sign-in";
 import { sampleStudioRecords } from "@/lib/admin/studio-sample";
 import { loadStudios, type StudioRecord } from "@/lib/admin/studios";
@@ -37,7 +38,7 @@ export default async function StudiosPage({ searchParams }: { searchParams?: Pro
   const unfinished = count((s) => setupOf(s) === "open");
   return (
     <>
-      <AdminHeader title="Studios" facts={[countText(studios.length, "studio"), `${count((s) => planGroup(s) === "paid")} paying`, `${count((s) => planGroup(s) === "free")} free`, ...(sample ? ["Sample data"] : [])]}
+      <AdminHeader title="Studios" facts={[countText(studios.length, "studio"), `${count((s) => planGroup(s) === "paid")} paying`, ...(count((s) => planGroup(s) === "past_due") > 0 ? [`${count((s) => planGroup(s) === "past_due")} past due`] : []), `${count((s) => planGroup(s) === "free")} free`, ...(sample ? ["Sample data"] : [])]}
         actions={<Link href="/admin/studios/new" className={actionClass()}>New studio</Link>} />
       <Unread what={unread} />
       <StatStrip stats={[
@@ -56,7 +57,7 @@ export default async function StudiosPage({ searchParams }: { searchParams?: Pro
         ) : (
           <div className="overflow-x-auto">
             <table className={cx(TABLE, "min-w-[52rem]")}>
-              <thead><tr>{["Studio", "Plan", "Access", "Location"].map((name) => <th key={name} scope="col" className={TH}>{name}</th>)}<th scope="col" className={cx(TH, "text-right")}>Last work</th></tr></thead>
+              <thead><tr>{["Studio", "Plan", "Access", "Location"].map((name) => <th key={name} scope="col" className={TH}>{name}</th>)}<th scope="col" className={cx(TH, "text-right")}>Last activity</th></tr></thead>
               <tbody>{shown.map((s) => <Row key={s.id} studio={s} signIns={signIns} />)}</tbody>
             </table>
           </div>
@@ -70,17 +71,14 @@ export default async function StudiosPage({ searchParams }: { searchParams?: Pro
 function Search({ query, filtered }: { query: DirectoryQuery; filtered: boolean }) {
   const more = Boolean(query.deal || query.country || query.used || query.setup);
   return (
-    <form action="/admin/studios" role="search" className="mt-6 grid gap-3">
-      <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[minmax(0,2fr)_repeat(4,minmax(0,1fr))_auto]">
-        <label className="col-span-2 text-sm font-bold lg:col-span-1">Search
-          <input type="search" name="q" defaultValue={query.q} maxLength={100} placeholder="Studio, owner or email" className={cx(FIELD, "mt-1 block h-11 w-full font-normal")} />
-        </label>
+    <SearchBox action="/admin/studios" value={query.q} placeholder="Find a studio, owner or email" className="mt-6 grid gap-3">
+      <div className="grid grid-cols-2 items-end gap-3 lg:grid-cols-[repeat(4,minmax(0,1fr))_auto]">
         <Choice name="status" label="Access" value={query.status} any="Any" options={Object.entries(LIFECYCLES).map(([key, { label }]) => [key, label])} />
         <Choice name="plan" label="Subscription" value={query.plan} any="Any" options={Object.entries(PLAN_GROUPS)} />
         <Choice name="seats" label="Plan" value={query.seats} any="Any" options={Object.entries(PLAN_NAMES)} />
-        <Choice name="sort" label="Sort by" value={query.sort} options={Object.entries(SORTS)} />
+        <Choice name="sort" label="Sort by" value={query.sort} options={sortOptions(DIRECTORY_SORTS)} />
         <div className="col-span-2 flex items-center gap-2 lg:col-span-1">
-          <button type="submit" className={actionClass("light", "px-5")}>Search</button>
+          <button type="submit" className={actionClass("light", "px-5")}>Apply</button>
           {filtered ? <Link href="/admin/studios" className={cx("inline-flex min-h-[44px] items-center rounded-sm px-2 text-sm font-bold text-fg-muted hover:text-fg", FOCUS_RING)}>Clear</Link> : null}
         </div>
       </div>
@@ -89,11 +87,11 @@ function Search({ query, filtered }: { query: DirectoryQuery; filtered: boolean 
         <div className="grid grid-cols-2 gap-3 pt-2 lg:grid-cols-4">
           <Choice name="deal" label="Arrangement" value={query.deal} any="Any" options={Object.entries(DEALS)} />
           <Choice name="country" label="Country" value={query.country} any="Any" options={Object.entries(COUNTRIES)} />
-          <Choice name="used" label="Last work" value={query.used} any="Any" options={Object.entries(USED)} />
+          <Choice name="used" label="Last activity" value={query.used} any="Any" options={Object.entries(USED)} />
           <Choice name="setup" label="Setup" value={query.setup} any="Any" options={Object.entries(SETUP)} />
         </div>
       </details>
-    </form>
+    </SearchBox>
   );
 }
 
@@ -127,7 +125,7 @@ function StatusNote({ studio: { lifecycle, joined, invite, invitedUntil, missing
 
 function LastWork({ studio: { joined, createdAt, lastActivityAt } }: { studio: StudioRecord }) {
   if (!joined) return <>Created <FormattedDateTime iso={createdAt} format="date" /></>;
-  if (lastActivityAt === "unknown") return "Last work unknown";
+  if (lastActivityAt === "unknown") return "Last activity unknown";
   return lastActivityAt ? <FormattedDateTime iso={lastActivityAt} format="date" /> : "No work yet";
 }
 

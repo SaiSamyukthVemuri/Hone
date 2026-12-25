@@ -1,15 +1,18 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { AdminHeader, actionClass, ArrowLink, Meaning, NUM, Pager, SearchBox, SectionHead, StatStrip, TABLE, TD, TH } from "@/components/admin/kit";
-import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_CONFIRMED, noteOf } from "@/components/admin/book-state";
+import { AdminHeader, actionClass, ArrowLink, Choice, Meaning, NUM, Pager, SearchBox, SectionHead, StatStrip, TABLE, TD, TH } from "@/components/admin/kit";
+import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_CONFIRMED, noteOf, OtherCurrencies } from "@/components/admin/book-state";
 import { SourceBreakdown, type SourceBar } from "@/components/admin/charts";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { addDays } from "@/lib/booking/tz";
 import { amountOf, changeOf, costsOf, historyUnknown, notCompared, recurringOf, revenueOf, signedNet, signedTax, standingAt, type Book, type Figure } from "@/lib/admin/business/definitions";
+import type { SampleGap } from "@/lib/admin/business/book-reads";
 import type { CardVolume } from "@/lib/admin/business/card-volume";
 import { countText, moneyText } from "@/lib/admin/business/format";
 import { bucketsOf, dayOf, daysIn, endOfDay, filterQuery, longRange, shortDay, shortRange, startOfDay, VIEWS, type Filters, type View } from "@/lib/admin/business/period";
-import { findTransactions, kindName, PAGE_ROWS, revenueByStudio, SOURCES, WAYS, type Transaction, type TransactionQuery } from "@/lib/admin/business/transactions";
+import { findTransactions, kindName, PAGE_ROWS, SOURCES, WAYS, type Transaction, type TransactionQuery } from "@/lib/admin/business/transactions";
+import { findStudioRevenue, knownAmount, REVENUE_SORTS, revenueByStudio, ROWS_FIRST, type StudioRevenue, type StudioRevenueQuery } from "@/lib/admin/business/studio-revenue";
+import { sortOptions } from "@/lib/admin/studio-find";
 import { stripePage } from "@/lib/admin/stripe-page";
 
 const SUM_WIDTHS = ["sm:w-[20.9%]", "sm:w-[26.1%]", "sm:w-[23.8%]"];
@@ -36,18 +39,22 @@ function barsOf(book: Book, { period, currency }: Filters, view: View): SourceBa
 }
 
 export type RevenueProps = {
-  book: Book; sampleMissing: boolean; filters: Filters; view: View; query: TransactionQuery;
+  book: Book; sampleGap: SampleGap; filters: Filters; view: View; query: TransactionQuery; studioQuery: StudioRevenueQuery;
   controls: ReactNode; compare: ReactNode; loadSample: ReactNode; exempt: ReactNode; volume: CardVolume | null;
 };
 
-export function RevenueView({ book, sampleMissing, filters, view, query, controls, compare, loadSample, exempt, volume }: RevenueProps) {
+export function RevenueView({ book, sampleGap, filters, view, query, studioQuery, controls, compare, loadSample, exempt, volume }: RevenueProps) {
   const { period, currency } = filters;
   const revenue = revenueOf(book, period, currency);
   const net = amountOf(revenue.total.net) ?? 0;
   const share = (figure: Figure) => (net > 0 && figure.state !== "failed" ? `${Math.round((figure.amount / net) * 100)}% of net collections` : "No net collections");
   const own = { source: query.source ?? undefined, way: query.way ?? undefined, q: query.q || undefined };
-  const shownView = view === "period" ? undefined : view;
-  const href = (over: Partial<Record<"source" | "way" | "q" | "page" | "view", string | undefined>>, hash = "#transactions") => "/admin/revenue" + filterQuery(filters, { ...own, view: shownView, ...over }) + hash;
+  const kept: Kept = {
+    ...own, view: view === "period" ? undefined : view, studio: studioQuery.studio || undefined, sort: studioQuery.by === "total-desc" ? undefined : studioQuery.by,
+    rows: studioQuery.rows === ROWS_FIRST ? undefined : String(studioQuery.rows),
+  };
+  const href: Href = (over, hash = "#transactions") => "/admin/revenue" + filterQuery(filters, { ...kept, ...over }) + hash;
+  const hidden = (...without: (keyof Kept)[]) => Object.fromEntries(new URLSearchParams(filterQuery(filters, { ...kept, ...Object.fromEntries(without.map((name) => [name, undefined])) })));
   const list = findTransactions(book, filters, query);
   const everything = findTransactions(book, filters, { q: "", source: null, way: null });
   const recurring = recurringOf(book, standingAt(book, endOfDay(period.to)), currency);
@@ -61,13 +68,17 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
     <>
       <AdminHeader title="Revenue" facts={[longRange(period), currency, "Cash collected, excluding tax", ...(MODE_FACT[book.mode] ? [MODE_FACT[book.mode]] : [])]}
         actions={<>{controls}<a href={"/admin/revenue/export.csv" + filterQuery(filters, own)} className={actionClass()}>Export transactions</a></>} />
-      <BookState book={book} sampleMissing={sampleMissing} compare={compare} loadSample={loadSample} />
+      <BookState book={book} sampleGap={sampleGap} compare={compare} loadSample={loadSample} />
       <StatStrip stats={[
-        { label: "Hone revenue", value: moneyValue(revenue.total.net, book), ...noteOf(revenue.total.net, book, "After refunds and reversals", "good") },
-        { label: "Subscriptions", value: moneyValue(revenue.subscription.net, book), ...noteOf(revenue.subscription.net, book, share(revenue.subscription.net)) },
-        { label: "Platform fees", value: moneyValue(revenue.fees.net, book), ...noteOf(revenue.fees.net, book, share(revenue.fees.net)) },
-        { label: "Refunds & reversals", value: moneyValue(revenue.total.returned, book, (f) => (f.state === "failed" ? "Unknown" : moneyText(-f.amount))), ...noteOf(revenue.total.returned, book, "Already deducted", "warn") },
+        { label: "Hone revenue", unit: currency, value: moneyValue(revenue.total.net, book), ...noteOf(revenue.total.net, book, "After refunds and reversals", "good") },
+        { label: "Subscription revenue", unit: currency, value: moneyValue(revenue.subscription.net, book), ...noteOf(revenue.subscription.net, book, share(revenue.subscription.net)) },
+        { label: "Platform fees", unit: currency, value: moneyValue(revenue.fees.net, book), ...noteOf(revenue.fees.net, book, share(revenue.fees.net)) },
+        { label: "Refunds & reversals", unit: currency, value: moneyValue(revenue.total.returned, book, (f) => (f.state === "failed" ? "Unknown" : moneyText(-f.amount))), ...noteOf(revenue.total.returned, book, "Already deducted", "warn") },
       ]} />
+      <OtherCurrencies book={book} filters={filters} path="/admin/revenue" />
+      <dl aria-label="What each amount is" className="mt-4 grid gap-x-8 gap-y-3 text-[0.8125rem] leading-5 text-fg-muted md:grid-cols-3">
+        {[["Subscription revenue", "What studios pay Hone for their plan, before tax."], ["Platform fees", "The small part Hone keeps of each card payment a client makes to a studio."], ["Studio payment volume", "What clients pay studios by card. It belongs to the studios and is never Hone revenue."]].map(([name, text]) => <div key={name}><dt className="font-bold text-fg">{name}</dt><dd className="m-0">{text}</dd></div>)}
+      </dl>
       {!canDraw(revenue.total.net, book) ? null : <SourceBreakdown key={view + period.from + period.to + currency} bars={barsOf(book, filters, view)} controls={
         <nav aria-label="Chart steps" className="flex gap-1 text-[0.8125rem]">{VIEWS.map((v) => <Link key={v} href={href({ view: v === "period" ? undefined : v }, "")} scroll={false} aria-current={v === view ? "true" : undefined} className={cx("inline-flex min-h-[44px] items-center rounded px-2.5 sm:min-h-7", FOCUS_RING, v === view ? "bg-surface-sunken font-bold" : "text-fg-muted hover:text-fg")}>{VIEW_NAME[v]}</Link>)}</nav>} />}
       <section className="mt-[1.375rem]">
@@ -93,19 +104,19 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
       </section>
       <dl className="mt-6 grid gap-x-8 gap-y-4 border-t border-line pt-5 text-[0.9375rem] sm:grid-cols-2 xl:grid-cols-4">
         {([
-          ["Revenue per paying studio", !netKnown || unknown || recurring.paying === 0 ? "Unknown" : moneyText(Math.round(net / recurring.paying)), unknown ? historyNote(book) : `${recurring.paying} paying on ${shortDay(period.to)}`],
+          ["Revenue per paying studio", !netKnown || unknown ? "Unknown" : recurring.inCurrency === 0 ? "None" : moneyText(Math.round(net / recurring.inCurrency)), unknown ? historyNote(book) : `${recurring.inCurrency} paying in ${currency} on ${shortDay(period.to)}`],
           ["Recurring growth", unknown || recurring.figure.state === "failed" || recurringBefore === null ? "Unknown" : moneyText(recurring.figure.amount - recurringBefore, { sign: true }), "Monthly recurring, start to end of the period"],
           ["Stripe fees on subscriptions", cost !== null ? moneyText(cost) : notCompared(book) ? "Unknown" : "Not recorded", cost === null ? notCompared(book) ? NOT_CONFIRMED : `Stripe reported none in ${currency}` : "What Stripe kept, not deducted above"],
           ["Left after Stripe fees", cost === null || !netKnown ? "Unknown" : moneyText(net - cost), "Before Hone's other costs"],
         ] as const).map(([name, value, note]) => <div key={name}><dt className="font-bold text-fg-muted">{name}</dt><dd className="m-0"><span className="block text-xl font-bold leading-8">{value}</span><span className="text-[0.8125rem] text-fg-muted">{note}</span></dd></div>)}
       </dl>
-      <Transactions list={list} all={everything.length} query={query} filters={filters} view={shownView} href={href} book={book} failed={failed} />
-      {!failed && everything.length > 0 ? <ByStudio rows={revenueByStudio(everything)} href={href} /> : null}
-      <section className="mt-8" aria-label="Card payments of studios">
-        <SectionHead title="Card payments of studios" />
+      <ByStudio book={book} filters={filters} query={studioQuery} kept={hidden("studio", "sort", "rows")} href={href} failed={failed} />
+      <Transactions list={list} all={everything.length} query={query} kept={hidden("q")} href={href} book={book} failed={failed} />
+      <section className="mt-8" aria-label="Studio payment volume">
+        <SectionHead title="Studio payment volume" />
         <p className="max-w-[65ch] pt-3 text-sm text-fg-muted">What clients paid studios by card through Hone in this period, before refunds. This money belongs to the studios. It is not Hone revenue and is in no figure above.</p>
         {volume === null ? <p className="py-4 text-[0.9375rem] font-bold text-danger-fg">Unknown. It could not be read.</p> : (
-          <p className="py-3 text-[0.9375rem]"><span className="block text-xl font-bold leading-8">{moneyText(volume.cents)}</span><span className="text-[0.8125rem] text-fg-muted">{countText(volume.payments, "card payment")} at {countText(volume.studios, "studio")}</span></p>
+          <p className="py-3 text-[0.9375rem]"><span className="block text-xl font-bold leading-8">{moneyText(volume.cents)} {currency}</span><span className="text-[0.8125rem] text-fg-muted">{countText(volume.payments, "card payment")} at {countText(volume.studios, "studio")}</span></p>
         )}
       </section>
       {exempt}
@@ -115,17 +126,20 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
         ["Refunds and reversals", "Subscription refunds, disputes Hone lost, and fees given back. A returned fee counts on the day of its payment."],
         ["Not complete", "Stripe did not say how much of an amount is tax, or a returned fee was not compared with Stripe yet. The amount can still change."],
         ["Stripe fees", "The cost Stripe reports for each subscription payment. The cost of platform fees is not in Hone's records."],
+        ["Lifetime", "Everything Hone recorded for the studio in the chosen currency, after refunds and without tax."],
+        ["Customer for", "From the first paid subscription invoice until today, or until the subscription ended."],
+        ["Incomplete history", "Hone could not confirm every payment of this studio with Stripe. The real amount can be higher. Zero is shown only when it is confirmed."],
         ["Days", "Whole days in Toronto. CAD and USD are never added together."],
       ]}><Compared book={book} compare={compare} /></Meaning>
     </>
   );
 }
 
-type Href = (over: Partial<Record<"source" | "way" | "q" | "page", string | undefined>>) => string;
-function Transactions({ list, all, query, filters, view, href, book, failed }: { list: Transaction[]; all: number; query: TransactionQuery; filters: Filters; view: string | undefined; href: Href; book: Book; failed: boolean }) {
+type Kept = Partial<Record<"source" | "way" | "q" | "view" | "studio" | "sort" | "rows", string | undefined>>;
+type Href = (over: Kept & { page?: string }, hash?: string) => string;
+function Transactions({ list, all, query, kept, href, book, failed }: { list: Transaction[]; all: number; query: TransactionQuery; kept: Record<string, string>; href: Href; book: Book; failed: boolean }) {
   const pages = Math.max(1, Math.ceil(list.length / PAGE_ROWS));
   const page = Math.min(query.page, pages);
-  const kept = Object.fromEntries(new URLSearchParams(filterQuery(filters, { source: query.source ?? undefined, way: query.way ?? undefined, view })));
   const choices = [{ name: "Everything", over: { source: undefined, way: undefined }, here: !query.source && !query.way },
     ...Object.entries(SOURCES).map(([source, name]) => ({ name, over: { source, way: undefined }, here: query.source === source && !query.way })),
     { name: WAYS.back, over: { source: undefined, way: "back" }, here: query.way === "back" }];
@@ -136,7 +150,7 @@ function Transactions({ list, all, query, filters, view, href, book, failed }: {
         <nav aria-label="Filter transactions" className="flex flex-wrap gap-1 text-sm">
           {choices.map((c) => <Link key={c.name} href={href({ ...c.over, page: undefined })} aria-current={c.here ? "true" : undefined} className={cx("inline-flex min-h-[44px] items-center rounded-md px-3 sm:min-h-9", FOCUS_RING, c.here ? "bg-surface-sunken font-bold" : "text-fg-muted hover:text-fg")}>{c.name}</Link>)}
         </nav>
-        <SearchBox action="/admin/revenue#transactions" value={query.q} placeholder="Find a studio or invoice" kept={kept} className="w-full sm:w-[17.125rem]" />
+        <SearchBox action="/admin/revenue#transactions" value={query.q} placeholder="Find a studio or invoice" kept={kept} className="w-full sm:w-[24rem]" />
       </div>
       {failed ? <p className="border-t border-line py-5 text-fg-muted">The transactions could not be read.</p> : list.length === 0 ? <p className="border-t border-line py-5 text-fg-muted">{all === 0 ? notCompared(book) ? `Unknown. ${NOT_CONFIRMED}.` : "No transactions in this period and currency." : "Nothing fits this search."}</p> : (
         <div role="region" aria-label="Transactions table" tabIndex={0} className={cx("overflow-x-auto border-t border-line", FOCUS_RING)}>
@@ -167,21 +181,61 @@ function Transactions({ list, all, query, filters, view, href, book, failed }: {
   );
 }
 
-const STUDIOS_SHOWN = 10;
-function ByStudio({ rows, href }: { rows: ReturnType<typeof revenueByStudio>; href: Href }) {
-  const table = (list: typeof rows) => (
-    <div className="overflow-x-auto">
-      <table aria-label="Revenue by studio" className={TABLE}>
-        <thead><tr><th scope="col" className={TH}>Studio</th>{["Subscription", "Platform fees", "Net"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}</tr></thead>
-        <tbody>{list.map((r) => <tr key={r.id ?? "removed"}><th scope="row" className={cx(TD, "text-left font-bold")}><Link href={href({ q: r.name, source: undefined, way: undefined, page: undefined })} className={cx("rounded-sm hover:underline", FOCUS_RING)}>{r.name}</Link>{r.missing > 0 ? <span className="block text-[0.8125rem] font-normal text-warning-fg">{r.missing} not complete</span> : null}</th>{[r.subscription, r.fees, r.net].map((cents, i) => <td key={i} className={cx(TD, NUM)}>{moneyText(cents, { exact: true })}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
-  );
+const MONTH_DAYS = 30.44;
+function tenureText(days: number): string {
+  if (days < 60) return countText(days, "day");
+  const months = Math.floor(days / MONTH_DAYS);
+  return months < 24 ? countText(months, "month") : countText(Math.floor(months / 12), "year") + (months % 12 > 0 ? " " + countText(months % 12, "month") : "");
+}
+const dated = (iso: string) => { const day = dayOf(iso); return `${shortDay(day)}, ${day.slice(0, 4)}`; };
+
+function ByStudio({ book, filters, query, kept, href, failed }: { book: Book; filters: Filters; query: StudioRevenueQuery; kept: Record<string, string>; href: Href; failed: boolean }) {
+  const { currency } = filters;
+  const list = findStudioRevenue(revenueByStudio(book, filters), query);
+  const never = (r: StudioRevenue) => (r.history === "complete" ? "Not yet" : "Unknown");
+  const amount = (r: StudioRevenue, cents: number) => { const known = knownAmount(r, cents); return known === null ? "Unknown" : moneyText(known, { exact: true }); };
   return (
-    <section className="mt-8">
-      <SectionHead title="By studio" action={<span className="text-sm text-fg-muted">{rows.length}</span>} />
-      {table(rows.slice(0, STUDIOS_SHOWN))}
-      {rows.length > STUDIOS_SHOWN ? <details><summary className={cx("flex min-h-[44px] w-fit cursor-pointer items-center rounded-sm text-sm font-bold text-success-fg", FOCUS_RING)}>Show {rows.length - STUDIOS_SHOWN} more</summary>{table(rows.slice(STUDIOS_SHOWN))}</details> : null}
+    <section className="mt-8" aria-labelledby="by-studio">
+      <SectionHead id="by-studio" title="By studio" action={failed ? null : <span className="text-sm text-fg-muted">{list.found === list.all ? list.all : `${list.found} of ${list.all}`}</span>} />
+      <SearchBox action="/admin/revenue#by-studio" name="studio" value={query.studio} placeholder="Find a studio" kept={kept} className="grid gap-3 py-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] lg:items-end">
+        <div className="flex items-end gap-2">
+          <div className="min-w-0 flex-1"><Choice name="sort" label="Sort by" value={query.by} options={sortOptions(REVENUE_SORTS)} /></div>
+          <button type="submit" className={actionClass("light", "px-5")}>Apply</button>
+        </div>
+      </SearchBox>
+      {failed ? <p className="border-t border-line py-5 text-fg-muted">Unknown. The money could not be read.</p> : list.shown.length === 0 ? (
+        <p className="border-t border-line py-5 text-fg-muted">
+          {query.studio ? `No studio with this name has paid Hone in ${currency}. ` : notCompared(book) ? `Unknown. ${NOT_CONFIRMED}.` : `No studio has paid Hone in ${currency}.`}
+          {query.studio ? <ArrowLink href={"/admin/studios?" + new URLSearchParams({ q: query.studio })}>Search all studios</ArrowLink> : null}
+        </p>
+      ) : (
+        <div role="region" aria-label="Revenue by studio table" tabIndex={0} className={cx("overflow-x-auto border-t border-line", FOCUS_RING)}>
+          <table aria-label={`Revenue by studio in ${currency}`} className={cx(TABLE, "min-w-[56rem] sm:min-w-[64rem]")}>
+            <thead><tr><th scope="col" className={TH}>Studio</th>{["Subscription", "Platform fees", "Total", "Lifetime"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}{["First paid", "Customer for", "Last payment"].map((h) => <th key={h} scope="col" className={cx(TH, "pl-4")}>{h}</th>)}</tr></thead>
+            <tbody>{list.shown.map((r, i) => (
+              <tr key={r.id ?? "removed"}>
+                <th scope="row" className={cx(TD, "relative min-w-[11rem] text-left font-bold sm:min-w-[17rem]", list.ranked && "pl-9")}>
+                  {list.ranked ? <span className="admin-mono absolute left-0.5 text-sm font-normal text-fg-muted">{i + 1}</span> : null}
+                  <Link href={href({ q: r.name, source: undefined, way: undefined })} className={cx("rounded-sm hover:underline", FOCUS_RING)}>{r.name}</Link>
+                  <span className="block text-[0.8125rem] font-normal leading-5 text-fg-muted">{r.addedAt ? `Added ${dated(r.addedAt)}` : "No longer in Hone"}{!r.addedAt ? "" : r.lastActivityAt === "unknown" ? ", last activity unknown" : r.lastActivityAt ? `, last active ${dated(r.lastActivityAt)}` : ", no activity yet"}</span>
+                  {r.history !== "complete" ? <span className="block text-[0.8125rem] font-normal text-warning-fg">Incomplete history</span> : null}
+                  {r.lifetime.missing > 0 ? <span className="block text-[0.8125rem] font-normal text-warning-fg">{countText(r.lifetime.missing, "record")} not complete</span> : null}
+                </th>
+                {[r.period.subscription, r.period.fees, r.period.total, r.lifetime.total].map((cents, n) => <td key={n} className={cx(TD, NUM, n === 2 && "font-bold")}>{amount(r, cents)}</td>)}
+                <td className={cx(TD, "whitespace-nowrap pl-4")}>{r.firstPaidAt ? dated(r.firstPaidAt) : never(r)}</td>
+                <td className={cx(TD, "whitespace-nowrap pl-4")}>{r.tenureDays === null ? never(r) : tenureText(r.tenureDays)}</td>
+                <td className={cx(TD, "whitespace-nowrap pl-4")}>{r.lastPaidAt ? dated(r.lastPaidAt) : never(r)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        </div>
+      )}
+      {!failed && list.more > 0 ? (
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-2 pt-4">
+          <Link href={href({ rows: String(query.rows + list.more) }, "")} scroll={false} className={actionClass("light", "px-5")}>Show {list.more} more</Link>
+          <span role="status" className="text-sm text-fg-muted">{list.shown.length} of {countText(list.found, "studio")} shown</span>
+        </p>
+      ) : null}
     </section>
   );
 }

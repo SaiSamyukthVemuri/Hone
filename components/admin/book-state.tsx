@@ -1,22 +1,35 @@
 import type { ReactNode } from "react";
 import { FormattedDateTime } from "@/components/formatted-date-time";
-import { historyUnknown, notCompared, type Book, type Figure } from "@/lib/admin/business/definitions";
-import { countText, figureText } from "@/lib/admin/business/format";
-import { REPORT_TIME_ZONE } from "@/lib/admin/business/period";
-import { Notice, type InkTone } from "./kit";
+import { amountOf, currenciesOf, historyUnknown, notCompared, revenueOf, type Book, type Figure } from "@/lib/admin/business/definitions";
+import type { SampleGap } from "@/lib/admin/business/book-reads";
+import { countText, figureText, moneyText } from "@/lib/admin/business/format";
+import { filterQuery, REPORT_TIME_ZONE, type Filters } from "@/lib/admin/business/period";
+import { ArrowLink, Notice, type InkTone } from "./kit";
 
 const NAMES: Record<string, string> = { money: "Hone's money", subscriptions: "the history of subscriptions", people: "the people in studios", "renewal dates": "the renewal dates" };
 
-export function BookState({ book, sampleMissing, compare, loadSample }: { book: Book; sampleMissing: boolean; compare: ReactNode; loadSample: ReactNode }) {
+export function BookState({ book, sampleGap, compare, loadSample }: { book: Book; sampleGap: SampleGap; compare: ReactNode; loadSample: ReactNode }) {
   const { compared, unread } = book;
   return (
     <>
-      {sampleMissing ? <Notice tone="info" title="The sample data is not loaded"><p className="mb-2">These are the real records of this test site.</p>{loadSample}</Notice> : null}
+      {sampleGap === "missing" ? <Notice tone="info" title="You see the real records of this test site"><p className="mb-2">You chose the sample data, but none is loaded.</p>{loadSample}</Notice>
+        : sampleGap === "unreadable" ? <Notice tone="danger" title="The sample data could not be read">You see the real records of this test site instead. Reload the page to try again.</Notice> : null}
       {unread.length > 0 ? <Notice tone="danger" title={`Could not read: ${unread.map((name) => NAMES[name] ?? name).join(", ")}`}>These figures show as unknown, never as zero. Reload the page to try again.</Notice> : null}
       {compared.state === "never" ? <Notice title="Hone has not compared its record with Stripe yet"><p className="mb-2">Subscription money and tax can be missing until then.</p>{compare}</Notice>
         : compared.state === "failed" ? <Notice title="Hone could not read everything from Stripe"><p className="mb-2">{compared.at ? <>The figures are complete up to <FormattedDateTime iso={compared.at} timeZone={REPORT_TIME_ZONE} />.</> : "Subscription money and tax can be missing."}</p>{compare}</Notice> : null}
     </>
   );
+}
+
+// Constraint: money in another currency is named beside the figures, never inside them.
+export function OtherCurrencies({ book, filters, path }: { book: Book; filters: Filters; path: string }) {
+  const others = currenciesOf(book).filter((c) => c !== filters.currency).map((c) => [c, amountOf(revenueOf(book, filters.period, c).total.net)] as const).filter(([, cents]) => cents !== null && cents !== 0);
+  return others.map(([c, cents]) => (
+    <p key={c} className="mt-3 flex flex-wrap items-center gap-x-3 text-sm text-fg-muted">
+      <span>Hone also collected {moneyText(cents!)} {c} in this period. It is in no {filters.currency} amount on this page.</span>
+      <ArrowLink href={path + filterQuery({ ...filters, currency: c })}>Show {c}</ArrowLink>
+    </p>
+  ));
 }
 
 export function Compared({ book, compare }: { book: Book; compare: ReactNode }) {

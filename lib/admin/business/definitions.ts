@@ -28,6 +28,7 @@ export type Access = "subscription" | "free" | "internal" | "none";
 export type BookStudio = {
   id: string; name: string; access: Access; grandfathered: boolean; trialUntil: string | null; country: string | null; region: string | null;
   createdAt: string; renewsAt: string | null; subscription: string | null;
+  lastActivityAt?: string | null | "unknown";
 };
 export type StudioRole = "owner" | "practitioner" | "receptionist";
 export type Person = { key: string; studioId: string; role: StudioRole; joinedAt: string; lastUsedAt: string | null };
@@ -113,7 +114,8 @@ export function standingAt(book: Pick<Book, "changes">, before: number): Standin
 export const isPaying = (c: SubscriptionChange | undefined): c is SubscriptionChange => c?.state === "active" && c.monthlyCents !== 0;
 export const payingOf = (at: Standing) => [...at.values()].filter(isPaying);
 
-export type Recurring = { figure: Figure; paying: number; renewing: number; ending: number; rates: Rate[] };
+// Constraint: paying, renewing and ending count every currency. Only inCurrency belongs to the figure.
+export type Recurring = { figure: Figure; paying: number; inCurrency: number; renewing: number; ending: number; rates: Rate[] };
 export type Rate = { key: string; plan: PlanName; monthlyCents: number; count: number; cents: number };
 
 export function recurringOf(book: Book, at: Standing, currency: string): Recurring {
@@ -132,7 +134,7 @@ export function recurringOf(book: Book, at: Standing, currency: string): Recurri
   const ending = paying.filter((c) => c.endsAt).length;
   return {
     figure: book.unread.includes("subscriptions") ? { state: "failed" } : missing > 0 ? { state: "incomplete", amount, missing } : { state: "value", amount },
-    paying: paying.length, renewing: paying.length - ending, ending, rates: [...rates.values()].sort((a, b) => b.cents - a.cents),
+    paying: paying.length, inCurrency: own.length, renewing: paying.length - ending, ending, rates: [...rates.values()].sort((a, b) => b.cents - a.cents),
   };
 }
 
@@ -154,7 +156,7 @@ export function movementOf(book: Pick<Book, "changes">, range: DayRange): Moveme
   };
 }
 
-export const SUBSCRIPTION_GROUPS = ["paying", "ending", "past_due", "paused", "free", "trial", "grandfathered", "canceled", "internal"] as const;
+export const SUBSCRIPTION_GROUPS = ["paying", "renewing", "ending", "left", "past_due", "paused", "free", "trial", "grandfathered", "canceled", "internal"] as const;
 export type SubscriptionGroup = (typeof SUBSCRIPTION_GROUPS)[number];
 export type SubscriptionRow = { studio: BookStudio; change: SubscriptionChange | null; groups: SubscriptionGroup[] };
 export function subscriptionRows(book: Book, at: Standing): SubscriptionRow[] {
@@ -163,9 +165,8 @@ export function subscriptionRows(book: Book, at: Standing): SubscriptionRow[] {
     const groups: SubscriptionGroup[] = [];
     if (studio.access === "internal") groups.push("internal");
     else if (change && change.state !== "ended") {
-      if (isPaying(change)) groups.push("paying");
+      if (isPaying(change)) groups.push("paying", change.endsAt ? "ending" : "renewing");
       if (change.state === "past_due" || change.state === "paused") groups.push(change.state);
-      if (change.endsAt) groups.push("ending");
     } else if (studio.access === "free") groups.push("free");
     else if (change?.state === "ended") groups.push("canceled");
     if (studio.access === "free" && studio.trialUntil) groups.push("trial");
