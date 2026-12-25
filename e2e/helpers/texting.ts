@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { recordedConsent } from "@/lib/sms/setup-consent";
 import { sql, type E2eSeed } from "./seed";
 
@@ -25,6 +25,13 @@ export async function liveSenders(studioId: string): Promise<Sender[]> {
   );
 }
 
+type Kinds = Record<"Booking confirmations" | "24-hour reminders" | "2-hour reminders", boolean>;
+
+/** The ticks the owner sees, before the approval. */
+export async function expectTextKinds(within: Locator, kinds: Kinds): Promise<void> {
+  for (const [label, on] of Object.entries(kinds)) await expect(within.getByLabel(label), label).toBeChecked({ checked: on });
+}
+
 export async function getOwnNumber(page: Page, studioId: string): Promise<string> {
   await page.goto(TEXTING_SETUP);
   const setup = page.getByTestId("sender-picker");
@@ -37,6 +44,7 @@ export async function getOwnNumber(page: Page, studioId: string): Promise<string
   await expect(setup.locator("input[name=testDestination]"), "no test text for a toll-free number").toHaveCount(0);
   await setup.getByLabel(/Studio name/).fill("E2E Studio");
   await setup.getByLabel(/Support email or phone/).fill("help@harness.local");
+  await expectTextKinds(setup, { "Booking confirmations": true, "24-hour reminders": true, "2-hour reminders": false });
   await setup.locator("input[name=consentTestText]").check();
   await setup.locator("input[name=consentClientsOptIn]").check();
   await setup.getByRole("button", { name: "Continue" }).click();
