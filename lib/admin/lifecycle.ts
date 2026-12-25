@@ -16,6 +16,7 @@ export const LIFECYCLES = {
 } as const satisfies Record<string, { label: string; tone: StatusTone }>;
 export type LifecycleKey = keyof typeof LIFECYCLES;
 export type Lifecycle = { key: LifecycleKey; stopsAt: string | null };
+export const closedAs = ({ key }: Lifecycle) => (key === "suspended" || key === "archived" ? key : null);
 
 export const SOON_DAYS = 14;
 const DAY = 86_400_000;

@@ -34,6 +34,7 @@ export function currentAdminPage(pathname: string): string {
   if (pathname.startsWith("/admin/studios/new") || /^\/admin\/studios\/[^/]+\/offer/.test(pathname)) return "/admin/onboarding";
   if (pathname.startsWith("/admin/payments") || pathname.startsWith("/admin/job-health")) return "/admin/ops-alerts";
   if (/^\/admin\/studios\/[^/]+\/support/.test(pathname)) return "/admin/support-access";
+  if (pathname.startsWith("/admin/users")) return "/admin/studios";
   return PAGES.findLast((page) => pathname === page.href || pathname.startsWith(page.href + "/"))?.href ?? "/admin";
 }
 

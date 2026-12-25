@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import {
+  appointmentReturn,
   buildCalendarReturnParams,
   calendarReturnHref,
 } from "@/app/(app)/calendar/calendar-return";
@@ -72,8 +73,18 @@ describe("calendar return-nav wiring (source pins)", () => {
     expect(PREVIEW).toMatch(/href=\{`\/calendar\/\$\{a\.id\}\$\{returnTo\}`\}/);
   });
   it("the detail page reads searchParams and uses a safe back href", () => {
-    expect(DETAIL).toMatch(/calendarReturnHref\(await searchParams\)/);
-    expect(DETAIL).toMatch(/href=\{backHref\}/);
+    expect(DETAIL).toMatch(/appointmentReturn\(await searchParams\)/);
+    expect(DETAIL).toMatch(/href=\{back\.href\}/);
     expect(DETAIL).not.toMatch(/href="\/calendar"/);
+  });
+});
+
+describe("an appointment opened from Financials", () => {
+  it("goes back to the same week and the same open day", () => {
+    expect(appointmentReturn({ from: "financials", ahead: "after", day: "2027-01-04" })).toEqual({ href: "/financials?ahead=after&day=2027-01-04", label: "Financials" });
+    expect(appointmentReturn({ from: "financials", ahead: "https://evil.test", day: "x" })).toEqual({ href: "/financials?ahead=next", label: "Financials" });
+  });
+  it("from anywhere else goes back to the calendar as before", () => {
+    expect(appointmentReturn({ from: "elsewhere", view: "week", week: "2026-07-06" })).toEqual({ href: "/calendar?view=week&week=2026-07-06", label: "Calendar" });
   });
 });

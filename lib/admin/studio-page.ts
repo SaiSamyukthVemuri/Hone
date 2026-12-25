@@ -8,6 +8,7 @@ import { countText, moneyText } from "./business/format";
 import { dayOf, shortDay } from "./business/period";
 import type { Sample } from "./business/sample";
 import { standingAt } from "./business/definitions";
+import { closedAs, type Lifecycle } from "./lifecycle";
 
 export const CONTROLS = {
   offer: { title: "Change offer", text: "Prepare a new price for the owner to accept.", action: "Edit offer" },
@@ -47,6 +48,8 @@ export function accessLabel(closure: Pick<Closure, "kind"> | null, open: Label):
   if (closure?.kind === "archived") return { label: "Archived", tone: "neutral" };
   return open;
 }
+export const freeAccessNote = (lifecycle: Lifecycle) =>
+  (!lifecycle.stopsAt || closedAs(lifecycle) ? "Nothing to renew" : `Free access ${lifecycle.key === "ended" ? "ended" : "ends"} ${shortDay(dayOf(lifecycle.stopsAt))}`);
 export function seatNote({ used, limit }: Seats, full = "All seats in use"): string {
   if (limit === null) return "No limit set";
   if (limit === 0) return "Not in this plan";

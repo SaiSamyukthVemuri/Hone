@@ -5,8 +5,10 @@ import { fetchAllRows } from "@/lib/export/paginate";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { planGroup } from "../studio-directory";
+import { closedAs } from "../lifecycle";
+import { groundOf, planGroup } from "../studio-directory";
 import { loadStudios, type StudioRecord } from "../studios";
+import { readClosedPeople, type ClosedPersonRow } from "./closed-people";
 import type { Access, Book, BookStudio, Comparison, MoneyEntry, MoneyKind, Person, StripeCost, StudioRole, SubscriptionChange, SubscriptionState, TaxPart } from "./definitions";
 import { shiftMonths, startOfDay, type Filters, type View } from "./period";
 import { sampleFromRows, SAMPLE_NOW, type Sample, type SampleRow } from "./sample";
@@ -77,12 +79,13 @@ async function realBook(since: number): Promise<Book> {
   const unread: string[] = studioGaps.includes("subscriptions") ? ["subscriptions"] : [];
   const all = <Row>(name: string, key: keyof Row & string, page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>) =>
     rows<Row>(name, unread, () => fetchAllRows<Row>(async (a, b) => { const r = await page(a, b); return { data: r.data as Row[] | null, error: r.error }; }, { rowKey: (row) => String(row[key]) }));
-  const [money, fees, changes, people, paidUntil, state] = await Promise.all([
+  const [money, fees, changes, openPeople, closedPeople, paidUntil, state] = await Promise.all([
     all<MoneyRow>("money", "id", (a, b) => admin.rpc("hone_business_money", { p_live: live, p_since: from }).order("id").range(a, b)),
     all<FeeRow>("money", "id", (a, b) => admin.from("payment_charge_attempts").select("id, studio_id, currency, created_at, platform_fee_cents, platform_fee_refunded_cents, platform_fee_checked_at")
       .eq("stripe_livemode", live).eq("status", "succeeded").not("platform_fee_cents", "is", null).gte("created_at", from).order("id").range(a, b)),
     all<ChangeRow>("subscriptions", "id", (a, b) => admin.from("hone_subscription_changes").select("id, studio_id, state, plan, monthly_cents:price_minor, currency:price_currency, ends_at, changed_at").order("id").range(a, b)),
     all<PersonRow>("people", "id", (a, b) => admin.rpc("hone_business_people").order("id").range(a, b)),
+    rows<ClosedPersonRow>("people", unread, () => readClosedPeople(admin)),
     all<{ studio_id: string; paid_until: string | null }>("renewal dates", "studio_id", (a, b) => admin.rpc("hone_business_paid_until").order("studio_id").range(a, b)),
     compared(admin, live),
   ]);
@@ -100,11 +103,13 @@ async function realBook(since: number): Promise<Book> {
     costs: money.filter((row) => row.kind === "stripe_fee").map((row): StripeCost => ({ at: iso(row.happened_at), currency: row.currency.toUpperCase(), cents: Number(row.total_cents) })),
     changes: changes.map((row): SubscriptionChange => ({ studioId: row.studio_id, at: iso(row.changed_at), state: row.state, plan: row.plan, monthlyCents: row.monthly_cents, currency: row.currency.toUpperCase(), endsAt: row.ends_at && iso(row.ends_at) })),
     studios: studios.map((s): BookStudio => ({
-      id: s.id, name: s.name, access: accessOf(s), grandfathered: s.kind.key === "grandfathered", trialUntil: s.kind.key === "free_until" ? s.lifecycle.stopsAt : null, country: null, region: null, createdAt: iso(s.createdAt),
-      lastActivityAt: s.lastActivityAt,
+      id: s.id, name: s.name, access: accessOf(s), grandfathered: s.kind.key === "grandfathered", trialUntil: s.kind.key === "free_until" && !closedAs(s.lifecycle) ? s.lifecycle.stopsAt : null, country: null, region: null, createdAt: iso(s.createdAt),
+      lastActivityAt: s.lastActivityAt, ground: groundOf(s, !studioGaps.includes("suspensions")),
       renewsAt: paying.has(s.id) && until.get(s.id) ? iso(until.get(s.id)!) : null, subscription: s.subscription && s.subscription !== "unknown" ? s.subscription.subscription : null,
     })),
-    people: unread.includes("people") ? null : people.map((row): Person => ({ key: row.person, studioId: row.studio_id, role: row.role, joinedAt: iso(row.joined_at), lastUsedAt: row.last_used_at && iso(row.last_used_at) })),
+    people: unread.includes("people") ? null : [...openPeople.map((row) => ({ ...row, last_used_unread: false })), ...closedPeople].map((row): Person => ({
+      key: row.person, studioId: row.studio_id, role: row.role, joinedAt: iso(row.joined_at), lastUsedAt: row.last_used_at && iso(row.last_used_at), ...(row.last_used_unread ? { lastUsedUnread: true as const } : {}),
+    })),
     compared: state,
   };
 }

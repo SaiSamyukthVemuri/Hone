@@ -1,4 +1,5 @@
-import { LIFECYCLES, type LifecycleKey } from "./lifecycle";
+import type { Ground } from "./business/definitions";
+import { closedAs, LIFECYCLES, type LifecycleKey } from "./lifecycle";
 import { knownAmount, type StudioRevenue } from "./business/studio-revenue";
 import { matches, readSort, sortKey, sortStudios, type SortBy } from "./studio-find";
 import type { StudioRecord } from "./studios";
@@ -52,6 +53,8 @@ export function planGroup({ kind, lifecycle, subscription }: Pick<StudioRecord, 
       return !holds ? "unknown" : lifecycle.key === "ended" ? "ended" : "free";
   }
 }
+
+export const groundOf = (studio: Pick<StudioRecord, "kind" | "lifecycle" | "subscription">, closuresRead: boolean): Ground => closedAs(studio.lifecycle) ?? (closuresRead ? planGroup(studio) : "closure_unread");
 
 export type DirectoryQuery = { q: string; status: LifecycleKey | null; plan: PlanGroup | null; seats: PlanName | null; deal: keyof typeof DEALS | null; country: keyof typeof COUNTRIES | null; used: keyof typeof USED | null; setup: keyof typeof SETUP | null; sort: SortBy<DirectorySort>; currency: string; page: number };
 type Params = Record<string, string | string[] | undefined>;

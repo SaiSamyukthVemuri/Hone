@@ -16,7 +16,7 @@ const text = (over: Partial<Props> = {}, params = {}) => {
 describe("Overview", () => {
   it("shows the approved figures from the sample's own rows", () => {
     const html = text();
-    for (const part of ["$5,080", "+12.0% over last period", "$4,400", "62 paying studios of 84, all currencies", "$386", "$412 collected, $26 refunded", "248", "203 active in 30 days", "3.3%", "2 of the 60 studios paying on Dec 1 cancelled.", "December 1–24, 2026"]) expect(html, part).toContain(part);
+    for (const part of ["$5,080", "+12.0% over last period", "$4,400", "62 paying studios of 84, all currencies", "$386", "$412 collected, $26 refunded", "248", "200 active in 30 days", "3.3%", "Studio users counts the people of all 89 studios, also suspended and archived ones.", "count the 84 with a subscription or free access", "2 of the 60 studios paying on Dec 1 cancelled.", "December 1–24, 2026"]) expect(html, part).toContain(part);
   });
   it("each figure opens the page behind it with the same period and currency", () => {
     const html = text({}, { period: "30d", currency: "CAD" });
@@ -64,9 +64,11 @@ describe("Overview", () => {
   });
   it.each(["never", "failed"] as const)("sample off, comparison %s and nothing recorded: no count and no zero", (state) => {
     const html = text({ book: { ...book, mode: "live", entries: [], changes: [], compared: { state, at: null, coversFrom: null } } });
-    for (const part of ["paying studios of", "0 paying", "None yet", "No studio was paying", "Auto-renew", "active in 30 days"]) expect(html, part).not.toContain(part);
+    for (const part of ["paying studios of", "0 paying", "None yet", "No studio was paying", "Auto-renew"]) expect(html, part).not.toContain(part);
     expect(html).not.toMatch(/>\$?0(\.00)?</);
-    expect(html.match(/>Unknown</g)).toHaveLength(4);
+    expect(html.match(/>Unknown</g)).toHaveLength(3);
+    expect(html, "people are read from Hone's own record").toContain("200 active in 30 days");
+    expect(html).toContain("How many have a subscription or free access is not known yet.");
     expect(html).toContain("Unknown. Not confirmed with Stripe yet.");
   });
   it("a verified zero is a zero, and a quiet day says so", () => {

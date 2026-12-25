@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { studioLifecycle, type LifecycleInput } from "@/lib/admin/lifecycle";
+import { freeAccessNote } from "@/lib/admin/studio-page";
 
 const NOW = Date.parse("2026-12-24T12:00:00Z");
 const inDays = (n: number) => new Date(NOW + n * 86_400_000).toISOString();
@@ -25,4 +26,10 @@ describe("studioLifecycle", () => {
     ["the subscription is unread", { subscription: "unknown" }, "unknown", null],
     ["the agreement is unread", { kind: "unreadable" }, "unknown", null],
   ])("%s", (_name, over, key, stopsAt) => expect(state(over)).toEqual({ key, stopsAt }));
+});
+
+it("names the end of free access, and never takes the day of a suspension for it", () => {
+  expect(["ending", "ended", "suspended", "archived"].map((key) => freeAccessNote({ key: key as "ending", stopsAt: "2026-12-25T15:00:00Z" })))
+    .toEqual(["Free access ends Dec 25", "Free access ended Dec 25", "Nothing to renew", "Nothing to renew"]);
+  expect(freeAccessNote({ key: "active", stopsAt: null })).toBe("Nothing to renew");
 });

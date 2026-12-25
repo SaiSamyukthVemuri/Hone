@@ -98,6 +98,11 @@ describe("open time for the next 7 days", () => {
     expect(r.days[1]!.minutes).toBe(120);
   });
 
+  it("answers for any days asked, and says which ones are closed", () => {
+    const r = known(run({ dates: ["2026-11-27", "2026-11-28", "2026-11-30"], blockouts: [{ starts_on: "2026-11-30", ends_on: "2026-11-30" }], reservations: [held("2026-11-27", "09:00", "17:00")] }));
+    expect(r.days.map((d) => [d.date, d.minutes, d.works])).toEqual([["2026-11-27", 0, true], ["2026-11-28", 0, false], ["2026-11-30", 0, false]]);
+  });
+
   it("a closed day and the weekend have none", () => {
     expect(known(run({ blockouts: [{ starts_on: "2026-11-20", ends_on: "2026-11-23" }] })).days.map((d) => d.minutes)).toEqual([240, 0, 0, 0, 0, 480, 480]);
   });

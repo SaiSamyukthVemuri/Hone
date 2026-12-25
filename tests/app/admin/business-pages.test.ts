@@ -68,12 +68,18 @@ describe.each(Object.keys(pages) as (keyof typeof pages)[])("%s", (name) => {
 });
 
 describe.each(["never", "failed"] as const)("sample off, comparison with Stripe: %s, and nothing recorded", (state) => {
-  const said: Record<keyof typeof pages, string[]> = {
+  const said: Record<Exclude<keyof typeof pages, "users">, string[]> = {
     revenue: ["No transactions in this period", "No net collections", "0 paying on", "$0"], subscriptions: ["0 paying", "No paying studios", "None", "No studio paid at the start", "No studios under", "0 joined", "0 studios"],
-    taxes: ["No tax was collected", "None open", "has been reviewed", "$0"], users: ["0 studios", "No studios here", "0 active"],
+    taxes: ["No tax was collected", "None open", "has been reviewed", "$0"],
   };
   const empty = (compared: Book["compared"]) => Object.assign(H, { book: live({ entries: [], changes: [], costs: [], studios: [], compared }), sample: null, reviews: { invoices: [], registrations: [], sample: false }, answers: { hone_studio_card_volume: [{ currency: "USD", payments: 1, cents: 100, studios: 1 }] } });
-  it.each(Object.keys(pages) as (keyof typeof pages)[])("%s says unknown, never zero and never done", async (name) => {
+  it("Studio users needs no comparison: people and studios are Hone's own record", async () => {
+    Object.assign(H, { book: live({ changes: [], compared: { state, at: null, coversFrom: null } }), sample: null });
+    const { text } = await show("users");
+    has(text, ["89 studios", "248", "200 active in 30 days"]);
+    expect(text).toContain("No payment on record");
+  });
+  it.each(Object.keys(said) as (keyof typeof said)[])("%s says unknown, never zero and never done", async (name) => {
     empty({ state, at: null, coversFrom: null });
     const { text } = await show(name);
     expect(text).toContain("Not confirmed with Stripe yet");
@@ -182,9 +188,17 @@ describe("Taxes", () => {
 describe("Studio users", () => {
   it("counts people by role and studios by use, without a name or an address", async () => {
     const { text, doc } = await show("users");
-    has(text, ["248", "203 active in 30 days", "Owners", "110", "54"]);
-    expect(doc.querySelectorAll('#studios nav[aria-label="Studios"] a')).toHaveLength(6);
+    has(text, ["248", "200 active in 30 days", "Owners"]);
+    const tabs = [...doc.querySelectorAll('#studios nav[aria-label="Studios"] a')].map((a) => a.textContent!);
+    expect(tabs).toEqual(["All89", "Paid62", "Complimentary16", "Legacy0", "Inactive6", "None of these5", "Used in 30 days78", "New4"]);
+    has(text, ["with no subscription and no accepted agreement", "Studio users counts the people of all 89 studios, also suspended and archived ones. Overview and Subscriptions count the 84 with a subscription or free access"]);
     expect(text).not.toContain("@");
+  });
+  it("shows what a group means when it is chosen, and says why a studio fits no group", async () => {
+    const { text, doc } = await show("users", { show: "other" });
+    expect(doc.querySelector('#studios nav a[aria-current="true"]')!.textContent).toBe("None of these5");
+    has(text, ["The row says which.", "Billing paused", "Payment more than 7 days late"]);
+    has((await show("users", { show: "paid" })).text, ["A studio that pays stays in Paid", "With a failed payment it counts for seven days."]);
   });
 });
 

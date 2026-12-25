@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { directoryHref, directoryQuery, findStudios, PAGE_SIZE, planGroup } from "@/lib/admin/studio-directory";
+import { directoryHref, directoryQuery, findStudios, groundOf, PAGE_SIZE, planGroup } from "@/lib/admin/studio-directory";
 import type { LifecycleKey } from "@/lib/admin/lifecycle";
 import type { StudioRevenue } from "@/lib/admin/business/studio-revenue";
 import type { StudioRecord } from "@/lib/admin/studios";
@@ -14,6 +14,12 @@ const found = (params: Record<string, string>) => findStudios(studios, directory
 
 const group = (kind: StudioRecord["kind"]["key"], lifecycle: LifecycleKey = "active") =>
   planGroup(record({ kind: { key: kind, label: "", tone: "neutral", detail: null }, lifecycle: { key: lifecycle, stopsAt: null } }));
+
+it("a closed studio is closed whatever its plan, and an unread closure is never an open studio", () => {
+  const free = { key: "complimentary" as const, label: "", tone: "neutral" as const, detail: null };
+  const ground = (lifecycle: LifecycleKey, read = true) => groundOf(record({ kind: free, lifecycle: { key: lifecycle, stopsAt: null } }), read);
+  expect([ground("active"), ground("suspended"), ground("archived"), ground("unknown", false)]).toEqual(["free", "suspended", "archived", "closure_unread"]);
+});
 
 describe("the studio directory", () => {
   it("finds by name, booking address, owner and email, with every word", () => {

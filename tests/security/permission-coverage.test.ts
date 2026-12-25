@@ -139,6 +139,7 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
     // feed the staff helper and a receptionist still cannot pass it.
     // The operator's Studios list also reads active receptionist memberships to
     // aggregate account sign-ins. That read is behind the platform-admin gate.
+    // lib/admin/business/closed-people.ts counts the people of suspended studios for the operator, behind the same gate. It authorizes nobody.
     // lib/admin/studio-page-reads.ts lists one studio's front desk by name for the operator, behind the same gate. It authorizes nobody.
     // lib/subscriptions/gate-account.ts (HON-70, Sam 6 Dec 2026) reads the signed-in user's OWN receptionist rows on the user-session client (the
     // self-select policy) only to keep a receptionist away from owner signup and payment: it can only REFUSE the paid-signup form and Checkout,
@@ -148,6 +149,7 @@ describe("a receptionist cannot pass the staff helper (what 'staff' rests on)", 
     expect([...out].sort()).toEqual([
       "app/(app)/settings/team/actions.ts",
       "app/(app)/settings/team/page.tsx",
+      "lib/admin/business/closed-people.ts",
       "lib/admin/staff-sign-in.ts",
       "lib/admin/studio-list-sign-in.ts",
       "lib/admin/studio-page-reads.ts",
