@@ -60,6 +60,17 @@ The monthly worksheet is a plain CSV billing worksheet. It is **not** an Office 
 
 Made-up practices for Kappa: `scripts/ops/insurance-test-studios.sql`. Browser test: `e2e/insurance.spec.ts`.
 
+## What a live connection still needs
+
+The code side is one new file that fills the types in `clearinghouse/types.ts`. Everything it reports goes through the same commands a person uses. What is missing is not code:
+
+1. **The owner picks a clearinghouse and signs its agreement**, a business associate agreement included. The comparison of 24 December 2026 recommends Stedi (82 of 100), then Claim.MD (67) and Office Ally (54), read from public pages only.
+2. **HON-85 is settled**: where US health records are kept, for how long, and who can read them.
+3. **An insurer's written yes** that it accepts this procedure from this studio and this kind of provider.
+4. **Each studio is enrolled** with each insurer for claims and for payment statements.
+5. **A real test account** passes: one claim, one rejection, one denial, one part payment and one repeated payment statement, compared with what the made-up insurer does.
+6. **A server-only place for the key**, a signed webhook or a scheduled read, and a list of messages that matched no claim.
+
 ## Not claimed
 
 Hone is not verified as HIPAA compliant. Use made-up records until HON-85 is settled.
