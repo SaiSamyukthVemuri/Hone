@@ -254,6 +254,20 @@ studios that have no approved number of their own. It is enabled per studio:
   needs its own approved number.
 - **An approved per-studio sender always wins** (toll-free or 10DLC, US or Canada); it is never subject to either list.
 - **Notification only:** an inbound reply other than STOP, START or HELP is dropped, as before.
+- **What changes for a studio on the older account with this release** (owner condition, 25 Dec 2026: messaging there stays as it is):
+
+  | | Change | Who decided |
+  |---|---|---|
+  | a | None. Opt-out words, HELP and the answers are the ones of today (`lib/sms/inbound-word.ts`): STOP, STOPALL, UNSUBSCRIBE, CANCEL, END or QUIT alone. The wider words and plain requests count only on a studio's own account. | Owner condition, 25 Dec 2026; widening it later is open |
+  | b | A waitlist invitation is not texted in quiet hours; it goes by email only. | Owner, 13 Dec 2026 |
+  | c | The shared number texts Canadian phones only. | Owner, 13 Dec 2026 |
+  | d | A text needs a consent in the ledger. `0409` copies the existing ones; consents the old application takes between the apply and the deploy are copied by the gap step (§6). | Part of the release; count before and after |
+  | e | None while `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL` is empty. From a day set there, STOP and START work per number. | A later decision of its own |
+  | f | None on release day. Texts use a texting name only after the studio confirmed one; `0429` starts that table empty. | Part of the release |
+
+  The account whose key signed the text picks the rule, so a failed read cannot pick the wrong one. If the older account signs and the
+  owner of the receiving number cannot be read, Hone gives no answer, as today, and still records a wider opt-out, so that nothing the
+  person refused is sent. If a studio's own key cannot be read, the text is answered 503 and read again later (`sms-account-suspension.md`).
 - **Until the day in `HONE_SMS_SHARED_NUMBER_HOLD_UNTIL`, today's rules stay on for the shared number** (`lib/sms/shared-number-hold.ts`; unset keeps
   them on). A STOP to it stops texts to that phone from every studio for good: it is recorded with no sender, and no START lifts it, also
   after that day. A START to it changes nothing and gets no answer. A STOP to a studio's own number is recorded for the shared number too,

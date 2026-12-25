@@ -13,6 +13,8 @@ import {
   startWaitlistResumedReply,
 } from "@/lib/sms/appointment-sms-copy";
 const h = vi.hoisted(() => ({
+  newAccount: true,
+  numberOwner: "same" as "same" | "different" | "unreadable",
   validSignature: true,
   wrongStudio: false,
   remindersOff: false,
@@ -56,6 +58,14 @@ vi.mock("@/lib/sms/studio-allowlist", async (importOriginal) => {
 vi.mock("@/lib/sms/twilio", async (importOriginal) => {
   const real = await importOriginal<typeof import("@/lib/sms/twilio")>();
   return { ...real, validateTwilioFormRequest: () => h.validSignature };
+});
+vi.mock("@/lib/sms/webhook-account", async (importOriginal) => {
+  const real = await importOriginal<typeof import("@/lib/sms/webhook-account")>();
+  const webhookSigner: typeof real.webhookSigner = async (post) => {
+    const signer = await real.webhookSigner(post);
+    return signer.ok && h.newAccount ? { ...signer, account: { owner: "hone", accountSid: `AC${"5".repeat(32)}` } } : signer;
+  };
+  return { ...real, webhookSigner, webhookNumberOwner: async () => h.numberOwner };
 });
 vi.mock("@/lib/ops/alerts", () => ({
   recordOpsAlert: (input: Record<string, unknown>) => {
@@ -226,6 +236,8 @@ const say = (Body: string, MessageSid = "SM1") =>
   );
 beforeEach(() => {
   process.env.TWILIO_AUTH_TOKEN = "token";
+  h.newAccount = true;
+  h.numberOwner = "same";
   h.notAllowlisted = new Set();
   h.validSignature = true;
   h.wrongStudio = false;
@@ -471,7 +483,41 @@ describe("row stamps follow the ledger STOP (Willow 3)", () => {
     expect((await say("STOP")).status).toBe(500);
   });
 });
-describe("free-text opt-outs get Hone's own confirmation; keywords do not (Willow 4)", () => {
+describe("opt-out words follow the account that signed the text", () => {
+  const TODAYS_WORDS = ["STOP", "stop", " Stop ", "STOPALL", "UNSUBSCRIBE", "CANCEL", "END", "QUIT"];
+  const WIDER = ["STOP!", "Stop.", "OPTOUT", "revoke", "please stop", "Stop texting me", "don't text me", "opt out"];
+  const answer = async (body: string) => {
+    h.keywordArgs = [];
+    h.stamps = [];
+    h.clients = [{ id: "c1", studio_id: "s1", phone: FROM, sms_opted_out_at: null }];
+    const res = await say(body);
+    return { status: res.status, says: /<Message>/.test(await res.text()), recorded: h.keywordArgs.length, stamped: h.stamps.length };
+  };
+  it.each(TODAYS_WORDS)("'%s' stops on both accounts, without an answer from Hone", async (body) => {
+    for (const newAccount of [false, true]) {
+      h.newAccount = newAccount;
+      expect(await answer(body)).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
+    }
+  });
+  it.each(WIDER)("'%s' stops on a new account; on the older one it counts for nothing, as in production today", async (body) => {
+    expect(await answer(body)).toMatchObject({ status: 200, recorded: 1, stamped: 1 });
+    h.newAccount = false;
+    expect(await answer(body)).toEqual({ status: 200, says: false, recorded: 0, stamped: 0 });
+  });
+  it.each(["unreadable", "different"] as const)("older account, number owner %s: a wider word is not answered, as today, but nothing more is sent to that person", async (owner) => {
+    h.newAccount = false;
+    h.numberOwner = owner;
+    for (const body of WIDER) expect(await answer(body), body).toEqual({ status: 200, says: false, recorded: 1, stamped: 1 });
+    expect(await answer("thanks")).toMatchObject({ recorded: 0, stamped: 0 });
+  });
+  it("HELP with a full stop is answered on a new account only", async () => {
+    expect((await answer("Help.")).says).toBe(true);
+    h.newAccount = false;
+    expect((await answer("Help.")).says).toBe(false);
+    expect((await answer("help")).says).toBe(true);
+  });
+});
+describe("free-text opt-outs get Hone's own confirmation; keywords do not", () => {
   it("'stop texting me' on a known sender with no legacy STOP: the 'Reply START' line", async () => {
     const xml = await (await say("stop texting me")).text();
     expect(xml).toContain(`<Message>${freeTextStopReply("(604) 555-0100")}</Message>`);
@@ -744,11 +790,10 @@ describe("before the shared number's set day (no day set)", () => {
     expect((await sayTo(OWN, "START")).status).toBe(200);
     expect(written()).toEqual([["start", OWN, "SM1"]]);
   });
-  it("a plain request to stop on the shared number is answered with the email line, never with 'Reply START'", async () => {
-    h.keywords = [{ sender: null, last_stop_at: "2026-12-05T10:00:00Z", last_start_at: null }];
-    const xml = await (await sayTo(TO, "Stop texting me")).text();
-    expect(xml).toContain(FREE_TEXT_STOP_EMAIL_REPLY);
-    expect(xml).not.toContain("Reply START");
+  it("a plain request to stop on the shared number gets no answer and is not counted, as in production today", async () => {
+    h.newAccount = false;
+    expect(await (await sayTo(TO, "Stop texting me")).text()).not.toContain("<Message>");
+    expect(h.keywordArgs).toEqual([]);
   });
 });
 

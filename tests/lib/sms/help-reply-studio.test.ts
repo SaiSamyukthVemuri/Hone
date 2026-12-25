@@ -72,7 +72,7 @@ describe("which studio a HELP reply names", () => {
   it("the route builds the reply from the number texted and falls back to the reply naming no studio", async () => {
     const { readFileSync } = await import("node:fs");
     const route = readFileSync("app/api/twilio/inbound-sms/route.ts", "utf8");
-    const help = route.slice(route.indexOf("if (isHelpKeyword(body))"), route.indexOf("if (isStartKeyword(body))"));
+    const help = route.slice(route.indexOf('if (word === "help")'), route.indexOf('if (word === "start")'));
     expect(help).toContain('studio = owner !== "same" ? null : await resolveHelpReplyStudio(createAdminClient(), to);');
   });
 });

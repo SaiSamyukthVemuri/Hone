@@ -4,10 +4,6 @@ import { readWaitlistStartOutcome } from "@/lib/sms/start-reply-waitlist";
 import { formatSmsSenderNumber } from "@/lib/sms/sender-display";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import {
-  isHelpKeyword,
-  isOptOutKeyword,
-  isStartKeyword,
-  isStopKeyword,
   maskedPhone,
   normalizePhoneForMatch,
 } from "@/lib/sms/twilio";
@@ -49,6 +45,7 @@ import { recordOpsAlert } from "@/lib/ops/alerts";
 import { startHasNoEffectYet } from "@/lib/sms/shared-number-hold";
 import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
 import type { TwilioAccount } from "@/lib/sms/twilio-account";
+import { inboundWord, wordForAccount } from "@/lib/sms/inbound-word";
 import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
 
@@ -165,11 +162,12 @@ export async function POST(req: Request): Promise<Response> {
 
   // Security: a number on the other account names no studio and accepts no START; a STOP always counts.
   const receiver = normalizePhoneForSms(to);
-  const owner = isHelpKeyword(body) || isStartKeyword(body) || isStopKeyword(body) ? await numberOwner(receiver, account) : "same";
+  const owner = inboundWord(body) === null ? "same" : await numberOwner(receiver, account);
+  const word = wordForAccount(body, account, owner);
   const crossed = owner === "different";
   if (crossed) await alertCrossedNumber(account, messageSid);
 
-  if (isHelpKeyword(body)) {
+  if (word === "help") {
     logEvent("twilio_inbound_help", { messageSid });
     if (account.owner === "legacy") return twimlResponse(messageTwiml(OLDER_ACCOUNT_HELP_REPLY));
     let studio: Awaited<ReturnType<typeof resolveHelpReplyStudio>> = null;
@@ -181,7 +179,7 @@ export async function POST(req: Request): Promise<Response> {
     return twimlResponse(messageTwiml(studio ? appointmentSmsHelpReply(studio) : APPOINTMENT_SMS_HELP_REPLY));
   }
 
-  if (isStartKeyword(body)) {
+  if (word === "start") {
     if (crossed) return twimlResponse(EMPTY_TWIML);
     if (startHasNoEffectYet(to)) {
       logEvent("twilio_inbound_start_shared_hold", { messageSid });
@@ -242,11 +240,11 @@ export async function POST(req: Request): Promise<Response> {
     return twimlResponse(text === null ? EMPTY_TWIML : messageTwiml(text));
   }
 
-  if (!isStopKeyword(body)) {
+  if (word === null) {
     logEvent("twilio_inbound_non_stop", { messageSid });
     return twimlResponse(EMPTY_TWIML);
   }
-  const freeText = !isOptOutKeyword(body);
+  const freeText = word === "plain_stop";
   let stopDoneTwiml = EMPTY_TWIML;
 
   const fromDigits = normalizePhoneForMatch(from);

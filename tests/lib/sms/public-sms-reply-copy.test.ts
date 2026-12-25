@@ -138,6 +138,7 @@ describe("each public page prints the constants and none of the stale claims", (
   it("/sms-terms and /sms-consent print every opt-out, reply and START line", () => {
     for (const f of ["app/sms-terms/page.tsx", "app/sms-consent/page.tsx"]) {
       const src = read(f);
+      expect(src, f).toMatch(/PUBLIC_SMS_OPT_OUT_LINES,\s+SHARED_NUMBER_OPT_OUT_LINE/);
       for (const c of ["PUBLIC_SMS_OPT_OUT_LINES", "PUBLIC_SMS_OPT_OUT_REPLY_LINES", "PUBLIC_SMS_START_LINES"]) expect(src, `${f} ${c}`).toContain(c);
     }
     expect(read("app/sms-terms/page.tsx")).toContain("{PUBLIC_SMS_HELP_LINE}");

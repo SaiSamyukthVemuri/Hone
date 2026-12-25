@@ -19,6 +19,7 @@ import {
   APPOINTMENT_SMS_PROGRAM_NAME,
   APPOINTMENT_SMS_SUPPORT_EMAIL,
   PUBLIC_SMS_OPT_OUT_LINES,
+  SHARED_NUMBER_OPT_OUT_LINE,
   PUBLIC_SMS_OPT_OUT_REPLY_LINES,
   PUBLIC_SMS_OPT_OUT_WORDS,
   PUBLIC_SMS_SHARED_NUMBER_LINE,
@@ -283,7 +284,7 @@ export default function SmsConsentPage() {
         where HELP reaches Hone.
       </P>
       <H3 id="reply-stop">A person replies {PUBLIC_SMS_OPT_OUT_WORDS}, or a plain request to stop</H3>
-      {[...PUBLIC_SMS_OPT_OUT_LINES, sharedNumberStopException(), PUBLIC_SMS_EMAIL_CONTINUES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES].map((line) => (
+      {[...PUBLIC_SMS_OPT_OUT_LINES, SHARED_NUMBER_OPT_OUT_LINE, sharedNumberStopException(), PUBLIC_SMS_EMAIL_CONTINUES, ...PUBLIC_SMS_OPT_OUT_REPLY_LINES].map((line) => (
         <P key={line}>{line}</P>
       ))}
       <H3 id="reply-start">A person replies {PUBLIC_SMS_START_WORDS}</H3>

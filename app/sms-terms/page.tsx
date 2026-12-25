@@ -11,6 +11,7 @@ import {
   PUBLIC_SMS_EMAIL_CONTINUES,
   PUBLIC_SMS_HELP_LINE,
   PUBLIC_SMS_OPT_OUT_LINES,
+  SHARED_NUMBER_OPT_OUT_LINE,
   PUBLIC_SMS_SHARED_NUMBER_LINE,
   PUBLIC_SMS_OPT_OUT_REPLY_LINES,
   PUBLIC_SMS_START_LINES,
@@ -73,6 +74,7 @@ export default function SmsTermsPage() {
         <li>{PUBLIC_SMS_HELP_LINE}</li>
         {[
           ...PUBLIC_SMS_OPT_OUT_LINES,
+          SHARED_NUMBER_OPT_OUT_LINE,
           sharedNumberStopException(),
           PUBLIC_SMS_EMAIL_CONTINUES,
           ...PUBLIC_SMS_OPT_OUT_REPLY_LINES,
