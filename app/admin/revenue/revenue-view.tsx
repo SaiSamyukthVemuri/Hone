@@ -137,7 +137,7 @@ function Transactions({ list, all, query, filters, view, href, book, failed }: {
         <SearchBox action="/admin/revenue#transactions" value={query.q} placeholder="Find a studio or invoice" kept={kept} className="w-full sm:w-[17.125rem]" />
       </div>
       {failed ? <p className="border-t border-line py-5 text-fg-muted">The transactions could not be read.</p> : list.length === 0 ? <p className="border-t border-line py-5 text-fg-muted">{all === 0 ? "No transactions in this period and currency." : "Nothing fits this search."}</p> : (
-        <div className="overflow-x-auto border-t border-line">
+        <div role="region" aria-label="Transactions table" tabIndex={0} className={cx("overflow-x-auto border-t border-line", FOCUS_RING)}>
           <table className={TABLE}>
             <thead><tr>{["Date", "Studio", "Type"].map((h) => <th key={h} scope="col" className={TH}>{h}</th>)}{["Total with tax", "Tax", "Hone revenue"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}<th scope="col" className={TH}>Record</th></tr></thead>
             <tbody>

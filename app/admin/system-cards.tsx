@@ -60,7 +60,7 @@ export function ReminderSchedulerCard({ status }: { status: ReminderSchedulerSta
       </div>
       <dl className="mt-3 grid gap-1 text-sm">
         <div className="flex flex-wrap gap-x-2">
-          <dt className="opacity-70">Last successful run:</dt>
+          <dt>Last successful run:</dt>
           <dd>
             {status.lastSuccessAt ? (
               <FormattedDateTime iso={status.lastSuccessAt} />
@@ -71,14 +71,14 @@ export function ReminderSchedulerCard({ status }: { status: ReminderSchedulerSta
           </dd>
         </div>
         <div className="flex flex-wrap gap-x-2">
-          <dt className="opacity-70">Expected cadence:</dt>
+          <dt>Expected cadence:</dt>
           <dd>
             every {status.cadenceMinutes} minutes: external scheduler
             (cron-job.org) required
           </dd>
         </div>
         <div className="flex flex-wrap gap-x-2">
-          <dt className="opacity-70">Observed cadence:</dt>
+          <dt>Observed cadence:</dt>
           <dd>
             {status.observedIntervalMinutes != null ? (
               <>
@@ -90,7 +90,7 @@ export function ReminderSchedulerCard({ status }: { status: ReminderSchedulerSta
           </dd>
         </div>
         <div className="flex flex-wrap gap-x-2">
-          <dt className="opacity-70">Health thresholds:</dt>
+          <dt>Health thresholds:</dt>
           <dd>
             degraded over {status.degradedAfterMinutes} min, stale over{" "}
             {status.staleAfterMinutes} min

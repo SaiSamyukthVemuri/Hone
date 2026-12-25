@@ -55,7 +55,7 @@ export function StudioView({ page, control, children }: { page: StudioPage; cont
           </ul>
         </section>
         <section id="review" aria-label={open ? CONTROLS[open].title : "About this studio"} className="min-w-0 rounded-lg border border-line bg-surface px-4 pb-[1.375rem] pt-[1.4375rem] sm:px-6 xl:h-full">
-          {open ? <ControlPanel key={open + (page.closure?.id ?? "") + (page.pause?.state ?? "") + (page.deletion?.state ?? "")} page={page} control={open} closeHref={here} /> : <About page={page} />}
+          {open ? <ControlPanel key={open} page={page} control={open} closeHref={here} /> : <About page={page} />}
         </section>
       </div>
       <div className="mt-[1.375rem] grid gap-4 xl:grid-cols-2">

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState, type ReactNode } from "react";
+import { Fragment, startTransition, useActionState, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { signOut } from "@/app/(app)/dashboard/actions";
 import { actionClass, FIELD, Tag } from "@/components/admin/kit";
@@ -12,7 +12,7 @@ import {
 } from "./control-actions";
 
 type Action = (before: ControlState, form: FormData) => Promise<ControlState>;
-type Props = { page: StudioPage; closeHref: string };
+type Props = { page: StudioPage; closeHref: string; act: (action: Action) => Action };
 const LABEL = "block text-[0.9375rem] font-bold leading-6";
 const HINT = "text-sm leading-6 text-fg-muted";
 const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Toronto", month: "long", day: "numeric", year: "numeric" });
@@ -61,9 +61,8 @@ function SignInAgain({ state }: { state: ControlState }) {
   return state?.signIn ? <form action={signOut} className="mt-3"><button type="submit" className={actionClass("light")}>Sign out now</button></form> : null;
 }
 
-function Form({ action, page, closeHref, name = false, label, busy, danger, disabled, children }: Props & { action: Action; name?: boolean; label: string; busy: string; danger?: boolean; disabled?: boolean; children?: ReactNode }) {
-  const [state, run, pending] = useActionState<ControlState, FormData>(action, null);
-  if (state?.ok) return <Finished message={state.message} closeHref={closeHref} />;
+function Form({ action, act, page, closeHref, name = false, label, busy, danger, disabled, children }: Props & { action: Action; name?: boolean; label: string; busy: string; danger?: boolean; disabled?: boolean; children?: ReactNode }) {
+  const [state, run, pending] = useActionState<ControlState, FormData>(act(action), null);
   return <>
     <form action={run} className="grid gap-4">
       <Asked page={page} name={name} said={state}>{children}</Asked>
@@ -74,18 +73,13 @@ function Form({ action, page, closeHref, name = false, label, busy, danger, disa
   </>;
 }
 
-const Finished = ({ message, closeHref }: { message: string; closeHref: string }) => (
-  <div className="grid gap-4"><p role="status" className="text-[0.9375rem] leading-6 text-success-fg">{message}</p><Link href={closeHref} scroll={false} className={cx(actionClass("light"), "w-fit")}>Close</Link></div>
-);
-
 function Close({ kind, ...props }: Props & { kind: "suspended" | "archived" }) {
-  const { page, closeHref } = props;
+  const { page, closeHref, act } = props;
   const [billing, setBilling] = useState(page.impact?.subscriptionRuns ? "" : "none");
   const [asking, setAsking] = useState(false);
-  const [state, run, pending] = useActionState<ControlState, FormData>(closeStudioAction, null);
+  const [state, run, pending] = useActionState<ControlState, FormData>(act(closeStudioAction), null);
   const archive = kind === "archived";
   const verb = archive ? "Archive" : "Suspend";
-  if (state?.ok) return <Shell tag="Done" title={`${page.name} is ${kind}`}><Finished message={state.message} closeHref={closeHref} /></Shell>;
   if (!page.impact) return <Shell tag="Review only" title={`${verb} ${page.name}?`}><p role="alert" className="text-sm text-danger-fg">What this would touch could not be read. Load the page again before you decide.</p></Shell>;
   const { appointments, reminders, subscriptionRuns, unpaidInvoices, clients } = page.impact;
   const pausable = page.canPause && !page.pause;
@@ -217,9 +211,8 @@ function Deletion(props: Props) {
   );
 }
 
-function Decide({ page, closeHref, request, decisions }: Props & { request: string; decisions: [string, string][] }) {
-  const [state, run, pending] = useActionState<ControlState, FormData>(decideDeletionAction, null);
-  if (state?.ok) return <Finished message={state.message} closeHref={closeHref} />;
+function Decide({ page, act, request, decisions }: Props & { request: string; decisions: [string, string][] }) {
+  const [state, run, pending] = useActionState<ControlState, FormData>(act(decideDeletionAction), null);
   return <>
     <form action={run} className="grid gap-4">
       <input type="hidden" name="request" value={request} /><Asked page={page} name={false} said={state} /><Said state={state} />
@@ -229,7 +222,22 @@ function Decide({ page, closeHref, request, decisions }: Props & { request: stri
   </>;
 }
 
-export function ControlPanel({ control, ...props }: Props & { control: Exclude<ControlKey, "offer"> }) {
+type Control = Exclude<ControlKey, "offer">;
+// Constraint: a success turns the panel into the next step, so its answer is kept above that part.
+export function ControlPanel({ control, page, closeHref }: Omit<Props, "act"> & { control: Control }) {
+  const [said, setSaid] = useState({ message: "", times: 0 });
+  const act = (action: Action): Action => async (before, form) => {
+    const state = await action(before, form);
+    startTransition(() => setSaid((last) => (state?.ok ? { message: state.message, times: last.times + 1 } : { ...last, message: "" })));
+    return state;
+  };
+  return <>
+    <p role="status" className="mb-4 rounded-md bg-success-surface px-3.5 py-2.5 text-[0.9375rem] leading-6 text-success-fg empty:hidden">{said.message}</p>
+    <Fragment key={[said.times, page.closure?.id, page.pause?.state, page.deletion?.state].join()}><Panel control={control} page={page} closeHref={closeHref} act={act} /></Fragment>
+  </>;
+}
+
+function Panel({ control, ...props }: Props & { control: Control }) {
   const { closure } = props.page;
   switch (control) {
     case "suspend": return closure ? <Closed {...props} /> : <Close {...props} kind="suspended" />;

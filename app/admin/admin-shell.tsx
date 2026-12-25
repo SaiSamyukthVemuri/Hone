@@ -39,12 +39,12 @@ export function AdminShell({ place, aside, name, email, newStudio, badge, foot, 
         </div>
       </header>
       <div className="min-w-0 px-4 pb-10 md:px-8 lg:px-[2.5625rem]">
-        <div className="admin-mono mx-auto flex max-w-[76rem] flex-wrap items-center gap-x-7 gap-y-1 border-b-2 border-fg/70 pb-2 pt-4 text-xs uppercase leading-5 text-fg-muted lg:pt-[1.4375rem]">
+        <section aria-label="This site" className="admin-mono mx-auto flex max-w-[76rem] flex-wrap items-center gap-x-7 gap-y-1 border-b-2 border-fg/70 pb-2 pt-4 text-xs uppercase leading-5 text-fg-muted lg:pt-[1.4375rem]">
           <span aria-hidden="true" className="-mr-3.5 flex">{SQUARES.map((color) => <span key={color} className="size-[0.8125rem]" style={{ backgroundColor: color }} />)}</span>
           <span>Hone admin</span>
           {place ? <><span aria-hidden="true">/</span><span className="font-bold text-fg">{place}</span></> : null}
           {aside ? <div className="ml-auto">{aside}</div> : null}
-        </div>
+        </section>
         <main id="admin-main" className="mx-auto w-full min-w-0 max-w-[76rem] pt-4">
           {children}
         </main>

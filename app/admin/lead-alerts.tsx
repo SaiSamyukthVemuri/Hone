@@ -269,10 +269,10 @@ export function LeadAlertsCard({
         </p>
       ) : (
         <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          <div className="flex gap-2"><dt className="opacity-70">Waiting</dt><dd className="tabular-nums">{view.counts.pending}</dd></div>
-          <div className="flex gap-2"><dt className="opacity-70">Sending</dt><dd className="tabular-nums">{view.counts.sending}</dd></div>
-          <div className="flex gap-2"><dt className="opacity-70">Failed</dt><dd className="tabular-nums">{view.counts.failed}</dd></div>
-          <div className="flex gap-2"><dt className="opacity-70">Accepted</dt><dd className="tabular-nums">{view.counts.accepted}</dd></div>
+          <div className="flex gap-2"><dt>Waiting</dt><dd className="tabular-nums">{view.counts.pending}</dd></div>
+          <div className="flex gap-2"><dt>Sending</dt><dd className="tabular-nums">{view.counts.sending}</dd></div>
+          <div className="flex gap-2"><dt>Failed</dt><dd className="tabular-nums">{view.counts.failed}</dd></div>
+          <div className="flex gap-2"><dt>Accepted</dt><dd className="tabular-nums">{view.counts.accepted}</dd></div>
         </dl>
       )}
       {retryNotice && (

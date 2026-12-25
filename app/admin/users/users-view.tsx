@@ -42,7 +42,7 @@ export function UsersView({ book, sampleMissing, filters, query, controls, compa
           <SearchBox action="/admin/users#studios" value={query.q} placeholder="Find a studio" className="mb-2 w-full sm:w-[17.125rem]" kept={Object.fromEntries(new URLSearchParams(filterQuery(filters, { show })))} />
         </div>
         {!book.people ? <p className="py-6 text-[0.9375rem] text-fg-muted">The people in studios could not be read.</p> : list.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{query.q ? "No studio here has this name." : "No studios here."}</p> : (
-          <div className="overflow-x-auto">
+          <div role="region" aria-label="Studios table" tabIndex={0} className={cx("overflow-x-auto", FOCUS_RING)}>
             <table className={cx(TABLE, "min-w-[46rem]")}>
               <thead><tr><th scope="col" className={TH}>Studio</th><th scope="col" className={TH}>Access</th>{[...Object.values(ROLE), "Active"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}<th scope="col" className={cx(TH, "pl-8")}>Last used</th></tr></thead>
               <tbody>{list.slice((page - 1) * PAGE_ROWS, page * PAGE_ROWS).map((s) => (
