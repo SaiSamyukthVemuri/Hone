@@ -70,6 +70,7 @@ const SENDER_NOT_PART_OF_A_VISIT: Record<string, string> = {
   "lib/email/send-welcome.ts deliverWelcomeEmail": "goes to a new studio owner",
   "lib/ops/alert-email.ts notifyCriticalOpsAlert": "goes to the Hone team",
   "lib/legal/terms-notice-server.ts strictTransport": "goes to the studio owner about new Hone terms",
+  "lib/subscriptions/send-notices.ts sendDueNotices": "goes to the studio owner about their Hone subscription",
   "lib/platform-alerts/signup-alert.ts sendOne": "goes to the Hone team",
   "lib/platform-leads/alert-delivery.ts cancellableTransport": "goes to the Hone team",
   "lib/portal/magic-link.ts issuePortalMagicLink": "a sign-in link the client asks for",
