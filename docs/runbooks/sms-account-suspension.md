@@ -311,6 +311,11 @@ Three limits of this. A text can still leave in the seconds before the mark is s
 reached at all, a STOP is found only by the reading four times a day. An account whose texts cannot be read stays closed for sending until
 they can, and `sms_inbound_not_recovered` says so.
 
+- **`texts_held_unchecked`** (warning, once a day for each account): the studio wanted to send a text while it was held back. The sending raises
+  it, not the job, so it also comes when the job does not run. If it comes for longer than a few minutes, look at the cron log of
+  `/api/cron/sms-inbound-recovery`. The test site runs no scheduled jobs: there somebody has to call that address with its secret, or the
+  studio stays silent.
+
 - **`sms_inbound_recovered`** (warning): that happened, and nothing is left to do. `recovered` is the number of STOP texts recorded,
   `starts_left` the number of START texts without effect. If it comes often, look at Twilio's status page.
 - **A client says they texted START and still gets nothing:** if a STOP was being recovered in the same seconds, it was recorded last. The

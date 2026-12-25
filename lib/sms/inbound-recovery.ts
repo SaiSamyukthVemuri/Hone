@@ -129,7 +129,7 @@ async function tell(due: Due, result: Recovery): Promise<void> {
       ...about,
       severity: "critical",
       event: "sms_inbound_not_recovered",
-      message: "Texts to a studio's number could not be checked, and Twilio's list of them cannot be read or recorded. A STOP may be waiting. Hone tries again every five minutes (sms-account-suspension runbook, section 11).",
+      message: "Texts to a studio's number could not be checked, and Twilio's list of them cannot be read or recorded. A STOP may be waiting, so the studio sends no texts until then; emails go on. Hone tries again every five minutes (sms-account-suspension runbook, section 11).",
       safeDetails: {},
       dedupeKey: `${due.accountSid}:${new Date().toISOString().slice(0, 10)}`,
     });

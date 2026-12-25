@@ -26,6 +26,7 @@ const NOTICES: Readonly<Record<string, Notice>> = {
   studio_month_alert: { severity: "warning", event: "texting_limit_near", every: "studio_month", message: "A studio's texting cost this month passed the first limit. At the second one its texts stop." },
   studio_month_stop: { severity: "critical", event: "texting_limit_stopped", every: "studio_month", message: "A studio's texting cost reached its limit for this month, so its texts stopped; emails go on. The limit can be raised (sms-account-suspension runbook, section 12)." },
   all_month_alert: { severity: "warning", event: "texting_limit_near", every: "all_month", message: "The texting cost of all new studios together passed the first limit for this month. At the second one their texts stop." },
+  unchecked_texts: { severity: "warning", event: "texts_held_unchecked", every: "studio_day", message: "A studio's texts are held back while a client's text to it is checked, because it may be a STOP; emails go on. This normally ends within five minutes. If it lasts, see whether the job /api/cron/sms-inbound-recovery runs (sms-account-suspension runbook, section 11)." },
   all_month_stop: { severity: "critical", event: "texting_limit_stopped", every: "all_month", message: "The texting cost of all new studios together reached the limit for this month, so their texts stopped; emails go on. The limit can be raised (sms-account-suspension runbook, section 12)." },
 };
 
@@ -59,7 +60,8 @@ async function understood(accountSid: string, read: StackRpcResult): Promise<Lim
     console.error(JSON.stringify({ event: "texting_limit_not_read", timestamp: new Date().toISOString() }));
     return { state: "unreadable" };
   }
-  const reached = Array.isArray(row.reached) ? row.reached.filter((r): r is string => typeof r === "string") : [];
+  const held = row.decision === "unchecked_texts" ? ["unchecked_texts"] : [];
+  const reached = held.concat(Array.isArray(row.reached) ? row.reached.filter((r): r is string => typeof r === "string") : []);
   await tell(accountSid, typeof row.studio_id === "string" ? row.studio_id : null, reached);
   return answer;
 }

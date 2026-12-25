@@ -738,7 +738,7 @@ async function alertDatabaseKeptTextBack(
     await recordOpsAlert({
       severity: "warning",
       event: "sms_send_failed",
-      message: `SMS ${smsTypeForLog(args.smsType)} was not sent by this run: the database gave no usable answer before the send. It is not retried.`,
+      message: `SMS ${smsTypeForLog(args.smsType)} was not sent by this run: Hone got no usable answer before the send, or the studio's texts are held back (alert texts_held_unchecked). It is not retried.`,
       studioId: args.studio.id ?? null,
       appointmentId: args.appointmentId,
       route: "lib/sms/send-appointment",

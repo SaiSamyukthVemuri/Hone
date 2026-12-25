@@ -81,6 +81,13 @@ describe("one text against the limits", () => {
 });
 
 describe("whom an operator hears about", () => {
+  it("texts held for an unchecked text: once a day for each account, with the job that ends it", async () => {
+    S.answers.reserve_studio_texts = row("unchecked_texts");
+    await text(US_STUDIO_ACCOUNT);
+    await text(US_STUDIO_ACCOUNT);
+    expect(S.alerts).toEqual([expect.objectContaining({ severity: "warning", event: "texts_held_unchecked", message: expect.stringContaining("/api/cron/sms-inbound-recovery") })]);
+    expect(JSON.stringify(S.alerts.map((a) => ({ ...a, dedupeKey: null })))).not.toContain(US_SUB_SID);
+  });
   it("each limit once for its day or month, with no account in the message", async () => {
     S.answers.reserve_studio_texts = row("open", ["studio_day_alert", "studio_month_alert", "all_month_alert"]);
     for (let i = 0; i < 3; i += 1) await limits.reserveText(US_STUDIO_ACCOUNT, "Hi");
