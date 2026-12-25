@@ -224,8 +224,8 @@ export async function loadUnpaidAttention(opts: {
   let waiting: ReadonlySet<string> = new Set();
   if (owedIds.length > 0) {
     const [other, insurer] = await Promise.all([readOtherMoneyForms(supabase, studioId, owedIds, livemode), waitingForInsurer(supabase, studioId, owedIds)]);
-    waiting = insurer;
-    if (!other.ok) return { ok: false };
+    if (!other.ok || !insurer.ok) return { ok: false };
+    waiting = insurer.visits;
     for (const [appt, forms] of other.forms) for (const f of forms) flag(appt, f);
   }
 

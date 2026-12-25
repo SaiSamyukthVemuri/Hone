@@ -9,6 +9,7 @@ vi.mock("@/app/(app)/visit-payment-actions", () => ({
 }));
 import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { visitBalance, type VisitLedger } from "@/lib/billing/visit-payments-core";
+import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import type { SplitState } from "@/app/(app)/visit-payment-actions";
 
 const ledger = (paid: number[], insurer = false): VisitLedger => ({
@@ -16,7 +17,7 @@ const ledger = (paid: number[], insurer = false): VisitLedger => ({
   cards: [], externals: paid.map((amountCents, i) => ({ kind: "external" as const, id: `x${i}`, amountCents, method: "paid_cash" as const, state: "confirmed" as const, at: "2026-12-24T00:00:00Z", note: null, ...(insurer ? { insurer: true } : {}) })), refunds: [], studioLive: true, cardAssumesLive: true,
 });
 let root: Root | null = null; let host: HTMLElement | null = null;
-const amount = (paid: number[], insurance: { copayCents: number | null } | null) => {
+const amount = (paid: number[], insurance: VisitInsurance) => {
   const l = ledger(paid), state: SplitState = { ledger: l, balance: visitBalance(l) };
   host = document.createElement("div"); document.body.append(host); root = createRoot(host);
   act(() => root!.render(createElement(SplitVisitPayments, { appointmentId: "22222222-2222-4222-8222-222222222222", currency: "usd", country: "US", state, insurance, onChanged: () => {} })));
@@ -30,6 +31,9 @@ describe("the amount suggested for an insured visit", () => {
   });
   it("is empty when no copay is on file", () => expect(amount([], { copayCents: null }).value).toBe(""));
   it("is empty after the copay, so the insurer's part is not suggested as a charge", () => expect(amount([3000], { copayCents: 3000 }).value).toBe(""));
+  it("is empty, and says why, when insurance could not be read", () => {
+    expect(amount([], "unreadable")).toEqual({ value: "", help: "Hone could not check what insurance pays on this visit, so no amount is suggested. $200.00 USD is still open." });
+  });
   it("stays the whole balance on a visit without insurance", () => {
     expect(amount([3000], null)).toEqual({ value: "170.00", help: "Up to $170.00 USD can be collected now." });
   });

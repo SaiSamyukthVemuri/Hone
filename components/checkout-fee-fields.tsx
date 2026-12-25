@@ -19,6 +19,11 @@ export function createCheckoutFeeDraft(referenceCents: number): CheckoutFeeDraft
   return { referenceCents, finalFee: centsToAmountInputValue(referenceCents), received: null, reason: "" };
 }
 
+// Constraint: an insured visit's fee starts empty, so the insurer's part is never one click away.
+function emptyUnlessChanged(draft: CheckoutFeeDraft): CheckoutFeeDraft {
+  return draft.received === null && draft.finalFee === centsToAmountInputValue(draft.referenceCents) ? { ...draft, finalFee: "" } : draft;
+}
+
 export function splitBillFeeFields(draft: CheckoutFeeDraft | undefined, quoteCents: number, purpose = "splitting this payment"):
   | { ok: true; fields: { reference_fee_cents: string; final_amount_dollars?: string; adjustment_reason?: string } }
   | { ok: false; message: string } {
@@ -59,11 +64,11 @@ export function isReceivedMethod(method: CheckoutMethod | null | undefined) {
   return method === "paid_cash" || method === "paid_e_transfer" || method === "paid_other_external";
 }
 
-export function useCheckoutFeeDraft(referenceCents: number | null, initial?: CheckoutFeeDraft) {
-  const [edited, setDraft] = useState(initial);
+export function useCheckoutFeeDraft(referenceCents: number | null, initial?: CheckoutFeeDraft, startEmpty = false) {
+  const [edited, setDraft] = useState(initial && startEmpty ? emptyUnlessChanged(initial) : initial);
   const draft = referenceCents === null || referenceCents <= 0 ? undefined
     : edited?.referenceCents === referenceCents ? edited
-    : createCheckoutFeeDraft(referenceCents);
+    : startEmpty ? emptyUnlessChanged(createCheckoutFeeDraft(referenceCents)) : createCheckoutFeeDraft(referenceCents);
   return [draft, setDraft] as const;
 }
 

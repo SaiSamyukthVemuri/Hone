@@ -3,6 +3,7 @@
 import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { callCommand, loadVisitLedger, readRefundRow, readSplitPaymentsSwitch, splitPaymentsEnabled, visitCopay } from "@/lib/billing/visit-payments";
@@ -37,14 +38,14 @@ async function finish(studioId: string, appointmentId: string, code: string, id:
 
 const refuse = (code: string): SplitActionResult => ({ ok: false, code, note: commandNote(code), state: null });
 
-export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null; insurance?: { copayCents: number | null } | null }> {
+export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null; insurance?: VisitInsurance }> {
   const who = await owner();
   if (!who || !UUID.test(appointmentId)) return { enabled: false, state: null };
-  const enabled = await splitPaymentsEnabled(who.studioId, appointmentId);
+  const [enabled, insurance] = await Promise.all([splitPaymentsEnabled(who.studioId, appointmentId), visitCopay(who.studioId, appointmentId)]);
   const load = await loadVisitLedger(who.studioId, appointmentId);
   const state = load.ok ? { ledger: load.ledger, balance: visitBalance(load.ledger) } : null;
-  if (!enabled && !state?.ledger.bill) return { enabled: false, state: null };
-  return { enabled, state, insurance: enabled ? await visitCopay(who.studioId, appointmentId) : null };
+  if (!enabled && !state?.ledger.bill) return { enabled: false, state: null, ...(insurance ? { insurance } : {}) };
+  return { enabled, state, insurance };
 }
 
 export async function startSplitBillAction(formData: FormData): Promise<SplitActionResult> {

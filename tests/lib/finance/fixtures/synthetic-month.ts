@@ -87,6 +87,7 @@ export function syntheticMonth(r: Region, only?: readonly string[]): Rows {
 type Op = [string, string, unknown];
 export function fakeSupabase(rows: () => Rows): unknown {
   return {
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "no such function" } }),
     from: (table: string) => {
       const ops: Op[] = [];
       const order: string[] = [];

@@ -45,7 +45,9 @@ There is one payment ledger, the visit's own bill. Insurance adds no second one.
 - Statements, Books and commission read the same payments as before, so an insurer's payment counts once. Card fees come only from card payments.
 - The same insurer payment entered twice is refused by its number. Every command carries a request id, so a retry changes nothing.
 - An insured visit can be paid in parts even where the studio's split payment switch is off. Checkout suggests the copay on file, never the insurer's part.
-- An insured visit that only waits for its insurer is left off the owner's unpaid list.
+- Checkout and the chart page never fill in the full price of an insured visit. They say that insurance pays part and offer "Take the client's part".
+- When Hone cannot read whether a visit is insured, it says so and fills in no amount. A database without these functions counts as "not insured".
+- An insured visit that only waits for its insurer is left off the owner's unpaid list. If that cannot be read, the list says it could not be loaded.
 - CAD and USD are never added together.
 
 ## Claims

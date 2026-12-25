@@ -28,6 +28,7 @@ import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentS
 type Props = {
   initialMethod?: CheckoutMethod;
   initialFeeDraft?: CheckoutFeeDraft;
+  startEmpty?: boolean;
   feeDraft?: CheckoutFeeDraft;
   onDraftObserved?: (draft: CheckoutFeeDraft | undefined) => void;
   onWaiverSelected?: (selected: boolean) => void;
@@ -55,6 +56,7 @@ export function AppointmentSettlementControls({
   isOwner,
   initialMethod,
   initialFeeDraft,
+  startEmpty = false,
   feeDraft,
   onDraftObserved,
   onWaiverSelected,
@@ -81,13 +83,13 @@ export function AppointmentSettlementControls({
   );
   const [error, setError] = useState<string | null>(null);
   const [amount, setAmount] = useState<string>(
-    defaultAmountCents !== null && defaultAmountCents >= 0 && saleTax?.kind !== "refused"
+    !startEmpty && defaultAmountCents !== null && defaultAmountCents >= 0 && saleTax?.kind !== "refused"
       ? ((saleTax ? taxedTotalCents(defaultAmountCents, saleTax) : defaultAmountCents) / 100).toFixed(2)
       : "",
   );
   const [note, setNote] = useState("");
   const [waiverReason, setWaiverReason] = useState(initialMethod === "waived" && initialFeeDraft && checkoutDraftAmount(initialFeeDraft.finalFee) === 0 ? initialFeeDraft.reason : "");
-  const [localDraft, setLocalDraft] = useCheckoutFeeDraft(isOwner ? defaultAmountCents : null, initialFeeDraft);
+  const [localDraft, setLocalDraft] = useCheckoutFeeDraft(isOwner ? defaultAmountCents : null, initialFeeDraft, startEmpty);
   const draft = feeDraft ?? localDraft;
   useEffect(() => { onDraftObserved?.(draft); });
   const changeDraft = onFeeChange ?? setLocalDraft;

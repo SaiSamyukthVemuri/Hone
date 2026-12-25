@@ -115,6 +115,7 @@ export function kitDatabase(rows: () => Rows, traffic: Traffic = { queries: 0, r
     return { ...r, ...(columns.includes("clients(") ? { clients: client ? { name: client.name, preferred_name: client.preferred_name } : null } : {}), ...(columns.includes("services(") ? { service: service ? { name: service.name, price_cents: service.price_cents } : null } : {}) };
   };
   return {
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "no such function" } }),
     from: (table: string) => {
       const keep: Array<(r: Row) => boolean> = [], order: Array<[string, number]> = [];
       let limit = MAX_ROWS, from = 0, single = false, head = false, columns = "";

@@ -20,10 +20,10 @@ import {
   openCheckoutChartAction,
   type QuickCheckoutContextResult,
 } from "@/app/(app)/quick-checkout-actions";
+import { InsuredVisitNote } from "@/components/insured-visit-note";
 import { SplitVisitPayments } from "@/components/split-visit-payments";
 import { ChargeAgainOffer } from "@/components/charge-again-offer";
 import { splitOfferFor } from "@/lib/billing/charge-again";
-import { formatMoney } from "@/lib/billing/payment-jurisdiction";
 import {
   getSplitStateAction, startSplitBillAction, type SplitState,
 } from "@/app/(app)/visit-payment-actions";
@@ -83,7 +83,7 @@ export function QuickCheckoutModal({
       }
       return Promise.all([
         getQuickCheckoutContextAction(appointmentId),
-        getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null as SplitState | null })),
+        getSplitStateAction(appointmentId).catch(() => ({ enabled: false, state: null as SplitState | null, insurance: "unreadable" as const })),
       ])
         .then(([result, splitResult]) => {
           if (seq !== requestSeq.current || !openRef.current) return;
@@ -169,15 +169,18 @@ export function QuickCheckoutModal({
     quotedAmountCents: ctx.settlement?.quotedAmountCents ?? null,
     attempts: "eligibility" in ctx ? ctx.eligibility.existingAttempts : null,
   });
-  const copay = split?.insurance?.copayCents ? formatMoney(split.insurance.copayCents, ctx?.settlement?.currency ?? null) : null;
-  const partOffer = splitOffer !== "split" ? null : (
-    <div className={split?.insurance ? "mt-3 rounded-lg border border-line p-4" : "mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800"} data-testid={split?.insurance ? "insurance-offer" : "split-offer"}>
-      <p className="text-sm text-neutral-700 dark:text-neutral-300">{split?.insurance ? `Insurance pays part of this visit.${copay ? ` The copay on file is ${copay}.` : ""}` : "Taking part of the payment now and the rest later?"}</p>
+  const insurance = split?.insurance ?? null;
+  const insured = insurance !== null && insurance !== "unreadable";
+  const settledInFull = !!ctx?.settlement?.settledMethod && ctx.settlement.settledMethod !== "still_owes";
+  const cardTaken = !!ctx && "eligibility" in ctx && ctx.eligibility.existingAttempts.some((a) => ["pending_stripe", "succeeded"].includes(a.status));
+  const partButton = splitOffer !== "split" ? null : (
+    <>
       <button
         type="button"
         className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
         onClick={() => {
-          const fee = splitBillFeeFields(feeDraftRef.current ?? initialFeeDraft, ctx?.settlement?.quotedAmountCents ?? 0);
+          const typed = feeDraftRef.current ?? initialFeeDraft;
+          const fee = splitBillFeeFields(insurance && typed?.finalFee.trim() === "" ? undefined : typed, ctx?.settlement?.quotedAmountCents ?? 0);
           if (!fee.ok) { setSplitNote(fee.message); return; }
           const f = new FormData();
           f.set("appointment_id", appointmentId);
@@ -188,10 +191,10 @@ export function QuickCheckoutModal({
           }).catch(() => setSplitNote("That did not go through. Reload the page and try again."));
         }}
       >
-        {split?.insurance ? "Take the client's part" : "Split this payment"}
+        {insured ? "Take the client's part" : "Split this payment"}
       </button>
       {splitNote && <p role="alert" className="mt-2 text-sm text-red-700 dark:text-red-400">{splitNote}</p>}
-    </div>
+    </>
   );
   const chartHref = ctx?.ok === false && ctx.clientId && ctx.settlement?.canRecord
     && ctx.settlement.quotedAmountCents !== null && ctx.settlement.quotedAmountCents > 0
@@ -253,7 +256,9 @@ export function QuickCheckoutModal({
           </p>
         )}
 
-        {split?.insurance && partOffer}
+        {insurance && !loading && !splitActive && !settledInFull && !cardTaken && (
+          <InsuredVisitNote insurance={insurance} currency={ctx?.settlement?.currency ?? null} className="mt-3">{partButton}</InsuredVisitNote>
+        )}
 
         {!loading && !chartPending && !splitActive && ctx && ctx.ok === false && (
           <div className="mt-4 flex flex-col gap-3" data-testid="quick-checkout-ineligible">
@@ -261,6 +266,7 @@ export function QuickCheckoutModal({
             {ctx.settlement?.canRecord && (ctx.settlement.quotedAmountCents !== 0 || ctx.settlement.settledMethod) && (
               <AppointmentSettlementControls
                 initialFeeDraft={initialFeeDraft}
+                startEmpty={insurance !== null}
                 onWaiverSelected={setWaiverSelected}
                 onDraftObserved={(d) => { feeDraftRef.current = d; }}
                 initialMethod={initialMethod ?? (ctx.isOwner ? "paid_e_transfer" : undefined)}
@@ -327,6 +333,7 @@ export function QuickCheckoutModal({
             <SessionPaymentPrepareCard
               receiptHrefFor={receiptHrefFor ?? staffReceiptHrefFor(ctx)}
               initialFeeDraft={initialFeeDraft}
+              startEmpty={insurance !== null}
               onWaiverSelected={setWaiverSelected}
               onDraftObserved={(d) => { feeDraftRef.current = d; }}
               initialMethod={initialMethod}
@@ -368,7 +375,12 @@ export function QuickCheckoutModal({
           />
         )}
 
-        {!split?.insurance && partOffer}
+        {!insurance && partButton && (
+          <div className="mt-3 border-t border-neutral-200 pt-3 dark:border-neutral-800" data-testid="split-offer">
+            <p className="text-sm text-neutral-700 dark:text-neutral-300">Taking part of the payment now and the rest later?</p>
+            {partButton}
+          </div>
+        )}
 
         {splitActive && split?.state && splitBill && (
           <div className="mt-3">
