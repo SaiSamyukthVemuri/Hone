@@ -25,7 +25,7 @@ describe("0632", () => {
     expect(DOWN).toContain("create or replace " + text);
   });
   it("never deletes a studio, a client or a file, and the sessions it ends are sign-ins", () => {
-    expect([...UP.matchAll(/delete from (\S+)/g)].map((m) => m[1])).toEqual(["auth.sessions", "public.hone_studio_closure_members"]);
+    expect([...UP.matchAll(/delete from (\S+)/g)].map((m) => m[1])).toEqual(["auth.sessions", "public.service_practitioners", "public.hone_studio_closure_members"]);
     expect(UP).not.toMatch(/drop table|truncate/);
   });
   it("gives no right to a signed-in or anonymous person", () => expect(UP).not.toMatch(/grant [^;]* to (public|anon|authenticated)/));

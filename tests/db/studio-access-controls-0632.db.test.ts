@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
 import { adminQuery, adminTx, asRole, closePool, seedMember, seedStudio, userQuery, verifyAuthUser, type SeededStudio } from "./helpers/harness";
+import { accepted, details, terms } from "./helpers/studio-offers";
 
 afterAll(closePool);
 
@@ -96,6 +97,67 @@ describe("0632: a studio is closed and opened again", () => {
     const s = await seedStudio("same-moment");
     await Promise.allSettled([close(s.studioId), seedMember(s, "race-1"), seedMember(s, "race-2"), desk(s)]);
     expect(await active(s.studioId)).toEqual([]);
+  });
+
+  it("gives nobody a service back that the owner took away, and leaves every other row as it was", async () => {
+    const s = await seedStudio("services");
+    const member = await seedMember(s, "services-member");
+    const left = await seedMember(s, "services-left");
+    await adminQuery("insert into public.services(studio_id,name,modality,default_duration_minutes) select $1,n,'electrolysis',30 from unnest(array['One','Two','Three']) n", [s.studioId]);
+    const rows = async () => (await adminQuery("select id, service_id, practitioner_id, created_at from public.service_practitioners where studio_id=$1 order by id", [s.studioId])).rows;
+    expect((await rows()).length).toBeGreaterThanOrEqual(9);
+    await adminQuery("delete from public.service_practitioners where practitioner_id=$1 and service_id=(select id from public.services where studio_id=$2 and name='Two')", [member.practitionerId, s.studioId]);
+    await adminQuery("update public.practitioners set active=false where id=$1", [left.practitionerId]);
+    const before = await rows();
+    const { closure } = await close(s.studioId);
+    expect(await rows()).toEqual(before);
+    expect(await reopen(closure)).toBe("reopened");
+    expect(await rows()).toEqual(before);
+    expect(await active(s.studioId)).toEqual([s.practitionerId, member.practitionerId].sort());
+  });
+
+  it("someone without any service comes back without any", async () => {
+    const s = await seedStudio("no-services");
+    await adminQuery("insert into public.services(studio_id,name,modality,default_duration_minutes) values ($1,'One','electrolysis',30)", [s.studioId]);
+    await adminQuery("delete from public.service_practitioners where studio_id=$1", [s.studioId]);
+    const { closure } = await close(s.studioId);
+    expect(await reopen(closure)).toBe("reopened");
+    expect(Number((await one("select count(*) as n from public.service_practitioners where studio_id=$1", [s.studioId])).n)).toBe(0);
+  });
+
+  it("says why when the front desk has no room any more, and the studio stays closed", async () => {
+    const s = await seedStudio("front-desk");
+    const front = await desk(s);
+    const { closure } = await close(s.studioId);
+    const still = async () => { expect(await active(s.studioId)).toEqual([]); expect(await marked(s.studioId)).toBeInstanceOf(Date); };
+    await adminQuery("update public.studio_front_desk_seats set revoked_at=now(), revoked_by_admin='fixture@harness.local', revoke_reason='Test' where studio_id=$1", [s.studioId]);
+    expect(await reopen(closure)).toBe("front_desk_seat_limit_reached");
+    await still();
+    await adminQuery("delete from public.platform_rollout_studios where rollout_key='front_desk' and studio_id=$1", [s.studioId]);
+    expect(await reopen(closure)).toBe("front_desk_not_enabled");
+    await still();
+    expect(await remove(s.studioId, "receptionist", front.id)).toBe("removed");
+    expect(await reopen(closure)).toBe("reopened");
+    expect(await active(s.studioId)).toEqual([s.practitionerId]);
+  });
+
+  it("says so when the plan has fewer seats now, and one person less makes it fit", async () => {
+    const { studio, user } = await accepted(details(), { terms: terms({ plan: "solo", practitioner_limit: 2, receptionist_limit: 0, list_price_minor: 4900 }) });
+    const owner = (await one("select id from public.practitioners where studio_id=$1 and user_id=$2", [studio, user])).id as string;
+    const member = await seedMember({ studioId: studio } as SeededStudio, "fewer-seats");
+    const { closure } = await close(studio);
+    // The guard on the terms is off for this one statement, which no app role can do.
+    await adminTx(async (q) => {
+      await q("alter table public.hone_studio_agreements disable trigger hone_studio_agreements_guard");
+      await q("update public.hone_studio_agreements set practitioner_limit=1 where studio_id=$1 and state='accepted'", [studio]);
+      await q("alter table public.hone_studio_agreements enable trigger hone_studio_agreements_guard");
+    });
+    expect(await reopen(closure)).toBe("seats_do_not_fit");
+    expect(await active(studio)).toEqual([]);
+    expect(await marked(studio)).toBeInstanceOf(Date);
+    expect(await remove(studio, "practitioner", member.practitionerId)).toBe("removed");
+    expect(await reopen(closure)).toBe("reopened");
+    expect(await active(studio)).toEqual([owner]);
   });
 
   it("archives a suspended studio and still knows who was there", async () => {

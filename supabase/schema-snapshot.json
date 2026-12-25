@@ -3,7 +3,7 @@
   "migrations": {
     "count": 409,
     "last": "0652_billing_emails_at_once.sql",
-    "sha256": "d57b4d10543a253a0e6a161c0c290e0c73b32507e761d0af1e9ff4bbf5d661d6"
+    "sha256": "228c17ce136b3d3af15c721eb736b069d869eeb33ffde7ed86a5cbb2cae93658"
   },
   "public": {
     "tables": [

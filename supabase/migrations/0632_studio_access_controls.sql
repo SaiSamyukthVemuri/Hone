@@ -33,6 +33,7 @@ begin
     ('hone_renewal_invoices', '{attempt_id,failed_at,former_subscription,paid,voided_at,written_off_at}'),
     ('hone_signup_attempts', '{cancel_at,canceled_at,created_at,id,plan,state,studio_id,subscription_id,user_id}'),
     ('practitioners', '{active,created_at,id,role,studio_id,user_id}'),
+    ('service_practitioners', '{id,practitioner_id,studio_id}'),
     ('sessions', '{created_at,ended_at,id,practitioner_id,started_at,studio_id}'),
     ('studio_receptionists', '{active,created_at,deactivated_at,id,studio_id,user_id}'),
     ('studios', '{created_at,id,name,send_24h_reminders,send_24h_sms_reminders,send_2h_reminders,send_2h_sms_reminders}')) n(tbl, cols), unnest(n.cols::text[]) c(col)
@@ -218,6 +219,9 @@ create function public.reopen_studio_access(p_closure uuid, p_reason text, p_act
 language plpgsql security definer set search_path = '' as $$
 declare
   c public.hone_studio_closures;
+  back uuid[];
+  had uuid[];
+  said text;
 begin
   perform public.platform_rollout_check_actor(p_actor, p_actor_email);
   select * into c from public.hone_studio_closures x where x.id = p_closure;
@@ -229,14 +233,23 @@ begin
      where id = p_closure and ended_at is null;
     if not found then return 'changed'; end if;
     update public.studios set hone_closed_at = null where id = c.studio_id;
-    update public.practitioners p set active = true from public.hone_studio_closure_members m
-     where m.closure_id = p_closure and m.member_kind = 'practitioner' and p.id = m.member_id and p.studio_id = c.studio_id;
+    -- practitioners_default_eligibility_trg (0134) gives a person who becomes active every service of the studio. The owner may have
+    -- taken some away, so only the rows that were there before stay. Nobody adds one meanwhile: 0134 refuses it for an inactive person.
+    select array_agg(m.member_id) into back from public.hone_studio_closure_members m where m.closure_id = p_closure and m.member_kind = 'practitioner';
+    select array_agg(e.id) into had from public.service_practitioners e where e.studio_id = c.studio_id and e.practitioner_id = any (back);
+    update public.practitioners p set active = true where p.id = any (back) and p.studio_id = c.studio_id;
+    delete from public.service_practitioners e
+     where e.studio_id = c.studio_id and e.practitioner_id = any (back) and e.id <> all (coalesce(had, '{}'));
     update public.studio_receptionists r set active = true, deactivated_at = null from public.hone_studio_closure_members m
      where m.closure_id = p_closure and m.member_kind = 'receptionist' and r.id = m.member_id and r.studio_id = c.studio_id;
     set constraints all immediate;
-  exception when sqlstate 'HN001' then
+  exception
     -- Everything of this block is undone, so the studio stays closed as it was.
-    return 'seats_do_not_fit';
+    when sqlstate 'HN001' then return 'seats_do_not_fit';
+    when sqlstate 'P0001' then
+      get stacked diagnostics said = message_text;
+      if said in ('front_desk_seat_limit_reached', 'front_desk_not_enabled') then return said; end if;
+      raise;
   end;
   perform public.hone_commercial_audit(p_actor, p_actor_email, c.studio_id, 'studio', c.studio_id::text, 'studio_reinstated',
     jsonb_build_object('reason', p_reason, 'was', c.kind));

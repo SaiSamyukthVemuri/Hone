@@ -48,7 +48,7 @@ describe("the studio page", () => {
   it("shows the approved figures and controls", () => {
     const { text } = show("suspend");
     for (const part of ["Linden Studio", "Studio plan", "Toronto, Ontario", "Eastern time", "Access active", "Paid", "$99 / mo", "Studio plan in USD", "Jan 8", "Auto-renew on", "2 of 3", "Owner included", "1 of 1", "All seats in use",
-      "Prepare a new price for the owner to accept.", "Suspend Linden Studio?", "End sessions and block sign-ins here.", "Stop new bookings. Keep 18 appointments.", "Hold 12 scheduled reminders.", "Continue at $99 USD per month", "Next, add a reason and confirm your identity.", "Choose billing to continue"]) expect(text, part).toContain(part);
+      "Prepare a new price for the owner to accept.", "Suspend Linden Studio?", "End sessions and block sign-ins here.", "Stop new bookings. Keep 18 appointments.", "Hold 12 scheduled reminders for review.", "Continue at $99 USD per month", "Next, add a reason and confirm your identity.", "Choose billing to continue"]) expect(text, part).toContain(part);
   });
   it("chooses no answer about billing by itself", () => {
     const { doc } = show("suspend");
@@ -104,6 +104,13 @@ describe("the controls", () => {
     expect(H.calls.map(([name]) => name)).toEqual(["close_studio_access", "PAUSE"]);
     H.pause = "unknown";
     expect(await close({ billing: "pause" })).toMatchObject({ ok: false, message: expect.stringContaining("Access is suspended. Billing is not paused yet.") });
+  });
+  it.each([["seats_do_not_fit", "fewer seats"], ["front_desk_seat_limit_reached", "fewer front desk seats"], ["front_desk_not_enabled", "Front Desk is off"], ["deletion_approved", "Withdraw"], ["something new", ""]])("says why the way back stopped: %s", async (status, part) => {
+    H.answers.reopen_studio_access = { status };
+    const said = await actions.reopenStudioAction(null, form({ studio: REAL, reason: "x", closure: MEMBER })) as { ok: boolean; message: string };
+    expect(said.ok).toBe(false);
+    if (part) expect(said.message).toContain(part);
+    else expect(said.message).not.toMatch(/seats|Front Desk|Withdraw/);
   });
   it("a refused suspension never touches billing", async () => {
     H.answers.close_studio_access = { status: "already" };

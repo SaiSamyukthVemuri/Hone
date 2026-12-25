@@ -80,6 +80,13 @@ export async function closeStudioAction(_before: ControlState, form: FormData): 
   return wrong(`${said} Billing is not paused yet. ${PAUSE[pause]}`);
 }
 
+const REOPEN: Record<string, string> = {
+  seats_do_not_fit: "The plan now has fewer seats than the team that would come back. Remove a team member first, or change the plan.",
+  front_desk_seat_limit_reached: "There are fewer front desk seats than receptionists who would come back. Remove a receptionist first, or add a seat.",
+  front_desk_not_enabled: "Front Desk is off for this studio, so its receptionists cannot come back. Turn it on for this studio, or remove them first.",
+  deletion_approved: "Withdraw the approved deletion first.", changed: CHANGED,
+};
+
 export async function reopenStudioAction(_before: ControlState, form: FormData): Promise<ControlState> {
   const { go, stop } = await start(form, "studio_reinstated", { identity: true, name: false });
   if (!go) return stop;
@@ -93,8 +100,7 @@ export async function reopenStudioAction(_before: ControlState, form: FormData):
   if (!STUDIO_ID_SHAPE.test(closure)) return wrong(CHANGED);
   const { status } = await runCommand(go.operator, "reopen_studio_access", { p_closure: closure, p_reason: go.reason }, { action: "studio_reinstated", id: go.studioId });
   if (status === "reopened") return done(said);
-  return wrong(status === "seats_do_not_fit" ? "The plan now has fewer seats than the team that would come back. Remove a team member first, or change the plan."
-    : status === "deletion_approved" ? "Withdraw the approved deletion first." : status === "changed" ? CHANGED : FAILED);
+  return wrong(REOPEN[status] ?? FAILED);
 }
 
 const MEMBER: Record<string, string> = {
