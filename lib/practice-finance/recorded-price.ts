@@ -38,7 +38,7 @@ export function recordedPrices(input: { appointmentIds: readonly string[]; curre
   return new Map(input.appointmentIds.map((id) => [id, priceOf(id)]));
 }
 
-// Constraint: a balance bill holds only what the first payment left, so the two are one price, as in Statements and Analytics.
+// Constraint: a balance bill holds only what the first payment left, so the two are one price.
 function wholeVisitPrice(bill: BillPriceRow, opening: SettlementPriceRow | undefined): RecordedPrice {
   if (typeof opening?.amount_cents !== "number" || bill.total_cents === null) return { basis: null, reason: "unreadable" };
   const taxCents = (opening.tax_cents ?? 0) + (bill.tax_cents ?? 0);
