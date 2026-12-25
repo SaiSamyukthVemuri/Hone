@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { readFileSync } from "node:fs";
 import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it } from "vitest";
@@ -9,6 +10,11 @@ import { describeSameDay } from "@/lib/booking/same-day-shared";
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 afterEach(() => { actAsServer(); document.body.replaceChildren(); });
+
+it("the last public booking step, which asks about a second visit on one day, has the studio's clock", () => {
+  const page = readFileSync("app/book/[slug]/visit/finish/page.tsx", "utf8");
+  expect(page).toMatch(/<StudioClockProvider clock=\{studioClockTable\(studio\.timezone\)\}>\s*<FinishSign\b/);
+});
 
 describe.each(CASES)("$tz on $day in a browser whose clock rules are $browser", ({ tz, day, offset, believed }) => {
   const at = instant(day, "10:20", offset);
