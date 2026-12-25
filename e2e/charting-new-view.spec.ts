@@ -11,6 +11,7 @@ import {
   getSavedBlockSetup,
   seedPinnedNote,
   sql,
+  chartingRolloutEnabledFor,
   enrollStudioInChartingRollout,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
@@ -30,6 +31,9 @@ async function shot(page: Page, info: TestInfo, name: string) {
   if (!dir) return;
   await root(page).screenshot({ path: path.join(dir, `${info.project.name}-${name}.png`) });
 }
+// A studio that nobody enrolled is outside the rollout, unless the rollout is on for every studio, as on Kappa.
+const machineRolloutOnForAll = async () =>
+  (await sql<{ mode: string }>("select mode from public.platform_rollouts where key = 'charting_new_view_xcell'"))[0]?.mode === "all";
 async function expectTouchFloorAndNoOverflow(page: Page, state: string) {
   const toggleBox = await page.getByTestId("charting-view-toggle").boundingBox();
   expect(toggleBox, `${state}: the switch is on screen`).not.toBeNull();
@@ -179,8 +183,9 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 900]] as const) {
 }
 test.describe("on a touch screen, where every control is at least 44px tall", () => {
 test.use({ hasTouch: true, isMobile: true });
-test("an owner can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
+test("an owner outside the machine rollout can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(await machineRolloutOnForAll());
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
@@ -582,9 +587,10 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await expect(page.getByPlaceholder(/Upper lip: start lower/)).toHaveValue("from Current: keep the same settings", { timeout: T });
   await expectTouchFloorAndNoOverflow(page, "new, next-visit note");
 });
-test("practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
+test("outside the machine rollout, practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
+  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(await machineRolloutOnForAll());
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const member = await seedE2eMember(seed);
