@@ -15,6 +15,18 @@ const REFUSED: Record<string, string> = {
   name_taken: "You already have an insurer with this name.",
   start_needed: "Enter the date the new coverage starts. It must be after the old coverage started.",
   claim_exists: "This visit is on a claim. Correct the claim first.",
+  self_pay_visit: "This visit isn't set to use this insurance.",
+  visit_not_finished: "Finish the visit first.",
+  incomplete: "Fill in what's missing first.",
+  wrong_step: "The claim has already moved on. Refresh to see where it is.",
+  reason_needed: "Write a short reason.",
+  already_recorded: "A payment with this number is already recorded for this claim.",
+  written_off_too_much: "The write-off is more than what's still open for this visit.",
+  already_refunded: "Some of this payment was already refunded, so it can't be taken back here.",
+  visit_marked_still_owes: "This visit is marked as still owed. Change that on the visit first.",
+  visit_marked_waived: "This visit was marked free of charge. Change that on the visit first.",
+  price_missing: "This visit has no price. Add one to its service first.",
+  card_attempt_prepared: "A card payment is being prepared for this visit. Finish or cancel it first.",
 };
 export const refusal = (word: unknown) => REFUSED[String(word)] ?? TRY_AGAIN;
 export type Outcome<T = object> = ({ ok: true } & T) | { ok: false; error: string };
