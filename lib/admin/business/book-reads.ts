@@ -5,7 +5,8 @@ import { fetchAllRows } from "@/lib/export/paginate";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { onSyntheticKappa } from "@/lib/sms/kappa-simulation";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { planGroup } from "../studio-directory";
+import { closedAs } from "../lifecycle";
+import { groundOf, planGroup } from "../studio-directory";
 import { loadStudios, type StudioRecord } from "../studios";
 import type { Access, Book, BookStudio, Comparison, MoneyEntry, MoneyKind, Person, StripeCost, StudioRole, SubscriptionChange, SubscriptionState, TaxPart } from "./definitions";
 import { shiftMonths, startOfDay, type Filters, type View } from "./period";
@@ -100,8 +101,8 @@ async function realBook(since: number): Promise<Book> {
     costs: money.filter((row) => row.kind === "stripe_fee").map((row): StripeCost => ({ at: iso(row.happened_at), currency: row.currency.toUpperCase(), cents: Number(row.total_cents) })),
     changes: changes.map((row): SubscriptionChange => ({ studioId: row.studio_id, at: iso(row.changed_at), state: row.state, plan: row.plan, monthlyCents: row.monthly_cents, currency: row.currency.toUpperCase(), endsAt: row.ends_at && iso(row.ends_at) })),
     studios: studios.map((s): BookStudio => ({
-      id: s.id, name: s.name, access: accessOf(s), grandfathered: s.kind.key === "grandfathered", trialUntil: s.kind.key === "free_until" ? s.lifecycle.stopsAt : null, country: null, region: null, createdAt: iso(s.createdAt),
-      lastActivityAt: s.lastActivityAt,
+      id: s.id, name: s.name, access: accessOf(s), grandfathered: s.kind.key === "grandfathered", trialUntil: s.kind.key === "free_until" && !closedAs(s.lifecycle) ? s.lifecycle.stopsAt : null, country: null, region: null, createdAt: iso(s.createdAt),
+      lastActivityAt: s.lastActivityAt, ground: groundOf(s, !studioGaps.includes("suspensions")),
       renewsAt: paying.has(s.id) && until.get(s.id) ? iso(until.get(s.id)!) : null, subscription: s.subscription && s.subscription !== "unknown" ? s.subscription.subscription : null,
     })),
     people: unread.includes("people") ? null : people.map((row): Person => ({ key: row.person, studioId: row.studio_id, role: row.role, joinedAt: iso(row.joined_at), lastUsedAt: row.last_used_at && iso(row.last_used_at) })),

@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { FormattedDateTime } from "@/components/formatted-date-time";
-import { amountOf, currenciesOf, historyUnknown, missingOf, notCompared, revenueOf, type Book, type Figure } from "@/lib/admin/business/definitions";
+import { amountOf, currenciesOf, missingOf, notCompared, revenueOf, type Book, type Figure } from "@/lib/admin/business/definitions";
 import type { SampleGap } from "@/lib/admin/business/book-reads";
 import { countText, figureText, moneyText } from "@/lib/admin/business/format";
 import { filterQuery, REPORT_TIME_ZONE, type Filters } from "@/lib/admin/business/period";
@@ -41,7 +41,7 @@ export function Compared({ book, compare }: { book: Book; compare: ReactNode }) 
 const known = (figure: Figure, book: Book) => !(notCompared(book) && amountOf(figure) === 0);
 export const NOT_CONFIRMED = "Not confirmed with Stripe yet";
 export const historyNote = (book: Book) => (book.unread.includes("subscriptions") ? "Could not be read" : NOT_CONFIRMED);
-export const usersNote = (book: Book): { note: string; tone: InkTone } => (book.people && historyUnknown(book) && !book.unread.includes("subscriptions") ? { note: NOT_CONFIRMED, tone: "muted" } : { note: "Could not be read", tone: "bad" });
+export const USERS_UNREAD = { note: "Could not be read", tone: "bad" } as const;
 export const canDraw = (figure: Figure, book: Book) => amountOf(figure) !== null && known(figure, book);
 export const moneyValue = (figure: Figure, book: Book, text: (f: Figure) => string = figureText) => (known(figure, book) ? text(figure) : "Unknown");
 export function noteOf(figure: Figure, book: Book, note: string, tone: InkTone = "muted"): { note: string; tone: InkTone } {

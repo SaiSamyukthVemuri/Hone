@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { amountOf, eligibleOf, movementOf, recurringOf, revenueOf, runningRevenue, standingAt, subscriptionRows, taxOf, taxOffInvoices, usersOf, type Book, type MoneyEntry, type SubscriptionChange } from "@/lib/admin/business/definitions";
+import { amountOf, eligibleOf, movementOf, recurringOf, revenueOf, runningRevenue, standingAt, studiosAt, subscriptionRows, taxOf, taxOffInvoices, usersOf, type Book, type MoneyEntry, type SubscriptionChange } from "@/lib/admin/business/definitions";
 import { moneyText } from "@/lib/admin/business/format";
 import { bucketsOf, endOfDay, longRange, periodOf, readFilters, shiftMonths, startOfDay } from "@/lib/admin/business/period";
 import { buildSample, SAMPLE_NOW, sampleFromRows, sampleRows } from "@/lib/admin/business/sample";
@@ -44,9 +44,9 @@ describe("the sample adds up to the approved design", () => {
     expect(taxOffInvoices(book)).toHaveLength(5);
   });
   it("users, receipts and invitations", () => {
-    const users = usersOf(book, eligibleOf(rows))!;
-    expect([users.total, users.active]).toEqual([248, 203]);
-    expect(users.roles).toEqual({ owner: 84, practitioner: 110, receptionist: 54 });
+    const users = usersOf(book, studiosAt(book, endOfDay(december.to)))!;
+    expect([users.total, users.active]).toEqual([244, 200]);
+    expect(users.roles).toEqual({ owner: 83, practitioner: 108, receptionist: 53 });
     expect([receipts.length, new Set(receipts.map((r) => r.studioId)).size, receipts.flatMap((r) => r.attempts).length, invitations.length]).toEqual([9, 3, 12, 5]);
   });
   it("survives its own table, has one name for each studio and no address or id that could reach anybody", () => {
@@ -93,7 +93,7 @@ describe("the definitions", () => {
   it("counts a person in two studios once", () => {
     const studios = ["a", "b"].map((id) => ({ id, name: id, access: "free" as const, grandfathered: false, trialUntil: null, country: null, region: null, createdAt: SAMPLE_NOW, renewsAt: null, subscription: null }));
     const b = small({ studios, people: [{ key: "p", studioId: "a", role: "practitioner", joinedAt: SAMPLE_NOW, lastUsedAt: null }, { key: "p", studioId: "b", role: "owner", joinedAt: SAMPLE_NOW, lastUsedAt: SAMPLE_NOW }] });
-    expect(usersOf(b, eligibleOf(subscriptionRows(b, new Map())))).toEqual({ total: 1, active: 1, roles: { owner: 1, practitioner: 0, receptionist: 0 } });
+    expect(usersOf(b, b.studios)).toEqual({ total: 1, active: 1, roles: { owner: 1, practitioner: 0, receptionist: 0 } });
   });
 });
 
