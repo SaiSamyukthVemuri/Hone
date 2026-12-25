@@ -47,7 +47,7 @@ export default async function AdminLayout({
         badge={<Suspense fallback={null}><AttentionBadge /></Suspense>}
         foot={
           <>
-            <Link href="/dashboard" className={FOOT_ROW}>
+            <Link href="/dashboard" prefetch={false} className={FOOT_ROW}>
               Exit to Hone
             </Link>
             <EndIdentityForm action={signOut}>
