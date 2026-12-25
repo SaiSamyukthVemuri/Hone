@@ -60,7 +60,7 @@ const codeOnly = (source: string) =>
 const code = codeOnly(raw);
 const navCode = codeOnly(read(NAVLINK));
 
-/** The six anchors (one of them conditional; Business is the BusinessMenu leaf, pinned below), and the form each one must take. */
+/** The seven anchors (Waitlist and My earnings are conditional; Business is the BusinessMenu leaf, pinned below), and the form each one must take. */
 const ANCHORS = [
   { testId: "nav-wordmark", href: "/dashboard", form: "label", attr: "data-testid" },
   { testId: "nav-dashboard", href: "/dashboard", form: "label", attr: "testId" },
@@ -69,6 +69,7 @@ const ANCHORS = [
   // Rendered only where the Settings Waitlist tab's own rule allows it; still one acknowledging anchor in the source.
   { testId: "nav-waitlist", href: "/waitlist", form: "label", attr: "testId" },
   { testId: "nav-records", href: "/records", form: "label", attr: "testId" },
+  { testId: "nav-earnings", href: "MY_EARNINGS_ITEM.href", form: "label", attr: "testId" },
 ] as const;
 
 describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
@@ -79,7 +80,7 @@ describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
     expect(code).not.toMatch(/<Link[\s>]/);
   });
 
-  it("renders exactly six acknowledging anchors (Business and the bell are their own leaf menus)", () => {
+  it("renders exactly seven acknowledging anchors (Business and the bell are their own leaf menus)", () => {
     // UX-01 QW2 moved the five SECTION links into `PrimaryNavLink`, a client
     // leaf that renders `PendingLink` itself (it needs `usePathname`, which a
     // server layout cannot call). The count below therefore treats a
@@ -92,7 +93,7 @@ describe("NAV-ACK-02 · the primary navigation acknowledges", () => {
     const labels = code.match(/<PendingLink[\s>][^>]*data-testid="nav-wordmark"/g) ?? [];
     const sections = code.match(/<PrimaryNavLink[\s>]/g) ?? [];
     const containers = code.match(/<PendingContainerLink[\s>]/g) ?? [];
-    expect(labels.length + sections.length).toBe(6);
+    expect(labels.length + sections.length).toBe(7);
     expect(containers).toHaveLength(0);
   });
 
@@ -137,7 +138,7 @@ describe("NAV-ACK-02 · a pending label describes the REQUEST, never the outcome
     }
     // Distinct destinations get distinct sentences; the two /dashboard anchors
     // (wordmark + tab) legitimately share one.
-    expect(new Set(labels).size).toBe(5);
+    expect(new Set(labels).size).toBe(6);
   });
 });
 
@@ -182,7 +183,7 @@ describe("NAV-ACK-02 · adopting the contract changed nothing else", () => {
     // therefore `exact` and every other section owns its subtree.
     expect(code).toMatch(/href="\/dashboard"\s+match="exact"/);
     // Business is no longer a section link: it is the owner-only BusinessMenu, whose own current rule covers both of its pages.
-    expect(code).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu showOutstanding=\{showOutstanding\} \/>\}/);
+    expect(code).toMatch(/\{practitioner\.role === "owner" && <BusinessMenu commissions=\{commissions === "studio"\} showOutstanding=\{showOutstanding\} \/>\}/);
     expect(code).not.toMatch(/href="\/dashboard\/capacity"/);
     expect(code).toMatch(/href="\/clients"\s+match="section"/);
   });

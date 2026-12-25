@@ -96,11 +96,11 @@ test.beforeAll(async () => {
   await sql(`update public.services set active = false where studio_id = $1 and id <> $2`, [studio.studioId, serviceId]);
 
   await asOwner(`select * from public.set_studio_tax_settings($1,0,$2,'2020-01-01'::date)`, [studio.studioId, REG]);
-  await sql(`select * from public.record_studio_tax_rules($1,1,'visit_date',true,true,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,$3)`,
+  await sql(`select * from public.record_studio_tax_rules($1,1,'visit_date',false,false,'Synthetic accountant','2026-12-01'::date,'REF-1',$2,$3)`,
     [studio.studioId, randomUUID(), "support@example.test"]);
   const [tax] = await asOwner<{ studio_tax_id: string }>(`select * from public.create_studio_tax($1,'HST',10000,'2027-01-01'::date,true)`, [studio.studioId]);
   await asOwner(`select * from public.set_studio_tax_service_choice($1,$2,'named_tax',$3,'exclusive')`, [studio.studioId, serviceId, tax.studio_tax_id]);
-  await asOwner(`select * from public.set_studio_tax_collection($1,2,true)`, [studio.studioId]);
+  await asOwner(`select * from public.confirm_studio_tax_collection($1,2,$2,true)`, [studio.studioId, REG]);
 
   await card("succeeded", 8800);
   await card("failed", 8800);
@@ -185,18 +185,19 @@ for (const viewport of VIEWPORTS) {
       const taxed = ["Original visit total", "$88.00 CAD", "Visit subtotal", "$80.00 CAD", "Visit tax", "$8.00 CAD", "HST (10%)"];
       const cardReceipt = await receiptText(portal, list, "Card, $88.00 CAD");
       expectFigures(cardReceipt.text, "card", [client.name, ...taxed]);
+      const whole = ["Subtotal", "$80.00 CAD", "HST (10%)", "$8.00 CAD", "Total", "Amount paid", "$88.00 CAD"];
       const cash = await receiptText(portal, list, "Cash, $88.00 CAD");
-      expectFigures(cash.text, "cash", [client.name, "Cash", ...taxed]);
+      expectFigures(cash.text, "cash", [client.name, "Cash", ...whole], ["Visit total"]);
       const transfer = await receiptText(portal, list, "E-transfer, $88.00 CAD");
-      expectFigures(transfer.text, "e-transfer", [client.name, "E-transfer", ...taxed]);
+      expectFigures(transfer.text, "e-transfer", [client.name, "E-transfer", ...whole], ["Visit total"]);
       const waiver = await receiptText(portal, list, "Fee waived, $0.00 CAD");
       expectFigures(waiver.text, "waiver", [client.name, "$80.00 CAD"], ["HST"]);
 
       const earlier = await receiptText(portal, list, "Cash, $20.00 CAD");
-      expectFigures(earlier.text, "receipt issued before the reduction", ["$20.00 CAD", ...taxed], ["$77.00 CAD"]);
+      expectFigures(earlier.text, "receipt issued before the reduction", ["$20.00 CAD", "Visit total", "$88.00 CAD", "Visit subtotal", "$80.00 CAD", "HST (10%)", "$8.00 CAD"], ["$77.00 CAD"]);
       const later = await receiptText(portal, list, "Cash, $10.00 CAD");
       expectFigures(later.text, "payment on the reduced bill",
-        ["$10.00 CAD", "Original visit total", "$77.00 CAD", "Visit subtotal", "$70.00 CAD", "Visit tax", "$7.00 CAD"], ["$88.00 CAD", "HST (10%)"]);
+        ["$10.00 CAD", "Visit total", "$77.00 CAD", "Visit subtotal", "$70.00 CAD", "$7.00 CAD"], ["$88.00 CAD", "HST (10%)"]);
 
       const stranger = await portalPage(browser, otherClient.clientId, viewport);
       try {
