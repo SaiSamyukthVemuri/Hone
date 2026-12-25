@@ -363,7 +363,12 @@ account, never the studio's country or the client's phone, and one account is ne
   STOP sent to a studio's own number cannot be verified until then. Twilio's own STOP block still holds. A new token on a subaccount
   needs nothing: when a signature does not fit the key in memory, Hone reads the key again, once a minute at most.
 - **Not yet proved with Twilio:** which key signs the messages of a subaccount. Hone accepts only the key of the account stored for that
-  number. Prove it on the owner's computer before the sending switch opens.
+  number. Prove it with the first studio's own number, after `TWILIO_HONE_REGISTRATION_ENABLED` opened and before the sending switch does:
+  1. When the number is there, text HELP to it from the owner's phone. An incoming text needs no approval; it costs about a cent.
+  2. Hone's answer to Twilio is 200 when the stored account's key signed it. In the Twilio Console, open that subaccount, then Monitor, Logs,
+     Errors: there must be no error 11200 for `/api/twilio/inbound-sms`. With one, stop: the sending switch stays off.
+  3. Text STOP, look at the row in `sms_keyword_events` for that number, then text START.
+  4. Suspend the subaccount in the Console, text STOP again, and note whether Twilio still posts it. Then set the subaccount active again.
 - **Known limit:** each check starts new studios for 20 seconds. An account that answers slowly, without failing, can use that time up.
   The studios after it wait for the next of the day's three checks, where they come first. Look at `stopped_early` in the job's answer.
 - **To stop this side, turn the two switches off. Never remove the account and token while a number on it is alive:** Twilio would keep
