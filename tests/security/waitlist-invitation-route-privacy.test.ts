@@ -75,6 +75,7 @@ const CLASSIFIED_NON_BEARER: ReadonlyArray<{ prefix: string; why: string }> = [
   { prefix: "/financials/statement/deposits", why: "authenticated owner-only deposit page, off by default; the segment is a Stripe payout id looked up only on the signed-in owner's own connected account, never a credential" },
   { prefix: "/api/clients", why: "authenticated photo re-mint route (FETT HON-43, Codex P1 4307807754); the segment is a client row id behind the session middleware (no exemption) and the handler's own practitioner check" },
   { prefix: "/api/clients/[clientId]/images", why: "same route, nested; the segment is a treatment-image row id, authorised by the shared signer against the session's studio AND the client above it, never a credential" },
+  { prefix: "/insurance/documents", why: "authenticated app route; the segment is an insurance file row id, checked against the signed-in person's studio and role before a short-lived link is made, and not a credential" },
   { prefix: "/clients/[id]/sessions", why: "authenticated app route nested under a client; the segment is a session row id and the client id above it is equally not a credential" },
   { prefix: "/clients/[id]/receipts", why: "authenticated owner-only app route nested under a client (HON-140); the segment is a payment attempt row id, scoped by studio and client on read, and not a credential" },
   { prefix: "/clients/[id]/receipts/recorded", why: "authenticated owner-only recorded-receipt download; the segment identifies the settlement or external-payment source" },

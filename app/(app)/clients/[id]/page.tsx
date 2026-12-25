@@ -136,6 +136,8 @@ import { ClientInformationPanel } from "./_profile/ClientInformationPanel";
 import { HealthFormsSummary } from "./_profile/HealthFormsSummary";
 import { BillingTab } from "./_profile/tabs/BillingTab";
 import { loadBillingTabView } from "./_profile/tabs/billing-data";
+import { insuranceAccess } from "@/lib/insurance/server";
+import { InsuranceTab } from "./_profile/tabs/InsuranceTab";
 import { PhotosTab } from "./_profile/tabs/PhotosTab";
 import { ClientPhotoSettingsLink } from "./images/ClientPhotoSettingsLink";
 import { HealthTab } from "./_profile/tabs/HealthTab";
@@ -215,7 +217,8 @@ export default async function ClientCheatSheetPage({
   const viewerCanSeeBilling = canViewClientBilling(practitioner.role);
   const directoryReturnTo = sanitizeDirectoryReturnTo(sp.returnTo);
   const autoOpenBooking = sp.book === "1";
-  const resolved = resolveProfileTab(sp.tab, { isOwner: viewerCanSeeBilling });
+  const insurance = await insuranceAccess(studio.id);
+  const resolved = resolveProfileTab(sp.tab, { isOwner: viewerCanSeeBilling, insurance: insurance.enabled });
   if (resolved.denied || isLegacyProfileTab(sp.tab)) {
     const q = new URLSearchParams();
     if (!resolved.denied && resolved.tab !== "overview") q.set("tab", resolved.tab);
@@ -919,7 +922,7 @@ export default async function ClientCheatSheetPage({
       </div>
 
       <div aria-hidden="true" className="h-[15px] md:h-5" />
-      <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner })} />
+      <ProfileTabBar active={activeTab} tabs={profileTabsFor({ isOwner, insurance: insurance.enabled })} />
 
       <div data-testid="profile-tab-content" className="mt-[17px] flex min-w-0 flex-col gap-5 md:mt-[23px]">
 
@@ -1087,6 +1090,10 @@ export default async function ClientCheatSheetPage({
           deletePricingAction={deleteClientPricingAction}
           addPricingAction={addClientPricingAction}
         />
+      )}
+
+      {activeTab === "insurance" && (
+        <InsuranceTab studio={studio} clientId={client.id} access={insurance} names={new Map(Object.entries(practitionerNames))} />
       )}
 
       {activeTab === "photos" && photosData && (

@@ -1522,4 +1522,10 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     why: "Runs only from the bearer-authenticated cron, behind HONE_BOOKS_STRIPE_FEES. It lists studios with a start date, then reads and stores one studio at a time. It writes Stripe's records and ops alerts only, and returns counts only.",
     scopeGuard: "stripe_fees_from",
   },
+  {
+    path: "lib/insurance/documents.ts",
+    purpose: "Check an uploaded insurance file and mark it ready.",
+    why: "A file is hidden from everyone, its uploader included, until the server has read it and confirmed its real type and size. The caller has passed the insurance role check for the studio, and the path is built from that studio id and the document id.",
+    scopeGuard: "checkedStudioId",
+  },
 ];

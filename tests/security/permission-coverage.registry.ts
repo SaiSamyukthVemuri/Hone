@@ -928,6 +928,18 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     fetchNextAvailableDateForRescheduleAction: "not_staff(token_link)+admin",
     rescheduleAppointmentViaTokenAction: "not_staff(token_link)+admin",
   },
+  // Insurance. insuranceStudio() asks the database for the signed-in person's role and returns a refusal unless insurance is on for the studio and the person
+  // may use it ("owner", or "staff" when the owner allows it); payers, provider numbers and removals need "owner". Every command checks again from auth.uid().
+  "app/(app)/insurance/actions.ts": {
+    saveInsuranceSettingsAction: "owner(self)",
+    saveInsuranceAction: "staff",
+    recordChecksAction: "staff",
+    setVisitInsuranceAction: "staff",
+    startDocumentAction: "staff",
+    finishDocumentAction: "staff",
+    removeDocumentAction: "staff",
+  },
+  "app/(app)/insurance/documents/[id]/route.ts": { GET: "staff" },
 };
 export const RPC_NAMES: readonly string[] = [
   "accept_studio_platform_fee",
@@ -1316,6 +1328,16 @@ export const RPC_NAMES: readonly string[] = [
   // 0607: the email about new Terms. queue_terms_notices and choose_terms_notice run through runCommand like the commands of 0599.
   "record_terms_notice_delivery",
   "terms_notice_studios",
+  // Insurance (0670). Each takes the person from auth.uid(); insurance_document_ready is for the server only.
+  "insurance_access",
+  "insurance_save",
+  "insurance_record_check",
+  "insurance_set_visit",
+  "insurance_visit_facts",
+  "insurance_document_start",
+  "insurance_document_remove",
+  "insurance_note_use",
+  "insurance_document_ready",
 ];
 export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   claim_first_visit_stripe_customer: "--sD",
@@ -1701,6 +1723,15 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   // 0607: service-role only.
   record_terms_notice_delivery: "--sD",
   terms_notice_studios: "--sD",
+  insurance_access: "-u-D",
+  insurance_save: "-u-D",
+  insurance_record_check: "-u-D",
+  insurance_set_visit: "-u-D",
+  insurance_visit_facts: "-u-D",
+  insurance_document_start: "-u-D",
+  insurance_document_remove: "-u-D",
+  insurance_note_use: "-u-D",
+  insurance_document_ready: "--sD",
 };
 export const DYNAMIC_RPC_FILES: readonly string[] = [
   // Read: run() runs answer_support_request and stop_my_support_access (0606), each named literally. Both are -u-D and check an active owner again.
