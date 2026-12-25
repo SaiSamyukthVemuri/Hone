@@ -255,8 +255,8 @@ stay on the older account; none is moved by itself.
   1. Turn `TWILIO_HONE_SENDING_ENABLED` and `TWILIO_HONE_REGISTRATION_ENABLED` off and redeploy, so Hone stops sending and buying. The daily
      check goes on and warns once a day for each studio. Keep the account id and token set, so a STOP that Twilio still passes on can be verified.
   2. Then §6 with that account.
-- **Not known:** whether Twilio still passes on an incoming STOP while an account is suspended. Its public pages do not say. Before
-  sending opens again, compare the account's message log with Hone's records.
+- **A STOP while an account is suspended or closed** counts as always, when Twilio passes it on. **Not known:** whether it does. Its public
+  pages do not say. Before sending opens again, compare the account's message log with Hone's records.
 
 ## 10. A studio closes
 
@@ -289,3 +289,19 @@ Needs the owner's yes. Source: https://www.twilio.com/docs/usage/manage-unused-r
 8. Close the subaccount last, after the row is ended: in the Console, then in Hone with
    `select public.set_studio_twilio_account_state('<studio uuid>', 'closed');`. It answers `release_the_number_first` while the row is still in
    use. A closed account is never opened again.
+
+## 11. Texts to a studio's number that could not be checked
+
+An incoming text counts only when its Twilio signature was checked with the key of the studio's own subaccount. When Twilio does not give that
+key in time, Hone answers with an error, Twilio tries again up to three times, and Hone marks the account. Every five minutes
+`/api/cron/sms-inbound-recovery` reads the marked accounts' incoming texts from Twilio and records each STOP and START once. Every account
+in use is read four times a day as well, for texts sent while Hone itself could not be reached. Only a person's last word to a number
+counts. Nobody gets a reply to a text that was recovered.
+
+- **`sms_inbound_recovered`** (warning): that happened, and nothing is left to do. If it comes often, look at Twilio's status page.
+- **`sms_inbound_not_recovered`** (critical, by email, once a day for each account): the list could not be read or a text not be recorded.
+  Pause the studio (2a) if it lasts longer than an hour, because a STOP may be waiting. Check that `TWILIO_HONE_ACCOUNT_SID` and
+  `TWILIO_HONE_AUTH_TOKEN` are right (`node scripts/sms-hone-account-readiness.mjs`) and that the subaccount is open at Twilio. Hone goes on
+  trying by itself. If Twilio gives no answer for days, read the messages in the Console and record each STOP by hand (§6 of
+  `sms-p0-activation.md`).
+- **`sms_inbound_unchecked_not_noted`** (log only): the mark could not be saved. The reading four times a day covers it.

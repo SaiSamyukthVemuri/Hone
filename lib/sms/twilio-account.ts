@@ -14,7 +14,7 @@ export const LEGACY_ACCOUNT: TwilioAccount = { owner: "legacy" };
 export const sameAccount = (a: TwilioAccount, b: TwilioAccount): boolean =>
   a.owner === "hone" ? b.owner === "hone" && a.accountSid === b.accountSid : b.owner === "legacy";
 
-export const legacyAccountSid = (env: Env = process.env): string | null => onSyntheticKappa() ? SYNTHETIC_LEGACY_SID : env.TWILIO_ACCOUNT_SID?.trim().toLowerCase() || null;
+export const legacyAccountSid = (env: Env = process.env): string | null => onSyntheticKappa() ? SYNTHETIC_LEGACY_SID.toLowerCase() : env.TWILIO_ACCOUNT_SID?.trim().toLowerCase() || null;
 
 export function legacyCredentials(env: Env = process.env): TwilioCredentials | null {
   const { TWILIO_ACCOUNT_SID: accountSid, TWILIO_AUTH_TOKEN: authToken } = env;
@@ -52,6 +52,12 @@ export const statusReadsOpen = (account: TwilioAccount, env: Env = process.env):
   (account.owner === "legacy" ? legacyCredentials(env) : honeParentCredentials(env)) !== null;
 
 export const isSharedNumber = (e164: string, env: Env = process.env): boolean => e164 === env.TWILIO_FROM_NUMBER;
+
+// Security: made-up settings for the simulated provider alone; they never reach Twilio's form.
+export const SYNTHETIC_FORM_ENV: Env = {
+  TWILIO_HONE_NOTIFICATION_EMAIL: "verification@example.test",
+  TWILIO_HONE_PRIMARY_PROFILE_SID: `BU${"0".repeat(32)}`,
+};
 
 export function honePrimaryProfileSid(env: Env = process.env): string | null {
   const sid = env.TWILIO_HONE_PRIMARY_PROFILE_SID?.trim() ?? "";

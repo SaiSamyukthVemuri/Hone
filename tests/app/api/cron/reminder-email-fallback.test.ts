@@ -212,6 +212,7 @@ const h = vi.hoisted(() => {
     from: (table: string) => query(table),
     rpc: (fn: string, args?: Record<string, unknown>) => {
       state.rpcs.push(fn);
+      if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
       if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
       if (fn === "claim_appointment_reminder_v2") {
         if (args?.p_channel === "sms") APPT.sms_reminder_24h_send_attempts += 1;

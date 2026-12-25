@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { LEGACY, US_STUDIO_ACCOUNT } from "@/tests/fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => ({
   current: vi.fn(), admin: vi.fn(), review: vi.fn(), confirmation: vi.fn(), day: vi.fn(), hours: vi.fn(),
@@ -49,7 +50,7 @@ const STUDIO = { id: "studio-1", timezone: "America/New_York" };
 const SENDER = "+18445550142";
 const SID = "SM" + "2".repeat(32);
 const LEDGER = "11111111-2222-4333-8444-555555555555";
-const receipt = (studioId = STUDIO.id) => sealDeliveryReceipt(studioId, { ledgerId: LEDGER, messageSid: SID, account: "us" }) ?? "";
+const receipt = (studioId = STUDIO.id) => sealDeliveryReceipt(studioId, { ledgerId: LEDGER, messageSid: SID, account: US_STUDIO_ACCOUNT }) ?? "";
 const everyAction: Array<[string, () => Promise<{ ok: boolean }>]> = [
   ["review", () => simulator.answerSimulatedReviewAction("number", "Approved")],
   ["consent", () => simulator.openSimulatedConsentAction("visit-1")],
@@ -66,7 +67,7 @@ beforeEach(() => {
   vi.stubEnv("APPOINTMENT_SIGNING_SECRET", "test-signing-secret");
   m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: STUDIO });
   m.ownSender.mockResolvedValue({ ok: true, sender: { phone_number: SENDER } });
-  m.sender.mockResolvedValue({ ok: true, source: "studio", senderE164: SENDER });
+  m.sender.mockResolvedValue({ ok: true, source: "studio", account: US_STUDIO_ACCOUNT, senderE164: SENDER });
   m.facts.mockResolvedValue({ ok: true, facts: { purposes: [], keywords: [] } });
   m.choices.mockResolvedValue({ email_24h: true, email_2h: true, sms_24h: true, sms_2h: true, email_rebooking: true });
   m.blocked.mockResolvedValue(false);
@@ -178,7 +179,7 @@ describe("what each step does", () => {
     });
   it("a sent text hands back a receipt that its own delivery report accepts", async () => {
     m.confirmation.mockImplementation(async () => simulatedSend({
-      to: "+12125550123", from: SENDER, account: "us", body: "See you", statusCallbackUrl: `https://hone.example/api/twilio/message-status?m=${LEDGER}`,
+      to: "+12125550123", from: SENDER, account: US_STUDIO_ACCOUNT, body: "See you", statusCallbackUrl: `https://hone.example/api/twilio/message-status?m=${LEDGER}`,
     }));
     const sent = await simulator.sendSimulatedTextAction({ appointmentId: "visit-1", kind: "confirmation", carrier: "accepts" });
     expect((await simulator.simulateDeliveryAction(sent.receipt!, "delivered")).ok).toBe(true);
@@ -204,28 +205,28 @@ describe("the shared number, STOP and the waitlist", () => {
   const reach = () => simulator.checkStopReachAction("visit-1");
 
   it("a reply reaches the shared number too, and never a real one", async () => {
-    m.sender.mockResolvedValue({ ok: true, source: "shared", senderE164: SHARED });
+    m.sender.mockResolvedValue({ ok: true, source: "shared", account: LEGACY, senderE164: SHARED });
     expect((await simulator.simulateReplyAction("visit-1", "STOP")).ok).toBe(true);
     expect(await (m.inbound.mock.calls[0][0] as Request).text()).toContain("To=%2B14165550100");
     m.inbound.mockClear();
-    m.sender.mockResolvedValue({ ok: true, source: "shared", senderE164: "+16045310100" });
+    m.sender.mockResolvedValue({ ok: true, source: "shared", account: LEGACY, senderE164: "+16045310100" });
     expect((await simulator.simulateReplyAction("visit-1", "STOP")).ok).toBe(false);
     expect(m.inbound).not.toHaveBeenCalled();
   });
   it("a STOP on the shared number stops the phone at another studio on it", async () => {
-    m.sender.mockResolvedValue({ ok: true, source: "shared", senderE164: SHARED });
+    m.sender.mockResolvedValue({ ok: true, source: "shared", account: LEGACY, senderE164: SHARED });
     m.facts.mockResolvedValue(stopOn(SHARED));
     expect(await reach()).toEqual({ ok: true, message: "Checked: another studio on Hone's shared number cannot text this phone either." });
     expect(m.facts.mock.calls.map((c) => c[1])).toEqual(["studio-1", "studio-2"]);
     expect(m.filters).toContainEqual(["studio_payment_jurisdictions", "not studio_id", "studio-1"]);
   });
   it("a STOP on the studio's own number stays with it", async () => {
-    m.sender.mockImplementation(async (_db: unknown, id: string) => id === "studio-1" ? { ok: true, source: "studio", senderE164: SENDER } : { ok: true, source: "shared", senderE164: SHARED });
+    m.sender.mockImplementation(async (_db: unknown, id: string) => id === "studio-1" ? { ok: true, source: "studio", account: US_STUDIO_ACCOUNT, senderE164: SENDER } : { ok: true, source: "shared", account: LEGACY, senderE164: SHARED });
     m.facts.mockResolvedValue(stopOn(SENDER));
     expect((await reach()).message).toContain("stays with your number");
   });
   it("asks for a STOP first, and says when there is no studio to compare", async () => {
-    m.sender.mockResolvedValue({ ok: true, source: "shared", senderE164: SHARED });
+    m.sender.mockResolvedValue({ ok: true, source: "shared", account: LEGACY, senderE164: SHARED });
     expect((await reach()).message).toContain("Choose Reply STOP first");
     m.facts.mockResolvedValue(stopOn(SHARED));
     m.lists.studio_payment_jurisdictions = [];
@@ -234,7 +235,7 @@ describe("the shared number, STOP and the waitlist", () => {
   it("invites the next waiting person through the real invitation, and shows the text Hone sends just after it", async () => {
     m.invite.mockImplementation(async (form: FormData) => {
       expect(Object.fromEntries(form)).toMatchObject({ entry_id: "entry-1", service_id: "service-1", allowed_days_preset: "every", window_days: "14" });
-      setTimeout(() => simulatedSend({ to: "+14165550123", from: SHARED, account: "ca", body: "Book here", statusCallbackUrl: `https://hone.test/api?m=${LEDGER}` }), 20);
+      setTimeout(() => simulatedSend({ to: "+14165550123", from: SHARED, account: LEGACY, body: "Book here", statusCallbackUrl: `https://hone.test/api?m=${LEDGER}` }), 20);
       return { outcome: { state: "committed", expiresAt: null, delivery: "accepted" } };
     });
     expect(await simulator.inviteNextWaitlistPersonAction()).toMatchObject({ ok: true, body: "Book here", receipt: expect.any(String), note: expect.stringContaining("Email: the invitation goes by email") });

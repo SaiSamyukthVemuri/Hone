@@ -96,7 +96,7 @@ async function context(): Promise<ActionContext | PickerActionState> {
       limitTokenRoute({ routeClass: action === "refresh" ? "sms_number_refresh" : "sms_number_submit", token: studio.id, headers: requestHeaders }),
     actor,
     env: process.env,
-    provider: kind === "live" ? twilioProvisioningProvider(account) : fakeSmsProvisioningProvider(studio.id, account),
+    provider: kind === "live" ? twilioProvisioningProvider(account) : fakeSmsProvisioningProvider(studio.id),
     store: createProvisioningStore(admin, account),
     consents: createOwnerConsentRecorder(admin),
     testVerifications: createTestVerificationStore(admin),
@@ -104,7 +104,7 @@ async function context(): Promise<ActionContext | PickerActionState> {
 }
 
 function customerProfileProviderFor(form: { kind: "live" | "fake"; account: TwilioAccount }, studioId: string) {
-  return form.kind === "live" ? twilioCustomerProfileProvider(form.account) : fakeSmsProvisioningProvider(studioId, form.account);
+  return form.kind === "live" ? twilioCustomerProfileProvider(form.account) : fakeSmsProvisioningProvider(studioId);
 }
 
 const text = (form: FormData, key: string) => {
@@ -320,7 +320,7 @@ export async function startTollFreeVerificationAction(businessType: string): Pro
     admin,
     actor: { role: practitioner.role, studioId: studio.id },
     sender: smsRead.ok ? smsRead.sender : null,
-    starter: !form ? null : form.kind === "live" ? twilioTollfreeInquiryStarter(form.account) : fakeSmsProvisioningProvider(studio.id, form.account),
+    starter: !form ? null : form.kind === "live" ? twilioTollfreeInquiryStarter(form.account) : fakeSmsProvisioningProvider(studio.id),
     reader: form?.kind === "live" ? await studioStatusReader(admin, studio.id) : null,
     env: verificationEnv(form?.kind ?? null),
     businessType,

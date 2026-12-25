@@ -3,7 +3,11 @@ const h = vi.hoisted(() => ({ open: [] as string[], sweeps: [] as unknown[], adm
 vi.mock("@/lib/sms/provider", () => ({
   campaignStatusReaderFor: (account: string) => ({ name: account }),
 }));
-vi.mock("@/lib/sms/twilio-account", () => ({ statusReadsOpen: (account: string) => h.open.includes(account), alertIfSameAccount: async () => undefined }));
+vi.mock("@/lib/sms/twilio-account", () => ({
+  legacyCredentials: () => (h.open.includes("legacy") ? {} : null),
+  honeParentCredentials: () => (h.open.includes("hone") ? {} : null),
+  alertIfSameAccount: async () => undefined,
+}));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => {
     h.adminBuilt += 1;
@@ -33,7 +37,7 @@ afterEach(() => {
 });
 describe("sms-campaign-binding-sync cron", () => {
   it("refuses without the cron bearer, before building a client", async () => {
-    h.open = ["us"];
+    h.open = ["hone"];
     expect((await GET(req())).status).toBe(401);
     expect((await GET(req("Bearer wrong"))).status).toBe(401);
     expect(h.adminBuilt).toBe(0);
@@ -46,15 +50,15 @@ describe("sms-campaign-binding-sync cron", () => {
     expect(h.adminBuilt).toBe(0);
     expect(h.sweeps).toEqual([]);
   });
-  it("armed: sweeps with the LIVE provider and answers with counts", async () => {
-    h.open = ["us"];
+  it.each(["legacy", "hone"])("%s account set: sweeps with the LIVE provider and answers with counts", async (account) => {
+    h.open = [account];
     const res = await GET(req(`Bearer ${SECRET}`));
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({ ok: true, checked: 2, recorded: 2, refused: 0, skipped: 0, failed: 0, read_failed: false });
     expect(h.sweeps).toEqual([{ admin: { admin: true }, readerFor: expect.any(Function) }]);
   });
   it("a failed check makes the run non-200 so it shows as failed", async () => {
-    h.open = ["us"];
+    h.open = ["hone"];
     h.failed = 1;
     expect((await GET(req(`Bearer ${SECRET}`))).status).toBe(500);
   });

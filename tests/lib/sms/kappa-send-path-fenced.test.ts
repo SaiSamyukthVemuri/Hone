@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { LEGACY } from "@/tests/fixtures/twilio-accounts";
 import { outboundSmsDeliveryAuthorized, sendSmsSafely } from "@/lib/sms/twilio";
 
 const ARMED = {
@@ -44,7 +45,7 @@ describe("Kappa owner acceptance: the caller-supplied sender path never reaches 
     const result = await sendSmsSafely({
       to: "+14165550123",
       body: "synthetic",
-      account: "ca",
+      account: LEGACY,
       ...sender,
       destinations: new Set(["CA", "US"] as const),
     });
@@ -59,7 +60,7 @@ describe("Kappa owner acceptance: the caller-supplied sender path never reaches 
     await sendSmsSafely({
       to: "+14165550123",
       body: "synthetic",
-      account: "ca",
+      account: LEGACY,
       ...SENDERS[0],
       destinations: new Set(["CA", "US"] as const),
     });

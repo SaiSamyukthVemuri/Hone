@@ -22,7 +22,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/sms/subaccount-key.ts",
     purpose: "Ask whether an account id is a studio's own Twilio subaccount and still in use, before its key is used to text, read or check a Twilio signature.",
-    why: "0650's studio_twilio_account is EXECUTE-granted to service_role alone, and a Twilio webhook has no session. subaccountKey reads one row by the exact account id, after its shape is checked, and only the studio id and the state. No DML; an unknown or closed account gets no key and Twilio is not asked.",
+    why: "0650's studio_twilio_account is EXECUTE-granted to service_role alone, and a Twilio webhook has no session. subaccountKey reads one row by the exact account id, after its shape is checked, and only the studio id and the state. No DML; an unknown account gets no key and Twilio is not asked; a suspended or closed one gives its key only to check an incoming text.",
     scopeGuard: "\"studio_twilio_account\", [{ p_studio_id: null, p_account_sid: accountSid }]",
   },
   {
@@ -325,6 +325,23 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
       "purge_expired_studio_sms_test_verifications (security definer, EXECUTE for service_role only), which deletes rows an hour past their start " +
       "and returns a COUNT. It reads no row, no number hash and no studio, and answers only that count.",
     scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "app/api/cron/sms-inbound-recovery/route.ts",
+    purpose: "HON-93 0650: reads from Twilio the STOP and START texts to a studio's own number that could not be checked when they arrived.",
+    why:
+      "Rejects any request without the CRON_SECRET bearer (isAuthorizedCronRequest) before building a client. recoverInboundTexts claims one account at a time " +
+      "through claim_twilio_inbound_check, reads that account's own message list with that account's key, asks unrecorded_twilio_messages which have no receipt, " +
+      "and posts those to the inbound route signed like any other text, so that route's rules and receipt stay the only writer. It answers counts only.",
+    scopeGuard: "isAuthorizedCronRequest",
+  },
+  {
+    path: "lib/sms/inbound-recovery.ts",
+    purpose: "HON-93 0650: marks a subaccount whose incoming text could not be checked, so its texts are read from Twilio.",
+    why:
+      "A Twilio webhook has no session. noteUncheckedInbound calls note_unchecked_twilio_inbound (service_role only) with the posted account id; it sets one time stamp " +
+      "on a subaccount Hone made and nothing on any other. The text itself is neither stored nor obeyed.",
+    scopeGuard: "\"note_unchecked_twilio_inbound\", [{ p_account_sid: accountSid.trim() }]",
   },
   {
     path: "app/api/cron/sms-campaign-binding-sync/route.ts",

@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { HONE_OPEN_ENV } from "@/tests/fixtures/twilio-accounts";
 import { pickerProviderKind } from "@/lib/sms/sender-picker";
 import { outboundSmsFence } from "@/lib/sms/twilio";
 
-const LIVE = { HONE_SMS_CANADIAN_OWN_NUMBERS: "true", TWILIO_ACCOUNT_SID: "AC1", TWILIO_AUTH_TOKEN: "t" };
+const LIVE = HONE_OPEN_ENV;
 
 afterEach(() => {
   vi.unstubAllEnvs();
@@ -11,9 +12,9 @@ afterEach(() => {
 describe("Kappa owner acceptance: number setup runs on the fake provider, never Twilio", () => {
   it("is fake under Kappa even with live provisioning armed and Twilio credentials set", () => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
-    expect(pickerProviderKind(LIVE, "ca")).toBe("fake");
-    expect(pickerProviderKind({ ...LIVE, VERCEL_ENV: "production" }, "ca")).toBe("fake");
-    expect(pickerProviderKind({}, "ca")).toBe("fake");
+    expect(pickerProviderKind(LIVE)).toBe("fake");
+    expect(pickerProviderKind({ ...LIVE, VERCEL_ENV: "production" })).toBe("fake");
+    expect(pickerProviderKind({})).toBe("fake");
   });
 
   it("refuses every outbound send under Kappa, even on production with non-production sends allowed", () => {
@@ -25,10 +26,10 @@ describe("Kappa owner acceptance: number setup runs on the fake provider, never 
 
   it("without Kappa the existing choice is unchanged", () => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
-    expect(pickerProviderKind(LIVE, "ca")).toBe("live");
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow" }, "ca")).toBe("fake");
-    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "preview" }, "ca")).toBeNull();
-    expect(pickerProviderKind({}, "ca")).toBeNull();
+    expect(pickerProviderKind(LIVE)).toBe("live");
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow" })).toBe("fake");
+    expect(pickerProviderKind({ HONE_SMS_PROVISIONING_FAKE: "allow", VERCEL_ENV: "preview" })).toBeNull();
+    expect(pickerProviderKind({})).toBeNull();
     expect(outboundSmsFence({ VERCEL_ENV: "production" } as unknown as NodeJS.ProcessEnv).allowed).toBe(true);
   });
 });

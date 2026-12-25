@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import crypto from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { claimRowV2 } from "../../fixtures/reminder-claim-v2";
+import { HONE_OPEN_ENV, US_STUDIO_ACCOUNT } from "../../fixtures/twilio-accounts";
 
 // One in-memory stand-in for the database, shared by the send path and the status callback, so a 30034 reported on the
 // callback is what the next send reads. It mirrors 0449: a block is keyed by (studio, sender, canonical destination) and is
@@ -91,6 +92,8 @@ function fakeAdmin(): SupabaseClient {
             data: { phone: args.p_phone, purposes: ["appointment_confirmations", "appointment_reminders"], unworded_consent: false, keywords: [] },
             error: null,
           });
+        case "studio_sms_pause_state":
+          return Promise.resolve({ data: { paused: false }, error: null });
         case "sms_destination_blocked":
           if (db.missing) return Promise.resolve(MISSING);
           if (db.blockReadError) return Promise.resolve({ data: null, error: { code: "57014", message: "timeout" } });
@@ -124,7 +127,7 @@ vi.mock("@/lib/sms/studio-sender", async (importOriginal) => {
       if (senderResolution.pinned) return senderResolution.pinned;
       const from = process.env.TWILIO_FROM_NUMBER ?? "";
       if (!/^\+1[0-9]{10}$/.test(from)) return { ok: false, reason: "no_active_sender" };
-      return { ok: true, source: "shared", messagingServiceSid: process.env.TWILIO_MESSAGING_SERVICE_SID?.trim() || null, senderE164: from };
+      return { ok: true, source: "shared", account: { owner: "legacy" }, messagingServiceSid: process.env.TWILIO_MESSAGING_SERVICE_SID?.trim() || null, senderE164: from };
     },
     smsDestinationScope: () => new Set(["CA", "US"]),
   };
@@ -255,6 +258,7 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
   vi.restoreAllMocks();
   for (const k of ENV_KEYS) {
     if (saved[k] === undefined) delete process.env[k];
@@ -459,7 +463,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
   it("the sender and destination are noted on the ledger row before the provider is called", async () => {
     await send24hReminderSmsToClient(reminder(US_TO));
     expect(rpcsAtProviderCall).toHaveLength(1);
-    expect(rpcsAtProviderCall[0].slice(-4)).toEqual(["begin_appointment_sms_message", "note_sms_send_destination", "sms_send_permission_facts", "appointment_reminder_claim_is_current"]);
+    expect(rpcsAtProviderCall[0].slice(-5)).toEqual(["begin_appointment_sms_message", "note_sms_send_destination", "sms_send_permission_facts", "studio_sms_pause_state", "appointment_reminder_claim_is_current"]);
     expect(db.ledger.get(lastRow())?.noted).toEqual({ sender: SENDER, to: US_TO });
   });
 
@@ -474,6 +478,7 @@ describe("a 30034 on the status callback stops every later text to that destinat
         "begin_appointment_sms_message",
         "note_sms_send_destination",
         "sms_send_permission_facts",
+        "studio_sms_pause_state",
         "appointment_reminder_claim_is_current",
       ],
     ]);
@@ -653,7 +658,8 @@ describe("the actual sending number decides eligibility, the block and the send 
 
   it("a US studio's own toll-free number in its Messaging Service texts a US client, keyed and noted by that number", async () => {
     const TOLL_FREE = "+18335550111";
-    senderResolution.pinned = { ok: true, source: "studio", messagingServiceSid: MG, senderE164: TOLL_FREE };
+    for (const [key, value] of Object.entries(HONE_OPEN_ENV)) vi.stubEnv(key, value);
+    senderResolution.pinned = { ok: true, source: "studio", account: US_STUDIO_ACCOUNT, messagingServiceSid: MG, senderE164: TOLL_FREE };
     expect((await send24hReminderSmsToClient(reminder(US_TO))).ok).toBe(true);
     expect(providerFroms).toEqual([TOLL_FREE]);
     expect([...db.ledger.values()].map((r) => r.noted?.sender)).toEqual([TOLL_FREE]);

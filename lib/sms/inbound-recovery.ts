@@ -1,0 +1,158 @@
+import "server-only";
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { recordOpsAlert } from "@/lib/ops/alerts";
+import { createAdminClient } from "@/lib/supabase/admin-server";
+import { normalizePhoneForSms } from "./phone";
+import { listInboundTexts, type InboundText } from "./provider/twilio-subaccounts";
+import { rpcAcrossStackSignatures } from "./stack-objects";
+import { subaccountKey } from "./subaccount-key";
+import { isStartKeyword, isStopKeyword, twilioFormSignature } from "./twilio";
+
+const ROUTE = "/api/cron/sms-inbound-recovery";
+const INBOUND_PATH = "/api/twilio/inbound-sms";
+const MOST_ACCOUNTS = 100;
+// Constraint: a text this young may still be on its way by itself; the next round looks again.
+const TOO_YOUNG_MS = 60_000;
+
+// Security: only fixed words and counts are logged, never a number, a text, an account or a key.
+function logRecovery(event: string, fields: Record<string, number> = {}): void {
+  console.error(JSON.stringify({ event, ...fields, timestamp: new Date().toISOString() }));
+}
+
+// Security: an unchecked text is never obeyed; it only makes Hone read that account's own list at Twilio.
+export async function noteUncheckedInbound(accountSid: string): Promise<void> {
+  try {
+    const noted = await rpcAcrossStackSignatures(createAdminClient(), "note_unchecked_twilio_inbound", [{ p_account_sid: accountSid.trim() }]);
+    if (!noted.ok) logRecovery("sms_inbound_unchecked_not_noted");
+  } catch {
+    logRecovery("sms_inbound_unchecked_not_noted");
+  }
+}
+
+type Due = { accountSid: string; studioId: string | null; marked: boolean; readFrom: Date; phoneNumbers: string[] };
+
+function dueAccount(raw: unknown): Due | "none" | "unreadable" {
+  if (!Array.isArray(raw)) return "unreadable";
+  const row = raw[0] as Record<string, unknown> | undefined;
+  if (!row) return "none";
+  const readFrom = new Date(String(row.read_from));
+  if (typeof row.account_sid !== "string" || !Array.isArray(row.phone_numbers) || Number.isNaN(readFrom.getTime())) return "unreadable";
+  return {
+    accountSid: row.account_sid,
+    studioId: typeof row.studio_id === "string" ? row.studio_id : null,
+    marked: row.marked === true,
+    readFrom,
+    phoneNumbers: row.phone_numbers.filter((n): n is string => typeof n === "string"),
+  };
+}
+
+type Keyword = InboundText & { to: string; stop: boolean };
+
+// Constraint: only a person's last word to a number counts; an older one would undo what came after it.
+export function lastWords(texts: ReadonlyArray<InboundText & { to: string }>): Keyword[] {
+  const last = new Map<string, Keyword>();
+  for (const text of texts) {
+    const stop = isStopKeyword(text.body);
+    if ((!stop && !isStartKeyword(text.body)) || normalizePhoneForSms(text.from) === null) continue;
+    const key = `${text.from} ${text.to}`;
+    const have = last.get(key);
+    if (!have || text.sentAt > have.sentAt || (text.sentAt === have.sentAt && stop)) last.set(key, { ...text, stop });
+  }
+  return [...last.values()].sort((a, b) => a.sentAt - b.sentAt);
+}
+
+type Recovery = { recovered: number; end: "complete" | "again_soon" | "failed" };
+type Deliver = (request: Request) => Promise<Response>;
+
+function signedPost(origin: string, accountSid: string, authToken: string, text: Keyword): Request {
+  const url = `${origin}${INBOUND_PATH}`;
+  const formParams = { AccountSid: accountSid, MessageSid: text.messageSid, From: text.from, To: text.to, Body: text.body };
+  return new Request(url, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded", "x-twilio-signature": twilioFormSignature({ authToken, url, formParams }) },
+    body: new URLSearchParams(formParams).toString(),
+  });
+}
+
+async function unrecorded(admin: SupabaseClient, texts: readonly Keyword[]): Promise<Keyword[] | null> {
+  if (texts.length === 0) return [];
+  const read = await rpcAcrossStackSignatures(admin, "unrecorded_twilio_messages", [{ p_message_sids: texts.map((t) => t.messageSid) }]);
+  if (!read.ok || !Array.isArray(read.data)) return null;
+  const missing = new Set(read.data);
+  return texts.filter((t) => missing.has(t.messageSid));
+}
+
+// Security: a recovered text is signed and posted like any other, so one receipt counts it once.
+async function recoverAccount(admin: SupabaseClient, due: Due, deliver: Deliver, origin: string): Promise<Recovery> {
+  const notRead: Recovery = { recovered: 0, end: "failed" };
+  const key = await subaccountKey(due.accountSid, { incoming: true, reread: true, admin });
+  if (!key.ok) return notRead;
+  const texts: Array<InboundText & { to: string }> = [];
+  for (const to of due.phoneNumbers) {
+    const list = await listInboundTexts({ accountSid: due.accountSid, authToken: key.authToken }, to, due.readFrom);
+    if (list === null) return notRead;
+    texts.push(...list.map((text) => ({ ...text, to })));
+  }
+  const missing = await unrecorded(admin, lastWords(texts));
+  if (missing === null) return notRead;
+  const old = missing.filter((text) => Date.now() - text.sentAt >= TOO_YOUNG_MS);
+  let refused = 0;
+  for (const text of old) {
+    const send = async () => (await deliver(signedPost(origin, due.accountSid, key.authToken, text))).status === 200;
+    if (!(await send()) && !(await send())) refused += 1;
+  }
+  const still = await unrecorded(admin, old);
+  const recovered = old.length - (still?.length ?? old.length);
+  if (refused > 0 || still?.length !== 0) return { recovered, end: "failed" };
+  return { recovered, end: old.length === missing.length ? "complete" : "again_soon" };
+}
+
+async function tell(due: Due, result: Recovery): Promise<void> {
+  const about = { studioId: due.studioId, route: ROUTE };
+  if (result.recovered > 0) {
+    await recordOpsAlert({
+      ...about,
+      severity: "warning",
+      event: "sms_inbound_recovered",
+      message: "STOP or START texts to a studio's number did not reach Hone when they were sent. They were read from Twilio and recorded; the senders got no reply.",
+      safeDetails: { recovered: result.recovered },
+    });
+  }
+  if (result.end === "failed" && due.marked) {
+    await recordOpsAlert({
+      ...about,
+      severity: "critical",
+      event: "sms_inbound_not_recovered",
+      message: "Texts to a studio's number could not be checked, and Twilio's list of them cannot be read or recorded. A STOP may be waiting. Hone tries again every five minutes (sms-account-suspension runbook, section 11).",
+      safeDetails: {},
+      dedupeKey: `${due.accountSid}:${new Date().toISOString().slice(0, 10)}`,
+    });
+  }
+}
+
+export type RecoveryRun = { ok: boolean; notApplied?: true; accounts: number; recovered: number; incomplete: number };
+
+export async function recoverInboundTexts(admin: SupabaseClient, options: { deliver: Deliver; origin: string; budgetMs: number }): Promise<RecoveryRun> {
+  const run: RecoveryRun = { ok: true, accounts: 0, recovered: 0, incomplete: 0 };
+  const started = Date.now();
+  while (run.accounts < MOST_ACCOUNTS && Date.now() - started < options.budgetMs) {
+    const readAt = new Date();
+    const claimed = await rpcAcrossStackSignatures(admin, "claim_twilio_inbound_check", [undefined]);
+    if (!claimed.ok) return claimed.notApplied ? { ...run, notApplied: true } : { ...run, ok: false };
+    const due = dueAccount(claimed.data);
+    if (due === "none") break;
+    if (due === "unreadable") return { ...run, ok: false };
+    run.accounts += 1;
+    const result = await recoverAccount(admin, due, options.deliver, options.origin);
+    run.recovered += result.recovered;
+    if (result.end === "complete") {
+      const finished = await rpcAcrossStackSignatures(admin, "finish_twilio_inbound_check", [{ p_account_sid: due.accountSid, p_through: readAt.toISOString() }]);
+      if (!finished.ok) run.ok = false;
+    } else if (result.end === "failed") {
+      run.incomplete += 1;
+      logRecovery("sms_inbound_recovery_incomplete");
+    }
+    await tell(due, result);
+  }
+  return run;
+}

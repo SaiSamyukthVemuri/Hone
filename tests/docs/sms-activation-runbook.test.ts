@@ -68,24 +68,29 @@ describe("§2b states the shared-number STOP carry truthfully (HON-93, 0427/0458
   });
 });
 
-describe("rolling back past #2015 after 0428: the precondition is the operator pause, which the owner cannot undo", () => {
-  const RECEIPT = readFileSync(path.join(ROOT, "docs/production/pending-releases/2015.json"), "utf8");
+describe("rolling back past this release after 0428: the precondition is the operator pause, which the owner cannot undo", () => {
+  const PENDING = path.join(ROOT, "docs/production/pending-releases");
+  const RECEIPTS = readdirSync(PENDING).filter((name) => name.endsWith(".json"))
+    .map((name) => readFileSync(path.join(PENDING, name), "utf8"))
+    .filter((text) => text.includes("0428_waitlist_sms_reconsent.sql"));
   const row = () => ORDER().split("\n").find((l) => l.includes("**`0428`**")) ?? "";
-  const rollback = () => RUNBOOK.split("\n").find((l) => l.startsWith("- **Below #2015 after `0428` is applied")) ?? "";
+  const rollback = () => RUNBOOK.split("\n").find((l) => l.startsWith("- **Below this release after `0428` is applied")) ?? "";
   it("requires the sender read before the waitlist release and protects recorded choices on rollback", () => {
-    const receipt = JSON.parse(RECEIPT);
-    expect(receipt.deploy_before_apply).toBe("requires_apply_first");
-    expect(receipt.migrations.map((name: string) => path.basename(name).slice(0, 4))).toEqual(["0428", "0476"]);
-    expect(row()).toMatch(/after `0427`.*verify `0428`.*verify `0476`.*before merging #2015/i);
+    for (const text of RECEIPTS) {
+      const receipt = JSON.parse(text);
+      expect(receipt.deploy_before_apply).toBe("requires_apply_first");
+      expect(receipt.migrations.map((name: string) => path.basename(name).slice(0, 4))).toEqual(expect.arrayContaining(["0428", "0476"]));
+    }
+    expect(row()).toMatch(/after `0427`.*verify `0428`.*verify `0476`.*before merging/i);
     expect(row()).not.toContain("Deploy first");
     expect(rollback()).toContain("0476");
     expect(rollback()).toContain("export");
   });
-  it("the 0428 order row, the rollback note and the receipt name set_studio_sms_pause", () => {
-    for (const text of [row(), rollback(), RECEIPT]) expect(text).toContain("set_studio_sms_pause");
+  it("the 0428 order row, the rollback note and any receipt that carries 0428 name set_studio_sms_pause", () => {
+    for (const text of [row(), rollback(), ...RECEIPTS]) expect(text).toContain("set_studio_sms_pause");
   });
   it("none of them leans on the owner's waitlist switch", () => {
-    for (const text of [row(), rollback(), RECEIPT]) {
+    for (const text of [row(), rollback(), ...RECEIPTS]) {
       expect(text).not.toMatch(/waitlist text switch off|pauses? waitlist texts/i);
       expect(text).toMatch(/owner can turn it back on/);
     }

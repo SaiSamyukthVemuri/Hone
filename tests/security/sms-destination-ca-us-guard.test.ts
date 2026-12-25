@@ -4,6 +4,8 @@ import path from "node:path";
 
 const ROOT = path.resolve(__dirname, "../..");
 const SEND_SITE = /Messages\.json|["'`]\/Verifications["'`]/g;
+// Reading an account's incoming texts (a GET with no form) sends nothing.
+const LIST_READ = /export async function listInboundTexts\([\s\S]*?\n}\n/;
 const CHECK = /\bisSupportedSmsDestination\(/g;
 
 function sourceFiles(dir: string): string[] {
@@ -16,7 +18,7 @@ function sourceFiles(dir: string): string[] {
 
 const sendFiles = ["app", "lib"]
   .flatMap((dir) => sourceFiles(path.join(ROOT, dir)))
-  .map((file) => ({ file: path.relative(ROOT, file), text: readFileSync(file, "utf8") }))
+  .map((file) => ({ file: path.relative(ROOT, file), text: readFileSync(file, "utf8").replace(LIST_READ, "") }))
   .filter(({ text }) => (text.match(SEND_SITE) ?? []).length > 0);
 
 function indexesOf(text: string, re: RegExp): number[] {
@@ -48,6 +50,11 @@ describe("every outbound Twilio text asks the Canada/US destination check first"
         expect(checks.some((c) => c > owner && c < site), `${file} @${site}`).toBe(true);
       }
     }
+  });
+
+  it("the one list read never carries a form, so it cannot send", () => {
+    const read = LIST_READ.exec(readFileSync(path.join(ROOT, "lib/sms/provider/twilio-subaccounts.ts"), "utf8"))?.[0] ?? "";
+    expect(read.match(/accountRequest\([^)]*\)/g)).toEqual(["accountRequest(account, url, undefined, LIST_LIMIT_MS)"]);
   });
 
   it("there is exactly one definition of the check, in lib/sms/phone.ts", () => {

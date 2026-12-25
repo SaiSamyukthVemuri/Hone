@@ -10,8 +10,14 @@
 -- write either table, and nothing is granted to a browser. Once written they never change for the life of the row.
 --
 -- OLDER SENDERS. Until this file there was one parent account, so every sender that holds a number now is 'legacy', whatever its country.
--- A sender that holds no number yet has no owner until its next claim. A number bought by the older application after this file has no
--- owner either, and the application refuses it and tells an operator. The shared number has no sender row; it is always 'legacy'.
+-- A sender that holds no number yet has no owner until its next claim. The shared number has no sender row; it is always 'legacy'.
+--
+-- NO SET-UP WITHOUT AN ACCOUNT. A claim for a studio that has no active subaccount is refused, so the application that ran before this
+-- file cannot begin to buy a number that nobody would own afterwards. Only the release that makes subaccounts can set a number up.
+--
+-- TEXTS THAT COULD NOT BE CHECKED. An incoming text counts only after its signature was checked with the subaccount's key. When that key
+-- could not be read, the account is marked here and its incoming texts are read from Twilio soon after. Every account in use is read four
+-- times a day as well, for the case that Hone itself could not be reached. sms_inbound_receipts (0410) keeps each one from counting twice.
 --
 -- NO SECRET IS STORED. The application asks the parent account for a subaccount's token when it needs it.
 --
@@ -29,6 +35,9 @@ create table public.studio_twilio_accounts (
   lease_expires_at timestamptz,
   created_at       timestamptz not null default now(),
   updated_at       timestamptz not null default now(),
+  inbound_unchecked_at    timestamptz,
+  inbound_lease_until     timestamptz,
+  inbound_checked_through timestamptz not null default now(),
   constraint studio_twilio_accounts_state_check check (state in ('making', 'active', 'suspended', 'closed')),
   constraint studio_twilio_accounts_sid_check check (account_sid ~ '^AC[0-9a-f]{32}$'),
   constraint studio_twilio_accounts_sid_when_made_check check ((state = 'making') = (account_sid is null)),
@@ -86,18 +95,20 @@ begin
       using errcode = 'check_violation';
   end if;
 
-  -- A new claim on which nothing was bought. Anything else keeps an unknown owner unknown.
+  -- A new claim on which nothing was bought: its owner is known now, or there is no claim. A row with a number keeps an unknown owner.
   if new.status = 'provisioning' and new.phone_number_sid is null
      and (tg_op = 'INSERT' or new.provisioning_lease_generation > old.provisioning_lease_generation) then
     select a.account_sid, j.payment_country into v_sid, v_country
       from public.studio_twilio_accounts a
       join public.studio_payment_jurisdictions j on j.studio_id = a.studio_id
      where a.studio_id = new.studio_id and a.state = 'active' and j.payment_country in ('CA', 'US');
-    if found then
-      new.account_owner := 'hone';
-      new.account_sid := v_sid;
-      new.account_country := v_country;
+    if not found then
+      raise exception 'studio_sms_senders: a number is set up only for a studio with an active Twilio subaccount of its own'
+        using errcode = 'object_not_in_prerequisite_state';
     end if;
+    new.account_owner := 'hone';
+    new.account_sid := v_sid;
+    new.account_country := v_country;
   end if;
   return new;
 end;
@@ -250,6 +261,99 @@ $$;
 comment on function public.studio_sms_sender_account(uuid, text) is
   'HON-93 (0650): the stored owner, subaccount and country of a sender, by studio (its sender that is not released), by number (the newest sender that ever held it) or by both. No row means no such sender. No number or claim key is returned. service_role only.';
 
+-- Called for a text that could not be checked. It takes the word of an unchecked request for one thing only: that this account's texts are
+-- to be read from Twilio.
+create or replace function public.note_unchecked_twilio_inbound(p_account_sid text)
+returns boolean
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+begin
+  update public.studio_twilio_accounts a
+     set inbound_unchecked_at = clock_timestamp()
+   where a.account_sid = p_account_sid and a.inbound_unchecked_at is null;
+  return found or exists (select 1 from public.studio_twilio_accounts a where a.account_sid = p_account_sid);
+end;
+$$;
+comment on function public.note_unchecked_twilio_inbound(text) is
+  'HON-93 (0650): marks a subaccount whose incoming text could not be checked, so its texts are read from Twilio. False means no such subaccount. service_role only.';
+
+-- One account at a time, marked ones first. The mark is taken away here and the lease stands in for it, so a text that arrives during the
+-- read marks the account again, and a read that never finished comes back when the lease ends.
+create or replace function public.claim_twilio_inbound_check()
+returns table (account_sid text, studio_id uuid, marked boolean, read_from timestamptz, phone_numbers text[])
+language plpgsql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_row public.studio_twilio_accounts%rowtype;
+begin
+  select a.* into v_row
+    from public.studio_twilio_accounts a
+   where a.account_sid is not null
+     and (a.inbound_lease_until is null or a.inbound_lease_until < clock_timestamp())
+     and (a.inbound_unchecked_at is not null
+          or a.inbound_lease_until is not null
+          or (a.state <> 'closed'
+              and a.inbound_checked_through < clock_timestamp() - interval '6 hours'
+              and exists (select 1 from public.studio_sms_senders s where s.account_sid = a.account_sid and s.phone_number is not null)))
+   order by a.inbound_unchecked_at nulls last, a.inbound_checked_through
+   limit 1
+     for update skip locked;
+  if not found then
+    return;
+  end if;
+  update public.studio_twilio_accounts a
+     set inbound_unchecked_at = null, inbound_lease_until = clock_timestamp() + interval '4 minutes'
+   where a.id = v_row.id;
+  return query
+    select v_row.account_sid, v_row.studio_id, v_row.inbound_unchecked_at is not null or v_row.inbound_lease_until is not null,
+           greatest(v_row.inbound_checked_through - interval '1 hour', clock_timestamp() - interval '30 days'),
+           array(select distinct s.phone_number from public.studio_sms_senders s where s.account_sid = v_row.account_sid and s.phone_number is not null order by 1);
+end;
+$$;
+comment on function public.claim_twilio_inbound_check() is
+  'HON-93 (0650): the next subaccount whose incoming texts are to be read from Twilio, with the numbers it held and the time to read from; no row means none is due. service_role only.';
+
+create or replace function public.finish_twilio_inbound_check(p_account_sid text, p_through timestamptz)
+returns void
+language sql
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  update public.studio_twilio_accounts a
+     set inbound_lease_until = null,
+         inbound_checked_through = greatest(a.inbound_checked_through, least(p_through, clock_timestamp()))
+   where a.account_sid = p_account_sid;
+$$;
+comment on function public.finish_twilio_inbound_check(text, timestamptz) is
+  'HON-93 (0650): records up to when a subaccount''s incoming texts were read. service_role only.';
+
+create or replace function public.unrecorded_twilio_messages(p_message_sids text[])
+returns text[]
+language sql
+stable
+security definer
+set search_path = pg_catalog, pg_temp
+as $$
+  select coalesce(array_agg(x.sid), '{}')
+    from unnest(p_message_sids) as x(sid)
+   where not exists (select 1 from public.sms_inbound_receipts r where r.message_sid = x.sid);
+$$;
+comment on function public.unrecorded_twilio_messages(text[]) is
+  'HON-93 (0650): which of these STOP and START messages Hone has no receipt for. service_role only.';
+
+revoke execute on function public.note_unchecked_twilio_inbound(text) from public, anon, authenticated, service_role;
+revoke execute on function public.claim_twilio_inbound_check() from public, anon, authenticated, service_role;
+revoke execute on function public.finish_twilio_inbound_check(text, timestamptz) from public, anon, authenticated, service_role;
+revoke execute on function public.unrecorded_twilio_messages(text[]) from public, anon, authenticated, service_role;
+grant execute on function public.note_unchecked_twilio_inbound(text) to service_role;
+grant execute on function public.claim_twilio_inbound_check() to service_role;
+grant execute on function public.finish_twilio_inbound_check(text, timestamptz) to service_role;
+grant execute on function public.unrecorded_twilio_messages(text[]) to service_role;
+
 revoke execute on function public.studio_sms_senders_account_guard() from public, anon, authenticated, service_role;
 revoke execute on function public.begin_studio_twilio_account(uuid, uuid) from public, anon, authenticated, service_role;
 revoke execute on function public.save_studio_twilio_account(uuid, uuid, text) from public, anon, authenticated, service_role;
@@ -285,7 +389,11 @@ begin
       ('public.begin_studio_twilio_account(uuid, uuid)', true),
       ('public.save_studio_twilio_account(uuid, uuid, text)', true),
       ('public.studio_twilio_account(uuid, text)', true),
-      ('public.studio_sms_sender_account(uuid, text)', true)
+      ('public.studio_sms_sender_account(uuid, text)', true),
+      ('public.note_unchecked_twilio_inbound(text)', true),
+      ('public.claim_twilio_inbound_check()', true),
+      ('public.finish_twilio_inbound_check(text, timestamptz)', true),
+      ('public.unrecorded_twilio_messages(text[])', true)
     ) f(signature, for_service) loop
       if has_function_privilege(v_role, v_fn.signature, 'execute') is distinct from (v_role = 'service_role' and v_fn.for_service) then
         raise exception '0650 self-check: % has the wrong right to run %', v_role, v_fn.signature using errcode = 'check_violation';

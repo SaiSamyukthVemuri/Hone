@@ -4,13 +4,19 @@ import { CA_SUB_SID, CA_SUB_TOKEN, HONE_ENV, LEGACY_ENV, LEGACY_SID, LEGACY_TOKE
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 
 type Stored = "absent" | "broken" | "none" | "legacy" | "us" | "ca" | null;
-const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], help: 0, stored: "us" as Stored, known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
+const h = vi.hoisted(() => ({ keywords: [] as Array<{ sender: string; kind: string }>, reports: [] as unknown[], alerts: [] as string[], told: [] as Array<{ event: string; severity: string; dedupeKey?: string }>, receipts: new Set<string>(), due: null as null | { from: string; marked: boolean }, noted: 0, finished: [] as string[], recordFails: false, help: 0, stored: "us" as Stored, known: { us: "active", ca: "active" } as Record<"us" | "ca", string>, reads: 0 }));
 vi.unmock("@/lib/sms/sender-account-read");
 vi.unmock("@/lib/sms/subaccount-key");
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string }) => void h.alerts.push(a.event) }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string; severity: string; dedupeKey?: string }) => void (h.alerts.push(a.event), h.told.push(a)) }));
 vi.mock("@/lib/sms/consent-ledger-store", async (load) => ({
   ...(await load<object>()),
-  recordSmsKeyword: async (_admin: unknown, a: { sender: string; kind: string }) => (h.keywords.push({ sender: a.sender, kind: a.kind }), a.kind === "start" ? "noop" : "recorded"),
+  recordSmsKeyword: async (_admin: unknown, a: { sender: string; kind: string; messageSid: string }) => {
+    if (h.recordFails) return "error";
+    h.receipts.add(a.messageSid);
+    h.keywords.push({ sender: a.sender, kind: a.kind });
+    return a.kind === "start" ? "noop" : "recorded";
+  },
+  recordSmsStopHolds: async () => ({ ok: true, held: 0 }),
   readTextingResumes: async () => ({ ok: true, resumes: false, stillBlocked: false }),
   readStopEventState: async () => ({ ok: true, state: null }),
 }));
@@ -38,6 +44,18 @@ vi.mock("@/lib/supabase/admin-server", () => ({
           const name = args.p_account_sid === US_SUB_SID ? "us" : args.p_account_sid === CA_SUB_SID ? "ca" : null;
           return Promise.resolve({ data: name ? [{ studio_id: name, account_sid: args.p_account_sid, state: h.known[name] }] : [], error: null });
         }
+        if (fn === "note_unchecked_twilio_inbound") {
+          h.noted += 1;
+          h.due ??= { from: "2027-01-05T00:00:00Z", marked: true };
+          return Promise.resolve({ data: true, error: null });
+        }
+        if (fn === "claim_twilio_inbound_check") {
+          const due = h.due;
+          h.due = null;
+          return Promise.resolve({ data: due ? [{ account_sid: US_SUB_SID, studio_id: "studio", marked: due.marked, read_from: due.from, phone_numbers: ["+18445550123"] }] : [], error: null });
+        }
+        if (fn === "finish_twilio_inbound_check") return Promise.resolve((h.finished.push(String(args.p_through)), { data: null, error: null }));
+        if (fn === "unrecorded_twilio_messages") return Promise.resolve({ data: (args.p_message_sids as string[]).filter((sid) => !h.receipts.has(sid)), error: null });
         if (fn === "sms_help_studio_for_number") {
           h.help += 1;
           return Promise.resolve({ data: [{ studio_name: "Maple Studio", display_name: null, help_contact: null }], error: null });
@@ -53,6 +71,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 const inbound = (await import("@/app/api/twilio/inbound-sms/route")).POST;
 const status = (await import("@/app/api/twilio/message-status/route")).POST;
+const recover = (await import("@/app/api/cron/sms-inbound-recovery/route")).GET;
 const { forgetAllSubaccountKeys, REREAD_GAP_MS } = await import("@/lib/sms/subaccount-key");
 
 const SHARED = "+16045550100";
@@ -81,6 +100,12 @@ beforeEach(() => {
   h.keywords.length = 0;
   h.reports.length = 0;
   h.alerts.length = 0;
+  h.told.length = 0;
+  h.finished.length = 0;
+  h.receipts.clear();
+  h.due = null;
+  h.noted = 0;
+  h.recordFails = false;
   h.help = 0;
   h.reads = 0;
   h.stored = "us";
@@ -115,9 +140,9 @@ describe.each([["legacy", SHARED], ["us", TOLL_FREE]] as const)("the %s account,
   it("no other account's token is taken on either route, and nothing is touched", async () => {
     for (const other of (Object.keys(ACCOUNTS) as Name[]).filter((name) => name !== account)) {
       forgetAllSubaccountKeys();
-      expect((await text(account, number, "STOP", ACCOUNTS[other].token)).status, other).toBe(account === "legacy" ? 403 : 503);
+      expect((await text(account, number, "STOP", ACCOUNTS[other].token)).status, other).toBe(403);
       forgetAllSubaccountKeys();
-      expect((await report(account, number, ACCOUNTS[other].token)).status, other).toBe(account === "legacy" ? 403 : 503);
+      expect((await report(account, number, ACCOUNTS[other].token)).status, other).toBe(403);
     }
     expect([h.keywords, h.reports, h.alerts]).toEqual([[], [], []]);
   });
@@ -187,13 +212,14 @@ describe("which key checks a post", () => {
     }
     expect([twilio.calls, h.keywords]).toEqual([[], []]);
   });
-  it("Twilio does not give the key: 503, so Twilio sends the STOP again and it is recorded then", async () => {
-    vi.useFakeTimers({ now: Date.parse("2027-01-05T12:00:00Z"), toFake: ["Date"] });
-    twilio.goDown("parent", "error");
-    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(503);
-    expect(h.keywords).toEqual([]);
+  it.each(["error", "slow"] as const)("Twilio does not give the key (%s): 503 in good time, and Twilio's next try is not held up by it", async (how) => {
+    vi.useFakeTimers({ now: Date.parse("2027-01-05T12:00:00Z") });
+    twilio.goDown("parent", how);
+    const first = text("us", TOLL_FREE, "STOP");
+    await vi.advanceTimersByTimeAsync(4_000);
+    expect((await first).status).toBe(503);
+    expect([h.keywords, h.noted]).toEqual([[], 1]);
     twilio.comeBack();
-    vi.setSystemTime(Date.now() + 15_000);
     expect((await text("us", TOLL_FREE, "STOP")).status).toBe(200);
     expect(h.keywords).toHaveLength(1);
   });
@@ -212,22 +238,123 @@ describe("which key checks a post", () => {
     await text("us", TOLL_FREE, "STOP");
     const answers = new Set<number>();
     for (let i = 0; i < 50; i += 1) answers.add((await text("us", TOLL_FREE, "STOP", "f".repeat(32))).status);
-    expect(answers).toEqual(new Set([503]));
+    expect(answers).toEqual(new Set([403]));
     expect(twilio.calls).toEqual(["parent"]);
     expect(h.keywords).toHaveLength(1);
   });
-  it("a suspended account's STOP still counts, and its key is not kept", async () => {
-    vi.useFakeTimers({ now: Date.parse("2027-01-05T12:00:00Z"), toFake: ["Date"] });
-    h.known.us = "suspended";
+  it.each(["suspended", "closed"])("a STOP to a %s account counts, the next one right after it too, and the key is not kept", async (state) => {
+    h.known.us = state;
     expect((await text("us", TOLL_FREE, "STOP")).status).toBe(200);
-    vi.setSystemTime(Date.now() + 10_000);
     expect((await text("us", TOLL_FREE, "STOP")).status).toBe(200);
     expect([h.keywords.length, twilio.calls]).toEqual([2, ["parent", "parent"]]);
+    expect((await text("us", TOLL_FREE, "STOP", CA_SUB_TOKEN)).status).toBe(403);
+    expect(h.keywords).toHaveLength(2);
   });
-  it("a closed account is refused without a question to Twilio, even with its key in memory", async () => {
-    await text("us", TOLL_FREE, "STOP");
-    h.known.us = "closed";
-    expect((await text("us", TOLL_FREE, "STOP")).status).toBe(403);
-    expect(twilio.calls).toEqual(["parent"]);
+});
+
+describe("a text that no try could check is read from Twilio afterwards", () => {
+  const NOW = Date.parse("2027-01-05T12:00:00Z");
+  const sid = (n: number) => `SM${String(n).padStart(32, "0")}`;
+  const arrives = (n: number, body: string, minutesAgo: number, over: Partial<(typeof twilio.inbox)[number]> = {}) =>
+    void twilio.inbox.push({ account: "us", sid: sid(n), from: CLIENT, to: TOLL_FREE, body, at: new Date(NOW - minutesAgo * 60_000).toISOString(), ...over });
+  const run = async (auth = "Bearer cron") => {
+    const res = await recover(new Request("https://hone.care/api/cron/sms-inbound-recovery", { headers: { authorization: auth } }));
+    return { status: res.status, body: await res.json() };
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOW, toFake: ["Date"] });
+    vi.stubEnv("CRON_SECRET", "cron");
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+  });
+  it("only the scheduler may start it", async () => {
+    expect((await run("Bearer other")).status).toBe(401);
+    expect(twilio.calls).toEqual([]);
+  });
+  it("a STOP whose every try failed is recorded once, an operator is told, and the next round finds nothing left", async () => {
+    h.due = null;
+    twilio.goDown("parent", "error");
+    for (let i = 0; i < 4; i += 1) expect((await text("us", TOLL_FREE, "STOP")).status).toBe(503);
+    arrives(1, "STOP", 2);
+    twilio.comeBack();
+    expect(await run()).toEqual({ status: 200, body: { ok: true, accounts: 1, recovered: 1, incomplete: 0 } });
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+    expect(h.told).toMatchObject([{ event: "sms_inbound_recovered", severity: "warning" }]);
+    expect(h.finished).toHaveLength(1);
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 0 });
+    expect(h.keywords).toHaveLength(1);
+  });
+  it("a forged STOP is never obeyed: Hone reads the account's list, and the text is not there", async () => {
+    h.due = null;
+    twilio.goDown("parent", "error");
+    expect((await text("us", TOLL_FREE, "STOP", "f".repeat(32))).status).toBe(503);
+    twilio.comeBack();
+    expect((await run()).body).toMatchObject({ ok: true, accounts: 1, recovered: 0, incomplete: 0 });
+    expect(h.keywords).toEqual([]);
+  });
+  it.each(["suspended", "closed"])("a %s account's STOP is recovered as well", async (state) => {
+    h.known.us = state;
+    arrives(1, "STOP", 5);
+    expect((await run()).body).toMatchObject({ recovered: 1 });
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+  });
+  it.each([
+    ["STOP, then START", ["STOP", "START"], ["start"]],
+    ["START, then STOP", ["START", "STOP"], ["stop"]],
+  ] as const)("%s, both missed: only the last word counts", async (_name, bodies, kinds) => {
+    bodies.forEach((body, i) => arrives(i, body, 10 - i));
+    await run();
+    expect(h.keywords.map((k) => k.kind)).toEqual(kinds);
+  });
+  it.each([["STOP", "START"], ["START", "STOP"]])("a missed %s does not undo a later %s that did reach Hone", async (missed, later) => {
+    arrives(1, missed, 10);
+    arrives(2, later, 5);
+    h.receipts.add(sid(2));
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 0 });
+    expect(h.keywords).toEqual([]);
+  });
+  it("other words, texts Hone sent itself and other numbers are left alone; every page of the list is read", async () => {
+    arrives(1, "thanks", 9);
+    arrives(2, "STOP", 8, { direction: "outbound-api" });
+    arrives(3, "STOP", 8, { to: "+18445550999" });
+    for (let n = 4; n < 9; n += 1) arrives(n, "STOP", 7, { from: `+1604555010${n}` });
+    expect((await run()).body).toMatchObject({ recovered: 5 });
+    expect(h.keywords).toHaveLength(5);
+  });
+  it("a text of the last minute is left to its own way, and looked at again soon", async () => {
+    arrives(1, "STOP", 0.5);
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 0 });
+    expect([h.keywords, h.finished, h.alerts]).toEqual([[], [], []]);
+  });
+  it.each([["the key", "parent"], ["the list", "us"]] as const)("Twilio does not give %s: nothing is finished, and one alert a day goes out for a marked account", async (_name, account) => {
+    arrives(1, "STOP", 5);
+    twilio.goDown(account, "error");
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 1 });
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+    await run();
+    expect(h.finished).toEqual([]);
+    expect(h.told.map((a) => [a.event, a.severity])).toEqual(Array(2).fill(["sms_inbound_not_recovered", "critical"]));
+    expect(new Set(h.told.map((a) => a.dedupeKey)).size).toBe(1);
+    h.told.length = 0;
+    h.due = { from: "2027-01-05T00:00:00Z", marked: false };
+    await run();
+    expect(h.told).toEqual([]);
+  });
+  it("a STOP that Hone cannot record stays open, and the operator is told", async () => {
+    arrives(1, "STOP", 5);
+    h.recordFails = true;
+    expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 1 });
+    expect(h.finished).toEqual([]);
+    expect(h.alerts).toContain("sms_inbound_not_recovered");
+  });
+  it("prints no number, text, account or key", async () => {
+    arrives(1, "STOP", 5);
+    twilio.goDown("us", "error");
+    await run();
+    twilio.comeBack();
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+    await run();
+    const printed = JSON.stringify([...vi.mocked(console.error).mock.calls, ...vi.mocked(console.log).mock.calls]);
+    expect(printed).not.toMatch(/\+1\d{10}|AC[0-9a-f]{32}|"[0-9a-f]{32}"/);
   });
 });

@@ -32,7 +32,7 @@ describe("a studio's own number is offered only when the actions behind it would
     expect([tollFreeFormOpen(), businessFormOpen()]).toEqual([true, false]);
   });
   it("synthetic values stand in only for the fake provider on Kappa", () => {
-    vi.stubEnv("HONE_SMS_TOLLFREE_NOTIFICATION_EMAIL", "");
+    vi.stubEnv("TWILIO_HONE_NOTIFICATION_EMAIL", "");
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
     expect(tollFreeFormOpen()).toBe(false);
     m.kind.mockReturnValue("fake");

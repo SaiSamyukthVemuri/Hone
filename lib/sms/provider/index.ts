@@ -9,12 +9,9 @@ import type { CampaignStatusReader } from "./types";
 
 const fake = new FakeSmsProvisioningProvider();
 
-export function fakeSmsProvisioningProvider(studioId?: string, account?: TwilioAccount): FakeSmsProvisioningProvider {
+export function fakeSmsProvisioningProvider(studioId?: string): FakeSmsProvisioningProvider {
   // Constraint: Kappa runs many processes and numbers are unique, so each studio has its own series.
-  if (studioId && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {
-    if (account) console.info(JSON.stringify({ event: "sms_simulated_provider", account }));
-    return new FakeSmsProvisioningProvider({}, studioId);
-  }
+  if (studioId && process.env.KAPPA_OWNER_ACCEPTANCE === "true") return new FakeSmsProvisioningProvider({}, studioId);
   return fake;
 }
 

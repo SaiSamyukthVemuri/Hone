@@ -459,6 +459,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     refreshTollFreeVerificationAction: "owner(self)+admin",
     startCustomerProfileAction: "owner(self)+admin",
     refreshCustomerProfileAction: "owner(self)+admin",
+    checkCarrierAnswerAction: "owner(self)+admin",
   },
   "app/(app)/settings/integrations/text-messaging/shared-number-actions.ts": {
     requestSharedNumberAction: "owner(self)+admin",
@@ -718,6 +719,9 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     GET: "not_staff(cron)+admin",
   },
   "app/api/cron/sms-campaign-binding-sync/route.ts": {
+    GET: "not_staff(cron)+admin",
+  },
+  "app/api/cron/sms-inbound-recovery/route.ts": {
     GET: "not_staff(cron)+admin",
   },
   "app/api/cron/sms-test-verification-purge/route.ts": {
@@ -1196,6 +1200,10 @@ export const RPC_NAMES: readonly string[] = [
   "begin_studio_twilio_account",
   "save_studio_twilio_account",
   "studio_twilio_account",
+  "note_unchecked_twilio_inbound",
+  "claim_twilio_inbound_check",
+  "finish_twilio_inbound_check",
+  "unrecorded_twilio_messages",
   "start_studio_sms_test_verification",
   "pending_studio_sms_test_verification",
   "approve_studio_sms_test_verification",
@@ -1604,6 +1612,10 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   begin_studio_twilio_account: "--sD",
   save_studio_twilio_account: "--sD",
   studio_twilio_account: "--sD",
+  note_unchecked_twilio_inbound: "--sD",
+  claim_twilio_inbound_check: "--sD",
+  finish_twilio_inbound_check: "--sD",
+  unrecorded_twilio_messages: "--sD",
   start_studio_sms_test_verification: "--sD",
   pending_studio_sms_test_verification: "--sD",
   approve_studio_sms_test_verification: "--sD",

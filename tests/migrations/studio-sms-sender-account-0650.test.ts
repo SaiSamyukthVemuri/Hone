@@ -27,6 +27,10 @@ describe("0650 who owns each studio's texting number at Twilio", () => {
     ["studio_twilio_account", "uuid,text", ["service_role"]],
     ["begin_studio_twilio_account", "uuid,uuid", ["service_role"]],
     ["save_studio_twilio_account", "uuid,uuid,text", ["service_role"]],
+    ["note_unchecked_twilio_inbound", "text", ["service_role"]],
+    ["claim_twilio_inbound_check", "", ["service_role"]],
+    ["finish_twilio_inbound_check", "text,timestamptz", ["service_role"]],
+    ["unrecorded_twilio_messages", "text[]", ["service_role"]],
     ["set_studio_twilio_account_state", "uuid,text", []],
     ["studio_sms_senders_account_guard", "", []],
   ] as const)("%s is revoked from all four roles by name and granted only to %s callers", (name, args, granted) => {

@@ -6,9 +6,9 @@ import {
   asRole,
   closePool,
   seedMember,
-  seedStudio,
   type SeededStudio,
 } from "./helpers/harness";
+import { seedStudioWithTwilioAccount as seedStudio } from "./helpers/twilio-account";
 
 // COMMS-01B — the BEHAVIOURAL half of migration 0191.
 //

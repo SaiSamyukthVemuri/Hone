@@ -23,12 +23,13 @@ export async function webhookSigner(request: SignedRequest): Promise<WebhookSign
     return validateTwilioFormRequest({ ...request, authToken }) ? { ok: true, account: LEGACY_ACCOUNT } : refuse(403, "invalid_signature");
   }
   const account: TwilioAccount = { owner: "hone", accountSid: posted };
-  // Constraint: a STOP counts while suspended; Twilio repeats a 503 only through INBOUND_SMS_RETRY_OVERRIDE.
-  const key = await subaccountKey(posted, { evenIfSuspended: true });
-  if (!key.ok) return key.reason === "unknown" || key.reason === "stopped" ? refuse(403, "account_not_known") : refuse(503, "key_not_read");
+  // Constraint: a STOP counts in every state; Twilio repeats a 503 only by INBOUND_SMS_RETRY_OVERRIDE.
+  const key = await subaccountKey(posted, { incoming: true });
+  if (!key.ok) return key.reason === "unknown" ? refuse(403, "account_not_known") : refuse(503, "key_not_read");
   if (validateTwilioFormRequest({ ...request, authToken: key.authToken })) return { ok: true, account };
+  if (key.justRead) return refuse(403, "invalid_signature");
   // Constraint: a key replaced at Twilio is read once more, at most once a minute for each account.
-  const again = await subaccountKey(posted, { evenIfSuspended: true, reread: true });
+  const again = await subaccountKey(posted, { incoming: true, reread: true });
   if (!again.ok) return refuse(503, "key_not_read");
   return validateTwilioFormRequest({ ...request, authToken: again.authToken }) ? { ok: true, account } : refuse(403, "invalid_signature");
 }

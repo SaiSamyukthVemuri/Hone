@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 import { HONE_ENV, LEGACY_ENV, LEGACY_SID, PARENT_SID, PARENT_TOKEN, US_SUB_SID, US_SUB_TOKEN } from "../../fixtures/twilio-accounts";
 vi.unmock("@/lib/sms/subaccount-key");
+import { KEY_READ_LIMIT_MS } from "@/lib/sms/provider/twilio-subaccounts";
+import { SMS_RETRY_DELAY_MS } from "@/lib/waitlist/delivery/retry";
 import { FAILED_READ_GAP_MS, forgetAllSubaccountKeys, KEY_LIFETIME_MS, REREAD_GAP_MS, subaccountKey } from "@/lib/sms/subaccount-key";
 
 let state: string | null | "broken";
@@ -16,10 +18,14 @@ const admin = {
     return { data: args.p_account_sid === US_SUB_SID && state ? [{ studio_id: "studio", account_sid: US_SUB_SID, state }] : [], error: null };
   },
 } as unknown as SupabaseClient;
-const ask = (now: number, options: { reread?: boolean; evenIfSuspended?: boolean } = {}, sid = US_SUB_SID) => subaccountKey(sid, { admin, now, ...options });
+const ask = (now: number, options: { reread?: boolean; incoming?: boolean } = {}, sid = US_SUB_SID) => {
+  vi.setSystemTime(now);
+  return subaccountKey(sid, { admin, ...options });
+};
 const KEY = { ok: true, authToken: US_SUB_TOKEN, studioId: "studio", state: "active" };
 
 beforeEach(() => {
+  vi.useFakeTimers({ now: 0, toFake: ["Date"] });
   forgetAllSubaccountKeys();
   state = "active";
   reads = 0;
@@ -30,6 +36,7 @@ beforeEach(() => {
   for (const [name, value] of Object.entries({ ...LEGACY_ENV, ...HONE_ENV })) vi.stubEnv(name, value);
 });
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   vi.restoreAllMocks();
@@ -37,14 +44,14 @@ afterEach(() => {
 
 describe("a studio's own key", () => {
   it("is read from the parent once, kept ten minutes, then read again", async () => {
-    expect(await ask(0)).toEqual(KEY);
-    expect(await ask(KEY_LIFETIME_MS - 1)).toEqual(KEY);
+    expect(await ask(0)).toMatchObject(KEY);
+    expect(await ask(KEY_LIFETIME_MS - 1)).toMatchObject(KEY);
     expect(twilio.calls).toEqual(["parent"]);
-    expect(await ask(KEY_LIFETIME_MS)).toEqual(KEY);
+    expect(await ask(KEY_LIFETIME_MS)).toMatchObject(KEY);
     expect(twilio.calls).toEqual(["parent", "parent"]);
   });
   it("many askers at once share one question", async () => {
-    expect(await Promise.all(Array.from({ length: 20 }, () => ask(0)))).toEqual(Array(20).fill(KEY));
+    expect(await Promise.all(Array.from({ length: 20 }, () => ask(0)))).toMatchObject(Array(20).fill(KEY));
     expect(twilio.calls).toEqual(["parent"]);
   });
   it("Hone's own table is asked every time, so a stopped account loses its key at once", async () => {
@@ -76,16 +83,38 @@ describe("a studio's own key", () => {
     expect(await ask(0, {}, "../Accounts")).toEqual({ ok: false, reason: "unknown" });
     expect(reads).toBe(0);
   });
-  it("a second look is allowed once a minute, a failed one every five seconds", async () => {
+  it("a second look within a minute gives the key just read; a text to be sent waits half a second after a failed read, an incoming one never", async () => {
     await ask(0);
-    expect(await ask(1, { reread: true })).toEqual({ ok: false, reason: "asked_too_soon" });
-    expect(await ask(REREAD_GAP_MS, { reread: true })).toEqual(KEY);
+    expect(await ask(1, { reread: true })).toMatchObject({ ...KEY, justRead: true });
+    expect(twilio.calls).toHaveLength(1);
+    expect(await ask(REREAD_GAP_MS)).toMatchObject({ ...KEY, justRead: false });
+    expect(await ask(REREAD_GAP_MS, { reread: true })).toMatchObject({ ...KEY, justRead: true });
+    expect(twilio.calls).toHaveLength(2);
     forgetAllSubaccountKeys();
     twilio.goDown("parent", "timeout");
     expect(await ask(0)).toEqual({ ok: false, reason: "unavailable" });
-    expect(await ask(1)).toEqual({ ok: false, reason: "asked_too_soon" });
+    const asked = twilio.calls.length;
+    expect(await ask(1)).toEqual({ ok: false, reason: "unavailable" });
+    expect(twilio.calls).toHaveLength(asked);
+    expect(await ask(1, { incoming: true })).toEqual({ ok: false, reason: "unavailable" });
+    expect(twilio.calls).toHaveLength(asked + 1);
     twilio.comeBack();
-    expect(await ask(FAILED_READ_GAP_MS)).toEqual(KEY);
+    expect(await ask(1, { incoming: true })).toMatchObject(KEY);
+    expect(FAILED_READ_GAP_MS).toBeLessThan(SMS_RETRY_DELAY_MS);
+  });
+  it.each(["suspended", "closed"] as const)("%s: an incoming text gets the key each time, and it is never kept", async (now) => {
+    state = now;
+    for (let i = 0; i < 3; i += 1) expect(await ask(i, { incoming: true })).toMatchObject({ ...KEY, state: now });
+    expect(twilio.calls).toHaveLength(3);
+    expect(await ask(4)).toEqual({ ok: false, reason: "stopped" });
+  });
+  it("a Twilio that does not answer is given up after four seconds, for everybody who waits", async () => {
+    vi.useFakeTimers({ now: 0 });
+    twilio.goDown("parent", "slow");
+    const waiting = Promise.all([subaccountKey(US_SUB_SID, { admin }), subaccountKey(US_SUB_SID, { admin, incoming: true })]);
+    await vi.advanceTimersByTimeAsync(KEY_READ_LIMIT_MS);
+    expect(await waiting).toEqual([{ ok: false, reason: "unavailable" }, { ok: false, reason: "unavailable" }]);
+    expect(KEY_READ_LIMIT_MS * 3).toBeLessThan(15_000);
   });
   it.each([
     ["another account", { sid: PARENT_SID }],

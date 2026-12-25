@@ -163,7 +163,7 @@ describe("the texting setup page", () => {
   it.each((["US", "CA"] as const).flatMap((country) => [{ kind: "not_available" } as SharedNumberState, ...SHARED_STATES].filter((s) => country === "US" || s.kind === "not_available" || s.kind === "not_requested" || s.kind === "declined").map((shared) => ({ country, shared }))))("a new studio is offered only its own number, whatever a shared request reads ($country, $shared.kind)", async ({ country, shared }) => {
     inCountry(country);
     m.shared.mockResolvedValue(shared);
-    m.listed.mockReturnValue(true);
+    m.own.mockReturnValue(true);
     const html = await render();
     expect(html).toContain('data-testid="sender-picker"');
     expect(html).toContain("Your studio's texting number");

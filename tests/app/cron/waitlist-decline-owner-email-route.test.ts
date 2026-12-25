@@ -53,8 +53,8 @@ describe("the backstop route", () => {
     const crons = JSON.parse(read("vercel.json")).crons as Array<{ path: string; schedule: string }>;
     expect(crons.filter((c) => c.path === "/api/cron/waitlist-decline-owner-email")).toHaveLength(1);
   });
-  it("every cron runs at most once a day, except the two subscription jobs that need a sub-daily cadence on Vercel Pro", () => {
-    const SUB_DAILY = new Set(["/api/cron/subscription-changes", "/api/cron/subscription-emails"]);
+  it("every cron runs at most once a day, except the two subscription jobs and the recovery of missed STOP texts, which need a sub-daily cadence on Vercel Pro", () => {
+    const SUB_DAILY = new Set(["/api/cron/subscription-changes", "/api/cron/subscription-emails", "/api/cron/sms-inbound-recovery"]);
     const crons = JSON.parse(read("vercel.json")).crons as Array<{ path: string; schedule: string }>;
     for (const c of crons) {
       if (SUB_DAILY.has(c.path)) continue;

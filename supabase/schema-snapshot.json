@@ -3,7 +3,7 @@
   "migrations": {
     "count": 401,
     "last": "0650_studio_sms_sender_account.sql",
-    "sha256": "8f6a27b9b087ed120d908e0bc2ea4c4a6d70d815710c91c4f3c065c19e9271f6"
+    "sha256": "96b4d83e2e9f640201d5ddaca64ded93cb6339a365854ce2fd7f05d4559df4f1"
   },
   "public": {
     "tables": [
@@ -377,6 +377,7 @@
       "claim_studio_signup_alert",
       "claim_studio_sms_provisioning",
       "claim_studio_welcome_email",
+      "claim_twilio_inbound_check",
       "claim_waitlist_batch_items",
       "claim_waitlist_invitation_sms",
       "claim_waitlist_join_ack_sms",
@@ -534,6 +535,7 @@
       "finish_payment_refund",
       "finish_studio_message",
       "finish_studio_welcome_email",
+      "finish_twilio_inbound_check",
       "first_visit_card_scope",
       "flag_payment_refund_review",
       "freeze_platform_lead_alert_message",
@@ -700,6 +702,7 @@
       "note_chart_edited_after_completion",
       "note_sms_send_destination",
       "note_studio_owner_activation",
+      "note_unchecked_twilio_inbound",
       "on_practitioner_change_refan",
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
@@ -1127,6 +1130,7 @@
       "treatment_images_clear_stage_without_session",
       "treatment_plan_stages_set_studio_id",
       "unbooked_portal_signups_eligible_for_purge",
+      "unrecorded_twilio_messages",
       "update_block_with_entry",
       "update_client_profile_if_unchanged",
       "update_own_practitioner_profile",

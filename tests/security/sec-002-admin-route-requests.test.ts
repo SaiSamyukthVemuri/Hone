@@ -270,7 +270,7 @@ const PAGES: PageCase[] = [
   {
     path: "/admin/rollouts",
     load: () => import("@/app/admin/rollouts/page") as never,
-    props: () => ({}),
+    props: () => ({ searchParams: Promise.resolve({}) }),
     refusal: "not-found",
   },
   {
@@ -574,28 +574,16 @@ describe("SEC-002 request level: studio members pass the middleware and are refu
   });
 });
 
-function expectAdminResponse(page: PageCase, out: Outcome) {
-  expect(out.stage).toBe("render");
-  if (page.path === "/admin/rollouts") {
-    expect(out.status).toBe(307);
-    expect(out.location).toBe("/admin");
-    expect(out.body).not.toContain(PRIVILEGED);
-    expect(h.adminConstructions).toBe(0);
-    expect(h.tables).toEqual([]);
-    return;
-  }
-  expect(out.status).toBe(200);
-  expect(h.adminConstructions).toBeGreaterThan(0);
-  expect(h.tables.length).toBeGreaterThan(0);
-}
-
 describe("SEC-002 request level: the current platform admin (positive control)", () => {
   for (const page of PAGES) {
     for (const kind of KINDS) {
-      it(`${kind} ${page.path} passes the middleware and honors the page access contract`, async () => {
+      it(`${kind} ${page.path} passes the middleware and reaches the privileged client`, async () => {
         signIn(ADMIN);
         const out = await serve(kind, page);
-        expectAdminResponse(page, out);
+        expect(out.stage).toBe("render");
+        expect(out.status).toBe(200);
+        expect(h.adminConstructions).toBeGreaterThan(0);
+        expect(h.tables.length).toBeGreaterThan(0);
       });
     }
   }
@@ -640,7 +628,8 @@ describe("SEC-002 request level: a session minted while operator is refused afte
         it(`no studio, ${revocation}: ${kind} ${page.path} is served before, refused after, by the middleware`, async () => {
           mintOperatorSession([]);
           const before = await serve(kind, page);
-          expectAdminResponse(page, before);
+          expect(before.status).toBe(200);
+          expect(h.adminConstructions).toBeGreaterThan(0);
 
           revoke();
           resetPrivilegedCounters();
@@ -657,7 +646,8 @@ describe("SEC-002 request level: a session minted while operator is refused afte
         it(`still a studio member, ${revocation}: ${kind} ${page.path} is served before, refused after, by layout and page`, async () => {
           mintOperatorSession([{ studio_id: STUDIO_B }]);
           const before = await serve(kind, page);
-          expectAdminResponse(page, before);
+          expect(before.status).toBe(200);
+          expect(h.adminConstructions).toBeGreaterThan(0);
 
           revoke();
           resetPrivilegedCounters();

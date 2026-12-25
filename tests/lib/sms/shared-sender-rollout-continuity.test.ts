@@ -74,7 +74,7 @@ const admin = {
     if (fn === "sms_legacy_stop_sender") return Promise.resolve(legacyRead);
     const permission = permissionRpc(fn, args);
     if (permission) return Promise.resolve(permission);
-    if (/claim/.test(fn)) claims.push(fn);
+    if (/claim/.test(fn) && fn !== "appointment_reminder_claim_is_current") claims.push(fn);
     if (fn === "claim_appointment_reminder_v2") return Promise.resolve({ data: [claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })], error: null });
     if (fn === "appointment_reminder_claim_is_current") return Promise.resolve({ data: true, error: null });
     if (fn === "claim_sms_send") return Promise.resolve({ data: true, error: null });

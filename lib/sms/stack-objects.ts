@@ -16,6 +16,10 @@ export const SMS_STACK_FUNCTIONS = [
   "record_sms_stop_holds",
   "studio_sms_sender_account",
   "studio_twilio_account",
+  "note_unchecked_twilio_inbound",
+  "claim_twilio_inbound_check",
+  "finish_twilio_inbound_check",
+  "unrecorded_twilio_messages",
 ] as const;
 
 export const SMS_STACK_TABLES = ["sms_keyword_events", "sms_inbound_receipts", "sms_consent_events", "sms_stop_holds"] as const;

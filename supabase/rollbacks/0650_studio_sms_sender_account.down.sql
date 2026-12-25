@@ -14,6 +14,10 @@ end;
 $$;
 
 drop trigger studio_sms_senders_account_guard on public.studio_sms_senders;
+drop function public.unrecorded_twilio_messages(text[]);
+drop function public.finish_twilio_inbound_check(text, timestamptz);
+drop function public.claim_twilio_inbound_check();
+drop function public.note_unchecked_twilio_inbound(text);
 drop function public.studio_sms_sender_account(uuid, text);
 drop function public.studio_twilio_account(uuid, text);
 drop function public.set_studio_twilio_account_state(uuid, text);

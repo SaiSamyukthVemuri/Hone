@@ -26,6 +26,10 @@ const bookedWith = vi.hoisted(() => [] as (string | undefined)[]);
 vi.mock("@/lib/permissions/observe-permission", () => ({
   observePermission: (_db: unknown, _studio: string, _role: string, ask: { key: string; practitionerId?: string }) => void (ask.key === "appt.book" && bookedWith.push(ask.practitionerId)),
 }));
+vi.mock("@/lib/sms/studio-twilio", async (original) => ({
+  ...(await original<Record<string, unknown>>()),
+  studioTwilioAccount: async () => ({ owner: "hone", accountSid: "AC" + "3".repeat(32) }),
+}));
 vi.mock("@/lib/dashboard/dismissals-gate", () => ({ dashboardDismissalsEnabled: () => true }));
 
 // The preview an owner reads before inviting someone must say what Hone really does.
@@ -151,7 +155,7 @@ const SETUPS: readonly (readonly [RegExp, Record<string, string>])[] = [
     KAPPA_FORM_NOTIFICATION_EMAIL: "forms@harness.local",
     KAPPA_FORM_CANADIAN_ACCOUNT_SID: "AC" + "1".repeat(32),
   }],
-  [/text-messaging\/actions\.ts#refresh/, { HONE_SMS_PROVISIONING_LIVE: "true", TWILIO_ACCOUNT_SID: "AC" + "1".repeat(32), TWILIO_AUTH_TOKEN: "synthetic" }],
+  [/text-messaging\/actions\.ts#refresh/, { TWILIO_HONE_ACCOUNT_SID: "AC" + "2".repeat(32), TWILIO_HONE_AUTH_TOKEN: "a".repeat(32), TWILIO_ACCOUNT_SID: "AC" + "1".repeat(32), TWILIO_AUTH_TOKEN: "synthetic" }],
 ];
 
 async function withSetup<T>(id: string, run: () => Promise<T>): Promise<T> {

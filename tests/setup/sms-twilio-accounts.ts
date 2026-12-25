@@ -16,7 +16,7 @@ vi.mock("@/lib/sms/subaccount-key", async (importOriginal) => {
   const subaccountKey: typeof real.subaccountKey = async (accountSid) => {
     const authToken = SUBACCOUNT_TOKENS[accountSid];
     if (!authToken) return { ok: false, reason: "unknown" };
-    return honeParentCredentials() ? { ok: true, authToken, studioId: null, state: "active" } : { ok: false, reason: "unavailable" };
+    return honeParentCredentials() ? { ok: true, authToken, justRead: true, studioId: null, state: "active" } : { ok: false, reason: "unavailable" };
   };
-  return { ...real, subaccountKey };
+  return { ...real, subaccountKey: vi.fn(subaccountKey) };
 });

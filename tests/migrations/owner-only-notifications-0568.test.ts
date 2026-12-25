@@ -16,9 +16,9 @@ const policy = (src: string, name: string) => {
 };
 const READ = "practitioner_notifications_member_read";
 const UPDATE = "practitioner_notifications_member_update";
-// The test site's self-service texting hides two more types in the app. 0568 was reviewed without them, so staff can
-// still read these two through the API. The texting release has to add them to the policy; until then they are named here.
-const HIDDEN_IN_THE_APP_ONLY = ["texting_ready", "texting_needs_changes"];
+// The test site's self-service texting hides three more types in the app. 0568 was reviewed without them, so staff can
+// still read these through the API. The texting release has to add them to the policy; until then they are named here.
+const HIDDEN_IN_THE_APP_ONLY = ["texting_ready", "texting_needs_changes", "texting_update"];
 const DATABASE_TYPES = [...new Set([...OWNER_ONLY_NOTIFICATION_EVENT_TYPES, "appointment_handed_over"])]
   .filter((t) => !HIDDEN_IN_THE_APP_ONLY.includes(t))
   .sort();

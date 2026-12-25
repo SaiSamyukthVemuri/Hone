@@ -3,7 +3,7 @@ vi.mock("@/lib/booking/verify-saved-card", () => ({ verifySavedBookingCard: card
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { CLIENT_FALLBACK, LEAKY_CALL_SITE, PRACTITIONER_EMAIL, expectNoPractitionerEmail, renderClientConfirmation } from "../../lib/email/practitioner-name-leak-helpers";
 import { NEW_CLIENT_WAITLIST_SLUGS_ENV } from "@/lib/booking/new-client-waitlist";
-import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD } from "@/lib/sms/appointment-sms-copy";
+import { APPOINTMENT_SMS_CONSENT_VERSION, APPOINTMENT_SMS_CONSENT_VERSION_FIELD, appointmentSmsConsentText, smsConsentShown } from "@/lib/sms/appointment-sms-copy";
 import { SMS_CONSENT_PURPOSES } from "@/lib/sms/consent-ledger";
 import { addDays, todayInTz } from "@/lib/booking/tz";
 import {
@@ -200,7 +200,7 @@ function resolveRow(table: string, f: Record<string, unknown>, columns = "") {
         id: SESSION_STUDIO,
         booking_all_card_mode: cardGate.mode,
         slug: SLUG,
-        name: "Willow Studio",
+        name: "Maple Studio",
         owner_email: "owner@studio.test",
         timezone: scenario.timezone,
         default_appointment_duration_minutes: 45,
@@ -1657,7 +1657,7 @@ describe("V6 verifyFirst: text consent ticked after email verification is record
     const out = await bookAnotherAppointmentAction(form({
       holdId: HOLD_ID,
       sms_phone_fingerprint: "synthetic-sms-fingerprint",
-      [APPOINTMENT_SMS_CONSENT_VERSION_FIELD]: APPOINTMENT_SMS_CONSENT_VERSION,
+      [APPOINTMENT_SMS_CONSENT_VERSION_FIELD]: smsConsentShown(appointmentSmsConsentText("Maple Studio")),
     }));
     expect(out).toMatchObject({ ok: true, appointmentId: APPOINTMENT_ID });
     expect(rpcs.filter((r) => r.fn === "confirm_public_booking_hold_with_policy").map((r) => r.args.p_first_visit_sms_phone)).toEqual(["+16045550199"]);

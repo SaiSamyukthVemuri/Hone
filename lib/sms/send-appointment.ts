@@ -99,7 +99,7 @@ function smsAttemptForLog(value: unknown): number | null {
 }
 const SMS_LOG_FAILURES = new Set([
   "twilio_timeout", "twilio_network", "twilio_unreachable", "twilio_unreadable_success",
-  "twilio_not_configured", "twilio_missing_sender", "twilio_invalid_sender",
+  "twilio_not_configured", "twilio_key_not_read", "twilio_missing_sender", "twilio_invalid_sender",
   "sms_fenced_non_production", "sms_destination_unsupported", "sms_destination_outside_sender_scope", "sms_render_failed", "reminder_claim_unavailable",
   "sms_send_unknown", "sms_send_exception",
   "permission_read_failed", "sender_read_failed",
@@ -533,7 +533,7 @@ const LEDGER_PURPOSE: Record<SmsType, AppointmentSmsPurpose> = {
 };
 
 type PermissionSkip = Extract<AppointmentSmsPermission, { ok: false }>["reason"] | "no_approved_sender" | "sender_read_failed";
-type ReminderClaimSkip = "reminder_superseded" | "reminder_claim_unavailable" | "opted_out" | "suppression_check_failed" | "invalid_phone" | "no_consent";
+type ReminderClaimSkip = "reminder_superseded" | "reminder_claim_unavailable";
 type LedgeredAttempt = { result: SendSmsResult; messageId: string | null; claimSkip?: ReminderClaimSkip; permissionSkip?: PermissionSkip };
 
 const LEDGER_SKIP_REASON: Record<PermissionSkip, SmsSkipReason> = {
@@ -650,14 +650,10 @@ async function sendWithLedgerRow(args: {
   // Security: a STOP or a studio pause can land during ledger I/O, so both are read again before the provider.
   const permissionSkip = await args.recheckPermission();
   if (permissionSkip) {
-    const unavailable = permissionSkip === "permission_read_failed";
     return {
       result: { ok: false, error: permissionSkip, retryable: databaseGaveNoAnswer(permissionSkip), attempt: "none" },
       messageId,
       permissionSkip,
-      claimSkip: unavailable ? "suppression_check_failed"
-        : permissionSkip === "stopped" ? "opted_out"
-        : permissionSkip === "invalid_phone" ? "invalid_phone" : "no_consent",
     };
   }
   // Constraint: the ledger can wait on storage while the appointment is moved or canceled.
@@ -694,10 +690,11 @@ async function settleLedgerRow(
 ): Promise<void> {
   if (attempt.messageId) {
     const messageId = attempt.messageId;
+    const skipReason = attempt.permissionSkip ? LEDGER_SKIP_REASON[attempt.permissionSkip] : attempt.claimSkip;
     await boundedLedgerStep(
       "settle",
-      () => settleSmsMessage(admin, messageId, attempt.claimSkip
-        ? { outcome: "skipped", skipReason: attempt.claimSkip }
+      () => settleSmsMessage(admin, messageId, skipReason
+        ? { outcome: "skipped", skipReason }
         : settleOutcomeForSend(attempt.result)),
       null,
       budget,

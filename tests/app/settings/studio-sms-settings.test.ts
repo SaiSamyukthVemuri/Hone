@@ -58,7 +58,7 @@ describe("setStudioSmsSettingsAction", () => {
   it("writes only the switches that were sent, so one left out keeps its stored value", async () => {
     const r = await setStudioSmsSettingsAction(form({ send_2h_sms_reminders: "false" }));
     expect(r).toEqual({ ok: true });
-    expect(state.updates).toEqual([{ id: "studio-a", patch: { send_2h_sms_reminders: false } }]);
+    expect(state.updates).toEqual([{ id: "studio-a", patch: { send_2h_sms_reminders: false, reminder_2h_email_fallback: false } }]);
   });
   it("an empty or malformed submission is refused, never read as false", async () => {
     for (const bad of <Record<string, string>[]>[

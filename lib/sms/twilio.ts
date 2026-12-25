@@ -120,13 +120,11 @@ export async function sendSmsSafely(
 
 
   const credentials = await sendingCredentials(params.account);
-  if (!credentials) {
-    return {
-      ok: false,
-      error: "twilio_not_configured",
-      retryable: false,
-      attempt: "none",
-    };
+  if (!credentials.ok) {
+    // Constraint: a key that cannot be read now means nothing was sent, so the text may be tried again.
+    return credentials.reason === "key_not_read"
+      ? { ok: false, error: "twilio_key_not_read", retryable: true, attempt: "refused" }
+      : { ok: false, error: "twilio_not_configured", retryable: false, attempt: "none" };
   }
 
   const { accountSid, authToken } = credentials;
@@ -246,11 +244,7 @@ type ValidateTwilioParams = {
   formParams: Record<string, string>;
 };
 
-export function validateTwilioFormRequest(
-  params: ValidateTwilioParams,
-): boolean {
-  if (!params.authToken || !params.signature) return false;
-
+export function twilioFormSignature(params: Omit<ValidateTwilioParams, "signature">): string {
   const sortedKeys = Object.keys(params.formParams).sort();
   let payload = params.url;
   for (const key of sortedKeys) {
@@ -260,7 +254,15 @@ export function validateTwilioFormRequest(
 
   const hmac = crypto.createHmac("sha1", params.authToken);
   hmac.update(payload);
-  const expected = hmac.digest("base64");
+  return hmac.digest("base64");
+}
+
+export function validateTwilioFormRequest(
+  params: ValidateTwilioParams,
+): boolean {
+  if (!params.authToken || !params.signature) return false;
+
+  const expected = twilioFormSignature(params);
 
   const expectedBuf = Buffer.from(expected, "utf8");
   const actualBuf = Buffer.from(params.signature, "utf8");

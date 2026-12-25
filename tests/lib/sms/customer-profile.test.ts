@@ -215,7 +215,7 @@ describe("the business profile writes only with the live provider (previews shar
     expect(availability).toContain('if (kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {');
     expect(src).toMatch(/import \{[^}]*\bverificationEnv\b[^}]*\} from "@\/lib\/sms\/setup-availability";/);
     expect(start).not.toContain("fakeSmsProvisioningProvider");
-    expect(src).toContain('return form.kind === "live" ? twilioCustomerProfileProvider(form.account) : fakeSmsProvisioningProvider(studioId, form.account);');
+    expect(src).toContain('return form.kind === "live" ? twilioCustomerProfileProvider(form.account) : fakeSmsProvisioningProvider(studioId);');
     const picker = readFileSync("lib/sms/sender-picker.ts", "utf8");
     expect(picker, "on a Vercel deployment the fake kind is reachable only on Kappa's own synthetic database").toMatch(
       /if \(process\.env\.KAPPA_OWNER_ACCEPTANCE === "true"\) return "fake";[\s\S]*if \(env\.HONE_SMS_PROVISIONING_FAKE === "allow" && !env\.VERCEL_ENV\) return "fake";/,

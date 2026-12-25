@@ -3,16 +3,11 @@ import { businessFormConfigured } from "./customer-profile";
 import { pickerProviderKind, pickerWebhookUrls } from "./sender-picker";
 import { studioMaySetUpTexts, type SetupStudio } from "./studio-allowlist";
 import { tollFreeFormConfigured } from "./toll-free-verification";
+import { SYNTHETIC_FORM_ENV } from "./twilio-account";
 
 // Security: Synthetic inquiry identifiers must never reach the live compliance embed.
 export function verificationEnv(kind: "live" | "fake" | null): Readonly<Record<string, string | undefined>> {
-  if (kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {
-    return {
-      TWILIO_HONE_NOTIFICATION_EMAIL: "verification@example.test",
-      TWILIO_HONE_PRIMARY_PROFILE_SID: "BU" + "0".repeat(32),
-    };
-  }
-  return process.env;
+  return kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true" ? SYNTHETIC_FORM_ENV : process.env;
 }
 
 // Constraint: the same checks the setup actions refuse on, so no offered number choice can dead-end.

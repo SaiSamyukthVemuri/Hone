@@ -46,6 +46,7 @@ import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { lookupPhoneWideSuppression } from "@/lib/sms/phone-suppression-lookup";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 import { startHasNoEffectYet } from "@/lib/sms/shared-number-hold";
+import { noteUncheckedInbound } from "@/lib/sms/inbound-recovery";
 import type { TwilioAccount } from "@/lib/sms/twilio-account";
 import { webhookNumberOwner, webhookSigner } from "@/lib/sms/webhook-account";
 
@@ -150,6 +151,7 @@ export async function POST(req: Request): Promise<Response> {
   const signer = await webhookSigner({ signature, url: signedUrl, formParams });
   if (!signer.ok) {
     logError(`twilio_inbound_${signer.reason}`, {});
+    if (signer.reason === "key_not_read") await noteUncheckedInbound(formParams.AccountSid);
     return NextResponse.json({ ok: false }, { status: signer.status });
   }
   const { account } = signer;

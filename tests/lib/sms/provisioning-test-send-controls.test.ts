@@ -60,30 +60,30 @@ function providerUntouched() {
   for (const [name, n] of Object.entries(provider.calls)) expect(n, name).toBe(0);
   expect(store.live(STUDIO), "no claim was opened").toBeFalsy();
 }
-describe("the provisioning test send is behind the studio allowlist, checked before the claim", () => {
+describe("the provisioning test send is behind the own-number permission, checked before the claim", () => {
   for (const [label, value] of [
     ["unset", ""],
     ["another studio only", OTHER],
     ["malformed", `${STUDIO},`],
   ] as const) {
-    it(`adopt: allowlist ${label} refuses before any claim or provider call`, async () => {
-      vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", value);
+    it(`adopt: own-number list ${label} refuses before any claim or provider call`, async () => {
+      vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", value);
       expect(await adopt()).toEqual({ ok: false, result: "refused", reason: "studio_not_allowlisted" });
       providerUntouched();
     });
-    it(`provision: allowlist ${label} refuses before any claim, purchase or test send`, async () => {
-      vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", value);
+    it(`provision: own-number list ${label} refuses before any claim, purchase or test send`, async () => {
+      vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", value);
       expect(await provision()).toEqual({ ok: false, result: "refused", reason: "studio_not_allowlisted" });
       providerUntouched();
     });
   }
-  it("an allowlisted studio adopts and sends exactly one test text", async () => {
-    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", STUDIO);
+  it("a studio with the own-number permission adopts and sends exactly one test text", async () => {
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO);
     expect(await adopt()).toMatchObject({ ok: true, result: "adopted" });
     expect(provider.calls.testSend).toBe(1);
   });
-  it("an allowlisted studio provisions and sends exactly one test text", async () => {
-    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", STUDIO);
+  it("a studio with the own-number permission provisions and sends exactly one test text", async () => {
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO);
     expect(await provision()).toMatchObject({ ok: true, result: "activated" });
     expect(provider.calls.testSend).toBe(1);
   });

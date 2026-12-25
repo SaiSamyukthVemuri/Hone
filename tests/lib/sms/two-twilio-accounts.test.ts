@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { permissionRpc } from "@/tests/lib/sms/helpers/permission-facts";
+import { claimRowV2 } from "@/tests/fixtures/reminder-claim-v2";
 import { madeUpTwilio } from "@/tests/lib/sms/helpers/made-up-twilio";
 import { HONE_ENV, HONE_OPEN_ENV, LEGACY, LEGACY_ENV, LEGACY_SID, LEGACY_TOKEN, PARENT_SID, PARENT_TOKEN, US_STUDIO_ACCOUNT, US_SUB_SID, US_SUB_TOKEN } from "../../fixtures/twilio-accounts";
 import { accountCredentials, registrationCredentials, sendingCredentials } from "@/lib/sms/account-credentials";
@@ -26,6 +27,8 @@ import { startTollFreeVerification, verificationStartMessage } from "@/lib/sms/t
 import { twilioCustomerProfileProvider, twilioProvisioningProvider, twilioTollfreeInquiryStarter } from "@/lib/sms/provider/twilio-provider";
 import { redactOpsAlertDetails, redactOpsAlertMessage } from "@/lib/ops/redact";
 import { redactString } from "@/lib/observability/sentry-scrub";
+import { subaccountKey } from "@/lib/sms/subaccount-key";
+import { sendSmsSafely } from "@/lib/sms/twilio";
 import { sendWaitlistInvitationSms } from "@/lib/waitlist/delivery/sms";
 import { alertIfSameAccount, honeAccountProblem, legacyCredentials, sendingOpen, statusReadsOpen } from "@/lib/sms/twilio-account";
 
@@ -68,11 +71,13 @@ const admin = {
     if (fn === "studio_sms_shared_fallback_refused") return ok(false);
     if (fn === "studio_sms_shared_number_state") return ok({ state: "not_requested" });
     if (fn === "waitlist_prospect_suppression_candidates") return chain(fn);
-    if (claimedOnce && ["claim_sms_send", "claim_reminder_sms_send", "claim_waitlist_invitation_sms"].includes(fn)) {
-      const claim = `${fn}:${String(args.p_sms_type ?? args.p_invitation_id)}`;
-      if (claimedOnce.has(claim)) return ok(fn === "claim_sms_send" ? false : [{ result: fn === "claim_reminder_sms_send" ? "not_claimed" : "already_claimed" }]);
+    if (claimedOnce && ["claim_sms_send", "claim_appointment_reminder_v2", "claim_reminder_sms_send", "claim_waitlist_invitation_sms"].includes(fn)) {
+      const claim = `${fn}:${JSON.stringify(args)}`;
+      if (claimedOnce.has(claim)) return ok(fn === "claim_sms_send" ? false : [{ result: fn === "claim_waitlist_invitation_sms" ? "already_claimed" : "not_claimed" }]);
       claimedOnce.add(claim);
     }
+    if (fn === "sms_destination_blocked") return ok(false);
+    if (fn === "claim_appointment_reminder_v2") return ok([claimRowV2({ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" })]);
     if (fn === "claim_reminder_sms_send") return ok([{ result: "claimed", starts_at: "2026-10-09T17:00:00.000Z" }]);
     if (fn === "begin_appointment_sms_message") return ok(ROW);
     if (fn === "claim_waitlist_invitation_sms") {
@@ -224,13 +229,13 @@ describe("the account module", () => {
       vi.unstubAllEnvs();
       setEnv({ ...LEGACY_ENV, TWILIO_HONE_ACCOUNT_SID: "", TWILIO_HONE_AUTH_TOKEN: "", ...hone });
       expect(honeAccountProblem()).toBe(problem);
-      expect(await accountCredentials(US_STUDIO_ACCOUNT)).toEqual(problem === null ? { accountSid: US_SUB_SID, authToken: US_SUB_TOKEN } : null);
-      expect(await accountCredentials(LEGACY)).toEqual({ accountSid: LEGACY_SID, authToken: LEGACY_TOKEN });
+      expect(await accountCredentials(US_STUDIO_ACCOUNT)).toEqual(problem === null ? { ok: true, accountSid: US_SUB_SID, authToken: US_SUB_TOKEN } : { ok: false, reason: "not_configured" });
+      expect(await accountCredentials(LEGACY)).toEqual({ ok: true, accountSid: LEGACY_SID, authToken: LEGACY_TOKEN });
       expect(legacyCredentials()).toEqual({ accountSid: LEGACY_SID, authToken: LEGACY_TOKEN });
     }
   });
   it("registration and sending open separately; the check of Twilio's answers needs neither", async () => {
-    const open = async () => [await registrationCredentials(US_STUDIO_ACCOUNT), await sendingCredentials(US_STUDIO_ACCOUNT)].map((c) => c !== null);
+    const open = async () => [await registrationCredentials(US_STUDIO_ACCOUNT), await sendingCredentials(US_STUDIO_ACCOUNT)].map((c) => c.ok);
     setEnv(HONE_ENV);
     expect(await open()).toEqual([false, false]);
     expect(statusReadsOpen(US_STUDIO_ACCOUNT)).toBe(true);
@@ -241,13 +246,13 @@ describe("the account module", () => {
   });
   it("nothing opens buying or filing in the older account, whatever old or new name is set", async () => {
     setEnv({ ...HONE_OPEN_ENV, HONE_SMS_PROVISIONING_LIVE: "true", HONE_SMS_CANADIAN_OWN_NUMBERS: "true", TWILIO_US_REGISTRATION_ENABLED: "true" });
-    expect(await registrationCredentials(LEGACY)).toBeNull();
+    expect(await registrationCredentials(LEGACY)).toEqual({ ok: false, reason: "not_configured" });
     expect(sendingOpen(LEGACY)).toBe(true);
   });
   it("the parent's own key is never a studio's", async () => {
     setEnv(HONE_OPEN_ENV);
     expect(JSON.stringify([await accountCredentials(US_STUDIO_ACCOUNT), await sendingCredentials(US_STUDIO_ACCOUNT)])).not.toContain(PARENT_TOKEN);
-    expect(await accountCredentials({ owner: "hone", accountSid: PARENT_SID })).toBeNull();
+    expect(await accountCredentials({ owner: "hone", accountSid: PARENT_SID })).toEqual({ ok: false, reason: "not_configured" });
   });
   it("a new studio of either country gets a toll-free number; the Canadian local way stays closed", () => {
     expect(["US", "CA", "GB", null].map(ownNumberPath)).toEqual(["toll_free", "toll_free", null, null]);
@@ -265,6 +270,25 @@ describe("the account module", () => {
     const alert = JSON.stringify(redactOpsAlertDetails({ TWILIO_HONE_ACCOUNT_SID: values[0], TWILIO_HONE_AUTH_TOKEN: values[1], profile: values[2], mail: values[3] })) + redactOpsAlertMessage(values.join(" and "));
     for (const value of values) expect(alert).not.toContain(value);
     expect(redactString(`POST https://api.twilio.com/2010-04-01/Accounts/${values[0]}/Messages.json for ${values[2]}`)).not.toMatch(/AC2{32}|BUc{32}/);
+  });
+});
+
+describe("a studio's key cannot be read for a moment", () => {
+  const unread = () => vi.mocked(subaccountKey).mockResolvedValueOnce({ ok: false, reason: "unavailable" });
+  it("the text is refused as one to try again, nothing leaves, and the next try sends it once", async () => {
+    setEnv(HONE_OPEN_ENV);
+    const send = () => sendSmsSafely({ account: US_STUDIO_ACCOUNT, to: "+12125550142", body: "hello", messagingServiceSid: SERVICE, from: TOLL_FREE, destinations: new Set(["CA", "US"] as const) });
+    unread();
+    expect(await send()).toEqual({ ok: false, error: "twilio_key_not_read", retryable: true, attempt: "refused" });
+    expect(twilio.sent).toEqual([]);
+    expect(await send()).toMatchObject({ ok: true });
+    expect(twilio.sent).toHaveLength(1);
+  });
+  it("a number, a form or a status asks to be tried again, and is not called unconfigured", async () => {
+    setEnv(HONE_OPEN_ENV);
+    unread();
+    expect(await twilioProvisioningProvider(US_STUDIO_ACCOUNT).purchaseNumber({ phoneNumber: TOLL_FREE, attemptToken: "a", smsWebhookUrl: "https://example.test/in" } as never)).toMatchObject({ ok: false, code: "provider_unavailable", retryable: true });
+    expect(twilio.calls).toEqual([]);
   });
 });
 

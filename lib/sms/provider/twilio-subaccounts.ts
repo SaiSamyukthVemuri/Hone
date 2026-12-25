@@ -1,5 +1,6 @@
 import "server-only";
-import { honeParentCredentials } from "../twilio-account";
+import { onSyntheticKappa } from "../kappa-simulation";
+import { honeParentCredentials, type TwilioCredentials } from "../twilio-account";
 import { ACCOUNT_SID, AUTH_TOKEN, asArray, asRecord, PROVIDER_REQUEST_TIMEOUT_MS, providerError, type ProviderResult } from "./types";
 
 // Constraint: a subaccount is found again by its reference, so one made but not saved is never made twice.
@@ -10,16 +11,26 @@ export interface SubaccountProvider {
 
 const ACCOUNTS = "https://api.twilio.com/2010-04-01/Accounts.json";
 
-async function parentRequest(url: string, form?: URLSearchParams): Promise<ProviderResult<{ status: number; json: unknown }>> {
+// Constraint: Twilio waits 15 seconds in all for an answer to an incoming text, its repeats included.
+export const KEY_READ_LIMIT_MS = 4_000;
+
+type Answer = ProviderResult<{ status: number; json: unknown }>;
+
+async function parentRequest(url: string, form?: URLSearchParams, limitMs = PROVIDER_REQUEST_TIMEOUT_MS): Promise<Answer> {
   const parent = honeParentCredentials();
-  if (!parent) return providerError("provider_not_configured", false);
+  return parent ? accountRequest(parent, url, form, limitMs) : providerError("provider_not_configured", false);
+}
+
+async function accountRequest(account: TwilioCredentials, url: string, form: URLSearchParams | undefined, limitMs: number): Promise<Answer> {
+  // Security: the test site never asks a real Twilio account, whatever keys it holds.
+  if (onSyntheticKappa()) return providerError("provider_not_configured", false);
   const stop = new AbortController();
-  const timer = setTimeout(() => stop.abort(), PROVIDER_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(() => stop.abort(), limitMs);
   try {
     const res = await fetch(url, {
       method: form ? "POST" : "GET",
       headers: {
-        Authorization: `Basic ${Buffer.from(`${parent.accountSid}:${parent.authToken}`).toString("base64")}`,
+        Authorization: `Basic ${Buffer.from(`${account.accountSid}:${account.authToken}`).toString("base64")}`,
         Accept: "application/json",
         ...(form ? { "Content-Type": "application/x-www-form-urlencoded" } : {}),
       },
@@ -48,12 +59,44 @@ function ownSubaccount(raw: unknown, reference: string): string | null {
 
 // Security: only the key of the very account that was asked for, and only one that sits under Hone's own parent.
 export async function readSubaccountKey(accountSid: string): Promise<ProviderResult<{ authToken: string }>> {
-  const res = await parentRequest(`${ACCOUNTS.slice(0, -".json".length)}/${accountSid}.json`);
+  const res = await parentRequest(`${ACCOUNTS.slice(0, -".json".length)}/${accountSid}.json`, undefined, KEY_READ_LIMIT_MS);
   if (!res.ok) return res;
   const row = asRecord(res.json);
   return row?.sid === accountSid && row.owner_account_sid === honeParentCredentials()?.accountSid && typeof row.auth_token === "string" && AUTH_TOKEN.test(row.auth_token)
     ? { ok: true, authToken: row.auth_token }
     : providerError("provider_response_unparseable", false);
+}
+
+export type InboundText = { messageSid: string; from: string; body: string; sentAt: number };
+const LIST_LIMIT_MS = 8_000;
+const LIST_PAGES = 10;
+const API = "https://api.twilio.com";
+
+// Constraint: a list that could not be read to its end counts as not read.
+export async function listInboundTexts(account: TwilioCredentials, to: string, since: Date): Promise<InboundText[] | null> {
+  const list = `${ACCOUNTS.slice(0, -".json".length)}/${account.accountSid}/Messages.json`;
+  const texts: InboundText[] = [];
+  let url: string | null = `${list}?${new URLSearchParams({ To: to, "DateSent>": since.toISOString().slice(0, 10), PageSize: "200" })}`;
+  for (let page = 0; url !== null; page += 1) {
+    if (page === LIST_PAGES) return null;
+    const res: Answer = await accountRequest(account, url, undefined, LIST_LIMIT_MS);
+    if (!res.ok) return null;
+    const answer = asRecord(res.json);
+    const rows = asArray(answer?.messages);
+    if (!rows) return null;
+    for (const raw of rows) {
+      const row = asRecord(raw);
+      if (row?.direction !== "inbound" || row.to !== to) continue;
+      const sentAt = Date.parse(String(row.date_sent ?? row.date_created));
+      if (typeof row.sid !== "string" || typeof row.from !== "string" || typeof row.body !== "string" || Number.isNaN(sentAt)) return null;
+      texts.push({ messageSid: row.sid, from: row.from, body: row.body, sentAt });
+    }
+    const next = answer?.next_page_uri;
+    url = typeof next === "string" && next !== "" ? `${API}${next}` : null;
+    // Security: the key goes only to this account's own list.
+    if (url !== null && !url.startsWith(`${list}?`)) return null;
+  }
+  return texts;
 }
 
 export const twilioSubaccountProvider: SubaccountProvider = {

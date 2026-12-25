@@ -48,6 +48,14 @@ const stopClaim = async (s: SeededStudio) => {
   const { key, gen } = await lease(s);
   expect(await one(`select public.fail_studio_sms_provisioning($1, $2, $3, 'provider_unavailable') as r`, [s.studioId, key, gen])).toEqual({ r: "failed" });
 };
+const withoutGuard = async (work: () => Promise<unknown>) => {
+  await adminQuery("alter table public.studio_sms_senders disable trigger studio_sms_senders_account_guard");
+  try {
+    await work();
+  } finally {
+    await adminQuery("alter table public.studio_sms_senders enable trigger studio_sms_senders_account_guard");
+  }
+};
 const NOBODY = { owner: null, sid: null, country: null };
 
 let CA: SeededStudio;
@@ -67,38 +75,46 @@ describe("0650: the owning account is written by the database when the sender is
     expect(await owned(US)).toEqual({ owner: "hone", sid: usSid, country: "US" });
     expect(caSid).not.toBe(usSid);
   });
-  it("without a subaccount the owner stays unknown, and the next claim after it is made fills it", async () => {
+  const NO_ACCOUNT = /only for a studio with an active Twilio subaccount/;
+  it("without a subaccount no set-up begins, so the application before 0650 cannot buy a number nobody would own; afterwards it does", async () => {
     const late = await studioIn("owner-late", "CA");
-    await claim(late, "CA");
-    expect(await owned(late)).toEqual(NOBODY);
+    await expect(claim(late, "CA")).rejects.toThrow(NO_ACCOUNT);
+    expect(await owned(late)).toBeUndefined();
     const sid = await withAccount(late);
-    expect(await owned(late)).toEqual(NOBODY);
-    await stopClaim(late);
     expect(await claim(late, "CA")).toBe("claimed");
     expect(await owned(late)).toEqual({ owner: "hone", sid, country: "CA" });
   });
+  it("a claim of the time before 0650 gets its owner when it is taken up again, and not without an account", async () => {
+    const early = await studioIn("owner-early", "CA");
+    await withoutGuard(() => claim(early, "CA"));
+    await stopClaim(early);
+    await expect(claim(early, "CA")).rejects.toThrow(NO_ACCOUNT);
+    expect(await owned(early)).toEqual(NOBODY);
+    const sid = await withAccount(early);
+    expect(await claim(early, "CA")).toBe("claimed");
+    expect(await owned(early)).toEqual({ owner: "hone", sid, country: "CA" });
+  });
   it("a row that already has a number keeps an unknown owner at the next claim, because nobody knows who bought it", async () => {
     const bought = await studioIn("owner-bought", "US");
-    await claim(bought, "US");
+    await withoutGuard(() => claim(bought, "US"));
     await buy(bought);
     await stopClaim(bought);
     await withAccount(bought);
     expect(await claim(bought, "US")).toBe("claimed");
     expect(await owned(bought)).toEqual(NOBODY);
   });
-  it("a suspended subaccount gives a new sender no owner", async () => {
-    const stopped = await studioIn("owner-stopped", "US");
+  it.each(["suspended", "closed"])("a %s subaccount begins no set-up", async (state) => {
+    const stopped = await studioIn(`owner-${state}`, "US");
     await withAccount(stopped);
-    expect(await setState(stopped, "suspended")).toBe("suspended");
-    await claim(stopped, "US");
-    expect(await owned(stopped)).toEqual(NOBODY);
+    expect(await setState(stopped, state)).toBe(state);
+    await expect(claim(stopped, "US")).rejects.toThrow(NO_ACCOUNT);
   });
   it("never changes afterwards, and nobody else can write it", async () => {
     for (const change of ["account_owner = 'legacy'", "account_owner = null, account_sid = null, account_country = null", `account_sid = '${newSid()}'`, "account_country = 'CA'"]) {
       await expect(adminQuery(`update public.studio_sms_senders set ${change} where studio_id = $1`, [US.studioId])).rejects.toThrow(/write-once|violates check/);
     }
     const empty = await studioIn("owner-empty", "US");
-    await claim(empty, "US");
+    await withoutGuard(() => claim(empty, "US"));
     await expect(adminQuery(`update public.studio_sms_senders set account_owner = 'legacy' where studio_id = $1`, [empty.studioId])).rejects.toThrow(/written by the database only/);
     expect(await owned(US)).toEqual({ owner: "hone", sid: usSid, country: "US" });
   });
@@ -113,7 +129,7 @@ describe("0650: the owning account is written by the database when the sender is
       ]) await expect(asRole(role, (q) => q(sql)), `${role}: ${sql}`).rejects.toThrow(/permission denied/);
     }
     for (const role of ["anon", "authenticated"] as const) {
-      for (const call of ["begin_studio_twilio_account(null, null)", "save_studio_twilio_account(null, null, null)", "studio_twilio_account(null, null)", "studio_sms_sender_account(null, null)"]) {
+      for (const call of ["begin_studio_twilio_account(null, null)", "save_studio_twilio_account(null, null, null)", "studio_twilio_account(null, null)", "studio_sms_sender_account(null, null)", "note_unchecked_twilio_inbound(null)", "claim_twilio_inbound_check()", "finish_twilio_inbound_check(null, null)", "unrecorded_twilio_messages(null)"]) {
         await expect(asRole(role, (q) => q(`select * from public.${call}`)), `${role}: ${call}`).rejects.toThrow(/permission denied/);
       }
     }
@@ -182,6 +198,65 @@ describe("0650: what the application reads", () => {
   });
 });
 
+describe("0650: texts that could not be checked", () => {
+  type Due = { account_sid: string; studio_id: string | null; marked: boolean; read_from: Date; phone_numbers: string[] };
+  const next = (q: UserQuery) => one<Due | undefined>("select * from public.claim_twilio_inbound_check()", [], q);
+  const note = async (sid: string, q: UserQuery) => (await one<{ r: boolean }>("select public.note_unchecked_twilio_inbound($1) as r", [sid], q)).r;
+  const finish = (sid: string, through: string, q: UserQuery) => q(`select public.finish_twilio_inbound_check($1, clock_timestamp() ${through}::interval)`, [sid]);
+  const readLongAgo = (sid: string, q: UserQuery) => q("update public.studio_twilio_accounts set inbound_checked_through = clock_timestamp() - interval '7 hours' where account_sid = $1", [sid]);
+  const quiet = (work: (q: UserQuery) => Promise<void>) => inRolledBackTx(async (q) => {
+    await q("update public.studio_twilio_accounts set inbound_unchecked_at = null, inbound_lease_until = null, inbound_checked_through = clock_timestamp()");
+    await q("update public.studio_sms_senders set phone_number_sid = 'PN' || repeat('a', 32), phone_number = claimed_phone_number where studio_id = $1", [US.studioId]);
+    await work(q);
+  });
+  it("a marked account is handed out once, with its numbers; until it is finished it comes back when the lease ends", () => quiet(async (q) => {
+    expect(await next(q)).toBeUndefined();
+    expect([await note(usSid, q), await note(usSid, q), await note(newSid(), q)]).toEqual([true, true, false]);
+    const due = await next(q);
+    expect(due).toMatchObject({ account_sid: usSid, studio_id: US.studioId, marked: true, phone_numbers: [expect.stringMatching(/^\+1/)] });
+    expect(await next(q)).toBeUndefined();
+    await q("update public.studio_twilio_accounts set inbound_lease_until = clock_timestamp() - interval '1 second' where account_sid = $1", [usSid]);
+    expect(await next(q)).toMatchObject({ account_sid: usSid, marked: true });
+    await finish(usSid, "+ '0'", q);
+    expect(await next(q)).toBeUndefined();
+  }));
+  it("a text that arrives during the read marks the account again", () => quiet(async (q) => {
+    await note(usSid, q);
+    await next(q);
+    await note(usSid, q);
+    await finish(usSid, "+ '0'", q);
+    expect(await next(q)).toMatchObject({ account_sid: usSid, marked: true });
+  }));
+  it("every account with a number is read again after six hours, a closed one only when marked", () => quiet(async (q) => {
+    await readLongAgo(usSid, q);
+    await readLongAgo(caSid, q);
+    const due = await next(q);
+    expect(due).toMatchObject({ account_sid: usSid, marked: false });
+    expect(Date.now() - due!.read_from.getTime()).toBeGreaterThan(7.9 * 3_600_000);
+    expect(await next(q)).toBeUndefined();
+    await finish(usSid, "+ '0'", q);
+    await readLongAgo(usSid, q);
+    await q("update public.studio_twilio_accounts set state = 'closed' where account_sid = $1", [usSid]);
+    expect(await next(q)).toBeUndefined();
+    await note(usSid, q);
+    expect(await next(q)).toMatchObject({ account_sid: usSid });
+  }));
+  it("the time read to never goes back, nor into the future", () => quiet(async (q) => {
+    const through = async () => (await one<{ s: number }>("select extract(epoch from clock_timestamp() - inbound_checked_through)::float8 as s from public.studio_twilio_accounts where account_sid = $1", [usSid], q)).s;
+    await finish(usSid, "- '3 days'", q);
+    expect(await through()).toBeLessThan(60);
+    await finish(usSid, "+ '3 days'", q);
+    expect(await through()).toBeGreaterThanOrEqual(0);
+  }));
+  it("names the messages without a receipt", () => quiet(async (q) => {
+    const [known, missed] = [`SM${randomBytes(16).toString("hex")}`, `SM${randomBytes(16).toString("hex")}`];
+    await q("insert into public.sms_inbound_receipts (message_sid, kind) values ($1, 'stop')", [known]);
+    const ask = async (sids: string[]) => (await one<{ r: string[] }>("select public.unrecorded_twilio_messages($1) as r", [sids], q)).r;
+    expect(await ask([known, missed])).toEqual([missed]);
+    expect(await ask([])).toEqual([]);
+  }));
+});
+
 describe("0650: applied while the older application is live, and taken back", () => {
   const withoutSubaccounts = async (q: UserQuery) => {
     await q("alter table public.studio_sms_senders disable trigger studio_sms_senders_account_guard");
@@ -192,7 +267,7 @@ describe("0650: applied while the older application is live, and taken back", ()
   };
   it("every number held then becomes legacy whatever its country, and a claim without a number stays unknown", async () => {
     const [ca, us, none] = [await studioIn("before-ca", "CA"), await studioIn("before-us", "US"), await studioIn("before-none", "CA")];
-    for (const s of [ca, us, none]) await claim(s, "CA");
+    await withoutGuard(async () => { for (const s of [ca, us, none]) await claim(s, "CA"); });
     for (const s of [ca, us]) await buy(s);
     await inRolledBackTx(async (q) => {
       await withoutSubaccounts(q);

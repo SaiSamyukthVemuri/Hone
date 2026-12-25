@@ -54,7 +54,8 @@ Related: [migration-first-process.md](./migration-first-process.md) · [../08_EM
 | 18 | **HON-219, a registered business verifies its own business profile** | **`0464`** | **Migration first:** after `0463`, apply and verify `0464` from the exact reviewed head, then merge and deploy. It adds `studio_sms_customer_profiles` (one Twilio secondary customer profile per studio; `service_role` select only) and its one writer `record_studio_sms_customer_profile`, `service_role` only, which never replaces a studio's profile with another. The application uses what it adds, so it is apply-first. Applying it before the application ships changes nothing for the current application, which never reads the table. | Pending. |
 | 19 | **Allowlist alarm daily claim (HON-93)**, one operator alert per studio per UTC day | **`0513`** | **Migration first:** apply and verify the unique index on `ops_alerts` before the alarm change deploys. Until then the alarm keeps its read-then-insert check. The apply refuses if two alarms for one studio already exist on one UTC day. No row changes. | Pending-ness is derived below. Hosted apply is a separate operator approval. |
 | 20 | **HON-93, a Canadian studio asks for Hone's shared number** | **`0576`** | **Migration first:** apply and verify `0576` from the exact reviewed head, then merge and deploy. Until it is applied, the application reads the missing command as "no request", so only studios on the existing list use the shared number and nobody can ask for it. Hone answers a request at `/admin/texting-requests`, which calls `decide_studio_sms_shared_number` (`service_role` only), records the answer in the admin audit log and tells the owner. | Pending-ness is derived below. Hosted apply is a separate owner approval. An approval lets one studio text from the number at once, without a deployment; it changes no provider setting and sends nothing by itself. |
-| 21 | **HON-93, the Twilio account that owns each sender is stored** | **`0650`** | **Migration first:** after `0576`, apply and verify `0650` from the exact reviewed head, then merge and deploy. It adds `studio_twilio_accounts` (one Twilio subaccount for each studio, under Hone's commercial account) and three columns on `studio_sms_senders`: `account_owner` (`legacy` or `hone`), `account_sid` and `account_country`. Every sender that holds a number when it is applied becomes `legacy`; the database writes the owner of every later one when a claim is made, and never changes it. Before the apply, count the senders by status, country and whether they hold a number, and stop when a row is not expected. The application before this release never reads these and goes on as before; a studio on the shared number has no sender row and is not touched. Its way back is refused while a `hone` sender or a subaccount exists. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+| 21 | **HON-93, the Twilio account that owns each sender is stored** | **`0650`** | **Migration first:** after `0576`, apply and verify `0650` from the exact reviewed head, then merge and deploy. It adds `studio_twilio_accounts` (one Twilio subaccount for each studio, under Hone's commercial account) and three columns on `studio_sms_senders`: `account_owner` (`legacy` or `hone`), `account_sid` and `account_country`. Every sender that holds a number when it is applied becomes `legacy`; the database writes the owner of every later one when a claim is made, and never changes it. Before the apply, run the two counts of §2e and stop when a row is not expected. From the apply on, a studio without a subaccount of its own cannot begin to set a number up, so the application before this release cannot buy one that nobody would own; its owner sees that the set-up did not start. The application before this release never reads these and goes on as before; a studio on the shared number has no sender row and is not touched. Its way back is refused while a `hone` sender or a subaccount exists. | Pending-ness is derived below. Hosted apply is a separate owner approval. |
+| 22 | **SMS-US-CARRIER-BLOCK (HON-214)**, stop texting a destination after Twilio 30034 | **`0449`** | **Either order.** The application reads a missing block command as "not blocked" and still acknowledges the callback, so deploying before `0449` behaves exactly as before. Blocks start with the first 30034 callback after both are live; nothing is backfilled. | Pending-ness is derived below. Held for operator sign-off. A block is not an opt-out and sends nothing. |
 
 **One release (rows 10 to 21).** These rows ship together from one head, so the strictest order in them governs: apply `0409`, `0410`, `0423`, `0426`, `0427`, `0428`, `0429`, `0458`, `0463`, `0464`, `0476`, `0513`, `0576` and `0650` in that (numeric) order, then merge and deploy at once. The application before this release keeps working on the new schema. The gap has one cost: a client who agrees to texts on the old booking form after `0409` is applied and before the new application is live has consent on the client row only, so the new application texts them nothing until that consent is copied into the ledger (their email is unaffected). Run the release outside booking hours, and count and copy those consents straight after the deploy: §6, *Consents the older application took*.
 
@@ -341,8 +342,8 @@ account, never the studio's country or the client's phone, and one account is ne
   bought) and `twilio_inbound_number_on_other_account` (a text arrived from one account for a number of another).
 - **When `sms_sender_account_unknown` or `sms_sender_account_mismatch` arrives:** read the sender's `account_owner` and `account_sid`, and
   find in the Twilio Console which account holds the number. Never change the stored values by hand: the database refuses it. An empty owner is
-  written by the studio's next claim, while no number was bought on the row. A number bought by the application before this release
-  after `0650` was applied has none: give that number back, end the row, and let the studio start again.
+  written by the studio's next claim, while no number was bought on the row. A number can lack one only when its set-up was running while
+  `0650` was applied, which is why §2e stops the apply then: give that number back, end the row, and let the studio start again.
 - **When `twilio_inbound_number_on_other_account` arrives:** a STOP in that text was recorded and needs nothing. A START was **not** recorded:
   the client stays stopped, and got no reply.
   1. The alert names which parent account posted, and the message id. Look the message up in that account's Twilio Console to see the
@@ -355,6 +356,41 @@ account, never the studio's country or the client's phone, and one account is ne
   on the older account, which refuses them, so their texts stop and those of the shared number go on. Each refused text raises
   `sms_send_failed`. That release also cannot verify a STOP sent to a studio's own number: keep the rollback short, and compare the
   subaccounts' message logs with Hone's records before the sending switch opens again.
+
+## 2e. Counts before `0650` is applied (read-only)
+
+Both print counts only, never a studio, a number or a name. Run them right before the apply, with the exact files of the release.
+
+**A. Every sender in use.** Each row must be one the operator expects. Stop when `set_up_is_running` is above 0: a number bought during the
+apply would have no owner. Wait for that set-up to end, or end it, and count again.
+
+```sql
+select s.status,
+       coalesce(j.payment_country, 'none') as country,
+       count(*) filter (where s.phone_number_sid is not null) as becomes_legacy,
+       count(*) filter (where s.phone_number_sid is null) as gets_its_owner_later,
+       count(*) filter (where s.phone_number_sid is null and s.status = 'provisioning') as set_up_is_running
+  from public.studio_sms_senders s
+  left join public.studio_payment_jurisdictions j on j.studio_id = s.studio_id
+ group by 1, 2 order by 1, 2;
+```
+
+**B. Older toll-free numbers that still wait for their approval.** After this release Hone opens the toll-free form only in a studio's own
+subaccount, so such a number could no longer be finished in Hone. Zero rows: nothing to do.
+
+```sql
+select s.status, coalesce(r.status, 'nothing recorded') as verification, count(*)
+  from public.studio_sms_senders s
+  left join public.studio_sms_sender_registrations r
+    on r.sender_id = s.id and r.phone_number = s.phone_number and r.kind = 'toll_free_verification'
+ where s.status <> 'released'
+   and coalesce(s.phone_number, s.claimed_phone_number) ~ '^\+1(800|833|844|855|866|877|888)'
+   and r.status is distinct from 'approved'
+ group by 1, 2 order by 1, 2;
+```
+
+If there is a row, the operator finishes the verification by hand in the older account's Twilio Console, for that number. Nothing changes for
+the studio: its number, its account and its texts stay. The daily check reads the approval from the older account and turns the sender on.
 
 ## 3. Controlled live test (operator's own phone, explicit approval)
 
