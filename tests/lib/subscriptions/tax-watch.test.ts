@@ -283,6 +283,47 @@ describe("the email before the first charge with tax", () => {
   });
 });
 
+describe("news about tax that comes twice, late or out of order", () => {
+  const upcoming = (id?: string) => deliver("invoice.upcoming", { subscription: "sub_a" }, id);
+  const moved = () => deliver("customer.updated", { id: "cus_a" });
+  const quiet = () => expect([S.rows, notices(), S.turned, locked()]).toEqual([[], [], [], []]);
+  const taxNext = () => {
+    S.invoice = invoice(untaxed());
+    S.sub = { ...sub(), latest_invoice: "in_a" };
+    S.next = [line(637, HST)];
+  };
+
+  it("the same notice twice owes the same email, which the database keeps once", async () => {
+    taxNext();
+    expect([await upcoming(), await upcoming()]).toEqual([200, 200]);
+    expect(notices()).toEqual([start(HST), start(HST)]);
+    expect([S.rows, locked()]).toEqual([[], []]);
+  });
+
+  it("a notice that comes after the renewal was already paid with that tax bothers nobody", async () => {
+    taxNext();
+    S.invoice = invoice({ ...taxed(4900, [637]), taxes: [line(637, HST)] });
+    expect(await upcoming()).toBe(200);
+    quiet();
+  });
+
+  it.each([
+    ["the subscription ended", { status: "canceled" as const }],
+    ["an end was set", { cancel_at_period_end: true }],
+  ])("a notice or a new address that comes after %s bothers nobody", async (_when, over) => {
+    taxNext();
+    S.sub = { ...sub({ ...over, ...off() }), latest_invoice: "in_a" };
+    expect([await upcoming(), await moved()]).toEqual([200, 200]);
+    quiet();
+  });
+
+  it.each(["paid", "open", "void", "uncollectible"])("an unfinished invoice that is %s by the time Hone hears of it bothers nobody", async (status) => {
+    S.invoice = invoice({ status, finalizationError: "customer_tax_location_invalid" });
+    expect(await deliver("invoice.finalization_failed", { id: "in_a", subscription: "sub_a" })).toBe(200);
+    quiet();
+  });
+});
+
 describe("an invoice Stripe could not finish", () => {
   const failed = () => deliver("invoice.finalization_failed", { id: "in_a", subscription: "sub_a" });
 
