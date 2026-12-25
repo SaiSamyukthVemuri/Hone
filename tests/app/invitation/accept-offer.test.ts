@@ -13,7 +13,11 @@ const h = vi.hoisted(() => ({
   alerts: vi.fn(),
   selected: [] as string[],
   member: { id: "p1" } as { id: string } | null,
+  studios: [] as unknown[],
+  admin: false,
 }));
+vi.mock("@/lib/supabase/queries", () => ({ listActiveStudioMemberships: async () => h.studios }));
+vi.mock("@/lib/admin", () => ({ isAdmin: () => h.admin }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error("REDIRECT:" + to); } }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
@@ -53,6 +57,8 @@ beforeEach(() => {
   h.alerts.mockClear();
   h.selected.length = 0;
   h.member = { id: "p1" };
+  h.studios = [];
+  h.admin = false;
 });
 
 describe("the activation page", () => {
@@ -63,6 +69,18 @@ describe("the activation page", () => {
       for (const row of statement.rows) expect(html).toContain(row.label);
       expect(html).toContain('value="' + OFFER + '"');
       expect(html).not.toContain("Join Example Studio");
+    }
+  });
+  it("never holds somebody who already has studios or Hone Admin", async () => {
+    expect(await page()).not.toContain("answer this invitation later");
+    h.studios = [{ studioId: T }];
+    expect(await page()).toMatch(/<a href="\/dashboard"[^>]*>Go to your studio<\/a>/);
+    h.studios = [{ studioId: T }, { studioId: S }];
+    h.admin = true;
+    for (const html of [await page(S), await page()]) {
+      expect(html).toContain("Accept and open my studio");
+      expect(html).toMatch(/<a href="\/dashboard"[^>]*>Go to your studios<\/a>/);
+      expect(html).toMatch(/<a href="\/admin"[^>]*>Hone Admin<\/a>/);
     }
   });
   it("opened again after accepting, goes to the studio", async () => {

@@ -88,7 +88,7 @@ export function OfferWizard({ mode, title, initial, origin, zones, planPage, pay
       if (field === "name" && suggestLink) next.slug = suggestSlug(String(value));
       if (field === "country") Object.assign(next, { region: "", timezone: "" });
       if (field === "region" && suggestZone) next.timezone = listedZone(next) ?? "";
-      if (field === "arrangement" && isPaid(String(value))) next.customSeats = false;
+      if ((field === "plan" && value !== old.plan) || (field === "arrangement" && isPaid(String(value)))) next.customSeats = false;
       if (field === "arrangement" && value === "one_dollar") next.duration ||= "ongoing";
       if (field === "customSeats" && value === true) {
         const seats = planSeats({ ...old, customSeats: false });
