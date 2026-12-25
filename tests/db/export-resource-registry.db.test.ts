@@ -643,7 +643,7 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 8,
-      platform: 30, // Kappa adds hone_studio_accounts, hone_studio_drafts, hone_studio_messages and hone_terms_notice_choices
+      platform: 35, // Kappa adds hone_studio_accounts, hone_studio_drafts, hone_studio_messages and hone_terms_notice_choices; Admin V2 adds hone_money_syncs, hone_invoice_tax_reviews, hone_tax_registration_reviews, hone_issue_actions and hone_sample_rows.
       derived: 15, // composed: #2313 adds payment_receipt_counters (derived)
       deliberate_privacy: 3,
     });
