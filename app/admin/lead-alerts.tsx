@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { actionClass } from "@/components/admin/kit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
 import {
   describeLeadAlert,
@@ -225,7 +226,7 @@ export function LeadAlertCell({
 }
 
 const BUTTON =
-  "rounded-md border border-current/30 px-2 py-0.5 text-xs hover:bg-surface";
+  actionClass("light", "px-4");
 
 export function LeadAlertsCard({
   config,
@@ -240,7 +241,7 @@ export function LeadAlertsCard({
   const problem = blocked || view.loadError || view.counts.failed > 0;
   const tone = problem
     ? "border-danger-fg/30 bg-danger-surface text-danger-fg"
-    : "border-line";
+    : "border-line bg-surface";
   return (
     <section id="lead-alerts" className={`rounded-lg border p-5 ${tone}`}>
       <div className="flex items-center justify-between gap-3">

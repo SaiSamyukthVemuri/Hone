@@ -711,7 +711,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/admin/leads/page.tsx",
     purpose: "Operator-only list of demo requests, early-access signups and the state of their alert emails.",
-    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read.",
+    why: "No practitioner session; gated by the platform admin check before any read. The two lead tables belong to no studio and have no browser read. It also reads studio names and owner emails, to say which leads became studios.",
     scopeGuard: "requirePlatformAdmin",
   },
   {

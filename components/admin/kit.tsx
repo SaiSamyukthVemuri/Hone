@@ -106,7 +106,7 @@ const TAG: Record<StatusTone, string> = {
   warning: "bg-warning-surface text-warning-fg", danger: "bg-danger-surface text-danger-fg",
 };
 export function Tag({ tone, children }: { tone: StatusTone; children: ReactNode }) {
-  return <span className={cx("inline-flex h-fit w-fit shrink-0 items-center rounded px-[0.6875rem] text-xs font-bold leading-[1.5625rem]", TAG[tone])}>{children}</span>;
+  return <span className={cx("inline-flex h-fit w-fit shrink-0 items-center whitespace-nowrap rounded px-[0.6875rem] text-xs font-bold leading-[1.5625rem]", TAG[tone])}>{children}</span>;
 }
 
 export function Swatch({ color }: { color: Series }) {
