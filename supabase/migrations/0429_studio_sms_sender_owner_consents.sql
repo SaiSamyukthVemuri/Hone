@@ -5,10 +5,10 @@
 -- connected one. The picker claims nothing unless this row was written in the same server action, before any provider call.
 --
 -- WHAT IT IS NOT. Not a client's SMS consent: no shared table, type or command with 0409's sms_consent_events or 0410's STOP/START
--- ledger. The studio's number is not stored here, and the owner's test number is never stored (only its HMAC,
--- purged an hour after its start by the next setup or by a daily purge, so within about a day). The HELP
+-- ledger (privacy review 2.1.4). The studio's number is not stored here, and the owner's test number is never stored (only its HMAC,
+-- purged an hour after its start by the next setup or by a daily purge, so within about a day; privacy review 2.1.5). The HELP
 -- contact the owner confirms may be a phone number: it is stored because anyone who texts HELP is shown it. It does not authorize
--- registering the studio's business details with the carriers; that is a separate consent, not built here.
+-- registering the studio's business details with the carriers; that is a separate consent, not built here (privacy review 2.3 / 3.3).
 --
 -- ONE WRITER. record_studio_sms_sender_owner_consent, security definer, EXECUTE for service_role only. It re-derives that the user is an
 -- ACTIVE OWNER of the studio, as 0191's claim does, so a member who is not the owner cannot be recorded as consenting.
@@ -458,7 +458,7 @@ as $$
 $$;
 
 comment on function public.sms_help_studio_for_number(text) is
-  'HON-93 (0429 redefines 0426). What a HELP reply to this +E.164 number may say: the studio name, the owner-confirmed texting name, and the texting contact only once the owner confirmed it (studio_sms_identities). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
+  'HON-93 (Privacy addenda C.5, D; 0429 redefines 0426). What a HELP reply to this +E.164 number may say: the studio name, the owner-confirmed texting name, and the texting contact only once the owner confirmed it (studio_sms_identities). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
 
 -- create or replace keeps 0426's grants; revoke every one by name and grant service_role alone again, so this file states the posture.
 revoke execute on function public.sms_help_studio_for_number(text) from public;

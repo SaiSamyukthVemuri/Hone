@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { stripComments } from "./helpers/function-census";
 import { BLANKET_FUNCTION_GRANT, REQUIRED_REVOKES, grantedRoles, revokedRoles } from "./helpers/grant-posture";
-import { countVersion, fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { countVersion, fileForVersion } from "./helpers/migration-state";
 
 const UP = readFileSync(`supabase/migrations/${fileForVersion("0650")}`, "utf8");
 const DOWN = readFileSync("supabase/rollbacks/0650_studio_sms_sender_account.down.sql", "utf8");
@@ -10,8 +10,7 @@ const C = stripComments(UP);
 const flat = C.replace(/\s+/g, " ");
 
 describe("0650 who owns each studio's texting number at Twilio", () => {
-  it("is the newest migration, under its expected name, once", () => {
-    expect(isRepoMax("0650")).toBe(true);
+  it("has its expected name, once", () => {
     expect(fileForVersion("0650")).toBe("0650_studio_sms_sender_account.sql");
     expect(countVersion("0650")).toBe(1);
   });

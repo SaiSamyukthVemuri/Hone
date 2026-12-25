@@ -180,8 +180,11 @@ export async function alertAfterBillingApply(
   record: (alert: BillingOperatorAlert) => Promise<boolean>,
   askAgain: () => Promise<string>,
   readHold: () => Promise<HeldPurchase | null> = async () => null,
+  invoiceKnown: () => Promise<boolean> = async () => false,
 ): Promise<void> {
   if (result === "refused") {
+    // Constraint: Stripe can send an old event again after a restart; an invoice Hone carried out needs nobody.
+    if (await invoiceKnown()) return;
     const stored = await record(command.p_kind === "renewal_failed" ? {
       event: "failed_renewal_refused_for_operator",
       stripeEventId: command.p_event,

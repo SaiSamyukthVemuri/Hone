@@ -1,10 +1,10 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { planPublishDay } from "@/scripts/set-policy-publish-day.mjs";
+import { fileForVersion } from "../migrations/helpers/migration-state";
 
 const pages = readFileSync("lib/legal/policy-dates.ts", "utf8");
-const version = (kind: string, day: string) => `create or replace function public.current_${kind}_version()\nas $$ select '${day}'::text $$;\n`;
-const migration = "is distinct from '2026-05-22'\n" + version("terms", "2026-12-24") + version("privacy", "2026-12-24");
+const migration = readFileSync("supabase/migrations/" + fileForVersion("0596"), "utf8");
 const plan = (over: Partial<Parameters<typeof planPublishDay>[0]> = {}) =>
   planPublishDay({ day: "2027-03-02", today: "2027-03-01", pending: true, pages, migration, ...over });
 
@@ -12,7 +12,7 @@ describe("one command moves the publish day of the Terms", () => {
   it("moves the pages and both saved versions together, and names the hold day 31 days later", () => {
     const next = plan();
     expect(next.pages).toContain('POLICY_PUBLISHED_ON: string = "2027-03-02";');
-    expect(next.migration!.match(/select '2027-03-02'::text/g)).toHaveLength(2);
+    expect(next.migration.match(/select '2027-03-02'::text/g)).toHaveLength(2);
     expect(next.hold).toBe("2027-04-02");
   });
 
@@ -24,8 +24,11 @@ describe("one command moves the publish day of the Terms", () => {
     expect(next.migration).toContain("is distinct from '2026-05-22'");
   });
 
-  it("moves the pages alone while the tree has no 0596", () => {
-    expect(plan({ migration: null, pending: false })).toMatchObject({ hold: "2027-04-02", migration: null });
+  it("takes a draft to its publish day, and never sets a draft", () => {
+    const draft = { pages: pages.replace(/(POLICY_PUBLISHED_ON: string = ")[^"]*/, "$1draft-2027-02-01"), migration: migration.replace(/select '[^']*'::text/g, "select 'draft-2027-02-01'::text") };
+    const next = plan(draft);
+    expect(next.pages + next.migration).not.toContain("draft-2027");
+    expect(() => plan({ ...draft, day: "draft-2027-03-02" })).toThrow("Not a real day");
   });
 
   it.each([

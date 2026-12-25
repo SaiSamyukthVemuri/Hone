@@ -97,18 +97,9 @@ describe("#4b — the manifest does not overclaim completeness", () => {
     expect(DATA_PAGE).toMatch(/not point-in-time consistent/i);
   });
 });
-describe("#8 — the Terms do not describe automated Hone subscription billing as live", () => {
-  it("no live subscription lifecycle is claimed", () => {
-    expect(TERMS).not.toMatch(/Subscriptions are billed in advance/i);
-    expect(TERMS).not.toMatch(
-      /If your payment fails, we may suspend your account/i,
-    );
-  });
-  it("the current commercial posture is stated instead", () => {
-    expect(TERMS).toMatch(
-      /no automated Hone subscription billing system at this time/i,
-    );
-    expect(TERMS).toMatch(/agreed directly with you as a\s*\n?\s*participating studio/i);
+describe("#8 — the Terms describe the Hone subscription (statements pinned in tests/app/policies)", () => {
+  it("the pilot wording that denied subscriptions is gone", () => {
+    expect(TERMS.replace(/\s+/g, " ")).not.toMatch(/no automated Hone subscription billing|supervised pilot/i);
   });
   it("studio-to-client Stripe payments are explicitly NOT changed", () => {
     expect(TERMS).toMatch(/separate from the payments your studio takes from its own clients/i);
@@ -227,9 +218,6 @@ describe("#8 — the Terms do not describe automated Hone subscription billing a
     } finally {
       if (saved !== undefined) process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED = saved;
     }
-  });
-  it("the Terms are NOT edited by this change: section 8 still says there is no automated subscription billing", () => {
-    expect(TERMS).toMatch(/no automated Hone subscription billing system at this time/i);
   });
 });
 describe("#4 — the export is not sold as a database backup", () => {

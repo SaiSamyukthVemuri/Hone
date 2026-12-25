@@ -7,6 +7,11 @@ describe("HON-8: an interrupted switch is found again when the visit is reopened
   it("a live legacy area whose record names a later MultiPlex twin is pending", () => {
     expect([...pendingMultiplexConversions([legacy, twin], [claim("L", "N")])]).toEqual([["L", "N"]]);
   });
+  it("so is one that carries the default machine's name, but not one with a unit", () => {
+    const labelled = { ...legacy, machine_profile_id: "dectro-apilus:xcell" };
+    expect([...pendingMultiplexConversions([labelled, twin], [claim("L", "N")])]).toEqual([["L", "N"]]);
+    expect(pendingMultiplexConversions([{ ...labelled, studio_machine_id: "u" } as never, twin], [claim("L", "N")]).size).toBe(0);
+  });
   it("the pair does not depend on the two areas still looking alike (every field edited in the same Save)", () => {
     const edited = { ...twin, probe_key: "other", probe_lot_number: "OTHER", structured_areas: [{ area: "Lip", laterality: "left" }], primary_area: "Lip" };
     expect([...pendingMultiplexConversions([legacy, edited], [claim("L", "N")])]).toEqual([["L", "N"]]);

@@ -110,7 +110,7 @@ describe("subscription lifecycle rehearsal on the real database", () => {
       const outcome = await rehearsal.run(scenario.steps);
       expectOnce(outcome, scenario, plan, "repeated");
       await rehearsal.send(rehearsal.history);
-      expectNothingNew(await rehearsal.outcome(), outcome, scenario);
+      expectNothingNew(await rehearsal.outcome(), outcome);
     });
 
     it.each(PLANS)("%s with 13%% tax, events out of order", async (plan) => {

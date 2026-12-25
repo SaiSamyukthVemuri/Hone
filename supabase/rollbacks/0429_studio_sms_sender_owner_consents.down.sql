@@ -41,7 +41,7 @@ as $$
 $$;
 
 comment on function public.sms_help_studio_for_number(text) is
-  'HON-93. What a HELP reply to this +E.164 number may say: the studio name, display name and owner-confirmed texting contact (the last two null until #2012). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
+  'HON-93 (Privacy addenda C.5, D). What a HELP reply to this +E.164 number may say: the studio name, display name and owner-confirmed texting contact (the last two null until #2012). A row only when exactly one ACTIVE sender holds the number; not affected by a studio SMS pause. No id, no client data. service_role only.';
 
 -- Supabase's ALTER DEFAULT PRIVILEGES grants EXECUTE to anon, authenticated AND service_role at function-create time; every one is revoked
 -- by name first, then service_role alone is granted.

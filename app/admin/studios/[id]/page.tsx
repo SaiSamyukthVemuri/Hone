@@ -319,7 +319,7 @@ export default async function AdminStudioPage({
         {paymentReport.then((payments) => <PaymentsSection payments={payments} />)}
       </Suspense>
 
-      <Suspense fallback={<p role="status">Loading the transaction fee…</p>}>
+      <Suspense fallback={<p role="status">Loading the platform fee…</p>}>
         <PlatformFeeSection studioId={studio.id} />
       </Suspense>
     </div>

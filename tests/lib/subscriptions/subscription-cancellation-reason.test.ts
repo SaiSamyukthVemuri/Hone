@@ -5,6 +5,7 @@ import { expect, it, vi } from "vitest";
 const retrieve = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     subscriptions = { retrieve };
   },
 }));

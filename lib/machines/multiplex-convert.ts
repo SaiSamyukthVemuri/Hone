@@ -56,6 +56,7 @@ type PendingBlock = {
   side: string | null;
   structured_areas?: ReadonlyArray<{ area: string; laterality: string }> | null;
 };
+import { isLegacyArea } from "./legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "./xcell-pur";
 import { XCELL_MULTIPLEX_MODE_KEY } from "./xcell-route";
 export function convertClaimOldId(key: string): string | null {
@@ -74,7 +75,7 @@ export function pairsWith(legacy: PendingBlock, twin: PendingBlock, claims: Read
 }
 
 export function resolveConversionPair(legacy: PendingBlock, blocks: ReadonlyArray<PendingBlock>, claims: ReadonlyArray<ConvertClaim>, claimsOk = true): string | null {
-  if (legacy.deleted_at || legacy.machine_profile_id !== null || legacy.studio_machine_id !== null) return null;
+  if (legacy.deleted_at || !isLegacyArea(legacy)) return null;
   const mine = claims.filter((c) => c.oldId === legacy.id.toLowerCase());
   const gen = (id: string) => Math.max(...mine.filter((c) => c.newId === id).map((c) => c.generation ?? 0));
   const live = blocks.filter((n) => !n.deleted_at && pairsWith(legacy, n, claims, claimsOk)).sort((a, b) => gen(b.id) - gen(a.id));

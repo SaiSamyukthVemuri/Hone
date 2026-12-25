@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ENV_ON, fakeBilling, price, SOLO_PRICE, STUDIO_PRICE } from "./helpers/fake-billing-client";
+import { savedPolicy } from "./helpers/saved-policy";
 
 // An owner without a subscription chooses a plan for the studio they have. The database decides (0601, proved in
 // tests/db/existing-studio-plan-0601.db.test.ts). Here: what the app sends, and that no other open Checkout is shown as this one.
@@ -13,7 +14,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: hooks.billing }));

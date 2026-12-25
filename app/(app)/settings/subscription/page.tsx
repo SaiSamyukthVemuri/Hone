@@ -17,7 +17,7 @@ import { getStudioPaymentJurisdiction } from "@/lib/billing/payment-jurisdiction
 import { formatBillingDate } from "@/lib/subscriptions/billing-deadline";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
 import { RECORDS_KEPT } from "@/lib/subscriptions/lock-message";
-import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
 import { PaymentRecoveryPanel } from "./payment-recovery";
 import { ownerCanChoosePlan, readFreeAccessNotice, readOwnerAgreement } from "@/lib/commercial/owner-agreement";
 import { StudioPlanChoice } from "./studio-plan-choice";
@@ -105,6 +105,7 @@ export default async function SubscriptionPage({ searchParams }: {
       : query.error === "restart" ? "We couldn’t open a restart checkout. Sign in as the subscribing owner and try again."
       : query.error === "charge" ? CHARGE_CONSENT_REQUIRED
       : query.error === "consent" ? POLICY_CONSENT_REQUIRED
+      : query.error === "terms" ? POLICY_NOT_IN_FORCE
       : query.error === "team_changed" ? "Your team changed. Open Change tier to review who will lose access."
       : query.error === "billing_owner" ? "Only the subscription owner can switch this studio to Solo."
       : query.error === "stale" ? "Your subscription changed. Review the current details before trying again."

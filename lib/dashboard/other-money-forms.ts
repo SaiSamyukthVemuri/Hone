@@ -47,8 +47,8 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "studio_payment_settings", form: "fee basis points, default currency", handling: "not_money", note: "configuration" },
   { table: "studio_payment_jurisdictions", form: "payment currency", handling: "not_money", note: "the studio's currency; compared against card money" },
   { table: "studio_payment_jurisdiction_changes", form: "currency change history", handling: "not_money", note: "audit history of the jurisdiction setting" },
-  { table: "studio_platform_fee_settings", form: "rate of Hone's transaction fee", handling: "not_money", note: "configuration; the studio pays the fee, never the client" },
-  { table: "studio_platform_fee_acceptances", form: "accepted rate of Hone's transaction fee", handling: "not_money", note: "the owner's acceptance; no amount" },
+  { table: "studio_platform_fee_settings", form: "rate of Hone's platform fee", handling: "not_money", note: "configuration; the studio pays the fee, never the client" },
+  { table: "studio_platform_fee_acceptances", form: "accepted rate of Hone's platform fee", handling: "not_money", note: "the owner's acceptance; no amount" },
   { table: "studio_platform_fee_audit", form: "history of that rate", handling: "not_money", note: "audit history of the fee setting" },
   { table: "record_keeping_sterile_items", form: "amount_purchased", handling: "not_money", note: "a supply quantity" },
 ];

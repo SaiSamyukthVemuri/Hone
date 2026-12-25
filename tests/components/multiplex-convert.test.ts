@@ -635,12 +635,27 @@ describe("where nothing converts", () => {
     await act(async () => { host!.querySelector<HTMLButtonElement>('[aria-pressed]'); });
     expect(panel.props!.convertFromLegacy).toBe(false);
   });
-  it("with no MultiPlex route (not published), a saved area keeps today's behaviour: no summary, no convert", async () => {
-    await mount(BASE, READINGS, null);
+  it.each([["a saved area", BASE, READINGS], ["a new area", null, null]])("when MultiPlex cannot be loaded, %s says so on Save and never stores the word alone", async (_n, block, entry) => {
+    panel.fail = true;
+    await mount(block, entry, null);
+    if (!block) await press(Array.from(host!.querySelectorAll<HTMLButtonElement>("button")).find((b) => b.textContent === "Thermolysis")!);
     await choose("Multiplex");
     expect(switching()).toBe(false);
-    expect(panel.props!.convertFromLegacy).toBe(false);
+    await press(save());
+    expect(host!.textContent).toContain(MULTIPLEX_LOAD_FAILED_MESSAGE);
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+    expect(blockActions.createTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
+  });
+  it("a page that could not load the MultiPlex offer still switches a saved area once the panel finds the machine", async () => {
+    panel.route = { deviceId: "unit-pur" };
+    await mount(BASE, READINGS, null);
+    await choose("Multiplex");
+    expect(switching()).toBe(true);
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction).not.toHaveBeenCalled();
   });
   it("a saved area with NO legacy readings is never converted: every machine choice stays on the saved-area recording path (the panel keeps the block)", async () => {
     await mount({ ...BASE, mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
@@ -648,6 +663,25 @@ describe("where nothing converts", () => {
     expect(switching()).toBe(false);
     await press(save());
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
+  });
+  it("a saved area that carries the default machine's name and no unit switches like one without a name, and switching back keeps its own machine", async () => {
+    await mount({ ...BASE, machine_profile_id: "dectro-apilus:xcell" }, READINGS);
+    expect(panel.props!.convertOffered).toBe(true);
+    await choose("Multiplex");
+    expect(switching()).toBe(true);
+    await choose("Picoflash");
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(panel.props!.savedIdentity).toMatchObject({ profileId: "dectro-apilus:xcell", deviceId: null });
+    expect(panel.props!.blockId).toBe("b1");
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction, "the word alone is never stored").not.toHaveBeenCalled();
+  });
+  it("the same name WITH a unit is not a legacy area: no switch", async () => {
+    await mount({ ...BASE, machine_profile_id: "dectro-apilus:xcell", studio_machine_id: "unit-x" }, READINGS);
+    expect(panel.props!.convertOffered).toBe(false);
   });
   it("a saved NATIVE area (any machine identity) is never offered the switch", async () => {
     await mount({ ...BASE, studio_machine_id: "unit-pur", machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex", mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);

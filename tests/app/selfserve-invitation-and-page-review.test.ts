@@ -87,6 +87,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 
 beforeEach(() => {
+  vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
   S.gate = { receptionist: false, receptionistKind: null, ownerInvitationStudio: null };
   S.claims = 0;
   S.review = { data: null, error: null };

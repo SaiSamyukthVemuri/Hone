@@ -5,6 +5,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const invoice = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     invoices = { retrieve: invoice };
   },
 }));

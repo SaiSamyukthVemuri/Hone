@@ -27,11 +27,13 @@ export async function alertNoticeMayHaveArrived(notice: string, kind: string): P
   });
 }
 
-export async function alertTaxNoticeFailed(notice: string, kind: string): Promise<void> {
+export async function alertRenewalNoticeFailed(notice: string, kind: string): Promise<void> {
   await recordOpsAlertDurably({
     severity: "critical",
-    event: "subscription_tax_notice_failed",
-    message: "An email about tax on a Hone subscription could not be sent. Hone tries again every five minutes until the renewal. If this alert is still true close to the renewal, write to the owner: they must know before the first charge with tax.",
+    event: kind === "renewal" ? "subscription_renewal_notice_failed" : "subscription_tax_notice_failed",
+    message: kind === "renewal"
+      ? "The email before a Hone renewal could not be sent. Hone tries again every five minutes until the renewal. If this alert is still true close to the renewal, write to the owner before they are charged."
+      : "An email about tax on a Hone subscription could not be sent. Hone tries again every five minutes until the renewal. If this alert is still true close to the renewal, write to the owner: they must know before the first charge with tax.",
     route: "app/api/cron/subscription-emails",
     safeDetails: { notice, kind },
     dedupeKey: notice,

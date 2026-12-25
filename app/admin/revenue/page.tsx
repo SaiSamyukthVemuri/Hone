@@ -16,7 +16,7 @@ function FeeTable({ title, lead, rows }: { title: string; lead: string[]; rows: 
     <section className="flex flex-col gap-2">
       <h2 className="text-lg font-semibold">{title}</h2>
       <div className="overflow-x-auto rounded border">
-        <table aria-label={`Hone transaction fee ${title.toLowerCase()}`} className="w-full text-sm">
+        <table aria-label={`Hone platform fee ${title.toLowerCase()}`} className="w-full text-sm">
           <thead>
             <tr className="border-b text-left text-neutral-600 dark:text-neutral-400">
               {lead.map((h) => <th key={h} scope="col" className={`${cell} font-medium`}>{h}</th>)}
@@ -50,14 +50,14 @@ export default async function RevenuePage() {
     <div className="flex flex-col gap-8">
       <div>
         <h1 className="text-2xl font-semibold">Hone revenue</h1>
-        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">The Hone transaction fee from live card payments. What clients pay studios is not Hone&apos;s revenue and is not shown here.</p>
+        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">The Hone platform fee from live card payments. What clients pay studios is not Hone&apos;s revenue and is not shown here.</p>
       </div>
       {revenue.kind === "not_available" ? (
         <p className="rounded border px-3 py-2 text-sm">Not available yet (migration pending).</p>
       ) : revenue.kind === "failed" ? (
         <p role="alert" className="rounded border border-red-600 px-3 py-2 text-sm">The fees couldn&apos;t be read, so no figure is shown. Reload to try again.</p>
       ) : revenue.fees.length === 0 ? (
-        <p className="rounded border px-3 py-2 text-sm">No Hone transaction fee has been taken yet.</p>
+        <p className="rounded border px-3 py-2 text-sm">No Hone platform fee has been taken yet.</p>
       ) : (
         <>
           <FeeTable title="By currency" lead={["Currency"]} rows={by((f) => f.currency).sort((a, b) => a.key.localeCompare(b.key)).map((sum) => ({ id: sum.key, lead: [sum.currency], sum }))} />

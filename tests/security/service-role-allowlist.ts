@@ -44,6 +44,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "isAuthorizedCronRequest",
   },
   {
+    path: "lib/subscriptions/send-notices.ts",
+    purpose: "Send the due subscription emails, from the scheduler or right after the signed webhook saved them.",
+    why: "The database leases each email to one caller. The webhook names one purchase, taken from its verified Stripe event; the invoice and the recipient are checked again before the send.",
+    scopeGuard: "claim_hone_purchase_notice",
+  },
+  {
     path: "app/api/cron/subscription-retention/route.ts",
     purpose: "Delete signup attempts that never became a paid studio, 30 days after their last activity.",
     why: "Only the authenticated scheduler runs it. The database command keeps paid studios, Stripe-linked rows and any invoice or notice, and touches no sign-in account.",
@@ -637,7 +643,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   },
   {
     path: "app/admin/revenue/page.tsx",
-    purpose: "Admin: the Hone transaction fee taken and returned, by currency, studio and month.",
+    purpose: "Admin: the Hone platform fee taken and returned, by currency, studio and month.",
     why: "No practitioner session; gated by the requirePlatformAdmin operator check before any read. Cross-studio access is the point, so service-role is required. It selects the fee, never the treatment amount, and writes nothing.",
     scopeGuard: "requirePlatformAdmin",
   },

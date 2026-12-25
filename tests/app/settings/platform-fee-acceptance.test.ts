@@ -228,7 +228,7 @@ describe("the card", () => {
   it("a studio without a prepared fee that needs one reads, before it connects Stripe, that payments are refused and what comes first", async () => {
     const host = await mount({ kind: "not_open" });
     expect(host.querySelector("h3")?.textContent).toBe("Card payments for treatments are not open for this studio yet");
-    for (const part of ["You can connect Stripe now", "refuses each one and charges nothing", "0.5% transaction fee", "Contact Hone support"]) expect(host.textContent).toContain(part);
+    for (const part of ["You can connect Stripe now", "refuses each one and charges nothing", "0.5% platform fee", "Contact Hone support"]) expect(host.textContent).toContain(part);
     expect(host.querySelector("button")).toBeNull();
   });
   it("no em dash in any of the words", () => {

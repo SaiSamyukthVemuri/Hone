@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 401,
-    "last": "0650_studio_sms_sender_account.sql",
-    "sha256": "96b4d83e2e9f640201d5ddaca64ded93cb6339a365854ce2fd7f05d4559df4f1"
+    "count": 404,
+    "last": "0652_billing_emails_at_once.sql",
+    "sha256": "270b301c9f17903064ec636390a4b57bd1b1bb4f49391a76b4510bf37faf69ae"
   },
   "public": {
     "tables": [
@@ -353,6 +353,7 @@
       "claim_hone_checkout_generation",
       "claim_hone_owner_subscription_notice",
       "claim_hone_paid_signup_alert",
+      "claim_hone_purchase_notice",
       "claim_hone_restart",
       "claim_hone_signup",
       "claim_hone_studio_plan",
@@ -588,6 +589,7 @@
       "hone_admin_subscriptions",
       "hone_apply_agreement_desk",
       "hone_before_user_created",
+      "hone_billing_invoice_known",
       "hone_checkout_open",
       "hone_commercial_audit",
       "hone_consents_keep_payment_ids",
@@ -707,6 +709,7 @@
       "on_studio_capacity_flag_change",
       "open_new_client_waitlist_admission_round",
       "open_support_part",
+      "owe_hone_renewal_notice",
       "owe_hone_tax_notice",
       "owe_hone_tax_start",
       "owe_studio_welcome_email",

@@ -54,5 +54,5 @@ test("a refunded payment gives the studio the same share of Hone's fee back, and
   await expect.poll(async () => (await fee())[0], { timeout: 30_000 }).toMatchObject({ platform_fee_cents: 50, platform_fee_refunded_cents: 50, checked: true });
   expect((await adminQuery("select count(*)::int n from public.payment_refunds where appointment_id=$1 and status='succeeded'", [seed.appointmentId])).rows[0].n).toBe(2);
   // A client never sees Hone's fee.
-  await expect(page.getByText(/Hone transaction fee|0\.5%/)).toHaveCount(0);
+  await expect(page.getByText(/Hone platform fee|0\.5%/)).toHaveCount(0);
 });

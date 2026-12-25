@@ -27,6 +27,7 @@ import {
   PUBLIC_SMS_STOP_SCOPE,
 } from "@/lib/sms/appointment-sms-copy";
 import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
+import { policyDates } from "@/lib/legal/policy-dates";
 import {
   HELD_WAITLIST_SMS_NOTICE_LINES,
   heldConsentText,
@@ -107,7 +108,7 @@ export default function SmsConsentPage() {
   return (
     <PolicyLayout
       title="Studio appointment text messages sent using Hone: how people opt in"
-      effectiveDate={SMS_TERMS_UPDATED}
+      effectiveDate={policyDates().draft ? policyDates().effective : SMS_TERMS_UPDATED}
       lastUpdated={SMS_TERMS_UPDATED}
     >
       <P>

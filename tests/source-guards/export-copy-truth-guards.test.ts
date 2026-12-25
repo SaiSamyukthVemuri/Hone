@@ -113,7 +113,7 @@ describe("terms section 16 is an open legal-policy decision, not a copy fix", ()
   });
 
   it("still points a departing studio at the self-serve export", () => {
-    expect(terms).toMatch(/Export Your Data\s*\n?\s*before you terminate/);
+    expect(terms).toMatch(/Export Your Data\s*\n?\s*before you close/);
   });
 
   it("both dates come from the publish date in lib/legal/policy-dates.ts, none is written on the page", () => {

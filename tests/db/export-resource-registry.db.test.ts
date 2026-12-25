@@ -642,7 +642,7 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 8,
-      platform: 26,
+      platform: 30,
       derived: 15, // composed: #2313 adds payment_receipt_counters (derived)
       deliberate_privacy: 3,
     });

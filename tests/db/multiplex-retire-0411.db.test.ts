@@ -50,10 +50,11 @@ afterAll(async () => {
     await closePool();
   }
 });
-async function legacyArea(passes = 2, inSession = sessionId): Promise<{ id: string; version: string; passIds: string[] }> {
+const XCELL_NAME = "dectro-apilus:xcell";
+async function legacyArea(passes = 2, inSession = sessionId, profile: string | null = null): Promise<{ id: string; version: string; passIds: string[] }> {
   const id = randomUUID();
   const { rows: [{ n }] } = await adminQuery(`select coalesce(max(sort_order),0)::int n from public.session_blocks where session_id=$1`, [inSession]);
-  await adminQuery(`insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode) values ($1,$2,$3,$4,'Chin','left','thermo')`, [id, studio.studioId, inSession, n + 1]);
+  await adminQuery(`insert into public.session_blocks (id, studio_id, session_id, sort_order, primary_area, side, mode, machine_profile_id) values ($1,$2,$3,$4,'Chin','left','thermo',$5)`, [id, studio.studioId, inSession, n + 1, profile]);
   const passIds: string[] = [];
   for (let i = 0; i < passes; i++) {
     const e = randomUUID();
@@ -63,6 +64,11 @@ async function legacyArea(passes = 2, inSession = sessionId): Promise<{ id: stri
   const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [id]);
   return { id, version: v as string, passIds };
 }
+const gained = (profile: string, unit: boolean) => async (a: Awaited<ReturnType<typeof legacyArea>>) => {
+  await adminQuery(`update public.session_blocks set machine_profile_id=$2, studio_machine_id=$3 where id=$1`, [a.id, profile, unit ? machineId : null]);
+  const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [a.id]);
+  return { version: v as string, seen: a.passIds };
+};
 async function stateOf(blockId: string) {
   const { rows: [b] } = await adminQuery(`select deleted_at, delete_reason, deleted_by, (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [blockId]);
   const { rows: en } = await adminQuery(`select id, deleted_at, delete_reason, deleted_by from public.electrolysis_entries where block_id=$1 order by id`, [blockId]);
@@ -82,8 +88,8 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     const { rows: [{ n }] } = await adminQuery(`select count(*)::int n from pg_proc where proname = 'retire_multiplex_legacy_area'`);
     expect(n, "exactly one signature (no stale overload with the seen-capture set)").toBe(1);
   });
-  it("seen version and seen passes: voids exactly those passes and retires the block alone, attributed to the caller, with the reason", async () => {
-    const a = await legacyArea();
+  it.each([["no machine", null], ["the default machine's name and no unit", XCELL_NAME]])("an area with %s: seen version and seen passes voids exactly those passes and retires the block alone, attributed to the caller, with the reason", async (_n, profile) => {
+    const a = await legacyArea(2, sessionId, profile);
     expect(await retire(studio.userId, { id: a.id, version: a.version, seen: a.passIds })).toBe("retired");
     const s = await stateOf(a.id);
     expect(s.block).toEqual({ live: false, reason: REASON, by: studio.practitionerId });
@@ -118,11 +124,9 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
       return { version: a.version, seen: a.passIds };
     }],
     ["a seen id that is not a pass of this area", async (a: Awaited<ReturnType<typeof legacyArea>>) => ({ version: a.version, seen: [...a.passIds, randomUUID()] })],
-    ["a block that gained a machine identity", async (a: Awaited<ReturnType<typeof legacyArea>>) => {
-      await adminQuery(`update public.session_blocks set machine_profile_id='dectro-apilus:xcell' where id=$1`, [a.id]);
-      const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [a.id]);
-      return { version: v as string, seen: a.passIds };
-    }],
+    ["a block that gained a native profile without a unit", gained(PUR, false)],
+    ["a block that gained a native machine with its unit", gained(PUR, true)],
+    ["a block that gained the default machine's name with a unit", gained(XCELL_NAME, true)],
   ])("refuses %s: 'changed', and NOTHING is written", async (_n, make) => {
     const a = await legacyArea();
     const args = await make(a);
@@ -130,8 +134,8 @@ describe("0411 retire_multiplex_legacy_area: the command's contract", () => {
     expect(await retire(studio.userId, { id: a.id, ...args })).toBe("changed");
     expect(JSON.stringify(await stateOf(a.id))).toBe(before);
   });
-  it("an area that ALREADY holds a machine-settings capture (recorded before the switch) is refused 'has_captures': the block, its passes and its capture are unchanged", async () => {
-    const a = await legacyArea();
+  it.each([["no machine", null], ["the default machine's name", XCELL_NAME]])("an area with %s that ALREADY holds a machine-settings capture (recorded before the switch) is refused 'has_captures': the block, its passes and its capture are unchanged", async (_n, profile) => {
+    const a = await legacyArea(2, sessionId, profile);
     const cap = await capture(a.id);
     const { rows: [{ v }] } = await adminQuery(`select (to_json(updated_at)#>>'{}') v from public.session_blocks where id=$1`, [a.id]);
     expect(v, "a 0223 capture does not move the block's version: the version check alone cannot see it").toBe(a.version);

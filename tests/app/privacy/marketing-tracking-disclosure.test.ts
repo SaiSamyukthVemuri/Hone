@@ -19,7 +19,7 @@ describe("privacy policy — marketing/analytics disclosure", () => {
   });
   it("states Hone does not enable advertising/behavioral tracking by default", () => {
     expect(PRIVACY).toMatch(
-      /Hone does not enable advertising or behavioral tracking by default/,
+      /Hone does not enable advertising or cross-site behavioral tracking by\s+default/,
     );
   });
   it("discloses OPTIONAL studio-enabled marketing/analytics integrations", () => {

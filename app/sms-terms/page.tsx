@@ -16,6 +16,7 @@ import {
   PUBLIC_SMS_START_LINES,
 } from "@/lib/sms/appointment-sms-copy";
 import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
+import { policyDates } from "@/lib/legal/policy-dates";
 import { sharedNumberStartException, sharedNumberStopException } from "@/lib/sms/shared-number-hold";
 
 export const metadata: Metadata = marketingMetadata("/sms-terms");
@@ -24,7 +25,7 @@ export default function SmsTermsPage() {
   return (
     <PolicyLayout
       title="SMS Terms for studios that use Hone"
-      effectiveDate={SMS_TERMS_UPDATED}
+      effectiveDate={policyDates().draft ? policyDates().effective : SMS_TERMS_UPDATED}
       lastUpdated={SMS_TERMS_UPDATED}
     >
       <H2 id="program">The program</H2>

@@ -8,6 +8,7 @@ const create = vi.fn();
 const retrieve = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     prices = { retrieve };
     checkout = { sessions: { create } };
   },

@@ -330,6 +330,26 @@ If the test-mode manual fee charge action needs to be quickly disabled:
    ```
 
 
+## Closing a studio account
+
+The Terms (sections 9 and 16) promise that only the studio's owner, or a representative with proper authority, can ask, that Hone confirms the
+request, and that Hone cancels an active Hone subscription as part of closing. **Hone has no command for this today: nothing cancels
+the subscription by itself.** Every step is by hand, and every write to production needs its own approval.
+
+1. **Who asks.** The request must come from the address the owner signs in with. If it comes from anywhere else, write to the owner's sign-in address
+   and wait for the answer. A representative (an estate, a buyer, a lawyer) shows a document that proves the authority. Keep the request and the proof.
+2. **Before closing.** Remind the owner of the export in Settings, Your data, and agree the closing day in writing.
+3. **Cancel the subscription in Stripe.** In Hone's own billing account (never a studio's connected account), find the customer by the owner's email, check that the
+   subscription is this studio's, and cancel it **immediately**, without a refund unless the law requires one. Check for an unpaid invoice and
+   void it if the owner does not owe it. A studio without a Hone subscription has no customer there: write that down and go on.
+4. **Verify.** Stripe shows the subscription as Canceled with no next invoice. Hone receives `customer.subscription.deleted` and shows Canceled. A
+   cancellation made in Stripe on request sends no Hone email, so the owner's confirmation in step 6 is by hand.
+5. **End access.** There is no screen for this. Prepare one reviewed database change for that studio (memberships, open invitations, public
+   booking, reminders still to be sent) and get it approved. Delete nothing.
+6. **Confirm** to the owner by email: the closing day, that the subscription is cancelled, and that a copy of the records can be requested for 30 days.
+7. **A request for records in those 30 days** passes the same check as step 1. What can be deleted later depends on the record-keeping duties; promise no deletion day.
+8. **One month later**, look once more in Stripe: there must be no new invoice for that customer.
+
 ## Telling owners about new Terms
 
 Admin, **Terms notice** sends one email to each owner who had a Hone account before the publish day, about the version that is published (`POLICY_PUBLISHED_ON`). Migration `0607` must be applied.

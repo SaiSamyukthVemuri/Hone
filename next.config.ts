@@ -1,6 +1,7 @@
 import { withSentryConfig } from "@sentry/nextjs";
 import type { NextConfig } from "next";
 import { buildGlobalSecurityHeaders, buildTokenRoutePrivacyHeaders, senderVerificationHeaders } from "./lib/security/headers";
+import { botCheckSiteKey } from "./lib/auth/bot-check";
 import { TOKEN_ROUTE_PATTERNS } from "./lib/security/token-routes";
 import { localE2eBuildSentryOverrides } from "./lib/observability/e2e-build-sentry-overrides";
 import { ciBuildSkipsSourcemaps } from "./lib/observability/ci-build-sourcemaps";
@@ -42,6 +43,7 @@ const SECURITY_ENV =
 const GLOBAL_SECURITY_HEADERS = buildGlobalSecurityHeaders({
   env: SECURITY_ENV,
   supabaseUrl: SUPABASE_URL,
+  botCheck: botCheckSiteKey(process.env) !== null,
 });
 
 const TOKEN_ROUTE_PRIVACY_HEADERS = buildTokenRoutePrivacyHeaders();

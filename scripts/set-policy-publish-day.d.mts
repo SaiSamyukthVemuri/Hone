@@ -3,5 +3,5 @@ export function planPublishDay(input: {
   today: string;
   pending: boolean;
   pages: string;
-  migration: string | null;
-}): { hold: string; pages: string; migration: string | null };
+  migration: string;
+}): { hold: string; pages: string; migration: string };

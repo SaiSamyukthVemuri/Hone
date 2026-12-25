@@ -15,6 +15,7 @@ const S = vi.hoisted(() => ({
   rows: [] as Row[],
   rpcs: [] as string[],
   outcome: "recorded",
+  known: { data: false, error: null } as { data: unknown; error: unknown },
   type: "invoice.paid",
   invoice: {} as Record<string, unknown>,
   sub: {} as Record<string, unknown>,
@@ -27,6 +28,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string) => {
       S.rpcs.push(fn);
+      if (fn === "hone_billing_invoice_known") return S.known;
       if (fn === "read_hone_renewal_invoices_to_reconcile") return { data: [], error: null };
       return { data: S.outcome, error: null };
     },
@@ -63,6 +65,7 @@ beforeEach(() => {
   S.rows.length = 0;
   S.rpcs.length = 0;
   S.outcome = "recorded";
+  S.known = { data: false, error: null };
   S.type = "invoice.paid";
   S.insertFails = false;
   S.email.mockClear();
@@ -88,7 +91,7 @@ describe("a paid Hone invoice that is not applied leaves one stored alert", () =
   ])("a renewal %s", async (_label, over) => {
     Object.assign(S.invoice, over);
     expect((await deliver()).status).toBe(200);
-    expect(S.rpcs).toEqual([]);
+    expect(S.rpcs.filter((fn) => fn !== "hone_billing_invoice_known")).toEqual([]);
     expect(S.rows).toHaveLength(1);
     expect(S.rows[0]).toMatchObject({
       severity: "critical", event: EVENT, stripe_event_id: "evt_a", studio_id: null,
@@ -124,10 +127,20 @@ describe("a paid Hone invoice that is not applied leaves one stored alert", () =
   ])("%s", async (_label, change, reason, attempt) => {
     change();
     expect((await deliver()).status).toBe(200);
-    expect(S.rpcs).toEqual([]);
+    expect(S.rpcs.filter((fn) => fn !== "hone_billing_invoice_known")).toEqual([]);
     expect(S.rows).toHaveLength(1);
     expect(S.rows[0].safe_details).toMatchObject({ invoice_id: "in_a", reason });
     expect((S.rows[0].safe_details as Record<string, unknown>).attempt_id ?? null).toBe(attempt);
+  });
+
+  it("no alert for an invoice Hone carried out already, and Stripe is asked again when Hone cannot tell", async () => {
+    Object.assign(S.invoice, { amountPaid: 2900, collected: 2900 });
+    S.known = { data: true, error: null };
+    expect((await deliver()).status).toBe(200);
+    expect(S.rows).toEqual([]);
+    S.known = { data: null, error: { message: "x" } };
+    expect((await deliver()).status).toBe(503);
+    expect(S.rows).toEqual([]);
   });
 
   it("a redelivery and a later event for the same invoice add no second alert or email", async () => {

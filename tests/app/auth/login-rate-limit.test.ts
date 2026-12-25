@@ -195,6 +195,40 @@ describe("practitioner sign-in link: the answer does not reveal whether an accou
   });
 });
 
+describe("practitioner sign-in link and the bot check", () => {
+  it("while the check is off, sign-in works as before and names no token", async () => {
+    expect(await requestPractitionerMagicLinkAction("jane.doe@example.com")).toEqual({ ok: true });
+    expect(JSON.stringify(h.signInWithOtp.mock.calls)).not.toContain("captchaToken");
+  });
+
+  it("a token from the page goes to Supabase", async () => {
+    await requestPractitionerMagicLinkAction("jane.doe@example.com", "tok");
+    expect(h.signInWithOtp).toHaveBeenCalledWith(expect.objectContaining({ options: expect.objectContaining({ captchaToken: "tok" }) }));
+  });
+
+  it("a refused token says so, the same for every address, without an alert", async () => {
+    h.signInWithOtp.mockResolvedValue({ error: { message: "captcha protection: request disallowed", status: 400, code: "captcha_failed" } });
+    const answer = await requestPractitionerMagicLinkAction("jane.doe@example.com", "old");
+    expect(answer).toEqual({ ok: false, error: expect.stringContaining("Reload the page") });
+    expect(await requestPractitionerMagicLinkAction("nobody@example.com", "old")).toEqual(answer);
+    expect(h.after).not.toHaveBeenCalled();
+  });
+});
+
+describe("practitioner sign-in link: a mail server that refuses", () => {
+  it("raises one critical alert without the address", async () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    h.signInWithOtp.mockResolvedValue({ error: { message: "Error sending magic link email", status: 500 } });
+    await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    await requestPractitionerMagicLinkAction("jane.doe@example.com");
+    expect(h.after).toHaveBeenCalledTimes(1);
+    await (h.after.mock.calls[0][0] as () => Promise<void>)();
+    expect(h.alert).toHaveBeenCalledWith(expect.objectContaining({ severity: "critical", event: "auth_email_not_sent", route: "/login" }));
+    expect(JSON.stringify([h.alert.mock.calls, error.mock.calls])).not.toContain("example.com");
+    error.mockRestore();
+  });
+});
+
 describe("practitioner sign-in link: provider email limits are visible to operators", () => {
   it("the per-address resend cooldown answers uniformly and logs a structured warning", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
