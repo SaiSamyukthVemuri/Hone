@@ -3,6 +3,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { assertSessionForClient, SessionLineageError } from "@/lib/sessions/session-lineage";
+import { isLegacyArea } from "@/lib/machines/legacy-machine";
 import { XCELL_PUR_PROFILE_ID } from "@/lib/machines/xcell-pur";
 import { XCELL_MULTIPLEX_MODE_KEY } from "@/lib/machines/xcell-route";
 import {
@@ -172,7 +173,7 @@ export async function convertAreaToMultiplexAction(input: {
   if (oldErr || !oldRow) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
   const old = oldRow as unknown as OldBlock;
   if (old.session_id !== input.sessionId) return { ok: false, error: MULTIPLEX_CONVERT_FAILED };
-  if (old.machine_profile_id !== null || old.studio_machine_id !== null) {
+  if (!isLegacyArea(old)) {
     return { ok: false, error: "This area already has a machine recorded, so it cannot be switched." };
   }
 
@@ -518,7 +519,7 @@ export async function finishMultiplexSwitchAction(input: { clientId: string; ses
   const twin = (rows ?? []).find((r) => r.id === input.twinBlockId);
   if (
     !legacy || !twin || legacy.id === twin.id ||
-    legacy.machine_profile_id !== null || legacy.studio_machine_id !== null ||
+    !isLegacyArea(legacy) ||
     (legacy.deleted_at !== null && legacy.delete_reason !== MULTIPLEX_CONVERT_RETIRE_REASON) ||
     twin.deleted_at !== null || twin.machine_profile_id !== XCELL_PUR_PROFILE_ID || twin.machine_mode_key !== XCELL_MULTIPLEX_MODE_KEY ||
     !(Number(twin.sort_order) > Number(legacy.sort_order))

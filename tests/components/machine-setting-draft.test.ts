@@ -172,11 +172,11 @@ describe("the handoff's shape, pinned on source", () => {
     expect(read(FORM)).toMatch(
       /onSettingDraft=\{block \? \(convertEligible \? onConversionDraftChanged : undefined\) : onSettingDraftChanged\}/,
     );
-    // HON-8: the ONE exception is a saved legacy area being switched to MultiPlex in place (it has no identity, and the panel is then in new-area mode too). A saved
-    // area with ANY machine identity is never eligible, so the saved-native path is unchanged.
-    expect(read(FORM)).toMatch(/const identityless = Boolean\(block\) && !block\?\.machine_profile_id && !block\?\.studio_machine_id && multiplexConvertOffer !== null;/);
+    // HON-8: the ONE exception is a saved legacy area being switched to MultiPlex in place (it has no machine of its own, and the panel is then in new-area mode too). A saved
+    // area with a unit or a native profile is never eligible, so the saved-native path is unchanged.
+    expect(read(FORM)).toMatch(/const legacyConvertible = Boolean\(block && isLegacyArea\(block\)\) && multiplexConvertOffer !== null;/);
     // Convert mode follows the CHOICE of MultiPlex, never the area: until then the panel is the ordinary saved-area panel (it records a legacy model at once, refuses a native pick on legacy readings and says why).
-    expect(read(FORM)).toMatch(/const convertEligible = identityless && multiplexState\.phase !== "off";/);
+    expect(read(FORM)).toMatch(/const convertEligible = legacyConvertible && multiplexState\.phase !== "off";/);
     expect(read(FORM)).toMatch(/setMachineDraft\(next\)/);
   });
 

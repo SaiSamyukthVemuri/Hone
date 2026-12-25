@@ -36,7 +36,7 @@ async function retireCommand(a: { p_session_id: string; p_client_id: string; p_b
   if (!b || b.session_id !== a.p_session_id) return { data: null, error: { message: "Block does not belong to this session." } };
   if (b.deleted_at !== null) return { data: b.delete_reason === a.p_reason ? "already_retired" : "changed", error: null };
   if (h.captures.length > 0) return { data: "has_captures", error: null };
-  if (b.machine_profile_id !== null || b.studio_machine_id !== null || !a.p_expected_updated_at || b.updated_at !== a.p_expected_updated_at) return { data: "changed", error: null };
+  if ((b.machine_profile_id !== null && b.machine_profile_id !== "dectro-apilus:xcell") || b.studio_machine_id !== null || !a.p_expected_updated_at || b.updated_at !== a.p_expected_updated_at) return { data: "changed", error: null };
   const seen = new Set(a.p_seen_pass_ids ?? []);
   const live = h.entries.filter((e) => e.deleted_at === null);
   if (live.some((e) => !seen.has(String(e.id)))) return { data: "changed", error: null };
@@ -536,6 +536,21 @@ describe("convertAreaToMultiplexAction", () => {
     expect((await convertAreaToMultiplexAction(INPUT)).ok).toBe(false);
     expect(h.create).not.toHaveBeenCalled();
   });
+  it("an area that carries the default machine's name and no unit is switched once, like one without a name", async () => {
+    world({ machine_profile_id: "dectro-apilus:xcell" });
+    expect(await convertAreaToMultiplexAction(INPUT)).toEqual({ ok: true, newBlockId: "new-1" });
+    expect(h.create).toHaveBeenCalledTimes(1);
+    expect(h.blocks[OLD.id]!.deleted_at).not.toBeNull();
+  });
+  it.each([
+    ["a unit", () => world({ machine_profile_id: "dectro-apilus:xcell", studio_machine_id: "m1" }), /already has a machine recorded/],
+    ["recorded machine settings", () => { world({ machine_profile_id: "dectro-apilus:xcell" }); h.captures = ["cap-1"]; }, /recorded machine settings/],
+  ])("the default machine's name with %s is refused with the reason, and nothing is written", async (_n, setup, reason) => {
+    setup();
+    expect(await convertAreaToMultiplexAction(INPUT)).toMatchObject({ ok: false, error: expect.stringMatching(reason) });
+    expect(h.create).not.toHaveBeenCalled();
+    expect(h.retireBlock).not.toHaveBeenCalled();
+  });
   it("an area of another session is refused", async () => {
     world({ session_id: "other" });
     expect((await convertAreaToMultiplexAction(INPUT)).ok).toBe(false);
@@ -1003,6 +1018,15 @@ describe("finishMultiplexSwitchAction (retire-only)", () => {
     expect(h.retireBlock).toHaveBeenCalledTimes(1);
     expect(h.blocks["new-1"]!.deleted_at, "the MultiPlex area is untouched").toBeNull();
     expect(h.entries.filter((e) => e.deleted_at === null)).toHaveLength(0);
+  });
+  it("an earlier area that carries the default machine's name is finished too; with a unit it is refused", async () => {
+    h.blocks[OLD.id]!.machine_profile_id = "dectro-apilus:xcell";
+    h.blocks[OLD.id]!.studio_machine_id = "m1";
+    expect(await finishMultiplexSwitchAction(FIN)).toEqual({ ok: false, error: MULTIPLEX_FINISH_REFUSED });
+    expect(h.retireBlock).not.toHaveBeenCalled();
+    h.blocks[OLD.id]!.studio_machine_id = null;
+    await expect(finishMultiplexSwitchAction(FIN)).resolves.toEqual({ ok: true });
+    expect(h.retireBlock).toHaveBeenCalledTimes(1);
   });
   it("a bundle from before this change (no pass ids or no version) gets the reload message, not 'changed elsewhere', and nothing is voided", async () => {
     for (const old of [{ legacyPassIds: undefined }, { legacyUpdatedAt: undefined }]) {

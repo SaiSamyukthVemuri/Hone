@@ -649,6 +649,25 @@ describe("where nothing converts", () => {
     await press(save());
     expect(convert.convertAreaToMultiplexAction).not.toHaveBeenCalled();
   });
+  it("a saved area that carries the default machine's name and no unit switches like one without a name, and switching back keeps its own machine", async () => {
+    await mount({ ...BASE, machine_profile_id: "dectro-apilus:xcell" }, READINGS);
+    expect(panel.props!.convertOffered).toBe(true);
+    await choose("Multiplex");
+    expect(switching()).toBe(true);
+    await choose("Picoflash");
+    expect(panel.props!.convertFromLegacy).toBe(false);
+    expect(panel.props!.savedIdentity).toMatchObject({ profileId: "dectro-apilus:xcell", deviceId: null });
+    expect(panel.props!.blockId).toBe("b1");
+    await choose("Multiplex");
+    await enterReadings();
+    await press(save());
+    expect(convert.convertAreaToMultiplexAction).toHaveBeenCalledTimes(1);
+    expect(blockActions.updateTreatmentAreaWithEntryAction, "the word alone is never stored").not.toHaveBeenCalled();
+  });
+  it("the same name WITH a unit is not a legacy area: no switch", async () => {
+    await mount({ ...BASE, machine_profile_id: "dectro-apilus:xcell", studio_machine_id: "unit-x" }, READINGS);
+    expect(panel.props!.convertOffered).toBe(false);
+  });
   it("a saved NATIVE area (any machine identity) is never offered the switch", async () => {
     await mount({ ...BASE, studio_machine_id: "unit-pur", machine_profile_id: "dectro-apilus:xcell-pur", machine_mode_key: "multiplex", mode: null, apilus_modality: null, energy_level: null, machine_frequency: null }, null);
     expect(panel.props!.convertFromLegacy).toBe(false);
