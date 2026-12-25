@@ -7,8 +7,9 @@ const S = "11111111-1111-4111-8111-111111111111", OFFER = "44444444-4444-4444-84
 const h = vi.hoisted(() => ({
   user: { id: "user-1", email: "owner@example.test" } as { id: string; email: string } | null, role: "owner", studio: "11111111-1111-4111-8111-111111111111",
   answers: {} as Record<string, unknown>, rows: {} as Record<string, unknown>, calls: [] as [string, Record<string, unknown>][],
-  retrieve: vi.fn(), update: vi.fn(), coupon: vi.fn(), sessions: [] as object[], expire: vi.fn(), log: vi.fn(async () => true),
+  alert: vi.fn(async (_alert: { event: string; studioId?: string | null; safeDetails?: Record<string, unknown> }) => true), retrieve: vi.fn(), update: vi.fn(), coupon: vi.fn(), sessions: [] as object[], expire: vi.fn(), log: vi.fn(async () => true),
 }));
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlertDurably: h.alert }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error("REDIRECT:" + to); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
 vi.mock("@/lib/supabase/queries", () => ({ requirePractitionerWithStudio: async () => ({ practitioner: { role: h.role }, studio: { id: h.studio } }) }));
@@ -90,6 +91,31 @@ describe("the owner accepts a new offer", () => {
       h.retrieve.mockResolvedValue({ status: "canceled" });
       await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("?plan=studio");
     });
+  });
+  describe("with a live key, where Hone never changes a running subscription", () => {
+    const alerts = () => h.alert.mock.calls.map(([alert]) => [alert.event, alert.studioId, alert.safeDetails?.studio_id]);
+    beforeEach(() => vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "rk_live_fixture"));
+    it("a studio that pays already accepts nothing, reads why, and the operator is told", async () => {
+      h.answers.my_new_offer = { ...waiting, running: true };
+      const error = (await acceptNewOfferAction(S, OFFER, null, yes()))?.error;
+      expect(error).toContain("You did not accept this offer, and your price stays the same");
+      expect(error).not.toMatch(/Stripe|live/);
+      expect(ran()).toEqual([]);
+      expect(alerts()).toEqual([["studio_offer_price_refused", undefined, S]]);
+    });
+    it("when the payment arrives in the same moment, the operator is told that the price is not set", async () => {
+      vi.stubEnv("HONE_BILLING_ACCOUNT_ID", "acct_fixture");
+      h.answers.accept_current_offer = { status: "accepted", plan: "studio", subscription: "sub_1" };
+      await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("notice=offer-waiting");
+      expect(alerts()).toEqual([["studio_offer_price_not_set", undefined, S]]);
+    });
+  });
+  it("when the second look fails, the offer stands and the operator is told", async () => {
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
+    h.expire.mockReset().mockRejectedValue(new Error("socket"));
+    Object.defineProperty(h.answers, "accept_current_offer", { get: () => { h.sessions = [{ id: "cs_late", status: "open", livemode: false, metadata: { hone_studio_id: S } }]; return { status: "accepted", plan: "studio", subscription: null }; } });
+    await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("?plan=studio");
+    expect(h.alert).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ event: "studio_offer_price_page_open", severity: "critical", safeDetails: { studio_id: S, agreement: OFFER } }));
   });
   it("a paying studio gets the price at Stripe, and a silent Stripe is said and kept for a retry", async () => {
     vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");

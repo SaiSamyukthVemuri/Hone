@@ -279,6 +279,21 @@ export function createBillingStripeClient(
     if (live) throw new Error("Only in Stripe test mode");
   }
 
+  async function readRenewalPreview(subscription: string) {
+    const next = await stripe.invoices.createPreview({ subscription, expand: [TAX_RATES] });
+    return {
+      live: next.livemode,
+      customer: idOf(next.customer),
+      subscription: idOf(next.parent?.subscription_details?.subscription),
+      currency: next.currency,
+      subtotal: next.subtotal,
+      discount: discountTotal(next),
+      taxes: taxLines(next),
+      total: next.total,
+      due: next.amount_due,
+    };
+  }
+
   // Constraint: only Stripe's two final states count; in every other state the first payment can still open a studio.
   async function withEnd(session: Stripe.Checkout.Session) {
     const id = session.status === "complete" ? idOf(session.subscription) : null;
@@ -548,19 +563,12 @@ export function createBillingStripeClient(
       return place !== "unrecognized_location";
     },
 
-    async readRenewalPreview(subscription: string) {
-      const next = await stripe.invoices.createPreview({ subscription, expand: [TAX_RATES] });
-      return {
-        live: next.livemode,
-        customer: idOf(next.customer),
-        subscription: idOf(next.parent?.subscription_details?.subscription),
-        currency: next.currency,
-        subtotal: next.subtotal,
-        discount: discountTotal(next),
-        taxes: taxLines(next),
-        total: next.total,
-        due: next.amount_due,
-      };
+    readRenewalPreview,
+
+    async readNextPayment(subscription: string) {
+      const next = await readRenewalPreview(subscription);
+      const [last] = next.discount > 0 ? [] : (await stripe.invoices.list({ subscription, limit: 1 })).data;
+      return { ...next, endedPrice: last && discountTotal(last) > 0 ? last.subtotal - discountTotal(last) : null };
     },
 
     async taxesOfInvoiceBefore(subscription: string, invoice: string): Promise<InvoiceTaxLine[] | null> {

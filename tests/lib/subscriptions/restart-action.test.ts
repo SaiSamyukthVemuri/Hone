@@ -236,6 +236,13 @@ describe("a restart and the $1 price", () => {
       await expect(restart()).rejects.toThrow("error=restart");
     });
 
+  it.each([[30, "restart-wait"], [90, "restart-wait"], [150, null]])("a page that was closed %s seconds after the first try: the owner reads the right reason, or gets a new page", async (age, reason) => {
+    const s = open({ id: "cs_closed", status: "expired", url: null, expires_at: nowS() });
+    database(intent("restart-1", age), intent("restart-2", 0));
+    await expect(restart()).rejects.toThrow(reason ? "error=" + reason : "redirect " + checkoutUrl);
+    expect(s.calls.createCheckoutSession).toHaveLength(reason ? 0 : 1);
+  });
+
   it("an open Checkout at the standard price is not opened for the offer", async () => {
     h.offer.mockResolvedValue({ ...terms, acceptedAt: "2026-12-21T00:00:00Z" });
     const s = open({ id: "cs_prior", status: "open", url: "https://checkout.stripe.test/c/standard", expires_at: nowS() + 20 * 60, metadata: {} });
