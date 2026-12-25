@@ -10,8 +10,6 @@ import type { AheadDayView, AheadHours, AheadView } from "@/lib/finance/booked-a
 
 type ShownView = Extract<AheadView, { ok: true }>;
 
-export const AHEAD_WEEK_SEGMENTS = "[&>*]:font-normal max-sm:flex max-sm:w-full max-sm:[&>*]:flex-auto max-sm:[&>*]:px-1 max-sm:[&>*]:text-xs";
-
 export type AheadCardProps = {
   view: AheadView;
   controls: ReactNode;

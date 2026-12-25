@@ -112,6 +112,13 @@ test("the owner sees next week on the Business overview, opens a day and an appo
     await small.goto("/financials/overview");
     await expect(inside).toContainText("$335 CAD");
     await fits("overview");
+    for (const across of width === 390 ? [390, 360] : [width]) {
+      await small.setViewportSize({ width: across, height: tall });
+      const tops = await Promise.all(["Rest of this week", "Next week", "Week after"].map(async (name) => Math.round((await inside.getByRole("link", { name }).boundingBox())!.y)));
+      expect(new Set(tops).size, "week selector lines at " + across).toBe(1);
+      await fits("overview-week-" + across);
+    }
+    await small.setViewportSize({ width, height: tall });
     await inside.getByRole("button", { name: /^Monday/ }).tap();
     await expect(inside.getByRole("link", { name: /Theo Okafor/ })).toBeVisible();
     for (const control of await inside.locator("a, button").all()) expect((await control.boundingBox())!.height, String(width)).toBeGreaterThanOrEqual(44);
