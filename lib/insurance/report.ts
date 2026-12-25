@@ -9,12 +9,13 @@ export type InsuranceReport = {
 
 export function visitNet(v: Pick<StatementVisit, "lines">): { net: number; refunded: number } {
   const collected = v.lines.reduce((n, l) => (COLLECTED_KINDS.includes(l.kind) && l.cents ? n + l.cents : n), 0);
-  const refunded = v.lines.reduce((n, l) => (l.kind === "refunded_partial" && l.cents ? n + l.cents : n), 0);
-  return { net: collected - refunded, refunded };
+  const back = (kinds: readonly string[]) => v.lines.reduce((n, l) => (kinds.includes(l.kind) && l.cents ? n + l.cents : n), 0);
+  // Constraint: a fully refunded card was never counted as collected, so it is a refund but not a second subtraction.
+  return { net: collected - back(["refunded_partial"]), refunded: back(["refunded_partial", "refunded_card_session", "refunded_card_fee"]) };
 }
 
 // Constraint: collected comes from Statements itself, so this report and Statements cannot disagree.
-export function insuranceReport(visits: readonly StatementVisit[], claims: readonly ClaimWithMoney[]): InsuranceReport {
+export function insuranceReport(visits: readonly StatementVisit[], claims: readonly ClaimWithMoney[], insuredVisits: ReadonlySet<string>): InsuranceReport {
   const byVisit = new Map<string, ClaimWithMoney>();
   for (const c of claims) if (!byVisit.has(c.appointment_id)) byVisit.set(c.appointment_id, c);
   const insured = [...byVisit.values()];
@@ -24,7 +25,7 @@ export function insuranceReport(visits: readonly StatementVisit[], claims: reado
     const { net, refunded: back } = visitNet(v);
     collected += net;
     refunded += back;
-    if (byVisit.has(v.appointmentId)) onInsured += net;
+    if (byVisit.has(v.appointmentId) || insuredVisits.has(v.appointmentId)) onInsured += net;
   }
   const insurer = add((c) => c.split.insurer);
   const takenBack = insured.reduce((n, c) => n + c.payments.filter((p) => p.reversed_at).reduce((m, p) => m + p.posted_minor, 0), 0);

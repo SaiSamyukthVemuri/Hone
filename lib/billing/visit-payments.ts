@@ -2,6 +2,7 @@ import "server-only";
 import { isPreparedChargeExpired, isRecordedExpiry } from "@/lib/billing/prepared-charge-expiry-rule";
 import { dbFailureCode } from "@/lib/logging/error-class";
 import { inferStripeLivemode } from "@/lib/stripe/server";
+import { insurerPaymentIds } from "@/lib/insurance/insurer-payments";
 import { createClient } from "@/lib/supabase/server";
 import { readStudioLive } from "@/lib/billing/studio-live";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -24,7 +25,7 @@ export async function readSplitPaymentsSwitch(studioId: string, appointmentId?: 
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, SWITCH_RETRY_MS[attempt - 1]));
     try {
       const { data, error } = await createAdminClient().rpc("platform_rollout_enabled_for", { p_key: SPLIT_PAYMENTS_KEY, p_studio: studioId });
-      if (!error) return data === true ? "on" : appointmentId ? await insuredVisitSwitch(studioId, appointmentId) : "off";
+      if (!error) return data === true ? "on" : appointmentId ? await visitTakesParts(studioId, appointmentId) : "off";
       failure = error;
     } catch (thrown) {
       failure = thrown;
@@ -34,9 +35,9 @@ export async function readSplitPaymentsSwitch(studioId: string, appointmentId?: 
   return "unknown";
 }
 
-// Constraint: an insured visit is paid in parts, client and insurer, whatever the studio's own switch says.
-async function insuredVisitSwitch(studioId: string, appointmentId: string): Promise<SplitPaymentsSwitch> {
-  const { data, error } = await createAdminClient().rpc("insurance_covers", { p_studio_id: studioId, p_appointment_id: appointmentId });
+// Constraint: the database decides. An insured visit, or a bill opened for one, can always be paid in parts.
+async function visitTakesParts(studioId: string, appointmentId: string): Promise<SplitPaymentsSwitch> {
+  const { data, error } = await createAdminClient().rpc("visit_takes_bill_payments", { p_studio_id: studioId, p_appointment_id: appointmentId });
   if (!error) return data === true ? "on" : "off";
   const missing = error.code === "PGRST202" || error.code === "42883";
   if (!missing) throw error;
@@ -49,10 +50,9 @@ export async function splitPaymentsEnabled(studioId: string, appointmentId?: str
 
 export async function visitCopay(studioId: string, appointmentId: string): Promise<{ copayCents: number | null } | null> {
   try {
-    if ((await insuredVisitSwitch(studioId, appointmentId)) !== "on") return null;
-    const { data, error } = await (await createClient()).from("insurance_visits").select("insurance_cases!insurance_visits_case_fk(copay_minor)").eq("studio_id", studioId).eq("appointment_id", appointmentId).maybeSingle();
-    const found = error ? null : data?.insurance_cases as { copay_minor: number | null } | { copay_minor: number | null }[] | null | undefined;
-    return { copayCents: (Array.isArray(found) ? found[0] : found)?.copay_minor ?? null };
+    const { data, error } = await createAdminClient().rpc("insurance_visit_copay", { p_studio_id: studioId, p_appointment_id: appointmentId });
+    const row = error ? null : (Array.isArray(data) ? data[0] : data) as { covered: boolean; copay_cents: number | null } | null | undefined;
+    return row?.covered === true ? { copayCents: row.copay_cents } : null;
   } catch {
     return null;
   }
@@ -171,12 +171,14 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
         bill.tax = tax;
       }
     }
+    const externalRows = (externals.data ?? []) as Record<string, unknown>[];
+    const fromInsurer = await insurerPaymentIds(supabase, studioId, externalRows.flatMap((r) => (r.method === "paid_other_external" && typeof r.id === "string" ? [r.id] : [])));
     const ext: LedgerExternal[] = [];
-    for (const r of (externals.data ?? []) as Record<string, unknown>[]) {
+    for (const r of externalRows) {
       if (typeof r.id !== "string" || num(r.amount_cents) === null) return { ok: false };
       ext.push({
         kind: "external", id: r.id, method: r.method as ExternalMethod, amountCents: r.amount_cents as number,
-        state: r.state as LedgerExternal["state"], at: String(r.recorded_at), note: typeof r.note === "string" ? r.note : null,
+        state: r.state as LedgerExternal["state"], at: String(r.recorded_at), note: typeof r.note === "string" ? r.note : null, ...(fromInsurer.has(r.id) ? { insurer: true } : {}),
       });
     }
     const testAttempts = new Set<string>(((cards.data ?? []) as Record<string, unknown>[]).flatMap((c) => (typeof c.id === "string" && c.stripe_livemode !== true ? [c.id] : [])));

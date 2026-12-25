@@ -36,8 +36,8 @@ export function PrepareClaim({ visit, day, caseId, label = "Prepare claim" }: { 
   const [request] = useState(() => crypto.randomUUID());
   return <Act label={label} run={async () => { const r = await prepareClaimAction({ visit, day, caseId, request }); return r.ok ? { ok: true, go: `/insurance/claims/${r.claim}` } : r; }} />;
 }
-export function PrepareAll({ from, to, count }: { from: string; to: string; count: number }) {
-  return <Act label={count === 1 ? "Prepare 1 claim" : `Prepare ${count} claims`} run={async () => { const r = await prepareClaimsAction({ from, to }); return r.ok ? { ok: true, note: r.left > 0 ? `${r.made} prepared, ${r.left} to go.` : `${r.made} prepared.` } : r; }} />;
+export function PrepareAll({ from, to, count, payer = null, practitioner = null }: { from: string; to: string; count: number; payer?: string | null; practitioner?: string | null }) {
+  return <Act label={count === 1 ? "Prepare 1 claim" : `Prepare ${count} claims`} run={async () => { const r = await prepareClaimsAction({ from, to, payer, practitioner }); return r.ok ? { ok: true, note: r.left > 0 ? `${r.made} prepared, ${r.left} to go.` : `${r.made} prepared.` } : r; }} />;
 }
 
 export const PlayInsurer = ({ id, sent }: { id: string; sent: boolean }) => <Act variant="quiet" label={sent ? "Test: play the insurer's answer" : "Test: send to a made-up insurer"} run={async () => { const r = await playInsurerAction(id); return r.ok ? { ok: true, note: "Done. Every step is marked as a test." } : r; }} />;

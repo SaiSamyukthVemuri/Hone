@@ -48,6 +48,11 @@ describe("who owes what for one visit", () => {
     const s = splitVisit([claim({ status: "corrected", client_minor: 0 }), claim({ status: "submitted", version: 2 })], [paid({ reversed_at: "x" })], money(20000, 3000));
     expect(s).toMatchObject({ insurer: 0, client: 3000, waiting: 17000 });
   });
+  it("6: a share one insurer set isn't owed while another still has the claim", () => {
+    const [first, second] = [claim({ status: "answered", client_minor: 8000 }), claim({ case_id: "i2" })];
+    expect(splitVisit([first, second], [paid({ paid_minor: 12000, posted_minor: 12000 })], money(20000, 12000))).toMatchObject({ clientOwes: 0, waiting: 8000, unassigned: 0 });
+    expect(splitVisit([first, { ...second, status: "denied" }], [paid({ paid_minor: 12000, posted_minor: 12000 })], money(20000, 12000))).toMatchObject({ clientOwes: 8000, waiting: 0 });
+  });
   it("adds up for any mix of amounts", () => {
     for (let i = 0; i < 500; i++) {
       const r = (max: number) => Math.floor(Math.random() * (max + 1));
@@ -121,9 +126,13 @@ describe("the insurance report", () => {
   it("splits what Statements collected, and counts the insurer's money once", () => {
     const insured = withSplit(claim({ status: "answered" }), [paid({ written_off_minor: 2000 })], money(18000, 18000));
     const visits = [visit("v1", line("collected_cash", 3000), line("collected_other_external", 15000)), visit("self", line("collected_card_session", 9000), line("refunded_partial", 1000))];
-    const r = insuranceReport(visits, [insured]);
+    const r = insuranceReport(visits, [insured], new Set());
     expect(visitNet(visits[1])).toEqual({ net: 8000, refunded: 1000 });
     expect(r).toMatchObject({ collected: 26000, selfPay: 8000, clientOnInsured: 3000, insurer: 15000, writtenOff: 2000, refunded: 1000, serviceValue: 20000, waiting: 0, visits: 1 });
     expect(r.selfPay + r.clientOnInsured + r.insurer).toBe(r.collected);
+  });
+  it("13: counts an insured visit without a claim as insured, and a fully refunded card as a refund that was never collected", () => {
+    const r = insuranceReport([visit("v2", line("collected_cash", 3000)), visit("self", line("refunded_card_session", 9000))], [], new Set(["v2"]));
+    expect(r).toMatchObject({ collected: 3000, clientOnInsured: 3000, selfPay: 0, refunded: 9000 });
   });
 });

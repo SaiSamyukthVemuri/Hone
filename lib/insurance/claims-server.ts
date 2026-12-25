@@ -21,25 +21,10 @@ async function chunks<T>(ids: readonly string[], size: number, read: (part: stri
   return out;
 }
 
-type Position = { appointment_id: string; total_cents: number; confirmed_cents: number; card_cents: number; refunded_cents: number; outstanding_cents: number };
-type Settlement = { appointment_id: string; method: string; amount_cents: number | null; quoted_amount_cents: number | null };
-// Constraint: these are the visit's own records. Nothing here is a second total.
+// Constraint: these are the visit's own records, added up in the database. Nothing here is a second total.
 export async function loadVisitMoney(db: Db, studioId: string, ids: readonly string[]): Promise<Map<string, VisitMoney>> {
-  const [positions, settled] = await Promise.all([
-    chunks<Position>(ids, 100, (part) => db.rpc("get_visit_payment_positions", { p_studio_id: studioId, p_appointment_ids: part }), "visit payments"),
-    chunks<Settlement>(ids, 100, (part) => db.from("appointment_settlements").select("appointment_id, method, amount_cents, quoted_amount_cents").eq("studio_id", studioId).is("superseded_at", null).in("appointment_id", part), "recorded payments"),
-  ]);
-  const paidBefore = new Map(settled.filter((s) => s.method.startsWith("paid_")).map((s) => [s.appointment_id, s]));
-  const out = new Map<string, VisitMoney>();
-  for (const p of positions) {
-    const before = paidBefore.get(p.appointment_id)?.amount_cents ?? 0;
-    out.set(p.appointment_id, { total: p.total_cents + before, received: before + p.confirmed_cents + p.card_cents - p.refunded_cents, open: p.outstanding_cents });
-  }
-  for (const [id, s] of paidBefore) {
-    const amount = s.amount_cents ?? 0, total = Math.max(amount, s.quoted_amount_cents ?? 0);
-    if (!out.has(id)) out.set(id, { total, received: amount, open: total - amount });
-  }
-  return out;
+  const found = await chunks<{ appointment_id: string } & VisitMoney>(ids, 100, (part) => db.rpc("insurance_visit_money", { p_studio_id: studioId, p_appointment_ids: part }), "visit payments");
+  return new Map(found.map(({ appointment_id, total, received, open }) => [appointment_id, { total, received, open }]));
 }
 const NOTHING: VisitMoney = { total: null, received: 0, open: 0 };
 
@@ -92,11 +77,13 @@ export async function loadClaim(studioId: string, id: string): Promise<ClaimPage
   return { claim, versions: all.filter((c) => c.root_id === found.root_id), others: all.filter((c) => c.root_id !== found.root_id && c.status !== "corrected"), events: rows<ClaimEvent>(events, "claim history") };
 }
 
-// Constraint: only finished insured visits without a claim.
-export async function loadUnclaimed(studioId: string, f: ClaimFilter, claims: readonly Claim[]): Promise<VisitWithStatus[]> {
-  const claimed = new Set(claims.map((c) => c.appointment_id));
-  return (await loadVisits(studioId, { from: f.from, to: f.to, client: f.client ?? undefined }))
-    .filter((v) => v.status === "completed" && v.coverage === "insurance" && v.case && !claimed.has(v.id) && (!f.payer || v.case.payer_id === f.payer) && (!f.practitioner || v.practitioner_id === f.practitioner));
+// Constraint: only finished insured visits without a claim, whoever or whatever the page is filtered to.
+export async function loadUnclaimed(studioId: string, f: ClaimFilter): Promise<VisitWithStatus[]> {
+  const visits = (await loadVisits(studioId, { from: f.from, to: f.to, client: f.client ?? undefined }))
+    .filter((v) => v.status === "completed" && v.coverage === "insurance" && v.case && (!f.payer || v.case.payer_id === f.payer) && (!f.practitioner || v.practitioner_id === f.practitioner));
+  const db = await createClient();
+  const claimed = new Set((await chunks<{ appointment_id: string }>(visits.map((v) => v.id), 100, (part) => db.from("insurance_claims").select("appointment_id").eq("studio_id", studioId).in("appointment_id", part), "claims")).map((c) => c.appointment_id));
+  return visits.filter((v) => !claimed.has(v.id));
 }
 
 export type Batch = { id: string; from_day: string; to_day: string; payer_id: string | null; created_at: string; submitted_on: string | null; submitted_by: string | null; reference: string | null };

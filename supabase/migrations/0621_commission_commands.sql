@@ -77,6 +77,14 @@ with cfg as (
      and not exists (select 1 from public.payment_refunds r where r.stripe_refund_id = d.stripe_refund_id)
 ), unclear as (
   select distinct c.appointment_id from public.payment_refund_reviews d join card c on c.id = d.attempt_id where d.studio_id = p_studio_id and d.resolved_at is null
+), settled as (
+  -- A corrected first payment (0622) keeps the day the money came in, and the row it corrects was never right: it is left out, the
+  -- way a corrected cash or transfer payment on a bill is. Read as text, so this file does not need 0622 first. Any other
+  -- replaced row was money as recorded, given back on the day it was replaced.
+  select s.*, coalesce((to_jsonb(s) ->> 'received_at')::timestamptz, s.recorded_at) as came_in
+    from public.appointment_settlements s
+   where s.studio_id = p_studio_id and s.method like 'paid\_%' and s.amount_cents > 0
+     and not exists (select 1 from public.appointment_settlements n where n.id = s.superseded_by_settlement_id and to_jsonb(n) ->> 'received_at' is not null)
 ), money as (
   select c.appointment_id, 'card:' || c.id as key, 'payment' as type, 'card' as method, null::text as of_key, coalesce(c.charged_at, c.created_at) as at,
          c.amount_cents as gross, c.tax_cents as tax, c.visit_bill_id as bill_id, c.currency, true as confirmed from card c
@@ -99,12 +107,11 @@ with cfg as (
    where c.refund_status = 'succeeded' and g.gap > 0
   union all
   select s.appointment_id, 'recorded:' || s.id, 'payment', case s.method when 'paid_cash' then 'cash' when 'paid_e_transfer' then 'e_transfer' else 'other' end, null,
-         s.recorded_at, s.amount_cents, s.tax_cents, null::uuid, s.currency, true
-    from public.appointment_settlements s where s.studio_id = p_studio_id and s.method like 'paid\_%' and s.amount_cents > 0
+         s.came_in, s.amount_cents, s.tax_cents, null::uuid, s.currency, true from settled s
   union all
   select s.appointment_id, 'corrected:' || s.id, 'refund', case s.method when 'paid_cash' then 'cash' when 'paid_e_transfer' then 'e_transfer' else 'other' end, 'recorded:' || s.id,
          s.superseded_at, s.amount_cents, s.tax_cents, null::uuid, s.currency, true
-    from public.appointment_settlements s where s.studio_id = p_studio_id and s.method like 'paid\_%' and s.amount_cents > 0 and s.superseded_at is not null
+    from settled s where s.superseded_at is not null
   union all
   select e.appointment_id, 'received:' || e.id, 'payment', case e.method when 'paid_cash' then 'cash' when 'paid_e_transfer' then 'e_transfer' else 'other' end, null,
          coalesce(e.confirmed_at, e.recorded_at), e.amount_cents, null, e.bill_id, e.currency, e.state = 'confirmed'

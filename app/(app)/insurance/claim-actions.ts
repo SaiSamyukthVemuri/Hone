@@ -23,7 +23,7 @@ function changed(...paths: string[]) {
   revalidatePath("/insurance/claims/[id]", "page");
   revalidatePath("/calendar/[id]", "page");
 }
-const whole = (v: unknown) => v === null || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 200_000);
+const whole = (v: unknown) => v === null || (typeof v === "number" && Number.isSafeInteger(v) && v >= 0 && v <= 99_999_999);
 
 async function prepare(studioId: string, visit: { id: string; service_id: string | null; chart: { minutes: number } | null }, caseId: string, request: string) {
   const settings = await loadSettings(studioId);
@@ -46,13 +46,13 @@ export async function prepareClaimAction(input: { visit: string; day: string; ca
 }
 
 const MOST = 100;
-export async function prepareClaimsAction(input: { from: string; to: string }): Promise<Outcome<{ made: number; left: number }>> {
+export async function prepareClaimsAction(input: { from: string; to: string; payer?: string | null; practitioner?: string | null }): Promise<Outcome<{ made: number; left: number }>> {
   const who = await getCurrentPractitionerWithStudio();
   if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
   const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
-  if (!isDay(input.from) || !isDay(input.to) || input.to < input.from || addDays(input.from, 400) < input.to) return INVALID;
-  const visits = await loadUnclaimed(studio.id, input, []);
+  if (!isDay(input.from) || !isDay(input.to) || input.to < input.from || addDays(input.from, 400) < input.to || ![input.payer, input.practitioner].every((x) => !x || isUuid(x))) return INVALID;
+  const visits = await loadUnclaimed(studio.id, input);
   let made = 0;
   for (const v of visits.slice(0, MOST)) {
     const r = await prepare(studio.id, v, v.case!.id, crypto.randomUUID());

@@ -1,6 +1,6 @@
 import "server-only";
 
-import { inferStripeLivemode } from "@/lib/stripe/server";
+import { parseStripeSecretKey } from "@/lib/stripe/key-shape";
 
-// Constraint: made-up insurer answers exist only where the switch is set and Stripe is in test mode.
-export const simulatorOn = () => process.env.HONE_INSURANCE_SIMULATOR === "1" && !inferStripeLivemode();
+// Constraint: made-up answers need the switch and a readable Stripe test key.
+export const simulatorOn = () => process.env.HONE_INSURANCE_SIMULATOR === "1" && parseStripeSecretKey(process.env.STRIPE_SECRET_KEY ?? "")?.mode === "test";

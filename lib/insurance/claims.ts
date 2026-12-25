@@ -34,7 +34,7 @@ const real = (p: InsurancePayment) => p.reversed_at === null;
 const sum = (xs: readonly number[]) => xs.reduce((a, b) => a + b, 0);
 const WAITS: readonly ClaimStatus[] = ["draft", "ready", "submitted", "pending", "rejected"];
 
-// Constraint: an open amount nobody has answered for stays unassigned. It is never the client's by default.
+// Constraint: an open amount is the client's only once every claim is answered and says so.
 export function splitVisit(claims: readonly Claim[], payments: readonly InsurancePayment[], money: VisitMoney): VisitSplit {
   const live = claims.filter((c) => c.status !== "corrected");
   const kept = payments.filter(real);
@@ -43,9 +43,9 @@ export function splitVisit(claims: readonly Claim[], payments: readonly Insuranc
   const client = Math.max(0, money.received - insurer);
   const total = money.total ?? Math.max(0, ...live.map((c) => c.charge_minor));
   const open = money.total === null ? Math.max(0, total - money.received) : money.open;
-  const shares = live.filter((c) => c.client_minor !== null).map((c) => c.client_minor as number);
-  const clientOwes = shares.length === 0 ? 0 : Math.min(open, Math.max(0, Math.min(...shares) - client));
   const waits = live.length === 0 || live.some((c) => WAITS.includes(c.status));
+  const shares = waits ? [] : live.filter((c) => c.client_minor !== null).map((c) => c.client_minor as number);
+  const clientOwes = shares.length === 0 ? 0 : Math.min(open, Math.max(0, Math.min(...shares) - client));
   return {
     charge: total + writtenOff, client, insurer, writtenOff, credit: sum(kept.filter((p) => p.credit_reviewed_at === null).map((p) => p.credit_minor)), open, clientOwes,
     waiting: waits ? open - clientOwes : 0, unassigned: waits ? 0 : open - clientOwes,

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 405,
     "last": "0671_insurance_claims.sql",
-    "sha256": "07bbe7175124956fdab1eaf02343d76821852cfd468803ce1bbcf07b25178c60"
+    "sha256": "2d8b9cdd544573e5185597df0acb390de1f96ed1a72f4416979b5e2d5d90c85c"
   },
   "public": {
     "tables": [
@@ -675,6 +675,7 @@
       "insurance_authorization_default",
       "insurance_batch_sent",
       "insurance_bill_opened",
+      "insurance_bill_restore",
       "insurance_claim_act",
       "insurance_claim_facts",
       "insurance_claim_missing",
@@ -698,6 +699,8 @@
       "insurance_offered",
       "insurance_open_bill",
       "insurance_owner",
+      "insurance_paid",
+      "insurance_payment_kept",
       "insurance_prepare_claim",
       "insurance_record_check",
       "insurance_record_payment",
@@ -707,9 +710,12 @@
       "insurance_save",
       "insurance_set_visit",
       "insurance_texts_valid",
+      "insurance_visit_copay",
       "insurance_visit_default",
       "insurance_visit_facts",
       "insurance_visit_locked",
+      "insurance_visit_money",
+      "insurance_visit_price",
       "insurance_visit_row",
       "insurance_waiting_visits",
       "insurance_whole",

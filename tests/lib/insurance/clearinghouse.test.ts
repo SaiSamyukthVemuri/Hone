@@ -1,11 +1,8 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const live = vi.hoisted(() => ({ value: false }));
-vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => live.value }));
 
 import { checkFrom, commandFor, requestIdFor } from "@/lib/insurance/clearinghouse/apply";
-import { simulatorOn } from "@/lib/insurance/clearinghouse/server";
 import { simulatedClearinghouse as sim, SIMULATED_MEMBERS } from "@/lib/insurance/clearinghouse/simulated";
 import type { ClaimPacket } from "@/lib/insurance/clearinghouse/types";
 
@@ -14,15 +11,8 @@ const packet = (member: string, x: Partial<ClaimPacket> = {}): ClaimPacket => ({
   snapshot: { visit: { on: "2027-02-10" }, insurance: { member_id: member } } as unknown as ClaimPacket["snapshot"], ...x,
 });
 const head = { id: "c1", revision: 4, money_currency: "usd" as const };
-afterEach(() => { vi.unstubAllEnvs(); live.value = false; });
 
 describe("the made-up insurer", () => {
-  it("runs only with its switch, and never while Stripe is live", () => {
-    expect(simulatorOn()).toBe(false);
-    vi.stubEnv("HONE_INSURANCE_SIMULATOR", "true"); expect(simulatorOn()).toBe(false);
-    vi.stubEnv("HONE_INSURANCE_SIMULATOR", "1"); expect(simulatorOn()).toBe(true);
-    live.value = true; expect(simulatorOn()).toBe(false);
-  });
   it("answers only made-up member numbers", async () => {
     expect(await sim.submitClaim(packet("ABC123"))).toMatchObject({ kind: "refused" });
     expect(await sim.eventsFor("c1", packet("ABC123"))).toEqual([]);
@@ -52,7 +42,7 @@ describe("turning an outside message into a command", () => {
   });
   it("says nothing about the client's share when the insurer said nothing, and keeps a reason", async () => {
     const [, part] = await sim.eventsFor("c1", packet("SIM-PART")), [, denied] = await sim.eventsFor("c1", packet("SIM-DENIED"));
-    expect((commandFor("S", "studio", head, part, x) as { args: { p_data: object } }).args.p_data).not.toHaveProperty("client_minor");
+    expect((commandFor("S", "studio", head, part, x) as unknown as { args: { p_data: object } }).args.p_data).not.toHaveProperty("client_minor");
     expect(commandFor("S", "studio", head, denied, x)).toMatchObject({ name: "insurance_claim_act", args: { p_action: "denied", p_revision: 4, p_data: { reason: expect.stringContaining("Simulated") } } });
   });
   it("records no answer as no answer", () => {

@@ -28,7 +28,7 @@ export default async function MonthEndPage({ searchParams }: { searchParams: Pro
   const { studio, today } = await ownerInsurance(await requirePractitionerWithStudio());
   const f = monthEndFilter(await searchParams, today);
   const [claims, payers, team, settings, batches] = await Promise.all([loadClaims(studio.id, f), loadPayers(studio.id), loadPractitionerNames(studio.id), loadSettings(studio.id), loadBatches(studio.id)]);
-  const unclaimed = await loadUnclaimed(studio.id, f, claims);
+  const unclaimed = await loadUnclaimed(studio.id, f);
   const incomplete = claims.filter((c) => c.status === "draft"), ready = claims.filter((c) => c.status === "ready" && !c.batch_id), gone = claims.filter((c) => c.submitted_on);
   const names = await loadClientNames(studio.id, [...incomplete, ...ready].map((c) => c.client_id));
   const payerName = new Map(payers.map((p) => [p.id, p.name]));
@@ -48,7 +48,7 @@ export default async function MonthEndPage({ searchParams }: { searchParams: Pro
 
       {(unclaimed.length > 0 || incomplete.length > 0) && (
         <Section title="Finish these first" testId="month-end-incomplete">
-          {unclaimed.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3"><span>{unclaimed.length === 1 ? "1 finished visit has no claim." : `${unclaimed.length} finished visits have no claim.`}</span><PrepareAll from={f.from} to={f.to} count={unclaimed.length} /></div>}
+          {unclaimed.length > 0 && <div className="flex flex-wrap items-center justify-between gap-3"><span>{unclaimed.length === 1 ? "1 finished visit has no claim." : `${unclaimed.length} finished visits have no claim.`}</span><PrepareAll from={f.from} to={f.to} payer={f.payer} practitioner={f.practitioner} count={unclaimed.length} /></div>}
           {incomplete.length > 0 && <ul className="divide-y divide-line">{incomplete.map((c) => (
             <li key={c.id} className="flex flex-wrap items-center gap-x-4 py-2">
               <span className="min-w-0 flex-1 basis-56"><span className="block font-medium break-words text-fg">{names.get(c.client_id) ?? "Client"}</span><span className="text-fg-muted">{[formatLocalDateLabel(c.service_on), c.snapshot.payer.name].join(", ")}</span></span>

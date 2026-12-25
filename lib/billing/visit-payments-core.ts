@@ -26,7 +26,7 @@ export type LedgerCard = {
   expired?: boolean;
 };
 export type LedgerExternal = {
-  kind: "external"; id: string; method: ExternalMethod; amountCents: number; state: "confirmed" | "pending_confirmation" | "voided"; at: string; note: string | null;
+  kind: "external"; id: string; method: ExternalMethod; amountCents: number; state: "confirmed" | "pending_confirmation" | "voided"; at: string; note: string | null; insurer?: boolean;
 };
 export type LedgerRefund = {
   id: string; amountCents: number; kind: "price_reduction" | "payment_reversal"; status: "pending_stripe" | "succeeded" | "failed";
@@ -85,6 +85,7 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   return { totalCents: l.bill.totalCents, confirmedCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents };
 }
 
+export const INSURER_PAYMENT_LABEL = "Insurer payment";
 export type HistoryLine = {
   key: string;
   label: string;
@@ -139,7 +140,7 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
   }
   for (const e of l.externals) {
     lines.push({
-      key: `ext:${e.id}`, label: methodLabel(e.method), amountCents: e.amountCents, direction: "in", at: e.at,
+      key: `ext:${e.id}`, label: e.insurer ? INSURER_PAYMENT_LABEL : methodLabel(e.method), amountCents: e.amountCents, direction: "in", at: e.at,
       status: e.state === "confirmed" ? "received" : e.state === "pending_confirmation" ? "pending" : "voided",
     });
   }
@@ -147,7 +148,7 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
   const reviewed = refundsReviewed(l.refunds, (r) => r.test !== true);
   for (const r of l.refunds) {
     const what = r.observed ? OBSERVED_REFUND_LABEL : r.kind === "price_reduction" ? "Price reduced, money returned" : "Payment returned";
-    const from = r.attemptId ? "card" : "cash or transfer";
+    const from = r.attemptId ? "card" : l.externals.some((e) => e.insurer && e.id === r.externalPaymentId) ? "insurer payment" : "cash or transfer";
     lines.push({
       key: `refund:${r.id}`, label: r.test ? TEST_REFUND_LABEL : r.observed ? `${what} (card)` : `${what} (${from})`, test: r.test === true, amountCents: r.amountCents, direction: "out", at: r.at,
       status: r.status === "succeeded" ? "received" : r.status === "pending_stripe" ? "refund_in_progress" : needsReview.has(r) ? "refund_needs_review" : reviewed.has(r) ? "refund_reviewed" : "failed",

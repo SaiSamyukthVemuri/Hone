@@ -810,6 +810,8 @@ describe("no-studio authenticated user: what can be reached", () => {
 // hosted catalog read. A NEW entry fails this test and must be reviewed.
 const PINNED: string[] = [
   // 0671 insurance claims: owner only, through insurance_role().
+  "fn public.insurance_visit_money(p_studio_id uuid, p_appointment_ids uuid[])",
+  // 0671 insurance claims: owner only, through insurance_role().
   "fn public.insurance_batch_sent(p_studio_id uuid, p_id uuid, p_request_id uuid, p_data jsonb)",
   "fn public.insurance_claim_act(p_studio_id uuid, p_claim_id uuid, p_revision integer, p_action text, p_request_id uuid, p_data jsonb)",
   "fn public.insurance_make_batch(p_studio_id uuid, p_id uuid, p_claims uuid[], p_data jsonb)",

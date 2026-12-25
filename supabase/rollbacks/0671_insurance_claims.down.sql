@@ -17,6 +17,18 @@ begin
   execute replace(v_def, v_new, v_old);
 end;
 $$;
+do $$
+declare f text; v_def text; v_new constant text := ' and not public.insurance_paid(e.id)';
+begin
+  foreach f in array array['public.payment_receipt_eligible(uuid,text,uuid)', 'public.list_client_payment_receipts(uuid,uuid)'] loop
+    v_def := pg_get_functiondef(f::regprocedure);
+    if length(v_def) - length(replace(v_def, v_new, '')) <> length(v_new) then raise exception '0671 down: % is not the version 0671 left', f using errcode = 'check_violation'; end if;
+    execute replace(v_def, v_new, '');
+  end loop;
+end;
+$$;
+drop trigger payment_refunds_insurer on public.payment_refunds;
+drop trigger visit_external_payments_insurer on public.visit_external_payments;
 drop trigger visit_bills_keep_insurance on public.visit_bills;
 create or replace function public.visit_takes_bill_payments(p_studio_id uuid, p_appointment_id uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp
@@ -28,8 +40,10 @@ as $$
 $$;
 create or replace function public.insurance_visit_locked(p_appointment_id uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$ select false $$;
+revoke execute on function public.visit_takes_bill_payments(uuid, uuid) from service_role;
 drop table public.insurance_payments, public.insurance_claim_events, public.insurance_claims, public.insurance_batches;
-drop function public.insurance_waiting_visits(uuid, uuid[]), public.insurance_batch_sent(uuid, uuid, uuid, jsonb), public.insurance_make_batch(uuid, uuid, uuid[], jsonb), public.insurance_review_credit(uuid, uuid, text),
+drop function public.insurance_visit_money(uuid, uuid[]), public.insurance_visit_copay(uuid, uuid), public.insurance_paid(uuid), public.insurance_payment_kept(), public.insurance_visit_price(uuid, uuid),
+  public.insurance_bill_restore(uuid, uuid, integer, text, uuid), public.insurance_waiting_visits(uuid, uuid[]), public.insurance_batch_sent(uuid, uuid, uuid, jsonb), public.insurance_make_batch(uuid, uuid, uuid[], jsonb), public.insurance_review_credit(uuid, uuid, text),
   public.insurance_reverse_payment(uuid, uuid, text), public.insurance_record_payment(uuid, uuid, uuid, boolean, jsonb), public.insurance_open_bill(uuid, uuid, boolean), public.insurance_claim_act(uuid, uuid, integer, text, uuid, jsonb),
   public.insurance_prepare_claim(uuid, uuid, uuid, uuid, jsonb), public.insurance_owner(uuid), public.insurance_lines_valid(jsonb), public.insurance_claim_missing(jsonb, jsonb, integer), public.insurance_claim_facts(uuid, uuid, uuid),
   public.insurance_bill_opened(), public.insurance_covers(uuid, uuid), public.insurance_money_guard();

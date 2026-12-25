@@ -71,10 +71,10 @@ create table public.insurance_claims (
   practitioner_id   uuid,
   -- [{"code","text","units","minutes"}] as the owner confirmed them.
   lines             jsonb not null default '[]'::jsonb,
-  charge_minor      integer not null check (charge_minor between 0 and 200000),
-  expected_minor    integer check (expected_minor between 0 and 200000),
+  charge_minor      integer not null check (charge_minor between 0 and 99999999),
+  expected_minor    integer check (expected_minor between 0 and 99999999),
   -- The client's share once the insurer has answered. Empty until somebody records it.
-  client_minor      integer check (client_minor between 0 and 200000),
+  client_minor      integer check (client_minor between 0 and 99999999),
   money_currency    text not null check (money_currency in ('cad', 'usd')),
   snapshot          jsonb not null,
   missing           text[] not null default '{}',
@@ -117,6 +117,8 @@ create table public.insurance_claim_events (
   source      text not null default 'manual' check (source in ('manual', 'simulated')),
   actor_id    uuid not null,
   request_id  uuid not null,
+  -- What was asked, so a repeat with other details is told apart from a retry.
+  asked       text,
   created_at  timestamptz not null default now(),
   constraint insurance_claim_events_request_key unique (studio_id, request_id, claim_id),
   constraint insurance_claim_events_claim_fk foreign key (claim_id, studio_id) references public.insurance_claims (id, studio_id),
@@ -134,10 +136,10 @@ create table public.insurance_payments (
   reference            text not null check (char_length(btrim(reference)) between 1 and 120),
   received_on          date not null,
   -- What the insurer sent for this claim; what of it settled the visit; what is above what was owed.
-  paid_minor           integer not null check (paid_minor between 0 and 200000),
-  posted_minor         integer not null check (posted_minor between 0 and 200000),
+  paid_minor           integer not null check (paid_minor between 0 and 99999999),
+  posted_minor         integer not null check (posted_minor between 0 and 99999999),
   credit_minor         integer not null check (credit_minor >= 0),
-  written_off_minor    integer not null default 0 check (written_off_minor between 0 and 200000),
+  written_off_minor    integer not null default 0 check (written_off_minor between 0 and 99999999),
   external_payment_id  uuid unique,
   recorded_by          uuid not null,
   recorded_at          timestamptz not null default now(),
@@ -175,6 +177,34 @@ begin
   return new;
 end;
 $$;
+-- What an insurer paid is not the client's own payment: no client receipt is made for it, and only the insurance command undoes it.
+create function public.insurance_paid(p_external_payment_id uuid) returns boolean
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$ select exists (select 1 from public.insurance_payments y where y.external_payment_id = p_external_payment_id) $$;
+create function public.insurance_payment_kept() returns trigger
+language plpgsql security definer set search_path = pg_catalog, pg_temp
+as $$ begin
+  if tg_table_name = 'payment_refunds' then
+    if exists (select 1 from public.insurance_payments y where y.external_payment_id = new.external_payment_id and y.id is distinct from new.submission_id) then
+      raise exception 'payment_refunds: take an insurer''s payment back on its claim' using errcode = '23514';
+    end if;
+  elsif public.insurance_paid(old.id) and to_jsonb(new) is distinct from to_jsonb(old) then
+    raise exception 'visit_external_payments: change an insurer''s payment on its claim' using errcode = '23514';
+  end if;
+  return new;
+end; $$;
+create trigger payment_refunds_insurer before insert on public.payment_refunds for each row when (new.external_payment_id is not null) execute function public.insurance_payment_kept();
+create trigger visit_external_payments_insurer before update on public.visit_external_payments for each row execute function public.insurance_payment_kept();
+do $$
+declare f text; v_def text; v_old constant text := 'e.state = ''confirmed'' and e.voided_at is null'; v_new constant text := v_old || ' and not public.insurance_paid(e.id)';
+begin
+  foreach f in array array['public.payment_receipt_eligible(uuid,text,uuid)', 'public.list_client_payment_receipts(uuid,uuid)'] loop
+    v_def := pg_get_functiondef(f::regprocedure);
+    if length(v_def) - length(replace(v_def, v_old, '')) <> length(v_old) then raise exception '0671: % is not the version this file was written for', f using errcode = 'check_violation'; end if;
+    execute replace(v_def, v_old, v_new);
+  end loop;
+end;
+$$;
 create trigger insurance_payments_fixed before update on public.insurance_payments for each row execute function public.insurance_money_guard();
 create trigger insurance_batches_fixed before update on public.insurance_batches for each row execute function public.insurance_money_guard();
 do $$
@@ -207,14 +237,14 @@ as $$
        and case when v.appointment_id is not null then v.coverage = 'insurance'
                 else public.insurance_visit_default(a.studio_id, a.client_id, (a.starts_at at time zone coalesce(st.timezone, 'America/Toronto'))::date, 'primary') is not null end)
 $$;
--- 0622, and an insured visit. A bill that was opened for one keeps working after insurance is turned off.
+-- 0622, and an insured visit. A bill that was opened for one keeps working after the visit is changed to self-pay or insurance is turned off.
 create or replace function public.visit_takes_bill_payments(p_studio_id uuid, p_appointment_id uuid) returns boolean
 language sql stable security definer set search_path = pg_catalog, pg_temp
 as $$
   select public.platform_rollout_enabled_for('split_payments', p_studio_id)
       or exists (select 1 from public.visit_bills b
                   where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id and b.superseded_at is null
-                    and (b.opening_settlement_id is not null or exists (select 1 from public.insurance_visits v where v.appointment_id = b.appointment_id and v.coverage = 'insurance')))
+                    and (b.opening_settlement_id is not null or exists (select 1 from public.insurance_visits v where v.appointment_id = b.appointment_id)))
       or public.insurance_covers(p_studio_id, p_appointment_id);
 $$;
 -- The bill of an insured visit writes down which insurance it was opened for.
@@ -295,6 +325,16 @@ as $$ begin
   return public.session_actor_practitioner(p_studio_id);
 end; $$;
 
+-- Before tax. The bill as it stands, or as it first stood once an insurer has written something off it; then a recorded payment's price; then the service's.
+create function public.insurance_visit_price(p_studio_id uuid, p_appointment_id uuid) returns integer
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select coalesce(
+    (select s.quoted_amount_cents from public.appointment_settlements s where s.studio_id = p_studio_id and s.appointment_id = p_appointment_id and s.superseded_at is null and s.method like 'paid_%'),
+    (select coalesce(b.subtotal_cents, b.total_cents) from public.visit_bills b where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id and b.opening_settlement_id is null
+        and (b.superseded_at is null or exists (select 1 from public.insurance_payments y where y.studio_id = p_studio_id and y.appointment_id = p_appointment_id)) order by b.supersedes_id nulls first limit 1),
+    public.appointment_quoted_amount_cents(p_studio_id, p_appointment_id))
+$$;
 create function public.insurance_prepare_claim(p_studio_id uuid, p_appointment_id uuid, p_case_id uuid, p_request_id uuid, p_data jsonb) returns table (result text, claim_id uuid)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
@@ -315,8 +355,8 @@ begin
   select c.id into v_live from public.insurance_claims c where c.studio_id = p_studio_id and c.appointment_id = p_appointment_id and c.case_id = p_case_id and c.status <> 'corrected';
   if found then return query select 'saved'::text, v_live; return; end if;
   v_facts := public.insurance_claim_facts(p_studio_id, p_appointment_id, p_case_id);
-  -- The charge is the visit's price. Another figure is the owner's own entry.
-  v_charge := coalesce(public.insurance_whole(p_data, 'charge_minor'), public.appointment_quoted_amount_cents(p_studio_id, p_appointment_id), 0);
+  -- The charge is what the visit was priced at when it was billed, or its price today. Another figure is the owner's own entry.
+  v_charge := coalesce(public.insurance_whole(p_data, 'charge_minor'), public.insurance_visit_price(p_studio_id, p_appointment_id), 0);
   v_missing := public.insurance_claim_missing(v_facts, v_lines, v_charge);
   insert into public.insurance_claims (id, studio_id, appointment_id, client_id, case_id, payer_id, number, root_id, service_on, practitioner_id, lines, charge_minor, expected_minor, money_currency, snapshot, missing)
   select v_id, p_studio_id, p_appointment_id, v_client, k.id, k.payer_id, coalesce((select max(c.number) from public.insurance_claims c where c.studio_id = p_studio_id), 0) + 1, v_id, (v_facts->'visit'->>'on')::date,
@@ -335,13 +375,14 @@ language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
 #variable_conflict use_column
 declare v_actor uuid := public.insurance_owner(p_studio_id); c public.insurance_claims%rowtype; v_next text; v_event text := p_action; v_facts jsonb; v_lines jsonb; v_charge integer; v_new uuid; v_reason text := nullif(btrim(p_data->>'reason'), '');
-  v_from text[]; v_source text := case when p_data->>'simulated' = 'true' then 'simulated' else 'manual' end;
+  v_asked text := md5(p_action || coalesce(p_data, '{}')::text); v_before text; v_from text[]; v_source text := case when p_data->>'simulated' = 'true' then 'simulated' else 'manual' end;
 begin
   if v_actor is null then return query select 'not_authorized'::text, null::uuid; return; end if;
   if p_request_id is null then return query select 'invalid'::text, null::uuid; return; end if;
   perform pg_advisory_xact_lock(hashtextextended('insurance:' || p_studio_id::text, 0));
-  if exists (select 1 from public.insurance_claim_events e where e.studio_id = p_studio_id and e.request_id = p_request_id and e.claim_id = p_claim_id) then
-    return query select 'saved'::text, coalesce((select n.id from public.insurance_claims n where n.replaces_id = p_claim_id), p_claim_id); return;
+  select e.asked into v_before from public.insurance_claim_events e where e.studio_id = p_studio_id and e.request_id = p_request_id and e.claim_id = p_claim_id;
+  if found then
+    return query select case when v_before = v_asked then 'saved' else 'request_changed' end::text, coalesce((select n.id from public.insurance_claims n where n.replaces_id = p_claim_id), p_claim_id); return;
   end if;
   select * into c from public.insurance_claims x where x.id = p_claim_id and x.studio_id = p_studio_id for update;
   if not found then return query select 'not_found'::text, null::uuid; return; end if;
@@ -362,7 +403,7 @@ begin
   end if;
   if p_action = 'edited' then
     update public.insurance_claims x set lines = v_lines, charge_minor = v_charge, expected_minor = case when p_data ? 'expected_minor' then public.insurance_whole(p_data, 'expected_minor') else x.expected_minor end,
-      snapshot = v_facts, missing = public.insurance_claim_missing(v_facts, v_lines, v_charge), status = 'draft' where x.id = c.id;
+      snapshot = v_facts, missing = public.insurance_claim_missing(v_facts, v_lines, v_charge), status = 'draft', batch_id = null where x.id = c.id;
     v_next := 'draft';
   elsif p_action = 'corrected' then
     -- The sent version stays exactly as it was. The new one is a draft that names it.
@@ -381,13 +422,19 @@ begin
   elsif p_action = 'client_share' then
     v_next := c.status; update public.insurance_claims x set client_minor = public.insurance_whole(p_data, 'client_minor') where x.id = c.id;
   elsif p_action = 'reopened' then
-    v_next := case when c.submitted_on is null then 'draft' when exists (select 1 from public.insurance_payments y where y.root_id = c.root_id and y.reversed_at is null) then 'answered' else 'submitted' end;
-    update public.insurance_claims x set status = v_next, reason = null where x.id = c.id;
+    -- Back to where it stood when it was closed, with its reason. Never onto a visit that now uses other insurance.
+    if not exists (select 1 from public.insurance_visits v where v.appointment_id = c.appointment_id and v.coverage = 'insurance' and c.case_id in (v.case_id, v.second_case_id)) then return query select 'self_pay_visit'::text, null::uuid; return; end if;
+    select e.status into v_next from public.insurance_claim_events e where e.claim_id = c.id and e.status <> 'closed' order by e.id desc limit 1;
+    select e.detail->>'reason' into v_reason from public.insurance_claim_events e where e.claim_id = c.id and e.action = v_next and v_next in ('rejected', 'denied') order by e.id desc limit 1;
+    if v_next = 'answered' and not exists (select 1 from public.insurance_payments y where y.root_id = c.root_id and y.reversed_at is null) then v_next := 'pending'; end if;
+    update public.insurance_claims x set status = v_next, reason = v_reason where x.id = c.id;
   else
-    v_next := p_action; update public.insurance_claims x set status = v_next, reason = v_reason, reference = coalesce(nullif(btrim(p_data->>'reference'), ''), x.reference) where x.id = c.id;
+    v_next := p_action; update public.insurance_claims x set status = v_next, reason = v_reason, reference = coalesce(nullif(btrim(p_data->>'reference'), ''), x.reference),
+      -- A denial ends an earlier share, and a claim closed before it was sent leaves its list.
+      client_minor = case when v_next = 'denied' then null else x.client_minor end, batch_id = case when x.submitted_on is null then null else x.batch_id end where x.id = c.id;
   end if;
-  insert into public.insurance_claim_events (studio_id, claim_id, root_id, action, status, detail, source, actor_id, request_id)
-  values (p_studio_id, c.id, c.root_id, v_event, v_next, jsonb_strip_nulls(p_data - 'simulated'), v_source, v_actor, p_request_id);
+  insert into public.insurance_claim_events (studio_id, claim_id, root_id, action, status, detail, source, actor_id, request_id, asked)
+  values (p_studio_id, c.id, c.root_id, v_event, v_next, jsonb_strip_nulls(p_data - 'simulated'), v_source, v_actor, p_request_id, v_asked);
   return query select 'saved'::text, coalesce(v_new, c.id);
 exception when check_violation or invalid_text_representation or invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range then
   return query select 'invalid'::text, null::uuid;
@@ -416,7 +463,7 @@ begin
          from public.payment_charge_attempts a left join public.sessions se on se.id = a.session_id and se.studio_id = a.studio_id
         where a.studio_id = p_studio_id and coalesce(a.appointment_id, se.appointment_id) = p_appointment_id and a.charge_reason = 'session_payment' and a.status = 'succeeded'
           and a.stripe_livemode is not distinct from p_livemode) then return 'client_paid_in_full'; end if;
-  return case when r.result in ('created', 'exists') then null else r.result end;
+  return case r.result when 'created' then null when 'exists' then null when 'card_payment_exists' then 'card_outside_bill' else r.result end;
 end;
 $$;
 -- What an insurer decided about one claim. p_id is the form's own id: sending it twice records it once.
@@ -428,7 +475,7 @@ declare v_actor uuid := public.insurance_owner(p_studio_id); c public.insurance_
   v_ref text := btrim(coalesce(p_data->>'reference', '')); v_room integer; v_post integer; v_ext uuid; v_bill public.visit_bills%rowtype; v_why text; v_old public.insurance_payments%rowtype;
 begin
   if v_actor is null then return query select 'not_authorized'::text, null::integer, null::integer; return; end if;
-  if p_id is null or v_paid is null or v_paid not between 0 and 200000 or v_off not between 0 and 200000 or v_paid + v_off = 0 or v_ref = '' or public.insurance_day(p_data, 'on') is null then
+  if p_id is null or v_paid is null or v_paid not between 0 and 99999999 or v_off not between 0 and 99999999 or v_paid + v_off = 0 or v_ref = '' or public.insurance_day(p_data, 'on') is null then
     return query select 'invalid'::text, null::integer, null::integer; return;
   end if;
   perform pg_advisory_xact_lock(hashtextextended('insurance:' || p_studio_id::text, 0));
@@ -436,7 +483,10 @@ begin
   if not found then return query select 'not_found'::text, null::integer, null::integer; return; end if;
   perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(c.appointment_id));
   select * into v_old from public.insurance_payments y where y.id = p_id;
-  if found then return query select case when v_old.root_id = c.root_id and v_old.paid_minor = v_paid then 'saved' else 'invalid' end::text, v_old.posted_minor, v_old.credit_minor; return; end if;
+  if found then
+    if v_old.studio_id <> p_studio_id then return query select 'invalid'::text, null::integer, null::integer; return; end if;
+    return query select case when exists (select 1 from public.insurance_claim_events e where e.studio_id = p_studio_id and e.request_id = p_id and e.root_id = c.root_id and e.asked = md5(p_data::text)) then 'saved' else 'request_changed' end::text, v_old.posted_minor, v_old.credit_minor; return;
+  end if;
   if exists (select 1 from public.insurance_payments y where y.studio_id = p_studio_id and y.root_id = c.root_id and y.payer_id = c.payer_id and lower(btrim(y.reference)) = lower(v_ref) and y.reversed_at is null) then
     return query select 'already_recorded'::text, null::integer, null::integer; return;
   end if;
@@ -459,11 +509,28 @@ begin
   insert into public.insurance_payments (id, studio_id, claim_id, root_id, payer_id, appointment_id, reference, received_on, paid_minor, posted_minor, credit_minor, written_off_minor, external_payment_id, recorded_by)
   values (p_id, p_studio_id, c.id, c.root_id, c.payer_id, c.appointment_id, v_ref, public.insurance_day(p_data, 'on'), v_paid, v_post, v_paid - v_post, v_off, v_ext, v_actor);
   update public.insurance_claims x set status = 'answered', reason = null, client_minor = case when p_data ? 'client_minor' then public.insurance_whole(p_data, 'client_minor') else x.client_minor end where x.id = c.id;
-  insert into public.insurance_claim_events (studio_id, claim_id, root_id, action, status, detail, source, actor_id, request_id)
-  values (p_studio_id, c.id, c.root_id, 'answered', 'answered', jsonb_build_object('payment', p_id, 'paid_minor', v_paid, 'written_off_minor', v_off, 'credit_minor', v_paid - v_post), case when p_data->>'simulated' = 'true' then 'simulated' else 'manual' end, v_actor, p_id);
+  insert into public.insurance_claim_events (studio_id, claim_id, root_id, action, status, detail, source, actor_id, request_id, asked)
+  values (p_studio_id, c.id, c.root_id, 'answered', 'answered', jsonb_build_object('payment', p_id, 'paid_minor', v_paid, 'written_off_minor', v_off, 'credit_minor', v_paid - v_post), case when p_data->>'simulated' = 'true' then 'simulated' else 'manual' end, v_actor, p_id, md5(p_data::text));
   return query select 'saved'::text, v_post, v_paid - v_post;
 exception when check_violation or invalid_text_representation or invalid_datetime_format or datetime_field_overflow or numeric_value_out_of_range then
   return query select 'invalid'::text, null::integer, null::integer;
+end;
+$$;
+
+-- A higher version of the bill with the tax its total carries: what the sale charged, less what still stands reduced.
+-- visit_bill_supersede gives back all of the sale's tax for any higher total, which is wrong while another write-off stands.
+create function public.insurance_bill_restore(p_studio_id uuid, p_appointment_id uuid, p_total integer, p_reason text, p_actor uuid) returns uuid
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+declare o public.visit_bills%rowtype; v_new uuid := gen_random_uuid(); v_tax integer;
+begin
+  select * into o from public.visit_bills b where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id and b.superseded_at is null for update;
+  select public.visit_bill_reduction_tax(b.id, p_total) into v_tax from public.visit_bills b
+   where b.studio_id = p_studio_id and b.appointment_id = p_appointment_id and b.opening_settlement_id is not distinct from o.opening_settlement_id order by b.total_cents desc, b.created_at limit 1;
+  update public.visit_bills set superseded_at = now(), superseded_by_id = v_new where id = o.id;
+  insert into public.visit_bills (id, studio_id, appointment_id, currency, total_cents, reference_fee_cents, fee_adjustment_reason, created_by_practitioner_id, supersedes_id, supersede_reason, opening_settlement_id, tax_settings_id, tax_date, subtotal_cents, tax_cents)
+  values (v_new, p_studio_id, p_appointment_id, o.currency, p_total, o.reference_fee_cents, o.fee_adjustment_reason, p_actor, o.id, p_reason, o.opening_settlement_id, case when v_tax is not null then o.tax_settings_id end, case when v_tax is not null then o.tax_date end, p_total - v_tax, v_tax);
+  return v_new;
 end;
 $$;
 
@@ -491,7 +558,7 @@ begin
             public.visit_bill_supersede(p_studio_id, y.appointment_id, b.total_cents - y.posted_minor, 'Insurance payment taken back', v_actor), y.id, v_actor, v_actor);
   end if;
   if y.posted_minor + y.written_off_minor > 0 then
-    perform public.visit_bill_supersede(p_studio_id, y.appointment_id, b.total_cents + y.written_off_minor, 'Insurance payment taken back', v_actor);
+    perform public.insurance_bill_restore(p_studio_id, y.appointment_id, b.total_cents + y.written_off_minor, 'Insurance payment taken back', v_actor);
   end if;
   update public.insurance_payments x set reversed_at = now(), reverse_reason = btrim(p_reason) where x.id = y.id;
   select * into c from public.insurance_claims x where x.root_id = y.root_id and x.status <> 'corrected' order by x.version desc limit 1;
@@ -530,7 +597,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended('insurance:' || p_studio_id::text, 0));
   if exists (select 1 from public.insurance_batches b where b.id = p_id and b.studio_id = p_studio_id) then return 'saved'; end if;
   insert into public.insurance_batches (id, studio_id, from_day, to_day, payer_id, created_by) values (p_id, p_studio_id, public.insurance_day(p_data, 'from'), public.insurance_day(p_data, 'to'), nullif(p_data->>'payer_id', '')::uuid, v_actor);
-  update public.insurance_claims c set batch_id = p_id where c.studio_id = p_studio_id and c.id = any (p_claims) and c.status = 'ready';
+  update public.insurance_claims c set batch_id = p_id where c.studio_id = p_studio_id and c.id = any (p_claims) and c.status = 'ready' and c.batch_id is null;
   get diagnostics n = row_count;
   if n <> (select count(distinct x) from unnest(p_claims) x) then raise exception 'claims changed' using errcode = 'P0001'; end if;
   return 'saved';
@@ -566,16 +633,51 @@ as $$
   select a.id from public.appointments a
    where a.studio_id = p_studio_id and a.id = any (p_appointment_ids) and (auth.role() = 'service_role' or public.is_studio_owner(p_studio_id))
      and public.insurance_covers(p_studio_id, a.id)
-     and not exists (select 1 from public.insurance_claims c where c.appointment_id = a.id and (c.status = 'closed' or (c.status in ('answered', 'denied') and c.client_minor is not null)))
+     and (exists (select 1 from public.insurance_claims c where c.appointment_id = a.id and c.status in ('draft', 'ready', 'submitted', 'pending', 'rejected'))
+       or not exists (select 1 from public.insurance_claims c where c.appointment_id = a.id and (c.status = 'closed' or (c.status in ('answered', 'denied') and c.client_minor is not null))))
 $$;
 
-revoke execute on function public.insurance_money_guard(), public.insurance_bill_opened(), public.insurance_covers(uuid, uuid), public.insurance_visit_locked(uuid), public.insurance_claim_facts(uuid, uuid, uuid), public.insurance_claim_missing(jsonb, jsonb, integer), public.insurance_lines_valid(jsonb),
+-- What each visit came to, what was received and what is open, from the visit's own records: its bill, a payment recorded without
+-- one, or a card charged without one. A card that was only prepared is not money.
+create function public.insurance_visit_money(p_studio_id uuid, p_appointment_ids uuid[]) returns table (appointment_id uuid, total integer, received integer, open integer)
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select a.id, case when p.bill_id is not null then p.total_cents + s.paid + k.kept else greatest(s.paid + k.kept, coalesce(s.quoted, public.appointment_quoted_amount_cents(p_studio_id, a.id), 0)) end,
+         s.paid + k.kept + m.kept, case when p.bill_id is not null then p.outstanding_cents else greatest(0, coalesce(s.quoted, public.appointment_quoted_amount_cents(p_studio_id, a.id), 0) - s.paid - k.kept) end
+    from public.appointments a
+    left join lateral public.visit_payment_position(p_studio_id, a.id) p on true
+    cross join lateral (select coalesce(max(t.amount_cents), 0) as paid, max(t.quoted_amount_cents) as quoted from public.appointment_settlements t
+                         where t.studio_id = p_studio_id and t.appointment_id = a.id and t.superseded_at is null and t.method like 'paid_%') s
+    cross join lateral (select coalesce(sum(greatest(0, x.amount_cents - case when x.refund_status = 'succeeded' then coalesce(x.refund_amount_cents, x.amount_cents) else 0 end)), 0)::integer as kept
+                          from public.payment_charge_attempts x left join public.sessions se on se.id = x.session_id and se.studio_id = x.studio_id
+                         where x.studio_id = p_studio_id and coalesce(x.appointment_id, se.appointment_id) = a.id and x.charge_reason = 'session_payment' and x.status = 'succeeded' and x.visit_bill_id is null
+                           and public.card_counts_toward_capacity(p_studio_id, x.stripe_livemode)) k
+    cross join lateral (select coalesce(sum(q.amount - coalesce(r.succeeded_cents, 0)), 0)::integer as kept
+                          from (select e.id as ext, null::uuid as att, e.amount_cents as amount from public.visit_external_payments e where e.studio_id = p_studio_id and e.appointment_id = a.id and e.state = 'confirmed'
+                                union all
+                                select null, x.id, x.amount_cents from public.payment_charge_attempts x where x.studio_id = p_studio_id and x.appointment_id = a.id and x.charge_reason = 'session_payment' and x.visit_bill_id is not null and x.status = 'succeeded' and x.stripe_livemode is true) q
+                          left join lateral public.payment_refund_money(q.att, q.ext) r on true) m
+   where a.studio_id = p_studio_id and a.id = any (p_appointment_ids) and public.insurance_role(p_studio_id) = 'owner' and (p.bill_id is not null or s.paid + k.kept > 0)
+$$;
+-- For checkout: whether insurance answers for the visit, and the copay on file in the studio's currency.
+create function public.insurance_visit_copay(p_studio_id uuid, p_appointment_id uuid) returns table (covered boolean, copay_cents integer)
+language sql stable security definer set search_path = pg_catalog, pg_temp
+as $$
+  select public.insurance_covers(p_studio_id, a.id), (select k.copay_minor from public.insurance_cases k join public.studio_payment_jurisdictions j on j.studio_id = k.studio_id
+           where k.studio_id = p_studio_id and k.amounts_in = j.payment_currency
+             and k.id = coalesce(v.case_id, public.insurance_visit_default(p_studio_id, a.client_id, (a.starts_at at time zone coalesce(st.timezone, 'America/Toronto'))::date, 'primary')))
+    from public.appointments a join public.studios st on st.id = a.studio_id left join lateral (select * from public.insurance_visit_row(a.id)) v on true
+   where a.id = p_appointment_id and a.studio_id = p_studio_id
+$$;
+
+revoke execute on function public.insurance_money_guard(), public.insurance_bill_opened(), public.insurance_covers(uuid, uuid), public.insurance_paid(uuid), public.insurance_payment_kept(), public.insurance_visit_price(uuid, uuid), public.insurance_bill_restore(uuid, uuid, integer, text, uuid),
+  public.insurance_visit_money(uuid, uuid[]), public.insurance_visit_copay(uuid, uuid), public.insurance_visit_locked(uuid), public.insurance_claim_facts(uuid, uuid, uuid), public.insurance_claim_missing(jsonb, jsonb, integer), public.insurance_lines_valid(jsonb),
   public.insurance_owner(uuid), public.insurance_prepare_claim(uuid, uuid, uuid, uuid, jsonb), public.insurance_claim_act(uuid, uuid, integer, text, uuid, jsonb), public.insurance_open_bill(uuid, uuid, boolean),
   public.insurance_record_payment(uuid, uuid, uuid, boolean, jsonb), public.insurance_reverse_payment(uuid, uuid, text), public.insurance_review_credit(uuid, uuid, text),
   public.insurance_make_batch(uuid, uuid, uuid[], jsonb), public.insurance_batch_sent(uuid, uuid, uuid, jsonb), public.insurance_waiting_visits(uuid, uuid[]) from public, anon, authenticated, service_role;
 grant execute on function public.insurance_prepare_claim(uuid, uuid, uuid, uuid, jsonb), public.insurance_claim_act(uuid, uuid, integer, text, uuid, jsonb), public.insurance_record_payment(uuid, uuid, uuid, boolean, jsonb),
   public.insurance_reverse_payment(uuid, uuid, text), public.insurance_review_credit(uuid, uuid, text), public.insurance_make_batch(uuid, uuid, uuid[], jsonb), public.insurance_batch_sent(uuid, uuid, uuid, jsonb),
-  public.insurance_waiting_visits(uuid, uuid[]) to authenticated;
-grant execute on function public.insurance_waiting_visits(uuid, uuid[]), public.insurance_covers(uuid, uuid) to service_role;
+  public.insurance_waiting_visits(uuid, uuid[]), public.insurance_visit_money(uuid, uuid[]) to authenticated;
+grant execute on function public.insurance_waiting_visits(uuid, uuid[]), public.insurance_visit_copay(uuid, uuid), public.visit_takes_bill_payments(uuid, uuid) to service_role;
 
 commit;

@@ -25,6 +25,8 @@ const REFUSED: Record<string, string> = {
   already_refunded: "Some of this payment was already refunded, so it can't be taken back here.",
   visit_marked_still_owes: "This visit is marked as still owed. Change that on the visit first.",
   visit_marked_waived: "This visit was marked free of charge. Change that on the visit first.",
+  request_changed: "Hone already saved this with the details you first entered. Reload the page to see them before you change anything.",
+  card_outside_bill: "This visit's card payment was taken on its own, so the insurer's part can't be added yet. Refund that card payment, then take the client's part again from Checkout.",
   price_missing: "This visit has no price. Add one to its service first.",
   card_attempt_prepared: "A card payment is being prepared for this visit. Finish or cancel it first.",
 };

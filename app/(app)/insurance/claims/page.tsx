@@ -46,7 +46,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const show: Show = asked in SHOW ? (asked as Show) : "you";
   const claims = await loadClaims(studio.id, { from: addDays(today, -KEEP_DAYS), to: today });
   const from = addDays(today, -PREPARE_DAYS);
-  const unclaimed = await loadUnclaimed(studio.id, { from, to: today }, claims);
+  const unclaimed = await loadUnclaimed(studio.id, { from, to: today });
   const shown = show === "all" ? claims : claims.filter((c) => groupOf(c) === show);
   const names = await loadClientNames(studio.id, [...shown.map((c) => c.client_id), ...unclaimed.map((v) => v.client_id)]);
   const count = (s: Show) => (s === "all" ? claims.length : claims.filter((c) => groupOf(c) === s).length);
