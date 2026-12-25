@@ -25,7 +25,7 @@ export type InsurancePayment = {
 };
 export type ClaimEvent = { id: number; claim_id: string; action: string; status: string; detail: Record<string, unknown>; source: "manual" | "simulated"; actor_id: string; created_at: string };
 
-// What a visit's own bill and payments say. Null total means nothing has been billed or recorded yet.
+// Constraint: a null total means nothing was billed or recorded yet.
 export type VisitMoney = { total: number | null; received: number; open: number };
 
 export type VisitSplit = { charge: number; client: number; insurer: number; writtenOff: number; credit: number; open: number; clientOwes: number; waiting: number; unassigned: number };

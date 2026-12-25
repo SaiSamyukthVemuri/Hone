@@ -2,8 +2,8 @@ import { NextResponse, type NextRequest } from "next/server";
 
 import { todayInTz } from "@/lib/booking/tz";
 import { rowsToCsv } from "@/lib/csv";
-import { claimLabel, type Claim } from "@/lib/insurance/claims";
-import { loadBatchClaims, loadClaims } from "@/lib/insurance/claims-server";
+import { claimLabel } from "@/lib/insurance/claims";
+import { loadBatchClaims, loadClaims, type ClaimWithMoney } from "@/lib/insurance/claims-server";
 import { isUuid } from "@/lib/insurance/input";
 import { monthEndFilter } from "@/lib/insurance/range";
 import { insuranceAccess } from "@/lib/insurance/server";
@@ -31,11 +31,11 @@ export async function GET(request: NextRequest) {
   try {
     const params = Object.fromEntries(request.nextUrl.searchParams), list = params.list;
     const f = monthEndFilter(params, todayInTz(studio.timezone));
-    const claims: Claim[] = isUuid(list) ? await loadBatchClaims(studio.id, list) : (await loadClaims(studio.id, f)).filter((c) => c.status !== "draft" && c.status !== "closed");
+    const claims: ClaimWithMoney[] = isUuid(list) ? await loadBatchClaims(studio.id, list) : (await loadClaims(studio.id, f)).filter((c) => c.status !== "draft" && c.status !== "closed");
     if (claims.length === 0) return refuse(404, "no_claims");
     const noted = await (await createClient()).rpc("insurance_note_use", { p_studio_id: studio.id, p_subject: "insurance_export", p_id: isUuid(list) ? list : crypto.randomUUID(), p_action: "exported" });
     if (noted.error || noted.data !== "saved") return refuse(503, "unavailable");
-    const csv = rowsToCsv(WORKSHEET_HEADERS, worksheetRows(claims, (c) => claimLabel(c, { open: 0 }).word));
+    const csv = rowsToCsv(WORKSHEET_HEADERS, worksheetRows(claims, (c) => claimLabel(c, c.split).word));
     const name = isUuid(list) ? "insurance-list" : `insurance-${f.from}-to-${f.to}`;
     return new NextResponse(csv, { status: 200, headers: { ...HEADERS, "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": `attachment; filename="${name}.csv"` } });
   } catch {

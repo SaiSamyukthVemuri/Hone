@@ -18,13 +18,13 @@ export type SplitPaymentsSwitch = "on" | "off" | "unknown";
 const SWITCH_RETRY_MS = [250, 750];
 
 // Constraint: a failed read is "unknown", so checkout never tells a studio that its switch is off.
-export async function readSplitPaymentsSwitch(studioId: string): Promise<SplitPaymentsSwitch> {
+export async function readSplitPaymentsSwitch(studioId: string, appointmentId?: string): Promise<SplitPaymentsSwitch> {
   let failure: unknown = null;
   for (let attempt = 0; attempt <= SWITCH_RETRY_MS.length; attempt += 1) {
     if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, SWITCH_RETRY_MS[attempt - 1]));
     try {
       const { data, error } = await createAdminClient().rpc("platform_rollout_enabled_for", { p_key: SPLIT_PAYMENTS_KEY, p_studio: studioId });
-      if (!error) return data === true ? "on" : "off";
+      if (!error) return data === true ? "on" : appointmentId ? await insuredVisitSwitch(studioId, appointmentId) : "off";
       failure = error;
     } catch (thrown) {
       failure = thrown;
@@ -34,8 +34,17 @@ export async function readSplitPaymentsSwitch(studioId: string): Promise<SplitPa
   return "unknown";
 }
 
-export async function splitPaymentsEnabled(studioId: string): Promise<boolean> {
-  return (await readSplitPaymentsSwitch(studioId)) === "on";
+// Constraint: an insured visit is paid in parts, client and insurer, whatever the studio's own switch says.
+async function insuredVisitSwitch(studioId: string, appointmentId: string): Promise<SplitPaymentsSwitch> {
+  const { data, error } = await createAdminClient().rpc("insurance_covers", { p_studio_id: studioId, p_appointment_id: appointmentId });
+  if (!error) return data === true ? "on" : "off";
+  const missing = error.code === "PGRST202" || error.code === "42883";
+  if (!missing) throw error;
+  return "off";
+}
+
+export async function splitPaymentsEnabled(studioId: string, appointmentId?: string): Promise<boolean> {
+  return (await readSplitPaymentsSwitch(studioId, appointmentId)) === "on";
 }
 
 export async function visitIsBilled(studioId: string, appointmentId: string): Promise<boolean> {

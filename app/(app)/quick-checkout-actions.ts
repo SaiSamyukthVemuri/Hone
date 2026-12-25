@@ -89,7 +89,7 @@ export async function getDashboardCheckoutQuoteAction(appointmentId: string) {
   const [referenceCents, jurisdiction, splitEnabled] = await Promise.all([
     resolveAppointmentQuotedAmountCents(studio.id, appointmentId, studio.timezone, viewerIsOwner),
     getStudioPaymentJurisdiction(studio.id),
-    splitPaymentsEnabled(studio.id),
+    splitPaymentsEnabled(studio.id, appointmentId),
   ]);
   return referenceCents === null ? null : {
     referenceCents,

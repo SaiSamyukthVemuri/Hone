@@ -3,7 +3,7 @@
   "migrations": {
     "count": 405,
     "last": "0671_insurance_claims.sql",
-    "sha256": "038128a44e151d33b97e6b15781f9d13ae951d66bbca7aa2b393e1826ec020cf"
+    "sha256": "07bbe7175124956fdab1eaf02343d76821852cfd468803ce1bbcf07b25178c60"
   },
   "public": {
     "tables": [

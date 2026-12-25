@@ -15,6 +15,7 @@ import { ownerInsurance } from "@/lib/insurance/page";
 import { monthEndFilter } from "@/lib/insurance/range";
 import { superbills } from "@/lib/insurance/superbill";
 import { createClient } from "@/lib/supabase/server";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Superbill" };
@@ -22,7 +23,7 @@ export const metadata = { title: "Superbill" };
 const PAGE_CSS = "@media print { @page { margin: 14mm; } [data-superbill] { break-inside: auto; } [data-superbill] + [data-superbill] { break-before: page; } }";
 
 export default async function SuperbillPage({ params, searchParams }: { params: Promise<{ client: string }>; searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { studio, today } = await ownerInsurance();
+  const { studio, today } = await ownerInsurance(await requirePractitionerWithStudio());
   const { client } = await params;
   if (!isUuid(client)) notFound();
   const f = monthEndFilter(await searchParams, today);

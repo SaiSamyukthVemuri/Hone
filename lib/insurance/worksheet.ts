@@ -8,12 +8,12 @@ export const WORKSHEET_HEADERS = [
 ] as const;
 type Row = Partial<Record<(typeof WORKSHEET_HEADERS)[number], string>>;
 
-export function worksheetRows(claims: readonly Claim[], word: (c: Claim) => string): Row[] {
+export function worksheetRows<T extends Claim>(claims: readonly T[], word: (c: T) => string): Row[] {
   return claims.flatMap((c) => {
     const s = c.snapshot, i = s.insurance;
     const base: Row = {
       Claim: `${c.number}${c.version > 1 ? `-${c.version}` : ""}`, "Service date": c.service_on, Start: s.visit.starts, End: s.visit.ends, "Charted minutes": s.chart?.minutes ? String(s.chart.minutes) : "", Client: s.client.name, "Birth date": s.client.birth_date ?? "",
-      "Client address": s.client.address ?? "", "Client phone": s.client.phone ?? "", Insurer: s.payer.name, "Payer ID": s.payer.payer_id ?? "", "Member number": i.member_id ?? "", "Policy number": i.policy_number ?? "", "Group number": i.group_number ?? "", Policyholder: i.holder_name ?? "",
+      "Client address": s.client.address ?? "", "Client phone": s.client.phone ?? "", Insurer: s.payer.name, "Payer ID": s.payer.payer_code ?? "", "Member number": i.member_id ?? "", "Policy number": i.policy_number ?? "", "Group number": i.group_number ?? "", Policyholder: i.holder_name ?? "",
       "Relationship to policyholder": i.holder_relationship ?? "", "Policyholder birth date": i.holder_birth_date ?? "", Coverage: i.rank === "secondary" ? "Second" : "First", "Approval number": s.approval?.number ?? "", "Diagnosis codes": s.diagnoses.map((d) => d.code).filter(Boolean).join("; "),
       Practitioner: s.practitioner.name_on_claims ?? s.practitioner.name ?? "", "Practitioner NPI": s.practitioner.npi ?? "", "License or registration": s.practitioner.licence ?? "", "Referred by": i.referred_by ?? "", Business: s.practice.business_name ?? "", "Business address": s.practice.address ?? "",
       "Business NPI": s.practice.npi ?? "", "Tax ID": s.practice.tax_id ?? "", "Place of service": s.practice.place_of_service ?? "", Status: word(c), "Sent on": c.submitted_on ?? "", "Confirmation number": c.reference ?? "",

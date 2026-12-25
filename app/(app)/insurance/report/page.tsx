@@ -13,12 +13,13 @@ import { monthOf } from "@/lib/insurance/range";
 import { insuranceReport } from "@/lib/insurance/report";
 import { loadCountry } from "@/lib/insurance/server";
 import { addDays } from "@/lib/insurance/status";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Insurance report" };
 
 export default async function InsuranceReportPage({ searchParams }: { searchParams: Promise<{ month?: string | string[] }> }) {
-  const { studio, today } = await ownerInsurance();
+  const { studio, today } = await ownerInsurance(await requirePractitionerWithStudio());
   const asked = (await searchParams).month;
   const month = typeof asked === "string" && isYearMonth(asked) ? asked : today.slice(0, 7);
   const range = monthOf(`${month}-01`);

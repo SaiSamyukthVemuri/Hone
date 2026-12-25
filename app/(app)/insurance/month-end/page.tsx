@@ -19,12 +19,13 @@ import { filterQuery, monthEndFilter } from "@/lib/insurance/range";
 import { loadPayers, loadSettings } from "@/lib/insurance/server";
 import { SUBMIT_BY, type SubmitBy } from "@/lib/insurance/words";
 import { PAGE_STUDIO_PARAM } from "@/lib/studio/page-studio";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Month end" };
 
 export default async function MonthEndPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { studio, today } = await ownerInsurance();
+  const { studio, today } = await ownerInsurance(await requirePractitionerWithStudio());
   const f = monthEndFilter(await searchParams, today);
   const [claims, payers, team, settings, batches] = await Promise.all([loadClaims(studio.id, f), loadPayers(studio.id), loadPractitionerNames(studio.id), loadSettings(studio.id), loadBatches(studio.id)]);
   const unclaimed = await loadUnclaimed(studio.id, f, claims);

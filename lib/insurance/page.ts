@@ -3,13 +3,12 @@ import "server-only";
 import { notFound } from "next/navigation";
 
 import { todayInTz } from "@/lib/booking/tz";
-import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import type { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 import { insuranceAccess } from "./server";
 
 // Security: claims and money are the owner's. Anyone else gets the same page as a wrong address.
-export async function ownerInsurance() {
-  const who = await requirePractitionerWithStudio();
-  if ((await insuranceAccess(who.studio.id)).role !== "owner") notFound();
+export async function ownerInsurance(who: Awaited<ReturnType<typeof requirePractitionerWithStudio>>) {
+  if (who.practitioner.role !== "owner" || (await insuranceAccess(who.studio.id)).role !== "owner") notFound();
   return { studio: who.studio, today: todayInTz(who.studio.timezone) };
 }
 export async function loadPractitionerNames(studioId: string): Promise<Map<string, string>> {

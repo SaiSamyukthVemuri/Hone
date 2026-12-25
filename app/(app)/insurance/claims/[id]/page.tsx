@@ -14,6 +14,7 @@ import { loadClientNames } from "@/lib/insurance/names";
 import { loadPractitionerNames, ownerInsurance } from "@/lib/insurance/page";
 import { loadSettings, loadVisits } from "@/lib/insurance/server";
 import { SUBMIT_BY, type SubmitBy } from "@/lib/insurance/words";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Claim" };
@@ -21,7 +22,7 @@ export const metadata = { title: "Claim" };
 const MAIN: Partial<Record<Claim["status"], Step>> = { ready: "submitted", rejected: "corrected", denied: "corrected" };
 
 export default async function ClaimPage({ params }: { params: Promise<{ id: string }> }) {
-  const { studio, today } = await ownerInsurance();
+  const { studio, today } = await ownerInsurance(await requirePractitionerWithStudio());
   const { id } = await params;
   const page = isUuid(id) ? await loadClaim(studio.id, id) : null;
   if (!page) notFound();

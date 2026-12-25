@@ -14,7 +14,6 @@ import { inferStripeLivemode } from "@/lib/stripe/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
 const INVALID = { ok: false as const, error: refusal("invalid") };
-const owner = async () => insuranceStudio(await getCurrentPractitionerWithStudio(), "owner");
 function changed(...paths: string[]) {
   for (const p of ["/insurance/claims", "/insurance/month-end", ...paths]) revalidatePath(p);
   revalidatePath("/insurance/claims/[id]", "page");
@@ -29,7 +28,9 @@ async function prepare(studioId: string, visit: { id: string; service_id: string
 }
 
 export async function prepareClaimAction(input: { visit: string; day: string; caseId: string; request: string }): Promise<Outcome<{ claim: string }>> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.visit) || !isUuid(input.caseId) || !isUuid(input.request) || !isDay(input.day)) return INVALID;
   const [visit] = await loadVisits(studio.id, { from: input.day, to: input.day, visit: input.visit });
@@ -42,7 +43,9 @@ export async function prepareClaimAction(input: { visit: string; day: string; ca
 
 const MOST = 100;
 export async function prepareClaimsAction(input: { from: string; to: string }): Promise<Outcome<{ made: number; left: number }>> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isDay(input.from) || !isDay(input.to) || input.to < input.from || addDays(input.from, 400) < input.to) return INVALID;
   const visits = await loadUnclaimed(studio.id, input, []);
@@ -58,7 +61,9 @@ export async function prepareClaimsAction(input: { from: string; to: string }): 
 
 export type ClaimEdit = { lines: ClaimLine[]; charge: number | null; expected: number | null };
 export async function editClaimAction(input: { id: string; revision: number; request: string; edit: ClaimEdit }): Promise<Outcome> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.id) || !isUuid(input.request) || !whole(input.edit.charge) || !whole(input.edit.expected) || input.edit.charge === null) return INVALID;
   const lines = input.edit.lines.map((l) => Object.fromEntries(Object.entries(l).map(([k, v]) => [k, String(v).trim()]).filter(([, v]) => v !== ""))).filter((l) => Object.keys(l).length > 0);
@@ -69,7 +74,9 @@ export async function editClaimAction(input: { id: string; revision: number; req
 
 export type StepInput = { id: string; revision: number; request: string; step: Step; reason?: string; on?: string; by?: string; reference?: string; share?: number | null };
 export async function claimStepAction(input: StepInput): Promise<Outcome<{ claim: string }>> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.id) || !isUuid(input.request) || !Object.values(STEPS).some((s) => s.includes(input.step)) || !whole(input.share ?? null)) return INVALID;
   if (input.step === "submitted" && (!isDay(input.on) || !input.by || !(input.by in SUBMIT_BY))) return INVALID;
@@ -82,7 +89,9 @@ export async function claimStepAction(input: StepInput): Promise<Outcome<{ claim
 
 export type PaymentInput = { claim: string; id: string; on: string; reference: string; paid: number | null; writtenOff: number | null; share: number | null };
 export async function recordInsurancePaymentAction(input: PaymentInput): Promise<Outcome<{ credit: number }>> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.claim) || !isUuid(input.id) || !isDay(input.on) || ![input.paid, input.writtenOff, input.share].every(whole)) return INVALID;
   if (input.reference.trim() === "") return { ok: false, error: "Enter the payment or statement number, so the same payment is never recorded twice." };
@@ -96,7 +105,9 @@ export async function recordInsurancePaymentAction(input: PaymentInput): Promise
   return { ok: true, credit: Number(r.row.credit ?? 0) };
 }
 export async function takeBackPaymentAction(id: string, reason: string): Promise<Outcome> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(id)) return INVALID;
   const r = await command((db) => db.rpc("insurance_reverse_payment", { p_studio_id: studio.id, p_payment_id: id, p_reason: reason }));
@@ -104,7 +115,9 @@ export async function takeBackPaymentAction(id: string, reason: string): Promise
   return r.ok ? { ok: true } : r;
 }
 export async function reviewCreditAction(id: string, note: string): Promise<Outcome> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(id)) return INVALID;
   const r = await command((db) => db.rpc("insurance_review_credit", { p_studio_id: studio.id, p_payment_id: id, p_note: note }));
@@ -113,7 +126,9 @@ export async function reviewCreditAction(id: string, note: string): Promise<Outc
 }
 
 export async function makeListAction(input: { id: string; claims: string[]; from: string; to: string; payer: string }): Promise<Outcome> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.id) || input.claims.length === 0 || input.claims.length > 1000 || !input.claims.every(isUuid) || !isDay(input.from) || !isDay(input.to) || (input.payer !== "" && !isUuid(input.payer))) return INVALID;
   const r = await command((db) => db.rpc("insurance_make_batch", { p_studio_id: studio.id, p_id: input.id, p_claims: input.claims, p_data: { from: input.from, to: input.to, payer_id: input.payer } }));
@@ -121,7 +136,9 @@ export async function makeListAction(input: { id: string; claims: string[]; from
   return r.ok ? { ok: true } : r;
 }
 export async function listSentAction(input: { id: string; request: string; on: string; by: string; reference: string }): Promise<Outcome> {
-  const studio = await owner();
+  const who = await getCurrentPractitionerWithStudio();
+  if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };
+  const studio = await insuranceStudio(who, "owner");
   if ("error" in studio) return { ok: false, error: studio.error };
   if (!isUuid(input.id) || !isUuid(input.request) || !isDay(input.on) || !(input.by in SUBMIT_BY)) return INVALID;
   const r = await command((db) => db.rpc("insurance_batch_sent", { p_studio_id: studio.id, p_id: input.id, p_request_id: input.request, p_data: { on: input.on, by: input.by, reference: input.reference.slice(0, 120) } }));

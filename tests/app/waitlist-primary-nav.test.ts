@@ -229,7 +229,7 @@ describe("the gate runs WITH the shell's other reads, not ahead of them, and is 
   const layout = readFileSync("app/(app)/layout.tsx", "utf8");
   it("it is inside the support-reads Promise.all, under its own span", () => {
     expect(layout).toMatch(
-      /const \[unreadPersisted, overdueDisinfectantCount, showWaitlist, access\] = await timed\(\s*"shell\.support-reads",\s*\(\) =>\s*Promise\.all\(\[[\s\S]*?timed\("shell\.waitlist-nav", \(\) =>\s*showWaitlistInPrimaryNav\(/,
+      /const \[unreadPersisted, overdueDisinfectantCount, showWaitlist, access, insurance\] = await timed\(\s*"shell\.support-reads",\s*\(\) =>\s*Promise\.all\(\[[\s\S]*?timed\("shell\.waitlist-nav", \(\) =>\s*showWaitlistInPrimaryNav\(/,
     );
   });
   it("the span is declared in the closed list of telemetry names", () => {

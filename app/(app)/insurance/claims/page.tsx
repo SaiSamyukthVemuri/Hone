@@ -13,6 +13,7 @@ import { moneyLabel } from "@/lib/insurance/input";
 import { loadClientNames } from "@/lib/insurance/names";
 import { ownerInsurance } from "@/lib/insurance/page";
 import { addDays } from "@/lib/insurance/status";
+import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Claims" };
@@ -40,7 +41,7 @@ function next(c: ClaimWithMoney): string {
 }
 
 export default async function ClaimsPage({ searchParams }: { searchParams: Promise<{ show?: string }> }) {
-  const { studio, today } = await ownerInsurance();
+  const { studio, today } = await ownerInsurance(await requirePractitionerWithStudio());
   const asked = (await searchParams).show ?? "";
   const show: Show = asked in SHOW ? (asked as Show) : "you";
   const claims = await loadClaims(studio.id, { from: addDays(today, -KEEP_DAYS), to: today });

@@ -40,7 +40,7 @@ const refuse = (code: string): SplitActionResult => ({ ok: false, code, note: co
 export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null }> {
   const who = await owner();
   if (!who || !UUID.test(appointmentId)) return { enabled: false, state: null };
-  const enabled = await splitPaymentsEnabled(who.studioId);
+  const enabled = await splitPaymentsEnabled(who.studioId, appointmentId);
   const load = await loadVisitLedger(who.studioId, appointmentId);
   const state = load.ok ? { ledger: load.ledger, balance: visitBalance(load.ledger) } : null;
   if (!enabled && !state?.ledger.bill) return { enabled: false, state: null };
@@ -157,7 +157,7 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || cents === null) return splitFail(who.studioId, appointmentId, "invalid_input");
-  const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
+  const splitSwitch = await readSplitPaymentsSwitch(who.studioId, appointmentId);
   if (splitSwitch !== "on") return splitFail(who.studioId, appointmentId, splitSwitch === "off" ? "split_payments_off" : "unavailable");
 
   const load = await loadVisitLedger(who.studioId, appointmentId);
@@ -229,7 +229,7 @@ export async function runSplitCardPaymentAction(formData: FormData): Promise<Spl
   if (row.data.status === "failed") return { outcome: "failed", message: "The card was not charged.", state: await after() };
 
   if (row.data.status !== "pending_stripe") {
-    const splitSwitch = await readSplitPaymentsSwitch(who.studioId);
+    const splitSwitch = await readSplitPaymentsSwitch(who.studioId, appointmentId);
     if (splitSwitch === "off") return { outcome: "failed", message: commandNote("split_payments_off").message, state: await after() };
     // Constraint: nothing was sent yet, so checkout keeps asking instead of dropping a prepared charge.
     if (splitSwitch === "unknown") return { outcome: "unknown", state: await after() };

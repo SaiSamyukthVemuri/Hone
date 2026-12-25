@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 import { draftStatement, openBook, statementLines, type Source } from "@/lib/commissions/book";
-import { adminQuery, asUser, closePool } from "./helpers/harness";
+import { adminQuery, adminTx, asUser, closePool } from "./helpers/harness";
 import { act, call, claimRow, copay, insure, LINES, on, pay, position, prepare, raw, save, sent, studio, studios, today, visit, type Studio } from "./helpers/insurance";
 
 vi.mock("server-only", () => ({}));
@@ -240,5 +241,32 @@ describe("who can use it", () => {
     const c = await sent(ca, await visit(ca, on(-16)), caCase), id = randomUUID();
     await pay(ca, c, { paid: 100, id });
     await expect(adminQuery(`update public.insurance_payments set paid_minor = 5, posted_minor = 5 where id = $1`, [id])).rejects.toThrow(/never edited/);
+  });
+});
+
+describe("0671: undo", () => {
+  const inTransaction = (path: string) => readFileSync(path, "utf8").replace(/^(begin|commit);$/gm, "");
+  const NOW = `select (select count(*)::int from pg_proc p where p.pronamespace = 'public'::regnamespace and p.proname like 'insurance%') as commands,
+    (select count(*)::int from pg_tables where schemaname = 'public' and tablename like 'insurance%') as tables,
+    (select count(*)::int from pg_trigger where tgname = 'visit_bills_keep_insurance') as triggers,
+    md5(pg_get_functiondef('public.ensure_visit_bill(uuid,uuid,integer,text,boolean)'::regprocedure)) as opens, md5(pg_get_functiondef('public.visit_takes_bill_payments(uuid,uuid)'::regprocedure)) as takes`;
+  it("refuses while claims exist, keeps every recorded payment when told to go on, and applies again to the same state", async () => {
+    const undone = new Error("undone");
+    await expect(adminTx(async (q) => {
+      const before = (await q(NOW)).rows[0], money = `select count(*)::int as n, coalesce(sum(amount_cents), 0)::int as cents from public.visit_external_payments`;
+      const paid = (await q(money)).rows[0];
+      expect(paid.n).toBeGreaterThan(0);
+      await q("savepoint a");
+      await expect(q(inTransaction("supabase/rollbacks/0671_insurance_claims.down.sql"))).rejects.toThrow(/insurance claims exist/);
+      await q("rollback to savepoint a");
+      await q("set local hone.insurance_rollback_confirmed = 'yes'");
+      await q(inTransaction("supabase/rollbacks/0671_insurance_claims.down.sql"));
+      expect((await q(NOW)).rows[0]).toMatchObject({ tables: 9, triggers: 0 });
+      expect((await q(money)).rows[0]).toEqual(paid);
+      expect((await q(`select prosrc like '%platform_rollout_enabled_for(''split_payments''%' as old from pg_proc where proname = 'ensure_visit_bill'`)).rows).toEqual([{ old: true }]);
+      await q(inTransaction("supabase/migrations/0671_insurance_claims.sql"));
+      expect((await q(NOW)).rows[0]).toEqual(before);
+      throw undone;
+    })).rejects.toBe(undone);
   });
 });

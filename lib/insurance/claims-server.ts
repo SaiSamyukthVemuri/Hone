@@ -73,6 +73,11 @@ export async function loadClaims(studioId: string, f: ClaimFilter): Promise<Clai
   return withMoney(db, studioId, all);
 }
 
+export async function loadVisitClaims(studioId: string, visitId: string): Promise<ClaimWithMoney[]> {
+  const db = await createClient();
+  return withMoney(db, studioId, rows<Claim>(await db.from("insurance_claims").select(CLAIM).eq("studio_id", studioId).eq("appointment_id", visitId).neq("status", "corrected").order("number"), "claims"));
+}
+
 export type ClaimPage = { claim: ClaimWithMoney; versions: Claim[]; others: Claim[]; events: ClaimEvent[] };
 export async function loadClaim(studioId: string, id: string): Promise<ClaimPage | null> {
   const db = await createClient();
@@ -87,7 +92,7 @@ export async function loadClaim(studioId: string, id: string): Promise<ClaimPage
   return { claim, versions: all.filter((c) => c.root_id === found.root_id), others: all.filter((c) => c.root_id !== found.root_id && c.status !== "corrected"), events: rows<ClaimEvent>(events, "claim history") };
 }
 
-// Finished insured visits that have no claim yet.
+// Constraint: only finished insured visits without a claim.
 export async function loadUnclaimed(studioId: string, f: ClaimFilter, claims: readonly Claim[]): Promise<VisitWithStatus[]> {
   const claimed = new Set(claims.map((c) => c.appointment_id));
   return (await loadVisits(studioId, { from: f.from, to: f.to, client: f.client ?? undefined }))
@@ -99,7 +104,7 @@ export async function loadBatches(studioId: string): Promise<Batch[]> {
   const db = await createClient();
   return rows<Batch>(await db.from("insurance_batches").select("id, from_day, to_day, payer_id, created_at, submitted_on, submitted_by, reference").eq("studio_id", studioId).order("created_at", { ascending: false }).limit(24), "month-end lists");
 }
-export async function loadBatchClaims(studioId: string, batchId: string): Promise<Claim[]> {
+export async function loadBatchClaims(studioId: string, batchId: string): Promise<ClaimWithMoney[]> {
   const db = await createClient();
-  return rows<Claim>(await db.from("insurance_claims").select(CLAIM).eq("studio_id", studioId).eq("batch_id", batchId).order("number").limit(PAGE), "claims");
+  return withMoney(db, studioId, rows<Claim>(await db.from("insurance_claims").select(CLAIM).eq("studio_id", studioId).eq("batch_id", batchId).order("number").limit(PAGE), "claims"));
 }
