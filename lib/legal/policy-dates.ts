@@ -1,5 +1,5 @@
 // Constraint: saved with each acceptance; "draft-" is unpublished. scripts/set-policy-publish-day.mjs sets it.
-export const POLICY_PUBLISHED_ON: string = "draft-2026-12-25";
+export const POLICY_PUBLISHED_ON: string = "draft-2026-12-26";
 
 export const PREVIOUS_POLICY_DATE = "November 22, 2026";
 export const PREVIOUS_POLICY_PATHS = { terms: "/terms/2026-11-22", privacy: "/privacy/2026-11-22" } as const;
