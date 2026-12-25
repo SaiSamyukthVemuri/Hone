@@ -184,6 +184,35 @@ describe("Hone's own payment records become commission", () => {
     const entries = openBook((await read(t.ownerUser, t))!).entries;
     expect(entries.map((e) => [e.on, e.amount]).sort()).toEqual([["2026-03-10", 4000], ["2026-04-02", -4000], ["2026-04-02", 3200]]);
   });
+  // Needs 0622: the owner corrects a first payment, and the new row keeps the day the money came in.
+  const correct = async (t: Studio, v: string, from: string, amount: number, came: string, at: string) => {
+    const id = randomUUID();
+    await raw(`update public.appointment_settlements set superseded_at = $3::timestamptz, superseded_by_settlement_id = $2 where id = $1`, [from, id, at]);
+    await raw(`insert into public.appointment_settlements (id, studio_id, appointment_id, method, amount_cents, currency, recorded_by_practitioner_id, recorded_at, received_at, supersedes_id, supersede_reason) values ($1,$2,$3,'paid_cash',$4,'cad',$5,$6::timestamptz,$7::timestamptz,$8,'typed wrong')`, [id, t.id, v, amount, t.owner, at, came, from]);
+    return id;
+  };
+  it("counts a corrected first payment on the day the money came in, so a rate with steps is right", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, ALL({ type: "tiers", tiers: [{ from_cents: 0, bps: 2700 }, { from_cents: 50000, bps: 4500 }] }));
+    const v = await visit(t, t.dov, "2026-03-10"), came = "2026-03-10T16:00:00Z";
+    const typed = await recorded(t, v, 100, came);
+    await recorded(t, await visit(t, t.dov, "2026-03-20"), 10000, "2026-03-20T16:00:00Z");
+    const once = await correct(t, v, typed, 40000, came, "2026-04-02T15:00:00Z");
+    await correct(t, v, once, 50000, came, "2026-04-03T15:00:00Z");
+    expect(openBook((await read(t.ownerUser, t))!).entries.map((e) => [e.on, e.amount])).toEqual([["2026-03-10", 13500], ["2026-03-20", 4500]]);
+  });
+  it("leaves a closed statement alone when a first payment is corrected later, and puts the difference in the next one", async () => {
+    const t = await studio();
+    await enable(t);
+    await agree(t, t.dov, PCT(4000));
+    const v = await visit(t, t.dov, "2026-03-10"), came = "2026-03-10T16:00:00Z", typed = await recorded(t, v, 10000, came);
+    expect((await finalize(t, t.dov, "2026-03-31")).result).toBe("finalized");
+    await correct(t, v, typed, 8000, came, "2026-04-02T15:00:00Z");
+    const { entries } = openBook((await read(t.ownerUser, t))!);
+    expect(entries.filter((e) => e.statement).map((e) => [e.on, e.amount])).toEqual([["2026-03-10", 4000]]);
+    expect(entries.filter((e) => !e.statement).map((e) => [e.on, e.amount]).sort()).toEqual([["2026-04-01", -4000], ["2026-04-01", 3200]]);
+  });
   it("takes the tax share from the bill a payment was taken on, after a mistyped first payment was corrected", async () => {
     // Needs 0622, which adds the balance bill of a part-paid visit.
     const t = await studio();
