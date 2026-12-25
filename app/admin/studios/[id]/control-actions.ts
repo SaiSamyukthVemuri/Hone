@@ -24,7 +24,7 @@ const done = (message: string): ControlState => { revalidatePath("/admin", "layo
 const by = () => new Date().toISOString();
 
 // Security: every control passes here: the administrator first, then reason, typed name and recent sign-in.
-async function start(form: FormData, action: string, needs: { identity: boolean; name: boolean }): Promise<{ stop: ControlState; go?: undefined } | { go: Start; stop?: undefined }> {
+async function start(form: FormData, action: string, needs: { identity: boolean; name: boolean; reason?: false }): Promise<{ stop: ControlState; go?: undefined } | { go: Start; stop?: undefined }> {
   const studioId = text(form, "studio");
   const operator = await commercialOperator(action, studioId || null);
   let name: string | null = null;
@@ -39,7 +39,7 @@ async function start(form: FormData, action: string, needs: { identity: boolean;
   }
   if (name === null) return { stop: wrong(CHANGED) };
   const reason = text(form, "reason");
-  if (reason.length < 1 || reason.length > 500) return { stop: wrong("Write down why, in 500 characters at most.", "reason") };
+  if (needs.reason !== false && (reason.length < 1 || reason.length > 500)) return { stop: wrong("Write down why, in 500 characters at most.", "reason") };
   if (needs.name && text(form, "name") !== name.trim()) return { stop: wrong("Type the name exactly as it is written.", "name") };
   if (needs.identity && !(await signedInRecently())) {
     await logAdminAction({ actorUserId: operator.id, actorEmail: operator.email, action, targetType: "studio", targetId: studioId, outcome: "blocked", metadata: { reason: "sign_in_not_recent" } });
@@ -79,12 +79,23 @@ export async function closeStudioAction(_before: ControlState, form: FormData): 
   // Constraint: the email says what happened to billing, so it is written after the answer of Stripe.
   const told = kind === "suspended" ? " " + (await tellOwner(go.operator, {
     kind: "access_suspended", closure: String(answer.closure), studioId: go.studioId, studioName: go.name,
-    billing: billing === "none" ? "none" : paused ? "paused" : billing === "continue" || pause === "refused" ? "runs" : "unknown",
   })) : "";
   if (!pause) return done(said + told);
   if (paused) return done(said + " Billing is paused." + told);
   revalidatePath("/admin", "layout");
   return wrong(`${said} Billing is not paused yet. ${PAUSE[pause]}${told}`);
+}
+
+// Constraint: a request that stopped after the suspension left no email. The database refuses a second one.
+export async function tellOwnerAction(_before: ControlState, form: FormData): Promise<ControlState> {
+  const { go, stop } = await start(form, "studio_access_notice_queued", { identity: false, name: false, reason: false });
+  if (!go) return stop;
+  const closure = text(form, "closure");
+  if (go.sample || !STUDIO_ID_SHAPE.test(closure)) return wrong(CHANGED);
+  const { data, error } = await go.operator.admin.from("hone_studio_closures").select("id").eq("id", closure).eq("studio_id", go.studioId).eq("kind", "suspended").is("ended_at", null).maybeSingle();
+  if (error) return wrong(FAILED);
+  if (!data) return wrong(CHANGED);
+  return done(await tellOwner(go.operator, { kind: "access_suspended", closure, studioId: go.studioId, studioName: go.name }));
 }
 
 const REOPEN: Record<string, string> = {
@@ -107,8 +118,7 @@ export async function reopenStudioAction(_before: ControlState, form: FormData):
   if (!STUDIO_ID_SHAPE.test(closure)) return wrong(CHANGED);
   const { status } = await runCommand(go.operator, "reopen_studio_access", { p_closure: closure, p_reason: go.reason }, { action: "studio_reinstated", id: go.studioId });
   if (status === "reopened") {
-    const { data: pause, error } = await go.operator.admin.from("hone_billing_pauses").select("state").eq("studio_id", go.studioId).in("state", ["asked", "paused", "resuming"]).maybeSingle();
-    return done(said + " " + (await tellOwner(go.operator, { kind: "access_reopened", closure, studioId: go.studioId, studioName: go.name, billing: error ? "unknown" : pause?.state === "paused" ? "paused" : "none" })));
+    return done(said + " " + (await tellOwner(go.operator, { kind: "access_reopened", closure, studioId: go.studioId, studioName: go.name })));
   }
   return wrong(REOPEN[status] ?? FAILED);
 }

@@ -171,7 +171,7 @@ const DECISIONS: Record<string, Decision[]> = {
   }],
   buildStudioAccessEmail: (["access_suspended", "access_reopened"] as const).map((kind) => ({
     kind: "SUPERSEDES" as const, why: "One per closing and one per way back (0637's unique index); the newest says whether the studio is open. Staff-facing; takes no client data.",
-    build: (s: string) => buildStudioAccessEmail({ kind, studioId: "11111111-1111-4111-8111-111111111111", studioName: s, billing: "runs", origin: "https://hone.care" }),
+    build: (s: string) => buildStudioAccessEmail({ kind, studioId: "11111111-1111-4111-8111-111111111111", studioName: s, billing: { state: "runs", endsAt: null, owes: false }, origin: "https://hone.care" }),
   })),
   buildStudioInvitationEmail: [{
     kind: "SUPERSEDES", why: "One open offer per studio; a changed offer closes the older one, and every copy opens the same activation page, which shows the newest agreement. The subject is the owner of Hone's own wording. Staff-facing; takes no client data.",

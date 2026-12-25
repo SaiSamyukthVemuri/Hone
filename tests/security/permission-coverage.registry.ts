@@ -710,6 +710,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
   "app/admin/studios/[id]/control-actions.ts": {
     closeStudioAction: "not_staff(platform_admin)",
+    tellOwnerAction: "not_staff(platform_admin)",
     reopenStudioAction: "not_staff(platform_admin)",
     removeMemberAction: "not_staff(platform_admin)",
     pauseBillingAction: "not_staff(platform_admin)",

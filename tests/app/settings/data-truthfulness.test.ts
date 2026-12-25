@@ -180,6 +180,7 @@ describe("#8 — the Terms describe the Hone subscription (statements pinned in 
       "lib/admin/studio-sample.ts",
       "lib/admin/studios.ts",
       "lib/commercial/access-ending.ts",
+      "lib/commercial/access-notice.ts",
       "lib/commercial/agreement.ts",
       "lib/commercial/new-offer.ts",
       "lib/commercial/offer-price.ts",

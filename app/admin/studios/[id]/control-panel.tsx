@@ -8,7 +8,7 @@ import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { countText } from "@/lib/admin/business/format";
 import type { ControlKey, StudioPage } from "@/lib/admin/studio-page";
 import {
-  closeStudioAction, decideDeletionAction, pauseBillingAction, removeMemberAction, reopenStudioAction, requestDeletionAction, resumeBillingAction, type ControlState,
+  closeStudioAction, decideDeletionAction, pauseBillingAction, removeMemberAction, reopenStudioAction, requestDeletionAction, resumeBillingAction, tellOwnerAction, type ControlState,
 } from "./control-actions";
 
 type Action = (before: ControlState, form: FormData) => Promise<ControlState>;
@@ -122,10 +122,23 @@ function Close({ kind, ...props }: Props & { kind: "suspended" | "archived" }) {
   );
 }
 
+function TellOwner({ page, act }: Props) {
+  const [state, run, pending] = useActionState<ControlState, FormData>(act(tellOwnerAction), null);
+  return (
+    <form action={run} className="mb-4 grid justify-items-start gap-2 rounded-md bg-warning-surface px-3.5 py-3 text-sm leading-6 text-warning-fg">
+      <input type="hidden" name="studio" value={page.id} /><input type="hidden" name="closure" value={page.closure!.id} />
+      <p><strong>The owner has no email about the suspension.</strong> Something stopped before it was written.</p>
+      <Said state={state} />
+      <button type="submit" disabled={pending} className={cx(actionClass("light"), "disabled:opacity-60")}>{pending ? "Sending…" : "Send the email"}</button>
+    </form>
+  );
+}
+
 function Closed(props: Props) {
   const closure = props.page.closure!;
   return (
     <Shell tag={closure.kind === "archived" ? "Archived" : "Suspended"} title={`Open ${props.page.name} again?`}>
+      {closure.told ? null : <TellOwner {...props} />}
       <dl className="m-0 pb-4">
         <Consequence title="Since">{day(closure.at)}, by {closure.by}. {closure.reason}</Consequence>
         <Consequence title="Team access">Give it back to {countText(props.page.team.length, "person", "people")}. They sign in again.</Consequence>

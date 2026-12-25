@@ -1,4 +1,5 @@
 import "server-only";
+import { readSubscriptions } from "@/lib/admin/console-reads";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { FROM_ADDRESS, getResendTransport } from "@/lib/email/client";
 import { deliverStudioMessage, studioMailDeps } from "@/lib/email/send-studio-invitation";
@@ -7,12 +8,27 @@ import { buildStudioAccessEmail, type AccessBilling, type AccessNoticeKind } fro
 import { subscriptionTestInboxAllowed } from "@/lib/subscriptions/plans";
 import { runCommand, type Operator } from "./server";
 
-export type AccessNotice = { kind: AccessNoticeKind; closure: string; studioId: string; studioName: string; billing: AccessBilling };
+export type AccessNotice = { kind: AccessNoticeKind; closure: string; studioId: string; studioName: string };
+
+// Constraint: read when the email is written, so it says what is true then and not what somebody asked for.
+export async function readAccessBilling(admin: Operator["admin"], studioId: string): Promise<AccessBilling> {
+  const [subs, { data: pause, error }] = await Promise.all([
+    readSubscriptions(admin, studioId),
+    admin.from("hone_billing_pauses").select("state").eq("studio_id", studioId).in("state", ["asked", "paused", "resuming"]).maybeSingle(),
+  ]);
+  const sub = subs?.[0];
+  if (!subs || error) return { state: "unknown", endsAt: null, owes: Boolean(sub?.unpaidSince && !sub.writtenOff) };
+  if (!sub || sub.canceledAt) return { state: "none", endsAt: null, owes: false };
+  const over = sub.cancelAt !== null && Date.parse(sub.cancelAt) <= Date.now();
+  const ending = over || (sub.pending === "cancel" && !sub.cancelAt);
+  const state = ending ? "unknown" : !pause ? "runs" : pause.state === "paused" ? "paused" : "unknown";
+  return { state, endsAt: over ? null : sub.cancelAt, owes: sub.unpaidSince !== null && !sub.writtenOff };
+}
 
 // Security: outside the live site every such email says [Test] and only the approved inbox gets one.
 export async function tellOwner(operator: Operator, notice: AccessNotice): Promise<string> {
   const origin = getRequiredAppOrigin();
-  const { subject, html, text } = buildStudioAccessEmail({ ...notice, origin });
+  const { subject, html, text } = buildStudioAccessEmail({ ...notice, origin, billing: await readAccessBilling(operator.admin, notice.studioId) });
   const live = origin.replace(/\/+$/, "") === WELCOME_PRODUCTION_ORIGIN;
   const answer = await runCommand(operator, "queue_studio_access_notice", {
     p_closure: notice.closure, p_kind: notice.kind, p_message: { from: FROM_ADDRESS, subject: (live ? "" : "[Test] ") + subject, html, text },

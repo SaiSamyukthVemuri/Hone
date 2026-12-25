@@ -4,15 +4,22 @@ import { escapeHtml } from "@/lib/email/escape-html";
 import { EMAIL, emailButton, emailFooterText, emailPage, emailRow, emailTable } from "./frame";
 
 export type AccessNoticeKind = "access_suspended" | "access_reopened";
-export type AccessBilling = "none" | "paused" | "runs" | "unknown";
+export type AccessBilling = { state: "none" | "paused" | "runs" | "unknown"; endsAt: string | null; owes: boolean };
 export type StudioAccessParams = { kind: AccessNoticeKind; studioId: string; studioName: string; billing: AccessBilling; origin: string };
 
-const SUSPENDED_BILLING: Record<AccessBilling, string | null> = {
-  none: null,
-  paused: "Your subscription is paused. We charge nothing until we resume it.",
-  runs: "Your subscription is not paused, so it renews as usual. Write to us if you have a question about it.",
-  unknown: "Write to us if you have a question about your subscription.",
-};
+const day = (iso: string) => new Date(iso).toLocaleDateString("en-US", { timeZone: "America/Toronto", dateStyle: "long" });
+
+// Constraint: Stripe still collects an invoice from before a pause, so a pause never reads as nothing to pay.
+function billingText({ state, endsAt, owes }: AccessBilling, suspended: boolean): string | null {
+  if (state === "none" || (!suspended && state !== "paused")) return null;
+  const ends = endsAt ? `It ends on ${day(endsAt)}.` : null;
+  return [
+    ...(state === "paused" ? [`Your subscription is ${suspended ? "" : "still "}paused. We make no new charges until we resume it.`, ends]
+      : state === "runs" ? [ends ? `Your subscription is not paused. ${ends}` : "Your subscription is not paused, so it renews as usual."] : []),
+    owes ? "You have an unpaid invoice. It is still owed, and we can still collect it." : null,
+    suspended && state !== "paused" ? "Write to us if you have a question about your subscription." : null,
+  ].filter(Boolean).join(" ");
+}
 
 export function buildStudioAccessEmail(params: StudioAccessParams): { subject: string; html: string; text: string } {
   const origin = params.origin.replace(/\/+$/, "");
@@ -22,7 +29,7 @@ export function buildStudioAccessEmail(params: StudioAccessParams): { subject: s
   const lede = suspended
     ? `We suspended access to ${params.studioName}. For now, you and your team cannot sign in to this studio.`
     : `${params.studioName} is open again. You and the team members who had access can sign in.`;
-  const billing = suspended ? SUSPENDED_BILLING[params.billing] : params.billing === "paused" ? "Your subscription is still paused. We charge nothing until we resume it." : null;
+  const billing = billingText(params.billing, suspended);
   const facts = [
     ...(suspended ? [
       { label: "What stays", value: "Your client records, charts, booked visits and settings. We delete nothing." },

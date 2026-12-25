@@ -28,7 +28,7 @@ async function read<T>(name: string, unread: string[], ask: () => Answer<T>): Pr
 const INVOICE = { paid: "Paid", open: "Not paid yet", uncollectible: "Given up by Stripe", void: "Voided, nothing owed" } as const;
 const approvers = () => new Set(parseAdminEmails(process.env.ADMIN_EMAILS)).size;
 
-type ClosureRow = { id: string; kind: Closure["kind"]; billing: Closure["billing"]; reason: string; started_at: string; started_by_email: string; hone_studio_closure_members: { member_id: string }[] };
+type ClosureRow = { id: string; kind: Closure["kind"]; billing: Closure["billing"]; reason: string; started_at: string; started_by_email: string; hone_studio_closure_members: { member_id: string }[]; hone_studio_messages: { kind: string }[] };
 type DeletionRow = { id: string; state: Deletion["state"]; reason: string; keep_until: string; retention_note: string; requested_at: string; requested_by: string; requested_by_email: string };
 type ImpactRow = { team: number; appointments: number; reminders: number; clients: number; charts: number; unpaid_invoices: number; subscription_runs: boolean };
 
@@ -45,7 +45,7 @@ export async function loadStudioPage(id: string): Promise<StudioPage | null> {
     loadOverview(),
     loadStudioCommercial(id),
     read("studio", unread, () => admin.from("studios").select("timezone").eq("id", id).maybeSingle()),
-    read("suspension", unread, () => admin.from("hone_studio_closures").select("id, kind, billing, reason, started_at, started_by_email, hone_studio_closure_members(member_id)").eq("studio_id", id).is("ended_at", null).maybeSingle() as unknown as Answer<ClosureRow | null>),
+    read("suspension", unread, () => admin.from("hone_studio_closures").select("id, kind, billing, reason, started_at, started_by_email, hone_studio_closure_members(member_id), hone_studio_messages(kind)").eq("studio_id", id).is("ended_at", null).maybeSingle() as unknown as Answer<ClosureRow | null>),
     read("billing pause", unread, () => admin.from("hone_billing_pauses").select("state, reason, asked_at").eq("studio_id", id).in("state", ["asked", "paused", "resuming"]).maybeSingle() as unknown as Answer<{ state: Pause["state"]; reason: string; asked_at: string } | null>),
     read("deletion request", unread, () => admin.from("hone_studio_deletion_requests").select("id, state, reason, keep_until, retention_note, requested_at, requested_by, requested_by_email").eq("studio_id", id).in("state", ["requested", "approved"]).maybeSingle() as unknown as Answer<DeletionRow | null>),
     read("what a decision touches", unread, () => admin.rpc("hone_studio_impact", { p_studio: id }) as unknown as Answer<ImpactRow | null>),
@@ -72,7 +72,7 @@ export async function loadStudioPage(id: string): Promise<StudioPage | null> {
   const plan = running?.plan ?? agreement?.plan ?? null;
   const limits = running ? { p: PLANS[running.plan].practitionerLimit, r: PLANS[running.plan].receptionistLimit } : agreement ? { p: agreement.practitioners, r: agreement.receptionists } : { p: null, r: null };
   const pause = pauseRow ? { state: pauseRow.state, reason: pauseRow.reason, at: pauseRow.asked_at } : null;
-  const closure = closureRow ? { id: closureRow.id, kind: closureRow.kind, billing: closureRow.billing, reason: closureRow.reason, at: closureRow.started_at, by: closureRow.started_by_email } : null;
+  const closure = closureRow ? { id: closureRow.id, kind: closureRow.kind, billing: closureRow.billing, reason: closureRow.reason, at: closureRow.started_at, by: closureRow.started_by_email, told: closureRow.kind === "archived" || (closureRow.hone_studio_messages ?? []).some((m) => m.kind === "access_suspended") } : null;
   const rate: Fact = record.subscription === "unknown" ? { value: "Unknown", note: "Could not be read", tone: "bad" }
     : running ? { value: (rateRow?.price_minor != null ? moneyText(Number(rateRow.price_minor)) : planAmountLabel(running.plan).replace(" USD", "")) + " / mo", note: `${PLANS[running.plan].label} plan in USD` } : { value: "$0", note: sub ? "Subscription ended" : record.kind.label };
   const renewal: Fact = !running ? { value: "None", note: record.lifecycle.stopsAt ? `Free access ends ${shortDay(dayOf(record.lifecycle.stopsAt))}` : "Nothing to renew" }

@@ -25,7 +25,7 @@ export type Fact = { value: string; note: string; tone?: InkTone };
 export type Seats = { used: number; limit: number | null };
 export type TeamMember = { id: string; kind: "practitioner" | "receptionist"; role: StudioRole; name: string; email: string | null };
 export type Impact = { team: number; appointments: number; reminders: number; clients: number; charts: number; unpaidInvoices: number; subscriptionRuns: boolean };
-export type Closure = { id: string; kind: "suspended" | "archived"; billing: "pause" | "continue" | "none"; reason: string; at: string; by: string };
+export type Closure = { id: string; kind: "suspended" | "archived"; billing: "pause" | "continue" | "none"; reason: string; at: string; by: string; told: boolean };
 export type Pause = { state: "asked" | "paused" | "resuming"; reason: string; at: string };
 export type Deletion = { id: string; state: "requested" | "approved"; reason: string; keepUntil: string; note: string; at: string; by: string; mine: boolean };
 export type Payment = { id: string; at: string; text: string; status: string };
@@ -99,7 +99,7 @@ export function sampleStudioPage(sample: Sample, id: string, approvers: number):
   const price = running?.monthlyCents ?? 0;
   const impact = sampleImpact(sample, id);
   const failed = sample.issues.receipts?.closed ? 0 : receipts.filter((r) => r.studioId === id && !sample.issues.receipts?.sent?.includes(r.id)).length;
-  const closure = state.closure ? { id: "sample-closure", ...state.closure } : null;
+  const closure = state.closure ? { id: "sample-closure", told: true, ...state.closure } : null;
   const payments = book.entries.filter((e) => e.studioId === id && e.source === "subscription").sort((a, b) => b.at.localeCompare(a.at)).slice(0, 6);
   return {
     id, name: studio.name, sample: true, now: book.now, owner: samplePerson(team.find((p) => p.role === "owner")?.id ?? id),
