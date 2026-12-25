@@ -199,7 +199,7 @@ test.describe("diabetes / thyroid subtypes through the real intake UI", () => {
     await page.getByTestId("intake-consent-agree").check();
 
     await page.getByRole("button", { name: "Submit intake" }).click();
-    await page.waitForURL("**/intake/thank-you");
+    await page.waitForURL("**/intake/thank-you*");
 
     // --- the durable record: both subtypes stored as their canonical tokens,
     // alongside the parent options that made them applicable.

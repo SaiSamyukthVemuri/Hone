@@ -136,7 +136,7 @@ for (const vpName of ["desktop", "mobile"] as const) {
         expect(lineCount, "the grid draws its slot lines").toBeGreaterThan(0);
         expect(moved, `${vp.hasTouch ? "touch" : "wheel"} scrolling moves the ${kindOfScroller}`).toBeGreaterThan(100);
         await expect(page.getByText(tg.rx).locator("visible=true").first(), `the ${tg.target} time label becomes visible`).toBeInViewport();
-        if (kind === "B6") await expect(page.getByTestId("team-day-column").first().getByText(/lunch/i), "a dormant scoped block is not drawn").toHaveCount(0);
+        if (kind === "B6") await expect(page.getByTestId("team-day-column").first().getByTestId("team-day-unenforced-block"), "a dormant scoped block says that it does not block booking").toContainText("Does not block booking");
         if (vpName === "desktop") {
           const col = present.teamDayView ? page.getByTestId("team-day-column").first() : page.locator(`[data-testid="week-day-column"][data-date="${s.day}"]`);
           const btn = col.getByRole("button", { name: /Open quick-book draft for/ });

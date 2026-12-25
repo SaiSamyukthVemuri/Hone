@@ -153,7 +153,7 @@ type Fixture = {
   serviceId: string;
 };
 async function capacityFixture(): Promise<Fixture> {
-  const seed = await seedE2eStudio();
+  const seed = await seedE2eStudio(undefined, { booking: "legacy" });
   const tz = await getStudioTimezone(seed.studioId);
   const { clientId } = await seedE2eClient(seed);
   const A = await seedE2eMember(seed);
