@@ -52,7 +52,7 @@ function Buttons({ closeHref, label, busy, pending, disabled, danger }: { closeH
   return (
     <div className="flex flex-wrap gap-3">
       <Link href={closeHref} scroll={false} className={actionClass("light")}>Cancel</Link>
-      <button type="submit" disabled={pending || disabled} className={cx(actionClass("dark", "px-5"), "min-w-48 flex-1 disabled:cursor-default disabled:bg-surface-sunken disabled:text-fg-muted", danger && !disabled && "bg-danger-fg hover:bg-danger-fg")}>{pending ? busy : label}</button>
+      <button type="submit" disabled={pending || disabled} className={cx(actionClass(danger ? "red" : "dark", "px-5"), "min-w-48 flex-1 disabled:cursor-default disabled:bg-surface-sunken disabled:text-fg-muted")}>{pending ? busy : label}</button>
     </div>
   );
 }

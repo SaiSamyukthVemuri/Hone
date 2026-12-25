@@ -1,7 +1,7 @@
 export const STUCK_PENDING_THRESHOLD_MINUTES = 60;
 
 export const MANUAL_REVIEW_NEXT_STEP =
-  "Review this PaymentIntent in the Stripe dashboard and compare it with the Hone attempt. Do NOT retry the charge or issue a refund blindly. Follow the live-payment readiness runbook (docs/16 §17) before any action. Resolve the related alert on the Ops alerts page once reconciled.";
+  "Review this PaymentIntent in the Stripe dashboard and compare it with the Hone attempt. Do NOT retry the charge or issue a refund blindly. Follow the live-payment readiness runbook (docs/16 §17) before any action. Resolve the related alert on the Operations page once reconciled.";
 
 export const PAYMENT_MANUAL_REVIEW_EVENT_PREFIXES = [
   "session_payment_",

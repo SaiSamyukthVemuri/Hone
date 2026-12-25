@@ -46,7 +46,7 @@ export function StudioView({ page, control, children }: { page: StudioPage; cont
                 <li key={key} className="flex min-h-[4.8125rem] items-center justify-between gap-4 border-t-2 border-line/70 py-2">
                   <div className="min-w-0"><h3 className="text-base font-bold leading-6">{title}</h3><p className="text-sm leading-6 text-fg-muted">{text}</p></div>
                   <Link href={key === "offer" ? here + "/offer" : `${here}?do=${key}`} scroll={false} prefetch={false} aria-current={chosen ? "true" : undefined}
-                    className={cx(actionClass(chosen ? "dark" : "light", "px-3"), "w-[8.125rem] shrink-0", key === "delete" && !chosen && "border-danger-fg/40 text-danger-fg")}>
+                    className={cx(actionClass(chosen ? "dark" : key === "delete" ? "red-outline" : "light", "px-3"), "w-[8.125rem] shrink-0")}>
                     {action}<span className="sr-only">: {title}</span>
                   </Link>
                 </li>

@@ -210,7 +210,7 @@ export function OfferWizard({ mode, title, initial, origin, zones, planPage, pay
           const index = i + first;
           const here = index === step;
           return (
-            <li key={item.key} className="min-w-0 flex-1 basis-0">
+            <li key={item.key} className={cx("min-w-0 flex-1 basis-0", here && "max-sm:grow-3")}>
               <button type="button" aria-current={here ? "step" : undefined} onClick={() => go(index)}
                 className={cx("flex min-h-[44px] w-full cursor-pointer items-end gap-3 border-b-[3px] pb-1.5 text-left text-[0.9375rem] leading-6 sm:min-h-9", FOCUS_RING,
                   here ? "border-fg font-bold" : index < step ? "border-[#0fa578]" : "border-line-strong/60 text-fg-muted hover:text-fg")}>

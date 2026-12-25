@@ -24,8 +24,13 @@ export function AdminHeader({ title, facts, actions }: { title: string; facts: R
 }
 
 const ACTION = "relative inline-flex min-h-[44px] cursor-pointer items-center justify-center gap-2.5 rounded-md text-sm font-bold sm:min-h-[2.625rem]";
-export const actionClass = (kind: "dark" | "light" = "dark", space = "px-8") =>
-  cx(ACTION, space, FOCUS_RING, "hone-transition-press", kind === "dark" ? "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active" : "border border-line bg-surface text-fg hover:border-line-strong hover:bg-surface-sunken");
+const ACTION_COLORS = {
+  dark: "bg-accent text-on-accent hover:bg-accent-hover active:bg-accent-active",
+  light: "border border-line bg-surface text-fg hover:border-line-strong hover:bg-surface-sunken",
+  red: "bg-danger-fg text-on-accent",
+  "red-outline": "border border-danger-fg/40 bg-surface text-danger-fg hover:border-danger-fg hover:bg-surface-sunken",
+} as const;
+export const actionClass = (kind: keyof typeof ACTION_COLORS = "dark", space = "px-8") => cx(ACTION, space, FOCUS_RING, "hone-transition-press", ACTION_COLORS[kind]);
 
 export function ArrowLink({ href, children, className }: { href: string; children: ReactNode; className?: string }) {
   return (

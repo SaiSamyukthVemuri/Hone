@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { actionClass, AdminHeader, FIELD, Notice, SectionHead, Tag } from "@/components/admin/kit";
+import { AdminHeader, FIELD, Notice, SectionHead, Tag } from "@/components/admin/kit";
 import { redirect } from "next/navigation";
 import { PendingButton } from "@/components/pending-button";
 import { cx } from "@/components/ui/control-base";
@@ -91,7 +91,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
               <input name="confirm" autoComplete="off" className={FIELD_CLASS} />
             </label>
           ) : null}
-          <PendingButton className={actionClass("dark")} busyLabel="Saving…">Save</PendingButton>
+          <PendingButton variant="primary" busyLabel="Saving…">Save</PendingButton>
         </form>
       </div>
       {rollout.key !== "studio_taxes" && <div className="mt-6">
@@ -101,7 +101,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
             {pilots.map((p) => (
               <li key={p.studio_id} className="flex items-center justify-between gap-3 py-2 text-sm">
                 <span>{p.studio_name} <span className="text-fg-muted">added by {p.added_by ? addedBy.get(p.added_by) ?? "unknown" : "unknown"}{p.added_at ? ` on ${p.added_at.slice(0, 10)}` : ""}</span></span>
-                <form action={actions.remove}>{keyInput}<input type="hidden" name="studioId" value={p.studio_id ?? ""} /><PendingButton className={actionClass("light", "px-4")} busyLabel="Removing…">Remove</PendingButton></form>
+                <form action={actions.remove}>{keyInput}<input type="hidden" name="studioId" value={p.studio_id ?? ""} /><PendingButton busyLabel="Removing…">Remove</PendingButton></form>
               </li>
             ))}
           </ul>
@@ -114,7 +114,7 @@ function RolloutControls({ rollout, read, studios, actions, keyInput }: { rollou
               {choices.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
           </label>
-          <PendingButton className={actionClass("light")} busyLabel="Adding…">Add</PendingButton>
+          <PendingButton busyLabel="Adding…">Add</PendingButton>
         </form>
       </div>}
     </>
