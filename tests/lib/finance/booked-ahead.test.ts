@@ -93,6 +93,12 @@ describe("next week's booked value", () => {
       none: { known: false, why: "none" }, gone: { known: false, why: "none" }, two: { known: false, why: "unclear" },
     });
   });
+  it("asks for the client's own price on the day of the visit, as the charge will", async () => {
+    h.tables.appointments = [visit("early", "2026-12-28T04:30:00Z", { client_id: "c" }), visit("late", "2026-12-28T15:00:00Z", { client_id: "c" })];
+    h.tables.client_pricing = [{ client_id: "c", service_name: "Laser", price_cents: 7500, notes: null, effective_from: "2026-12-28" }];
+    const { ahead } = await load("next");
+    expect(ahead.days.slice(0, 2).map((d) => [d.date, d.cents])).toEqual([["2026-12-27", 10000], ["2026-12-28", 7500]]);
+  });
   it("a day whose appointments all lack a price has no amount, never zero", async () => {
     h.tables.appointments = [visit("x", "2026-12-28T15:00:00Z", { service: null })];
     const { ahead } = await load("next");

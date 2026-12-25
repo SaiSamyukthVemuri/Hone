@@ -94,7 +94,7 @@ export async function ThisWeekSoFar({ studio, currency }: { studio: AheadStudio;
       <SectionLabel as="h3">This week so far</SectionLabel>
       <SoFar label="Completed" value={soFar.completed && (soFar.completed.cents === null ? "No price" : money(soFar.completed.cents))}
         note={soFar.completed && soFar.completed.withoutPrice > 0 && withoutPrice(soFar.completed.withoutPrice) + ", not in the amount"} />
-      <SoFar label="Collected" value={soFar.collected && money(soFar.collected.cents)}
+      <SoFar label="Collected for this week's visits" value={soFar.collected && money(soFar.collected.cents)}
         note={soFar.collected && soFar.collected.toCheck > 0 && (soFar.collected.toCheck === 1 ? "1 payment to check, not in the amount" : `${soFar.collected.toCheck} payments to check, not in the amount`)} />
     </div>
   );

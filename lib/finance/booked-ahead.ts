@@ -72,7 +72,7 @@ export async function loadBookedAhead(studio: StudioRef, week: AheadWeek, viewer
       return {
         id: row.id, startsAt: row.starts_at, practitionerId: row.practitioner_id, serviceName: service?.name ?? null,
         clientName: (client && clientDisplayName(client)) || "Client",
-        price: aheadPrice(service, row.duration_minutes, (row.client_id && ownOf.get(row.client_id)) || [], today),
+        price: aheadPrice(service, row.duration_minutes, (row.client_id && ownOf.get(row.client_id)) || [], localDateString(new Date(row.starts_at), tz)),
       };
     });
     return {

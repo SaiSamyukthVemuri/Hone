@@ -50,7 +50,7 @@ test("the owner sees next week by day, opens an appointment and comes back to th
   await expect(lines).toHaveCount(7);
   await expect(section.getByText("No bookings")).toHaveCount(5);
   await expect(section).not.toContainText("Priya Raman");
-  await expect(section).toContainText(/This week so far\s*Completed\s*\$120\.00 CAD\s*Collected\s*\$100\.00 CAD/);
+  await expect(section).toContainText(/This week so far\s*Completed\s*\$120\.00 CAD\s*Collected for this week's visits\s*\$100\.00 CAD/);
 
   const monday = section.getByRole("button", { name: /3 appointments, 1 without a price/ });
   await monday.focus();

@@ -55,7 +55,7 @@ describe("Booked ahead on Financials", () => {
     expect(h.load).not.toHaveBeenCalled();
   });
   it("keeps completed services and money received apart", async () => {
-    expect(words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: "cad" })))).toBe("This week so far Completed $300.00 CAD Collected $250.00 CAD 1 payment to check, not in the amount");
+    expect(words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: "cad" })))).toBe("This week so far Completed $300.00 CAD Collected for this week's visits $250.00 CAD 1 payment to check, not in the amount");
     h.soFar.mockResolvedValue({ completed: null, collected: null });
     expect(words(renderToStaticMarkup(await ThisWeekSoFar({ studio, currency: null })))).not.toContain("$");
   });

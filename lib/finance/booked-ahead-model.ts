@@ -9,8 +9,8 @@ export type AheadDay = AheadSum & { date: string; list: AheadVisit[] };
 export type Ahead = AheadSum & { week: AheadWeek; days: AheadDay[] };
 
 // Constraint: the one price rule for work ahead, the same one a charge uses: the client's own, else the service's.
-export function aheadPrice(service: AuthoritativeServiceInput, minutes: number | null, own: readonly AuthoritativeCustomPricingInput[], today: string): AheadPrice {
-  const found = resolveAuthoritativeSessionPaymentAmount({ service, appointmentDurationMinutes: minutes, customPricing: own, today });
+export function aheadPrice(service: AuthoritativeServiceInput, minutes: number | null, own: readonly AuthoritativeCustomPricingInput[], visitDay: string): AheadPrice {
+  const found = resolveAuthoritativeSessionPaymentAmount({ service, appointmentDurationMinutes: minutes, customPricing: own, today: visitDay });
   if (found.kind === "resolved") return { known: true, cents: found.amountCents };
   if (found.kind === "free") return { known: true, cents: 0 };
   return { known: false, why: found.kind === "missing_price" || found.kind === "missing_service" ? "none" : "unclear" };
