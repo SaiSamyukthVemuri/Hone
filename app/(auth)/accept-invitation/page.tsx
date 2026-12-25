@@ -97,7 +97,7 @@ export default async function AcceptInvitationPage({
   }
 
   return (
-    <Shell leave={choices?.status === "ok" && choices.choices.length === 0 ? undefined : leave} title="Join your studio">
+    <Shell leave={choices === null || (choices.status === "ok" && choices.choices.length === 0) ? undefined : leave} title="Join your studio">
         {singleChoice || legacySingle ? (
           <>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">

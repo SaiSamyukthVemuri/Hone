@@ -83,6 +83,14 @@ describe("the activation page", () => {
       expect(html).toMatch(/<a href="\/admin"[^>]*>Hone Admin<\/a>/);
     }
   });
+  it("without an invitation, offers no invitation to answer later", async () => {
+    h.offers.data = [];
+    h.invites = [];
+    h.studios = [{ studioId: T }];
+    const html = await page();
+    expect(html).toContain("There is no pending invitation");
+    expect(html).not.toContain("answer this invitation later");
+  });
   it("opened again after accepting, goes to the studio", async () => {
     h.offers.data = [offer({ status: "accepted" })];
     h.invites = [];
