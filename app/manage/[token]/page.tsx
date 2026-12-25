@@ -6,6 +6,8 @@ import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { CLIENT_PRIMARY, CLIENT_SECONDARY, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import { FREE_CONSULT_WAITLIST_ONLY_HEADLINE } from "@/lib/booking/free-consult-reschedule-policy";
 import { fetchAppointmentForManageAction } from "./actions";
@@ -36,7 +38,7 @@ export default async function ManageAppointmentPage({
       <section className="px-6 py-10 md:px-12 md:py-20 lg:px-16">
         <div className="mx-auto max-w-[640px] flex flex-col gap-6">
           {result.ok ? (
-            <>
+            <StudioClockProvider clock={studioClockTable(result.summary.studioTimezone)}>
               <StudioLinkHeader studioName={result.summary.studioDisplayName} purpose="appointment" />
               <div>
                 <h1
@@ -119,7 +121,7 @@ export default async function ManageAppointmentPage({
                 </Link>
               </div>
               )}
-            </>
+            </StudioClockProvider>
           ) : result.code === "manage_disabled" ? (
             <>
             {result.studioDisplayName && <StudioLinkHeader studioName={result.studioDisplayName} purpose="appointment" />}

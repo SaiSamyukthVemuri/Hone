@@ -22,6 +22,8 @@ import { BlockDraftScope } from "@/components/block-draft-scope";
 import { draftScope } from "@/lib/note-drafts/scope";
 import { PageStudioGuard } from "@/components/page-studio-guard";
 import { ShowArrivedData } from "@/components/show-arrived-data";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { pageStudioStatusAction } from "./page-studio-actions";
 import { switchStudioAction } from "@/app/(auth)/no-access/actions";
 import { createClient } from "@/lib/supabase/server";
@@ -80,6 +82,7 @@ export default async function AppLayout({
   );
 
   return (
+    <StudioClockProvider clock={studioClockTable(studio.timezone)}>
     <div className="min-h-screen bg-canvas text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100">
       <SkipLink />
       <BlockDraftScope scope={draftScope(practitioner.id, studio.id)} />
@@ -186,6 +189,7 @@ export default async function AppLayout({
       <SafeAnalytics />
       <ShowArrivedData />
     </div>
+    </StudioClockProvider>
   );
 }
 

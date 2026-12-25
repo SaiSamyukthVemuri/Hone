@@ -5,7 +5,6 @@ import {
   formatTimeForStudio,
   localDateString,
   localLongDate,
-  localTimeString,
   utcInstantFromLocal,
 } from "@/lib/booking/tz";
 import {
@@ -283,14 +282,14 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
 
   const confirmMove = (sameDayAck: string | null = null) => {
     if (submittingRef.current || !canConfirm) return;
-    let localTime: string;
+    let chosen: { slotStartsAt: string } | { localTime: string };
     let ack = false;
     if (mode === "available_slot") {
       if (!selected) return;
-      localTime = localTimeString(new Date(selected.start), tz);
+      chosen = { slotStartsAt: selected.start };
     } else {
       if (!DATE_RE.test(date) || !customTime || !ackOverride) return;
-      localTime = customTime;
+      chosen = { localTime: customTime };
       ack = true;
     }
     const submitMode = mode;
@@ -306,7 +305,7 @@ export default function MoveAppointmentDialog({ open, onClose, onMoved, appointm
           expectedStartsAt: appointment.startsAt,
           expectedEndsAt: appointment.endsAt,
           localDate: date,
-          localTime,
+          ...chosen,
           mode: submitMode,
           outsideAvailabilityConfirmed: ack,
           targetPractitionerId: reassignEnabled ? target : null,

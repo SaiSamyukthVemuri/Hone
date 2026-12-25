@@ -1,30 +1,15 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { formatClockLabel, type TimeFormat } from "@/lib/booking/tz";
+import { formatClockLabel, minutesNowInTz, type TimeFormat } from "@/lib/booking/tz";
 import { HOUR_END, HOUR_START, VISIBLE_MINUTES } from "./calendar-constants";
-
-function minuteOfDayInTz(tz: string): number {
-  const parts = new Intl.DateTimeFormat("en-GB", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).formatToParts(new Date());
-  const h = parts.find((p) => p.type === "hour")?.value ?? "00";
-  const m = parts.find((p) => p.type === "minute")?.value ?? "00";
-  const hNum = parseInt(h, 10);
-  const mNum = parseInt(m, 10);
-  if (!Number.isFinite(hNum) || !Number.isFinite(mNum)) return 0;
-  return hNum * 60 + mNum;
-}
 
 function useGridMinute(tz: string): number | null {
   const [minute, setMinute] = useState<number | null>(null);
 
   useEffect(() => {
     function tick() {
-      setMinute(minuteOfDayInTz(tz));
+      setMinute(minutesNowInTz(tz));
     }
     tick();
     const id = window.setInterval(tick, 60_000);
