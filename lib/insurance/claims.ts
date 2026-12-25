@@ -64,6 +64,12 @@ export function claimGroup(c: Pick<Claim, "status"> & { split: Pick<VisitSplit, 
 // Constraint: parts is null when it could not be read, and the money then still has no owner.
 export const closedToSelfPay = (c: Pick<Claim, "status" | "appointment_id">, parts: ReadonlyMap<string, unknown> | null) => c.status === "closed" && parts !== null && !parts.has(c.appointment_id);
 
+// Constraint: self-pay makes the rest the client's, so it moves from nobody to the client.
+export function restToClient<T extends Pick<Claim, "status" | "appointment_id"> & { split: VisitSplit }>(c: T, parts: ReadonlyMap<string, unknown> | null): T {
+  return closedToSelfPay(c, parts) ? { ...c, split: { ...c.split, clientOwes: c.split.clientOwes + c.split.unassigned, unassigned: 0 } } : c;
+}
+export const withoutOwner = (claims: readonly (Pick<Claim, "status" | "appointment_id"> & { split: VisitSplit })[]) => claims.filter((c) => c.status === "closed" && c.split.unassigned > 0).map((c) => c.appointment_id);
+
 export type ClaimLabel = "Draft" | "Missing information" | "Ready to submit" | "Submitted externally" | "Resubmitted" | "Pending" | "Rejected" | "Denied" | "Partially paid" | "Paid" | "Closed" | "Corrected";
 export type Tone = "neutral" | "success" | "warning" | "danger";
 export function claimLabel(c: Pick<Claim, "status" | "missing" | "version">, split: Pick<VisitSplit, "open">): { word: ClaimLabel; tone: Tone } {

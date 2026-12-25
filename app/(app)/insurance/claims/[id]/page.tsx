@@ -7,7 +7,7 @@ import { More } from "@/components/insurance/save-form";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { formatLocalDateLabel, formatTimeForStudio, localDateString, resolveTimeFormat } from "@/lib/booking/tz";
-import { canPay, claimLabel, claimName, closedToSelfPay, EVENT_WORDS, lineText, MISSING, STEPS, type Claim, type Step } from "@/lib/insurance/claims";
+import { canPay, claimLabel, claimName, EVENT_WORDS, lineText, MISSING, restToClient, STEPS, withoutOwner, type Claim, type Step } from "@/lib/insurance/claims";
 import { loadClaim } from "@/lib/insurance/claims-server";
 import { clientParts } from "@/lib/insurance/client-part";
 import { simulatorOn } from "@/lib/insurance/clearinghouse/server";
@@ -29,9 +29,9 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
   const { id } = await params;
   const page = isUuid(id) ? await loadClaim(studio.id, id) : null;
   if (!page) notFound();
-  const { claim: c, versions, others, events } = page;
+  const { versions, others, events } = page;
+  const c = restToClient(page.claim, await clientParts(await createClient(), studio.id, withoutOwner([page.claim])));
   const [names, team, settings, [visit]] = await Promise.all([loadClientNames(studio.id, [c.client_id]), loadPractitionerNames(studio.id), loadSettings(studio.id), loadVisits(studio.id, { from: c.service_on, to: c.service_on, visit: c.appointment_id })]);
-  const selfPay = c.status === "closed" && c.split.unassigned > 0 && closedToSelfPay(c, await clientParts(await createClient(), studio.id, [c.appointment_id]));
   const m = (n: number) => moneyLabel(n, c.money_currency);
   const label = claimLabel(c, c.split), s = c.snapshot, head = { id: c.id, revision: c.revision };
   const editable = c.status === "draft" || c.status === "ready";
@@ -60,7 +60,7 @@ export default async function ClaimPage({ params }: { params: Promise<{ id: stri
       <Section title="Money for this visit" testId="claim-money">
         <MoneyFacts split={c.split} currency={c.money_currency} />
         {c.expected_minor !== null && c.split.insurer === 0 && <p className="text-fg-muted">You expect {m(c.expected_minor)} from the insurer. It isn&apos;t counted until it arrives.</p>}
-        {c.split.unassigned > 0 && !selfPay && <p>{m(c.split.unassigned)} has no owner yet. {c.status === "closed" ? "Open the claim again to set the client's share, or change the visit to self-pay." : "Set the client's share, record a write-off, or correct the claim."}</p>}
+        {c.split.unassigned > 0 && <p>{m(c.split.unassigned)} has no owner yet. {c.status === "closed" ? "Open the claim again to set the client's share, or change the visit to self-pay." : "Set the client's share, record a write-off, or correct the claim."}</p>}
         {c.payments.length > 0 && (
           <ul className="divide-y divide-line border-t border-line" data-testid="insurance-payments">
             {c.payments.map((p) => (

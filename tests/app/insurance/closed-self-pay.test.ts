@@ -37,15 +37,17 @@ describe("money without an owner on a closed claim", () => {
     expect(await list()).toContain("isn&#x27;t assigned to anyone");
     expect(await one()).toContain("has no owner yet");
   });
-  it("is not named once the visit is self-pay, because it is the client's", async () => {
+  it("is the client's once the visit is self-pay, on the list and on the claim", async () => {
     ctx.parts = new Map();
-    expect(await list()).not.toContain("assigned to anyone");
-    expect(await one()).not.toContain("has no owner yet");
+    for (const page of [await list(), await one()]) expect(page).not.toMatch(/assigned to anyone|has no owner yet/);
+    expect(await list()).toContain("The client owes $170.00 USD.");
+    expect(await one()).toMatch(/Client owes\s+\$170\.00/);
   });
   it("is still named when it can't be read whether the visit is self-pay", async () => {
     ctx.parts = null;
     expect(await list()).toContain("isn&#x27;t assigned to anyone");
     expect(await one()).toContain("has no owner yet");
+    expect(await one()).toMatch(/Not assigned to anyone\s+\$170\.00/);
   });
   it("is named on an answered claim, whatever the client's part is", async () => {
     ctx.claims = [claim("answered")]; ctx.parts = new Map();

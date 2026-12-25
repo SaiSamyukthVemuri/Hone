@@ -271,10 +271,10 @@ test("a closed claim names the money without an owner until the visit is self-pa
   await expect(page.getByTestId("claim-closed")).toContainText("stays without an owner until someone records the client's share");
   await page.getByLabel("Why are you closing it?").fill("The plan ended");
   await page.getByTestId("claim-closed").getByRole("button", { name: "Close claim" }).click();
-  await expect(page.getByTestId("claim-money")).toContainText("$170.00 has no owner yet. Open the claim again");
+  await expect(page.getByTestId("claim-money")).toContainText(/\$170\.00 [A-Z]{3} has no owner yet\. Open the claim again/);
   await shot(page, info, "closed-claim");
   await page.goto("/insurance/claims?show=all");
-  await expect(row).toContainText("$170.00 isn't assigned to anyone.");
+  await expect(row).toContainText(/\$170\.00 [A-Z]{3} isn't assigned to anyone/);
   await shot(page, info, "closed-list");
 
   await page.goto(`/calendar/${bea.visit}`);
@@ -287,9 +287,11 @@ test("a closed claim names the money without an owner until the visit is self-pa
 
   await page.goto(`/insurance/claims/${bea.id}`);
   await expect(page.getByTestId("claim-money")).toContainText("$200.00");
-  await expect(page.getByTestId("claim-money")).not.toContainText("no owner");
+  await expect(page.getByTestId("claim-money")).not.toContainText(/no owner|assigned to anyone/);
+  await expect(page.getByTestId("claim-money")).toContainText("Client owes$170.00");
   await page.goto("/insurance/claims?show=all");
   await expect(row).toBeVisible();
   await expect(row).not.toContainText("assigned to anyone");
+  await expect(row).toContainText(/The client owes \$170\.00/);
   await shot(page, info, "self-pay-list");
 });

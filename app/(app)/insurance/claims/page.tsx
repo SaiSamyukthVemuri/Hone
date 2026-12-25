@@ -7,7 +7,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-header";
 import { StatusPill } from "@/components/ui/status-pill";
 import { formatLocalDateLabel } from "@/lib/booking/tz";
-import { claimGroup, claimLabel, claimName, closedToSelfPay } from "@/lib/insurance/claims";
+import { claimGroup, claimLabel, claimName, closedToSelfPay, restToClient, withoutOwner } from "@/lib/insurance/claims";
 import { loadClaims, loadUnclaimed, type ClaimWithMoney } from "@/lib/insurance/claims-server";
 import { clientParts } from "@/lib/insurance/client-part";
 import { moneyLabel } from "@/lib/insurance/input";
@@ -25,12 +25,12 @@ type Show = keyof typeof SHOW;
 const PREPARE_DAYS = 90;
 const KEEP_DAYS = 730;
 
-function next(c: ClaimWithMoney, selfPay: boolean): string {
+function next(c: ClaimWithMoney): string {
   if (c.split.credit > 0) return "The insurer paid more than this visit owed.";
   if (c.status === "draft") return c.missing.length > 0 ? `${c.missing.length} ${c.missing.length === 1 ? "thing is" : "things are"} missing.` : "Check it, then mark it ready.";
   if (c.status === "ready") return "Send it, then record it as sent.";
   if (c.status === "rejected" || c.status === "denied") return c.reason ?? "Correct it or close it.";
-  if (c.split.unassigned > 0 && !selfPay) return `${moneyLabel(c.split.unassigned, c.money_currency)} isn't assigned to anyone.`;
+  if (c.split.unassigned > 0) return `${moneyLabel(c.split.unassigned, c.money_currency)} isn't assigned to anyone.`;
   if (c.split.clientOwes > 0) return `The client owes ${moneyLabel(c.split.clientOwes, c.money_currency)}.`;
   return c.submitted_on ? `Sent ${formatLocalDateLabel(c.submitted_on)}.` : "";
 }
@@ -39,8 +39,9 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
   const { studio, today } = await ownerInsurance(await requirePractitionerWithStudio());
   const asked = (await searchParams).show ?? "";
   const show: Show = asked in SHOW ? (asked as Show) : "you";
-  const claims = await loadClaims(studio.id, { from: addDays(today, -KEEP_DAYS), to: today });
-  const parts = await clientParts(await createClient(), studio.id, claims.filter((c) => c.status === "closed" && c.split.unassigned > 0).map((c) => c.appointment_id));
+  const loaded = await loadClaims(studio.id, { from: addDays(today, -KEEP_DAYS), to: today });
+  const parts = await clientParts(await createClient(), studio.id, withoutOwner(loaded));
+  const claims = loaded.map((c) => restToClient(c, parts));
   const groupOf = (c: ClaimWithMoney) => claimGroup(c, closedToSelfPay(c, parts));
   const from = addDays(today, -PREPARE_DAYS);
   const unclaimed = await loadUnclaimed(studio.id, { from, to: today });
@@ -75,7 +76,7 @@ export default async function ClaimsPage({ searchParams }: { searchParams: Promi
               <li key={c.id}>
                 <Link href={`/insurance/claims/${c.id}`} className="flex min-h-[44px] flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-surface-sunken">
                   <span className="min-w-0 flex-1 basis-56"><span className="block font-medium break-words text-fg">{names.get(c.client_id) ?? "Client"}</span><span className="text-fg-muted">{[formatLocalDateLabel(c.service_on), c.snapshot.payer.name, claimName(c)].join(", ")}</span></span>
-                  <span className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2"><StatusPill tone={label.tone}>{label.word}</StatusPill><span className="text-fg-muted">{next(c, closedToSelfPay(c, parts))}</span></span>
+                  <span className="flex min-w-0 flex-1 basis-56 flex-wrap items-center gap-2"><StatusPill tone={label.tone}>{label.word}</StatusPill><span className="text-fg-muted">{next(c)}</span></span>
                   <span className="tabular-nums">{moneyLabel(c.charge_minor, c.money_currency)}</span>
                 </Link>
               </li>
