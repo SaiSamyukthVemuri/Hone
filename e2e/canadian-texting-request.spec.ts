@@ -1,19 +1,15 @@
 import { test, expect, type Browser, type Locator, type Page } from "@playwright/test";
-import { seedE2eStudio, seedOperatorAuthUser, sql, type E2eSeed } from "./helpers/seed";
-import { loginAsOwner } from "./helpers/flows";
+import { seedE2eStudio, seedOperatorAuthUser, setStudioOnboardingV2Enabled, sql, type E2eSeed } from "./helpers/seed";
+import { bookAppointment, loginAsOwner } from "./helpers/flows";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
+import { askedForSharedNumber, carrierAnswers, getOwnNumber, liveSenders, setStudioCountry, TEXTING_SETUP as SETUP } from "./helpers/texting";
 
-const SETUP = "/settings/integrations/text-messaging";
 const REQUESTS = "/admin/texting-requests";
 
 async function seedCanadianStudio(): Promise<E2eSeed> {
   const s = await seedE2eStudio();
-  await sql(
-    `insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference)
-     values ($1,'CA','cad','operator','synthetic Canadian texting browser fixture')`,
-    [s.studioId],
-  );
+  await setStudioCountry(s.studioId, "CA");
   return s;
 }
 
@@ -43,30 +39,16 @@ async function signInAsHoneAdmin(page: Page): Promise<void> {
   await page.goto(link);
 }
 
-async function askForTexting(page: Page): Promise<void> {
-  await page.goto(SETUP);
-  const setup = page.getByTestId("shared-number-setup");
-  await expect(setup.getByRole("heading", { name: "Your number" })).toBeVisible();
-  await setup.getByRole("button", { name: "Continue" }).click();
-  await setup.getByLabel(/Studio name/).fill("E2E Studio");
-  await setup.getByLabel(/Support email or phone/).fill("help@harness.local");
-  await setup.locator("input[name=consentClientsOptIn]").check();
-  await setup.locator("input[name=consentSharedNumber]").check();
-  await setup.getByRole("button", { name: "Continue" }).click();
-  await setup.getByRole("button", { name: "Request approval" }).click();
-  await expect(page.getByTestId("request-submitted").getByRole("heading", { name: "Request submitted" })).toBeVisible();
-}
-
 const requestOf = (admin: Page, s: E2eSeed): Locator => admin.getByRole("region", { name: s.studioName, exact: true });
 const answer = (admin: Page): Locator => admin.getByTestId("texting-request-notice");
 
-test.describe("A Canadian studio asks for Hone's shared number (made-up data, fake provider)", () => {
+test.describe("A Canadian studio that asked for Hone's shared number (made-up data, fake provider)", () => {
   test("asked, refused while paused, approved, on for that studio only, and paused again", async ({ page, browser }) => {
     test.setTimeout(180_000);
     const [asking, other] = [await seedCanadianStudio(), await seedCanadianStudio()];
+    await askedForSharedNumber(asking);
     await loginAsOwner(page, asking);
-    await askForTexting(page);
-    await page.reload();
+    await page.goto(SETUP);
     await expect(page.getByTestId("request-submitted")).toBeVisible();
     await expect(page.getByTestId("texting-settings"), "no texting before the approval").toHaveCount(0);
 
@@ -104,7 +86,8 @@ test.describe("A Canadian studio asks for Hone's shared number (made-up data, fa
 
     const otherOwner = await signedInPage(browser, (p) => loginAsOwner(p, other));
     await otherOwner.goto(SETUP);
-    await expect(otherOwner.getByTestId("shared-number-setup"), "the other studio still has to ask").toBeVisible();
+    await expect(otherOwner.getByTestId("sender-picker").getByRole("heading", { name: "Your studio's texting number" }), "a studio without a request gets a number of its own").toBeVisible();
+    await expect(otherOwner.getByTestId("shared-number-setup")).toHaveCount(0);
     await expect(otherOwner.getByTestId("texting-settings")).toHaveCount(0);
 
     await setPause(asking.studioId, true);
@@ -116,11 +99,11 @@ test.describe("A Canadian studio asks for Hone's shared number (made-up data, fa
     await otherOwner.context().close();
   });
 
-  test("declined with a reason: the owner reads it, has no texting, and can ask again", async ({ page, browser }) => {
+  test("declined with a reason: the owner has no texting, and gets a number of its own instead", async ({ page, browser }) => {
     test.setTimeout(120_000);
     const s = await seedCanadianStudio();
+    await askedForSharedNumber(s);
     await loginAsOwner(page, s);
-    await askForTexting(page);
 
     const admin = await signedInPage(browser, signInAsHoneAdmin);
     await admin.goto(REQUESTS);
@@ -130,9 +113,44 @@ test.describe("A Canadian studio asks for Hone's shared number (made-up data, fa
     await expect(requestOf(admin, s)).toHaveCount(0);
 
     await page.goto(SETUP);
-    await expect(page.getByTestId("changes-needed")).toContainText("Use the name clients know.");
-    await expect(page.getByTestId("shared-number-setup").getByRole("button", { name: "Continue" })).toBeVisible();
+    await expect(page.getByTestId("sender-picker").getByRole("button", { name: "Continue" })).toBeVisible();
+    await expect(page.getByTestId("shared-number-setup")).toHaveCount(0);
     await expect(page.getByTestId("texting-settings")).toHaveCount(0);
     await admin.context().close();
   });
+});
+
+test("a Canadian studio finishes its setup and takes bookings while its own number waits for approval", async ({ page, browser }) => {
+  test.setTimeout(180_000);
+  const s = await seedCanadianStudio();
+  await sql(
+    `insert into public.consent_form_templates (studio_id, title, description, body, form_type, version, status, is_live)
+     values ($1, 'Treatment consent', 'E2E treatment consent', 'E2E treatment consent body', 'treatment_consent', 1, 'active', true)`,
+    [s.studioId],
+  );
+  await loginAsOwner(page, s);
+  await getOwnNumber(page, s.studioId);
+  await carrierAnswers(s.studioId, "pending", null);
+  await setStudioOnboardingV2Enabled(s.studioId, true);
+
+  await page.goto("/dashboard");
+  const wizard = page.getByTestId("onboarding-wizard");
+  await wizard.getByRole("button", { name: "Get started" }).click();
+  await wizard.locator('select[name="timezone"]').selectOption("America/Toronto");
+  await wizard.getByRole("button", { name: "Confirm timezone", exact: true }).click();
+  const skip = wizard.getByRole("button", { name: "Skip for now" });
+  for (const heading of ["Create your first service", "Set your availability", "Your booking page is live"]) {
+    await expect(wizard.getByRole("heading", { name: heading })).toBeVisible();
+    await wizard.getByRole("button", { name: "Continue" }).click();
+  }
+  await skip.click();
+  await wizard.getByRole("button", { name: "Open calendar" }).click();
+  await expect(page).toHaveURL(/\/calendar(?:\?|$)/);
+
+  const client = await (await browser.newContext()).newPage();
+  await bookAppointment(client, s);
+  await client.context().close();
+  expect(await liveSenders(s.studioId), "nothing of this touched the waiting number").toEqual([expect.objectContaining({ status: "awaiting_verification" })]);
+  await page.goto(SETUP);
+  await expect(page.getByRole("heading", { name: "Your request is being reviewed" })).toBeVisible();
 });

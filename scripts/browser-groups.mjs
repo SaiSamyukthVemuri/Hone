@@ -296,6 +296,7 @@ const SHARED_PATTERNS = [
 export const PUBLIC_BOOKING_SPECS = [
   "appointment-token-hash.spec.ts",
   "book-next-available-fast.spec.ts",
+  "canadian-texting-request.spec.ts",
   "core-memory-loop.spec.ts",
   "dashboard-treatment-memory-inline.spec.ts",
   "hon124-nav-booking-mobile.spec.ts",

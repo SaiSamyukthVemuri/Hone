@@ -1,0 +1,70 @@
+import { expect, type Page } from "@playwright/test";
+import { recordedConsent } from "@/lib/sms/setup-consent";
+import { sql, type E2eSeed } from "./seed";
+
+export const TEXTING_SETUP = "/settings/integrations/text-messaging";
+
+type Sender = { id: string; phone_number: string; status: string };
+
+export async function setStudioCountry(studioId: string, country: "US" | "CA"): Promise<void> {
+  await sql(
+    `insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference)
+     values ($1, $2, $3, 'operator', 'synthetic texting browser fixture') on conflict do nothing`,
+    [studioId, country, country === "US" ? "usd" : "cad"],
+  );
+  expect(
+    await sql(`select payment_country from public.studio_payment_jurisdictions where studio_id = $1`, [studioId]),
+    "no other spec may seed this studio in another country",
+  ).toEqual([{ payment_country: country }]);
+}
+
+export async function liveSenders(studioId: string): Promise<Sender[]> {
+  return sql<Sender>(
+    `select id::text, phone_number, status from public.studio_sms_senders where studio_id = $1 and status <> 'released'`,
+    [studioId],
+  );
+}
+
+export async function getOwnNumber(page: Page, studioId: string): Promise<string> {
+  await page.goto(TEXTING_SETUP);
+  const setup = page.getByTestId("sender-picker");
+  await expect(setup.getByRole("heading", { name: "Your studio's texting number" })).toBeVisible();
+  await expect(setup.getByText("Hone picks a toll-free number for your studio.", { exact: false })).toBeVisible();
+  await expect(setup.getByLabel("Area code")).toHaveCount(0);
+  await expect(setup.getByRole("radio"), "no list and no other way is offered").toHaveCount(0);
+  await expect(page.getByText(/shared number/i)).toHaveCount(0);
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await expect(setup.locator("input[name=testDestination]"), "no test text for a toll-free number").toHaveCount(0);
+  await setup.getByLabel(/Studio name/).fill("E2E Studio");
+  await setup.getByLabel(/Support email or phone/).fill("help@harness.local");
+  await setup.locator("input[name=consentTestText]").check();
+  await setup.locator("input[name=consentClientsOptIn]").check();
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await expect.poll(() => liveSenders(studioId), { timeout: 30_000 }).toEqual([expect.objectContaining({ status: "awaiting_verification" })]);
+  return (await liveSenders(studioId))[0]!.phone_number;
+}
+
+export async function carrierAnswers(studioId: string, status: "pending" | "requires_information" | "approved", missing: string | null): Promise<void> {
+  const [sender] = await liveSenders(studioId);
+  const [existing] = await sql<{ updated_at: string | null }>(
+    `select updated_at::text as updated_at from public.studio_sms_sender_registrations
+      where studio_id = $1 and sender_id = $2 and kind = 'toll_free_verification'`,
+    [studioId, sender!.id],
+  );
+  const [row] = await sql<{ result: string }>(
+    `select result from public.record_studio_sms_sender_registration($1, $2, $3, $4, $5, $6, $7::timestamptz)`,
+    [studioId, sender!.id, sender!.phone_number, status, missing, "HHfakeverification", existing?.updated_at ?? null],
+  );
+  expect(row!.result).toBe("recorded");
+}
+
+// The page no longer offers the shared number, so a request made while it did is written as the page wrote it.
+export async function askedForSharedNumber(s: E2eSeed): Promise<void> {
+  const words = recordedConsent("shared");
+  const [row] = await sql<{ result: string }>(
+    `select public.request_studio_sms_shared_number(p.studio_id, p.user_id, $2, $3, $4, true, true, 'E2E Studio', 'help@harness.local') as result
+       from public.practitioners p where p.studio_id = $1 and p.role = 'owner'`,
+    [s.studioId, words.version, words.second, words.clientsOptIn],
+  );
+  expect(row!.result).toBe("requested");
+}
