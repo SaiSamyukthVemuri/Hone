@@ -1,7 +1,9 @@
 import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { isAdmin } from "@/lib/admin";
 import { createClient } from "@/lib/supabase/server";
+import { listActiveStudioMemberships } from "@/lib/supabase/queries";
 import { isActiveStudioOwner, STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 import { loadInvitationChoices, type InvitationChoices } from "@/lib/auth/invitation-choices";
 import { readOwnerOffers } from "@/lib/commercial/owner-offers";
@@ -30,7 +32,8 @@ export default async function AcceptInvitationPage({
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
-  const offers = await readOwnerOffers(supabase);
+  const [offers, studios] = await Promise.all([readOwnerOffers(supabase), listActiveStudioMemberships().catch(() => [])]);
+  const leave = { studios: studios.length, admin: isAdmin(user) };
   const asked = studio ? offers?.find((offer) => offer.studioId === studio.toLowerCase()) : undefined;
   // Constraint: /open-studio sends anybody else back here, so only the studio's active owner goes there.
   if (asked?.status === "accepted" && await isActiveStudioOwner(supabase, user.id, asked.studioId)) redirect("/open-studio?studio=" + asked.studioId);
@@ -56,7 +59,7 @@ export default async function AcceptInvitationPage({
 
   if (shown?.status === "open") {
     return (
-      <Shell wide title={`Activate ${shown.studioName}`}>
+      <Shell wide leave={leave} title={`Activate ${shown.studioName}`}>
         <OfferPanel offer={shown} email={user.email ?? ""} />
       </Shell>
     );
@@ -94,7 +97,7 @@ export default async function AcceptInvitationPage({
   }
 
   return (
-    <Shell title="Join your studio">
+    <Shell leave={choices === null || (choices.status === "ok" && choices.choices.length === 0) ? undefined : leave} title="Join your studio">
         {singleChoice || legacySingle ? (
           <>
             <p className="mt-2 text-sm leading-relaxed text-neutral-600 dark:text-neutral-300">
@@ -164,13 +167,22 @@ export default async function AcceptInvitationPage({
   );
 }
 
-function Shell({ title, wide = false, children }: { title: string; wide?: boolean; children: ReactNode }) {
+function Shell({ title, wide = false, leave, children }: { title: string; wide?: boolean; leave?: { studios: number; admin: boolean }; children: ReactNode }) {
   return (
     <main className={`mx-auto flex min-h-screen flex-col justify-center px-4 py-10 sm:px-6 sm:py-16 ${wide ? "max-w-2xl" : "max-w-md"}`}>
       <div className={`rounded-lg border border-line bg-surface p-5 text-fg ${wide ? "sm:p-8" : "sm:p-6"}`}>
         <h1 className="font-[var(--font-fraunces)] text-2xl font-bold tracking-tight">{title}</h1>
         {children}
       </div>
+      {leave && (leave.studios > 0 || leave.admin) ? (
+        <nav aria-label="Leave this invitation" className="mt-5 text-center text-sm text-fg-muted">
+          <p>You can answer this invitation later.</p>
+          <p className="flex flex-wrap justify-center gap-x-5">
+            {leave.studios > 0 ? <a href="/dashboard" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-fg">{leave.studios > 1 ? "Go to your studios" : "Go to your studio"}</a> : null}
+            {leave.admin ? <a href="/admin" className="inline-flex min-h-11 items-center underline underline-offset-2 hover:text-fg">Hone Admin</a> : null}
+          </p>
+        </nav>
+      ) : null}
     </main>
   );
 }

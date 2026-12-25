@@ -99,7 +99,7 @@ export function SignupForm({
             </strong>
             <p className="text-xs text-fg-muted">{teamAllowance(plan)}, {PLUS_TAX}</p>
           </div>
-          <Button variant="quiet" size="sm" disabled={busy !== null} onClick={() => setChoosing(true)}>
+          <Button variant="quiet" size="sm" className="shrink-0 whitespace-nowrap" disabled={busy !== null} onClick={() => setChoosing(true)}>
             Change plan
           </Button>
         </div>
