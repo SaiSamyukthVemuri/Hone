@@ -124,7 +124,7 @@ beforeEach(() => {
   h.ids.mockResolvedValue({ data: { customer: "cus_owner", subscription: "sub_1", invoice: null } });
   h.profile.mockResolvedValue({ hasMethod: true, card: { brand: "visa", last4: "4242", expires: "12/2030" }, taxIds: [], renews: 1798200000, ends: null });
   h.invoices.mockResolvedValue({ rows: [{ id: "in_paid", date: 1795600000, total: 9900, currency: "usd",
-    status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false }], next: null });
+    status: "paid", pdf: "https://pay.stripe.com/invoice/example/pdf", hosted: null, payable: false, former: false }], next: null });
 });
 
 it("a CA/CAD studio charges its client in CAD while its Hone subscription shows USD", async () => {

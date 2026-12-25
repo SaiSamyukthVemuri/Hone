@@ -79,15 +79,15 @@ describe("a failed renewal inside the seven days", () => {
     expect(markup.match(/>Update card</g)).toHaveLength(1);
   });
 
-  // Stripe's retry charges the subscription's default card, else the customer's default, so a new card can pay at a planned attempt.
-  it("says a planned attempt uses the new card, and that nothing charges it when no attempt is planned", async () => {
+  // Stripe's page for a new card says "Pay and save" while an attempt is planned and pays the open invoice (sandbox, 25 Dec 2026).
+  it("says saving a new card pays while an attempt is planned, and that nothing charges it when none is planned", async () => {
     const planned = text(await html());
-    expect(planned).toContain("Stripe charges the card on your Hone plan at the next automatic attempt.");
+    expect(planned).toContain("Stripe takes this payment from it when you save it there.");
     expect(planned).not.toContain("does not pay this invoice by itself");
     h.recovery.mockResolvedValue({ ...due, nextAttempt: null });
     const none = text(await html());
     expect(none).toContain("A new card does not pay this invoice by itself.");
-    expect(none).not.toContain("at the next automatic attempt");
+    expect(none).not.toContain("when you save it there");
     h.recovery.mockRejectedValue(new Error("unavailable"));
     expect(text(await html())).toContain("A new card may not pay this invoice by itself.");
   });
@@ -126,6 +126,8 @@ describe("a failed renewal inside the seven days", () => {
     expect(text(await html())).not.toContain("more than one unpaid invoice");
     h.invoices.mockResolvedValue({ rows: [{ ...row, id: "in_2" }, row], next: null });
     expect(text(await html())).toContain("You have more than one unpaid invoice.");
+    h.invoices.mockResolvedValue({ rows: [{ ...row, id: "in_2", former: true }, row], next: null });
+    expect(text(await html()), "one of an ended subscription does not count").not.toContain("more than one unpaid invoice");
   });
 });
 

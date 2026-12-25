@@ -50,17 +50,18 @@ describe("owner billing overview", () => {
       await expect(profile()).rejects.toThrow("Unexpected");
     }
   });
-  it("paginates inside the studio subscription and exposes only finalized documents from Stripe", async () => {
+  it("paginates through all invoices of the studio, also those before a restart, and exposes only finalized documents from Stripe", async () => {
     const list = vi.mocked(Object.getPrototypeOf(stripe.invoices).list);
     list.mockResolvedValue({ data: [invoice, { ...invoice, id: "in_2", status: "draft" },
-      { ...invoice, id: "in_3", status: "open", amount_remaining: 4900, invoice_pdf: "https://other.example/pdf" }], has_more: true });
+      { ...invoice, id: "in_4", parent: null },
+      { ...invoice, id: "in_3", status: "open", amount_remaining: 4900, invoice_pdf: "https://other.example/pdf", parent: { subscription_details: { subscription: "sub_ended" } } }], has_more: true });
     const page = await readBillingInvoices(stripe, customer.id, sub.id, false, "in_last");
-    expect(list).toHaveBeenCalledWith({ customer: "cus_1", subscription: "sub_1", starting_after: "in_last", limit: 6 });
+    expect(list).toHaveBeenCalledWith({ customer: "cus_1", starting_after: "in_last", limit: 6 });
     expect(page.rows.map(row => row.id)).toEqual(["in_1", "in_3"]);
-    expect(page.rows[0]).toMatchObject({ pdf: invoice.invoice_pdf, total: 4900, tax: 0, credited: 0 });
-    expect(page.rows[1]).toMatchObject({ pdf: null, payable: true });
+    expect(page.rows[0]).toMatchObject({ pdf: invoice.invoice_pdf, total: 4900, tax: 0, credited: 0, former: false });
+    expect(page.rows[1]).toMatchObject({ pdf: null, payable: true, former: true });
     expect(page.next).toBe("in_3");
-    for (const patch of [{ livemode: true }, { customer: "cus_other" }, { parent: { subscription_details: { subscription: "sub_other" } } }]) {
+    for (const patch of [{ livemode: true }, { customer: "cus_other" }]) {
       list.mockResolvedValue({ data: [{ ...invoice, ...patch }], has_more: false });
       await expect(readBillingInvoices(stripe, customer.id, sub.id, false)).rejects.toThrow();
     }

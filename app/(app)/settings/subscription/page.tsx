@@ -129,7 +129,7 @@ export default async function SubscriptionPage({ searchParams }: {
     {query.notice === "restarting" && billing.status === "active" && <p role="status" className="my-4">Your studio is open. <a href="/dashboard" className="underline">Open dashboard</a></p>}
     {query.notice === "settling" && billing.overdue && recovery?.state !== "settled" && <p role="status" className="my-4 text-sm">Check your invoice history for the latest payment.</p>}
     {owed && <PaymentRecoveryPanel billing={billing} recovery={recovery} timezone={tz} formatDate={formatDate} pay={pay}
-      moreUnpaid={Boolean(shownInvoice && invoices?.rows.some(row => row.payable && row.id !== shownInvoice))} />}
+      moreUnpaid={Boolean(shownInvoice && invoices?.rows.some(row => row.payable && !row.former && row.id !== shownInvoice))} />}
     <section aria-label="Current plan" className="py-6">
       <div className={split}>
         <div className="flex items-start gap-3">
@@ -174,7 +174,7 @@ export default async function SubscriptionPage({ searchParams }: {
         </div>
         <form action={updateBillingCard.bind(null, studio.id)}><PendingButton size="sm" busyLabel="Opening Stripe…">{profile && !profile.hasMethod ? "Add card" : "Update card"}</PendingButton></form>
       </div>
-      {owed && <p className={secondary}>Stripe opens. Add the new card and choose it for your Hone plan, then come back here. Stripe uses it for later payments.</p>}
+      {owed && <p className={secondary}>Stripe opens. Add the new card to your Hone plan there. If the button says Pay and save, it pays the open invoice at once. Then come back here.</p>}
     </section>
     <section aria-labelledby="billing-tax" className={section}>
       <div className={split}><div className="space-y-1"><h3 id="billing-tax" className={sectionTitle}>Billing address and tax ID</h3>

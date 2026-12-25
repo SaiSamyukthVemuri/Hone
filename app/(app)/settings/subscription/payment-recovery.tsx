@@ -56,7 +56,7 @@ export function PaymentRecoveryPanel({ billing, recovery, moreUnpaid, timezone, 
       : <form action={pay}><PendingButton variant="primary" busyLabel="Opening invoice…">Pay outstanding invoice</PendingButton></form>}
     {!stuck && <div className="text-fg-muted"><p>Need to use a different card? {!bill ? "A new card may not pay this invoice by itself."
       : next === null ? "A new card does not pay this invoice by itself."
-      : "Stripe charges the card on your Hone plan at the next automatic attempt. To pay now, pay the invoice here."}</p>
+      : "Add it to your Hone plan under Payment method. Stripe takes this payment from it when you save it there."}</p>
       <a href="#billing-payment" className={link}>Go to Payment method</a></div>}
   </section>;
 }
