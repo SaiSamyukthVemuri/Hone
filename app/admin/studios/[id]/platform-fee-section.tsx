@@ -22,7 +22,7 @@ export async function PlatformFeeSection({ studioId }: { studioId: string }) {
   return (
     <section>
       <div className="mb-3 flex flex-wrap items-center gap-3">
-        <h2 className="text-xl font-medium">Hone transaction fee</h2>
+        <h2 className="text-xl font-medium">Hone platform fee</h2>
         {fee.state === "ok" && fee.exemption ? <StatusPill>Exempt</StatusPill> : null}
       </div>
       {fee.state === "unreadable" ? (

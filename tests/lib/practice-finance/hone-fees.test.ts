@@ -32,7 +32,7 @@ const rows = (b: StripeFeeBook, categoryKey?: string, period = NOV) =>
   drill({ kind: "spending", ...period, categoryKey }, { expenses: [], entries: [], income: [], categories: DEFAULT_EXPENSE_CATEGORIES, activity: { status: "available", appointments: [] }, currency: "CAD", taxSeparated: true, stripeFees: b });
 const total = (list: ReadonlyArray<{ cents: number }>) => list.reduce((n, r) => n + r.cents, 0);
 
-describe("Hone's transaction fee in Books", () => {
+describe("Hone's platform fee in Books", () => {
   it("takes 320.00 for Stripe and 50.00 for Hone off 10,000.00 and leaves 9,630.00", () => {
     const t = pnl(book([record("a")])).total;
     expect(t.paymentFees).toMatchObject({ stripeCents: 32_000, honeCents: 5_000 });
@@ -60,14 +60,14 @@ describe("Hone's transaction fee in Books", () => {
     const r = pnl(b, revenue(entry("2026-11-10", 1_000_000)), { start: "2026-11-01", end: "2026-12-31" });
     expect(r.columns.map((c) => c.paymentFees?.honeCents)).toEqual([5_000, -2_500]);
     expect(r.total.paymentFees).toMatchObject({ stripeCents: 32_000, honeCents: 2_500, unmatchedCents: 0 });
-    expect(rows(b, "hone_transaction_fees", { start: "2026-12-01", end: "2026-12-31" }).map((x) => [x.title, x.cents])).toEqual([["Hone transaction fee returned", -2_500]]);
+    expect(rows(b, "hone_transaction_fees", { start: "2026-12-01", end: "2026-12-31" }).map((x) => [x.title, x.cents])).toEqual([["Hone platform fee returned", -2_500]]);
   });
 
   it("has no Hone line for a studio that pays none, on screen or in the export", () => {
     const b = book([record("a", { applicationFeeCents: 0 })]);
     const p = pnl(b);
     expect(p.total.paymentFees).toMatchObject({ honeCents: 0, honeCount: 0 });
-    expect(profitAndLossCsv(p)).not.toContain("Hone transaction fee");
+    expect(profitAndLossCsv(p)).not.toContain("Hone platform fee");
     const o = buildOverview({ ...input(b), trendMonths: ["2026-11"] });
     expect(o.ok && o.spending.map((x) => x.label)).toEqual(["Stripe processing fees"]);
   });
@@ -75,20 +75,20 @@ describe("Hone's transaction fee in Books", () => {
   it("keeps the line when a fee and its return cancel out", () => {
     const b = book([record("a"), feeBack("a", { amountCents: 5_000 })]);
     expect(pnl(b).total.paymentFees).toMatchObject({ honeCents: 0, honeCount: 2 });
-    expect(profitAndLossCsv(pnl(b))).toContain("Hone transaction fee,0.00,0.00");
+    expect(profitAndLossCsv(pnl(b))).toContain("Hone platform fee,0.00,0.00");
   });
 
   it("gives the overview and the accountant the same Hone figure, once", () => {
     const b = book([record("a")]);
     const o = buildOverview({ ...input(b), trendMonths: ["2026-11"] });
-    expect(o.ok && o.spending.map((x) => [x.label, x.cents])).toEqual([["Stripe processing fees", 32_000], ["Hone transaction fee", 5_000]]);
+    expect(o.ok && o.spending.map((x) => [x.label, x.cents])).toEqual([["Stripe processing fees", 32_000], ["Hone platform fee", 5_000]]);
     const csv = profitAndLossCsv(pnl(b)).split("\n").filter((l) => /fees?[ ,]/.test(l));
-    expect(csv).toEqual(["Stripe processing fees,'-320.00,'-320.00", "Hone transaction fee,'-50.00,'-50.00", "Tax on payment fees,0.00,0.00", "Processing fees you recorded,0.00,0.00", "Net after payment fees,9630.00,9630.00"]);
+    expect(csv).toEqual(["Stripe processing fees,'-320.00,'-320.00", "Hone platform fee,'-50.00,'-50.00", "Tax on payment fees,0.00,0.00", "Processing fees you recorded,0.00,0.00", "Net after payment fees,9630.00,9630.00"]);
   });
 
   it("lists Hone's fee beside Stripe's on each record the accountant gets", () => {
     const csv = paymentFeesCsv(book([record("a"), feeBack("a")]), NOV.start, NOV.end).split("\n");
-    expect(csv.slice(1, 3)).toEqual(["2026-11-10,Card payment,320.00,50.00,0.00,CAD,txn_a", "2026-11-10,Hone transaction fee returned,0.00,'-25.00,0.00,CAD,txn_back_a"]);
+    expect(csv.slice(1, 3)).toEqual(["2026-11-10,Card payment,320.00,50.00,0.00,CAD,txn_a", "2026-11-10,Hone platform fee returned,0.00,'-25.00,0.00,CAD,txn_back_a"]);
   });
 
   it("does not add a Hone fee in another currency", () => {
@@ -122,7 +122,7 @@ describe("Hone's fee given back or taken again, as Stripe records it on the stud
   });
 
   it("opens under its own name", () => {
-    expect(rows(book([card(10_000, 50), refund(1, 5_000), back(1, 25)]), "hone_transaction_fees").map((r) => [r.title, r.cents])).toEqual([["Card payment", 50], ["Hone transaction fee returned", -25]]);
+    expect(rows(book([card(10_000, 50), refund(1, 5_000), back(1, 25)]), "hone_transaction_fees").map((r) => [r.title, r.cents])).toEqual([["Card payment", 50], ["Hone platform fee returned", -25]]);
   });
 
   it.each([["the whole payment", 10_000, 50], ["a part of it", 4_000, 20]] as const)("shows the same after a lost dispute over %s, apart from the disputed money", (_, lost, returned) => {
@@ -169,7 +169,7 @@ describe("Hone's fee given back or taken again, as Stripe records it on the stud
   it("counts and names the fee Stripe takes again when a refund fails", () => {
     const all = [card(10_000, 50, 320), refund(1, 5_000), back(1, 25), failed(5_000, 25)];
     expect(fees(...all)).toMatchObject({ honeCents: 50, stripeCents: 320, honeRetakenCents: 25, unclearCount: 0 });
-    expect(rows(book(all), "hone_transaction_fees").map((r) => [r.title, r.cents])).toContainEqual(["Hone transaction fee after a failed refund", 25]);
+    expect(rows(book(all), "hone_transaction_fees").map((r) => [r.title, r.cents])).toContainEqual(["Hone platform fee after a failed refund", 25]);
   });
 
   // Both sandboxes, 24 December 2026: the entry of a fee returned by hand names the failed refund, and through it the charge.
@@ -196,9 +196,9 @@ describe("Hone's fee given back or taken again, as Stripe records it on the stud
     expect(feeText(f.honeCents, honeMissing(f), "$0.50")).toBe("$0.50 (1 to check)");
     expect(feeText(0, honeMissing(f), "$0.00")).toBe("To check");
     expect(feeText(f.stripeCents, stripeMissing(f), "$3.20")).toBe("$3.20");
-    expect(feeProblems(b, f, NOV, "2026-12-31")).toEqual(["1 card payment is waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone."]);
+    expect(feeProblems(b, f, NOV, "2026-12-31")).toEqual(["1 card payment is waiting for Hone to check its platform fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone."]);
     expect(missingFeeNotes(f)).toEqual({ waiting: [], lasting: [] });
-    expect(uncheckedNote(f)).toBe("Hone hasn't checked its transaction fee with Stripe for 1 card payment yet. The fee is in the totals and may still change.");
+    expect(uncheckedNote(f)).toBe("Hone hasn't checked its platform fee with Stripe for 1 card payment yet. The fee is in the totals and may still change.");
   });
 
   it("keeps the returned part when Stripe takes nothing again", () => {
@@ -212,7 +212,7 @@ describe("Hone's fee given back or taken again, as Stripe records it on the stud
   });
 });
 
-describe("a Hone transaction fee the owner also recorded by hand", () => {
+describe("a Hone platform fee the owner also recorded by hand", () => {
   const byHand = (over: Partial<PracticeExpense> = {}) => expense({ categoryKey: "platform_fees", vendor: "Hone", totalCents: 5_000, taxCents: 0, taxRecoverable: false, incurredOn: "2026-11-01", ...over });
   const withCosts = (b: StripeFeeBook, expenses: PracticeExpense[], period = NOV) => {
     const r = buildProfitAndLoss({ ...input(b, undefined, period), expenses });
@@ -253,7 +253,7 @@ describe("a Hone transaction fee the owner also recorded by hand", () => {
   });
 });
 
-describe("the Hone transaction fee in the accountant's export", () => {
+describe("the Hone platform fee in the accountant's export", () => {
   const files = (b: StripeFeeBook) => {
     const made = buildAccountantExport({ studioName: "Maple", currency: "CAD", taxLabel: "GST/HST", pnl: pnl(b), expenses: [],
       payments: [{ localDate: "2026-11-10", type: "Payment", cents: 1_000_000, serviceName: null, method: "Card", reference: null, platformFee: { cents: 5_000, returnedCents: 0 } } as never],
@@ -265,7 +265,7 @@ describe("the Hone transaction fee in the accountant's export", () => {
   // Constraint: payments carry the 0597 fee here, so this fails when the fee branch is merged unchanged.
   it("never says the fee is taken off and also that it is not", () => {
     const all = files(book([record("a")])).map((f) => f.text).join("\n");
-    expect(all).toContain("Hone transaction fee,50.00");
+    expect(all).toContain("Hone platform fee,50.00");
     expect(all).not.toMatch(/not taken off above|Not taken off any total|only once it is recorded as an expense|processing fees are not in this export/i);
   });
 
@@ -282,23 +282,23 @@ describe("the Hone transaction fee in the accountant's export", () => {
   it("names a Hone fee from before the first month with its dates, and only that one", () => {
     const nov = buildStripeFeeBook({ from: "2026-11-01", read: READ, records: [record("a")], payments: [paid], localDate: (iso) => iso.slice(0, 10) });
     const file = listed(nov);
-    expect(file("summary.csv")).toContain("Hone transaction fee,50.00");
-    expect(file("summary.csv")).toMatch(/Hone transaction fee on card payments from 2026-10-01 to 2026-10-31, less what Hone returned \(not taken off above\)"?,10\.00/);
-    expect(file("export-checks.csv")).toMatch(/Hone transaction fee from 2026-10-01 to 2026-10-31,Listed/);
+    expect(file("summary.csv")).toContain("Hone platform fee,50.00");
+    expect(file("summary.csv")).toMatch(/Hone platform fee on card payments from 2026-10-01 to 2026-10-31, less what Hone returned \(not taken off above\)"?,10\.00/);
+    expect(file("export-checks.csv")).toMatch(/Hone platform fee from 2026-10-01 to 2026-10-31,Listed/);
     expect(file("export-checks.csv")).not.toContain("processing fees are not in this export");
-    expect(file("README.txt")).toContain("If payments.csv also shows the Hone transaction fee, from 2026-11-01 on it is the same money.");
+    expect(file("README.txt")).toContain("If payments.csv also shows the Hone platform fee, from 2026-11-01 on it is the same money.");
     expect(listed(nov, null)("summary.csv")).toMatch(/from 2026-10-01 to 2026-10-31.*not known for every payment/);
   });
 
   it("lists every payment's Hone fee apart while Books has no fee line", () => {
     const file = listed(null);
-    expect(file("summary.csv")).toMatch(/Hone transaction fee on card payments, less what Hone returned \(not taken off above\)"?,60\.00/);
+    expect(file("summary.csv")).toMatch(/Hone platform fee on card payments, less what Hone returned \(not taken off above\)"?,60\.00/);
     expect(file("export-checks.csv")).toContain("Stripe's own processing fees are not in this export.");
   });
 
   it("tells the accountant that payments.csv and payment-fees.csv show one fee, not two", () => {
     const readme = files(book([record("a")])).find((f) => f.name === "README.txt")!.text;
-    expect(readme).toContain("If payments.csv also shows the Hone transaction fee, it is the same money. Count it once.");
+    expect(readme).toContain("If payments.csv also shows the Hone platform fee, it is the same money. Count it once.");
     expect(files(book([record("a", { applicationFeeCents: 0 })])).find((f) => f.name === "README.txt")!.text).not.toContain("Count it once");
   });
 });

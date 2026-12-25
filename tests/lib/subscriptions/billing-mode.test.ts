@@ -1,5 +1,5 @@
-// Hone subscription billing runs in exactly one Stripe mode, set by the configured secret key: sk_test_ is test,
-// sk_live_ is live, anything else fails closed. Every Stripe object Hone reads for billing must be in that mode.
+// Hone subscription billing runs in exactly one Stripe mode, set by the configured key: sk_test_ and rk_test_ are test,
+// sk_live_ and rk_live_ are live, anything else fails closed. Every Stripe object Hone reads for billing must be in that mode.
 // Each block proves both directions: the matching mode is accepted, and a mismatch is refused under either key.
 
 import { readFileSync } from "node:fs";
@@ -18,9 +18,12 @@ import { ENV_ON, SOLO_PRICE, event, fakeBilling, price, subscription, untaxed } 
 
 const TEST = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture" };
 const LIVE = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture" };
+const withKey = (key: string) => ({ ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: key });
 const MODES = [
   ["test", TEST, false],
   ["live", LIVE, true],
+  ["restricted test", withKey("rk_test_fixture"), false],
+  ["restricted live", withKey("rk_live_fixture"), true],
 ] as const;
 
 describe("the configured key decides the mode, and nothing else does", () => {
@@ -31,11 +34,17 @@ describe("the configured key decides the mode, and nothing else does", () => {
     expect(isBillingLive(LIVE)).toBe(true);
   });
 
-  it.each([undefined, "", "rk_live_x", "rk_test_x", "pk_live_x", "pk_test_x", "whsec_x", "SK_LIVE_x", " sk_live_x", "live"])(
+  it.each(MODES)("a %s key has that mode", (_m, env, live) => {
+    expect(isBillingLive(env)).toBe(live);
+    expect(matchesBillingMode(env, live)).toBe(true);
+    expect(matchesBillingMode(env, !live)).toBe(false);
+  });
+
+  it.each([undefined, "", "rk_x", "rk_live", "xrk_live_x", "RK_LIVE_x", " rk_live_x", "pk_live_x", "pk_test_x", "whsec_x", "SK_LIVE_x", " sk_live_x", "live"])(
     "fails closed for %j",
     (key) => {
       const env = { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: key };
-      expect(() => billingMode(env)).toThrow(/sk_test_ or sk_live_/);
+      expect(() => billingMode(env)).toThrow(/must be a Stripe server key/);
       expect(() => matchesBillingMode(env, false)).toThrow();
       expect(() => matchesBillingMode(env, true)).toThrow();
     },
@@ -48,17 +57,20 @@ describe("the configured key decides the mode, and nothing else does", () => {
     expect(matchesBillingMode(LIVE, false)).toBe(false);
   });
 
-  it("the billing client accepts a test or a live secret key and refuses anything else", () => {
+  it("the billing client accepts a test or a live key, secret or restricted, and refuses anything else", () => {
     const base = { HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture" };
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture" })).not.toThrow();
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture", HONE_BILLING_ACCOUNT_ID: "acct_fixture" })).not.toThrow();
-    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture" })).toThrow();
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "rk_test_fixture" })).not.toThrow();
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture", HONE_BILLING_ACCOUNT_ID: "acct_fixture" })).not.toThrow();
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "pk_live_fixture", HONE_BILLING_ACCOUNT_ID: "acct_fixture" })).toThrow(/server key/);
     expect(() => createBillingStripeClient({ ...base })).toThrow(/not set/);
   });
 
   it("G13: a live key needs the billing account id; a test key does not", () => {
     const base = { HONE_BILLING_WEBHOOK_SECRET: "whsec_fixture" };
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture" })).toThrow(/HONE_BILLING_ACCOUNT_ID/);
+    expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_fixture" })).toThrow(/HONE_BILLING_ACCOUNT_ID/);
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture", HONE_BILLING_ACCOUNT_ID: "" })).toThrow(/HONE_BILLING_ACCOUNT_ID/);
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_live_fixture", HONE_BILLING_ACCOUNT_ID: "acct_fixture" })).not.toThrow();
     expect(() => createBillingStripeClient({ ...base, HONE_BILLING_STRIPE_SECRET_KEY: "sk_test_fixture" })).not.toThrow();
@@ -90,7 +102,7 @@ describe("Checkout price", () => {
   it("an invalid key opens no Checkout", async () => {
     const client = fakeBilling({ prices: { [SOLO_PRICE]: price() } });
     const result = await createSubscriptionCheckout({
-      client, env: { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_x" }, plan: "solo",
+      client, env: { ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "pk_live_x" }, plan: "solo",
       origin: "https://hone.example.test", nowSeconds: 1_800_000_000,
       user: { id: "11111111-1111-4111-8111-111111111111", email: "owner@example.test" },
     });
@@ -188,7 +200,7 @@ describe("paid invoice provisioning", () => {
     }
   });
   it("an invalid key provisions nothing", async () => {
-    const s = setup({ ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "rk_live_x" }, true);
+    const s = setup({ ...ENV_ON, HONE_BILLING_STRIPE_SECRET_KEY: "pk_live_x" }, true);
     await expect(s.run()).rejects.toThrow();
     expect(s.apply).not.toHaveBeenCalled();
   });

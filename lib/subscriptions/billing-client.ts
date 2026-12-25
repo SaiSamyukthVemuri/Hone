@@ -1,4 +1,6 @@
 import Stripe from "stripe";
+import { stripeErrorFields } from "@/lib/logging/error-class";
+import { logKeyRefusal } from "./key-refusal";
 import type { CancelChange, TierChange } from "./subscription-change";
 import { parsePlanKey, PLANS, resolvePlanPriceId } from "./plans";
 import { priceRefusal } from "./checkout-session";
@@ -61,6 +63,7 @@ export interface BillingSubscription {
   cancel_at_period_end: boolean;
   cancel_at: number | null;
   cancellation_reason: string | null;
+  paused?: boolean;
   automatic_tax: { enabled: boolean; disabled_reason: string | null };
   latest_invoice: string | null;
   metadata: Record<string, string>;
@@ -85,6 +88,7 @@ function billingSubscription(s: Stripe.Subscription): BillingSubscription {
     cancel_at_period_end: s.cancel_at_period_end,
     cancel_at: s.cancel_at ?? null,
     cancellation_reason: s.cancellation_details?.reason ?? null,
+    paused: Boolean(s.pause_collection),
     automatic_tax: { enabled: s.automatic_tax.enabled, disabled_reason: s.automatic_tax.disabled_reason },
     latest_invoice: idOf(s.latest_invoice),
     metadata: stringMap(s.metadata),
@@ -126,6 +130,7 @@ export interface CreateCheckoutSessionParams {
   clientReferenceId: string;
   customerEmail: string | null;
   customer?: string;
+  testClock?: boolean;
   metadata: Record<string, string>;
   successUrl: string;
   cancelUrl: string;
@@ -213,6 +218,33 @@ export function createBillingStripeClient(
     timeout: BILLING_STRIPE_TIMEOUT_MS,
     maxNetworkRetries: BILLING_STRIPE_MAX_NETWORK_RETRIES,
   });
+  stripe.on("response", logKeyRefusal);
+
+  // Constraint: Stripe sets a test clock only when it makes the customer; without one the purchase goes on as usual.
+  async function testClockCustomer(params: CreateCheckoutSessionParams): Promise<string | null> {
+    const key = (what: string) => (params.attemptId ? { idempotencyKey: `hone-test-${what}-${params.attemptId}-${params.expiresAt}` } : undefined);
+    try {
+      const clock = await stripe.testHelpers.testClocks.create({ frozen_time: Math.floor(Date.now() / 1000), name: "Hone subscription test" }, key("clock"));
+      const customer = await stripe.customers.create(
+        { email: params.customerEmail ?? undefined, test_clock: clock.id, metadata: { hone_test_customer: "1" } }, key("customer"));
+      return customer.id;
+    } catch (error) {
+      console.error(JSON.stringify({ event: "billing_test_clock_unavailable", ...stripeErrorFields(error), timestamp: new Date().toISOString() }));
+      return null;
+    }
+  }
+
+  // Constraint: a price without its own setting follows the account default, and only tax on top is accepted.
+  async function readPrice(id: string): Promise<BillingPrice> {
+    const price = billingPrice(await stripe.prices.retrieve(id, PRICE_READ));
+    if (price.tax_behavior !== "unspecified") return price;
+    const { behavior } = await readTaxSettings(stripe, live).catch((error: unknown) => {
+      console.error(JSON.stringify({ event: "billing_tax_default_unreadable", ...stripeErrorFields(error), timestamp: new Date().toISOString() }));
+      return { behavior: null };
+    });
+    const onTop = behavior === "exclusive" || (behavior === "inferred_by_currency" && price.currency === "usd");
+    return onTop ? { ...price, tax_behavior: "exclusive" } : price;
+  }
 
   function updateSubscription(id: string, params: Stripe.SubscriptionUpdateParams, key?: string) {
     return stripe.subscriptions.update(id, params, key ? { idempotencyKey: key } : undefined);
@@ -257,7 +289,7 @@ export function createBillingStripeClient(
       if (current === target) return "applied";
       if (sub.status !== "active" || sub.cancel_at || sub.cancel_at_period_end || sub.pending_update || sub.schedule ||
           current !== change.plan) return "refused";
-      const price = billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
+      const price = await readPrice(priceId);
       if (priceRefusal(price, priceId, PLANS[target], live)) throw new Error("Unexpected tier price");
       const updated = await updateSubscription(sub.id, {
         items: [{ id: item.id, price: priceId, quantity: 1 }],
@@ -354,6 +386,8 @@ export function createBillingStripeClient(
         paidAt: invoice.status_transitions.paid_at,
         price: idOf(line?.pricing?.price_details?.price),
         period: line?.period,
+        first: invoice.billing_reason === "subscription_create",
+        restart: Boolean(invoice.parent?.subscription_details?.metadata?.hone_restart_id),
         hostedUrl: invoice.hosted_invoice_url ?? null,
       };
     },
@@ -405,9 +439,7 @@ export function createBillingStripeClient(
       ).url;
     },
 
-    async retrievePrice(priceId: string) {
-      return billingPrice(await stripe.prices.retrieve(priceId, PRICE_READ));
-    },
+    retrievePrice: readPrice,
 
     async retrieveSubscription(subscriptionId: string) {
       return billingSubscription(await stripe.subscriptions.retrieve(subscriptionId));
@@ -453,6 +485,7 @@ export function createBillingStripeClient(
         subtotal: next.subtotal,
         taxes: taxLines(next),
         total: next.total,
+        due: next.amount_due,
       };
     },
 
@@ -490,15 +523,16 @@ export function createBillingStripeClient(
     },
 
     async createCheckoutSession(params: CreateCheckoutSessionParams) {
+      const customer = params.customer ?? (params.testClock && !live ? await testClockCustomer(params) : null);
       const session = await stripe.checkout.sessions.create(
         {
           mode: "subscription",
           line_items: [{ price: params.priceId, quantity: 1 }],
           client_reference_id: params.clientReferenceId,
-          ...(params.customer ? { customer: params.customer } : params.customerEmail
+          ...(customer ? { customer } : params.customerEmail
             ? { customer_email: params.customerEmail }
             : {}),
-          ...(params.customer ? { customer_update: { address: "auto", name: "auto" } } : {}),
+          ...(customer ? { customer_update: { address: "auto", name: "auto" } } : {}),
           metadata: params.metadata,
           subscription_data: { metadata: params.metadata },
           success_url: params.successUrl,
@@ -512,7 +546,7 @@ export function createBillingStripeClient(
           wallet_options: { link: { display: "never" } },
         },
         params.attemptId
-          ? { idempotencyKey: "hone-signup-" + params.attemptId + "-" + (params.generation ?? params.expiresAt) }
+          ? { idempotencyKey: "hone-signup-" + params.attemptId + "-" + (params.generation ?? params.expiresAt) + (params.testClock && customer ? "-clock" : "") }
           : undefined,
       );
       return { id: session.id, url: session.url };

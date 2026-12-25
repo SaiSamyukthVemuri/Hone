@@ -11,7 +11,7 @@ const USAGE = [
   "       resolve-held-signup.mjs --attempt <uuid> --action new_studio --actor <name> [--subscription sub_...]",
   "       resolve-held-signup.mjs --attempt <uuid> --action release --actor <name>",
   "       resolve-held-signup.mjs --attempt <uuid> --reconcile-only [--subscription sub_...]",
-  "env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HONE_BILLING_STRIPE_SECRET_KEY (sk_test_ for test mode, sk_live_ for live mode)",
+  "env: NEXT_PUBLIC_SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, HONE_BILLING_STRIPE_SECRET_KEY (sk_test_ or rk_test_ for test mode, sk_live_ or rk_live_ for live mode)",
   "exit: 0 resolved and replayed or released; 1 refused or replay not recorded (rerun --reconcile-only); 2 bad input or foreign subscription, nothing written",
 ].join("\n");
 
@@ -45,9 +45,9 @@ export function parseArgs(argv) {
 }
 
 export function billingLivemodeFromKey(key) {
-  if (typeof key === "string" && key.startsWith("sk_test_")) return false;
-  if (typeof key === "string" && key.startsWith("sk_live_")) return true;
-  throw new Error("HONE_BILLING_STRIPE_SECRET_KEY must be a Stripe secret key (sk_test_ or sk_live_).");
+  const found = /^(?:sk|rk)_(test|live)_/.exec(key ?? "");
+  if (!found) throw new Error("HONE_BILLING_STRIPE_SECRET_KEY must be a Stripe server key (sk_test_, sk_live_, rk_test_ or rk_live_).");
+  return found[1] === "live";
 }
 
 function normalise(s) {

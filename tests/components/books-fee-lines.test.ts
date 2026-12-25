@@ -158,21 +158,21 @@ describe("a fee Books doesn't have", () => {
 
   it("says the same on Hone's own line", () => {
     const usd = { currency: "usd", applicationFeeCents: 50 };
-    expect(overview(book([record("a", usd)])).lines).toContainEqual(["Hone transaction fee", "In USD, not added"]);
-    expect(overview(book([record("a", { applicationFeeCents: 50 })], ["a", "b"])).lines).toContainEqual(["Hone transaction fee", "-$0.50 (1 pending)"]);
-    expect(profitAndLoss(book([record("a", { applicationFeeCents: 50 }), record("b", usd)], ["a", "b"]))).toContainEqual(["Hone transaction fee", "-$0.50 (1 missing)"]);
+    expect(overview(book([record("a", usd)])).lines).toContainEqual(["Hone platform fee", "In USD, not added"]);
+    expect(overview(book([record("a", { applicationFeeCents: 50 })], ["a", "b"])).lines).toContainEqual(["Hone platform fee", "-$0.50 (1 pending)"]);
+    expect(profitAndLoss(book([record("a", { applicationFeeCents: 50 }), record("b", usd)], ["a", "b"]))).toContainEqual(["Hone platform fee", "-$0.50 (1 missing)"]);
   });
 
   it("says to check, not zero, when Stripe's record doesn't settle a change to Hone's fee", () => {
     const back = record("b", { type: "adjustment", category: "fee", sourceId: "ch_a", paymentIntentId: "pi_a", chargeId: "ch_a", amountCents: 25, stripeFeeCents: 0 });
     const known = book([record("a", { applicationFeeCents: 50 }), back]);
-    expect(overview(known).lines).toContainEqual(["Hone transaction fee", "-$0.50 (1 to check)"]);
+    expect(overview(known).lines).toContainEqual(["Hone platform fee", "-$0.50 (1 to check)"]);
     expect(overview(known).lines).toContainEqual(["Stripe processing fees", "-$3.20"]);
     const again = record("f", { type: "refund_failure", category: "refund_failure", sourceId: "re_1", paymentIntentId: null, chargeId: null, amountCents: 5_000, stripeFeeCents: 0, applicationFeeCents: 25 });
     const unknown = book([record("a"), again]);
-    expect(overview(unknown).lines).toContainEqual(["Hone transaction fee", "To check"]);
+    expect(overview(unknown).lines).toContainEqual(["Hone platform fee", "To check"]);
     expect(overview(unknown).text).toContain("1 fee change in Stripe's record is unclear.");
-    expect(profitAndLoss(unknown)).toContainEqual(["Hone transaction fee", "To check"]);
+    expect(profitAndLoss(unknown)).toContainEqual(["Hone platform fee", "To check"]);
   });
 
   it("names on the card what was taken again, given back or left out, and whether it is in the totals", () => {
@@ -183,7 +183,7 @@ describe("a fee Books doesn't have", () => {
     const paid = record("a", { applicationFeeCents: 50 });
     const again = record("f", { type: "refund_failure", category: "refund_failure", sourceId: "re_1", paymentIntentId: "pi_a", chargeId: "ch_a", amountCents: 5_000, stripeFeeCents: 0, applicationFeeCents: 25 });
     const back = record("b", { type: "adjustment", category: "fee", paymentIntentId: "pi_a", chargeId: "ch_a", sourceId: "ch_a", amountCents: 25, stripeFeeCents: 0 });
-    expect(card(book([paid, again]))).toContain("Stripe took $0.25 of the Hone transaction fee again. It is in the totals.");
+    expect(card(book([paid, again]))).toContain("Stripe took $0.25 of the Hone platform fee again. It is in the totals.");
     expect(card(book([paid, back]))).toContain("Stripe gave back $0.25 in fees, but its record doesn't show which fee. It isn't in the totals.");
     expect(card(book([paid, { ...again, paymentIntentId: null, chargeId: null }]))).toContain("its record names no payment. It isn't in the totals.");
     expect(card(book([paid]))).not.toMatch(/again|gave back/);

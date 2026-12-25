@@ -17,7 +17,8 @@ export const resend = apiKey ? new Resend(apiKey) : null;
 
 export const FROM_ADDRESS = "Hone <hello@hone.care>";
 
-export function getResendTransport(): MinimalEmailTransport | null {
+// Security: only the two senders of Hone's subscription emails say "subscription", so a studio's text never can.
+export function getResendTransport(mail?: "subscription"): MinimalEmailTransport | null {
   if (process.env.KAPPA_OWNER_ACCEPTANCE === "true") {
     if (
       isE2eFakeResendEnabled() &&
@@ -26,7 +27,13 @@ export function getResendTransport(): MinimalEmailTransport | null {
     ) {
       return createFakeResendTransport();
     }
-    return { emails: { send: async (args) => (await import("./kappa-inbox")).inboxTransport.emails.send(args) } };
+    return { emails: { send: async (args, options) => {
+      const kappa = await import("./kappa-inbox");
+      const key = process.env.RESEND_API_KEY;
+      return key && mail === "subscription" && kappa.isSubscriptionTestMail(args)
+        ? (new Resend(key) as unknown as MinimalEmailTransport).emails.send(args, options)
+        : kappa.inboxTransport.emails.send(args);
+    } } };
   }
   if (isE2eFakeResendEnabled()) {
     return createFakeResendTransport();

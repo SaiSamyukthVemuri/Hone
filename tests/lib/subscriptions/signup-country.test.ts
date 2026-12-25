@@ -6,6 +6,7 @@ import { beginAnotherStudioCheckout, beginStudioCheckout } from "@/app/(auth)/no
 import { parseStudioCountry } from "@/lib/billing/signup-country";
 import { chargeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { fakeBilling, price, SOLO_PRICE, ENV_ON } from "./helpers/fake-billing-client";
+import { savedPolicy } from "./helpers/saved-policy";
 
 const hooks = vi.hoisted(() => ({ rpc: vi.fn(), user: vi.fn(), billing: vi.fn() }));
 vi.mock("next/navigation", () => ({
@@ -25,6 +26,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
+    ...savedPolicy(),
     rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? { data: true, error: null } : hooks.rpc(fn, args)),
   }),
 }));

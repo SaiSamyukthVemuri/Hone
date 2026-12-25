@@ -19,7 +19,7 @@ export async function checkFeesForOwner(studio: { readonly id: string; readonly 
   return checkStripeForStudio(studio, { deadline });
 }
 
-export const FEES_UNFINISHED = "Stripe took too long to answer, so Hone's transaction fee isn't fully checked yet. Try again in a few minutes.";
+export const FEES_UNFINISHED = "Stripe took too long to answer, so Hone's platform fee isn't fully checked yet. Try again in a few minutes.";
 
 // Constraint: after a failed read Books may hold a fee that was returned since, so no file shows it as final.
 export function exportCheckProblem(checked: OwnerFeeCheck): string | null {

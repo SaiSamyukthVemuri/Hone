@@ -9,7 +9,7 @@ import { setPlatformFeeExemptionAction } from "./platform-fee-exemption-actions"
 
 const TEXT = {
   record: {
-    button: "Record exemption", title: "Exempt this studio from the transaction fee?",
+    button: "Record exemption", title: "Exempt this studio from the platform fee?",
     description: "It takes card payments without Hone's fee and is not shown it. If the fee is on, it stops at once. Payments already made keep their fee.",
     done: "The exemption is recorded.",
   },

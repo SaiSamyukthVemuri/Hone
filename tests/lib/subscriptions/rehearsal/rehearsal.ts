@@ -7,7 +7,7 @@ import { expect, vi } from "vitest";
 import { formatBillingDate } from "@/lib/subscriptions/billing-deadline";
 import { chargeConsentValue, planChangeConsentValue } from "@/lib/subscriptions/charge-consent";
 import { FakeStripe, SOLO_PRICE, STUDIO_PRICE, taxOn, type StripeEvent, type TaxPlace } from "./fake-stripe";
-import { FALSE_ALARM_ON_OLD_EVENTS, OWNER_STEPS, type Delivery, type OwnerEmail, type Plan, type Scenario, type Status, type Step } from "./scenarios";
+import { OWNER_STEPS, type Delivery, type OwnerEmail, type Plan, type Scenario, type Status, type Step } from "./scenarios";
 
 export type Owner = { id: string; email: string };
 type Reply = { data: unknown; error: unknown };
@@ -65,8 +65,8 @@ class Mailbox {
 }
 
 const OWNER_EMAILS: readonly [OwnerEmail | "welcome", RegExp][] = [
-  ["welcome", /^Welcome to Hone/],
-  ["receipt", /subscription receipt$/],
+  ["welcome", /^\[Test\] Welcome to Hone/],
+  ["receipt", /subscription receipt$|payment went through$|subscription is active( again)?$/],
   ["payment failed", /payment failed$/],
   ["bookings paused", /are paused in Hone$/],
   ["cancellation scheduled", /subscription ends on /],
@@ -306,7 +306,7 @@ export class Rehearsal {
     return response.status;
   }
 
-  private async runJobs(): Promise<void> {
+  protected async runJobs(): Promise<void> {
     for (let n = 0; n < (this.delivery === "repeated" ? 2 : 1); n++) {
       const headers = { authorization: "Bearer " + CRON_SECRET };
       const emails = await shipped.emailJob(new Request(ORIGIN + "/api/cron/subscription-emails", { headers }));
@@ -438,10 +438,10 @@ export async function expectOneStudioAfterStartingAgain(rehearsal: Rehearsal, pl
     .toEqual([...outcome.ending.operatorAlerts, "paid_invoice_refused_for_operator"]);
 }
 
-/** After every old event is sent once more: nothing changed, and no operator alert but the known false ones. */
-export function expectNothingNew(after: Outcome, before: Outcome, scenario: Scenario): void {
+/** After every old event is sent once more: nothing changed, and no operator is alarmed. */
+export function expectNothingNew(after: Outcome, before: Outcome): void {
   expect(lasting(after), "what old events must not change").toEqual(lasting(before));
-  expect(after.ending.operatorAlerts.toSorted(), "operator alerts after old events").toEqual(FALSE_ALARM_ON_OLD_EVENTS.get(scenario.name) ?? []);
+  expect(after.ending.operatorAlerts.toSorted(), "operator alerts after old events").toEqual([]);
 }
 
 const AMOUNT = { solo: 4900, studio: 9900 } as const;

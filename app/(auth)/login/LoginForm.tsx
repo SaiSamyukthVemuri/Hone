@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
+import { useBotCheck } from "@/components/auth/useBotCheck";
 import { requestPractitionerMagicLinkAction, verifyLoginCodeAction } from "./actions";
 
 const PALETTE = {
@@ -28,14 +29,15 @@ const CONFIRM_INVITED_EMAIL_MESSAGE =
 export const SIGN_IN_REFUSED_MESSAGE =
   "We couldn't sign you in with that account. If you were invited, use the email address your invitation was sent to.";
 
-export type LoginFormProps = { googleEnabled: boolean; codeEntryEnabled: boolean; signInRefused: boolean };
+export type LoginFormProps = { googleEnabled: boolean; codeEntryEnabled: boolean; signInRefused: boolean; botCheckKey?: string | null };
 
-export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefused }: LoginFormProps) {
+export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefused, botCheckKey }: LoginFormProps) {
   const [email, setEmail] = useState("");
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const [agreed, setAgreed] = useState(false);
   const [mode, setMode] = useState<"link" | "code">("link");
   const [code, setCode] = useState("");
+  const { botCheck, takeToken } = useBotCheck(mode === "link" ? botCheckKey : null);
 
   async function handleGoogle() {
     if (!agreed) {
@@ -63,7 +65,8 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
     }
     setStatus({ kind: "sending" });
 
-    const result = await requestPractitionerMagicLinkAction(email);
+    const botToken = await takeToken();
+    const result = await requestPractitionerMagicLinkAction(email, ...(botToken ? [botToken] : []));
     if (!result.ok) {
       setStatus({ kind: "error", message: result.error });
     } else {
@@ -261,6 +264,7 @@ export default function LoginForm({ googleEnabled, codeEntryEnabled, signInRefus
                 style={{ color: PALETTE.ink }}
               />
 
+              {botCheck}
               <button
                 type="submit"
                 disabled={gateDisabled}

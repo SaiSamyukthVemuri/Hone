@@ -45,8 +45,8 @@ export const FEE_ROW_TITLE: Record<FeeRowKind, string> = {
   dispute: "Card dispute",
   payout: "Payout fee",
   tax: "Tax on Stripe charges",
-  hone_return: "Hone transaction fee returned",
-  hone_again: "Hone transaction fee after a failed refund",
+  hone_return: "Hone platform fee returned",
+  hone_again: "Hone platform fee after a failed refund",
   other: "Other Stripe charge",
 };
 
@@ -70,7 +70,7 @@ export type StripeFeeBook = {
 };
 
 export const STRIPE_FEE_LABEL = "Stripe processing fees";
-export const HONE_FEE_LABEL = "Hone transaction fee";
+export const HONE_FEE_LABEL = "Hone platform fee";
 export const FEE_TAX_LABEL = "Tax on payment fees";
 export const RECORDED_FEE_LABEL = "Processing fees you recorded";
 export const NET_AFTER_FEES_LABEL = "Net after payment fees";
@@ -307,7 +307,7 @@ export function feeText(cents: number, missing: MissingFees, shown: string): str
   return foreign === count ? `In ${foreignIn.join(" and ")}, not added` : "Missing";
 }
 
-export const uncheckedNote = (f: PeriodFees): string => (f.uncheckedCount === 0 ? "" : `Hone hasn't checked its transaction fee with Stripe for ${f.uncheckedCount} card payment${f.uncheckedCount === 1 ? "" : "s"} yet. The fee is in the totals and may still change.`);
+export const uncheckedNote = (f: PeriodFees): string => (f.uncheckedCount === 0 ? "" : `Hone hasn't checked its platform fee with Stripe for ${f.uncheckedCount} card payment${f.uncheckedCount === 1 ? "" : "s"} yet. The fee is in the totals and may still change.`);
 
 // Constraint: only fees that are not in the totals; an unchecked one is, and has its own sentence.
 export function missingFeeNotes(f: PeriodFees): { readonly waiting: string[]; readonly lasting: string[] } {
@@ -340,7 +340,7 @@ export function feeProblems(book: Book, fees: PeriodFees | null, period: Period,
   const out: string[] = [];
   if (!book.read.complete || (book.read.through ?? "") < until) out.push("Stripe's fee records haven't been read for the whole period yet. Press Check Stripe now in Profit and loss, then export again.");
   const { waiting, lasting } = missingFeeNotes(fees);
-  if (fees.uncheckedCount > 0) out.push(`${fees.uncheckedCount} card payment${fees.uncheckedCount === 1 ? " is" : "s are"} waiting for Hone to check its transaction fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone.`);
+  if (fees.uncheckedCount > 0) out.push(`${fees.uncheckedCount} card payment${fees.uncheckedCount === 1 ? " is" : "s are"} waiting for Hone to check its platform fee with Stripe. Press Check Stripe now in Profit and loss, then export again. If it stays, contact Hone.`);
   out.push(...waiting, ...lasting.map((x) => `${x} To export, choose a later first month in Profit and loss and record those fees yourself, or stop using Stripe's fees there.`));
   if (fees.undecided.length > 0) out.push(`${undecidedNote(fees.undecided.length)} Answer the question in Profit and loss first.`);
   return out;

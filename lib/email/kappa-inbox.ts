@@ -1,15 +1,29 @@
 import "server-only";
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomUUID } from "node:crypto";
 import { cookies } from "next/headers";
+import { subscriptionTestInboxAllowed } from "@/lib/subscriptions/plans";
 import type { MinimalEmailTransport } from "./e2e-fake-resend";
 
 const name = "__Secure-hone-kappa-message";
 const origin = "https://hone-staging-kappa.vercel.app";
+const onKappa = () =>
+  process.env.KAPPA_OWNER_ACCEPTANCE === "true" &&
+  process.env.VERCEL_PROJECT_ID === "prj_9hobrfstLFazRbAr1sGHsfiJLlZl" &&
+  process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") === "https://ilchljxdcmizltvnjptz.supabase.co";
+
+// Security: Kappa's only real email: a "[Test]" one to its approved inbox, from its production deployment alone.
+export function isSubscriptionTestMail(message: { to: string | string[]; subject: string }): boolean {
+  const { to, subject } = message;
+  if (process.env.VERCEL !== "1" || process.env.VERCEL_ENV !== "production" || "cc" in message || "bcc" in message) return false;
+  const inbox = (process.env.HONE_BILLING_TEST_RECIPIENT ?? "").trim().toLowerCase();
+  const only = Array.isArray(to) ? (to.length === 1 ? to[0] : "") : to;
+  return onKappa() && inbox !== "" && only.trim().toLowerCase() === inbox && subject.startsWith("[Test] ") &&
+    subscriptionTestInboxAllowed(process.env, inbox);
+}
+
 async function ownerKey() {
   const salt = process.env.PORTAL_FINGERPRINT_SALT;
-  if (process.env.KAPPA_OWNER_ACCEPTANCE !== "true" || !salt ||
-      process.env.VERCEL_PROJECT_ID !== "prj_9hobrfstLFazRbAr1sGHsfiJLlZl" ||
-      process.env.NEXT_PUBLIC_SUPABASE_URL?.replace(/\/$/, "") !== "https://ilchljxdcmizltvnjptz.supabase.co") return null;
+  if (!onKappa() || !salt) return null;
   const { getCurrentPractitionerWithStudio } = await import("@/lib/supabase/queries");
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (studio.slug !== "twin-profile-preview-pp1212" || practitioner.role !== "owner" ||

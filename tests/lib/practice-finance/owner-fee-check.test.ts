@@ -31,7 +31,7 @@ it("stops waiting at the deadline, reads no balance beside a settlement that sti
   expect(Date.now() - started).toBeLessThan(2_000);
   expect(h.calls).toEqual(["settling"]);
   expect(checked).toMatchObject({ ok: false, failure: "fees_unfinished" });
-  expect(exportCheckProblem(checked)).toBe("Stripe took too long to answer, so Hone's transaction fee isn't fully checked yet. Try again in a few minutes. Nothing was exported.");
+  expect(exportCheckProblem(checked)).toBe("Stripe took too long to answer, so Hone's platform fee isn't fully checked yet. Try again in a few minutes. Nothing was exported.");
 });
 
 it("an export waits for a balance read that worked, but not for a studio without Stripe", () => {

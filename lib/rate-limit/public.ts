@@ -400,7 +400,9 @@ const PRACTITIONER_SIGN_IN_LIMITS = {
 type PractitionerSignInStep = keyof typeof PRACTITIONER_SIGN_IN_LIMITS;
 type PractitionerSignInBucket = "ip" | "pair" | "email" | "browser";
 
-export type PractitionerSignInLimitArgs = { headers: Headers; email: string; browserId?: string | null };
+export type PractitionerSignInLimitArgs = { headers: Headers; email: string; browserId?: string | null; refuseWhenDown?: boolean };
+
+const LIMITER_DOWN: RateLimitResult = { allowed: false, retryAfterSeconds: 60 };
 
 const practitionerSignInLimiterCache = new Map<string, Ratelimit | null>();
 function practitionerSignInLimiter(step: PractitionerSignInStep, bucket: PractitionerSignInBucket): Ratelimit | null {
@@ -441,7 +443,8 @@ async function limitPractitionerSignIn(
 ): Promise<RateLimitResult> {
   const routeClass = `practitioner_sign_in_${step}`;
   const checks = practitionerSignInBuckets(step, args).map((c) => ({ ...c, limiter: practitionerSignInLimiter(step, c.bucket) }));
-  if (checks.some((c) => c.limiter === null)) return { allowed: true };
+  const whenDown = args.refuseWhenDown ? LIMITER_DOWN : { allowed: true as const };
+  if (checks.some((c) => c.limiter === null)) return whenDown;
   try {
     for (const check of checks) {
       const res = await check.limiter!.limit(check.key);
@@ -454,7 +457,7 @@ async function limitPractitionerSignIn(
     return { allowed: true };
   } catch (err) {
     logBackendUnavailable(routeClass, err);
-    return { allowed: true };
+    return whenDown;
   }
 }
 

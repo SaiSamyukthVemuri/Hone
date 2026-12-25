@@ -25,7 +25,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
       S.calls.push([fn, args]);
       const answers: Record<string, unknown> = {
         apply_hone_billing_invoice: "recorded", read_hone_renewal_invoices_to_reconcile: S.renewals, record_hone_renewal_invoice_voided: "voided", owe_hone_tax_notice: S.owed,
-        owe_hone_tax_start: S.owed, hone_taxes_announced: S.sent, record_hone_cancel_schedule: true,
+        owe_hone_tax_start: S.owed, owe_hone_renewal_notice: S.owed, hone_taxes_announced: S.sent, record_hone_cancel_schedule: true,
       };
       return S.owed === "error" && fn.startsWith("owe_") ? { data: null, error: { message: "x" } } : { data: answers[fn] ?? null, error: null };
     },
@@ -71,7 +71,9 @@ const invoice = (over: Record<string, unknown> = {}) => ({
   id: "in_a", subscription: "sub_a", customer: "cus_a", reason: "subscription_cycle", status: "paid", currency: "usd", live: false, price: SOLO_PRICE,
   created: RENEWS + 3600, periodStart: RENEWS, finalizationError: null, ...taxed(4900, [637]), ...over,
 });
-const notices = () => S.calls.filter(([fn]) => fn.startsWith("owe_")).map(([, args]) => args);
+const owedBy = (command: RegExp) => S.calls.filter(([fn]) => command.test(fn)).map(([, args]) => args);
+const notices = () => owedBy(/^owe_hone_tax/);
+const reminders = () => owedBy(/^owe_hone_renewal_notice$/);
 const renewal = { p_attempt: ATTEMPT, p_subscription: "sub_a", p_renews_at: RENEWS_AT };
 const notice = (kind: string) => ({ ...renewal, p_kind: kind });
 const start = (...p_taxes: string[]) => ({ ...renewal, p_taxes });
@@ -280,6 +282,83 @@ describe("the email before the first charge with tax", () => {
     Object.assign(S, { invoice: invoice() }, state);
     expect(await paid()).toBe(200);
     expect(S.rows).toEqual([]);
+  });
+});
+
+describe("the email before a renewal", () => {
+  const upcoming = () => deliver("invoice.upcoming", { subscription: "sub_a" });
+
+  it("is owed from Stripe's message seven days before, and a repeated message names the same renewal", async () => {
+    expect([await upcoming(), await upcoming()]).toEqual([200, 200]);
+    expect(reminders()).toEqual([renewal, renewal]);
+    expect([notices(), S.rows, locked()]).toEqual([[], [], []]);
+  });
+
+  it("gives way to the email about a new tax, which says the same day and amount, so the owner gets one of the two", async () => {
+    S.next = [line(637, HST)];
+    expect(await upcoming()).toBe(200);
+    expect([notices(), reminders()]).toEqual([[start(HST)], []]);
+  });
+
+  it("still goes out when the address gives no place, because the payment is taken without tax", async () => {
+    Object.assign(S, { sub: sub(off()), place: false });
+    expect(await upcoming()).toBe(200);
+    expect([notices(), reminders()]).toEqual([[notice("tax_address")], [renewal]]);
+  });
+
+  it.each([
+    ["ended", { status: "canceled" }], ["left unpaid, so Stripe charges nothing by itself", { status: "unpaid" }], ["ending with this period", { cancel_at_period_end: true }],
+    ["ending on a set day", { cancel_at: RENEWS }], ["paused by an operator", { paused: true }], ["not one of Hone's", { metadata: {} }], ["in the other mode", { livemode: true }],
+  ])("is not owed for a subscription that is %s", async (_what, over) => {
+    S.sub = sub(over as Parameters<typeof subscription>[0]);
+    expect(await upcoming()).toBe(200);
+    expect(reminders()).toEqual([]);
+  });
+
+  it("is asked for again when the store does not answer", async () => {
+    S.owed = "error";
+    expect(await upcoming()).toBe(503);
+  });
+});
+
+describe("news about tax that comes twice, late or out of order", () => {
+  const upcoming = (id?: string) => deliver("invoice.upcoming", { subscription: "sub_a" }, id);
+  const moved = () => deliver("customer.updated", { id: "cus_a" });
+  const quiet = () => expect([S.rows, notices(), S.turned, locked()]).toEqual([[], [], [], []]);
+  const taxNext = () => {
+    S.invoice = invoice(untaxed());
+    S.sub = { ...sub(), latest_invoice: "in_a" };
+    S.next = [line(637, HST)];
+  };
+
+  it("the same notice twice owes the same email, which the database keeps once", async () => {
+    taxNext();
+    expect([await upcoming(), await upcoming()]).toEqual([200, 200]);
+    expect(notices()).toEqual([start(HST), start(HST)]);
+    expect([S.rows, locked()]).toEqual([[], []]);
+  });
+
+  it("a notice that comes after the renewal was already paid with that tax bothers nobody", async () => {
+    taxNext();
+    S.invoice = invoice({ ...taxed(4900, [637]), taxes: [line(637, HST)] });
+    expect(await upcoming()).toBe(200);
+    quiet();
+  });
+
+  it.each([
+    ["the subscription ended", { status: "canceled" as const }],
+    ["an end was set", { cancel_at_period_end: true }],
+  ])("a notice or a new address that comes after %s bothers nobody", async (_when, over) => {
+    taxNext();
+    S.sub = { ...sub({ ...over, ...off() }), latest_invoice: "in_a" };
+    expect([await upcoming(), await moved()]).toEqual([200, 200]);
+    quiet();
+  });
+
+  it.each(["paid", "open", "void", "uncollectible"])("an unfinished invoice that is %s by the time Hone hears of it bothers nobody", async (status) => {
+    S.invoice = invoice({ status, finalizationError: "customer_tax_location_invalid" });
+    expect(await deliver("invoice.finalization_failed", { id: "in_a", subscription: "sub_a" })).toBe(200);
+    quiet();
   });
 });
 

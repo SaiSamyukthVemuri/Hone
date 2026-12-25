@@ -92,7 +92,8 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
     });
     expect(result.status, result.stderr ?? result.stdout).toBe(0);
     const stdout = result.stdout ?? "";
-    expect(stdout).toMatch(/^PASS customers\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/setup-intent\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS customers\.create: 2 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/setup-intent\.ts:1, lib\/subscriptions\/billing-client\.ts:1$/m);
+    expect(stdout).toMatch(/^PASS testClocks\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/billing-client\.ts:1$/m);
     expect(stdout).toMatch(/^PASS setupIntents\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/setup-intent\.ts:1$/m);
     expect(stdout).toMatch(/^PASS accounts\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
     expect(stdout).toMatch(/^PASS accountLinks\.create: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/stripe\/account\.ts:1$/m);
@@ -101,9 +102,12 @@ describe("check-stripe-gates: non-money Stripe writes are pinned (PR #309)", () 
     expect(stdout).toMatch(/^PASS tax\.registrations\.update: 1 occurrence\(s\), all in allowlisted file\(s\): lib\/subscriptions\/tax-registrations\.ts:1$/m);
     expect(stdout).toMatch(/^PASS confirmSetup \(browser\): 1 occurrence\(s\), all in allowlisted file\(s\): app\/portal\/PortalPaymentMethodForm\.tsx:1$/m);
   });
+  it("customers are made in two places: the card form and the test buyer", () => {
+    expect(SCRIPT_SOURCE).toMatch(/name:\s*"customers\.create"[\s\S]{0,300}"lib\/stripe\/setup-intent\.ts",\s*"lib\/subscriptions\/billing-client\.ts",\s*\],\s*exactly:\s*2/);
+  });
   it("each non-money rule is exactly-count pinned to exactly one file (source shape)", () => {
     for (const [name, file] of [
-      ["customers.create", "lib/stripe/setup-intent.ts"],
+      ["testClocks.create", "lib/subscriptions/billing-client.ts"],
       ["setupIntents.create", "lib/stripe/setup-intent.ts"],
       ["accounts.create", "lib/stripe/account.ts"],
       ["accountLinks.create", "lib/stripe/account.ts"],

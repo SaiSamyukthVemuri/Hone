@@ -2,13 +2,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 const text = (f: string) => readFileSync(f, "utf8");
 const plain = (s: string) => s.replace(/&rsquo;/g, "'").replace(/\s+/g, " ");
-describe("the owner test-number verification record on /privacy", () => {
+describe("the owner test-number verification record", () => {
   const page = plain(text("app/privacy/page.tsx"));
-  it("says what is kept (a keyed hash and the result, no number, no code) and for how long", () => {
-    expect(page).toContain("Twilio Verify texts a code to the number the owner enters for the test text.");
-    expect(page).toContain("We keep only a keyed one-way hash of that number and whether it was confirmed, never the number or the code.");
-    expect(page).toContain("That record is due for deletion an hour after it starts and is deleted within about a day.");
-    expect(page).not.toMatch(/at the latest/);
+  it("is not on /privacy while no studio can be asked for a test number: an own number is US toll-free only, which gets no test text", () => {
+    expect(page).not.toMatch(/Twilio Verify|test text/);
   });
   it("the stated limits match the code: one hour in 0429, and a purge cron that runs every day", () => {
     const sql = text("supabase/migrations/0429_studio_sms_sender_owner_consents.sql");

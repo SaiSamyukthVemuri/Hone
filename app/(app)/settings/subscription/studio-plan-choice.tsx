@@ -10,11 +10,12 @@ import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { HONE_CONTACT } from "@/lib/commercial/statement";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
 import { parsePlanKey } from "@/lib/subscriptions/plans";
-import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
 
 const REASONS: Record<string, string> = {
   "checkout-input": "Choose Solo or Studio.",
   "checkout-country": STUDIO_COUNTRY_REQUIRED,
+  "checkout-terms": POLICY_NOT_IN_FORCE,
   "checkout-charge": CHARGE_CONSENT_REQUIRED,
   "checkout-consent": POLICY_CONSENT_REQUIRED,
   "checkout-open": "You already have an open checkout for something else. Finish it, or try again in 30 minutes.",

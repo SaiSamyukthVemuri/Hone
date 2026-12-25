@@ -6,17 +6,33 @@ import {
   chargeConsentLabel, CHARGE_CONSENT_DETAILS, CHARGE_CONSENT_VERSION, PLAN_CHANGE_CONSENT_VERSION, PLAN_CHANGE_DETAILS, planChangeConsentLabel,
   recordCheckoutConsents, recordPlanChangeConsent,
 } from "@/lib/subscriptions/charge-consent";
+import type { RowFilter } from "@/lib/subscriptions/policy-consent";
 import { adminQuery, adminTx, asRole, closePool, userQuery, verifyAuthUser, type UserQuery } from "./helpers/harness";
 
 afterAll(closePool);
 
-const db = {
+type Run = (sql: string, params?: unknown[]) => Promise<{ rows: Record<string, unknown>[] }>;
+const dbWith = (run: Run) => ({
   rpc: async (fn: string, args: Record<string, unknown>) => {
     const names = Object.keys(args);
-    const { rows } = await adminQuery(`select public.${fn}(${names.map((name, i) => `${name} => $${i + 1}`).join(",")}) as r`, Object.values(args));
+    const { rows } = await run(`select public.${fn}(${names.map((name, i) => `${name} => $${i + 1}`).join(",")}) as r`, Object.values(args));
     return { data: rows[0].r, error: null };
   },
-};
+  from: (table: string) => ({
+    select: (columns: string) => {
+      const where: string[] = [], values: string[] = [];
+      const filter: RowFilter = {
+        eq: (column, value) => { values.push(value); where.push(`${column} = $${values.length}`); return filter; },
+        is: (column) => { where.push(`${column} is null`); return filter; },
+        then: (done, failed) =>
+          run(`select ${columns} from public.${table} where ${where.join(" and ")}`, values)
+            .then(({ rows }) => ({ data: rows as { kind: string }[], error: null })).then(done, failed),
+      };
+      return filter;
+    },
+  }),
+});
+const db = dbWith(adminQuery);
 async function owner(plan: "solo" | "studio" = "solo") {
   const user = randomUUID();
   await adminQuery("insert into auth.users(id,email,email_confirmed_at) values($1,$2,now())", [user, user + "@example.test"]);
@@ -256,6 +272,27 @@ describe("0602: the consent before a Checkout", () => {
         charge_text: chargeConsentLabel("solo") + " " + CHARGE_CONSENT_DETAILS },
       { ...all, ...none, kind: "terms", text_version: terms },
     ]);
+  });
+
+  it("a database that still names an older version stops the purchase, although the save itself worked", async () => {
+    const undone = new Error("undo");
+    const o = await owner();
+    await expect(adminTx(async (q) => {
+      await q("create or replace function public.current_terms_version() returns text language sql immutable set search_path='' as $$select '2026-05-22'::text$$");
+      await expect(recordCheckoutConsents(dbWith(q as Run), o)).rejects.toThrow("policy_version_not_saved");
+      throw undone;
+    })).rejects.toBe(undone);
+  });
+
+  it("the server's own role can read the saved version back", async () => {
+    const o = await owner();
+    await recordCheckoutConsents(db, o);
+    const undone = new Error("undo");
+    await expect(adminTx(async (q) => {
+      await q("set local role service_role");
+      expect((await q("select kind from public.hone_checkout_consents where attempt_id=$1", [o.attempt])).rows).toHaveLength(3);
+      throw undone;
+    })).rejects.toBe(undone);
   });
 
   it("the same consent again, also at the same moment, stays one record with its first time", async () => {

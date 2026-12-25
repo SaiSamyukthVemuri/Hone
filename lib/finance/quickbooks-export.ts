@@ -6,7 +6,7 @@ import { STATEMENT_MAX_SANE_MONTH, STATEMENT_MIN_MONTH } from "@/lib/finance/sta
 
 export const QUICKBOOKS_COLUMNS = ["Date", "Description", "Amount", "Client", "Service", "Method", "Stripe fee", "Reference", "Currency"] as const;
 // Constraint: only in a file with a platform fee, so every other studio's file stays as it was.
-export const PLATFORM_FEE_COLUMNS = ["Hone transaction fee", "Hone transaction fee returned", "Hone transaction fee note"] as const;
+export const PLATFORM_FEE_COLUMNS = ["Hone platform fee", "Hone platform fee returned", "Hone platform fee note"] as const;
 export const PLATFORM_FEE_RETURN_UNKNOWN = "What Hone returned is not known yet";
 
 export const QUICKBOOKS_MAX_DAYS = 366;

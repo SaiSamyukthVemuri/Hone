@@ -17,6 +17,7 @@ const retrieve = vi.fn(async (id: string) => store.find((s) => s.id === id));
 const subscription = vi.fn();
 vi.mock("stripe", () => ({
   default: class {
+    on() {}
     checkout = { sessions: { list, retrieve } };
     subscriptions = { retrieve: subscription };
   },

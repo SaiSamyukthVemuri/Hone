@@ -1,4 +1,5 @@
 import { isGoogleSignInEnabled, isLoginCodeEntryEnabled } from "@/lib/auth/sign-in-options";
+import { botCheckSiteKey } from "@/lib/auth/bot-check";
 import LoginForm from "./LoginForm";
 
 export default async function LoginPage({
@@ -12,6 +13,7 @@ export default async function LoginPage({
       googleEnabled={isGoogleSignInEnabled()}
       codeEntryEnabled={isLoginCodeEntryEnabled()}
       signInRefused={error === "auth"}
+      botCheckKey={botCheckSiteKey(process.env)}
     />
   );
 }

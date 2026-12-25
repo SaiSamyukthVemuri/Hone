@@ -13,7 +13,7 @@ import { parsePlanKey, planForPriceId, PLANS, subscriptionMoney, type Subscripti
 export type Notice = {
   id: string;
   lease: string;
-  kind: "receipt" | "warning" | "paused" | "cancel_scheduled" | "payment_canceled" | "tax_start" | "tax_address";
+  kind: "receipt" | "warning" | "paused" | "cancel_scheduled" | "payment_canceled" | "tax_start" | "tax_address" | "renewal";
   invoice_id: string;
   customer_id: string;
   subscription_id: string;
@@ -33,6 +33,7 @@ export function noticeBillingUrl(origin: string, studioId: unknown): string {
 type BillingClient = ReturnType<typeof createBillingStripeClient>;
 type Invoice = Awaited<ReturnType<BillingClient["readNoticeInvoice"]>>;
 type NextInvoice = Omit<Awaited<ReturnType<BillingClient["readRenewalPreview"]>>, "taxes"> & { taxes: TaxAmount[] };
+export type SavedCard = { last4: string; expires: string } | null;
 type Mail = {
   from: string;
   to: string;
@@ -82,7 +83,10 @@ export function subscriptionEmail(
     const plan = planForPriceId(invoice.price ?? "", env);
     if (!plan || !invoice.period || !invoice.number)
       throw new Error("Invoice details unavailable");
-    subject = "Your Hone subscription receipt";
+    const failedBefore = notice.deadline !== null;
+    subject = invoice.first
+      ? "Your Hone subscription is active" + (invoice.restart ? " again" : "")
+      : failedBefore ? "Your Hone payment went through" : "Your Hone subscription receipt";
     intro = invoice.amountPaid > 0
       ? "We received your payment of " + money(invoice.amountPaid) + " for Hone " + PLANS[plan].label + "."
       : "Your credit with Hone paid for Hone " + PLANS[plan].label + ". Your card was not charged.";
@@ -99,6 +103,12 @@ export function subscriptionEmail(
       ...(invoice.credit === 0 ? [] : [(invoice.credit > 0 ? "Credit used: " : "Earlier balance: ") + money(Math.abs(invoice.credit))]),
       "Amount paid: " + money(invoice.amountPaid),
     ];
+    if (failedBefore) {
+      details.push("This pays the invoice that could not be collected before." +
+        (invoice.paidAt * 1000 >= Date.parse(notice.deadline!) ? " New bookings and chart entries open again, unless another invoice is still unpaid." : ""));
+    }
+    if (!notice.cancel_at)
+      details.push("Your plan renews automatically every month until you cancel. You can cancel at any time in Settings, Subscription.");
     action = hosted
       ? "View receipt and download PDFs"
       : "View billing and invoices";
@@ -155,19 +165,53 @@ function cancellationEmail(notice: Notice, billingUrl: string, from: string, liv
   return render(notice.recipient, subject, intro, details, "Manage subscription", billingUrl, billingUrl, from, live);
 }
 
-// Constraint: the amounts are Stripe's own, read when the email is sent, never worked out here.
-export function firstTaxEmail(notice: Notice, next: NextInvoice, env: SubscriptionEnv, billingUrl: string, from: string): Mail | null {
+function requireOwnNext(notice: Notice, next: NextInvoice, env: SubscriptionEnv): { live: boolean; day: string } {
   const live = isBillingLive(env);
   if (next.live !== live || next.customer !== notice.customer_id || next.subscription !== notice.subscription_id || !notice.deadline) {
     throw new Error("Unexpected next invoice");
   }
+  return { live, day: date(new Date(notice.deadline), notice.timezone || "UTC") };
+}
+
+// Constraint: a card is good until the end of its month, so it fails a renewal only in a later month.
+function endsBefore(card: SavedCard, renewal: string): boolean {
+  const [month, year] = (card?.expires ?? "").split("/").map(Number);
+  return Boolean(month && year) && Date.UTC(year, month, 1) <= Date.parse(renewal);
+}
+
+function beforePayment(notice: Notice, card: SavedCard, day: string): string[] {
+  return [
+    ...(endsBefore(card, notice.deadline!) ? ["Your saved card ending in " + card!.last4 + " expires before this payment. Please update it before " + day + "."] : []),
+    "Your plan renews automatically every month until you cancel. To stop this payment, cancel before " + day + " in Settings, Subscription. You keep access until that day.",
+  ];
+}
+
+export function renewalEmail(notice: Notice, next: NextInvoice, card: SavedCard, env: SubscriptionEnv, billingUrl: string, from: string): Mail {
+  const { live, day } = requireOwnNext(notice, next, env);
+  const plan = parsePlanKey(notice.plan);
+  const money = (cents: number) => subscriptionMoney(cents, next.currency);
+  const replace = endsBefore(card, notice.deadline!);
+  const details = [
+    "Subtotal: " + money(next.subtotal),
+    "Expected tax: " + money(next.taxes.reduce((sum, line) => sum + line.amount, 0)),
+    "Expected total: " + money(next.total),
+    ...(next.due === next.total ? [] : ["Expected payment after your balance with Hone: " + money(next.due)]),
+    ...beforePayment(notice, card, day),
+  ];
+  return render(notice.recipient, replace ? "Please update your card before " + day : "Your Hone subscription renews on " + day,
+    "Your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription renews on " + day + ". The payment is taken from your saved payment method.",
+    details, replace ? "Update card" : "Manage subscription", billingUrl, billingUrl, from, live);
+}
+
+// Constraint: the amounts are Stripe's own, read when the email is sent, never worked out here.
+export function firstTaxEmail(notice: Notice, next: NextInvoice, card: SavedCard, env: SubscriptionEnv, billingUrl: string, from: string): Mail | null {
+  const { live, day } = requireOwnNext(notice, next, env);
   const announced = announcedIn(notice.invoice_id);
   const taxes = chargedTaxes(next.taxes);
   const names = taxes.filter((tax) => announced.includes(tax)).map(taxName);
   if (names.length === 0) return null;
   const added = new Intl.ListFormat("en").format(names);
   const amountOf = (tax: string) => next.taxes.reduce((sum, line) => (line.tax === tax ? sum + line.amount : sum), 0);
-  const day = date(new Date(notice.deadline), notice.timezone || "UTC");
   const plan = parsePlanKey(notice.plan);
   const money = (cents: number) => subscriptionMoney(cents, next.currency);
   const intro = "From your next payment on " + day + ", " + added + (names.length > 1 ? " are" : " is") + " added to your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription.";
@@ -177,6 +221,7 @@ export function firstTaxEmail(notice: Notice, next: NextInvoice, env: Subscripti
     ...taxes.map((tax) => "Expected " + taxName(tax) + ": " + money(amountOf(tax))),
     "Expected total: " + money(next.total),
     "Your receipt will show the final amounts. If your billing address is wrong or you have a tax ID, please correct it before " + day + ".",
+    ...beforePayment(notice, card, day),
   ];
   return render(notice.recipient, "Your next Hone payment will include " + added, intro, details, "Check billing details", billingUrl, billingUrl, from, live);
 }
@@ -246,6 +291,7 @@ export async function deliverSubscriptionNotice(
   input: {
     readInvoice: (id: string) => Promise<Invoice>;
     readNext: (subscription: string) => Promise<NextInvoice>;
+    readCard: (customer: string, subscription: string) => Promise<SavedCard>;
     hasTaxPlace: (customer: string) => Promise<boolean>;
     authorize: (hash: string) => Promise<boolean>;
     finish: () => Promise<boolean>;
@@ -262,18 +308,22 @@ export async function deliverSubscriptionNotice(
   if (notice.kind === "tax_address" && (await input.hasTaxPlace(notice.customer_id))) return "skipped";
   let mail: Mail | null;
   let compared: Mail | null;
-  if (notice.kind === "tax_start") {
-    const next = await input.readNext(notice.subscription_id);
-    const email = (value: NextInvoice) => firstTaxEmail(notice, value, input.env, input.billingUrl, input.from);
-    mail = email(next);
+  if (notice.kind === "tax_start" || notice.kind === "renewal") {
+    const [next, card] = await Promise.all([input.readNext(notice.subscription_id), input.readCard(notice.customer_id, notice.subscription_id)]);
+    const renewal = (value: NextInvoice, saved: SavedCard) => renewalEmail(notice, value, saved, input.env, input.billingUrl, input.from);
+    // Constraint: a tax_start stands in for the renewal email, so without its tax it becomes that email.
+    const email = (value: NextInvoice, saved: SavedCard) => notice.kind === "renewal" ? renewal(value, saved)
+      : firstTaxEmail(notice, value, saved, input.env, input.billingUrl, input.from) ?? renewal(value, saved);
+    mail = email(next, card);
     // Constraint: Stripe works the amounts out again for a second try, so the hash leaves them out as well.
-    compared = email({ ...next, subtotal: 0, total: 1, taxes: announcedIn(notice.invoice_id).map((tax) => ({ amount: 1, tax })) });
+    compared = email({ ...next, subtotal: 0, total: 1, due: 1, taxes: announcedIn(notice.invoice_id).map((tax) => ({ amount: 1, tax })) }, null);
   } else {
     const invoice = WITHOUT_INVOICE.has(notice.kind) ? null : await input.readInvoice(notice.invoice_id);
-    const email = (value: Invoice | null) => subscriptionEmail(notice, value, input.env, input.billingUrl, input.from);
+    const email = (value: Invoice | null, of = notice) => subscriptionEmail(of, value, input.env, input.billingUrl, input.from);
     mail = email(invoice);
     // Constraint: a second try is allowed only for the same email, so the hash leaves out the link's read time.
-    compared = email(invoice && { ...invoice, hostedUrl: withoutReadTime(hostedInvoiceUrl(invoice.hostedUrl)) });
+    compared = email(invoice && { ...invoice, hostedUrl: withoutReadTime(hostedInvoiceUrl(invoice.hostedUrl)) },
+      notice.kind === "receipt" ? { ...notice, deadline: null } : notice);
   }
   if (!mail) return "skipped";
   const hash = createHash("sha256").update(JSON.stringify(compared)).digest("hex");

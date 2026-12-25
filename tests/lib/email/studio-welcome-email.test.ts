@@ -359,9 +359,9 @@ describe("deliverStudioWelcome applies the guard before the provider", () => {
     const body = src.slice(src.indexOf("export async function deliverStudioWelcome"), src.indexOf("export function studioWelcomeDeps"));
     const send = body.indexOf(".emails.send(");
     expect(src.match(/\.emails\.send\(/g)).toHaveLength(1);
-    // The guard itself: welcomeRecipientAllowed, widened only for the E2E fake's exact harness address.
+    // The guard itself: welcomeRecipientAllowed, widened only for the one subscription test inbox and the E2E fake's exact harness address.
     expect(src).toMatch(
-      /function recipientAllowed\(deps: StudioWelcomeDeps, address: string\): boolean \{\s*return welcomeRecipientAllowed\(deps\.origin, address\) \|\| Boolean\(deps\.fake && isHarnessRecipient\(address\)\);/,
+      /function recipientAllowed\(deps: StudioWelcomeDeps, address: string\): boolean \{\s*if \(isTestInbox\(deps, address\)\) return true;\s*return welcomeRecipientAllowed\(deps\.origin, address\) \|\| Boolean\(deps\.fake && isHarnessRecipient\(address\)\);/,
     );
     for (const call of ["recipientAllowed(deps, claim.recipient)", "recipientAllowed(deps, message.to)"]) {
       const at = body.indexOf(call);

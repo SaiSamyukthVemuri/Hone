@@ -69,8 +69,8 @@ describe("Stripe's fees on the Books screens", () => {
     mount("with Hone fee", { unchecked: ["2026-11-20"] });
     await tab("Profit and loss");
     period("last-month");
-    expect(line("Hone transaction fee")).toMatch(/\(1 to check\)$/);
-    const note = "Hone hasn't checked its transaction fee with Stripe for 1 card payment yet. The fee is in the totals and may still change.";
+    expect(line("Hone platform fee")).toMatch(/\(1 to check\)$/);
+    const note = "Hone hasn't checked its platform fee with Stripe for 1 card payment yet. The fee is in the totals and may still change.";
     expect(text()).toContain(`${note} Press Check Stripe now. If it stays, contact Hone.`);
     await tab("Overview");
     period("last-month");
@@ -151,18 +151,18 @@ describe("Stripe's fees on the Books screens", () => {
   it("adds Hone's own line under Stripe's, only for a studio that pays it", async () => {
     mount("on");
     await tab("Profit and loss");
-    expect(text()).not.toContain("Hone transaction fee");
+    expect(text()).not.toContain("Hone platform fee");
     act(() => root!.unmount()); host!.remove();
     mount("with Hone fee");
-    expect(text()).toContain("Hone transaction fee");
+    expect(text()).toContain("Hone platform fee");
     await tab("Profit and loss");
     period("last-month");
     const labels = lines().map(([l]) => l);
-    expect(labels.indexOf("Hone transaction fee")).toBe(labels.indexOf("Stripe processing fees") + 1);
-    const sum = ["Net revenue", "Stripe processing fees", "Hone transaction fee"].reduce((n, l) => n + cents(line(l)!), 0);
+    expect(labels.indexOf("Hone platform fee")).toBe(labels.indexOf("Stripe processing fees") + 1);
+    const sum = ["Net revenue", "Stripe processing fees", "Hone platform fee"].reduce((n, l) => n + cents(line(l)!), 0);
     expect(cents(line("Net after payment fees")!)).toBe(sum);
-    await click(button(/^Hone transaction fee, Total/));
-    expect(dialog().textContent).toContain(`adding up to ${line("Hone transaction fee")!.replace("-", "")}.`);
+    await click(button(/^Hone platform fee, Total/));
+    expect(dialog().textContent).toContain(`adding up to ${line("Hone platform fee")!.replace("-", "")}.`);
   });
 
   it("asks whether a platform cost is Hone's fee, and says what is counted", async () => {
@@ -170,7 +170,7 @@ describe("Stripe's fees on the Books screens", () => {
     expect(text()).toMatch(/costs? you recorded may already be in Stripe's records/);
     await tab("Profit and loss");
     const group = () => [...host!.querySelectorAll('[role="group"]')].find((g) => g.getAttribute("aria-label")?.startsWith("Hone, "))!;
-    expect([...group().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Already in Hone's transaction fee", "A different cost"]);
+    expect([...group().querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Already in Hone's platform fee", "A different cost"]);
     expect(group().parentElement!.textContent).toContain("Platform Fees · not added until you answer");
     await click(group().querySelectorAll("button")[0]!);
     expect(group().parentElement!.textContent).toContain("not added, the fee in Stripe's records is counted");

@@ -3,7 +3,7 @@ import { beginStudioCheckout } from "./checkout-action";
 import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
 import { PlanChoice } from "@/components/billing/plan-choice";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
-import { POLICY_CONSENT_REQUIRED } from "@/lib/subscriptions/policy-consent";
+import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
 import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
 import {
@@ -103,6 +103,7 @@ export default async function NoAccessPage({
     "checkout-unavailable":
       "Checkout is temporarily unavailable. Please try again.",
     "checkout-consent": POLICY_CONSENT_REQUIRED,
+    "checkout-terms": POLICY_NOT_IN_FORCE,
     "checkout-charge": CHARGE_CONSENT_REQUIRED,
     "checkout-country": STUDIO_COUNTRY_REQUIRED,
     "another-ineligible": gate?.ownerInvitationStudio

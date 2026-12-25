@@ -1,17 +1,25 @@
 "use client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
+import { useBotCheck } from "@/components/auth/useBotCheck";
 import { startOwnerSignIn, confirmOwnerCode } from "./actions";
 import { PLAN_KEYS, planPriceLabel, PLANS, teamAllowance, type PlanKey } from "@/lib/subscriptions/plans";
+
+export const RESEND_WAIT_SECONDS = 60;
+export const LINK_NOT_USABLE_MESSAGE = "That link has expired or was already used. Ask for a new code and type it here.";
 
 export function SignupForm({
   plan: initialPlan,
   mode = initialPlan ? "start" : "signin",
   google = true,
+  linkRefused = false,
+  botCheckKey,
 }: {
   plan: PlanKey | null;
   mode?: "start" | "signin";
   google?: boolean;
+  linkRefused?: boolean;
+  botCheckKey?: string | null;
 }) {
   const starting = mode === "start";
   const [plan, setPlan] = useState<PlanKey | null>(starting ? initialPlan : null);
@@ -20,7 +28,14 @@ export function SignupForm({
   const [code, setCode] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessage] = useState(linkRefused ? LINK_NOT_USABLE_MESSAGE : "");
+  const [wait, setWait] = useState(0);
+  const { botCheck, takeToken } = useBotCheck(botCheckKey);
+  useEffect(() => {
+    if (wait <= 0) return;
+    const timer = setTimeout(() => setWait(wait - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [wait]);
   async function submit(method: "google" | "email" | "code") {
     if (starting && !plan) {
       setChoosing(true);
@@ -30,19 +45,22 @@ export function SignupForm({
     setBusy(true);
     setMessage("");
     try {
+      const botToken = method === "email" ? await takeToken() : undefined;
       const result =
         method === "code"
           ? await confirmOwnerCode(plan ?? "signin", email, code.trim())
           : await startOwnerSignIn(
               plan ?? "signin",
               method === "email" ? email : undefined,
+              ...(botToken ? [botToken] : []),
             );
       if (!result.ok) setMessage(result.error);
       else if (result.destination) window.location.assign(result.destination);
       else {
         setSent(true);
         setCode("");
-        setMessage("Check your email for your sign-in code.");
+        setWait(RESEND_WAIT_SECONDS);
+        setMessage("Check your email for your sign-in code. Only the newest code works.");
       }
     } catch {
       setMessage("We couldn’t reach Hone. Try again.");
@@ -146,6 +164,7 @@ export function SignupForm({
             />
           </label>
         )}
+        {botCheck}
         <button
           disabled={busy}
           className="rounded bg-neutral-900 px-4 py-3 text-white"
@@ -156,10 +175,11 @@ export function SignupForm({
           <div className="flex gap-4">
             <button
               type="button"
-              disabled={busy}
+              disabled={busy || wait > 0}
+              className="tabular-nums disabled:opacity-60"
               onClick={() => submit("email")}
             >
-              Resend code
+              {wait > 0 ? `Resend code in ${wait} s` : "Resend code"}
             </button>
             <button
               type="button"
@@ -176,6 +196,15 @@ export function SignupForm({
         )}
       </form>
       <p role="status">{message}</p>
+      {sent && (
+        <p className="text-sm">
+          No email after a few minutes? Look in your spam folder and check the address above, or write to{" "}
+          <a href="mailto:hello@hone.care" className="underline">
+            hello@hone.care
+          </a>
+          .
+        </p>
+      )}
       <p className="text-sm">
         Hone’s{" "}
         <Link href="/terms" className="underline">

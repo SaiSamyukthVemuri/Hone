@@ -111,9 +111,9 @@ export function StripeFeesCard({ api, book, fees, currency, categories, expenses
         {!book.read.complete && book.read.checkedAt ? <Notice tone="warning">Stripe has been read only part of the way back, so some fees are still missing.</Notice> : null}
         {fees && fees.pendingCount > 0 ? <Notice tone="warning">{many(fees.pendingCount, "card payment is", "card payments are")} waiting for Stripe&apos;s fee ({m(fees.pendingCents)} in payments). The totals don&apos;t include {fees.pendingCount === 1 ? "that fee" : "those fees"} yet.</Notice> : null}
         {fees && fees.uncheckedCount > 0 ? <Notice tone="warning">{uncheckedNote(fees)} Press Check Stripe now. If it stays, contact Hone.</Notice> : null}
-        {fees && fees.honeRetakenCents !== 0 ? <Notice tone="warning">A refund failed, so Stripe took {m(fees.honeRetakenCents)} of the Hone transaction fee again. It is in the totals.</Notice> : null}
+        {fees && fees.honeRetakenCents !== 0 ? <Notice tone="warning">A refund failed, so Stripe took {m(fees.honeRetakenCents)} of the Hone platform fee again. It is in the totals.</Notice> : null}
         {fees && fees.unclearBackCents !== 0 ? <Notice tone="warning">Stripe gave back {m(fees.unclearBackCents)} in fees, but its record doesn&apos;t show which fee. It isn&apos;t in the totals. Compare it with your payments in Stripe.</Notice> : null}
-        {fees && fees.unclearTakenCents !== 0 ? <Notice tone="warning">A refund failed and Stripe took {m(fees.unclearTakenCents)} of the Hone transaction fee again, but its record names no payment. It isn&apos;t in the totals. Compare it with your payments in Stripe.</Notice> : null}
+        {fees && fees.unclearTakenCents !== 0 ? <Notice tone="warning">A refund failed and Stripe took {m(fees.unclearTakenCents)} of the Hone platform fee again, but its record names no payment. It isn&apos;t in the totals. Compare it with your payments in Stripe.</Notice> : null}
       </div>
 
       {recorded.length > 0 ? (
@@ -128,7 +128,7 @@ export function StripeFeesCard({ api, book, fees, currency, categories, expenses
                   <span className="block text-xs text-fg-muted">{shortDate(e.incurredOn)} · {m(cents)} · {categoryFor(about === "hone" ? "platform_fees" : "processing_fees", categories).label} · {e.stripeFeeOverlap === "same" ? "not added, the fee in Stripe's records is counted" : e.stripeFeeOverlap === "separate" ? "added as its own cost" : "not added until you answer"}</span>
                 </span>
                 <span className="flex flex-wrap gap-2" role="group" aria-label={`${e.vendor ?? "Processing fee"}, ${shortDate(e.incurredOn)}`}>
-                  {([["same", about === "hone" ? "Already in Hone's transaction fee" : "Already in Stripe's fees"], ["separate", "A different cost"]] as const).map(([value, label]) => (
+                  {([["same", about === "hone" ? "Already in Hone's platform fee" : "Already in Stripe's fees"], ["separate", "A different cost"]] as const).map(([value, label]) => (
                     <button key={value} type="button" aria-pressed={e.stripeFeeOverlap === value} disabled={busy !== null} onClick={() => void answer(e, value)}
                       className={cx("rounded-md border px-3 text-sm disabled:opacity-60", CONTROL_MIN_TOUCH, FOCUS_RING, e.stripeFeeOverlap === value ? "border-accent bg-accent text-on-accent" : "border-line-strong text-fg hover:bg-surface-sunken")}>{label}</button>
                   ))}

@@ -8,6 +8,7 @@ import {
   STUDIO_PRICE,
   ENV_ON,
 } from "./helpers/fake-billing-client";
+import { savedPolicy } from "./helpers/saved-policy";
 
 const hooks = vi.hoisted(() => ({
   rpc: vi.fn(),
@@ -47,7 +48,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
+  createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? hooks.consents(args) : hooks.rpc(fn, args)) }),
 }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: hooks.origin }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({

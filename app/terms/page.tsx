@@ -7,6 +7,10 @@ import {
   PolicyLayout,
 } from "@/app/_components/PolicyLayout";
 import { PUBLIC_SMS_STOP_SUMMARY } from "@/lib/sms/appointment-sms-copy";
+import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
+import { policyDates } from "@/lib/legal/policy-dates";
+
+export const dynamic = "error";
 
 export const metadata: Metadata = {
   title: { absolute: "Terms of Service | Hone" },
@@ -17,18 +21,23 @@ export const metadata: Metadata = {
 export default function TermsOfServicePage() {
   return (
     <PolicyLayout
-      title="Hone Terms of Service"
-      effectiveDate="May 22, 2026"
-      lastUpdated="November 22, 2026"
+      title={policyDates().draft ? "Draft: Hone Terms of Service" : "Hone Terms of Service"}
+      effectiveDate={policyDates().effective}
+      lastUpdated={policyDates().published}
     >
+      <PolicyVersionNote name="Terms" />
+
       <H2 id="acceptance">1. Acceptance of these terms</H2>
       <P>
-        These Terms of Service (&ldquo;Terms&rdquo;) govern your use of Hone, a
-        software service for electrolysis and skincare practitioners.
+        These Terms of Service (&ldquo;Terms&rdquo;) are the commercial subscription
+        terms of Hone Care, Inc. They govern your use of Hone, a software service for
+        electrolysis and skincare practitioners.
       </P>
       <P>
         By creating an account, accessing, or using Hone, you agree to be
-        bound by these Terms. If you do not agree, do not use Hone.
+        bound by these Terms. If you do not agree, do not use Hone. The note at the
+        top of this page says from which day this version applies to an account that
+        already existed.
       </P>
       <P>
         Hone is operated by <strong>Hone Care, Inc.</strong>, a Delaware corporation.
@@ -37,6 +46,16 @@ export default function TermsOfServicePage() {
       </P>
 
       <H2 id="the-service">2. The Service</H2>
+      <P>
+        Hone Care, Inc. provides business management software for electrolysis
+        studios and other supported professional practices, including scheduling,
+        client management, charting, communications and payment-related
+        functionality.
+      </P>
+      <P>
+        The subscribing business is responsible for its professional services, staff,
+        client relationships and authorized use of the software.
+      </P>
       <P>Hone provides software tools for practitioners to:</P>
       <UL>
         <li>Manage client records and contact information</li>
@@ -54,15 +73,30 @@ export default function TermsOfServicePage() {
 
       <H3 id="appointment-text-messages">Appointment text messages</H3>
       <P>
+        Hone may provide appointment-related messaging through third-party
+        communications providers. Availability depends on location, number
+        availability, verification, carrier requirements and applicable approvals.
+        Message delivery cannot be guaranteed.
+      </P>
+      <P>
+        Studios must obtain and maintain appropriate client consent, honour opt-outs
+        and use messaging only for permitted purposes. Hone may restrict messaging
+        where necessary to address abuse, compliance requirements or provider
+        restrictions.
+      </P>
+      <P>
         Where a studio has turned this on and a client has opted in on the
-        studio&rsquo;s booking page, the studio sends that client appointment
+        studio&rsquo;s booking page, or on a consent page the studio sent by
+        email, the studio sends that client appointment
         confirmations and reminders by text message, using Hone, from the
         studio&rsquo;s own approved number, or from Hone&rsquo;s shared notification number for a
-        studio without one; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
+        Canadian studio Hone has approved for it; each text names the studio. Usually this is up to 3 messages per booking (a confirmation
         and two reminders); a rescheduled booking starts again, and the
         number depends on a person&rsquo;s appointments and waitlist activity. Message and data rates
         may apply. Reply HELP for help (or email support@hone.care).{" "}
-        {PUBLIC_SMS_STOP_SUMMARY}{" "}
+        {PUBLIC_SMS_STOP_SUMMARY}
+      </P>
+      <P>
         Consent is not a condition of booking. Hone does not use these texts
         for marketing, and does not sell or share mobile numbers or text-message
         consent for marketing. See the{" "}
@@ -70,10 +104,12 @@ export default function TermsOfServicePage() {
           Privacy Policy
         </a>
         . Appointment texts go to clients who opted in on that studio&rsquo;s
-        booking form, and cover that client&rsquo;s appointments at that
+        booking form or on a consent page the studio sent them by email, and
+        cover that client&rsquo;s appointments at that
         studio, including ones the studio books for them. Waitlist texts are
-        sent only to people who agreed by answering Yes on the
-        studio&rsquo;s waitlist form themselves; a consent a studio records on
+        sent only to people who agreed themselves, on the studio&rsquo;s
+        waitlist form or on the page a waitlist email from that studio links
+        to. A consent a studio records on
         someone&rsquo;s behalf is not enough on its own. See the{" "}
         <a className="underline" href="/sms-terms">
           SMS Terms
@@ -149,7 +185,12 @@ export default function TermsOfServicePage() {
       <P>
         You retain ownership of all content and data you enter into Hone,
         including client records, treatment notes, and photos (&ldquo;Your
-        Data&rdquo;).
+        Data&rdquo;). Studios retain their rights in the information they provide.
+      </P>
+      <P>
+        Hone processes information as necessary to operate, secure, support and
+        maintain the service, subject to the applicable Privacy Policy and data
+        processing terms.
       </P>
       <P>
         You grant us a limited license to process Your Data solely to:
@@ -173,6 +214,16 @@ export default function TermsOfServicePage() {
         <li>Providing your clients with appropriate privacy notices</li>
         <li>Responding to your clients&rsquo; requests regarding their information</li>
       </UL>
+      <P>
+        Studios are responsible for obtaining required permissions and determining
+        whether the service is appropriate for their legal and professional
+        obligations.
+      </P>
+      <P>
+        <strong>HIPAA.</strong> Hone does not claim HIPAA compliance, and we do not
+        sign business associate agreements. A studio in the United States must decide
+        whether HIPAA applies to it before it puts health information in Hone.
+      </P>
 
       <H2 id="dpa">7. Data Processing Agreement</H2>
       <P>
@@ -211,11 +262,26 @@ export default function TermsOfServicePage() {
       <P>We use the following sub-processors to provide Hone:</P>
       <UL>
         <li>Supabase (database and authentication, AWS US-East-1)</li>
-        <li>Vercel (web hosting)</li>
+        <li>Vercel (web hosting, and statistics on page visits and speed)</li>
         <li>Resend (transactional email)</li>
         <li>Twilio (SMS, when enabled)</li>
         <li>Stripe (payment processing, when enabled)</li>
-        <li>Anthropic (AI features, when enabled)</li>
+        <li>
+          Google (calendar connection, when a practitioner turns it on: the time of an
+          appointment, without client details)
+        </li>
+        <li>
+          PostHog (statistics on how Hone is used, without client names, contact
+          details or records)
+        </li>
+        <li>
+          Sentry (error and performance reports, after automatic filters for
+          personal information)
+        </li>
+        <li>
+          Upstash (limits against abuse, with a hashed IP or email address,
+          internal reference numbers and the name in a studio&rsquo;s booking link)
+        </li>
       </UL>
       <P>
         We will notify account holders by email at least 30 days before adding
@@ -237,12 +303,20 @@ export default function TermsOfServicePage() {
 
       <H3 id="dpa-return-or-deletion">7.7 Return or deletion</H3>
       <P>
-        On termination of your account, you may export Your Data. Client Data
-        is then archived and removed from everyday use. We do not currently
-        operate an automatic timed purge. We review permanent-deletion requests
-        sent to <strong>privacy@hone.care</strong> and respond based on what can
-        be deleted, subject to applicable legal and professional
-        record-retention requirements.
+        Section{" "}
+        <a href="#data-export" className="underline">
+          16
+        </a>{" "}
+        says how to get a copy of Your Data before and after your account is
+        closed. Client Data is then archived and removed from everyday use. We
+        do not currently operate an automatic timed purge of Client Data. We
+        review permanent-deletion requests sent to{" "}
+        <strong>privacy@hone.care</strong> by hand and respond based on what can be deleted, subject to applicable
+        legal and professional record-retention requirements. Section 9 of the{" "}
+        <a href="/privacy#data-retention" className="underline">
+          Privacy Policy
+        </a>{" "}
+        describes the same process.
       </P>
 
       <H3 id="dpa-audit">7.8 Audit</H3>
@@ -280,63 +354,335 @@ export default function TermsOfServicePage() {
           separate from studio-owned tracking.
         </li>
         <li>
-          Hone sends only minimal, non-clinical conversion data to these
-          providers, and does not send clinical, intake, treatment, photo,
-          body-area, or appointment-note information.
+          Hone sends only minimal conversion data to these providers. It can
+          include a generic service category, such as consultation, electrolysis,
+          laser, or other. Section 7.2 of the{" "}
+          <a href="/privacy#studio-marketing-integrations" className="underline">
+            Privacy Policy
+          </a>{" "}
+          lists the rest. Hone does not send intake answers, treatment or
+          appointment notes, photos, body areas, or exact service names.
         </li>
       </UL>
 
+      <H3 id="dpa-international">7.10 International processing</H3>
+      <P>
+        Client Data is stored and processed in the United States, including for
+        studios in Canada. Section 5 of the{" "}
+        <a href="/privacy#where-we-store-data" className="underline">
+          Privacy Policy
+        </a>{" "}
+        says where.
+      </P>
+
       <H2 id="payment-and-billing">8. Payment and billing</H2>
+      <H3 id="subscription-plans">8.1 Subscription plans</H3>
       <P>
-        Hone is currently operated as a supervised pilot.{" "}
-        <strong>
-          There is no automated Hone subscription billing system at this time.
-        </strong>{" "}
-        Any fees for your use of Hone are agreed directly with you as a
-        participating studio, and invoiced or collected by arrangement. We do
-        not currently charge studios on a recurring subscription, and no
-        Hone-to-studio subscription, plan, or entitlement is created,
-        enforced, or cancelled automatically by the product.
+        Hone offers monthly subscriptions. Current standard pricing is US$49 per
+        month for Solo and US$99 per month for Studio, unless a different written
+        arrangement applies.
       </P>
       <P>
-        Automated subscription billing may be introduced later. If it is, we
-        will publish the applicable pricing and give existing studios at least
-        30 days&rsquo; notice before it begins to apply to them, and these
-        Terms will be updated at the same time.
+        Prices are stated in US dollars and exclude applicable taxes.
       </P>
       <P>
-        <strong>This section is about what your studio pays Hone.</strong> It
+        Your selected plan, price, applicable taxes, amount due and renewal
+        information are displayed before purchase.
+      </P>
+      <P>
+        Creating an account, accepting an invitation, or using complimentary access
+        or a trial does not by itself start a paid subscription.
+      </P>
+      <P>
+        You can change your plan in Settings, Subscription. Access and seat
+        limits change immediately. The new price applies at your next renewal.
+        There is no immediate charge or credit. Moving to Solo ends access for
+        your other team members and cancels pending invitations. Your records
+        stay.
+      </P>
+
+      <H3 id="automatic-renewal">8.2 Automatic renewal</H3>
+      <P>
+        By purchasing a subscription, you authorize Hone Care, Inc., through its
+        payment processor, to charge your selected payment method for the amount
+        displayed at checkout and automatically each month thereafter until cancelled.
+      </P>
+      <P>
+        Renewals are charged at the agreed subscription price plus applicable taxes.
+      </P>
+      <P>
+        If a renewal payment fails, we will email you and your studio keeps full
+        access for seven days. After that, new bookings and new charts pause
+        until the balance is paid. During the pause, you can still view and edit
+        your records, use the data export in Settings, manage billing, and chart
+        visits that were booked before the pause. If the payment still cannot be
+        collected after several tries, your subscription may be cancelled. You
+        can restart it in Settings, Subscription. Paying an old invoice does not
+        restart it.
+      </P>
+
+      <H3 id="cancellation">8.3 Cancellation</H3>
+      <P>
+        You may cancel your subscription before the next renewal through your
+        subscription settings. You find them in Settings, Subscription. If those
+        settings are unavailable, contact hello@hone.care from the registered owner&rsquo;s email
+        before renewal.
+      </P>
+      <P>
+        Cancellation prevents future subscription renewals. Access ordinarily
+        continues through the paid subscription period. After that, new bookings and
+        new charts stop. You can still view and edit your records, use the data export
+        in Settings, and chart visits that were booked before then. You can restart
+        your subscription in Settings, Subscription. Cancelling does not close your
+        account (see section{" "}
+        <a href="#termination" className="underline">
+        9
+        </a>
+        ).
+      </P>
+
+      <H3 id="refunds">8.4 Refunds</H3>
+      <P>
+        Except where required by applicable law or expressly agreed by Hone,
+        subscription fees for a commenced billing period are non-refundable.
+      </P>
+      <P>
+        Duplicate charges and confirmed billing errors will be corrected.
+      </P>
+      <P>
+        Nothing in these Terms limits mandatory legal rights.
+      </P>
+
+      <H3 id="taxes">8.5 Taxes</H3>
+      <P>
+        Subscription prices exclude applicable sales taxes, GST, HST and other
+        applicable transaction taxes. Hone calculates and collects applicable taxes
+        where required and displays them separately.
+      </P>
+      <P>
+        You are responsible for providing accurate billing and tax information. The
+        amount of tax depends on your billing address. If we start collecting tax on a
+        subscription you already have, we will email you before the first charge that
+        includes it. After that, the tax may change if tax rates, tax rules or your
+        billing address change. A change in tax is not a price increase.
+      </P>
+      <P>
+        Taxes applicable to services you sell to your own clients remain your
+        responsibility.
+      </P>
+
+      <H3 id="payment-processing">8.6 Payment processing and platform fees</H3>
+      <P>
+        Studios may connect supported payment accounts to process client payments
+        through Hone. Card payments through Hone need a separate setup and are not
+        available to every studio.
+      </P>
+      <P>
+        For eligible transactions, Hone charges the studio a platform fee of 0.5% of
+        the amount successfully processed through Stripe using Hone. This fee is
+        separate from Stripe&rsquo;s payment processing fees and Hone&rsquo;s
+        subscription fees. It is the same in Canada and in the United States.
+      </P>
+      <P>
+        The applicable platform fee is deducted from eligible payment proceeds where
+        supported. Your studio pays the fee. We do not add it to your client&rsquo;s
+        price.
+      </P>
+      <P>
+        The fee is calculated on the whole card payment, including any tax on it, in
+        the currency of the payment, and rounded to the nearest cent. For a card
+        payment of $100.00 the fee is $0.50, for $200.00 it is $1.00 and for $1,000.00
+        it is $5.00, before any tax on the fee itself. If a client pays one part by
+        card through Hone and another part in a different way, the fee applies only to
+        the card part.
+      </P>
+      <P>
+        Cash, e-transfers and payments recorded outside supported Hone payment
+        processing are excluded. So are your Hone subscription, cancellation and
+        no-show fees, and failed or declined payments.
+      </P>
+      <P>
+        Hone&rsquo;s platform fee is returned proportionally when an eligible payment
+        is refunded, subject to the applicable payment arrangement. We also return the
+        corresponding proportion when a payment dispute is resolved against your
+        studio. Stripe&rsquo;s processing and dispute fees remain separate and are
+        subject to Stripe&rsquo;s applicable terms.
+      </P>
+      <P>
+        Any applicable taxes on Hone&rsquo;s platform fees will be identified
+        separately. If we are required to collect tax on this fee, we will email you
+        before we add it.
+      </P>
+      <P>
+        The fee starts for your studio only after its owner has accepted it in Hone
+        and we have switched it on for your studio. Until then, we do not charge your
+        studio this 0.5% platform fee. Any other fees separately agreed with us remain
+        unchanged. Continuing to take card payments is not acceptance.
+      </P>
+      <P>
+        We may waive or modify the platform fee under a separate written agreement
+        with your studio. Where such an agreement exists, its terms apply. A studio
+        that is exempt neither accepts nor pays the fee, and can still take card
+        payments. For every other studio:
+      </P>
+      <UL>
+        <li>
+          If your studio already takes card payments through Hone, we also
+          email the owner separately at least 30 days before the fee starts.
+        </li>
+        <li>
+          If your studio has not yet taken a card payment through Hone, we
+          show the owner the fee before it can start. The owner must expressly
+          accept it before the first payment it applies to.
+        </li>
+      </UL>
+      <P>
+        Accepting the fee does not change any other part of an existing arrangement
+        with us.
+      </P>
+      <P>
+        Studios remain responsible for their client transactions, refund policies,
+        charge authorizations and disputes.
+      </P>
+
+      <H3 id="complimentary-and-promotional">8.7 Complimentary and promotional arrangements</H3>
+      <P>
+        Complimentary, promotional, grandfathered and separately negotiated
+        arrangements are governed by their agreed terms. A complimentary studio will
+        not be converted to a paid subscription without express agreement.
+      </P>
+      <P>
+        We may offer complimentary access, trials, introductory pricing,
+        discounts, individually agreed subscription prices or subscriptions
+        that begin on a later date. Before you accept an offer, we will
+        explain in writing what you pay immediately, how long the offer
+        lasts, when your first recurring payment is due, the recurring price
+        afterwards, the currency, any applicable taxes and how to cancel. An
+        offer becomes a paid subscription only if you expressly agree to the
+        recurring charges when you accept the offer or agree to them
+        separately later. If the offer ends without that agreement, we do
+        not charge you. If the terms of an offer differ from this section,
+        the offer terms you accepted apply to that offer.
+      </P>
+      <P>
+        <strong>Existing studios and complimentary access.</strong>{" "}
+        If your studio uses Hone under an existing agreement, a
+        grandfathered arrangement or a complimentary access arrangement, it
+        keeps the terms of that arrangement, including any fees already
+        agreed with us. A studio that used Hone before{" "}
+        {policyDates().draft ? null : <>{policyDates().published}, </>}
+        the publication date of these Terms, without a written agreement
+        and without agreed fees is treated as having a
+        complimentary access arrangement. You do not have to take card payments
+        through Hone or buy a subscription to keep using Hone under your present
+        arrangement.
+      </P>
+      <P>
+        Unless otherwise agreed in writing, we may end complimentary access
+        by giving the studio owner at least 90 days&rsquo; advance written
+        notice. We will explain when complimentary access ends and what
+        subscription options are available. We will not automatically
+        convert your studio to a paid subscription or charge you unless the
+        studio owner expressly agrees to the applicable subscription and
+        billing terms. Continuing to use Hone does not by itself mean that
+        you agree to a paid subscription.
+      </P>
+      <P>
+        When the notice period ends, your studio has the same access as
+        after a paid subscription ends. New bookings and new charts stop.
+        You can still view and edit your records, use the data export in
+        Settings, and chart visits that were booked before then. We do not
+        charge you, and your studio does not move to a paid plan by itself.
+      </P>
+      <P>
+        <strong>This section is about what your studio pays Hone.</strong> Apart
+        from the platform fee above, it
         is separate from the payments your studio takes from its own clients
         through Stripe, which are governed by your own Stripe agreement and by
         the policies you set for your clients. Nothing in this section changes
-        how client payments, refunds, or fees work.
+        what your clients pay, or the refund and fee policies you set for them.
       </P>
 
       <H2 id="termination">9. Termination</H2>
       <P>
-        You may terminate your account at any time by contacting
-        privacy@hone.care.
+        These are different things:
+      </P>
+      <UL>
+        <li>
+          <strong>Cancelling a subscription</strong>{" "}
+          stops future renewals. It does not close your account or delete
+          your records (see section{" "}
+          <a href="#payment-and-billing" className="underline">
+            8
+          </a>
+          ).
+        </li>
+        <li>
+          <strong>A pause</strong>{" "}
+          means that new bookings and new charts stop under section{" "}
+          <a href="#payment-and-billing" className="underline">
+            8
+          </a>
+          , for example after a failed renewal payment. Your account is not
+          suspended or closed. You can still sign in, view and edit your
+          records, and use the data export in Settings.
+        </li>
+        <li>
+          <strong>Ending complimentary access</strong>{" "}
+          follows the notice rule in section{" "}
+          <a href="#payment-and-billing" className="underline">
+            8
+          </a>
+          .
+        </li>
+        <li>
+          <strong>Suspending your account</strong>{" "}
+          means that we stop your access to Hone for one of the reasons
+          below.
+        </li>
+        <li>
+          <strong>Closing your account</strong>{" "}
+          (termination) ends your studio&rsquo;s access to Hone. It does not
+          by itself delete your records (see section{" "}
+          <a href="#data-export" className="underline">
+            16
+          </a>
+          ).
+        </li>
+      </UL>
+      <P>
+        Only the studio&rsquo;s owner, or a representative with proper
+        authority, can ask us to close a studio&rsquo;s account or to send a
+        copy of its records after it is closed. Email privacy@hone.care at
+        any time. We confirm the request before we close the account. As
+        part of closing it, we cancel any active Hone subscription so that
+        it does not renew.
       </P>
       <P>We may suspend or terminate your account if:</P>
       <UL>
         <li>You violate these Terms</li>
         <li>
-          You fail to pay any fees separately agreed with us (see section{" "}
+          You fail to pay fees you owe us, including subscription fees (see
+          section{" "}
           <a href="#payment-and-billing" className="underline">
             8
           </a>
-          )
+          ), and we have warned you by email first
         </li>
         <li>Required by law</li>
         <li>We discontinue the service (with at least 90 days notice)</li>
       </UL>
       <P>
-        On termination, you may export Your Data. After that, Your Data may be
-        archived and removed from everyday use, subject to section{" "}
+        Hone may suspend affected functionality where reasonably necessary to address
+        security risks, unlawful activity, payment failure, abuse or material
+        violations of these Terms, subject to applicable law and agreed protections.
+      </P>
+      <P>
+        If your account is closed, by you or by us, section{" "}
         <a href="#data-export" className="underline">
           16
-        </a>
-        .
+        </a>{" "}
+        says how to get a copy of Your Data.
       </P>
 
       <H2 id="disclaimers">10. Disclaimers</H2>
@@ -407,7 +753,12 @@ export default function TermsOfServicePage() {
         consent and assumes none has been obtained for any purpose beyond
         internal record-keeping.
       </P>
-      <P>We do not provide medical, legal, or professional advice.</P>
+      <P>
+        Hone provides software tools and does not provide medical, clinical or
+        professional advice. Studios remain responsible for treatment decisions,
+        records, client consent and professional obligations.
+      </P>
+      <P>We do not provide legal advice either.</P>
 
       <H2 id="limitation-of-liability">11. Limitation of liability</H2>
       <P>To the maximum extent permitted by law:</P>
@@ -499,8 +850,8 @@ export default function TermsOfServicePage() {
         </li>
         <li>
           Failure or unavailability of third-party services (including but
-          not limited to Supabase, Vercel, AWS, Resend, Twilio, Stripe,
-          Anthropic)
+          not limited to Supabase, Vercel, AWS, Resend, Twilio,
+          Stripe)
         </li>
         <li>
           Power outages, telecommunications failures, infrastructure failures
@@ -527,8 +878,12 @@ export default function TermsOfServicePage() {
 
       <H2 id="data-export">16. Data export and return on termination</H2>
       <P>
-        On termination of your account, you may request a copy of Your Data
-        within 30 days of termination by emailing privacy@hone.care.
+        Export Your Data before you close your account. The studio&rsquo;s
+        owner can use the data export in Settings, which lists what it
+        includes. After your account is closed, by you or by us, the
+        studio&rsquo;s owner or a representative with proper authority can
+        ask for a copy of Your Data within 30 days by emailing
+        privacy@hone.care.
       </P>
       <P>
         We will provide Your Data in a machine-readable format that we select
@@ -542,23 +897,34 @@ export default function TermsOfServicePage() {
         use. We do not currently guarantee a fixed timetable for permanent
         erasure or for the expiry of backup copies; we review permanent-deletion
         requests and respond based on what can be deleted, subject to applicable
-        legal and professional record-retention requirements. Export Your Data
-        before you terminate if you need your own copy.
+        legal and professional record-retention requirements. This is a limit of
+        the present product. It is not a decision to keep Your Data for ever.
       </P>
 
       <H2 id="changes-to-these-terms">17. Changes to these Terms</H2>
       <P>
+        Hone will provide at least 30 days&rsquo; advance notice of material
+        subscription price increases. We send it by email. Material changes will be
+        communicated appropriately, and fresh affirmative acceptance will be obtained
+        where required.
+      </P>
+      <P>
         We may update these Terms from time to time. Material changes will be
         communicated by email at least 30 days before taking effect.
         Continued use of Hone after changes take effect constitutes acceptance.
+        Where these Terms ask for your express agreement, continued use is not
+        enough. For an account that already existed, a new version applies only
+        from the day named at the top of this page, not to the time before it.
       </P>
       <P>The current version is always at hone.care/terms.</P>
 
       <H2 id="miscellaneous">18. Miscellaneous</H2>
       <P>
-        <strong>Entire agreement.</strong> These Terms, together with the
-        Privacy Policy, constitute the entire agreement between you and us
-        regarding Hone.
+        <strong>Entire agreement.</strong>{" "}
+        These Terms, together with the Privacy Policy, any existing
+        agreement, grandfathered arrangement or complimentary access
+        arrangement described in section 8, and any offer you accepted,
+        constitute the entire agreement between you and us regarding Hone.
       </P>
       <P>
         <strong>Severability.</strong> If any provision is found
@@ -597,13 +963,18 @@ export default function TermsOfServicePage() {
       <H2 id="contact">19. Contact</H2>
       <P>
         <strong>General questions:</strong>{" "}
-        <a className="underline" href="mailto:privacy@hone.care">
-          privacy@hone.care
+        <a className="underline" href="mailto:hello@hone.care">
+          hello@hone.care
         </a>
       </P>
       <P>
-        <strong>Legal notices:</strong> privacy@hone.care (mailing address
-        forthcoming, will be provided upon request)
+        <strong>Website:</strong>{" "}
+        <a className="underline" href="https://hone.care">
+          https://hone.care
+        </a>
+      </P>
+      <P>
+        <strong>Legal notices:</strong> privacy@hone.care
       </P>
       <P>
         <strong>Operator:</strong> Hone Care, Inc., a Delaware corporation

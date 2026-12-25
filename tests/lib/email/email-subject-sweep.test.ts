@@ -211,6 +211,7 @@ const DECISIONS: Record<string, Decision[]> = {
   renderReceiptEmail: [{ kind: "HELD", owner: "Sam + legal", why: "Same document as buildPaymentReceiptEmail." }],
 };
 const SEND_SITES: Record<string, string[] | { inline: string }> = {
+  "lib/email/client.ts": { inline: "transport wrapper of the test site: sends what its callers built" },
   "lib/email/send-appointment.ts": [
     "buildClientConfirmationEmail", "buildPractitionerNotificationEmail", "buildCancellationEmail",
     "build24hReminderEmail", "build2hReminderEmail", "buildIntakeReminderEmail", "buildNoShowFollowupEmail",
@@ -239,7 +240,7 @@ const SEND_SITES: Record<string, string[] | { inline: string }> = {
     inline: "owner test send of a template preview: sample booking only, to the HONE_EMAIL_TEST_RECIPIENTS allowlist, subject prefixed [TEST]; rendered by lib/email/render, whose subject and preview rules tests/lib/email/render/render.test.ts pins",
   },
   "lib/billing/payment-receipt.ts": ["buildPaymentReceiptEmail"],
-  "app/api/cron/subscription-emails/route.ts": {
+  "lib/subscriptions/send-notices.ts": {
     inline: "sandbox owner billing notices, restricted to the configured acceptance inbox; production subject/threading review belongs to HON-89 before activation",
   },
   "lib/billing/recorded-receipt-email.ts": ["buildPaymentReceiptEmail"],

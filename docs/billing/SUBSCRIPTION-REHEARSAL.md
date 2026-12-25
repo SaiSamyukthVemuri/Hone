@@ -54,13 +54,13 @@ An owner needs a studio to act in Hone, so before a plan change or a cancellatio
 
 A refused event is sent again, as Stripe does. In the two late deliveries a "payment failed" email is not sent when the card was fixed, or the subscription ended, before the news arrived. The database run uses "repeated" without tax and "out of order" with tax.
 
-Each story is then followed by every old event being sent once more. Nothing may change, and no operator alert may be stored except the known false ones below. Both runs check the exact list.
+Each story is then followed by every old event being sent once more. Nothing may change, and no operator alert may be stored: Hone knows the invoices it has carried out (`hone_billing_invoice_known`, 0652), so an old event alarms nobody, also after a plan change or a restart.
 
 One more story has its own test in both runs: a first payment that Hone refused because its own price setting was wrong. The setting is corrected, Stripe sends the same event again, and the owner ends with one studio, one charge, one receipt and one welcome email.
 
-## Known defect: false operator alarms
+## The scheduled job is the second chance
 
-After "Plan change", "Coming back after a cancellation", "Coming back after non-payment", "A whole subscription life", sending an old, already handled invoice event again stores a critical operator alert that a paid invoice was refused or not applied. The owner is not affected, and the alert is false. The refused-invoice alert suggests cancelling and refunding, so check that the invoice really is missing in Hone before acting on one. The rehearsal holds this as tests that are expected to fail (`FALSE_ALARM_ON_OLD_EVENTS` in `tests/lib/subscriptions/rehearsal/scenarios.ts`). When the defect is fixed those tests turn red, and the names come off the list. The in-memory run shows the defect; the database run expects the same alerts, so it confirms the defect on the real commands or fails.
+The webhook sends the emails of a purchase as soon as it has saved them, so an owner does not wait for the job. Both take the same lease in the database, so only one of them sends. An email the mail service refuses stays waiting, and the job sends it after five minutes. The in-memory run walks every story once without the job; only the email about the pause needs it, because no event of Stripe says that the week is over.
 
 ## Not covered here
 

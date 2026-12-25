@@ -52,16 +52,16 @@ describe("Hone's own revenue in Admin", () => {
 
   it("shows gross, returned and net by currency, studio with country, and month", async () => {
     const doc = await render();
-    expect(table(doc, "Hone transaction fee by currency")).toEqual([["CAD", "2", "50.50", "12.50", "38.00"], ["USD", "1", "0.75", "0.00", "0.75"]]);
-    expect(table(doc, "Hone transaction fee by studio")).toEqual([["Maple Studio", "Canada", "CAD", "2", "50.50", "12.50", "38.00"], ["Oak Studio", "United States", "USD", "1", "0.75", "0.00", "0.75"]]);
-    expect(table(doc, "Hone transaction fee by month")).toEqual([["2026-12", "CAD", "1", "0.50", "0.00", "0.50"], ["2026-11", "CAD", "1", "50.00", "12.50", "37.50"], ["2026-11", "USD", "1", "0.75", "0.00", "0.75"]]);
+    expect(table(doc, "Hone platform fee by currency")).toEqual([["CAD", "2", "50.50", "12.50", "38.00"], ["USD", "1", "0.75", "0.00", "0.75"]]);
+    expect(table(doc, "Hone platform fee by studio")).toEqual([["Maple Studio", "Canada", "CAD", "2", "50.50", "12.50", "38.00"], ["Oak Studio", "United States", "USD", "1", "0.75", "0.00", "0.75"]]);
+    expect(table(doc, "Hone platform fee by month")).toEqual([["2026-12", "CAD", "1", "0.50", "0.00", "0.50"], ["2026-11", "CAD", "1", "50.00", "12.50", "37.50"], ["2026-11", "USD", "1", "0.75", "0.00", "0.75"]]);
   });
 
   it.each([null, 20])("never shows an unknown return as zero or as the old figure (recorded before: %s)", async (before) => {
     DB.tables.payment_charge_attempts = ok([fee("1"), fee("2", { platform_fee_refunded_cents: before, platform_fee_checked_at: null }), fee("3", { studio_id: "s-us", currency: "usd" })]);
     const doc = await render();
-    expect(table(doc, "Hone transaction fee by currency")).toEqual([["CAD", "2", "1.00", "Not known for 1 payment", "Not known for 1 payment"], ["USD", "1", "0.50", "0.00", "0.50"]]);
-    expect(table(doc, "Hone transaction fee by month")[0]).toEqual(["2026-11", "CAD", "2", "1.00", "Not known for 1 payment", "Not known for 1 payment"]);
+    expect(table(doc, "Hone platform fee by currency")).toEqual([["CAD", "2", "1.00", "Not known for 1 payment", "Not known for 1 payment"], ["USD", "1", "0.50", "0.00", "0.50"]]);
+    expect(table(doc, "Hone platform fee by month")[0]).toEqual(["2026-11", "CAD", "2", "1.00", "Not known for 1 payment", "Not known for 1 payment"]);
   });
 
   it("checks the operator before any read, and reads only live, finished payments that carry a fee", async () => {
@@ -104,6 +104,6 @@ describe("Hone's own revenue in Admin", () => {
     expect(failed.querySelector('[role="alert"]')?.textContent).toContain("couldn't be read");
     expect(failed.querySelector("table")).toBeNull();
     DB.tables.payment_charge_attempts = ok([]);
-    expect((await render()).body.textContent).toContain("No Hone transaction fee has been taken yet.");
+    expect((await render()).body.textContent).toContain("No Hone platform fee has been taken yet.");
   });
 });
