@@ -33,7 +33,7 @@ Sentry.init({
 
   sendDefaultPii: false,
   tunnel: "/monitoring",
-  transport: (options) => sendAllowedOnly(Sentry.makeFetchTransport(options)),
+  transport: (options: Parameters<typeof Sentry.makeFetchTransport>[0]) => sendAllowedOnly(Sentry.makeFetchTransport(options)),
 
   // Constraint: traces need a yes and never run on a studio's client pages; error reports always run.
   tracesSampler: () => (browserMayRun("analytics") && !isClientPage(window.location.pathname) ? tracesSampleRate() : 0),
