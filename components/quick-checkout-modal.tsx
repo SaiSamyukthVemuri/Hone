@@ -180,8 +180,7 @@ export function QuickCheckoutModal({
         type="button"
         className="mt-2 inline-flex min-h-[44px] items-center justify-center rounded-md border border-neutral-300 px-4 text-sm font-medium hover:bg-neutral-50 dark:border-neutral-700 dark:hover:bg-neutral-800"
         onClick={() => {
-          const typed = feeDraftRef.current ?? initialFeeDraft;
-          const fee = splitBillFeeFields(insurance && typed?.finalFee.trim() === "" ? undefined : typed, ctx?.settlement?.quotedAmountCents ?? 0);
+          const fee = splitBillFeeFields(feeDraftRef.current ?? initialFeeDraft, ctx?.settlement?.quotedAmountCents ?? 0);
           if (!fee.ok) { setSplitNote(fee.message); return; }
           const f = new FormData();
           f.set("appointment_id", appointmentId);

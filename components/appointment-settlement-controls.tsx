@@ -244,7 +244,7 @@ export function AppointmentSettlementControls({
               : <p role="status" className="text-sm">The original fee could not be confirmed. Reopen checkout before waiving it.</p>
           ) : draft ? (
             <CheckoutFeeFields draft={draft} onChange={changeDraft} currency={currency}
-              showReceived={isReceivedMethod(open)} disabled={pending} saleTax={saleTax} />
+              showReceived={isReceivedMethod(open)} showDue={!startEmpty} disabled={pending} saleTax={saleTax} />
           ) : <label className="text-xs text-neutral-700 dark:text-neutral-300">
             {open === "still_owes" ? "Amount still owed" : "Amount collected"}
             <input

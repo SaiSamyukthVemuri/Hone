@@ -26,9 +26,9 @@ import {
   OWNER_ONLY_AMOUNT_ERROR,
 } from "@/lib/billing/checkout-final-amount";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
-import { preparedChargeRefusal } from "@/lib/insurance/prepared-charge";
+import { insuredChargeRefusal, preparedChargeRefusal } from "@/lib/insurance/prepared-charge";
 import { visitCopay } from "@/lib/insurance/visit-copay";
-import { INSURANCE_UNREADABLE_ERROR, insuredCardRefusal } from "@/lib/insurance/visit-insurance";
+import { INSURANCE_UNREADABLE_ERROR } from "@/lib/insurance/visit-insurance";
 import {
   runSessionPaymentCharge,
   type SessionPaymentChargeResult,
@@ -229,7 +229,7 @@ export async function prepareSessionPaymentChargeAction(
     }
     return { ok: false, error: decision.error };
   }
-  const insuredRefusal = insuredCardRefusal(insurance, { cents: decision.amountCents, bookedCents: referenceCents, stillOwed });
+  const insuredRefusal = !appointmentId ? null : await insuredChargeRefusal(studioId, appointmentId, insurance, { cents: decision.amountCents, bookedCents: referenceCents, stillOwed });
   if (insuredRefusal) return { ok: false, error: insuredRefusal };
 
   const admin = createAdminClient();

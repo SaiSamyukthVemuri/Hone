@@ -2,24 +2,24 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 import { clientParts } from "@/lib/insurance/client-part";
-import { insuredCardRefusal, INSURANCE_UNREADABLE_ERROR, TAKE_CLIENT_PART_ERROR } from "@/lib/insurance/visit-insurance";
+import { insuredCardRefusal, INSURANCE_UNREADABLE_ERROR, ONLY_WHAT_IS_OWED_ERROR, TAKE_CLIENT_PART_ERROR } from "@/lib/insurance/visit-insurance";
 import { classifyVisit } from "@/lib/finance/statement-document";
 
 type Row = Record<string, unknown>;
-const S = { waiting: [] as string[], claims: [] as Row[], payments: [] as Row[], money: [] as Row[], fail: "" };
+const S = { waiting: [] as string[], claims: [] as Row[], payments: [] as Row[], visits: [] as Row[], money: [] as Row[], fail: "" };
 const db = {
   rpc: async (name: string) => (S.fail === name ? { data: null, error: { code: "57014" } } : { data: name === "insurance_waiting_visits" ? S.waiting : S.money, error: null }),
   from: (table: string) => {
     const q: Row = {};
     for (const k of ["select", "eq", "in"]) q[k] = () => q;
-    q.limit = async () => (S.fail === table ? { data: null, error: { code: "57014" } } : { data: table === "insurance_claims" ? S.claims : S.payments, error: null });
+    q.limit = async () => (S.fail === table ? { data: null, error: { code: "57014" } } : { data: table === "insurance_claims" ? S.claims : table === "insurance_visits" ? S.visits : S.payments, error: null });
     return q;
   },
 };
 const read = () => clientParts(db as never, "s1", ["v1", "v2"]);
 const claim = (status: string, client_minor: number | null) => ({ appointment_id: "v1", status, charge_minor: 20000, client_minor });
 const money = (received: number) => [{ appointment_id: "v1", total: 20000, received, open: 20000 - received }];
-beforeEach(() => { Object.assign(S, { waiting: [], claims: [], payments: [], money: [], fail: "" }); vi.spyOn(console, "error").mockImplementation(() => {}); });
+beforeEach(() => { Object.assign(S, { waiting: [], claims: [], payments: [], visits: [], money: [], fail: "" }); vi.spyOn(console, "error").mockImplementation(() => {}); });
 
 describe("what may be asked of the client on an insured visit", () => {
   it("is nothing before the insurer has answered", async () => {
@@ -48,7 +48,20 @@ describe("what may be asked of the client on an insured visit", () => {
     S.claims = [claim("answered", null)];
     expect(await read()).toEqual(new Map([["v1", "waiting"]]));
   });
-  it("is not limited once the claim is closed, or without a claim", async () => {
+  it("is the whole price of a denied claim that the client must pay, also before any payment", async () => {
+    S.claims = [claim("denied", 20000)];
+    expect(await read()).toEqual(new Map([["v1", 20000]]));
+  });
+  it("stays the client's share after the answered claim is closed", async () => {
+    S.claims = [claim("closed", 3000)]; S.money = money(13000);
+    S.payments = [{ appointment_id: "v1", posted_minor: 10000, credit_minor: 0, written_off_minor: 0, reversed_at: null, credit_reviewed_at: null }];
+    expect(await read()).toEqual(new Map([["v1", 0]]));
+  });
+  it("is not limited once the visit is changed to self-pay", async () => {
+    S.claims = [claim("closed", 3000)]; S.visits = [{ appointment_id: "v1", coverage: "self_pay" }];
+    expect(await read()).toEqual(new Map());
+  });
+  it("is not limited once the claim is closed without a share, or without a claim", async () => {
     S.claims = [claim("closed", null)];
     expect(await read()).toEqual(new Map());
   });
@@ -63,8 +76,12 @@ describe("a card charge outside the visit's bill", () => {
   it("is refused for an insured visit, except a smaller amount that is recorded as still owed", () => {
     expect(insuredCardRefusal({ copayCents: 3000 }, full)).toBe(TAKE_CLIENT_PART_ERROR);
     expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, cents: 3000 })).toBe(TAKE_CLIENT_PART_ERROR);
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true })).toBe(TAKE_CLIENT_PART_ERROR);
+    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true })).toBe(ONLY_WHAT_IS_OWED_ERROR);
     expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, cents: 3000, stillOwed: true })).toBeNull();
+  });
+  it("may be the full price once the claim says that the client owes it", () => {
+    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true, clientOwes: 20000 })).toBeNull();
+    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true, clientOwes: 3000 })).toBe(ONLY_WHAT_IS_OWED_ERROR);
   });
   it("is refused when insurance could not be read, and untouched without insurance", () => {
     expect(insuredCardRefusal("unreadable", { ...full, cents: 1, stillOwed: true })).toBe(INSURANCE_UNREADABLE_ERROR);

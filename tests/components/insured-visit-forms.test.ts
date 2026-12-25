@@ -68,9 +68,16 @@ describe("checkout on an insured visit", () => {
     await modal({ enabled: true, state: null, insurance: { copayCents: 3000 } }, createCheckoutFeeDraft(20000));
     expect(final()).toBeNull();
     expect(q('[data-testid="insurance-offer"]')!.textContent).toContain("Insurance pays part of this visit. The copay on file is $30.00 USD. Take only the client's part.");
-    expect([...host.querySelectorAll("input")].map((i) => i.value)).not.toContain("200.00");
   });
-  it("starts the visit's bill at its booked price, not at the empty amount", async () => {
+  it("keeps the visit's price and leaves the amount received empty, so a copay is never recorded as the whole price", async () => {
+    await modal({ enabled: true, state: null, insurance: { copayCents: 3000 } }, createCheckoutFeeDraft(20000));
+    await act(async () => ([...host.querySelectorAll("button, input[type=radio], [role=radio]")].find((b) => /cash/i.test(b.textContent || (b as HTMLInputElement).value || b.closest("label")?.textContent || "")) as HTMLElement).click());
+    expect((q('[data-testid="checkout-final-fee"]') as HTMLInputElement).value).toBe("200.00");
+    expect((q('[data-testid="settlement-amount"]') as HTMLInputElement).value).toBe("");
+    expect(q('[data-testid="checkout-fee-reason"]')).toBeNull();
+    expect(q('[data-testid="checkout-amount-due"]')).toBeNull();
+  });
+  it("starts the visit's bill at its booked price, not at the copay", async () => {
     await modal({ enabled: true, state: null, insurance: { copayCents: 3000 } });
     await act(async () => button("Take the client's part")!.click());
     expect(Object.fromEntries(m.start.mock.calls[0][0].entries())).toEqual({ appointment_id: APPT, reference_fee_cents: "20000" });
@@ -91,11 +98,10 @@ describe("checkout on an insured visit", () => {
 });
 
 describe("the chart page on an insured visit", () => {
-  it("says that insurance pays part, with no card form and no price filled in", async () => {
+  it("says that insurance pays part, with no card form", async () => {
     await chart({ copayCents: 3000 });
     expect(final()).toBeNull();
     expect(q('[data-testid="insurance-offer"]')!.textContent).toContain("Insurance pays part of this visit. The copay on file is $30.00 USD.");
-    expect([...host.querySelectorAll("input")].map((i) => i.value)).not.toContain("200.00");
   });
   it("does not fill in what is still owed either", async () => {
     await chart({ copayCents: 3000 }, cardOwed);
