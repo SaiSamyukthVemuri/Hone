@@ -9,6 +9,24 @@
 begin;
 set local lock_timeout = '5s';
 
+-- What this file expects to find. With anything else it stops before it changes something.
+do $$
+declare f record;
+begin
+  for f in select * from (values
+    ('public.hone_commercial_audit(uuid, text, uuid, text, text, text, jsonb)', 'a6c78c67574b08dd2141ce1cfcbafbc8'),
+    ('public.platform_rollout_check_actor(uuid, text)', '0b708822b419f2fc6785ac7a92e4bb0c')) v(name, body) loop
+    if (select md5(prosrc) from pg_catalog.pg_proc where oid = to_regprocedure(f.name)) is distinct from f.body then
+      raise exception '0634: % is not the text this file expects to find', f.name using errcode = '23514';
+    end if;
+  end loop;
+  for f in select n.tbl || '.' || c.col as name from (values
+    ('ops_alerts', '{id,message,resolution_note,resolved_at}')) n(tbl, cols), unnest(n.cols::text[]) c(col)
+    where not exists (select 1 from pg_catalog.pg_attribute a where a.attrelid = to_regclass('public.' || n.tbl) and a.attname = c.col and a.attnum > 0 and not a.attisdropped) loop
+    raise exception '0634: % is missing', f.name using errcode = '23514';
+  end loop;
+end $$;
+
 create table public.hone_issue_actions (
   id             uuid primary key default gen_random_uuid(),
   cause          text not null check (cause ~ '^[a-z0-9_:.-]{1,120}$'),

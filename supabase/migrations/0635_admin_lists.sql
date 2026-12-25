@@ -12,6 +12,28 @@
 begin;
 set local lock_timeout = '5s';
 
+-- What this file expects to find. With anything else it stops before it changes something.
+do $$
+declare f record;
+begin
+  for f in select * from (values
+    ('public.hone_support_state(public.hone_support_sessions)', 'bf61768cb5d8a8d443532e70b077d586')) v(name, body) loop
+    if (select md5(prosrc) from pg_catalog.pg_proc where oid = to_regprocedure(f.name)) is distinct from f.body then
+      raise exception '0635: % is not the text this file expects to find', f.name using errcode = '23514';
+    end if;
+  end loop;
+  for f in select n.tbl || '.' || c.col as name from (values
+    ('hone_support_sessions', '{answer,answer_by,answered_at,answered_by,answered_by_email,asked_at,ends_at,id,minutes,operator_email,parts,reason,stopped_at,stopped_by,stopped_by_email,stopped_side,studio_id}'),
+    ('hone_support_views', '{id,part,session_id,viewed_at}'),
+    ('payment_charge_attempts', '{amount_cents,created_at,currency,id,session_id,status,stripe_livemode,studio_id}'),
+    ('studio_sms_senders', '{country,created_at,id,phone_number,released_at,status,studio_id}'),
+    ('studio_sms_shared_number_requests', '{decided_at,decline_reason,id,requested_at,status,studio_id}'),
+    ('studios', '{created_at,id,name,timezone}')) n(tbl, cols), unnest(n.cols::text[]) c(col)
+    where not exists (select 1 from pg_catalog.pg_attribute a where a.attrelid = to_regclass('public.' || n.tbl) and a.attname = c.col and a.attnum > 0 and not a.attisdropped) loop
+    raise exception '0635: % is missing', f.name using errcode = '23514';
+  end loop;
+end $$;
+
 create function public.hone_support_overview(p_group text, p_page integer) returns jsonb
 language plpgsql stable security definer set search_path = '' as $$
 declare

@@ -23,7 +23,7 @@ describe("0633", () => {
   it("replaces eight commands, checks the text it replaces, and each file names the text of the other", () => {
     expect(bodies(raw.up).size).toBe(8);
     expect(named(raw.down)).toEqual(bodies(raw.up));
-    expect(named(raw.up)).toEqual(bodies(raw.down));
+    expect(named(raw.up.split("-- Called, not replaced:")[0]!)).toEqual(bodies(raw.down));
   });
   it("only an owner's own read is open to a signed-in person", () => {
     expect([...UP.matchAll(/grant execute on function public\.(\w+)[^;]*\bto (?:public|anon|authenticated)/g)].map((m) => m[1])).toEqual(["my_new_offer"]);

@@ -18,6 +18,25 @@
 begin;
 set local lock_timeout = '5s';
 
+-- What this file expects to find. With anything else it stops before it changes something.
+do $$
+declare f record;
+begin
+  for f in select * from (values
+    ('public.hone_admin_subscriptions(uuid)', '939c2680c801558a983a14aae361d59a')) v(name, body) loop
+    if (select md5(prosrc) from pg_catalog.pg_proc where oid = to_regprocedure(f.name)) is distinct from f.body then
+      raise exception '0630: % is not the text this file expects to find', f.name using errcode = '23514';
+    end if;
+  end loop;
+  for f in select n.tbl || '.' || c.col as name from (values
+    ('hone_checkout_consents', '{accepted_at,attempt_id,id,kind,plan,price_currency,price_minor,subscription_id,user_id}'),
+    ('hone_signup_attempts', '{cancel_at,canceled_at,created_at,id,plan,state,studio_id,subscription_id,user_id}'),
+    ('practitioners', '{active,created_at,id,role,studio_id,user_id}')) n(tbl, cols), unnest(n.cols::text[]) c(col)
+    where not exists (select 1 from pg_catalog.pg_attribute a where a.attrelid = to_regclass('public.' || n.tbl) and a.attname = c.col and a.attnum > 0 and not a.attisdropped) loop
+    raise exception '0630: % is missing', f.name using errcode = '23514';
+  end loop;
+end $$;
+
 create table public.hone_money_entries (
   id              bigint generated always as identity primary key,
   kind            text not null check (kind in ('payment', 'refund', 'refund_failed', 'dispute', 'dispute_won', 'stripe_fee')),

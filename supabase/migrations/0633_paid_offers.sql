@@ -24,10 +24,36 @@ begin
     ('public.check_hone_new_work_allowed()', 'f9211dcb4c33834a07b75f2390c5f252'),
     ('public.sync_hone_subscription_changes(jsonb)', '5aef096195fbf089114d9a676557e8e7'),
     ('public.my_studio_offers()', 'e9b03864fc7af6bbb6777e1558bf44cb'),
-    ('public.accept_studio_offer(uuid, uuid)', 'ab2fdf9b67d5cd7eb148e38baa1a075f')) v(name, body) loop
+    ('public.accept_studio_offer(uuid, uuid)', 'ab2fdf9b67d5cd7eb148e38baa1a075f'),
+    -- Called, not replaced:
+    ('public.admin_accept_pending_invitation(uuid, uuid)', 'b26ae0a8a1e6eed5a24415d57e530d44'),
+    ('public.front_desk_seat_limit(uuid)', '05bc76d818ff23959da670f33bc215ff'),
+    ('public.hone_access_ending(uuid)', '0e4c76433753b020b2fdc5b68fd7f4f5'),
+    ('public.hone_admin_subscriptions(uuid)', '939c2680c801558a983a14aae361d59a'),
+    ('public.hone_commercial_audit(uuid, text, uuid, text, text, text, jsonb)', 'a6c78c67574b08dd2141ce1cfcbafbc8'),
+    ('public.hone_studio_pays(uuid)', 'bdabffca9c9a85582c47a6e1c388cc5f'),
+    ('public.hone_subscription_decides(uuid)', 'c0d7cbfd01b50187ecd1d23e68b67e42'),
+    ('public.hone_sync_included_desk(uuid, text)', 'e60398f510a79de88216eaff12795601'),
+    ('public.platform_rollout_check_actor(uuid, text)', '0b708822b419f2fc6785ac7a92e4bb0c')) v(name, body) loop
     if (select md5(prosrc) from pg_catalog.pg_proc where oid = to_regprocedure(f.name)) is distinct from f.body then
-      raise exception '0633: % is not the text this file replaces', f.name using errcode = '23514';
+      raise exception '0633: % is not the text this file expects to find', f.name using errcode = '23514';
     end if;
+  end loop;
+  for f in select n.tbl || '.' || c.col as name from (values
+    ('admin_action_events', '{action,actor_role,actor_user_id,created_at,id,metadata,outcome,source,studio_id,target_id,target_type}'),
+    ('appointments', '{created_at,ends_at,id,status,studio_id}'),
+    ('hone_access_endings', '{created_at,created_by,created_by_email,ends_at,id,reason,studio_id,withdrawn_at}'),
+    ('hone_checkout_consents', '{accepted_at,attempt_id,id,kind,plan,price_currency,price_minor,subscription_id,text_version,user_id}'),
+    ('hone_renewal_invoices', '{attempt_id,failed_at,former_subscription,paid,voided_at}'),
+    ('hone_signup_attempts', '{cancel_at,canceled_at,created_at,id,plan,privacy_version,state,studio_id,studio_name,subscription_id,target_studio_id,terms_version,user_id}'),
+    ('hone_studio_agreements', '{accepted_at,accepted_by,accepted_email,arrangement,basis,closed_at,created_at,created_by,created_by_email,free_ends_at,free_through,grace_days,id,list_price_minor,plan,practitioner_limit,previous_id,price_currency,privacy_version,reason,receptionist_limit,sent_at,state,statement,studio_id,terms_version,text_version,version}'),
+    ('pending_invitations', '{accepted_at,created_at,email,expires_at,id,role,status,studio_id}'),
+    ('practitioners', '{active,created_at,email,id,privacy_version,role,studio_id,terms_version,user_id}'),
+    ('studio_front_desk_seats', '{expires_at,granted_by_admin,id,reason,seats,source,studio_id}'),
+    ('studio_receptionists', '{active,created_at,email,id,privacy_version,studio_id,terms_version,user_id}'),
+    ('studios', '{created_at,id,name,timezone}')) n(tbl, cols), unnest(n.cols::text[]) c(col)
+    where not exists (select 1 from pg_catalog.pg_attribute a where a.attrelid = to_regclass('public.' || n.tbl) and a.attname = c.col and a.attnum > 0 and not a.attisdropped) loop
+    raise exception '0633: % is missing', f.name using errcode = '23514';
   end loop;
 end $$;
 

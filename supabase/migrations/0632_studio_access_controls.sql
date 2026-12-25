@@ -12,6 +12,35 @@
 begin;
 set local lock_timeout = '5s';
 
+-- What this file expects to find. With anything else it stops before it changes something.
+do $$
+declare f record;
+begin
+  for f in select * from (values
+    ('public.acquire_studio_capacity_lock(uuid)', 'd99f3378b2a3d3186e5ce3435b0049dd'),
+    ('public.hone_admin_subscriptions(uuid)', '939c2680c801558a983a14aae361d59a'),
+    ('public.hone_commercial_audit(uuid, text, uuid, text, text, text, jsonb)', 'a6c78c67574b08dd2141ce1cfcbafbc8'),
+    ('public.platform_rollout_check_actor(uuid, text)', '0b708822b419f2fc6785ac7a92e4bb0c'),
+    ('public.sync_hone_subscription_changes(jsonb)', '7944afa97c22b8099f96de484392add6')) v(name, body) loop
+    if (select md5(prosrc) from pg_catalog.pg_proc where oid = to_regprocedure(f.name)) is distinct from f.body then
+      raise exception '0632: % is not the text this file expects to find', f.name using errcode = '23514';
+    end if;
+  end loop;
+  for f in select n.tbl || '.' || c.col as name from (values
+    ('appointments', '{created_at,ends_at,id,practitioner_id,reminder_24h_sent_at,reminder_2h_sent_at,sms_reminder_24h_sent_at,sms_reminder_2h_sent_at,starts_at,status,studio_id}'),
+    ('clients', '{created_at,id,name,studio_id}'),
+    ('hone_checkout_consents', '{accepted_at,attempt_id,id,kind,plan,price_currency,price_minor,subscription_id,user_id}'),
+    ('hone_renewal_invoices', '{attempt_id,failed_at,former_subscription,paid,voided_at,written_off_at}'),
+    ('hone_signup_attempts', '{cancel_at,canceled_at,created_at,id,plan,state,studio_id,subscription_id,user_id}'),
+    ('practitioners', '{active,created_at,id,role,studio_id,user_id}'),
+    ('sessions', '{created_at,ended_at,id,practitioner_id,started_at,studio_id}'),
+    ('studio_receptionists', '{active,created_at,deactivated_at,id,studio_id,user_id}'),
+    ('studios', '{created_at,id,name,send_24h_reminders,send_24h_sms_reminders,send_2h_reminders,send_2h_sms_reminders}')) n(tbl, cols), unnest(n.cols::text[]) c(col)
+    where not exists (select 1 from pg_catalog.pg_attribute a where a.attrelid = to_regclass('public.' || n.tbl) and a.attname = c.col and a.attnum > 0 and not a.attisdropped) loop
+    raise exception '0632: % is missing', f.name using errcode = '23514';
+  end loop;
+end $$;
+
 create table public.hone_studio_closures (
   id               uuid primary key default gen_random_uuid(),
   studio_id        uuid not null references public.studios(id) on delete restrict,
