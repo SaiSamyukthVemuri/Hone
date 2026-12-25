@@ -25,8 +25,7 @@ export default function PrivacyPolicyPage() {
       lastUpdated={LAST_UPDATED}
     >
       <P>
-        We corrected this policy on {LAST_UPDATED}. It now names every service that
-        receives information, says how Hone measures its own use and that you can
+        We corrected this policy on {LAST_UPDATED}. It now names services that were missing, says how Hone measures its own use and that you can
         choose, and says more exactly how sign-in, staff access, backups and deletion
         work. The version before is{" "}
         <a className="underline" href="/privacy/2026-11-22">
@@ -378,9 +377,10 @@ export default function PrivacyPolicyPage() {
         </li>
         <li>Sentry (error and performance reports, see section 7.1)</li>
         <li>
-          Upstash (short-term limits against abuse). It receives a hashed form of an
-          IP address or email address, not the address itself, internal reference
-          numbers and the name in a studio&rsquo;s booking link
+          Upstash (short-term limits against abuse, and keeping background jobs such
+          as reminders in step). It receives a hashed form of an IP address or email
+          address, not the address itself, internal reference numbers, the start time
+          of an appointment and the name in a studio&rsquo;s booking link
         </li>
       </UL>
       <P>
