@@ -13,6 +13,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: vi.fn() }));
 
 // The real application code against the real database. Each caller has its own request, so its own transaction.
 // `holdBoth` keeps the first answers to each kind of look (forms not deleted, all forms) back until that many callers have one.
+// The read that counts sent links asks by form id and is never held: only the callers that send a link make it.
 type Look = "live" | "all";
 let hold: Record<Look, number> = { live: 0, all: 0 };
 let waiting: Record<Look, (() => void)[]> = { live: [], all: [] };
@@ -22,7 +23,7 @@ const gated: typeof fetch = async (input, init) => {
   const answer = await fetch(input, init);
   const url = String(input instanceof Request ? input.url : input);
   const look: Look = url.includes("deleted_at=is.null") ? "live" : "all";
-  if ((init?.method ?? "GET") !== "GET" || !url.includes("/client_intake_forms") || hold[look] === 0) return answer;
+  if ((init?.method ?? "GET") !== "GET" || !url.includes("/client_intake_forms") || !url.includes("client_id=eq.") || hold[look] === 0) return answer;
   hold[look] -= 1;
   if (hold[look] === 0) waiting[look].splice(0).forEach((go) => go());
   else await new Promise<void>((go) => waiting[look].push(go));
