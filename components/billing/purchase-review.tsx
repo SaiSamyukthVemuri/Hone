@@ -33,7 +33,7 @@ export function PurchaseReview({ plan, country = null, changeable = true }: { pl
               <h2 className="text-base font-semibold">Hone {PLANS[chosen].label}</h2>
               <p className="text-sm text-fg-muted">{teamAllowance(chosen)}</p>
             </div>
-            <div className="grid justify-items-end">
+            <div className="grid shrink-0 justify-items-end whitespace-nowrap">
               <p className="text-base font-semibold tabular-nums">{planPriceLabel(chosen)}</p>
               {changeable && (
                 <Button variant="quiet" size="sm" onClick={() => setChoosing(true)}>
