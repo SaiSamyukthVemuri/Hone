@@ -904,6 +904,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
             </p>
           ) : publishableKeyResolution.ok && paymentState.card ? (
             <PortalCardOnFileCard
+              cardId={activeCard?.id ?? null}
               publishableKey={publishableKeyResolution.key}
               livemode={stripeLivemode}
               studioName={studio.name}
