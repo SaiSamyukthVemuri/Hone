@@ -70,6 +70,10 @@ export type FeeReason = "late_cancellation_fee" | "no_show_fee" | "uncompleted_b
 export type FeeSource = "settlement_quote" | "card_attempt" | "legacy_fee";
 export type FeeCandidate = { source: FeeSource; cents: number | null; tax?: RecordedTax };
 
+// Constraint: what may be asked of the client on an insured visit; a word means no amount may be shown.
+export type InsurerHold = "waiting" | "unreadable";
+export type ClientShare = number | InsurerHold;
+
 export type DocumentVisitInput = {
   appointmentId: string;
   clientId: string;
@@ -86,6 +90,7 @@ export type DocumentVisitInput = {
   cardPending?: boolean;
   taxUnreadable?: boolean;
   eligibility?: "treatment" | "not_completed";
+  clientPart?: ClientShare;
 };
 
 export type FeeItemInput = {
@@ -145,6 +150,8 @@ export type DocumentVisit = {
   refundedCents: number;
   waivedCents: number;
   owedCents: number | null;
+  insurerHold?: InsurerHold;
+  insurerCents?: number;
   lines: StatementMoneyLine[];
 };
 
@@ -165,7 +172,7 @@ export type NotCompletedRow = { appointmentId: string; localDate: string; localT
 
 export type BalanceDue =
   | { kind: "established"; cents: number }
-  | { kind: "not_established"; because: "unknown_visits" | "unconfirmed_fee" | "fee_not_recorded" | "owed_amount_not_established" };
+  | { kind: "not_established"; because: "unknown_visits" | "unconfirmed_fee" | "fee_not_recorded" | "owed_amount_not_established" | "insurer_not_answered" | "insurance_not_read" };
 
 export type StatementDocument = {
   studioId: string;
@@ -301,6 +308,16 @@ export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
     reasons = ["no_payment_record"];
   }
 
+  let insurerCents = 0;
+  const hold = state === "confirmed_unpaid" && typeof v.clientPart === "string" ? v.clientPart : null;
+  if (hold) owed = null;
+  else if (state === "confirmed_unpaid" && typeof v.clientPart === "number") {
+    const shown = Math.min(owed ?? v.clientPart, v.clientPart);
+    insurerCents = (owed ?? shown) - shown;
+    owed = shown;
+    if (owed === 0) { state = paid > 0 ? "paid" : "adjusted"; owed = null; }
+  }
+
   const flags: VisitFlag[] = [];
   if (fee.state === "not_recorded") flags.push(fee.ambiguous ? "fee_ambiguous" : "fee_not_recorded");
   if (v.practitionerId === null) flags.push("practitioner_unattributed");
@@ -323,6 +340,8 @@ export function classifyVisit(v: DocumentVisitInput): DocumentVisit {
     refundedCents: refunded,
     waivedCents: waived,
     owedCents: owed,
+    ...(hold ? { insurerHold: hold } : {}),
+    ...(insurerCents > 0 ? { insurerCents } : {}),
     lines,
   };
 }
@@ -459,6 +478,8 @@ export function buildStatementDocument(input: BuildDocumentInput): BuildDocument
   if (byState.unknown > 0) balanceDue = { kind: "not_established", because: "unknown_visits" };
   else if (feeItems.some((f) => f.state === "unconfirmed")) balanceDue = { kind: "not_established", because: "unconfirmed_fee" };
   else if (!feeComplete) balanceDue = { kind: "not_established", because: "fee_not_recorded" };
+  else if (visits.some((v) => v.insurerHold === "unreadable")) balanceDue = { kind: "not_established", because: "insurance_not_read" };
+  else if (visits.some((v) => v.insurerHold)) balanceDue = { kind: "not_established", because: "insurer_not_answered" };
   else if (visits.some((v) => v.state === "confirmed_unpaid" && v.owedCents === null)) balanceDue = { kind: "not_established", because: "owed_amount_not_established" };
   else balanceDue = { kind: "established", cents: visits.reduce((n, v) => n + (v.owedCents ?? 0), 0) };
 
@@ -502,6 +523,8 @@ export function balanceBreakdown(visits: readonly DocumentVisit[]): BalanceBreak
   let settledCents = 0;
   for (const v of visits) {
     if (v.owedCents === null || v.owedCents <= 0 || v.fee.state !== "recorded") continue;
+    // Constraint: an insurer's part is neither paid nor owed by the client, so no breakdown can add up.
+    if (v.insurerCents) return null;
     subtotalCents += v.fee.tax ? v.fee.tax.subtotalCents : v.fee.cents;
     taxCents += v.fee.tax?.taxCents ?? 0;
     settledCents += v.fee.cents - v.owedCents;

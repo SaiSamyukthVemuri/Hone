@@ -26,6 +26,9 @@ import {
   OWNER_ONLY_AMOUNT_ERROR,
 } from "@/lib/billing/checkout-final-amount";
 import { getAppointmentSettlements } from "@/lib/billing/appointment-settlement";
+import { insuredChargeRefusal, preparedChargeRefusal } from "@/lib/insurance/prepared-charge";
+import { visitCopay } from "@/lib/insurance/visit-copay";
+import { INSURANCE_UNREADABLE_ERROR } from "@/lib/insurance/visit-insurance";
 import {
   runSessionPaymentCharge,
   type SessionPaymentChargeResult,
@@ -154,12 +157,16 @@ export async function prepareSessionPaymentChargeAction(
 
   const clientId = eligibility.client.id;
   const appointmentId = eligibility.appointment.id ?? null;
+  const insurance = appointmentId ? await visitCopay(studioId, appointmentId) : null;
+  if (insurance === "unreadable") return { ok: false, error: INSURANCE_UNREADABLE_ERROR };
+  let stillOwed = false;
 
   if (appointmentId) {
     const settlements = await getAppointmentSettlements(studioId, [appointmentId], actorIsOwner);
     const live = settlements.ok
       ? settlements.byAppointmentId.get(appointmentId)
       : undefined;
+    stillOwed = live?.method === "still_owes";
     if (live && live.method !== "still_owes") {
       return {
         ok: false,
@@ -220,6 +227,8 @@ export async function prepareSessionPaymentChargeAction(
     }
     return { ok: false, error: decision.error };
   }
+  const insuredRefusal = !appointmentId ? null : await insuredChargeRefusal(studioId, appointmentId, insurance, { cents: decision.amountCents, bookedCents: referenceCents, stillOwed });
+  if (insuredRefusal) return { ok: false, error: insuredRefusal };
 
   const admin = createAdminClient();
   const saleTax = await loadAppointmentSaleTax(admin, studioId, appointmentId);
@@ -493,19 +502,20 @@ export async function executeSessionPaymentChargeAction(
         return { ok: false, outcome: "blocked", error: CURRENCY_CHANGED_ERROR };
       }
     }
-    const permission = decideExecutionPricingPermission(
-      attemptRowError || !attemptSessionId
-        ? null
-        : await getAuthoritativeSessionPaymentAmount({
-            studioId,
-            sessionId: attemptSessionId,
-            studioTimezone,
-            viewerIsOwner,
-          }),
-    );
+    const priced = attemptRowError || !attemptSessionId
+      ? null
+      : await getAuthoritativeSessionPaymentAmount({
+          studioId,
+          sessionId: attemptSessionId,
+          studioTimezone,
+          viewerIsOwner,
+        });
+    const permission = decideExecutionPricingPermission(priced);
     if (!permission.allow) {
       return { ok: false, outcome: "blocked", error: permission.error };
     }
+    const insuredRefusal = await preparedChargeRefusal(studioId, attemptId, priced, viewerIsOwner);
+    if (insuredRefusal) return { ok: false, outcome: "blocked", error: insuredRefusal };
   }
 
   const result: SessionPaymentChargeResult = await runSessionPaymentCharge({

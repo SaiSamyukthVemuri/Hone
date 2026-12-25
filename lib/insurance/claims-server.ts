@@ -26,7 +26,7 @@ export async function loadVisitMoney(db: Db, studioId: string, ids: readonly str
   const found = await chunks<{ appointment_id: string } & VisitMoney>(ids, 100, (part) => db.rpc("insurance_visit_money", { p_studio_id: studioId, p_appointment_ids: part }), "visit payments");
   return new Map(found.map(({ appointment_id, total, received, open }) => [appointment_id, { total, received, open }]));
 }
-const NOTHING: VisitMoney = { total: null, received: 0, open: 0 };
+export const NOTHING: VisitMoney = { total: null, received: 0, open: 0 };
 
 export type ClaimWithMoney = Claim & { split: VisitSplit; payments: InsurancePayment[] };
 async function withMoney(db: Db, studioId: string, claims: Claim[]): Promise<ClaimWithMoney[]> {

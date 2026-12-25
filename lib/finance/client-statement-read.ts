@@ -2,13 +2,14 @@ import "server-only";
 
 import type { SupabaseClient } from "@supabase/supabase-js";
 
+import { clientParts } from "@/lib/insurance/client-part";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { createClient } from "@/lib/supabase/server";
 import type { Studio } from "@/lib/types/database";
 
 import { assembleClientInputs } from "./statement-document-assemble";
 import { readAppointmentsKeyset, readMoneyForAppointments, readVisitNames } from "./statement-money-read";
-import type { DocumentVisitInput, FeeItemInput } from "./statement-document";
+import { classifyVisit, type ClientShare, type DocumentVisitInput, type FeeItemInput } from "./statement-document";
 
 export { MAX_PAGES } from "./statement-money-read";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -73,13 +74,21 @@ export async function loadClientStatementRead(
     practitionerNames,
   });
 
+  const unpaid = assembled.visits.filter((v) => classifyVisit(v).state === "confirmed_unpaid").map((v) => v.appointmentId);
+  const parts = await clientParts(supabase, studio.id, unpaid);
+  const asked = new Set(unpaid);
+  const visits = assembled.visits.map((v): DocumentVisitInput => {
+    const part: ClientShare | undefined = !asked.has(v.appointmentId) ? undefined : parts ? parts.get(v.appointmentId) : "unreadable";
+    return part === undefined ? v : { ...v, clientPart: part };
+  });
+
   return {
     access: "granted",
     ok: true,
     client: { id: clientId, name: clientName },
     timezone: studio.timezone,
     studioCurrency,
-    visits: assembled.visits,
+    visits,
     feeItems: assembled.feeItems,
     offDocumentWithMoney: assembled.offDocumentWithMoney,
   };

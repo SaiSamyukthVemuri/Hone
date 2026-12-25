@@ -3,6 +3,7 @@
 import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { CARD_PAYMENT_MINIMUM_CENTS } from "@/lib/billing/session-payment-types";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
@@ -39,14 +40,14 @@ async function finish(studioId: string, appointmentId: string, code: string, id:
 
 const refuse = (code: string): SplitActionResult => ({ ok: false, code, note: commandNote(code), state: null });
 
-export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null; insurance?: { copayCents: number | null } | null }> {
+export async function getSplitStateAction(appointmentId: string): Promise<{ enabled: boolean; state: SplitState | null; insurance?: VisitInsurance }> {
   const who = await owner();
   if (!who || !UUID.test(appointmentId)) return { enabled: false, state: null };
-  const enabled = await splitPaymentsEnabled(who.studioId, appointmentId);
+  const [enabled, insurance] = await Promise.all([splitPaymentsEnabled(who.studioId, appointmentId), visitCopay(who.studioId, appointmentId)]);
   const load = await loadVisitLedger(who.studioId, appointmentId);
   const state = load.ok ? { ledger: load.ledger, balance: visitBalance(load.ledger) } : null;
-  if (!enabled && !state?.ledger.bill) return { enabled: false, state: null };
-  return { enabled, state, insurance: enabled ? await visitCopay(who.studioId, appointmentId) : null };
+  if (!enabled && !state?.ledger.bill) return { enabled: false, state: null, ...(insurance ? { insurance } : {}) };
+  return { enabled, state, insurance };
 }
 
 // Constraint: a payment sends the balance its screen showed, so an outdated second device takes nothing.
@@ -86,6 +87,7 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
+  if ((await visitCopay(who.studioId, appointmentId)) === "unreadable") return refuse("insurance_unreadable");
   await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const shown = shownBalance(cents, formData);
   if ("refused" in shown) return finish(who.studioId, appointmentId, shown.refused);
@@ -217,6 +219,7 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     if (c && prior.data.amount_cents === cents && prior.data.appointment_id === appointmentId && ["ready", "pending_stripe", "succeeded"].includes(String(prior.data.status))) return { ok: true, attemptId: prior.data.id as string, currency: c, amountCents: cents };
     return splitFail(who.studioId, appointmentId, "submission_reused");
   }
+  if ((await visitCopay(who.studioId, appointmentId)) === "unreadable") return splitFail(who.studioId, appointmentId, "insurance_unreadable");
 
   const sess = await admin.from("sessions").select("id").eq("studio_id", who.studioId).eq("appointment_id", appointmentId).is("deleted_at", null)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();

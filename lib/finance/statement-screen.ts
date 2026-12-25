@@ -99,6 +99,7 @@ export function visitPartPaid(v: DocumentVisit): PartPaid | null {
     waivedCents: v.waivedCents,
     returnedCents: Math.max(0, sumLines(v.lines, "refunded_partial") + refundedInBillCents - reducedCents),
     unconfirmedCents: unconfirmedCents(v),
+    insurerCents: v.insurerCents,
   });
 }
 
@@ -123,6 +124,7 @@ export function unknownReasonLabel(reason: UnknownReason): string {
 }
 
 export function visitStateLabel(v: DocumentVisit): string {
+  if (v.insurerHold) return v.insurerHold === "waiting" ? "Waiting for insurer" : "Insurance not checked";
   if (visitPartPaid(v)) return PART_PAID_LABEL;
   if (v.state !== "unknown" || visitBalanceState(v)) return VISIT_STATE_LABEL[v.state];
   if (v.refundedCents > 0 && keptCents(v) === 0) return REFUNDED_LABEL;
@@ -170,8 +172,13 @@ export function moneyLineTexts(v: Pick<DocumentVisit | FeeItem, "lines">, fmt: (
 export const BALANCE_CLEARS_HINT =
   "It appears once every visit's payment is recorded: paid, waived, or noted as still owed against a recorded fee.";
 
+const INSURER_HINT: Partial<Record<string, string>> = {
+  insurer_not_answered: "An insurer has not settled its part yet, so no amount is asked of the client.",
+  insurance_not_read: "Hone could not check what insurance pays. Reload the page to try again.",
+};
+
 export function balanceText(b: BalanceDue, fmt: (cents: number) => string, label: string = BALANCE_OWING_LABEL): { text: string; hint: string | null } {
-  return b.kind === "established" ? { text: `${label} ${fmt(b.cents)}`, hint: null } : { text: `${label} is not shown yet.`, hint: BALANCE_CLEARS_HINT };
+  return b.kind === "established" ? { text: `${label} ${fmt(b.cents)}`, hint: null } : { text: `${label} is not shown yet.`, hint: INSURER_HINT[b.because] ?? BALANCE_CLEARS_HINT };
 }
 
 export function scopeHeading(doc: Pick<StatementDocument, "scope">, monthLabel: string): string {

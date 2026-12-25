@@ -16,15 +16,17 @@ export type PartPaid = {
   waivedCents: number;
   returnedCents: number;
   unconfirmedCents: number;
+  insurerCents?: number;
 };
 
-// Constraint: paid is only confirmed money that counts toward the fee, so total = paid + waived + owed.
-export function partPaid(v: { totalCents: number; owedCents: number; waivedCents?: number; returnedCents?: number; unconfirmedCents?: number }): PartPaid | null {
+// Constraint: paid is only confirmed money; total = paid + waived + owed + the insurer's part.
+export function partPaid(v: { totalCents: number; owedCents: number; waivedCents?: number; returnedCents?: number; unconfirmedCents?: number; insurerCents?: number }): PartPaid | null {
   const waivedCents = v.waivedCents ?? 0;
   const returnedCents = v.returnedCents ?? 0;
-  const paidCents = v.totalCents - waivedCents - v.owedCents;
+  const insurerCents = v.insurerCents ?? 0;
+  const paidCents = v.totalCents - waivedCents - v.owedCents - insurerCents;
   if (v.owedCents <= 0 || paidCents <= returnedCents) return null;
-  return { totalCents: v.totalCents, paidCents, owedCents: v.owedCents, waivedCents, returnedCents, unconfirmedCents: v.unconfirmedCents ?? 0 };
+  return { totalCents: v.totalCents, paidCents, owedCents: v.owedCents, waivedCents, returnedCents, unconfirmedCents: v.unconfirmedCents ?? 0, ...(insurerCents > 0 ? { insurerCents } : {}) };
 }
 
 export function balanceOwingText(cents: number, fmt: (cents: number) => string = formatCadFromCents): string {
@@ -41,6 +43,7 @@ export function partPaidText(p: PartPaid, fmt: (cents: number) => string = forma
     `Paid ${fmt(p.paidCents)}`,
     ...(p.returnedCents > 0 ? [`Refunded ${fmt(p.returnedCents)}`] : []),
     ...(p.waivedCents > 0 ? [`Waived ${fmt(p.waivedCents)}`] : []),
+    ...(p.insurerCents ? [`Insurance ${fmt(p.insurerCents)}`] : []),
     balanceOwingText(p.owedCents, fmt),
     ...(p.unconfirmedCents > 0 ? [unconfirmedText(p.unconfirmedCents, fmt)] : []),
   ].join(" · ");

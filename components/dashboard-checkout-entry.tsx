@@ -76,6 +76,7 @@ export function DashboardCheckoutEntry({
   const [settleFailure, setSettleFailure] = useState<string | null>(null);
   const [saleTax, setSaleTax] = useState<AppointmentSaleTax | null>(null);
   const [splitEnabled, setSplitEnabled] = useState(false);
+  const [insured, setInsured] = useState(false);
   const [reads, setReads] = useState<FirstReads>("in_time");
   const [fresh, setFresh] = useState<CheckoutLive | null>(null);
   const quoteRequest = useRef(0);
@@ -136,6 +137,7 @@ export function DashboardCheckoutEntry({
     setCurrency(null);
     setSaleTax(null);
     setSplitEnabled(false);
+    setInsured(false);
     setReads(offered ? "checking" : "in_time");
     press.changedByPerson();
     setFresh(null);
@@ -155,6 +157,7 @@ export function DashboardCheckoutEntry({
         setCurrency(quote.currency);
         setSaleTax(quote.saleTax ?? null);
         setSplitEnabled(quote.splitEnabled === true);
+        setInsured("insured" in quote && quote.insured === true);
       }).catch(() => {
       });
       void Promise.all([state, price]).then(() => firstReads("in_time"));
@@ -211,6 +214,7 @@ export function DashboardCheckoutEntry({
   const confirmLabel = checking ? "Checking price…"
     : freeVisit || !newPayment ? "Complete appointment"
     : reviewWaiver ? "Confirm waiver"
+    : reviewCard && insured ? "Complete appointment"
     : reviewCard ? `Continue to card${amount(dueCents)}`
     : recordMethod === "still_owes" ? "Record amount owed"
     : recordMethod ? (confirmationCents === null ? "Record payment" : `Record ${formatMoney(confirmationCents, currency)}`)
@@ -220,6 +224,7 @@ export function DashboardCheckoutEntry({
     : recordedElsewhere ? "This visit already has a payment record. Completes the appointment and shows that record."
     : freeVisit ? "Completes the appointment. No payment is due."
     : reviewWaiver ? "Completes the appointment and waives its fee."
+    : insured ? "Completes the appointment. You take the client's part next."
     : reviewCard ? "Completes the appointment. You confirm the card charge next."
     : recordMethod ? "Completes the appointment and records this payment."
     : "Completes the appointment. Choose how it was paid next.";
@@ -259,7 +264,7 @@ export function DashboardCheckoutEntry({
               <div className="mt-4">
                 {feeDraft && !explicitWaiver ? (
                   <CheckoutFeeFields draft={feeDraft} currency={currency} onChange={next => { press.changedByPerson(); setFeeDraft(next); }}
-                    showReceived={isReceivedMethod(method) && finalCents !== 0} disabled={busy} saleTax={saleTax} />
+                    showReceived={isReceivedMethod(method) && finalCents !== 0 && !insured} showDue={!insured} disabled={busy} saleTax={saleTax} />
                 ) : !feeDraft ? (
                   <p role="status" className="mb-3 text-xs text-neutral-600 dark:text-neutral-400">
                     {checking ? "Loading visit fee…" : "No fee could be confirmed for this visit, so nothing is treated as free. Check the fee before you finish the visit."}

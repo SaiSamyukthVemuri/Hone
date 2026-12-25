@@ -8,6 +8,7 @@ const h = vi.hoisted(() => ({
   issueThrows: false,
 }));
 vi.mock("server-only", () => ({}));
+vi.mock("@/lib/insurance/visit-copay", () => ({ visitCopay: async () => null }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/server", () => ({ after: (work: () => Promise<void>) => { if (h.afterThrows) throw new Error("no request"); h.scheduled.push(work); } }));
 vi.mock("@/lib/stripe/server", () => ({ inferStripeLivemode: () => false }));

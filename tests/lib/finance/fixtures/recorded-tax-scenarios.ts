@@ -150,6 +150,7 @@ export function scenarioRows(s: Scenario): Rows {
 
 export function fakeSupabase(db: { rows: Rows; queried: string[] }) {
   return {
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "no such function" } }),
     from(table: string) {
       db.queried.push(table);
       const filters: Array<(r: Row) => boolean> = [];

@@ -25,6 +25,8 @@ import {
   TEST_EXCLUDED_NOTE, unresolvedCardAttempt, chargeFingerprint, refundFingerprint, submissionFor, settleSubmission, idDisposition, awaitRefund, awaitFromAnswer, settleFromLedger, releaseRefund, bindAttempt, releaseCardAttempt, type Awaiting, type AttemptBindings, reconcileRefundSelection, refundSendable, type Submissions, type CardPhase, type ExternalMethod, type HistoryLine, type VisitCurrency,
 } from "@/lib/billing/visit-payments-core";
 import { formatPriceReduction, priceReductionBreakdown, type BillTax } from "@/lib/billing/tax/refund-breakdown";
+import { InsuredVisitNote } from "@/components/insured-visit-note";
+import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import {
   confirmTransferAction, sendSplitCardReceiptAction, prepareSplitCardPaymentAction, refundCardPaymentAction, recordExternalPaymentAction, refundExternalPaymentAction, runSplitCardPaymentAction,
   voidTransferAction, correctPaymentAction, cancelSplitCardAttemptAction, recheckCardRefundAction, resolveRefundReviewAction, markRefundReviewedAction, type SplitActionResult, type SplitState,
@@ -59,11 +61,12 @@ export type SplitVisitPaymentsProps = {
   state: SplitState;
   collectionEnabled?: boolean;
   clientId?: string | null;
-  insurance?: { copayCents: number | null } | null;
+  insurance?: VisitInsurance;
   onChanged: (next: SplitState | null) => void;
+  onRetry?: () => void;
 };
 
-export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true, clientId = null, insurance = null }: SplitVisitPaymentsProps) {
+export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true, clientId = null, insurance = null, onRetry }: SplitVisitPaymentsProps) {
   const { ledger, balance } = state;
   const [tender, setTender] = useState<Tender>("card");
   const [amount, setAmount] = useState("");
@@ -88,7 +91,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const collectable = tender === "card" ? cardCollectable : ownCollectable;
 
   const insured = !!insurance;
-  const suggested = !insured ? collectable : ledger.cards.length + ledger.externals.length === 0 ? Math.min(insurance?.copayCents ?? 0, collectable) : 0;
+  const copay = insurance && insurance !== "unreadable" ? insurance.copayCents ?? 0 : 0;
+  const suggested = !insured ? collectable : ledger.cards.length + ledger.externals.length === 0 ? Math.min(copay, collectable) : 0;
   useEffect(() => { setAmount((a) => (a === "" && suggested > 0 ? (suggested / 100).toFixed(2) : a)); }, [suggested]);
 
   const apply = useCallback((r: SplitActionResult & { checking?: boolean; refundId?: string | null }, fp?: string) => {
@@ -201,7 +205,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   ].filter((r) => r.cents > 0 && !ledger.reviewOpen);
   const tenderLabel = tender === "card" ? "Charge card" : tender === "paid_cash" ? "Record cash received" : "Record transfer";
   const submitLabel = cents ? `${tenderLabel} ${fmt(cents)}` : tenderLabel;
-  const adding = !unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0);
+  const adding = !unknown && collectionEnabled && insurance !== "unreadable" && (ownCollectable > 0 || cardCollectable > 0);
   const press = usePressGuard(submitLabel, busy || !adding);
 
   const summary = visitMoneySummary(ledger);
@@ -334,6 +338,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         )}
       </ul>
 
+      {insurance === "unreadable" && (ownCollectable > 0 || cardCollectable > 0) && <InsuredVisitNote insurance={insurance} currency={currency} onRetry={onRetry} />}
       {adding && (
         <fieldset id="split-add-payment" className="flex flex-col gap-3" disabled={busy}>
           <legend className="mb-3 text-sm font-semibold">Add a payment</legend>

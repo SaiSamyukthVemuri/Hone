@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({ rows: {} as Rows, errors: new Set<string>(), appt
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => (globalThis as { __olClient?: unknown }).__olClient }));
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => (((globalThis as { __olClient?: unknown }).__olClient = {
+    rpc: async () => ({ data: null, error: { code: "PGRST202", message: "no such function" } }),
     from(table: string) {
       const filters: Array<(r: Record<string, unknown>) => boolean> = [];
       let limit = Infinity;

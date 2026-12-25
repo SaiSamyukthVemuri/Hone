@@ -1,5 +1,5 @@
 import { getPinnedNotesForClient } from "@/lib/client-pinned-notes/queries";
-import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, FinishChartButton, VisitStateStrip, type ChartFinish } from "./ChartWorkspace";
+import { ChartCheckout, ChartCheckoutButton, ChartActionBar, ChartFinishCheckout, ChartInsuranceNote, ChartPaymentDetails, ChartPaymentDue, ChartUnlinkedCheckout, FinishChartButton, VisitStateStrip, type ChartFinish } from "./ChartWorkspace";
 import { paymentDueSummary, visitStates } from "./visit-states";
 import { LastVisitBox } from "./LastVisitBox";
 import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
@@ -32,7 +32,7 @@ import { toPerformerOptions } from "@/lib/sessions/performer-options";
 import { CheckoutButton } from "@/components/checkout-button";
 import { COLLECT_BALANCE_LABEL } from "@/lib/billing/part-paid";
 import { SessionPaymentPrepareCard } from "@/components/session-payment-prepare-card";
-import { loadVisitLedger, visitIsBilled } from "@/lib/billing/visit-payments";
+import { loadVisitLedger, visitIsBilled, visitCopay } from "@/lib/billing/visit-payments";
 import { historyLines, visitBalance, visitPaymentStatus } from "@/lib/billing/visit-payments-core";
 import { visitMoneySummary } from "@/lib/billing/visit-money";
 import { getSessionPaymentEligibility } from "@/lib/billing/session-payment-eligibility";
@@ -355,6 +355,7 @@ export default async function SessionDetailPage({
   const settledFeeTax = await readSettledFeeTax(studio.id, liveSettlement);
 
   const visitBilled = linkedAppointmentId && isOwner ? await visitIsBilled(studio.id, linkedAppointmentId) : false;
+  const visitInsurance = linkedAppointmentId && isOwner ? await visitCopay(studio.id, linkedAppointmentId) : null;
   const billedLedger = visitBilled && linkedAppointmentId ? await loadVisitLedger(studio.id, linkedAppointmentId) : null;
   const billedMoney = billedLedger?.ok ? visitMoneySummary(billedLedger.ledger) : null;
   const billedCurrency = billedLedger?.ok ? (billedLedger.ledger.bill?.currency ?? null) : null;
@@ -573,7 +574,7 @@ export default async function SessionDetailPage({
     readOnly: isFinalized,
   });
   const dueCurrency = billedCurrency ?? sessionPaymentEligibility?.jurisdiction?.currency ?? null;
-  const dueSummary = !dueCurrency ? null
+  const dueSummary = !dueCurrency || visitInsurance ? null
     : visitBilled ? (billedStillToCollectCents != null ? paymentDueSummary({ billedOwedCents: billedStillToCollectCents, currency: dueCurrency }) : null)
     : chartPaymentState === "settled_owing" || settlementQuotedAmountCents == null ? null
     : paymentDueSummary({ subtotalCents: settlementQuotedAmountCents, saleTax: checkoutSaleTax, currency: dueCurrency });
@@ -1108,10 +1109,12 @@ export default async function SessionDetailPage({
             canRecordSettlement={finishAppt?.status === "completed" && !visitBilled}
             canFinishAndWaive={finishAppt?.status === "confirmed" && finishState.completion.kind === "ready" && !visitBilled}
             visitBilled={visitBilled}
+            insurance={visitBilled ? null : visitInsurance}
+            insuranceNote={visitInsurance ? <ChartInsuranceNote insurance={visitInsurance} currency={dueCurrency} /> : null}
             collectBalance={linkedAppointmentId ? <CheckoutButton appointmentId={linkedAppointmentId} status="completed" label={COLLECT_BALANCE_LABEL} variant="compact" /> : null}
             billedMoney={billedMoney}
             billedCurrency={billedCurrency}
-            billedStillToCollectCents={billedStillToCollectCents}
+            billedStillToCollectCents={visitInsurance ? null : billedStillToCollectCents}
             billedPaymentStatus={billedPaymentStatus}
             billedEntries={billedEntries}
             isOwner={practitioner.role === "owner"}

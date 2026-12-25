@@ -4,6 +4,7 @@ import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-paym
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { visitCopay } from "@/lib/insurance/visit-copay";
 import { createClient } from "@/lib/supabase/server";
 import { getAppointmentSettlements, resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
 import { freezeReceiptOnceRecorded } from "@/lib/billing/freeze-receipt";
@@ -175,6 +176,7 @@ export async function recordAppointmentSettlementAction(
   if (adjusted && "unchanged" in adjusted && await staleSeenFee(adjusted.unchanged, studioId, appointmentId, studioTimezone, isOwner)) {
     return failure("fee_changed");
   }
+  if ((await visitCopay(studioId, appointmentId)) === "unreadable") return failure("insurance_unreadable");
   const adjustment = adjusted && "p_final_fee_cents" in adjusted ? adjusted : null;
   const supabase = await createClient();
   const args = {
@@ -382,6 +384,7 @@ export async function supersedeAppointmentSettlementAction(
   const note = formData.get("note") ? parseNote(formData.get("note")) : null;
   if (formData.get("note") && note === null) return failure("invalid_input");
 
+  if (method.startsWith("paid_") && appointmentId && (await visitCopay(studioId, appointmentId)) === "unreadable") return failure("insurance_unreadable");
   const supabase = await createClient();
   const { data, error } = await supabase.rpc("supersede_appointment_settlement", {
     p_studio_id: studioId,

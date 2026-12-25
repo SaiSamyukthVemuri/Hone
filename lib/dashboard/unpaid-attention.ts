@@ -15,7 +15,7 @@ import { readOtherMoneyForms } from "./other-money-forms";
 import { billedOutstanding, billedPartPaid, billedUnconfirmedCents } from "@/lib/billing/visit-payments-core";
 import { isExternallyCollected } from "@/lib/billing/settlement-types";
 import { readBilledVisits } from "@/lib/billing/billed-visits";
-import { waitingForInsurer } from "@/lib/insurance/waiting";
+import { clientParts, type ClientPart } from "@/lib/insurance/client-part";
 
 export const UNPAID_DEFAULT_WINDOW_DAYS = 90;
 export const UNPAID_ROW_CAP = 200;
@@ -271,18 +271,19 @@ export async function evaluateFinishedVisits(
   };
 
   const owedIds = appts.filter((a) => evaluate(a).kind === "owed").map((a) => a.id);
-  let waiting: ReadonlySet<string> = new Set();
+  let parts: ReadonlyMap<string, ClientPart> = new Map();
   if (owedIds.length > 0) {
-    const [other, insurer] = await Promise.all([readOtherMoneyForms(supabase, studioId, owedIds, livemode), waitingForInsurer(supabase, studioId, owedIds)]);
-    waiting = insurer;
-    if (!other.ok) return { ok: false };
+    const [other, insurer] = await Promise.all([readOtherMoneyForms(supabase, studioId, owedIds, livemode), clientParts(supabase, studioId, owedIds)]);
+    if (!other.ok || !insurer) return { ok: false };
+    parts = insurer;
     for (const [appt, forms] of other.forms) for (const f of forms) flag(appt, f);
   }
 
   const outcomes: FinishedVisitOutcome[] = [];
   for (const a of appts) {
     // Constraint: an amount an insurer has yet to answer for is never put to the client.
-    if (waiting.has(a.id)) continue;
+    const part = parts.get(a.id);
+    if (part === "waiting" || part === 0) continue;
     const result = evaluate(a);
     if (result.kind === "paid" || result.kind === "not_applicable") continue;
     const cards = cardsByAppt.get(a.id) ?? [];
@@ -295,18 +296,22 @@ export async function evaluateFinishedVisits(
     const recorded = bill ? (bill.tax ?? null) : ((settlements.get(a.id) ?? []).map((s) => taxOnRecordedFee(quote, s))[0] ?? null);
     const tax = recorded && recorded.taxCents > 0 ? recorded : null;
     const totalCents = tax ? tax.subtotalCents + tax.taxCents : quote;
+    const outstanding = result.kind === "owed" ? result.outstandingCents : 0;
+    const owedCents = Math.min(outstanding, part ?? outstanding);
+    const insurerCents = outstanding - owedCents;
     outcomes.push({
       visit: a,
       clientId: a.client_id ?? `appointment:${a.id}`,
       clientName: c ? clientDisplayName({ name: c.name, preferred_name: c.preferred_name } as never) || "Client" : "Client deleted",
       balance:
         result.kind === "owed"
-          ? { kind: "owed", outstandingCents: result.outstandingCents, currency: result.currency.toLowerCase() }
+          ? { kind: "owed", outstandingCents: owedCents, currency: result.currency.toLowerCase() }
           : { kind: "unverifiable", reason: result.reason },
       atCurrentPrice: !billed.has(a.id) && !settledQuote.has(a.id),
-      tax,
+      // Constraint: an insurer's part is neither paid nor owed by the client, so no tax breakdown can add up.
+      tax: insurerCents > 0 ? null : tax,
       settledCents: result.kind === "owed" ? totalCents - result.outstandingCents : 0,
-      partPaid: result.kind !== "owed" ? null : bill ? billedPartPaid(bill, result.outstandingCents) : partPaid({ totalCents, owedCents: result.outstandingCents }),
+      partPaid: result.kind !== "owed" ? null : bill ? billedPartPaid(bill, owedCents, insurerCents) : partPaid({ totalCents, owedCents, insurerCents }),
       unconfirmedCents: bill ? billedUnconfirmedCents(bill) : 0,
       // Constraint: a balance gets its own bill (0622) unless the visit also holds card money outside a bill.
       secondPaymentBlocked: !bill && cardHoldsMoney && (settlements.get(a.id) ?? []).some((s) => isExternallyCollected(s.method)),

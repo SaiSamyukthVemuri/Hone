@@ -15,6 +15,7 @@ import type {
   EarlierCardPayment, ExternalMethod, LedgerBill, LedgerCard, LedgerExternal, CorrectedRecord, LedgerRefund, LedgerReview, VisitCurrency, VisitLedger,
 } from "@/lib/billing/visit-payments-core";
 
+export { visitCopay } from "@/lib/insurance/visit-copay";
 export const SPLIT_PAYMENTS_KEY = "split_payments";
 
 export type SplitPaymentsSwitch = "on" | "off" | "unknown";
@@ -48,16 +49,6 @@ async function visitTakesParts(studioId: string, appointmentId: string): Promise
 
 export async function splitPaymentsEnabled(studioId: string, appointmentId?: string): Promise<boolean> {
   return (await readSplitPaymentsSwitch(studioId, appointmentId)) === "on";
-}
-
-export async function visitCopay(studioId: string, appointmentId: string): Promise<{ copayCents: number | null } | null> {
-  try {
-    const { data, error } = await createAdminClient().rpc("insurance_visit_copay", { p_studio_id: studioId, p_appointment_id: appointmentId });
-    const row = error ? null : (Array.isArray(data) ? data[0] : data) as { covered: boolean; copay_cents: number | null } | null | undefined;
-    return row?.covered === true ? { copayCents: row.copay_cents } : null;
-  } catch {
-    return null;
-  }
 }
 
 export async function visitIsBilled(studioId: string, appointmentId: string): Promise<boolean> {
