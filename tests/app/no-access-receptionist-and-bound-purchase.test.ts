@@ -18,6 +18,7 @@ const S = vi.hoisted(() => ({
   readFails: false,
   paid: false,
   paidAsked: [] as string[],
+  closedStudio: null as string | null,
   memberships: [] as { studioId: string; studioName: string; role: string }[],
 }));
 
@@ -35,6 +36,7 @@ vi.mock("@/components/billing/payment-confirmation", () => ({ PaymentConfirmatio
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({
     rpc: async (fn: string, args: { p_email: string }) => {
+      if (fn === "closed_studio_of_person") return { data: (args as unknown as { p_user: string }).p_user === "u1" ? S.closedStudio : null, error: null };
       if (fn !== "hone_owner_signup_state") return { data: null, error: { message: `unexpected ${fn}` } };
       S.paidAsked.push(args.p_email);
       return { data: { owned_studios: 1, open_attempt: false, held_attempt: false, paid_attempt: S.paid }, error: null };
@@ -89,6 +91,7 @@ beforeEach(() => {
   S.readFails = false;
   S.paid = false;
   S.paidAsked = [];
+  S.closedStudio = null;
   S.memberships = [];
   vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
   vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
@@ -344,5 +347,20 @@ describe("with public signup off and a buyer list", () => {
     const today = await offToday();
     vi.stubEnv("HONE_BILLING_RUNTIME_ENABLED", "true");
     expect(await render({ plan: "solo" })).toBe(today);
+  });
+});
+
+describe("a studio that Hone closed", () => {
+  it("tells its people that access is paused, and offers no purchase", async () => {
+    S.closedStudio = "Paused Studio";
+    const html = await render({ plan: "solo" });
+    expect(html).toContain("This studio is closed for now");
+    expect(html).toContain("Hone has paused access to Paused Studio.");
+    expect(html).not.toMatch(PURCHASE);
+  });
+  it("says so also to a former receptionist, before the front desk text", async () => {
+    S.rows = [row(false)];
+    S.closedStudio = "Paused Studio";
+    expect(await render()).toContain("Its records are kept.");
   });
 });

@@ -14,6 +14,7 @@ import {
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { listActiveStudioMemberships } from "@/lib/supabase/queries";
+import { closedStudioName } from "@/lib/commercial/closed-studio";
 import Link from "next/link";
 import { deskEntryAvailable, type EntrySupabase } from "@/lib/desk/entry";
 import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-account";
@@ -58,6 +59,7 @@ export default async function NoAccessPage({
     redirect("/dashboard");
   }
   const multiple = memberships.length > 1;
+  const closedStudio = memberships.length === 0 ? await closedStudioName(user.id) : null;
   const deskOpen = memberships.length === 0 && (await deskEntryAvailable(supabase as unknown as EntrySupabase, user.id));
   const inviteIssue =
     !multiple &&
@@ -65,18 +67,22 @@ export default async function NoAccessPage({
 
   const heading = multiple
     ? "Choose a studio"
+    : closedStudio !== null
+      ? "This studio is closed for now"
     : inviteIssue
       ? "We couldn't finish setting up your access"
       : "No studio access yet";
   const body = multiple
     ? "Your account is an active member of more than one studio. Choose which studio you want to work in. You can switch anytime from the account menu."
+    : closedStudio !== null
+      ? `Hone has paused access to ${closedStudio}. Its records are kept. Contact Hone to ask about it.`
     : reason === "invite-conflict"
       ? "This invitation couldn't be completed automatically. Please contact the studio or Hone support so it can be sorted out."
       : reason === "invite-ambiguous"
         ? "There is more than one pending invitation for your account. Please contact the studio or Hone support so it can be resolved."
         : "Hone is currently invite-only for supervised studios. Use the email address your studio invitation was sent to, or contact Hone if you believe you should have access.";
 
-  const selfServe = !multiple && !inviteIssue && checkoutAllowedFor(process.env, user.email);
+  const selfServe = !multiple && !inviteIssue && closedStudio === null && checkoutAllowedFor(process.env, user.email);
   const gate = selfServe ? await readGateAccount(supabase as unknown as GateSupabase, user.id) : null;
   // Security: a studio's pending invitation never blocks a purchase (AUD1878-06); buying revokes it.
   const receptionistPage = !!gate?.receptionist && gate.receptionistKind !== "invitation";

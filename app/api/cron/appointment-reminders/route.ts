@@ -39,6 +39,7 @@ import { recordReminderRunSuccess } from "@/lib/cron/reminder-heartbeat";
 import { reminderWindowIso } from "@/lib/cron/reminder-schedule";
 import { clientMayReceiveSmsReminder } from "@/lib/cron/sms-reminder-eligibility";
 import { decideReminderSend, describeReminderPlan, dueStartRanges, reminderDispatchAllowed, smsReminderScanWindowIso } from "@/lib/sms/reminder-quiet-hours";
+import { studioClosedByHone } from "@/lib/booking/client-self-service-policy";
 import { safeLog } from "@/lib/logging/safe-log";
 import { FALLBACK_DUE_COLUMN, SMS_PRE_PROVIDER_ERRORS, fallbackStampCurrent, reminderEmailHeldForText, reminderFallbackOn, reminderTextAttempted, reminderTextRefused } from "@/lib/messages/channel-mode";
 import { buildReminderCandidateQuery, MAX_ATTEMPTS, PER_RUN_LIMIT, REMINDER_FALLBACK_SELECT, scopedDueFilter, SMS_DUE_FILTER_MAX_CHARS, type SentColumn, type AttemptsColumn, type SmsDueScope } from "@/lib/cron/reminder-candidate-query";
@@ -212,6 +213,8 @@ async function sendReminderViaOperation(
   admin: ReturnType<typeof createAdminClient>,
   stats: EmailRunStats,
 ): Promise<"claim_unavailable" | void> {
+  // Constraint: a closed studio sends no reminder and claims none, so one still due goes out after it reopens.
+  if (studioClosedByHone(appt.studio)) { stats.skipped += 1; return; }
   const emailType: ClaimableEmailType = opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
   const preferences = await loadReminderChoices(admin, appt.studio_id, appt.client_id);
   if (!preferences) return "claim_unavailable";
@@ -260,7 +263,7 @@ async function sendReminderPass(opts: {
   const emailType: ClaimableEmailType =
     opts.kind === "24h" ? "reminder_24h" : "reminder_2h";
 
-  if (!appt.studio) return;
+  if (!appt.studio || studioClosedByHone(appt.studio)) return;
   if (!appt.client?.email) return;
   if (appt.client.archived_at) return;
 
@@ -612,7 +615,7 @@ async function sendSmsReminderPass(opts: {
   const studioToggle =
     opts.kind === "24h" ? "send_24h_sms_reminders" : "send_2h_sms_reminders";
 
-  if (!appt.studio) return;
+  if (!appt.studio || studioClosedByHone(appt.studio)) return;
   if (!(appt.studio as unknown as Record<string, boolean>)[studioToggle]) {
     return;
   }

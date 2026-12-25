@@ -19,9 +19,16 @@ export type ClientSelfServicePolicyColumns = {
   client_reschedule_enabled?: unknown;
   client_portal_enabled?: unknown;
   studio_managed_appointments?: unknown;
+  hone_closed_at?: unknown;
 };
 
+// Security: hone_closed_at is set while Hone has suspended or archived the studio. It takes no online booking.
+export function studioClosedByHone(studio: object | null | undefined): boolean {
+  return Boolean((studio as { hone_closed_at?: unknown } | null | undefined)?.hone_closed_at);
+}
+
 export function studioManagesAppointments(studio: object | null | undefined): boolean {
+  if (studioClosedByHone(studio)) return true;
   const value = (studio as { studio_managed_appointments?: unknown } | null | undefined)?.studio_managed_appointments;
   return value !== undefined && value !== null && value !== false;
 }
@@ -35,6 +42,7 @@ export function clientSelfServicePolicyFromStudio(
   studio: ClientSelfServicePolicyColumns | null | undefined,
 ): ClientSelfServicePolicy {
   if (!studio) return DEFAULT_CLIENT_SELF_SERVICE_POLICY;
+  if (studioClosedByHone(studio)) return { cancellation: flag(studio.client_cancellation_enabled), reschedule: false, portal: false };
   if (studioManagesAppointments(studio)) {
     return { cancellation: false, reschedule: false, portal: false };
   }
