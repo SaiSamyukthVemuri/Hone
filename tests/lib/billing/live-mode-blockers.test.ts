@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 function readRepoFile(rel: string): string {
@@ -14,10 +14,16 @@ const MIGRATION_0065 = readRepoFile(
   "supabase/migrations/0065_manual_fee_charge_test_mode_result.sql",
 );
 describe("Guard 1: STRIPE_ALLOW_LIVE_MODE key gate (lib/stripe/server.ts)", () => {
-  it("a sk_live_ key throws unless STRIPE_ALLOW_LIVE_MODE === 'true'", () => {
-    expect(STRIPE_SERVER).toMatch(
-      /isLiveKey && process\.env\.STRIPE_ALLOW_LIVE_MODE !== "true"/,
-    );
+  it("a sk_live_ key throws unless STRIPE_ALLOW_LIVE_MODE === 'true', and on Kappa it always throws", async () => {
+    const { assertStripeKeyAllowed } = await import("@/lib/stripe/server");
+    const live = ["sk", "live", "x".repeat(32)].join("_");
+    const allowed = (kappa: string, optIn: string) => {
+      vi.stubEnv("VERCEL_ENV", "production");
+      vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", kappa);
+      vi.stubEnv("STRIPE_ALLOW_LIVE_MODE", optIn);
+      try { assertStripeKeyAllowed(live); return true; } catch (e) { expect((e as Error).message).toMatch(/^Stripe live mode is disabled/); return false; } finally { vi.unstubAllEnvs(); }
+    };
+    expect([allowed("", ""), allowed("", "1"), allowed("", "true"), allowed("true", ""), allowed("true", "true")]).toEqual([false, false, true, false, false]);
   });
   it("the throw message names STRIPE_ALLOW_LIVE_MODE so the operator knows the flag", () => {
     expect(STRIPE_SERVER).toMatch(

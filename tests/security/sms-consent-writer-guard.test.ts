@@ -114,7 +114,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
     expect(SQL).toContain("the owner's test number is never stored");
     expect(SQL).not.toContain("No phone number of any kind is stored");
   });
-  it("0429: expired test verifications are purged on a clock too, by a service_role-only command the daily cron calls", () => {
+  it("0429: expired test verifications are purged by a service_role-only command its cron route calls, and Kappa schedules no job", () => {
     const start = code.indexOf("create or replace function public.purge_expired_studio_sms_test_verifications()");
     expect(start).toBeGreaterThan(-1);
     const body = code.slice(start, code.indexOf("$$;", code.indexOf("as $$", start)));
@@ -126,8 +126,7 @@ describe("the owner number-setup consent has one writer of its own", () => {
     }
     const route = readFileSync("app/api/cron/sms-test-verification-purge/route.ts", "utf8");
     expect(route).toContain('rpcAcrossStackSignatures(createAdminClient(), "purge_expired_studio_sms_test_verifications", [undefined])');
-    const crons = (JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: { path: string; schedule: string }[] }).crons;
-    expect(crons.find((c) => c.path === "/api/cron/sms-test-verification-purge")?.schedule).toMatch(/^\d+ \d+ \* \* \*$/);
+    expect((JSON.parse(readFileSync("vercel.json", "utf8")) as { crons: unknown[] }).crons).toEqual([]);
   });
   it("0429 redefines 0426's HELP lookup: same signature and columns, the confirmed name, ONLY a confirmed contact, never another studio field", () => {
     const start = code.indexOf("create or replace function public.sms_help_studio_for_number(");

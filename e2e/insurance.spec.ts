@@ -96,9 +96,12 @@ test("the client gets coverage, an approval, a letter and a recorded check", asy
   await docs.locator('input[type="file"]').setInputFiles({ name: "approval-letter.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n1 0 obj<</Type/Catalog>>endobj\ntrailer<</Root 1 0 R>>\n%%EOF") });
   await docs.getByRole("button", { name: "Add document" }).click();
   await expect(page.getByTestId("insurance-documents")).toContainText("approval-letter.pdf");
-  const file = await page.request.get((await page.getByTestId("insurance-documents").getByRole("link").first().getAttribute("href"))!);
-  expect(file.status()).toBe(200);
-  expect(file.headers()["cache-control"]).toContain("no-store");
+  // Hone's own answer is the one never cached. It sends the reader on to the file store, whose link ends after a minute.
+  const opened = await page.request.get((await page.getByTestId("insurance-documents").getByRole("link").first().getAttribute("href"))!, { maxRedirects: 0 });
+  expect(opened.status()).toBe(303);
+  expect(opened.headers()["cache-control"]).toBe("private, no-store");
+  const file = await page.request.get(opened.headers()["location"]);
+  expect([file.status(), file.headers()["content-type"]]).toEqual([200, "application/pdf"]);
 
   await card.getByText("Record a check").click();
   await page.getByTestId("check-form").getByLabel(/^Policy/).selectOption("verified");

@@ -30,10 +30,10 @@ const MONEY_PATHS = { CHARGE_CODE, REFUND_CODE, RECEIPT_CODE, WEBHOOK_CODE, PREP
 describe("Layer 1: Stripe key/env gate still requires explicit live opt-in", () => {
   it("assertStripeKeyAllowed requires STRIPE_ALLOW_LIVE_MODE === 'true' before a live key", () => {
     expect(STRIPE_SERVER_CODE).toMatch(/export function assertStripeKeyAllowed/);
+    // Kappa's own switch refuses a live key even with the opt-in. tests/lib/billing/live-mode-blockers.test.ts runs every combination.
     expect(STRIPE_SERVER_CODE).toMatch(
-      /isLiveKey && process\.env\.STRIPE_ALLOW_LIVE_MODE !== "true"/,
+      /isLiveKey &&\s*\(process\.env\.KAPPA_OWNER_ACCEPTANCE === "true" \|\| process\.env\.STRIPE_ALLOW_LIVE_MODE !== "true"\)\s*\) \{\s*throw new Error\(/,
     );
-    expect(STRIPE_SERVER_CODE).toMatch(/throw new Error\(/);
   });
   it("preview / development deployments still cannot use a live key", () => {
     expect(STRIPE_SERVER_CODE).toMatch(

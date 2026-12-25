@@ -215,11 +215,11 @@ describe("stuck fee sweep: writes NOTHING itself", () => {
   });
 });
 describe("the cron route", () => {
-  it("is CRON_SECRET-guarded and registered in vercel.json", () => {
+  it("is CRON_SECRET-guarded, and Kappa schedules no job in vercel.json", () => {
     const route = readFileSync(join(process.cwd(), "app/api/cron/stuck-fee-sweep/route.ts"), "utf8");
     expect(route).toMatch(/isAuthorizedCronRequest\(req\)/);
     const cfg = JSON.parse(readFileSync(join(process.cwd(), "vercel.json"), "utf8"));
-    expect(cfg.crons.map((c: { path: string }) => c.path)).toContain("/api/cron/stuck-fee-sweep");
+    expect(cfg.crons).toEqual([]);
   });
 });
 describe("the cron route refuses without the secret", () => {
