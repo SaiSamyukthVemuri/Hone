@@ -97,7 +97,7 @@ describe("nothing in the Terms or the Privacy Policy is invented, missing or fal
 });
 
 // A version keeps its text: when a hash changes, give the text a new draft day in lib/legal/policy-dates.ts and 0596.
-it("the text is the one of the draft of December 25, 2026", () => {
+it("the text is the one of the draft of December 26, 2026", () => {
   const dated = /(before )(?:[A-Z][a-z]+ \d+, \d{4}, )?(the publication date of these Terms)|((?:on or after|SMS Terms last updated) )[A-Z][a-z]+ \d+, \d{4}/g;
   const hash = (page: string) => createHash("sha256").update(page.replace(dated, "$1$2$3")).digest("hex").slice(0, 16);
   expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "d94c0702526a3d36", privacy: "1a1fe91310c66156" });
