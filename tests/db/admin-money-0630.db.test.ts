@@ -169,11 +169,12 @@ describe("0630 and 0631: the way back", () => {
     commands: (await q("select oid::regprocedure::text as name, md5(pg_get_functiondef(oid)) as body, proacl::text as grants from pg_proc where pronamespace='public'::regnamespace and prokind='f' order by 1")).rows,
     relations: (await q("select relname, relacl::text as grants, relrowsecurity from pg_class where relnamespace='public'::regnamespace order by 1")).rows,
     columns: (await q("select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' order by 1,2")).rows,
-    rules: (await q("select conrelid::regclass::text as t, conname, pg_get_constraintdef(oid) as rule from pg_constraint where connamespace='public'::regnamespace order by 1,2")).rows,
+    rules: (await q("select conrelid::regclass::text as t, conname, pg_get_constraintdef(oid) as rule from pg_constraint where connamespace='public'::regnamespace and conname <> 'hone_sample_rows_kind_check' order by 1,2")).rows,
     triggers: (await q("select tgrelid::regclass::text as t, tgname, pg_get_triggerdef(oid) as def from pg_trigger where not tgisinternal order by 1,2")).rows,
   });
+  // Constraint: 0632 widens that one rule and adds one command. Its own test covers both, so they stay out here.
   const run = async (q: UserQuery, files: string[]) => { for (const sql of files) await q(sql); };
-  const NEW = /hone_(money|subscription_changes|invoice_tax_reviews|tax_registration_reviews|sample|business|invoices_without_tax)/;
+  const NEW = /hone_(money|subscription_changes|invoice_tax_reviews|tax_registration_reviews|sample(?!_state)|business|invoices_without_tax)/;
 
   it("removes only the new objects, and up again gives the same, twice", async () => {
     const undone = new Error("undone");

@@ -872,6 +872,7 @@ const PINNED: string[] = [
   // 0599: null for anyone who is not an active owner of the studio; and only offers whose owner invitation names the caller's own confirmed email.
   "fn public.my_access_ending(p_studio uuid)",
   "fn public.my_hone_agreement(p_studio uuid)",
+  "fn public.my_new_offer(p_studio uuid)",
   "fn public.my_studio_offers()",
   // 0606: null or the word not_owner for anyone who is not an active owner of the studio, checked before any read or write.
   "fn public.my_support_notice(p_studio uuid)",

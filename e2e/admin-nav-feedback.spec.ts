@@ -139,8 +139,10 @@ test("390 px: long alert names, routes and studio names do not make the admin pa
   );
   try {
     await loginOperator(page);
-    for (const path of ["/admin/ops-alerts", "/admin/payments/manual-review"]) {
+    for (const path of ["/admin/ops-alerts?issue=refunds", "/admin/payments/manual-review"]) {
       await page.goto(path);
+      const details = page.locator("summary", { hasText: "Technical details" });
+      if (path.includes("ops-alerts")) await details.click();
       await expect(page.getByText(event).first()).toBeVisible();
       await expectNoSidewaysScroll(page, path);
     }
