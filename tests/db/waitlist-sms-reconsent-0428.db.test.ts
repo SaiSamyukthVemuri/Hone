@@ -375,7 +375,8 @@ describe("THE START REPLY READ (Sam, 7 Dec 2026: the START reply says what happe
       expect(byPhone[PHONE]).toMatchObject({ email_only: false });
       expect(agreed(byPhone[PHONE]!)).toBe(true);
       expect(agreed(byPhone["+16045550612"]!)).toBe(true);
-      expect(Object.keys(byPhone["+16045550612"]!).sort()).toEqual(["email_only", "phone", "sms_consent_at", "sms_opted_out_at", "studio_id"]);
+      // Constraint: Kappa's database answers with two columns more than the release file, and Kappa's START reader needs both.
+      expect(Object.keys(byPhone["+16045550612"]!).sort()).toEqual(["email_only", "entry_id", "phone", "sms_consent_at", "sms_consent_text_version", "sms_opted_out_at", "studio_id"]);
       expect(agreed(byPhone["+16045550613"]!)).toBe(false);
       expect(byPhone["+16045550614"]).toBeUndefined();
       expect(unverified).toBeTruthy();

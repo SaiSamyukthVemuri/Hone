@@ -8,12 +8,12 @@ import { readSharedNumberSetup, type SharedNumberState } from "./shared-number-s
 import { studioMaySendSms } from "./studio-allowlist";
 import { readStudioSmsCountry } from "./studio-country";
 import { readStudioSmsPauseState } from "./studio-pause";
-import { resolveStudioSmsSender, type StudioSenderResolution } from "./studio-sender";
+import { resolveSenderWithinLimits, type SenderNow } from "./texting-limits";
 import type { TextingDelivery, TextingFacts, TextingRoute } from "./texting-overview";
 import { outboundSmsDeliveryAuthorized, outboundSmsFence } from "./twilio";
 import { LEGACY_ACCOUNT, type TwilioAccount } from "./twilio-account";
 
-function routeOf(resolution: StudioSenderResolution): TextingRoute {
+function routeOf(resolution: SenderNow): TextingRoute {
   if (!resolution.ok) return { kind: resolution.reason === "no_active_sender" ? "none" : "unreadable" };
   return { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 };
 }
@@ -47,6 +47,7 @@ const UNREADABLE: Omit<TextingFacts, "switches"> = {
   shared: { kind: "unreadable" },
   route: { kind: "unreadable" },
   pause: "unknown",
+  limit: null,
   delivery: "not_connected",
 };
 
@@ -61,7 +62,7 @@ export async function readTextingFacts(input: {
     const [shared, read, resolution, pause] = await Promise.all([
       sharedNumberState(admin, studio.id, country),
       readOwnStudioSmsSender(session, studio.id),
-      resolveStudioSmsSender(admin, studio.id),
+      resolveSenderWithinLimits(admin, studio.id),
       readStudioSmsPauseState(admin, studio.id),
     ]);
     const row = read.ok ? read.sender : null;
@@ -77,6 +78,7 @@ export async function readTextingFacts(input: {
       shared,
       route,
       pause,
+      limit: "limit" in resolution ? resolution.limit : null,
       delivery: deliveryFor(route, resolution.ok ? resolution.account : LEGACY_ACCOUNT),
       switches: studio,
     };

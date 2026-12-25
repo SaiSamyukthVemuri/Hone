@@ -28,8 +28,8 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
     for (const at of calls) {
       const fn = src.slice(src.lastIndexOf("async function ", at), at);
       expect(fn, `call at ${at}`).toContain("passesConsentGate(");
-      expect(fn, `call at ${at}`).toContain("await resolveStudioSmsSender(");
-      expect(fn.indexOf("await resolveStudioSmsSender("), `call at ${at}`).toBeLessThan(fn.indexOf("await claimReminderSmsSend(") === -1 ? fn.length : fn.indexOf("await claimReminderSmsSend("));
+      expect(fn, `call at ${at}`).toContain("await resolveSenderWithinLimits(");
+      expect(fn.indexOf("await resolveSenderWithinLimits("), `call at ${at}`).toBeLessThan(fn.indexOf("await claimReminderSmsSend(") === -1 ? fn.length : fn.indexOf("await claimReminderSmsSend("));
     }
     const direct = [...src.matchAll(/sendSmsSafely\(/g)].map((m) => m.index ?? 0);
     for (const at of direct) expect(src.lastIndexOf("async function ", at)).toBe(src.indexOf("async function sendWithLedgerRow"));
@@ -37,7 +37,7 @@ describe("every sendSmsSafely caller sends only from the sender the resolver app
   it("waitlist texts: the sender is resolved, and a refusal settled, before the first provider call", () => {
     for (const f of ["lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
       const src = read(f);
-      const resolve = src.indexOf("await resolveStudioSmsSender(args.admin, args.studio.id)");
+      const resolve = src.indexOf("await resolveSenderWithinLimits(args.admin, args.studio.id)");
       const retry = src.indexOf("await sendWithOneRetry({");
       expect(resolve, f).toBeGreaterThan(-1);
       expect(resolve, f).toBeLessThan(retry);

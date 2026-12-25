@@ -168,7 +168,7 @@ async function screen(row: Row | undefined) {
   const facts: TextingFacts = {
     country: "US", sender: row ? { status: row.status, phoneNumber: phone } : null, approval, carrierReason: verification?.reason ?? null,
     shared: { kind: "not_requested" }, route: resolution.ok ? { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 } : { kind: "none" },
-    pause: "not_paused", delivery: "live", switches: { send_confirmation_sms: true },
+    pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true },
   };
   return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { sharedNumberOpen: true, ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 }

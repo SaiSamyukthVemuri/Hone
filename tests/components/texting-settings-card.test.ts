@@ -42,6 +42,8 @@ describe("the texting settings card", () => {
     ["test_site", SOME, "Texting enabled", true],
     ["on", OFF, "All texts are off", false],
     ["not_live", SOME, "Texting isn't live yet", false],
+    ["limit_day", SOME, "Today's limit of texts is reached. Emails still go out, and texts start again by tomorrow.", false],
+    ["limit_month", SOME, "This month's limit of texts is reached. Emails still go out. Contact Hone support to raise it.", false],
     ["paused", SOME, "Texting is paused. Contact Hone support.", false],
     ["suspended", SOME, "Your number can't send texts right now. Hone is looking into it.", false],
     ["unreadable", SOME, "Texting couldn't be checked. Reload to try again.", false],

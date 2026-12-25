@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 404,
-    "last": "0652_billing_emails_at_once.sql",
-    "sha256": "270b301c9f17903064ec636390a4b57bd1b1bb4f49391a76b4510bf37faf69ae"
+    "count": 405,
+    "last": "0660_studio_texting_limits.sql",
+    "sha256": "02c928d3ba4ff93e95eba41f51dff628c0431b4f00226881bf84dba9cc43ce24"
   },
   "public": {
     "tables": [
@@ -207,6 +207,8 @@
       "studio_tax_services",
       "studio_tax_settings",
       "studio_taxes",
+      "studio_texting_costs",
+      "studio_texting_days",
       "studio_timed_blocks",
       "studio_tracking_providers",
       "studio_twilio_accounts",
@@ -214,6 +216,7 @@
       "studio_waitlist_admission_rounds",
       "studio_welcome_emails",
       "studios",
+      "texting_limit_settings",
       "treatment_area_create_claims",
       "treatment_goals",
       "treatment_images",
@@ -932,6 +935,7 @@
       "resend_access_ending",
       "reserve_client_id_photo_path",
       "reserve_first_visit_card",
+      "reserve_studio_texts",
       "resolve_active_studio_sms_sender",
       "resolve_approved_studio_sms_sender",
       "resolve_delivery_incident",
@@ -964,6 +968,7 @@
       "save_email_template_draft",
       "save_studio_draft",
       "save_studio_email_branding",
+      "save_studio_texting_costs",
       "save_studio_twilio_account",
       "save_weekly_availability",
       "seed_studio_machine_settings",
@@ -1124,6 +1129,10 @@
       "terms_notice_accepted_on",
       "terms_notice_mailbox",
       "terms_notice_studios",
+      "texting_cost_overview",
+      "texting_cost_reads_due",
+      "texting_limit_state",
+      "texting_month_estimates",
       "tg_client_payment_methods_set_updated_at",
       "tg_client_portal_message_replies_set_updated_at",
       "tg_client_portal_messages_set_updated_at",

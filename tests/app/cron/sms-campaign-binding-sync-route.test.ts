@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const h = vi.hoisted(() => ({ open: [] as string[], sweeps: [] as unknown[], adminBuilt: 0, failed: 0 }));
+const h = vi.hoisted(() => ({ open: [] as string[], sweeps: [] as unknown[], adminBuilt: 0, failed: 0, costs: { ok: true, read: 1, failed: 0 }, costReads: 0 }));
+vi.mock("@/lib/sms/texting-costs", () => ({ readTextingCosts: async () => ((h.costReads += 1), h.costs) }));
 vi.mock("@/lib/sms/provider", () => ({
   campaignStatusReaderFor: (account: string) => ({ name: account }),
 }));
@@ -30,6 +31,8 @@ beforeEach(() => {
   h.sweeps = [];
   h.adminBuilt = 0;
   h.failed = 0;
+  h.costs = { ok: true, read: 1, failed: 0 };
+  h.costReads = 0;
 });
 afterEach(() => {
   if (saved === undefined) delete process.env.CRON_SECRET;
@@ -54,8 +57,14 @@ describe("sms-campaign-binding-sync cron", () => {
     h.open = [account];
     const res = await GET(req(`Bearer ${SECRET}`));
     expect(res.status).toBe(200);
-    expect(await res.json()).toEqual({ ok: true, checked: 2, recorded: 2, refused: 0, skipped: 0, failed: 0, read_failed: false });
+    expect(await res.json()).toEqual({ ok: true, checked: 2, recorded: 2, refused: 0, skipped: 0, failed: 0, read_failed: false, ...(account === "hone" ? { costs: h.costs } : {}) });
+    expect(h.costReads).toBe(account === "hone" ? 1 : 0);
     expect(h.sweeps).toEqual([{ admin: { admin: true }, readerFor: expect.any(Function) }]);
+  });
+  it("a list of costs that cannot be read shows as a failed run", async () => {
+    h.open = ["hone"];
+    h.costs = { ok: false, read: 0, failed: 0 };
+    expect((await GET(req(`Bearer ${SECRET}`))).status).toBe(500);
   });
   it("a failed check makes the run non-200 so it shows as failed", async () => {
     h.open = ["hone"];

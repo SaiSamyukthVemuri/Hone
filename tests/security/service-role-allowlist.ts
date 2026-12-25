@@ -32,6 +32,12 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
     scopeGuard: "studio/${studio.id}/",
   },
   {
+    path: "lib/sms/texting-limits.ts",
+    purpose: "Count the parts of one text against the limits of the studio's own Twilio subaccount before it is sent, or refuse it.",
+    why: "0660's reserve_studio_texts is EXECUTE-granted to service_role alone, and texts leave from cron jobs and public pages without a session. reserveText takes the account sendSmsSafely was given from the stored sender and the number of parts; the answer is one of five words. No table DML; an unreadable answer sends nothing, and the account in use before 0650 is never asked about.",
+    scopeGuard: "\"reserve_studio_texts\", [{ p_account_sid: account.accountSid, p_parts: smsParts(body) }]",
+  },
+  {
     path: "lib/supabase/invitation-destination.ts",
     purpose: "Preserve an explicit studio purchase when the buyer has only team invitations.",
     why: "Invitees cannot read team rows through RLS before acceptance. The check uses the verified signed-in address, returns only a routing decision for that account, and reads only one existing operator-origin invitation ID.",

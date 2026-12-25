@@ -34,7 +34,8 @@ import {
 import { textSimulationActive } from "./kappa-simulation";
 import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
 import { isSmsDestinationInScope } from "./phone";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
+import { skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
+import { resolveSenderWithinLimits } from "./texting-limits";
 
 type ApprovedSender = Extract<StudioSenderResolution, { ok: true }>;
 import { lookupPhoneWideSuppression, type PhoneSuppressionAnswer } from "./phone-suppression-lookup";
@@ -384,7 +385,7 @@ async function sendReminder(
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
-  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
   if (!sender.ok) {
     await alarmIfAllowlistRefused(args.studio.id, sender);
     return { ok: false, skipped: true, reason: skipReasonForSenderRefusal(sender.reason) };
@@ -761,7 +762,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
-  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
   if (!sender.ok) {
     await alarmIfAllowlistRefused(args.studio.id, sender);
     const reason = skipReasonForSenderRefusal(sender.reason);

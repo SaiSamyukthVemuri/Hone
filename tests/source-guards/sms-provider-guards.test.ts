@@ -113,13 +113,14 @@ describe("LOG_SECRET_NEGATIVE_CONTROL", () => {
 describe("provider calls live in exactly one place", () => {
 
   it("nothing outside an allowlisted adapter names a Twilio host", () => {
-    // Four files may name a Twilio host. Anything else means a REST call has
+    // Only these files may name a Twilio host. Anything else means a REST call has
     // escaped a boundary into an action, a component or a route.
     // Constraint: the host alternation enumerates SUBDOMAINS, so it must grow with every Twilio product (a missing
     // `verify` once let a Verify call pass this guard).
     const allowed = new Set([
       TWILIO_ADAPTER,
       SUBACCOUNT_ADAPTER,
+      "lib/sms/provider/twilio-usage.ts",
       "lib/sms/twilio.ts",
       // The test site's real form: a closed list of six requests, pinned in tests/lib/sms/kappa-real-form.test.ts.
       "lib/sms/kappa-real-form.ts",

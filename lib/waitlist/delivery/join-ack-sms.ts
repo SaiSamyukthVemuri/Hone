@@ -4,7 +4,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistJoinAckSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely } from "@/lib/sms/twilio";
 import { noteProviderOptOut } from "@/lib/sms/consent-ledger-store";
-import { resolveStudioSmsSender, skipReasonForSenderRefusal, smsDestinationScope } from "@/lib/sms/studio-sender";
+import { skipReasonForSenderRefusal, smsDestinationScope } from "@/lib/sms/studio-sender";
+import { resolveSenderWithinLimits } from "@/lib/sms/texting-limits";
 import {
   claimWaitlistJoinAckSms,
   settleOutcomeForSend,
@@ -66,7 +67,7 @@ export async function sendWaitlistJoinAckSms(args: {
     return { state: "not_claimed", reason: claim.result };
   }
 
-  const sender = await resolveStudioSmsSender(args.admin, args.studio.id);
+  const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
   if (!sender.ok) {
     const noSender = skipReasonForSenderRefusal(sender.reason);
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });

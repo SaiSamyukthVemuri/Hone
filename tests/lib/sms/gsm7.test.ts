@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { GSM7_BASIC, GSM7_EXTENSION, GSM7_SEGMENT_UNITS, gsm7CharUnits, gsm7Units } from "@/lib/sms/gsm7";
+import { GSM7_BASIC, GSM7_EXTENSION, GSM7_SEGMENT_UNITS, gsm7CharUnits, gsm7Units, smsParts } from "@/lib/sms/gsm7";
 describe("the GSM-7 alphabet", () => {
   it("has the standard's sizes, with no duplicates and no overlap", () => {
     const basic = [...GSM7_BASIC];
@@ -21,5 +21,8 @@ describe("the GSM-7 alphabet", () => {
     expect(gsm7Units("")).toBe(0);
     expect(gsm7Units("Élan [Spa] €5")).toBe(4 + 1 + 7 + 1 + 3);
     expect(gsm7Units("Façade")).toBeNull();
+  });
+  it.each([["", 1], ["a".repeat(160), 1], ["a".repeat(161), 2], ["a".repeat(306), 2], ["a".repeat(307), 3], ["ç".repeat(70), 1], ["ç".repeat(71), 2], ["ç".repeat(135), 3], ["😀".repeat(36), 2]])("counts the parts Twilio bills (case %#)", (text, parts) => {
+    expect(smsParts(text)).toBe(parts);
   });
 });

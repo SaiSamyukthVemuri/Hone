@@ -87,6 +87,12 @@ describe("readTextingFacts", () => {
     expect(facts.carrierReason).toBe("Carrier codes: 30499");
     expect(textingSetupView(facts, { sharedNumberOpen: true, ownNumberOpen: true, carrierFormOpen: true, resume: null })).toMatchObject({ kind: "changes_needed", refusal: { summary: { codes: [30499], unexplained: false } } });
   });
+  it("a reached limit is told apart from a number that is not live yet", async () => {
+    m.resolve.mockResolvedValue({ ok: false, reason: "no_active_sender", sendingClosed: true, limit: "month" });
+    const facts = await read();
+    expect(facts.limit).toBe("month");
+    expect(textingSetupView(facts, { sharedNumberOpen: false, ownNumberOpen: true, carrierFormOpen: true, resume: null })).toMatchObject({ kind: "ready", texting: "limit_month" });
+  });
   it("a read that throws is reported as not checked", async () => {
     m.pause.mockRejectedValue(new Error("down"));
     expect(textingOverview(await read()).state).toBe("unavailable");

@@ -2,6 +2,8 @@ import crypto from "node:crypto";
 import { isSmsDestinationInScope, isSupportedSmsDestination, normalizePhoneForMatch, normalizePhoneForSms, type SmsDestinationScope } from "./phone";
 import { sendingCredentials } from "./account-credentials";
 import { forgetSubaccountKey } from "./subaccount-key";
+import { TEXTING_LIMIT_REACHED } from "./texting-limit";
+import { reserveText } from "./texting-limits";
 import { LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";
 import {
   FREE_TEXT_CLAUSE_BREAKS,
@@ -148,6 +150,12 @@ export async function sendSmsSafely(
       retryable: false,
       attempt: "none",
     };
+  }
+
+  if (params.account.owner === "hone") {
+    const reserved = await reserveText(params.account, params.body);
+    if (reserved.state === "stopped") return { ok: false, error: TEXTING_LIMIT_REACHED, retryable: false, attempt: "none" };
+    if (reserved.state === "unreadable") return { ok: false, error: "texting_limit_not_read", retryable: true, attempt: "refused" };
   }
 
   const formBody = new URLSearchParams();

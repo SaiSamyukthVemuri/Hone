@@ -3,6 +3,7 @@ import { ownNumberPath } from "./own-number-countries";
 import type { PickerResume } from "./sender-picker-copy";
 import { isTollFreeNumber, type SenderStatus } from "./sender-status";
 import type { SetupPath } from "./setup-consent";
+import type { TextingLimit } from "./texting-limit";
 import { ownNumberState, startedSender, textingOverview, type TextingFacts, type TextNumber } from "./texting-overview";
 import { summarizeRejections, type RejectionSummary } from "./toll-free-rejections";
 
@@ -27,7 +28,7 @@ export type TextingSetupView =
   | { kind: "waiting"; path: SetupPath }
   | { kind: "changes_needed"; path: "shared"; reason: string | null; options: SetupOptions }
   | { kind: "changes_needed"; path: "dedicated" | "toll_free"; refusal: Refusal }
-  | { kind: "ready"; texting: "on" | "test_site" | "not_live"; number: TextNumber | null; unfinished: PickerResume | null; ownNumber: OwnNumberProgress | null }
+  | { kind: "ready"; texting: "on" | "test_site" | "not_live" | `limit_${TextingLimit}`; number: TextNumber | null; unfinished: PickerResume | null; ownNumber: OwnNumberProgress | null }
   | { kind: "stopped"; reason: "paused" | "suspended" | "unreadable" | "setting_up" | "setup_failed"; phone: string | null };
 
 const BETWEEN_NUMBERS: ReadonlySet<SenderStatus> = new Set(["selecting", "releasing"]);
@@ -78,7 +79,7 @@ export function textingSetupView(facts: TextingFacts, ability: SetupAbility, now
   }
   switch (overview.state) {
     case "not_live_yet":
-      return { kind: "ready", texting: "not_live", number: phone ? { kind: "own", phone } : null, unfinished: null, ownNumber: null };
+      return { kind: "ready", texting: facts.limit ? `limit_${facts.limit}` : "not_live", number: phone ? { kind: "own", phone } : null, unfinished: null, ownNumber: null };
     case "paused":
     case "suspended":
       return { kind: "stopped", reason: overview.state, phone };

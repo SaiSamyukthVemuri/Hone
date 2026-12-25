@@ -313,3 +313,29 @@ closed number; the person texts START again. Nobody gets a reply to a text that 
 **Open item: a deleted studio.** `set_studio_twilio_account_state` finds the account by its studio. The account of a studio that was deleted
 keeps its row in `studio_twilio_accounts`, without a studio, and cannot be marked suspended or closed in Hone. Close the subaccount before the
 studio is deleted. If it is too late, close it in the Twilio Console and give the last four characters of its id to an engineer.
+
+## 12. A limit of texts or cost is reached
+
+For studios with a subaccount of their own only. The studio on the older account and the shared number have no limit here.
+
+| Limit (US dollars, GMT) | Alert | Texts stop |
+|---|---|---|
+| One studio, one month | 25 | above 75 |
+| All of these studios together, one month | 200 | above 500 |
+| One studio, one day | 400 message parts (80 percent) | after 500 parts |
+
+At a stop, emails go on, the studio's text settings page tells its owner, and answers to STOP, START and HELP still go out. A day opens again
+at midnight GMT, a month on the first.
+
+- **`texting_limit_near`** (warning) and **`texting_limit_stopped`** (critical, by email): once for each limit and its day or month. `limit`
+  names it, `studio` is the studio's id. Only operators can read them.
+- **How the cost is known.** Three times a day Hone looks which accounts still need the day's reading, and reads each month's cost from Twilio
+  up to the day before yesterday. The days after that are counted by Hone at 0.02 dollars a part. The dearest published part costs 0.017
+  (0.0083 and a carrier fee of 0.0087, Twilio's price pages for the US and Canada, November 2026), so texts that Hone sends cannot run past a
+  stop between two readings. Incoming texts and the number's rent are in Twilio's figure only and come with the next reading.
+- **`texting_cost_not_read`** (warning, once a day): the figures of some accounts could not be read. The limits go on with Hone's own count.
+- **See it all:** `select * from public.texting_cost_overview();` for this month, or with a day of another month. Empty amounts mean not read.
+- **Raise a limit.** Look first why it was reached: a loop or a misused form is stopped with a pause (2a), not with a higher limit. Then, with
+  the owner's yes, in the database console, for example
+  `update public.texting_limit_settings set studio_month_stop_usd = 100, updated_at = now();`. It counts for every studio, at once, without a
+  deploy. The database refuses an alert above its stop, and a studio's stop above the stop for all.

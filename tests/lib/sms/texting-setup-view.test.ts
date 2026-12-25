@@ -19,7 +19,7 @@ const RESUME: PickerResume = { phoneNumber: TOLL_FREE, country: "US", areaCode: 
 const CA_RESUME: PickerResume = { ...RESUME, phoneNumber: OWN, country: "CA" };
 const unset = (over: Partial<TextingFacts> = {}): TextingFacts => ({
   country: "CA", sender: null, approval: "pending", carrierReason: null, shared: { kind: "not_requested" }, route: { kind: "none" },
-  pause: "not_paused", delivery: "live", switches: ON, ...over,
+  pause: "not_paused", limit: null, delivery: "live", switches: ON, ...over,
 });
 const held = (phoneNumber: string, approval: SenderApproval, over: Partial<TextingFacts> = {}) =>
   unset({ country: phoneNumber === TOLL_FREE ? "US" : "CA", sender: { status: phoneNumber === TOLL_FREE ? "awaiting_verification" : "active", phoneNumber }, approval, ...over });
@@ -35,7 +35,7 @@ function* everyCombination(): Generator<[TextingFacts, SetupAbility]> {
   for (const sender of SENDERS) for (const approval of APPROVALS) for (const shared of SHARED_STATES) for (const route of ROUTES)
     for (const pause of ["paused", "not_paused", "unknown"] as const) for (const delivery of ["live", "practice", "held_on_this_site"] as const)
       for (const country of ["CA", "US", "missing", "read_failed"] as const) for (const ability of [OPEN, SHARED_ONLY, SHUT, { ...OPEN, resume: RESUME }, { ...OPEN, resume: CA_RESUME }])
-        yield [{ sender, approval, shared, route, pause, delivery, country, switches: ON, carrierReason: null }, ability];
+        yield [{ sender, approval, shared, route, pause, delivery, country, switches: ON, carrierReason: null, limit: null }, ability];
 }
 
 const NOW = new Date("2026-12-22T12:00:00Z");
@@ -109,6 +109,8 @@ describe("what each studio sees", () => {
     ["paused", held(OWN, "paused", { pause: "paused" }), OPEN, { kind: "stopped", reason: "paused", phone: OWN }],
     ["suspended", held(OWN, "suspended"), OPEN, { kind: "stopped", reason: "suspended", phone: OWN }],
     ["approved but not sending", held(OWN, "approved"), OPEN, { kind: "ready", texting: "not_live", number: { kind: "own", phone: OWN }, unfinished: null, ownNumber: null }],
+    ["today's limit reached", held(TOLL_FREE, "approved", { limit: "day" }), OPEN, { kind: "ready", texting: "limit_day", number: { kind: "own", phone: TOLL_FREE }, unfinished: null, ownNumber: null }],
+    ["this month's limit reached", held(TOLL_FREE, "approved", { limit: "month" }), OPEN, { kind: "ready", texting: "limit_month", number: { kind: "own", phone: TOLL_FREE }, unfinished: null, ownNumber: null }],
     ["shared number on, own setup unfinished", unset({ shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED }, sender: { status: "error", phoneNumber: OWN } }), { ...OPEN, resume: CA_RESUME },
       { kind: "ready", texting: "on", number: { kind: "shared", phone: SHARED }, unfinished: null, ownNumber: { state: "needs_changes", phone: OWN } }],
   ])("%s", (_name, facts, ability, view) => {

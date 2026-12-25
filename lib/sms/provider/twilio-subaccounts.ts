@@ -21,7 +21,7 @@ async function parentRequest(url: string, form?: URLSearchParams, limitMs = PROV
   return parent ? accountRequest(parent, url, form, limitMs) : providerError("provider_not_configured", false);
 }
 
-async function accountRequest(account: TwilioCredentials, url: string, form: URLSearchParams | undefined, limitMs: number): Promise<Answer> {
+export async function accountRequest(account: TwilioCredentials, url: string, form: URLSearchParams | undefined, limitMs: number): Promise<Answer> {
   // Security: the test site never asks a real Twilio account, whatever keys it holds.
   if (onSyntheticKappa()) return providerError("provider_not_configured", false);
   const stop = new AbortController();

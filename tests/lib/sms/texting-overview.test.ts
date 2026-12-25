@@ -14,7 +14,7 @@ const OFF: TextingFacts["switches"] = { ...ON, send_confirmation_sms: false, sen
 
 const own = (over: Partial<TextingFacts> = {}): TextingFacts => ({
   country: "CA", sender: { status: "active", phoneNumber: OWN }, approval: "approved", carrierReason: null,
-  shared: { kind: "not_requested" }, route: { kind: "own", phone: OWN }, pause: "not_paused", delivery: "live", switches: ON, ...over,
+  shared: { kind: "not_requested" }, route: { kind: "own", phone: OWN }, pause: "not_paused", limit: null, delivery: "live", switches: ON, ...over,
 });
 const shared = (over: Partial<TextingFacts> = {}): TextingFacts =>
   own({ sender: null, approval: "pending", shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED }, ...over });
@@ -30,7 +30,7 @@ function* everyCombination(): Generator<TextingFacts> {
   for (const sender of SENDERS) for (const approval of APPROVALS) for (const sharedState of SHARED_STATES) for (const route of ROUTES)
     for (const pause of ["paused", "not_paused", "unknown"] as const) for (const delivery of ["live", "practice", "held_on_this_site", "not_connected"] as const)
       for (const country of ["CA", "US", "missing", "read_failed"] as const) for (const switches of [ON, OFF])
-        yield { sender, approval, shared: sharedState, route, pause, delivery, country, switches, carrierReason: null };
+        yield { sender, approval, shared: sharedState, route, pause, delivery, country, switches, carrierReason: null, limit: null };
 }
 
 function everyGateOpen(f: TextingFacts): boolean {

@@ -21,10 +21,12 @@ const TOGGLES = [...STUDIO_TEXTS, WAITLIST_TEXTS] as const;
 
 type Key = (typeof TOGGLES)[number]["key"];
 export type TextSwitches = Record<Key, boolean>;
-export type CardStatus = "on" | "test_site" | "not_live" | "paused" | "suspended" | "unreadable";
+export type CardStatus = "on" | "test_site" | "not_live" | "limit_day" | "limit_month" | "paused" | "suspended" | "unreadable";
 
 const NOT_SENDING: Record<Exclude<CardStatus, "on" | "test_site">, string> = {
   not_live: "Texting isn't live yet",
+  limit_day: "Today's limit of texts is reached. Emails still go out, and texts start again by tomorrow.",
+  limit_month: "This month's limit of texts is reached. Emails still go out. Contact Hone support to raise it.",
   paused: "Texting is paused. Contact Hone support.",
   suspended: "Your number can't send texts right now. Hone is looking into it.",
   unreadable: "Texting couldn't be checked. Reload to try again.",

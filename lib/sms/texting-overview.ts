@@ -2,6 +2,7 @@ import type { ModeRow } from "@/lib/messages/channel-mode";
 import { formatSmsSenderNumber } from "./sender-display";
 import type { SenderApproval, SenderStatus } from "./sender-status";
 import type { SharedNumberState } from "./shared-number-setup";
+import type { TextingLimit } from "./texting-limit";
 
 export const TEXTING_HREF = "/settings/integrations/text-messaging";
 
@@ -21,6 +22,7 @@ export type TextingFacts = {
   shared: SharedNumberState;
   route: TextingRoute;
   pause: "paused" | "not_paused" | "unknown";
+  limit: TextingLimit | null;
   delivery: TextingDelivery;
   switches: ModeRow & { send_waitlist_invitation_sms?: boolean | null };
 };

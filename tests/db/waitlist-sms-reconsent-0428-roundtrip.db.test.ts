@@ -143,7 +143,7 @@ describe("0428 down refuses to forget an email-only choice at a studio that can 
       await approvedSender(q);
       await entry(q);
       expect(await runDown(q)).toBeNull();
-      expect(await sender(q)).toMatchObject({ ok: true, source: "studio", account: "ca", senderE164: SENDER });
+      expect(await sender(q)).toMatchObject({ ok: true, source: "studio", account: { owner: "legacy" }, senderE164: SENDER });
     });
   });
 });

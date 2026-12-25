@@ -183,8 +183,9 @@ describe("per-studio senders: the wording describes the scope the code enforces 
   });
   it("the sends resolve the studio's own approved sender (the wording above is written for that)", () => {
     for (const f of ["lib/sms/send-appointment.ts", "lib/waitlist/delivery/sms.ts", "lib/waitlist/delivery/join-ack-sms.ts"]) {
-      expect(read(f), f).toMatch(/\bresolveStudioSmsSender\(/);
+      expect(read(f), f).toMatch(/\bresolveSenderWithinLimits\(/);
     }
+    expect(read("lib/sms/texting-limits.ts")).toMatch(/\bresolveStudioSmsSender\(/);
     expect(read("app/api/cron/appointment-reminders/route.ts")).toContain('from "@/lib/sms/send-appointment"');
   });
   it("HON-93: the public pages say texts may come from Hone's shared notification number, which names the studio, and how STOP, START and HELP work on it", () => {

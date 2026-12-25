@@ -94,7 +94,7 @@ describe("synthetic Kappa: two approved studios on the shared number, with only 
     expect(again).toMatchObject({ outcome: { ok: false, skipped: true, reason: "not_claimed" }, texts: [] });
 
     const american = await (await visit(A, US_PHONE))();
-    expect(american).toMatchObject({ outcome: { ok: false, skipped: true, reason: "destination_blocked" }, texts: [] });
+    expect(american).toMatchObject({ outcome: { ok: false, skipped: true, reason: "outside_sender_scope" }, texts: [] });
 
     const stop = await adminQuery(`select public.record_sms_keyword(p_sender => $1, p_phone => $2, p_kind => 'stop', p_message_sid => $3) as r`, [KAPPA_FROM, CA_PHONE, simulatedMessageSid()]);
     expect(stop.rows[0]!.r).toBe("recorded");

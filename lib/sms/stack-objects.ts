@@ -18,6 +18,10 @@ export const SMS_STACK_FUNCTIONS = [
   "studio_twilio_account",
   "note_unchecked_twilio_inbound",
   "claim_twilio_inbound_check",
+  "texting_limit_state",
+  "reserve_studio_texts",
+  "texting_cost_reads_due",
+  "save_studio_texting_costs",
   "finish_twilio_inbound_check",
   "unrecorded_twilio_messages",
 ] as const;
