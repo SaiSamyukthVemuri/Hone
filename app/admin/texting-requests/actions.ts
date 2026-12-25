@@ -7,7 +7,6 @@ import { createAdminClient } from "@/lib/supabase/admin-server";
 import { isAdmin } from "@/lib/admin";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { decideSharedNumberRequest, readSharedNumberRequest, type SharedNumberDecision } from "@/lib/sms/shared-number-setup";
-import { sharedNumberTakesStudios } from "@/lib/sms/shared-number-account";
 import { readStudioSmsPauseState } from "@/lib/sms/studio-pause";
 import { notifyTextingNeedsChanges, notifyTextingReady } from "@/lib/sms/texting-ready-notice";
 import type { DecisionNotice } from "./notices";
@@ -68,8 +67,6 @@ export async function decideTextingRequestAction(formData: FormData): Promise<vo
     metadata: { decision: answer.decision, result },
   });
   if (!recorded) return finish(result === "approved" || result === "declined" ? "failed" : result);
-  // Constraint: with no shared number to ask for again, a call to correct the request would mislead the owner.
-  if (answer.decision === "declined" && !sharedNumberTakesStudios()) return finish("declined_closed");
   if (answer.decision === "declined") {
     await notifyTextingNeedsChanges({ studioId, decisionId: requestId });
     return finish("declined");

@@ -4,7 +4,7 @@ export const OWN_NUMBER_WAYS = {
   ca_local: { open: false, registration: "canada_10dlc", countries: ["CA"] },
 } as const;
 
-// Constraint: only a US studio gets its own number; a Canadian one waits for a shared number (owner, 25 Dec).
+// Constraint: only a US studio gets its own number; a Canadian one shares Hone's Canadian number (owner, 25 Dec).
 export function ownNumberPath(country: string | null): "toll_free" | null {
   const { open, countries } = OWN_NUMBER_WAYS.toll_free;
   return open && countries.some((c) => c === country) ? "toll_free" : null;

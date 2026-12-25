@@ -1,6 +1,6 @@
 import "server-only";
 import { withinSmsSendingHours } from "@/lib/sms/reminder-quiet-hours";
-import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
+import { nameInText } from "@/lib/sms/name-in-text";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { buildWaitlistInvitationSms } from "@/lib/sms/templates";
 import { normalizePhoneForSms, sendSmsSafely } from "@/lib/sms/twilio";
@@ -72,8 +72,9 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const sender = await resolveSenderWithinLimits(args.admin, args.studio.id);
-  if (!sender.ok) {
-    const noSender = skipReasonForSenderRefusal(sender.reason);
+  const textName = sender.ok ? await nameInText(args.admin, sender.account, args.studio) : null;
+  if (!sender.ok || textName === null) {
+    const noSender = sender.ok ? "no_approved_sender" : skipReasonForSenderRefusal(sender.reason);
     await settleSmsMessage(args.admin, claim.messageId, { outcome: "skipped", skipReason: noSender });
     log({ outcome: "skipped", reason: noSender });
     return { state: "skipped", reason: noSender };
@@ -134,7 +135,7 @@ export async function sendWaitlistInvitationSms(args: {
   }
 
   const body = buildWaitlistInvitationSms({
-    studioName: await resolveStudioSmsName(args.admin, args.studio),
+    studioName: textName,
     invitationUrl: args.invitationUrl,
     expiresAtLabel: invitationExpiryLabel(new Date(claim.target.expiresAt), args.studio.timezone),
   });

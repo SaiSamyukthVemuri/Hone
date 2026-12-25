@@ -3,8 +3,7 @@ import { seedE2eStudio, seedOperatorAuthUser, setStudioOnboardingV2Enabled, sql,
 import { bookAppointment, loginAsOwner } from "./helpers/flows";
 import { listMessageIds, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN } from "./helpers/local-env";
-import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
-import { askedForSharedNumber, liveSenders, setStudioCountry, TEXTING_SETUP as SETUP } from "./helpers/texting";
+import { askForSharedNumber, liveSenders, setStudioCountry, TEXTING_SETUP as SETUP } from "./helpers/texting";
 
 const REQUESTS = "/admin/texting-requests";
 
@@ -12,6 +11,14 @@ async function seedCanadianStudio(): Promise<E2eSeed> {
   const s = await seedE2eStudio(undefined, { booking: "legacy" });
   await setStudioCountry(s.studioId, "CA");
   return s;
+}
+
+async function setPause(studioId: string, pause: boolean): Promise<void> {
+  const [row] = await sql<{ result: string }>(
+    `select public.set_studio_sms_pause($1, $2, 'e2e-operator', 'synthetic pause of a browser test') as result`,
+    [studioId, pause],
+  );
+  expect(row!.result).toBe(pause ? "paused" : "resumed");
 }
 
 async function signedInPage(browser: Browser, signIn: (page: Page) => Promise<void>): Promise<Page> {
@@ -35,58 +42,87 @@ async function signInAsHoneAdmin(page: Page): Promise<void> {
 const requestOf = (admin: Page, s: E2eSeed): Locator => admin.getByRole("region", { name: s.studioName, exact: true });
 const answer = (admin: Page): Locator => admin.getByTestId("texting-request-notice");
 
-const CLOSED = "Text messages aren't available for your studio yet. Your emails still go out.";
+test.describe("A Canadian studio that asked for Hone's shared number (made-up data, fake provider)", () => {
+  test("asked, refused while paused, approved, on for that studio only, and paused again", async ({ page, browser }) => {
+    test.setTimeout(180_000);
+    const [asking, other] = [await seedCanadianStudio(), await seedCanadianStudio()];
+    await loginAsOwner(page, asking);
+    await askForSharedNumber(page);
+    await expect(page.getByTestId("texting-settings"), "no texting before the approval").toHaveCount(0);
 
-async function expectNoTexting(page: Page): Promise<void> {
-  await page.goto(SETUP);
-  await expect(page.getByTestId("setup-closed")).toHaveText(CLOSED);
-  for (const id of ["sender-picker", "shared-number-setup", "request-submitted", "texting-settings"]) await expect(page.getByTestId(id), id).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /reminder/i }), "no emails about setting texts up to stop").toHaveCount(0);
-}
+    await page.goto(REQUESTS);
+    await expect(page.getByRole("heading", { name: /texting requests/i }), "a studio owner is not a Hone admin").toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Approve" })).toHaveCount(0);
 
-const requestStatus = async (studioId: string) =>
-  (await sql<{ status: string }>(`select status from public.studio_sms_shared_number_requests where studio_id = $1`, [studioId])).map((r) => r.status);
+    const admin = await signedInPage(browser, signInAsHoneAdmin);
+    await admin.goto(REQUESTS);
+    const request = requestOf(admin, asking);
+    await expect(request.getByText("help@harness.local")).toBeVisible();
+    await expect(request.getByText("The studio can text from the shared number as soon as you approve.")).toBeVisible();
+    await expect(requestOf(admin, other), "a studio that did not ask is not listed").toHaveCount(0);
 
-test("a Canadian studio's request can't be approved in Admin, only declined, and the studio goes on by email", async ({ page, browser }) => {
-  test.setTimeout(180_000);
-  const [asking, other] = [await seedCanadianStudio(), await seedCanadianStudio()];
-  await askedForSharedNumber(asking);
-  await loginAsOwner(page, asking);
-  await expectNoTexting(page);
-  await page.goto(REQUESTS);
-  await expect(page.getByTestId("texting-request"), "a studio owner is not a Hone admin").toHaveCount(0);
+    await setPause(asking.studioId, true);
+    await request.getByRole("button", { name: "Approve" }).click();
+    await expect(answer(admin)).toHaveText(/^Not approved\. Texting is paused for this studio/);
+    await expect(request, "the request still waits").toBeVisible();
+    await setPause(asking.studioId, false);
+    await request.getByRole("button", { name: "Approve" }).click();
+    await expect(answer(admin)).toHaveText("Approved. The studio can text from the shared number, and its owner has a notice.");
+    await expect(request).toHaveCount(0);
 
-  const admin = await signedInPage(browser, signInAsHoneAdmin);
-  await admin.goto(REQUESTS);
-  const request = requestOf(admin, asking);
-  await expect(request.getByText("help@harness.local")).toBeVisible();
-  await expect(request.getByRole("button", { name: "Approve" })).toHaveCount(0);
-  await expect(admin.getByText("There is no shared number for further Canadian studios yet", { exact: false })).toBeVisible();
-  await expect(requestOf(admin, other), "a studio that did not ask is not listed").toHaveCount(0);
+    await page.goto(SETUP);
+    const card = page.getByTestId("texting-settings");
+    await expect(card).toHaveAttribute("data-texting-status", "on");
+    await expect(card.getByRole("heading", { name: "Texting enabled" })).toBeVisible();
+    for (const [name, on] of [["Booking confirmations", "true"], ["24-hour reminders", "true"], ["2-hour reminders", "false"]] as const) {
+      await expect(card.getByRole("button", { name }), "the approval switched on what the owner chose").toHaveAttribute("aria-pressed", on);
+    }
 
-  await request.getByLabel(/Reason to decline/).fill("Not available yet.");
-  await request.locator('input[name="decision"]').evaluate((input: HTMLInputElement) => { input.value = "approved"; });
-  await request.getByRole("button", { name: "Decline" }).click();
-  await expect(answer(admin), "a changed page can't approve it either").toHaveText(/^Not approved\. The only shared number belongs to a studio that already texts/);
-  expect(await requestStatus(asking.studioId)).toEqual(["awaiting_approval"]);
+    const otherOwner = await signedInPage(browser, (p) => loginAsOwner(p, other));
+    await otherOwner.goto(SETUP);
+    await expect(otherOwner.getByTestId("shared-number-setup").getByRole("button", { name: "Continue" }), "a studio without a request may ask").toBeVisible();
+    await expect(otherOwner.getByTestId("sender-picker"), "and is offered no number of its own").toHaveCount(0);
+    await expect(otherOwner.getByTestId("texting-settings")).toHaveCount(0);
 
-  await admin.goto(REQUESTS);
-  await requestOf(admin, asking).getByLabel(/Reason to decline/).fill("Not available yet.");
-  await requestOf(admin, asking).getByRole("button", { name: "Decline" }).click();
-  await expect(answer(admin)).toHaveText(/^Declined\. The owner gets no message/);
-  await expect(requestOf(admin, asking)).toHaveCount(0);
-  expect(await requestStatus(asking.studioId)).toEqual(["declined"]);
-  await expectNoTexting(page);
+    await setPause(asking.studioId, true);
+    await page.reload();
+    await expect(card).toHaveAttribute("data-texting-status", "paused");
+    await expect(card.getByRole("heading", { name: "Texting is paused. Contact Hone support." })).toBeVisible();
 
-  const mail = markResendLedger();
-  const client = await (await browser.newContext()).newPage();
-  await bookAppointment(client, asking);
-  await expect.poll(() => readResendLedger(mail, { to: asking.clientEmail }).length, { message: "the client's booking still goes out by email", timeout: 30_000 }).toBeGreaterThan(0);
-  await client.context().close();
-  await admin.context().close();
+    await admin.context().close();
+    await otherOwner.context().close();
+  });
+
+  test("declined with a reason: the owner has no texting, reads why, and asks again", async ({ page, browser }) => {
+    test.setTimeout(120_000);
+    const s = await seedCanadianStudio();
+    await loginAsOwner(page, s);
+    await askForSharedNumber(page);
+
+    const admin = await signedInPage(browser, signInAsHoneAdmin);
+    await admin.goto(REQUESTS);
+    await requestOf(admin, s).getByLabel(/Reason to decline/).fill("Use the name clients know.");
+    await requestOf(admin, s).getByRole("button", { name: "Decline" }).click();
+    await expect(answer(admin)).toHaveText("Declined. The owner has a notice and sees your reason.");
+    await expect(requestOf(admin, s)).toHaveCount(0);
+
+    await page.goto(SETUP);
+    const again = page.getByTestId("shared-number-setup");
+    await expect(again.getByText("Use the name clients know.")).toBeVisible();
+    await expect(page.getByTestId("texting-settings")).toHaveCount(0);
+    await again.getByLabel(/Studio name/).fill("Maple Studio");
+    await again.locator("input[name=consentClientsOptIn]").check();
+    await again.locator("input[name=consentSharedNumber]").check();
+    await again.getByRole("button", { name: "Continue" }).click();
+    await again.getByRole("button", { name: "Request approval" }).click();
+    await expect(page.getByTestId("request-submitted")).toBeVisible();
+    await admin.goto(REQUESTS);
+    await expect(requestOf(admin, s).getByText("Maple Studio", { exact: true })).toBeVisible();
+    await admin.context().close();
+  });
 });
 
-test("a Canadian studio finishes its setup and takes bookings without texts", async ({ page, browser }) => {
+test("a Canadian studio finishes its setup and takes bookings while its request waits for Hone", async ({ page, browser }) => {
   test.setTimeout(180_000);
   const s = await seedCanadianStudio();
   await sql(
@@ -95,6 +131,7 @@ test("a Canadian studio finishes its setup and takes bookings without texts", as
     [s.studioId],
   );
   await loginAsOwner(page, s);
+  await askForSharedNumber(page);
   await setStudioOnboardingV2Enabled(s.studioId, true);
 
   await page.goto("/dashboard");
@@ -114,6 +151,7 @@ test("a Canadian studio finishes its setup and takes bookings without texts", as
   const client = await (await browser.newContext()).newPage();
   await bookAppointment(client, s);
   await client.context().close();
-  expect(await liveSenders(s.studioId), "no number was taken").toEqual([]);
-  await expectNoTexting(page);
+  expect(await liveSenders(s.studioId), "nothing of this made a number").toEqual([]);
+  await page.goto(SETUP);
+  await expect(page.getByTestId("request-submitted")).toBeVisible();
 });

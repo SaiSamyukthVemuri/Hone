@@ -1,7 +1,9 @@
 import type { ModeRow } from "@/lib/messages/channel-mode";
 import { formatSmsSenderNumber } from "./sender-display";
 import type { SenderApproval, SenderStatus } from "./sender-status";
-import type { SharedNumberState } from "./shared-number-setup";
+import { ownNumberPath } from "./own-number-countries";
+import { isTollFreeNumber } from "./sender-status";
+import type { SharedTextingState } from "./shared-texting";
 import type { TextingLimit } from "./texting-limit";
 
 export const TEXTING_HREF = "/settings/integrations/text-messaging";
@@ -19,7 +21,7 @@ export type TextingFacts = {
   sender: { status: SenderStatus; phoneNumber: string | null } | null | "unreadable";
   approval: SenderApproval;
   carrierReason: string | null;
-  shared: SharedNumberState;
+  shared: SharedTextingState;
   route: TextingRoute;
   pause: "paused" | "not_paused" | "unknown";
   limit: TextingLimit | null;
@@ -36,7 +38,8 @@ export type TextingUnreadyState =
   | "details_needed"
   | "waiting_for_approval"
   | "changes_needed"
-  | "declined"
+  | "can_turn_on"
+  | "needs_plan"
   | "suspended"
   | "paused"
   | "unavailable";
@@ -72,7 +75,7 @@ function confirmedNumber(facts: TextingFacts): TextNumber | null | "mismatch" {
     return agrees ? { kind: "own", phone: route.phone } : "mismatch";
   }
   if (route.kind === "shared") {
-    return facts.shared.kind === "approved" && facts.country === "CA" ? { kind: "shared", phone: route.phone } : "mismatch";
+    return facts.shared === "on" && facts.country === "CA" ? { kind: "shared", phone: route.phone } : "mismatch";
   }
   return "mismatch";
 }
@@ -116,15 +119,20 @@ export function ownNumberState(facts: TextingFacts): TextingState | null {
 }
 
 function sharedStanding({ shared }: TextingFacts): Standing {
-  switch (shared.kind) {
+  switch (shared) {
     case "not_available":
-    case "not_requested":
+    case "not_open":
+    case "not_canadian":
+    case "own_number":
+    case "studio_closed":
       return unready("not_set_up");
-    case "awaiting_approval":
-      return unready("waiting_for_approval");
-    case "declined":
-      return unready("declined");
-    case "approved":
+    case "off":
+      return unready("can_turn_on");
+    case "no_plan":
+      return unready("needs_plan");
+    case "paused":
+      return unready("paused");
+    case "on":
       return APPROVED_NOT_SENDING;
     case "unreadable":
       return unready("unavailable");
@@ -148,6 +156,10 @@ function readyStanding(facts: TextingFacts, sendingFrom: TextNumber): Standing {
   }
 }
 
+// Constraint: every step of a toll-free set-up refuses Canada, so one begun there earlier can only be left behind.
+export const leftOver = (facts: TextingFacts, own: OwnSender): boolean =>
+  facts.country === "CA" && own.status !== "suspended" && facts.approval !== "approved" && isTollFreeNumber(own.phoneNumber) && ownNumberPath("CA") !== "toll_free";
+
 export function textingOverview(facts: TextingFacts): Standing {
   if (facts.pause === "paused") return unready("paused");
   if (facts.sender === "unreadable" || facts.pause === "unknown") return unready("unavailable");
@@ -155,5 +167,5 @@ export function textingOverview(facts: TextingFacts): Standing {
   if (from === "mismatch") return unready("unavailable");
   if (from) return readyStanding(facts, from);
   const own = startedSender(facts);
-  return own ? ownStanding(facts, own) : sharedStanding(facts);
+  return own && !leftOver(facts, own) ? ownStanding(facts, own) : sharedStanding(facts);
 }

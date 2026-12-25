@@ -18,7 +18,7 @@ const deps = (over: Partial<StudioWelcomeDeps> = {}) => ({
   origin: "https://hone.care", fake: false, ...over,
 }) as unknown as StudioWelcomeDeps;
 const finished = () => calls.filter(([fn]) => fn === "finish_studio_texting_email").map(([, args]) => args.p_sent);
-const drain = (over?: Partial<StudioWelcomeDeps>) => drainTextingEmails(deps(over), { studioId: null, reminders: true });
+const drain = (over?: Partial<StudioWelcomeDeps>) => drainTextingEmails(deps(over), { studioId: null, reminders: ["US", "CA"] });
 beforeEach(() => {
   [claims, calls, sends] = [[claim], [], []];
   answer = () => ({ data: { id: "provider-id" }, error: null });

@@ -7,8 +7,8 @@
 -- each. It only hands out: the answer is recorded and the number activated by the same functions as before (0217, 0458, 0463).
 --
 -- THE EMAILS. "ready" and "needs_changes" repeat the owner's newest notice in Hone, once. "reminder" goes out one, three and seven days after
--- the owner's part opened: since the studio began, or since the owner was told that Twilio asks for a correction. Only a US studio gets
--- one, by the country it has when the email is claimed; a Canadian one has nothing to set up. That notice is written once
+-- the owner's part opened: since the studio began, or since the owner was told that Twilio asks for a correction. A US studio sets up a number
+-- of its own; a Canadian one asks for Hone's shared number, and its part is done once it asked. The correction notice is written once
 -- per decision, while the registration's own time moves with every read. A refusal
 -- that only Hone can correct has another title and is never the owner's part. A reminder whose part is done, whose studio is
 -- paused by an operator, or whose owner stopped them, is not picked. A missed reminder is not sent late together with the next one.
@@ -78,7 +78,7 @@ $$;
 comment on function public.studio_sms_waiting_sweep_batch(integer) is
   'HON-93 (0661): hands out studios whose own number waits for Twilio''s answer, each at most every nine minutes, with the stamp the daily look uses. Studio ids only; service_role only.';
 
-create function public.studio_texting_emails_due(p_studio uuid, p_reminders boolean)
+create function public.studio_texting_emails_due(p_studio uuid, p_reminders text[])
 returns table (studio_id uuid, kind text, about text, day integer, title text, body text)
 language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   with who as (
@@ -98,7 +98,8 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   ), open_part as (
     select n.studio_id, 'setup'::text as about, n.created_at as since from number n
      where (n.sender_id is null or n.status in ('off', 'selecting')
-            or (n.status = 'awaiting_verification' and (n.answer is null or (n.answer = 'pending' and n.provider_reference is null))))       and not exists (select 1 from public.studio_sms_shared_number_requests q where q.studio_id = n.studio_id and q.status in ('awaiting_approval', 'approved'))
+            or (n.status = 'awaiting_verification' and (n.answer is null or (n.answer = 'pending' and n.provider_reference is null))))
+       and not exists (select 1 from public.studio_sms_shared_number_requests q where q.studio_id = n.studio_id and q.status in ('awaiting_approval', 'approved'))
     union all
     select n.studio_id, 'correction:' || told.id, told.created_at from number n
       cross join lateral (
@@ -117,16 +118,15 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
     from open_part o
     join (values (1, 3), (3, 7), (7, 10)) d(day, until_day)
       on pg_catalog.now() >= o.since + pg_catalog.make_interval(days => d.day) and pg_catalog.now() < o.since + pg_catalog.make_interval(days => d.until_day)
-   where p_reminders
-     -- Only a US studio can set texts up by itself. The country is read when the email is claimed, also on a repeated try.
-     and exists (select 1 from public.studio_payment_jurisdictions j where j.studio_id = o.studio_id and j.payment_country = 'US')
+   -- p_reminders names the countries whose set-up is open in this deployment. The studio's country is read now, not at sign-up.
+   where exists (select 1 from public.studio_payment_jurisdictions j where j.studio_id = o.studio_id and j.payment_country = any (p_reminders))
      and not public.studio_sms_paused(o.studio_id)
      and not exists (select 1 from public.studio_texting_emails e where e.studio_id = o.studio_id and e.kind = 'reminders_stopped');
 $$;
-comment on function public.studio_texting_emails_due(uuid, boolean) is
+comment on function public.studio_texting_emails_due(uuid, text[]) is
   'HON-93 (0661): the emails about texting that would be right to send now, whether or not they went out. Read by the claim only.';
 
-create function public.claim_studio_texting_email(p_studio uuid, p_reminders boolean) returns jsonb
+create function public.claim_studio_texting_email(p_studio uuid, p_reminders text[]) returns jsonb
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp set lock_timeout = '5s' as $$
 declare
   v_due   record;
@@ -141,7 +141,7 @@ begin
    where e.status = 'sending' and (e.lease_until is null or e.lease_until < clock_timestamp())
      and (e.attempts >= 6 or e.created_at < now() - interval '23 hours');
   for v_due in
-    select d.* from public.studio_texting_emails_due(p_studio, coalesce(p_reminders, false)) d
+    select d.* from public.studio_texting_emails_due(p_studio, p_reminders) d
       left join public.studio_texting_emails e on e.studio_id = d.studio_id and e.kind = d.kind and e.about = d.about and e.day = d.day
      where e.id is null
         or (e.status = 'sending' and (e.lease_until is null or e.lease_until < clock_timestamp()) and (e.next_attempt_at is null or e.next_attempt_at <= clock_timestamp()))
@@ -171,7 +171,7 @@ begin
   return null;
 end;
 $$;
-comment on function public.claim_studio_texting_email(uuid, boolean) is
+comment on function public.claim_studio_texting_email(uuid, text[]) is
   'HON-93 (0661): the next email about texting to send, held for ten minutes, or null. The id is its delivery key.';
 
 create function public.finish_studio_texting_email(p_id uuid, p_lease uuid, p_sent boolean) returns boolean
@@ -201,13 +201,13 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
 $$;
 
 revoke all on function public.studio_sms_waiting_sweep_batch(integer) from public, anon, authenticated, service_role;
-revoke all on function public.studio_texting_emails_due(uuid, boolean) from public, anon, authenticated, service_role;
-revoke all on function public.claim_studio_texting_email(uuid, boolean) from public, anon, authenticated, service_role;
+revoke all on function public.studio_texting_emails_due(uuid, text[]) from public, anon, authenticated, service_role;
+revoke all on function public.claim_studio_texting_email(uuid, text[]) from public, anon, authenticated, service_role;
 revoke all on function public.finish_studio_texting_email(uuid, uuid, boolean) from public, anon, authenticated, service_role;
 revoke all on function public.stop_studio_texting_reminders(uuid) from public, anon, authenticated, service_role;
 revoke all on function public.studio_texting_reminders_state(uuid) from public, anon, authenticated, service_role;
 grant execute on function public.studio_sms_waiting_sweep_batch(integer) to service_role;
-grant execute on function public.claim_studio_texting_email(uuid, boolean) to service_role;
+grant execute on function public.claim_studio_texting_email(uuid, text[]) to service_role;
 grant execute on function public.finish_studio_texting_email(uuid, uuid, boolean) to service_role;
 grant execute on function public.stop_studio_texting_reminders(uuid) to service_role;
 grant execute on function public.studio_texting_reminders_state(uuid) to service_role;
@@ -219,8 +219,8 @@ declare
 begin
   for v_fn in select * from (values
     ('public.studio_sms_waiting_sweep_batch(integer)', true),
-    ('public.studio_texting_emails_due(uuid, boolean)', false),
-    ('public.claim_studio_texting_email(uuid, boolean)', true),
+    ('public.studio_texting_emails_due(uuid, text[])', false),
+    ('public.claim_studio_texting_email(uuid, text[])', true),
     ('public.finish_studio_texting_email(uuid, uuid, boolean)', true),
     ('public.stop_studio_texting_reminders(uuid)', true),
     ('public.studio_texting_reminders_state(uuid)', true)

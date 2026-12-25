@@ -149,7 +149,7 @@ async function answerCheck(admin: ReturnType<typeof createAdminClient>, studioId
   const reader = await studioStatusReader(admin, studioId);
   return reader && (async () => {
     const recorded = (await syncStudioCampaignBinding({ admin, ...reader, studioId })).result === "recorded";
-    if (recorded) after(() => sendTextingEmails({ studioId, reminders: false }));
+    if (recorded) after(() => sendTextingEmails({ studioId, reminders: [] }));
     return recorded;
   });
 }

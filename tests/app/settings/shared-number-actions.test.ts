@@ -2,8 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
 
 const m = vi.hoisted(() => ({ current: vi.fn(), admin: vi.fn(), rpc: vi.fn(), limit: vi.fn(), alert: vi.fn() }));
-const SHARED = vi.hoisted(() => ({ takes: vi.fn() }));
-vi.mock("@/lib/sms/shared-number-account", async (load) => ({ ...(await load<object>()), sharedNumberTakesStudios: SHARED.takes }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: m.alert }));
@@ -14,6 +12,7 @@ import { requestSharedNumberAction } from "@/app/(app)/settings/integrations/tex
 import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
 
 const STUDIO = { id: "11111111-1111-4111-8111-111111111111", created_at: "2026-12-22T23:59:59.999Z" };
+const NEW = { ...STUDIO, created_at: "2026-12-23T00:00:00Z" };
 
 const GOOD = { smsDisplayName: " Maple  Studio ", helpContact: "help@example.test", consentClientsOptIn: "yes", consentSharedNumber: "yes" };
 const send = (over: Record<string, string | null> = {}) => {
@@ -23,9 +22,9 @@ const send = (over: Record<string, string | null> = {}) => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
-  SHARED.takes.mockReturnValue(true);
   vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO.id);
   vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
+  vi.stubEnv("TWILIO_FROM_NUMBER", "+16045550199");
   m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: STUDIO });
   m.limit.mockResolvedValue({ allowed: true });
   m.rpc.mockResolvedValue({ data: "requested", error: null });
@@ -38,8 +37,15 @@ describe("asking for Hone's shared number", () => {
     expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
     expect(m.admin).not.toHaveBeenCalled();
   });
-  it("nobody may ask while the only shared number takes no further studio, even with the switch on", async () => {
-    SHARED.takes.mockReturnValue(false);
+  it("a new studio may ask by itself: nobody edits a list for it", async () => {
+    vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", "");
+    vi.stubEnv("HONE_SMS_STUDIO_ALLOWLIST", "22222222-2222-4222-8222-222222222222");
+    m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: NEW });
+    expect((await send()).ok).toBe(true);
+    expect(m.rpc).toHaveBeenCalledOnce();
+  });
+  it("without the shared number itself nobody may ask", async () => {
+    vi.stubEnv("TWILIO_FROM_NUMBER", "");
     expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
     expect(m.admin).not.toHaveBeenCalled();
   });
@@ -49,6 +55,15 @@ describe("asking for Hone's shared number", () => {
     expect(m.admin).not.toHaveBeenCalled();
     vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO.id);
     expect((await send()).ok).toBe(true);
+  });
+  it("saves the chosen texts first, and asks for nothing when they could not be saved", async () => {
+    const kinds = { textKindsShown: "yes", send_confirmation_sms: "yes" };
+    m.rpc.mockResolvedValueOnce({ data: "saved", error: null });
+    expect((await send(kinds)).ok).toBe(true);
+    expect(m.rpc.mock.calls.map(([name]) => name)).toEqual(["choose_studio_texts", "request_studio_sms_shared_number"]);
+    m.rpc.mockClear().mockResolvedValueOnce({ data: null, error: { code: "08006" } });
+    expect(await send(kinds)).toEqual({ ok: false, message: "Your request could not be saved. Try again." });
+    expect(m.rpc).toHaveBeenCalledOnce();
   });
   it("sends the session's studio and owner with the exact wording, and tells Hone", async () => {
     expect(await send()).toEqual({ ok: true, message: "Your request is with Hone. Texts start once Hone approves it." });

@@ -14,7 +14,7 @@ const STOP = "You get this reminder at most three times. You can stop it on the 
 const REMINDER = {
   setup: {
     title: "Finish setting up texts",
-    body: "Your clients can get appointment texts from your studio's own number. Open text messages to see your next step. Email reminders go out in the meantime.",
+    body: "Your clients can get appointment texts as well as emails. Open text messages to see your next step. Email reminders go out in the meantime.",
   },
   correction: {
     title: "Your texting request needs corrected details",

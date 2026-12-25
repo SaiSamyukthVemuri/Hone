@@ -52,7 +52,7 @@ async function send(claim: Claim, deps: StudioWelcomeDeps): Promise<boolean> {
   return false;
 }
 
-export async function drainTextingEmails(deps: StudioWelcomeDeps, input: { studioId: string | null; reminders: boolean }): Promise<{ sent: number; ok: boolean }> {
+export async function drainTextingEmails(deps: StudioWelcomeDeps, input: { studioId: string | null; reminders: ReadonlyArray<"CA" | "US"> }): Promise<{ sent: number; ok: boolean }> {
   let sent = 0;
   let ok = true;
   for (let n = 0; n < MAX_PER_RUN; n++) {
@@ -74,7 +74,7 @@ export async function drainTextingEmails(deps: StudioWelcomeDeps, input: { studi
 }
 
 // Constraint: runs after texting itself is settled and never throws, so a failed email never holds texting back.
-export async function sendTextingEmails(input: { studioId: string | null; reminders: boolean }): Promise<{ sent: number; ok: boolean }> {
+export async function sendTextingEmails(input: { studioId: string | null; reminders: ReadonlyArray<"CA" | "US"> }): Promise<{ sent: number; ok: boolean }> {
   try {
     return await drainTextingEmails(studioWelcomeDeps(createAdminClient(), getRequiredAppOrigin()), input);
   } catch {

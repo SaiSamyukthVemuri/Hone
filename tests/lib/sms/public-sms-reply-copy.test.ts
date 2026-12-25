@@ -255,7 +255,7 @@ describe("per-studio senders: the wording describes the scope the code enforces 
   it("/privacy says which number a studio texts from, in both countries, and no page says a US studio can use the shared number", () => {
     const t = flat("app/privacy/page.tsx");
     expect(t).toContain(
-      "It decides whether to use text messages and which reminders to turn on. A studio texts from its own verified toll-free number, which Hone operates for it. A studio in Canada that Hone has approved for it texts from Hone's shared number instead; Hone sends those texts on the studio's behalf. Hone's software handles your reply. A studio with no number approved for it sends no texts.",
+      "It decides whether to use text messages and which reminders to turn on. A studio texts from its own verified toll-free number, which Hone operates for it. A studio in Canada can instead text from Hone's shared number after Hone approves it; Hone sends those texts on the studio's behalf. Hone's software handles your reply. A studio with no number approved for it sends no texts.",
     );
     expect(t).not.toContain("its texts leave from the studio's own approved number");
     for (const f of PAGES) expect(flat(f), f).not.toContain("a studio without one");

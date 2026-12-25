@@ -6,7 +6,7 @@ const plain = (s: string) => s.replace(/&rsquo;/g, "'").replace(/\s+/g, " ");
 describe("the owner test-number verification record", () => {
   const page = plain(text("app/privacy/page.tsx"));
   it("is not on /privacy while no studio can be asked for a test number: an own number is toll-free only, which gets no test text", () => {
-    expect(["US", "CA", null].map((country) => ownNumberPath(country))).toEqual(["toll_free", null, null]);
+    expect(["US", "CA", null].map((country) => ownNumberPath(country))).toEqual(["toll_free", "toll_free", null]);
     expect(page).not.toMatch(/Twilio Verify|test text/);
   });
   it("the stated limits match the code: one hour in 0429, and a purge cron that runs every day", () => {

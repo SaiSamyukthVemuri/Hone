@@ -13,7 +13,7 @@ import {
 import { currentSmsSender } from "./consent-ledger";
 import { normalizePhoneForSms } from "./phone";
 import { readStoredSenderAccount } from "./sender-account-read";
-import { readSharedNumberSetup } from "./shared-number-setup";
+import { readSharedTexting, type SharedTexting } from "./shared-texting";
 import { rpcAcrossStackSignatures } from "./stack-objects";
 import { resolveStudioSmsName } from "./studio-display-name";
 import { sharedSenderPermission } from "./studio-allowlist";
@@ -80,7 +80,8 @@ export const HELD_WAITLIST_SMS_NOTICE_LINES: ReadonlyArray<string> = [
   "Consent isn't a condition of joining. If you say No, we email you instead and your place is the same.",
 ];
 
-export type SmsWordingShown = { consent: SmsConsentText; waitlistLines: ReadonlyArray<string>; held: boolean };
+// offered: false when the studio can't send texts, so its pages must not ask for consent to them.
+export type SmsWordingShown = { consent: SmsConsentText; waitlistLines: ReadonlyArray<string>; held: boolean; offered: boolean };
 
 export async function smsWordingShown(
   admin: SupabaseClient,
@@ -90,11 +91,12 @@ export async function smsWordingShown(
   now: Date = new Date(),
 ): Promise<SmsWordingShown> {
   const [uses, name] = await Promise.all([olderAccountUse(admin, studioId, env), smsName]);
+  const { offered } = uses;
   const held = uses.sharedNumber && sharedNumberHoldOn(env, now);
   // Constraint: on the older account clients go on reading today's words, also after the day (owner, 25 Dec).
   return uses.olderAccount
-    ? { consent: heldConsentText(name), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES, held }
-    : { consent: appointmentSmsConsentText(name), waitlistLines: WAITLIST_SMS_NOTICE_LINES, held };
+    ? { consent: heldConsentText(name), waitlistLines: HELD_WAITLIST_SMS_NOTICE_LINES, held, offered }
+    : { consent: appointmentSmsConsentText(name), waitlistLines: WAITLIST_SMS_NOTICE_LINES, held, offered };
 }
 
 // Constraint: null means the older account, whose pages stay as they were (owner, 25 Dec).
@@ -104,22 +106,25 @@ export async function studioTextingName(admin: SupabaseClient, studio: { id: str
 }
 
 // Constraint: an unreadable answer counts as the older account, so its clients never see the new words.
-async function olderAccountUse(admin: SupabaseClient, studioId: string, env: Env): Promise<{ sharedNumber: boolean; olderAccount: boolean }> {
-  const [own, request, stored] = await Promise.all([
+async function olderAccountUse(admin: SupabaseClient, studioId: string, env: Env): Promise<{ sharedNumber: boolean; olderAccount: boolean; offered: boolean }> {
+  const [own, shared, stored] = await Promise.all([
     rpcAcrossStackSignatures(admin, "resolve_approved_studio_sms_sender", [{ p_studio_id: studioId }]),
-    readSharedNumberSetup(admin, studioId),
+    readSharedTexting(admin, studioId),
     readStoredSenderAccount(admin, { studioId }),
   ]);
   const approved = own.ok && Array.isArray(own.data) && own.data.length === 1;
-  const sharedNumber = (!own.ok && own.notApplied) || (!approved && mayUseSharedNumber(studioId, request.kind, env));
+  const sharedNumber = (!own.ok && own.notApplied) || (!approved && mayUseSharedNumber(studioId, shared, env));
   const onHone = stored.state === "stored" && stored.account?.owner === "hone";
   const noNumber = !approved && (stored.state === "no_sender" || stored.state === "not_applied");
-  return { sharedNumber, olderAccount: sharedNumber || !(onHone || noNumber) };
+  // Constraint: an answer that can't be read keeps the box, so a studio that texts today never loses it.
+  const unread = (!own.ok && !own.notApplied) || shared.state === "unreadable";
+  const offered = approved || unread || shared.state === "on" || ["allowed", "malformed"].includes(sharedSenderPermission(studioId, env));
+  return { sharedNumber, olderAccount: sharedNumber || !(onHone || noNumber), offered };
 }
 
-function mayUseSharedNumber(studioId: string, request: string, env: Env): boolean {
+function mayUseSharedNumber(studioId: string, shared: SharedTexting, env: Env): boolean {
   const listed = sharedSenderPermission(studioId, env);
-  return listed === "allowed" || listed === "malformed" || ["awaiting_approval", "approved", "unreadable"].includes(request);
+  return listed === "allowed" || listed === "malformed" || shared.byItself || shared.state === "unreadable";
 }
 
 // Security: the saved words are the ones the page showed, even if the day passed or the number changed since.

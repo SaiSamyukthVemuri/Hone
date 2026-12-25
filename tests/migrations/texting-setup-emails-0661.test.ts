@@ -22,8 +22,8 @@ describe("0661 the quick look for waiting numbers, and the emails about setting 
   });
   it.each([
     ["studio_sms_waiting_sweep_batch", "integer", ["service_role"]],
-    ["studio_texting_emails_due", "uuid,boolean", []],
-    ["claim_studio_texting_email", "uuid,boolean", ["service_role"]],
+    ["studio_texting_emails_due", "uuid,text[]", []],
+    ["claim_studio_texting_email", "uuid,text[]", ["service_role"]],
     ["finish_studio_texting_email", "uuid,uuid,boolean", ["service_role"]],
     ["stop_studio_texting_reminders", "uuid", ["service_role"]],
     ["studio_texting_reminders_state", "uuid", ["service_role"]],

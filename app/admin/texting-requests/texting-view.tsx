@@ -4,7 +4,6 @@ import { FormattedDateTime } from "@/components/formatted-date-time";
 import { PendingButton } from "@/components/pending-button";
 import { Card } from "@/components/ui/card";
 import { FieldLabel, fieldControlClass } from "@/components/ui/field";
-import { sharedNumberTakesStudios } from "@/lib/sms/shared-number-account";
 import type { listWaitingSharedNumberRequests, WaitingSharedNumberRequest } from "@/lib/sms/shared-number-requests";
 import { decideTextingRequestAction } from "./actions";
 import type { decisionNotice } from "./notices";
@@ -19,7 +18,7 @@ export function TextingView({ list, notice, sample, records }: { list: Waiting; 
       {notice ? <div data-testid="texting-request-notice"><Notice tone={notice.ok ? "info" : "danger"} title={notice.text} /></div> : null}
       <section aria-label="Requests to answer" className="mt-6">
         <SectionHead title={list.kind === "ok" ? `Requests to answer (${list.requests.length})` : "Requests to answer"} />
-        <p className="pt-2 text-sm text-fg-muted">Requests to use a shared number. US studios set up their own number and need no approval here.{sharedNumberTakesStudios() ? null : " There is no shared number for further Canadian studios yet, so a request can only be declined."}</p>
+        <p className="pt-2 text-sm text-fg-muted">Canadian studios ask here to text from Hone&apos;s shared number. US studios set up their own number and need no approval here.</p>
         {list.kind === "not_available" ? <p className="py-4 text-sm">Not available yet (migration pending).</p> : null}
         {list.kind === "failed" ? <Notice tone="danger" title="The requests couldn't be read. Reload to try again." /> : null}
         {list.kind === "ok" ? (
@@ -58,18 +57,16 @@ function Request({ request }: { request: WaitingSharedNumberRequest }) {
           </div>
         ))}
       </dl>
-      {sharedNumberTakesStudios() ? (
-        <form action={decideTextingRequestAction}>
-          {ids}
-          <input type="hidden" name="decision" value="approved" />
-          <p className="mb-2 text-sm">The studio can text from the shared number as soon as you approve.</p>
-          <PendingButton variant="primary" busyLabel="Approving…">Approve</PendingButton>
-        </form>
-      ) : null}
+      <form action={decideTextingRequestAction}>
+        {ids}
+        <input type="hidden" name="decision" value="approved" />
+        <p className="mb-2 text-sm">The studio can text from the shared number as soon as you approve.</p>
+        <PendingButton variant="primary" busyLabel="Approving…">Approve</PendingButton>
+      </form>
       <form action={decideTextingRequestAction} className="flex flex-col gap-2">
         {ids}
         <input type="hidden" name="decision" value="declined" />
-        <FieldLabel label="Reason to decline" required hint={sharedNumberTakesStudios() ? "The owner sees this. Leave out client details." : "Kept with the request. Leave out client details."}>
+        <FieldLabel label="Reason to decline" required hint="The owner sees this. Leave out client details.">
           <input name="reason" required minLength={3} maxLength={200} autoComplete="off" className={fieldControlClass()} />
         </FieldLabel>
         <div><PendingButton busyLabel="Declining…">Decline</PendingButton></div>

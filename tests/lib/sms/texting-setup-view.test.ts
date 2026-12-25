@@ -74,8 +74,8 @@ describe("every combination of facts", () => {
 
 describe("what each studio sees", () => {
   it.each<[string, TextingFacts, SetupAbility, TextingSetupView]>([
-    ["Canada, a shared number open beside the US way", unset(), OPEN, { kind: "setup", step: 1, options: ["shared"] }],
-    ["Canada, as today: no shared number takes it", unset(), { ...OPEN, sharedNumberOpen: false }, { kind: "closed", reason: "not_open" }],
+    ["Canada: the shared number, never a number of its own", unset(), OPEN, { kind: "setup", step: 1, options: ["shared"] }],
+    ["Canada, requests closed", unset(), { ...OPEN, sharedNumberOpen: false }, { kind: "closed", reason: "not_open" }],
     ["Canada, only the shared number open", unset(), SHARED_ONLY, { kind: "setup", step: 1, options: ["shared"] }],
     ["Canada, setup not open for this studio", unset(), SHUT, { kind: "closed", reason: "not_open" }],
     ["Canada, already on the shared number and setup not open", unset({ shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED } }), SHUT,
@@ -87,7 +87,7 @@ describe("what each studio sees", () => {
     ["no country", unset({ country: "missing" }), OPEN, { kind: "closed", reason: "country_missing" }],
     ["country unreadable", unset({ country: "read_failed", shared: { kind: "unreadable" } }), OPEN, { kind: "stopped", reason: "unreadable", phone: null }],
     ["shared waiting", unset({ shared: { kind: "awaiting_approval", requestedAt: "x" } }), OPEN, { kind: "waiting", path: "shared" }],
-    ["shared waiting, but no shared number takes it", unset({ shared: { kind: "awaiting_approval", requestedAt: "x" } }), SHUT, { kind: "closed", reason: "not_open" }],
+    ["shared waiting, and requests closed since", unset({ shared: { kind: "awaiting_approval", requestedAt: "x" } }), SHUT, { kind: "waiting", path: "shared" }],
     ["shared declined, and no shared number takes it", unset({ shared: { kind: "declined", reason: "Fix the name." } }), SHUT, { kind: "closed", reason: "not_open" }],
     ...(["error", "provisioning", "awaiting_verification"] as const).map((status): [string, TextingFacts, SetupAbility, TextingSetupView] => [`a Canadian toll-free number left at ${status}`, unset({ sender: { status, phoneNumber: TOLL_FREE }, approval: "not_filed" }), { ...OPEN, sharedNumberOpen: false }, { kind: "closed", reason: "not_open" }]),
     ["shared declined", unset({ shared: { kind: "declined", reason: "Fix the name." } }), SHARED_ONLY, { kind: "changes_needed", path: "shared", reason: "Fix the name.", options: ["shared"] }],

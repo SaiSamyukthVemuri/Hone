@@ -15,9 +15,7 @@ const S = vi.hoisted(() => ({
   sender: { ok: true } as object,
   pause: "not_paused",
 }));
-const SHARED = vi.hoisted(() => ({ takes: vi.fn() }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/sms/shared-number-account", async (load) => ({ ...(await load<object>()), sharedNumberTakesStudios: SHARED.takes }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => { throw new Error(`REDIRECT ${url}`); },
@@ -75,7 +73,6 @@ beforeEach(() => {
   S.notices = [];
   S.sender = { ok: true };
   S.pause = "not_paused";
-  SHARED.takes.mockReturnValue(true);
 });
 
 describe("answering a request", () => {
@@ -139,33 +136,6 @@ describe("answering a request", () => {
     expect(await answer({ decision: "approved" })).toBe("Not authorized.");
     expect(S.decided).toEqual([]);
     expect(S.audit.map((a) => a.outcome)).toEqual(["blocked"]);
-  });
-});
-
-// A STOP to the older account's number reaches every studio on it, so a further studio would stop another studio's texts.
-describe("while the only shared number is on the older account, as it is today", () => {
-  beforeEach(async () => {
-    const real = await vi.importActual<typeof import("@/lib/sms/shared-number-account")>("@/lib/sms/shared-number-account");
-    expect(real.SHARED_NUMBER_ACCOUNT.owner).toBe("legacy");
-    SHARED.takes.mockImplementation(real.sharedNumberTakesStudios);
-  });
-  it("an approval is refused before the command, audited as failed, and tells nobody", async () => {
-    expect(await answer({ decision: "approved" })).toBe("no_shared_number");
-    expect(S.decided).toEqual([]);
-    expect(S.audit).toEqual([expect.objectContaining({ outcome: "failed", metadata: { decision: "approved", result: "no_shared_number" } })]);
-    expect(S.notices).toEqual([]);
-    expect((await page("no_shared_number")).querySelector('[data-testid="texting-request-notice"]')!.textContent).toMatch(/^Not approved\..*Nothing changed\.$/);
-  });
-  it("a request can be declined, and its owner is not asked to correct anything", async () => {
-    S.decision = { data: "declined", error: null };
-    expect(await answer({ decision: "declined", reason: "Not available yet." })).toBe("declined_closed");
-    expect(S.decided).toHaveLength(1);
-    expect(S.notices).toEqual([]);
-  });
-  it("the page offers only Decline and says why", async () => {
-    const body = await page();
-    expect([...body.querySelectorAll("button")].map((b) => b.textContent)).toEqual(["Decline"]);
-    expect(body.textContent).toContain("There is no shared number for further Canadian studios yet");
   });
 });
 

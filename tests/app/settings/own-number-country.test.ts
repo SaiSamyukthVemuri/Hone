@@ -127,10 +127,10 @@ describe("a US studio sets up its own toll-free number, and never a local one", 
   });
 });
 
-describe("a Canadian studio has no number to set up while no shared number takes it", () => {
+describe("a Canadian studio has no number of its own to set up: it asks for Hone's shared one", () => {
   it.each(EVERY_ACTION)("%s: refused in plain words, and no account, claim, code or text comes of it", async (_name, run) => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "CA", currency: "cad" } });
-    expect(await run()).toMatchObject({ ok: false, message: "Text messages aren't available for your studio yet. Nothing was set up. Your emails still go out." });
+    expect(await run()).toMatchObject({ ok: false, message: "Your studio can't get a number of its own yet. Nothing was set up. Your emails still go out." });
     expect(m.setup).not.toHaveBeenCalled();
     expect(m.reached).toEqual([]);
   });
@@ -139,7 +139,7 @@ describe("a Canadian studio has no number to set up while no shared number takes
 describe("a studio whose country is not confirmed or not served", () => {
   it("a country Hone does not serve makes no account", async () => {
     m.country.mockResolvedValue({ ok: true, jurisdiction: { country: "MX", currency: "mxn" } });
-    expect(await search("")).toMatchObject({ ok: false, message: expect.stringContaining("aren't available for your studio yet") });
+    expect(await search("")).toMatchObject({ ok: false, message: expect.stringContaining("can't get a number of its own yet") });
     expect(m.setup).not.toHaveBeenCalled();
   });
   it.each(EVERY_ACTION)("%s: refused before anything is touched", async (_name, run) => {

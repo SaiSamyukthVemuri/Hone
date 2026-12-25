@@ -1,7 +1,6 @@
 import "server-only";
 import { businessFormConfigured } from "./customer-profile";
 import { pickerProviderKind, pickerWebhookUrls } from "./sender-picker";
-import { sharedNumberTakesStudios } from "./shared-number-account";
 import { studioMaySetUpTexts, type SetupStudio } from "./studio-allowlist";
 import { tollFreeFormConfigured } from "./toll-free-verification";
 import { SYNTHETIC_FORM_ENV } from "./twilio-account";
@@ -20,9 +19,8 @@ export function ownNumberServiceOpen(): boolean {
   return pickerWebhookUrls(process.env) !== null && tollFreeFormOpen();
 }
 
-// Constraint: no owner is led to a request that Hone may not approve.
-export const sharedNumberRequestsOpen = (studio: SetupStudio): boolean =>
-  process.env.HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED === "true" && sharedNumberTakesStudios() && studioMaySetUpTexts(studio);
+// Constraint: only a set-up the owner has to finish needs a reminder; Canada has none, and texts start by themselves.
+export const textingReminderCountries = (): Array<"CA" | "US"> => (ownNumberServiceOpen() ? ["US"] : []);
 
 export function tollFreeFormOpen(): boolean {
   const kind = pickerProviderKind(process.env);

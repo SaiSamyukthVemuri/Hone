@@ -1,6 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { recordedConsent } from "@/lib/sms/setup-consent";
-import { sql, type E2eSeed } from "./seed";
+import { sql } from "./seed";
 
 export const TEXTING_SETUP = "/settings/integrations/text-messaging";
 
@@ -66,13 +65,20 @@ export async function carrierAnswers(studioId: string, status: "pending" | "requ
   expect(row!.result).toBe("recorded");
 }
 
-// The page no longer offers the shared number, so a request made while it did is written as the page wrote it.
-export async function askedForSharedNumber(s: E2eSeed): Promise<void> {
-  const words = recordedConsent("shared");
-  const [row] = await sql<{ result: string }>(
-    `select public.request_studio_sms_shared_number(p.studio_id, p.user_id, $2, $3, $4, true, true, 'E2E Studio', 'help@harness.local') as result
-       from public.practitioners p where p.studio_id = $1 and p.role = 'owner'`,
-    [s.studioId, words.version, words.second, words.clientsOptIn],
-  );
-  expect(row!.result).toBe("requested");
+/** The owner's own steps for Hone's shared number, up to the request that waits for Hone. */
+export async function askForSharedNumber(page: Page): Promise<void> {
+  await page.goto(TEXTING_SETUP);
+  const setup = page.getByTestId("shared-number-setup");
+  await expect(setup.getByText("Hone shared number")).toBeVisible();
+  await expect(setup.getByRole("radio"), "no other way is offered").toHaveCount(0);
+  await expect(page.getByLabel("Area code")).toHaveCount(0);
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await setup.getByLabel(/Studio name/).fill("E2E Studio");
+  await setup.getByLabel(/Support email or phone/).fill("help@harness.local");
+  await expectTextKinds(setup, { "Booking confirmations": true, "24-hour reminders": true, "2-hour reminders": false });
+  await setup.locator("input[name=consentClientsOptIn]").check();
+  await setup.locator("input[name=consentSharedNumber]").check();
+  await setup.getByRole("button", { name: "Continue" }).click();
+  await setup.getByRole("button", { name: "Request approval" }).click();
+  await expect(page.getByTestId("request-submitted")).toBeVisible();
 }

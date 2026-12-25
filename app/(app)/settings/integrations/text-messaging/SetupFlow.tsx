@@ -9,13 +9,12 @@ import { PICKER_IDLE, type PickerCandidate, type PickerResume, type SetupFieldEr
 import { consentDisclosures, type SetupPath } from "@/lib/sms/setup-consent";
 import { retrySavedSenderNumberAction, searchSenderNumbersAction, selectSenderNumberAction } from "./actions";
 import { LearnMore } from "./LearnMore";
-import { NumberChoice, NumberSearch, place } from "./NumberStep";
-import { requestSharedNumberAction } from "./shared-number-actions";
+import { NumberSearch, place } from "./NumberStep";
 import { ConsentFields, StudioDetailsFields, type ConsentTicks, type StudioDetails, type StudioDetailsPrefill } from "./SetupFormFields";
-import { ChangesNeeded, RequestSubmitted } from "./SetupNotices";
+import { RequestSubmitted } from "./SetupNotices";
 import { SetupProgress, type SetupStep } from "./SetupProgress";
 import { moveFocusToNextHeading, StepHeading } from "./StepHeading";
-import { ownNumberErrors, sharedNumberErrors, verifiedMobileErrors } from "./setup-fields";
+import { ownNumberErrors, verifiedMobileErrors } from "./setup-fields";
 import type { TextChoice } from "@/lib/sms/text-kinds";
 import { TextKindsFields } from "./TextKinds";
 import { TestNumberVerification } from "./TestNumberVerification";
@@ -26,26 +25,20 @@ type Answer = { path: SetupPath | null; ok: boolean; message: string | null; fie
 const IDLE: Answer = { path: null, ok: true, message: null };
 
 async function submitSetup(_previous: Answer, { path, saved, form }: Submission): Promise<Answer> {
-  if (path === "shared") {
-    const { ok, message, fieldErrors } = await requestSharedNumberAction({ ok: false, message: null }, form);
-    if (ok) moveFocusToNextHeading();
-    return { path, ok, message, fieldErrors };
-  }
   const out = await (saved ? retrySavedSenderNumberAction : selectSenderNumberAction)(PICKER_IDLE, form);
   if (out.ok) moveFocusToNextHeading();
   return out.ok ? { path, ok: true, message: null } : { path, ok: false, message: out.message, fieldErrors: out.fieldErrors, taken: out.taken };
 }
 
-const VALIDATE = { shared: sharedNumberErrors, dedicated: verifiedMobileErrors, toll_free: ownNumberErrors } as const;
+const VALIDATE = { dedicated: verifiedMobileErrors, toll_free: ownNumberErrors } as const;
 
-export function SetupFlow({ options, step: openAt, country, prefill, texts = null, resume: resumeProp = null, changes }: {
-  options: readonly [SetupPath, ...SetupPath[]];
+export function SetupFlow({ path, step: openAt, country, prefill, texts = null, resume: resumeProp = null }: {
+  path: SetupPath;
   step: 1 | 2;
   country: "US" | "CA";
   prefill: StudioDetailsPrefill;
   texts?: TextChoice | null;
   resume?: PickerResume | null;
-  changes?: { reason: string | null };
 }) {
   const router = useRouter();
   const titleId = useId();
@@ -54,7 +47,6 @@ export function SetupFlow({ options, step: openAt, country, prefill, texts = nul
   const [seen, setSeen] = useState(answer);
   const [read, setRead] = useState<Answer | null>(null);
   const [mobileAnswer, setMobileAnswer] = useState(IDLE);
-  const [path, setPath] = useState<SetupPath>(options[0]);
   const [step, setStep] = useState<SetupStep>(openAt);
   const [detailsOpened, setDetailsOpened] = useState(openAt === 2);
   const [areaCode, setAreaCode] = useState("");
@@ -115,18 +107,16 @@ export function SetupFlow({ options, step: openAt, country, prefill, texts = nul
 
   const refusal = !answer.ok && answer.message && answer.path === path && read !== answer ? <p role="alert" className="text-sm text-danger-fg">{answer.message}</p> : null;
   const back = (to: SetupStep) => <Button variant="quiet" disabled={submitting} onClick={() => go(to)}>Back</Button>;
-  const title = shown === 3 ? "Request approval" : shown === 2 ? "Confirm your details" : path === "toll_free" ? "Your studio's texting number" : options.length === 1 && path === "shared" ? "Your number" : "Choose your number";
+  const title = shown === 3 ? "Request approval" : shown === 2 ? "Confirm your details" : path === "toll_free" ? "Your studio's texting number" : "Choose your number";
 
   return (
     <div className="flex flex-col gap-5">
       <SetupProgress step={shown} />
-      <Card as="section" aria-labelledby={titleId} data-testid={path === "shared" ? "shared-number-setup" : "sender-picker"} data-setup-step={shown} className="flex flex-col gap-4">
+      <Card as="section" aria-labelledby={titleId} data-testid="sender-picker" data-setup-step={shown} className="flex flex-col gap-4">
         <StepHeading key={shown} id={titleId} moved={moved}>{title}</StepHeading>
-        {changes && shown < 3 ? <ChangesNeeded reason={changes.reason} /> : null}
 
         {shown === 1 ? (
           <>
-            <NumberChoice options={options} path={path} onChange={setPath} />
             {path === "toll_free" ? (
               <p className="text-sm">Hone picks a toll-free number for your studio. It is used only for your studio&apos;s texts, and clients see it on each one.</p>
             ) : null}
@@ -155,7 +145,7 @@ export function SetupFlow({ options, step: openAt, country, prefill, texts = nul
         {detailsOpened ? (
           <div hidden={shown !== 2}>
             <form ref={form.ref} onSubmit={form.onSubmit} noValidate data-picker-step="confirm" className="flex flex-col gap-4">
-              {path !== "shared" && chosen ? (
+              {chosen ? (
                 <>
                   <p className="text-sm">
                     {resume ? "Finish setting up " : ""}
@@ -168,13 +158,13 @@ export function SetupFlow({ options, step: openAt, country, prefill, texts = nul
                 </>
               ) : null}
               <StudioDetailsFields details={details} onChange={setDetails} errors={form.errors} clear={clear} />
-              {options.includes("dedicated") ? (
-                <fieldset disabled={path !== "dedicated"} hidden={path !== "dedicated"}>
+              {path === "dedicated" ? (
+                <fieldset>
                   <legend className="sr-only">Your mobile</legend>
                   <TestNumberVerification setupResult={mobileAnswer} missing={form.errors.testDestination} onVerified={onVerified} />
                 </fieldset>
               ) : null}
-              {texts && path !== "shared" ? <TextKindsFields choice={texts} /> : null}
+              {texts ? <TextKindsFields choice={texts} /> : null}
               <ConsentFields path={path} ticks={ticks[path] ?? {}} onTick={(next) => setTicks({ ...ticks, [path]: next })} errors={form.errors} clear={clear} />
               <LearnMore items={consentDisclosures(path)} />
               {refusal}
@@ -196,7 +186,7 @@ export function SetupFlow({ options, step: openAt, country, prefill, texts = nul
               startTransition(() => submit({ path, saved: resume?.method === "saved", form: data }));
             }}
           >
-            <Summary number={chosen?.formatted ?? "Hone shared number"} details={details} />
+            <Summary number={chosen?.formatted ?? ""} details={details} />
             {refusal}
             <div className="flex flex-wrap gap-2">
               <Button type="submit" variant="primary" pending={submitting} busyLabel="Sending request…">Request approval</Button>

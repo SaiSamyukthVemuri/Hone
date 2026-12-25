@@ -12,15 +12,10 @@ beforeAll(async () => { S = await seedStudio("texting-emails"); });
 afterAll(async () => { await closePool(); });
 
 const value = async <T>(q: UserQuery, sql: string, params: unknown[] = []) => Object.values((await q(sql, params)).rows[0] as object)[0] as T;
-const claim = (q: UserQuery, reminders = true) => value<Claim | null>(q, "select public.claim_studio_texting_email($1, $2)", [S.studioId, reminders]);
+const claim = (q: UserQuery, reminders: string[] = ["CA", "US"]) => value<Claim | null>(q, "select public.claim_studio_texting_email($1, $2)", [S.studioId, reminders]);
 const finish = (q: UserQuery, c: Claim, sent: boolean) => value<boolean>(q, "select public.finish_studio_texting_email($1, $2, $3)", [c.id, c.lease, sent]);
 // The studio begins this many days ago, and 0661 was applied long before it.
-const inCountry = async (q: UserQuery, country: "US" | "CA") => {
-  await q("delete from public.studio_payment_jurisdictions where studio_id = $1", [S.studioId]);
-  await q("insert into public.studio_payment_jurisdictions (studio_id, payment_country, payment_currency, source, verification_reference) values ($1, $2, $3, 'operator', 'synthetic 0661 test')", [S.studioId, country, country === "US" ? "usd" : "cad"]);
-};
-const born = async (q: UserQuery, days: number, country: "US" | "CA" = "US") => {
-  await inCountry(q, country);
+const born = async (q: UserQuery, days: number) => {
   await q("update public.texting_email_start set starts_at = now() - interval '1 year'", []);
   await q("update public.studios set created_at = now() - make_interval(days => $2) - interval '1 hour' where id = $1", [S.studioId, days]);
 };
@@ -91,28 +86,6 @@ describe("0661: reminders", () => {
       expect(await claim(q), "never two at once").toBeNull();
     });
   });
-  it.each([0, 1, 3, 7])("never one for a Canadian studio, %i days after the start, but news still reaches it", async (days) => {
-    await inRolledBackTx(async (q) => {
-      await born(q, days, "CA");
-      expect(await claim(q)).toBeNull();
-      await notice(q, "texting_ready", "texting_ready:a");
-      expect((await claim(q))!.kind).toBe("ready");
-    });
-  });
-  it("follows the country of now, not of the sign-up, also when an email is tried again", async () => {
-    await inRolledBackTx(async (q) => {
-      await born(q, 1, "CA");
-      expect(await claim(q)).toBeNull();
-      await inCountry(q, "US");
-      const first = (await claim(q))!;
-      expect(first.kind).toBe("reminder");
-      await q("update public.studio_texting_emails set lease_until = now() - interval '1 second', next_attempt_at = now() - interval '1 second'", []);
-      await inCountry(q, "CA");
-      expect(await claim(q), "a try that failed is not repeated after the change").toBeNull();
-      await inCountry(q, "US");
-      expect((await claim(q))!.id).toBe(first.id);
-    });
-  });
   it("none while Twilio reviews the request, and one about the correction when it asks for one", async () => {
     await inRolledBackTx(async (q) => {
       await born(q, 5);
@@ -169,10 +142,22 @@ describe("0661: reminders", () => {
       expect((await claim(q))!.kind).toBe("ready");
     });
   });
+  it("only in the studio's own country, and none to a Canadian owner whose request Hone has", async () => {
+    await inRolledBackTx(async (q) => {
+      await born(q, 1);
+      await q("update public.studio_payment_jurisdictions set payment_country = 'CA', payment_currency = 'cad' where studio_id = $1", [S.studioId]);
+      expect(await claim(q, ["US"]), "US set-up alone reminds no Canadian owner").toBeNull();
+      await q("savepoint before_request", []);
+      expect(await value(q, `select public.request_studio_sms_shared_number($1, $2, 'sms_sender_owner_consent_v9', 'Shared', 'Clients', true, true, 'Maple Studio', 'help@example.test')`, [S.studioId, S.userId])).toBe("requested");
+      expect(await claim(q, ["US", "CA"])).toBeNull();
+      await q("rollback to savepoint before_request", []);
+      expect(await claim(q, ["CA"])).toMatchObject({ kind: "reminder", step: "setup" });
+    });
+  });
   it("none when set-up is not open in this deployment", async () => {
     await inRolledBackTx(async (q) => {
       await born(q, 1);
-      expect(await claim(q, false)).toBeNull();
+      expect(await claim(q, [])).toBeNull();
     });
   });
 });
@@ -251,7 +236,7 @@ describe("0661: the quick look", () => {
 
 describe("0661: access and the way back", () => {
   it.each(["anon", "authenticated"] as const)("%s can run no command and read no table", async (role) => {
-    for (const sql of ["select public.claim_studio_texting_email(null, true)", "select public.stop_studio_texting_reminders(gen_random_uuid())", "select public.studio_texting_reminders_state(gen_random_uuid())",
+    for (const sql of ["select public.claim_studio_texting_email(null, array['CA', 'US'])", "select public.stop_studio_texting_reminders(gen_random_uuid())", "select public.studio_texting_reminders_state(gen_random_uuid())",
       "select public.studio_sms_waiting_sweep_batch(1)", "select 1 from public.studio_texting_emails"]) {
       await expect(asRole(role, (q) => q(sql, [])), sql).rejects.toMatchObject({ code: "42501" });
     }

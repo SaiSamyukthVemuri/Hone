@@ -310,11 +310,6 @@ describe("Hone's review of a shared-number request", () => {
     await simulator.answerSharedNumberReviewAction("approved");
     expect(m.ready).toHaveBeenCalledOnce();
   });
-  it("says plainly that no shared number takes this studio, and sends no ready notice", async () => {
-    m.decide.mockResolvedValue("no_shared_number");
-    expect(await simulator.answerSharedNumberReviewAction("approved")).toEqual({ ok: false, message: "Not approved. There is no shared number for this studio." });
-    expect(m.ready).not.toHaveBeenCalled();
-  });
   it("answers only a waiting request, with one of the two answers, and reports a failed write", async () => {
     expect((await simulator.answerSharedNumberReviewAction("paused" as never)).ok).toBe(false);
     m.request.mockResolvedValue({ state: { kind: "approved" }, requestId: "request-1" });

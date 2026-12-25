@@ -112,7 +112,7 @@ function Statement({ children }: { children: string }) {
   );
 }
 
-export type ConsentBox = "consentClientsOptIn" | "consentSharedNumber" | "consentTestText";
+export type ConsentBox = "consentClientsOptIn" | "consentTestText";
 export type ConsentTicks = Partial<Record<ConsentBox, boolean>>;
 
 // Constraint: the statements come from the same constant the server records, never from copy typed here.
@@ -120,7 +120,7 @@ export function ConsentFields({ path, ticks, onTick, errors, clear }: { path: Se
   const consent = SETUP_CONSENT[path];
   const boxes: ReadonlyArray<readonly [ConsentBox, string]> = [
     ["consentClientsOptIn", consent.clientsOptIn.statement],
-    [path === "shared" ? "consentSharedNumber" : "consentTestText", consent.second.statement],
+    ["consentTestText", consent.second.statement],
   ];
   return (
     <fieldset className="flex flex-col">
