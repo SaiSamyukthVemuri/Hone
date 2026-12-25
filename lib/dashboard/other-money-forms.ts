@@ -12,6 +12,8 @@ export const MONEY_FORMS: ReadonlyArray<{ table: string; form: string; handling:
   { table: "practice_budgets", form: "Books budgets", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_finance_settings", form: "Books finance settings", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "hone_studio_agreements", form: "what a studio owes Hone for its plan (0599)", handling: "not_money", note: "Between Hone and the studio. Never a client's money and never on a visit." },
+  { table: "hone_money_entries", form: "what studios paid Hone for their plan, and Stripe's fees on it (0630)", handling: "not_money", note: "Hone's own subscription money. Never a client's money and never on a visit." },
+  { table: "hone_subscription_changes", form: "price of a studio's plan at each change (0630)", handling: "not_money", note: "Hone's own subscription history. Never a client's money and never on a visit." },
   { table: "practice_stripe_records", form: "Stripe's fee records for Books", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "practice_stripe_reads", form: "how far Books read Stripe's records", handling: "not_money", note: "Owner bookkeeping only. Never settles or offsets a visit balance." },
   { table: "payment_charge_attempts", form: "session card payment (succeeded)", handling: "counted", note: "amount minus a readable succeeded refund" },

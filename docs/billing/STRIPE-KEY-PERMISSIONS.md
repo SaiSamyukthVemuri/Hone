@@ -19,7 +19,10 @@ Source of the names: https://docs.stripe.com/keys/permissions-reference (read 25
 | `tax_rate` | Read | expanded in `invoices.retrieve`, `invoices.list`, `invoices.createPreview` | name the tax in the email |
 | `payment_method` | Read | expanded in `customers.retrieve`, `subscriptions.retrieve` | show the last four digits of the card |
 | `payment_intent` | Read | `paymentIntents.retrieve` | release a held purchase after its refund |
-| `charge` | Read | `refunds.list` | release a held purchase after its refund |
+| `charge` | Read | `refunds.list`, `refunds.retrieve` | release a held purchase after its refund; refunds in Admin's figures |
+| `credit_note` | Read | `creditNotes.list` | the tax inside a refund, for Admin's figures |
+| `dispute` | Read | `disputes.list`, `disputes.retrieve` | lost and won disputes in Admin's figures |
+| `balance` | Read | expanded in `paymentIntents.retrieve` | Stripe's own fee on a payment, for Admin's figures |
 
 Checking the signature of a webhook needs no permission. Hone never creates a refund, a price or a webhook with this key, and with a live key no customer either.
 
