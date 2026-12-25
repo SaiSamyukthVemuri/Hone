@@ -150,7 +150,7 @@ export async function listSentAction(input: { id: string; request: string; on: s
   return r.ok ? { ok: true } : r;
 }
 
-// Constraint: test studios only. It moves a claim through the same commands a person uses, and marks each step as a test.
+// Constraint: test studios only. It uses the commands a person uses, and marks each step as a test.
 export async function playInsurerAction(claim: string): Promise<Outcome<{ steps: number }>> {
   const who = await getCurrentPractitionerWithStudio();
   if (who.practitioner.role !== "owner") return { ok: false, error: refusal("not_authorized") };

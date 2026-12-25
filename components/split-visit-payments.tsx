@@ -52,10 +52,11 @@ export type SplitVisitPaymentsProps = {
   state: SplitState;
   collectionEnabled?: boolean;
   clientId?: string | null;
+  insurance?: { copayCents: number | null } | null;
   onChanged: (next: SplitState | null) => void;
 };
 
-export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true, clientId = null }: SplitVisitPaymentsProps) {
+export function SplitVisitPayments({ appointmentId, currency, country, state, onChanged, collectionEnabled = true, clientId = null, insurance = null }: SplitVisitPaymentsProps) {
   const { ledger, balance } = state;
   const [tender, setTender] = useState<Tender>("card");
   const [amount, setAmount] = useState("");
@@ -79,7 +80,9 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   const cardCollectable = balance?.cardCollectableCents ?? 0;
   const collectable = tender === "card" ? cardCollectable : ownCollectable;
 
-  useEffect(() => { setAmount((a) => (a === "" && collectable > 0 ? (collectable / 100).toFixed(2) : a)); }, [collectable]);
+  const insured = !!insurance;
+  const suggested = !insured ? collectable : ledger.cards.length + ledger.externals.length === 0 ? Math.min(insurance?.copayCents ?? 0, collectable) : 0;
+  useEffect(() => { setAmount((a) => (a === "" && suggested > 0 ? (suggested / 100).toFixed(2) : a)); }, [suggested]);
 
   const apply = useCallback((r: SplitActionResult & { checking?: boolean; refundId?: string | null }, fp?: string) => {
     setNote(r.note);
@@ -332,7 +335,7 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
             Amount ({currency.toUpperCase()})
             <input inputMode="decimal" autoComplete="off" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby="split-amount-help" />
           </label>
-          <p id="split-amount-help" className="text-sm text-fg-muted">Up to {fmt(collectable)} can be collected now.</p>
+          <p id="split-amount-help" className="text-sm text-fg-muted">{insured ? `${fmt(collectable)} is still open, including what the insurer may pay. Take only the client's part.` : `Up to ${fmt(collectable)} can be collected now.`}</p>
           <Button variant="primary" className="py-2" pending={phase.phase === "preparing" || phase.phase === "charging"} disabled={cents === null || cents > collectable || busy}
             onClick={() => (tender === "card" ? void chargeCard() : void recordExternal())}>
             {submitLabel}

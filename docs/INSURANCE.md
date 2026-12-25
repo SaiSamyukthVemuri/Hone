@@ -20,6 +20,7 @@ What a studio records about client insurance, and how a visit's insurance status
 |---|---|---|---|
 | Client insurance, checks, approvals, documents | Yes | Only if the owner allows it | No |
 | Insurers, billing details, provider numbers, history | Yes | No | No |
+| Claims, superbills, month end, insurer payments, the insurance report | Yes | No | No |
 
 The dashboard gets one word per visit. No insurer, number, diagnosis or amount is sent to it.
 
@@ -27,8 +28,40 @@ The dashboard gets one word per visit. No insurer, number, diagnosis or amount i
 
 Private bucket `insurance-documents`. Storage accepts only the path a started upload names. The server reads the bytes and checks the type before the file can be opened. Each opening is noted in `insurance_history`, and its link works for one minute. Removing a file hides it from everyone; the stored bytes stay with the studio's records until a retention rule exists (HON-85).
 
+## Money
+
+There is one payment ledger, the visit's own bill. Insurance adds no second one.
+
+| What happened | What Hone writes |
+|---|---|
+| The client pays a copay | An ordinary payment on the visit |
+| A claim is prepared, sent or expected to pay | No money at all |
+| The insurer pays | A confirmed outside payment on the visit, linked from `insurance_payments` |
+| An agreed write-off | A lower version of the bill |
+| The insurer pays more than the visit owes | The visit takes what it owes. The rest is kept as `credit_minor` to review and is not income |
+| A payment is taken back | The payment's own reversal, and the bill goes back up |
+
+- Money nobody has answered for shows as "not assigned". Hone never moves it to the client or charges a saved card for it.
+- Statements, Books and commission read the same payments as before, so an insurer's payment counts once. Card fees come only from card payments.
+- The same insurer payment entered twice is refused by its number. Every command carries a request id, so a retry changes nothing.
+- An insured visit can be paid in parts even where the studio's split payment switch is off. Checkout suggests the copay on file, never the insurer's part.
+- An insured visit that only waits for its insurer is left off the owner's unpaid list.
+- CAD and USD are never added together.
+
+## Claims
+
+A claim keeps a copy of what it was prepared from: client, insurance, approval, chart time, provider numbers. A visit has one open claim for each insurance. Correcting a sent claim closes it and opens the next version; the old one and its reason stay. Sending is recorded, not done: Hone sends nothing.
+
+The monthly worksheet is a plain CSV billing worksheet. It is **not** an Office Ally import file, and no screen says it is. An electronic file needs a real clearinghouse agreement and its own checks.
+
+## The made-up insurer
+
+`lib/insurance/clearinghouse` has the types a real connection would fill, and one simulated insurer. It appears on a claim only when `HONE_INSURANCE_SIMULATOR=1` **and** Stripe is in test mode. The member number picks the answer: `SIM-PAID`, `SIM-PART`, `SIM-DENIED`, `SIM-REJECTED`, `SIM-EXTRA`, `SIM-TWICE`, `SIM-DOWN`. Each step it takes is marked as a test in the claim's history. It makes no network call.
+
+Made-up practices for Kappa: `scripts/ops/insurance-test-studios.sql`. Browser test: `e2e/insurance.spec.ts`.
+
 ## Not claimed
 
 Hone is not verified as HIPAA compliant. Use made-up records until HON-85 is settled.
 
-Migration: `0670`. Rollback: `supabase/rollbacks/0670_insurance_records.down.sql`. To hide insurance without losing records, turn the rollout off.
+Migrations: `0670`, then `0671` (needs `0620`, `0621` and `0622`). Undo `0671` first, then `0670`, with the files in `supabase/rollbacks`. To hide insurance without losing records, turn the rollout off.

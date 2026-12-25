@@ -47,6 +47,17 @@ export async function splitPaymentsEnabled(studioId: string, appointmentId?: str
   return (await readSplitPaymentsSwitch(studioId, appointmentId)) === "on";
 }
 
+export async function visitCopay(studioId: string, appointmentId: string): Promise<{ copayCents: number | null } | null> {
+  try {
+    if ((await insuredVisitSwitch(studioId, appointmentId)) !== "on") return null;
+    const { data, error } = await (await createClient()).from("insurance_visits").select("insurance_cases!insurance_visits_case_fk(copay_minor)").eq("studio_id", studioId).eq("appointment_id", appointmentId).maybeSingle();
+    const found = error ? null : data?.insurance_cases as { copay_minor: number | null } | { copay_minor: number | null }[] | null | undefined;
+    return { copayCents: (Array.isArray(found) ? found[0] : found)?.copay_minor ?? null };
+  } catch {
+    return null;
+  }
+}
+
 export async function visitIsBilled(studioId: string, appointmentId: string): Promise<boolean> {
   try {
     const r = await (await createClient()).from("visit_bills").select("id").eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).limit(1);
