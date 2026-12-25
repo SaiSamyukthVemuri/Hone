@@ -115,10 +115,10 @@ describe("owner-written free text on money records stays private", () => {
     for (const cols of selects) expect(cols).not.toMatch(FREE_TEXT);
   });
 
-  it("Books' price reader selects only the bill's amounts, after the owner check", () => {
+  it("Books' price reader selects only the bill's amounts and its link to the first payment, after the owner check", () => {
     const prices = read("lib/practice-finance/service-book-read.ts");
     const reads = [...prices.matchAll(/from\("(payment_refunds|visit_external_payments|visit_bills)"\)\s*\.select\("([^"]*)"\)/g)].map((m) => [m[1], m[2]]);
-    expect(reads).toEqual([["visit_bills", "appointment_id, currency, total_cents, tax_cents"]]);
+    expect(reads).toEqual([["visit_bills", "appointment_id, currency, total_cents, tax_cents, opening_settlement_id"]]);
     expect(prices.indexOf('who.practitioner.role !== "owner"')).toBeGreaterThan(-1);
     expect(prices.indexOf('who.practitioner.role !== "owner"')).toBeLessThan(prices.indexOf("createClient())"));
   });
