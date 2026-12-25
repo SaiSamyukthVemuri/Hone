@@ -45,6 +45,10 @@ export type Book = {
   unread: string[];
 };
 
+export const notCompared = (book: Pick<Book, "mode" | "compared">) => book.mode !== "sample" && (book.compared.state === "never" || book.compared.state === "failed");
+// Constraint: an empty history that was never compared with Stripe does not say who pays. Never count it.
+export const historyUnknown = (book: Pick<Book, "mode" | "compared" | "changes" | "unread">) => book.unread.includes("subscriptions") || (notCompared(book) && book.changes.length === 0);
+
 export type Figure = { state: "value"; amount: number } | { state: "incomplete"; amount: number; missing: number } | { state: "failed" };
 export const amountOf = (f: Figure): number | null => (f.state === "failed" ? null : f.amount);
 
@@ -203,7 +207,7 @@ export const taxOffInvoices = (book: Pick<Book, "entries">) => book.entries.filt
 const ACTIVE_DAYS = 30;
 export type Users = { total: number; active: number; roles: Record<StudioRole, number> };
 export function usersOf(book: Book, eligible: readonly SubscriptionRow[], role: StudioRole | null = null): Users | null {
-  if (!book.people) return null;
+  if (!book.people || historyUnknown(book)) return null;
   const studios = new Set(eligible.map((r) => r.studio.id));
   const since = Date.parse(book.now) - ACTIVE_DAYS * 86_400_000;
   const rank: Record<StudioRole, number> = { owner: 0, practitioner: 1, receptionist: 2 };

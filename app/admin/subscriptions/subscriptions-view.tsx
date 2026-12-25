@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { AdminHeader, actionClass, Card, Meaning, NUM, Pager, PARTS, SearchBox, ShareBar, StatStrip, Swatch, TABLE, Tabs, Tag, TD, TH } from "@/components/admin/kit";
-import { BookState, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
+import { AdminHeader, actionClass, Card, Meaning, NUM, Pager, PARTS, SearchBox, ShareBar, StatStrip, Swatch, TABLE, Tabs, Tag, TD, TH, type InkTone } from "@/components/admin/kit";
+import { BookState, Compared, historyNote, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
-import { eligibleOf, movementOf, recurringOf, standingAt, subscriptionRows, SUBSCRIPTION_GROUPS, type Book, type Rate, type SubscriptionGroup } from "@/lib/admin/business/definitions";
+import { eligibleOf, historyUnknown, movementOf, recurringOf, standingAt, subscriptionRows, SUBSCRIPTION_GROUPS, type Book, type Rate, type SubscriptionGroup } from "@/lib/admin/business/definitions";
 import { countText, moneyText, percentText } from "@/lib/admin/business/format";
 import { dayOf, endOfDay, filterQuery, fullDay, shortDay, shortMonth, type Filters } from "@/lib/admin/business/period";
 import { GROUP_NAME, monthlyOf, nextDate, planName, renewalOf, subscriptionList, type SubscriptionQuery } from "@/lib/admin/business/subscription-list";
@@ -25,8 +25,8 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
   const move = movementOf(book, period);
   const { rows, counts } = subscriptionList(book, at, query);
   const sample = book.mode === "sample";
-  const failed = book.unread.includes("subscriptions");
-  const unknown = failed || (!sample && book.changes.length === 0 && (book.compared.state === "never" || book.compared.state === "failed"));
+  const unknown = historyUnknown(book);
+  const noted = (note: string, tone: InkTone = "muted") => (unknown ? { note: historyNote(book) } : { note, tone });
   const count = (n: number, sign = "") => (unknown ? "Unknown" : sign + n);
   const show = query.show === "paying" ? undefined : query.show;
   const href = (over: Record<string, string | undefined>) => "/admin/subscriptions" + filterQuery(filters, { show, q: query.q || undefined, ...over }) + "#studios";
@@ -46,14 +46,14 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
   ];
   return (
     <>
-      <AdminHeader title="Subscriptions" facts={[fullDay(period.to), currency, countText(eligibleOf(subscriptionRows(book, at)).length, "studio"), ...(MODE_FACT[book.mode] ? [MODE_FACT[book.mode]] : [])]}
+      <AdminHeader title="Subscriptions" facts={[fullDay(period.to), currency, ...(unknown ? [] : [countText(eligibleOf(subscriptionRows(book, at)).length, "studio")]), ...(MODE_FACT[book.mode] ? [MODE_FACT[book.mode]] : [])]}
         actions={<>{controls}<Link href={"/admin/revenue" + filterQuery(filters, { source: "subscription" }) + "#transactions"} className={actionClass()}>View billing history</Link></>} />
       <BookState book={book} sampleMissing={sampleMissing} compare={compare} loadSample={loadSample} />
       <StatStrip stats={[
-        { label: "Recurring per month", value: unknown ? "Unknown" : moneyValue(recurring.figure, book), ...noteOf(recurring.figure, countText(recurring.paying, "paying studio"), "good") },
-        { label: "Auto-renewing", value: count(recurring.renewing), note: recurring.paying === 0 ? "No paying studios" : `${Math.round((recurring.renewing / recurring.paying) * 100)}% of paying studios`, tone: recurring.paying > 0 ? "good" : "muted" },
-        { label: "Scheduled to end", value: count(recurring.ending), note: recurring.ending > 0 ? "Still active" : "None", tone: recurring.ending > 0 ? "warn" : "muted" },
-        { label: period.from.slice(0, 7) === period.to.slice(0, 7) ? "Cancelled in " + shortMonth(period.to) : "Cancelled", value: count(move.lost.length), note: move.churn === null ? "No studio paid at the start" : percentText(move.churn) + " paid studio churn" },
+        { label: "Recurring per month", value: unknown ? "Unknown" : moneyValue(recurring.figure, book), ...noteOf(recurring.figure, book, countText(recurring.paying, "paying studio"), "good") },
+        { label: "Auto-renewing", value: count(recurring.renewing), ...noted(recurring.paying === 0 ? "No paying studios" : `${Math.round((recurring.renewing / recurring.paying) * 100)}% of paying studios`, recurring.paying > 0 ? "good" : "muted") },
+        { label: "Scheduled to end", value: count(recurring.ending), ...noted(recurring.ending > 0 ? "Still active" : "None", recurring.ending > 0 ? "warn" : "muted") },
+        { label: period.from.slice(0, 7) === period.to.slice(0, 7) ? "Cancelled in " + shortMonth(period.to) : "Cancelled", value: count(move.lost.length), ...noted(move.churn === null ? "No studio paid at the start" : percentText(move.churn) + " paid studio churn") },
       ]} />
       <div className="mt-[1.375rem] grid gap-4 lg:grid-cols-[minmax(0,660fr)_minmax(0,397fr)]">
         <Card title="Paying studios by rate" className="pb-3.5">
@@ -86,7 +86,7 @@ export function SubscriptionsView({ book, sampleMissing, filters, query, control
           <Tabs label="Kinds of access" tabs={MAIN.map(tab)} more={<MoreGroups tabs={extra.map(tab)} />} />
           <SearchBox action="/admin/subscriptions#studios" value={query.q} placeholder="Find a studio" className="mb-2 w-full sm:w-[17.125rem]" kept={Object.fromEntries(new URLSearchParams(filterQuery(filters, { show })))} />
         </div>
-        {rows.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{failed ? "The subscriptions could not be read." : query.q ? "No studio here has this name." : `No studios under ${GROUP_NAME[query.show]}.`}</p> : (
+        {rows.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{query.q ? "No studio here has this name." : unknown && query.show !== "free" ? `Unknown. ${historyNote(book)}.` : `No studios under ${GROUP_NAME[query.show]}.`}</p> : (
           <div className="overflow-x-auto">
             <table className={cx(TABLE, "min-w-[44rem] [&_thead_th]:pt-[1.1875rem]")}>
               <thead><tr><th scope="col" className={TH}>Studio</th><th scope="col" className={TH}>Plan</th><th scope="col" className={cx(TH, "text-right")}>Monthly</th><th scope="col" className={cx(TH, "pl-[3.9375rem]")}>Renewal</th><th scope="col" className={TH}>Next date</th>{sample ? null : <th scope="col" className={TH}>Stripe</th>}</tr></thead>

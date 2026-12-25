@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AdminHeader, actionClass, Card, Meaning, PARTS, ShareBar, StatStrip, Swatch, Tag } from "@/components/admin/kit";
-import { BookState, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, MODE_FACT, moneyValue, NOT_COMPARED, noteOf } from "@/components/admin/book-state";
 import { PlaceFilter } from "@/components/admin/place-filter";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
-import { taxOf, type Book, type TaxPlace } from "@/lib/admin/business/definitions";
+import { notCompared, taxOf, type Book, type TaxPlace } from "@/lib/admin/business/definitions";
 import { countText, moneyText } from "@/lib/admin/business/format";
 import { dayOf, filterQuery, longRange, shortDay, type Filters } from "@/lib/admin/business/period";
 import { placeChoices, placeName, REGISTRATION_PLACES } from "@/lib/admin/business/places";
@@ -23,6 +23,8 @@ export function TaxesView({ book, sampleMissing, filters, place, registration, r
   const tax = taxOf(book, period, currency, here?.key ?? null);
   const own = { place: here?.key };
   const open = reviews.invoices && openInvoices(reviews.invoices).length;
+  // Constraint: tax being off is learned from Stripe, so an empty list proves nothing before the comparison.
+  const cleared = open === 0 && !notCompared(book);
   const total = tax.places.reduce((sum, p) => sum + Math.max(0, p.net), 0);
   const first = [registration, "CA"].find((key) => REGISTRATION_PLACES.some((p) => p.key === key))!;
   const row = (p: TaxPlace, i: number) => (
@@ -39,15 +41,15 @@ export function TaxesView({ book, sampleMissing, filters, place, registration, r
         actions={<>{controls}<a href={"/admin/taxes/export.csv" + filterQuery(filters, own)} className={actionClass()}>Export tax summary</a></>} />
       <BookState book={book} sampleMissing={sampleMissing} compare={compare} loadSample={loadSample} />
       <StatStrip stats={[
-        { label: "Tax collected", value: moneyValue(tax.collected, book), ...noteOf(tax.collected, "Paid invoices") },
-        { label: "Refunded", value: moneyValue(tax.refunded, book), ...noteOf(tax.refunded, "Tax credits issued") },
-        { label: "Net collected", value: moneyValue(tax.net, book), ...noteOf(tax.net, "After refunds", "good") },
+        { label: "Tax collected", value: moneyValue(tax.collected, book), ...noteOf(tax.collected, book, "Paid invoices") },
+        { label: "Refunded", value: moneyValue(tax.refunded, book), ...noteOf(tax.refunded, book, "Tax credits issued") },
+        { label: "Net collected", value: moneyValue(tax.net, book), ...noteOf(tax.net, book, "After refunds", "good") },
         { label: "Remitted", value: "—", note: "No filing data" },
       ]} />
       <div className="mt-[1.4375rem] grid gap-5 lg:grid-cols-[minmax(0,595fr)_minmax(0,460fr)]">
         <div className="flex min-w-0 flex-col">
           <Card title="Net tax by jurisdiction" action={<PlaceFilter places={choices} here={here} />} className="flex flex-1 flex-col pb-7 pt-[1rem]">
-            {tax.places.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{tax.net.state === "failed" ? "Could not be read." : `No tax was collected in ${here ? here.name + " in " : ""}this period in ${currency}.`}</p> : (
+            {tax.places.length === 0 ? <p className="py-6 text-[0.9375rem] text-fg-muted">{tax.net.state === "failed" ? "Could not be read." : !canDraw(tax.net, book) ? `Unknown. ${NOT_COMPARED}.` : `No tax was collected in ${here ? here.name + " in " : ""}this period in ${currency}.`}</p> : (
               <>
                 <div className="pb-4 pt-[1.6875rem]"><ShareBar label={tax.places.map((p) => `${placeName(p.place)}: ${moneyText(p.net)}`).join(", ")} parts={tax.places.map((p, i) => ({ key: p.place, value: p.net, color: PARTS[i % PARTS.length]! }))} /></div>
                 <ul>{tax.places.slice(0, PLACES_SHOWN).map(row)}</ul>
@@ -58,9 +60,9 @@ export function TaxesView({ book, sampleMissing, filters, place, registration, r
             <section aria-labelledby="invoices-title" className="mt-auto pt-8">
               <div className="flex items-center justify-between gap-4 pr-2.5">
                 <h2 id="invoices-title" className="text-[1.3125rem] font-bold leading-8 tracking-[-0.01em]">Invoices to review</h2>
-                {open === null ? <Tag tone="danger">Could not be read</Tag> : open > 0 ? <Tag tone="warning">{open} open</Tag> : <Tag tone="success">None open</Tag>}
+                {open === null ? <Tag tone="danger">Could not be read</Tag> : open > 0 ? <Tag tone="warning">{open} open</Tag> : cleared ? <Tag tone="success">None open</Tag> : <Tag tone="neutral">Unknown</Tag>}
               </div>
-              <p className="mt-4 max-w-[21.5rem] text-base leading-[1.5625rem]">{open === 0 ? "Every invoice that was paid without tax has been reviewed." : "Tax was off when these invoices were paid. Check whether any need a correction."}</p>
+              <p className="mt-4 max-w-[21.5rem] text-base leading-[1.5625rem]">{cleared ? "Every invoice that was paid without tax has been reviewed." : open === 0 ? "Compare with Stripe first. Then Hone can say whether an invoice was paid without tax." : "Tax was off when these invoices were paid. Check whether any need a correction."}</p>
               <Link href="/admin/taxes/invoices" className={cx(actionClass(open === 0 ? "light" : "dark"), "mt-[3.875rem]")}>{open ? `Review ${countText(open, "invoice")}` : "See all reviews"}</Link>
             </section>
           </Card>

@@ -1,13 +1,13 @@
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { AdminHeader, actionClass, ArrowLink, Meaning, NUM, Pager, SearchBox, SectionHead, StatStrip, TABLE, TD, TH } from "@/components/admin/kit";
-import { BookState, canDraw, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_COMPARED, noteOf } from "@/components/admin/book-state";
 import { SourceBreakdown, type SourceBar } from "@/components/admin/charts";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 import { addDays } from "@/lib/booking/tz";
-import { amountOf, changeOf, costsOf, recurringOf, revenueOf, signedNet, signedTax, standingAt, type Book, type Figure } from "@/lib/admin/business/definitions";
+import { amountOf, changeOf, costsOf, historyUnknown, notCompared, recurringOf, revenueOf, signedNet, signedTax, standingAt, type Book, type Figure } from "@/lib/admin/business/definitions";
 import type { CardVolume } from "@/lib/admin/business/card-volume";
-import { countText, figureText, moneyText } from "@/lib/admin/business/format";
+import { countText, moneyText } from "@/lib/admin/business/format";
 import { bucketsOf, dayOf, daysIn, endOfDay, filterQuery, longRange, shortDay, shortRange, startOfDay, VIEWS, type Filters, type View } from "@/lib/admin/business/period";
 import { findTransactions, kindName, PAGE_ROWS, revenueByStudio, SOURCES, WAYS, type Transaction, type TransactionQuery } from "@/lib/admin/business/transactions";
 import { stripePage } from "@/lib/admin/stripe-page";
@@ -54,6 +54,8 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
   const recurringBefore = amountOf(recurringOf(book, standingAt(book, startOfDay(period.from)), currency).figure);
   const cost = costsOf(book, period, currency);
   const failed = revenue.total.net.state === "failed";
+  const netKnown = canDraw(revenue.total.net, book);
+  const unknown = historyUnknown(book);
   const lines = [["Subscriptions", revenue.subscription], ["Platform fees", revenue.fees], ["Total", revenue.total]] as const;
   return (
     <>
@@ -61,10 +63,10 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
         actions={<>{controls}<a href={"/admin/revenue/export.csv" + filterQuery(filters, own)} className={actionClass()}>Export transactions</a></>} />
       <BookState book={book} sampleMissing={sampleMissing} compare={compare} loadSample={loadSample} />
       <StatStrip stats={[
-        { label: "Hone revenue", value: moneyValue(revenue.total.net, book), ...noteOf(revenue.total.net, "After refunds and reversals", "good") },
-        { label: "Subscriptions", value: moneyValue(revenue.subscription.net, book), ...noteOf(revenue.subscription.net, share(revenue.subscription.net)) },
-        { label: "Platform fees", value: moneyValue(revenue.fees.net, book), ...noteOf(revenue.fees.net, share(revenue.fees.net)) },
-        { label: "Refunds & reversals", value: moneyValue(revenue.total.returned, book, (f) => (f.state === "failed" ? "Unknown" : moneyText(-f.amount))), ...noteOf(revenue.total.returned, "Already deducted", "warn") },
+        { label: "Hone revenue", value: moneyValue(revenue.total.net, book), ...noteOf(revenue.total.net, book, "After refunds and reversals", "good") },
+        { label: "Subscriptions", value: moneyValue(revenue.subscription.net, book), ...noteOf(revenue.subscription.net, book, share(revenue.subscription.net)) },
+        { label: "Platform fees", value: moneyValue(revenue.fees.net, book), ...noteOf(revenue.fees.net, book, share(revenue.fees.net)) },
+        { label: "Refunds & reversals", value: moneyValue(revenue.total.returned, book, (f) => (f.state === "failed" ? "Unknown" : moneyText(-f.amount))), ...noteOf(revenue.total.returned, book, "Already deducted", "warn") },
       ]} />
       {!canDraw(revenue.total.net, book) ? null : <SourceBreakdown key={view + period.from + period.to + currency} bars={barsOf(book, filters, view)} controls={
         <nav aria-label="Chart steps" className="flex gap-1 text-[0.8125rem]">{VIEWS.map((v) => <Link key={v} href={href({ view: v === "period" ? undefined : v }, "")} scroll={false} aria-current={v === view ? "true" : undefined} className={cx("inline-flex min-h-[44px] items-center rounded px-2.5 sm:min-h-7", FOCUS_RING, v === view ? "bg-surface-sunken font-bold" : "text-fg-muted hover:text-fg")}>{VIEW_NAME[v]}</Link>)}</nav>} />}
@@ -80,8 +82,8 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
                 return (
                   <tr key={name}>
                     <th scope="row" className={cx(cell, "text-left", total ? "font-bold" : "font-normal")}>{name}</th>
-                    {[line.collected, line.returned].map((figure, i) => <td key={i} className={cx(cell, NUM)}>{figureText(figure)}</td>)}
-                    <td className={cx(cell, NUM, total && "text-success-fg")}>{figureText(line.net)}</td>
+                    {[line.collected, line.returned].map((figure, i) => <td key={i} className={cx(cell, NUM)}>{moneyValue(figure, book)}</td>)}
+                    <td className={cx(cell, NUM, total && "text-success-fg")}>{moneyValue(line.net, book)}</td>
                   </tr>
                 );
               })}
@@ -91,10 +93,10 @@ export function RevenueView({ book, sampleMissing, filters, view, query, control
       </section>
       <dl className="mt-6 grid gap-x-8 gap-y-4 border-t border-line pt-5 text-[0.9375rem] sm:grid-cols-2 xl:grid-cols-4">
         {([
-          ["Revenue per paying studio", failed || recurring.paying === 0 ? "Unknown" : moneyText(Math.round(net / recurring.paying)), `${recurring.paying} paying on ${shortDay(period.to)}`],
-          ["Recurring growth", recurring.figure.state === "failed" || recurringBefore === null ? "Unknown" : moneyText(recurring.figure.amount - recurringBefore, { sign: true }), "Monthly recurring, start to end of the period"],
-          ["Stripe fees on subscriptions", cost === null ? "Not recorded" : moneyText(cost), cost === null ? `Stripe reported none in ${currency}` : "What Stripe kept, not deducted above"],
-          ["Left after Stripe fees", cost === null || failed ? "Unknown" : moneyText(net - cost), "Before Hone's other costs"],
+          ["Revenue per paying studio", !netKnown || unknown || recurring.paying === 0 ? "Unknown" : moneyText(Math.round(net / recurring.paying)), unknown ? historyNote(book) : `${recurring.paying} paying on ${shortDay(period.to)}`],
+          ["Recurring growth", unknown || recurring.figure.state === "failed" || recurringBefore === null ? "Unknown" : moneyText(recurring.figure.amount - recurringBefore, { sign: true }), "Monthly recurring, start to end of the period"],
+          ["Stripe fees on subscriptions", cost !== null ? moneyText(cost) : notCompared(book) ? "Unknown" : "Not recorded", cost === null ? notCompared(book) ? NOT_COMPARED : `Stripe reported none in ${currency}` : "What Stripe kept, not deducted above"],
+          ["Left after Stripe fees", cost === null || !netKnown ? "Unknown" : moneyText(net - cost), "Before Hone's other costs"],
         ] as const).map(([name, value, note]) => <div key={name}><dt className="font-bold text-fg-muted">{name}</dt><dd className="m-0"><span className="block text-xl font-bold leading-8">{value}</span><span className="text-[0.8125rem] text-fg-muted">{note}</span></dd></div>)}
       </dl>
       <Transactions list={list} all={everything.length} query={query} filters={filters} view={shownView} href={href} book={book} failed={failed} />
@@ -129,14 +131,14 @@ function Transactions({ list, all, query, filters, view, href, book, failed }: {
     { name: WAYS.back, over: { source: undefined, way: "back" }, here: query.way === "back" }];
   return (
     <section className="mt-8" aria-labelledby="transactions">
-      <SectionHead id="transactions" title="Transactions" action={<span className="text-sm text-fg-muted">{list.length === all ? all : `${list.length} of ${all}`}</span>} />
+      <SectionHead id="transactions" title="Transactions" action={<span className="text-sm text-fg-muted">{failed || (all === 0 && notCompared(book)) ? "Unknown" : list.length === all ? all : `${list.length} of ${all}`}</span>} />
       <div className="flex flex-wrap items-center justify-between gap-4 py-3">
         <nav aria-label="Filter transactions" className="flex flex-wrap gap-1 text-sm">
           {choices.map((c) => <Link key={c.name} href={href({ ...c.over, page: undefined })} aria-current={c.here ? "true" : undefined} className={cx("inline-flex min-h-[44px] items-center rounded-md px-3 sm:min-h-9", FOCUS_RING, c.here ? "bg-surface-sunken font-bold" : "text-fg-muted hover:text-fg")}>{c.name}</Link>)}
         </nav>
         <SearchBox action="/admin/revenue#transactions" value={query.q} placeholder="Find a studio or invoice" kept={kept} className="w-full sm:w-[17.125rem]" />
       </div>
-      {failed ? <p className="border-t border-line py-5 text-fg-muted">The transactions could not be read.</p> : list.length === 0 ? <p className="border-t border-line py-5 text-fg-muted">{all === 0 ? "No transactions in this period and currency." : "Nothing fits this search."}</p> : (
+      {failed ? <p className="border-t border-line py-5 text-fg-muted">The transactions could not be read.</p> : list.length === 0 ? <p className="border-t border-line py-5 text-fg-muted">{all === 0 ? notCompared(book) ? `Unknown. ${NOT_COMPARED}.` : "No transactions in this period and currency." : "Nothing fits this search."}</p> : (
         <div role="region" aria-label="Transactions table" tabIndex={0} className={cx("overflow-x-auto border-t border-line", FOCUS_RING)}>
           <table className={TABLE}>
             <thead><tr>{["Date", "Studio", "Type"].map((h) => <th key={h} scope="col" className={TH}>{h}</th>)}{["Total with tax", "Tax", "Hone revenue"].map((h) => <th key={h} scope="col" className={cx(TH, "text-right")}>{h}</th>)}<th scope="col" className={TH}>Record</th></tr></thead>

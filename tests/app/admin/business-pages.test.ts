@@ -67,6 +67,24 @@ describe.each(Object.keys(pages) as (keyof typeof pages)[])("%s", (name) => {
   });
 });
 
+describe.each(["never", "failed"] as const)("sample off, comparison with Stripe: %s, and nothing recorded", (state) => {
+  const said: Record<keyof typeof pages, string[]> = {
+    revenue: ["No transactions in this period", "No net collections", "0 paying on", "$0"], subscriptions: ["0 paying", "No paying studios", "None", "No studio paid at the start", "No studios under", "0 joined", "0 studios"],
+    taxes: ["No tax was collected", "None open", "has been reviewed", "$0"], users: ["0 studios", "No studios here", "0 active"],
+  };
+  const empty = (compared: Book["compared"]) => Object.assign(H, { book: live({ entries: [], changes: [], costs: [], studios: [], compared }), sample: null, reviews: { invoices: [], registrations: [], sample: false }, answers: { hone_studio_card_volume: [{ currency: "USD", payments: 1, cents: 100, studios: 1 }] } });
+  it.each(Object.keys(pages) as (keyof typeof pages)[])("%s says unknown, never zero and never done", async (name) => {
+    empty({ state, at: null, coversFrom: null });
+    const { text } = await show(name);
+    expect(text).toContain("Not compared with Stripe yet");
+    for (const part of said[name]) expect(text, part).not.toContain(part);
+    empty({ state: "ok", at: "2026-12-24T12:00:00.000Z", coversFrom: null });
+    const after = await show(name);
+    expect(after.text).not.toContain("Not compared with Stripe yet");
+    expect(said[name].some((part) => after.text.includes(part))).toBe(true);
+  });
+});
+
 describe("Revenue", () => {
   it("shows the approved figures and says what is left out", async () => {
     has((await show("revenue")).text, ["$5,080", "$4,320", "85% of net collections", "$760", "15% of net collections", "$100", "Already deducted", "$1,550", "Last six days", "+13.1%", "−$80", "−$20", "The payment itself belongs to the studio and is never counted as revenue."]);

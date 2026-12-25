@@ -39,8 +39,15 @@ describe("Overview", () => {
     const html = text({ book: { ...book, mode: "live", entries: [], compared: { state: "failed", at: "2026-12-01T12:00:00.000Z", coversFrom: null } } });
     expect(html).toContain("Hone could not read everything from Stripe");
     expect(html).toContain("The figures are complete up to");
-    expect(html).toContain("Unknown collected, Unknown refunded");
+    expect(html).not.toContain("over last period");
     expect(html).not.toMatch(/>\$0(\.00)?</);
+  });
+  it.each(["never", "failed"] as const)("sample off, comparison %s and nothing recorded: no count and no zero", (state) => {
+    const html = text({ book: { ...book, mode: "live", entries: [], changes: [], compared: { state, at: null, coversFrom: null } } });
+    for (const part of ["paying studios of", "0 paying", "None yet", "No studio was paying", "Auto-renew", "active in 30 days"]) expect(html, part).not.toContain(part);
+    expect(html).not.toMatch(/>\$?0(\.00)?</);
+    expect(html.match(/>Unknown</g)).toHaveLength(4);
+    expect(html).toContain("Unknown. Not compared with Stripe yet.");
   });
   it("a verified zero is a zero, and a quiet day says so", () => {
     const html = text({ book: { ...book, mode: "live", entries: [] } });

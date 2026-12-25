@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { FormattedDateTime } from "@/components/formatted-date-time";
-import type { Book, Figure } from "@/lib/admin/business/definitions";
+import { historyUnknown, notCompared, type Book, type Figure } from "@/lib/admin/business/definitions";
 import { countText, figureText } from "@/lib/admin/business/format";
 import { REPORT_TIME_ZONE } from "@/lib/admin/business/period";
 import { Notice, type InkTone } from "./kit";
@@ -25,12 +25,15 @@ export function Compared({ book, compare }: { book: Book; compare: ReactNode }) 
   return <div className="flex flex-wrap items-center gap-x-4 gap-y-2 pb-3"><p>Compared with Stripe <FormattedDateTime iso={book.compared.at} timeZone={REPORT_TIME_ZONE} />.</p>{compare}</div>;
 }
 
-const known = (figure: Figure, book: Book) => !((book.compared.state === "never" || book.compared.state === "failed") && figure.state !== "failed" && figure.amount === 0);
+const known = (figure: Figure, book: Book) => !(notCompared(book) && figure.state !== "failed" && figure.amount === 0);
+export const NOT_COMPARED = "Not compared with Stripe yet";
+export const historyNote = (book: Book) => (book.unread.includes("subscriptions") ? "Could not be read" : NOT_COMPARED);
+export const usersNote = (book: Book): { note: string; tone: InkTone } => (book.people && historyUnknown(book) && !book.unread.includes("subscriptions") ? { note: NOT_COMPARED, tone: "muted" } : { note: "Could not be read", tone: "bad" });
 export const canDraw = (figure: Figure, book: Book) => figure.state !== "failed" && known(figure, book);
 export const moneyValue = (figure: Figure, book: Book, text: (f: Figure) => string = figureText) => (known(figure, book) ? text(figure) : "Unknown");
-export function noteOf(figure: Figure, note: string, tone: InkTone = "muted"): { note: string; tone: InkTone } {
+export function noteOf(figure: Figure, book: Book, note: string, tone: InkTone = "muted"): { note: string; tone: InkTone } {
   if (figure.state === "failed") return { note: "Could not be read", tone: "bad" };
   if (figure.state === "incomplete") return { note: `${countText(figure.missing, "record")} not complete`, tone: "warn" };
-  return { note, tone };
+  return known(figure, book) ? { note, tone } : { note: NOT_COMPARED, tone: "muted" };
 }
 export const MODE_FACT: Record<Book["mode"], string | null> = { live: null, test: "Stripe test money", sample: null };

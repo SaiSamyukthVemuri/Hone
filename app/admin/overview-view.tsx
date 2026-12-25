@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { AdminHeader, ArrowLink, Card, Meaning, SectionHead, StatStrip, Swatch, Tag } from "@/components/admin/kit";
-import { BookState, canDraw, Compared, MODE_FACT, moneyValue, noteOf } from "@/components/admin/book-state";
+import { BookState, canDraw, Compared, historyNote, MODE_FACT, moneyValue, NOT_COMPARED, noteOf, usersNote } from "@/components/admin/book-state";
 import { Ring, RunningChart, type RunningPoint } from "@/components/admin/charts";
 import type { AttentionRow } from "@/lib/admin/issues";
 import { addDays } from "@/lib/booking/tz";
-import { amountOf, changeOf, eligibleOf, movementOf, recurringOf, revenueOf, runningRevenue, signedTax, standingAt, subscriptionRows, taxOf, usersOf, type Book } from "@/lib/admin/business/definitions";
+import { amountOf, changeOf, eligibleOf, historyUnknown, movementOf, recurringOf, revenueOf, runningRevenue, signedTax, standingAt, subscriptionRows, taxOf, usersOf, type Book } from "@/lib/admin/business/definitions";
 import { countText, moneyText, percentText } from "@/lib/admin/business/format";
 import { dayOf, endOfDay, filterQuery, longRange, monthName, shortDay, shortRange, type Filters } from "@/lib/admin/business/period";
 
@@ -35,28 +35,28 @@ export function OverviewView({ book, sampleMissing, filters, attention, unreadAt
   const trendFrom = addDays(period.to, 1 - TREND_DAYS);
   const trend = Array.from({ length: TREND_DAYS }, (_, i) => addDays(trendFrom, i));
   const joined = (book.people ?? []).filter((p) => eligible.some((r) => r.studio.id === p.studioId)).map((p) => dayOf(p.joinedAt));
-  const failed = book.unread.includes("subscriptions");
+  const unknown = historyUnknown(book);
   return (
     <>
       <AdminHeader title="Overview" facts={[longRange(period), currency, `Compared with ${longRange(period.before, period.before.from.slice(0, 4) !== period.from.slice(0, 4))}`, ...(MODE_FACT[book.mode] ? [MODE_FACT[book.mode]] : [])]} actions={controls} />
       <BookState book={book} sampleMissing={sampleMissing} compare={compare} loadSample={loadSample} />
       <StatStrip stats={[
-        { label: "Hone revenue", href: "/admin/revenue" + query, value: moneyValue(revenue, book), trend: { values: now, color: "blue", label: "Revenue, day by day" },
-          ...noteOf(revenue, change === null ? "Nothing to compare with before" : `${percentText(change, true)} over last period`, change === null ? "muted" : change >= 0 ? "good" : "bad") },
-        { label: "Monthly recurring", href: "/admin/subscriptions" + query, value: moneyValue(recurring.figure, book), trend: { values: trend.map((day) => amountOf(recurringOf(book, standingAt(book, endOfDay(day)), currency).figure) ?? 0), color: "green", label: "Monthly recurring in the last 24 days" },
-          ...noteOf(recurring.figure, `${countText(recurring.paying, "paying studio")} of ${eligible.length}`, "good") },
-        { label: "Net tax collected", href: "/admin/taxes" + query, value: moneyValue(tax.net, book), trend: { values: runningRevenue(book, period, currency, (e) => (e.source === "subscription" ? signedTax(e) : 0)), color: "brown", label: "Net tax, day by day" },
-          ...noteOf(tax.net, `${moneyValue(tax.collected, book)} collected, ${moneyValue(tax.refunded, book)} refunded`) },
+        { label: "Hone revenue", href: "/admin/revenue" + query, value: moneyValue(revenue, book), trend: canDraw(revenue, book) ? { values: now, color: "blue", label: "Revenue, day by day" } : undefined,
+          ...noteOf(revenue, book, change === null ? "Nothing to compare with before" : `${percentText(change, true)} over last period`, change === null ? "muted" : change >= 0 ? "good" : "bad") },
+        { label: "Monthly recurring", href: "/admin/subscriptions" + query, value: moneyValue(recurring.figure, book), trend: !canDraw(recurring.figure, book) ? undefined : { values: trend.map((day) => amountOf(recurringOf(book, standingAt(book, endOfDay(day)), currency).figure) ?? 0), color: "green", label: "Monthly recurring in the last 24 days" },
+          ...noteOf(recurring.figure, book, `${countText(recurring.paying, "paying studio")} of ${eligible.length}`, "good") },
+        { label: "Net tax collected", href: "/admin/taxes" + query, value: moneyValue(tax.net, book), trend: !canDraw(tax.net, book) ? undefined : { values: runningRevenue(book, period, currency, (e) => (e.source === "subscription" ? signedTax(e) : 0)), color: "brown", label: "Net tax, day by day" },
+          ...noteOf(tax.net, book, `${moneyValue(tax.collected, book)} collected, ${moneyValue(tax.refunded, book)} refunded`) },
         { label: "Studio users", href: "/admin/users", value: users ? String(users.total) : "Unknown", trend: users ? { values: trend.map((day) => joined.filter((d) => d <= day).length), color: "blue", label: "Users by the day they joined, last 24 days" } : undefined,
-          note: users ? `${users.active} active in 30 days` : "Could not be read", tone: users ? "good" : "bad" },
+          ...(users ? { note: `${users.active} active in 30 days`, tone: "good" as const } : usersNote(book)) },
       ]} />
       <div className="mt-[1.375rem] grid gap-[1.1875rem] lg:grid-cols-[minmax(0,655fr)_minmax(0,400fr)]">
         <Card title={period.to === dayOf(book.now) ? "Revenue to date" : "Revenue"} action={<ArrowLink href={"/admin/revenue" + query}>Breakdown</ArrowLink>}>
           {canDraw(revenue, book) ? <RunningChart points={points(period.from, now, then)} name={names[0]!} beforeName={names[1]!}
-            label={`Revenue adds up to ${moneyText(now.at(-1)!)} in ${shortRange(period)}, and to ${moneyText(then.at(-1)!)} in ${shortRange(period.before)}. Use the arrow keys to read each day.`} /> : <p className="py-10 text-sm text-fg-muted">Unknown until the money could be read.</p>}
+            label={`Revenue adds up to ${moneyText(now.at(-1)!)} in ${shortRange(period)}, and to ${moneyText(then.at(-1)!)} in ${shortRange(period.before)}. Use the arrow keys to read each day.`} /> : <p className="py-10 text-sm text-fg-muted">{revenue.state === "failed" ? "Unknown until the money could be read." : `Unknown. ${NOT_COMPARED}.`}</p>}
         </Card>
         <Card title="Subscriptions" action={<ArrowLink href={"/admin/subscriptions" + query}>Details</ArrowLink>} className="flex flex-col">
-          {failed ? <p className="py-10 text-sm text-fg-muted">The subscriptions could not be read.</p> : (
+          {unknown ? <p className="py-10 text-sm text-fg-muted">Unknown. {historyNote(book)}.</p> : (
             <>
               <div className="flex flex-1 items-center gap-7 py-[1.1875rem] pl-2">
                 <Ring parts={[{ key: "renew", label: "Auto-renew", value: recurring.renewing, color: "green" }, { key: "end", label: "Ending", value: recurring.ending, color: "orange" }]} total={recurring.paying} unit="paying" />
