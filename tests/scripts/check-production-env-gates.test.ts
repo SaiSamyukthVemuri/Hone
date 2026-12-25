@@ -949,14 +949,16 @@ describe("HON-93: the shared notification number's allowlist must be set and wel
 
 describe("the day the shared number's older rules end", () => {
   const withDay = (day?: string) => run({ ...PRODUCTION_BASELINE, ...(day === undefined ? {} : { HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: day }) });
-  const FIRST = existingAccountsDay()!;
-  const DAY_BEFORE = new Date(Date.parse(FIRST) - 86_400_000).toISOString().slice(0, 10);
-  it.each([undefined, "", FIRST, "2048-02-29"])("PASSES with %s", (day) => {
+  const FIRST = existingAccountsDay();
+  const LATER = "2048-02-29";
+  const DAY_BEFORE = FIRST && new Date(Date.parse(FIRST) - 86_400_000).toISOString().slice(0, 10);
+  it.each([undefined, "", ...(FIRST ? [FIRST, LATER] : [])])("PASSES with %s", (day) => {
     const r = withDay(day);
     expect(r.status, r.stdout + r.stderr).toBe(0);
     expect(r.stdout).toMatch(day ? /^PASS shared-sms-number-hold-env: .* is a usable day/m : /^PASS shared-sms-number-hold-env: .* is unset, so today's rules .* stay on/m);
   });
-  it.each([DAY_BEFORE, POLICY_PUBLISHED_ON, "24/01/2027", "2027-02-30", "2027-1-24", "soon"])("FAILS with %s", (day) => {
+  // Constraint: while the Terms are a draft there is no first day, so every set day is refused.
+  it.each([DAY_BEFORE ?? LATER, POLICY_PUBLISHED_ON, "24/01/2027", "2027-02-30", "2027-1-24", "soon"])("FAILS with %s", (day) => {
     const r = withDay(day);
     expect(r.status).toBe(1);
     expect(r.stderr).toMatch(/^FAIL shared-sms-number-hold-env: HONE_SMS_SHARED_NUMBER_HOLD_UNTIL is /m);

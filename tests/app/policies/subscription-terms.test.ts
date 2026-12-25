@@ -8,6 +8,7 @@ import PrivacyPolicyPage from "@/app/privacy/page";
 import TermsOfServicePage from "@/app/terms/page";
 import { PolicyVersionNote } from "@/app/_components/PolicyVersionNote";
 import { POLICY_PUBLISHED_ON, policyDates, policyPublished, refuseLiveDraft } from "@/lib/legal/policy-dates";
+import { SMS_TERMS_UPDATED } from "@/lib/sms/setup-consent";
 
 const text = (page: () => React.ReactNode) =>
   renderToStaticMarkup(createElement(page as never))
@@ -184,6 +185,10 @@ describe("existing accounts keep their agreement and their notice", () => {
 });
 
 describe("the publish date", () => {
+  it("is the day on the texting pages too, so one constant moves them all", () => {
+    expect(SMS_TERMS_UPDATED).toBe(policyDates(POLICY_PUBLISHED_ON).published);
+  });
+
   it("gives existing accounts more than 30 days", () => {
     expect(policyDates("2026-12-24")).toEqual({
       draft: false,

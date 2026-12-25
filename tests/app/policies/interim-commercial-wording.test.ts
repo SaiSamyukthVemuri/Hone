@@ -100,5 +100,5 @@ describe("nothing in the Terms or the Privacy Policy is invented, missing or fal
 it("the text is the one of the draft of December 25, 2026", () => {
   const dated = /(before )(?:[A-Z][a-z]+ \d+, \d{4}, )?(the publication date of these Terms)|((?:on or after|SMS Terms last updated) )[A-Z][a-z]+ \d+, \d{4}/g;
   const hash = (page: string) => createHash("sha256").update(page.replace(dated, "$1$2$3")).digest("hex").slice(0, 16);
-  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "3714e0c3efbf8c32", privacy: "cc0455ca3e31eaed" });
+  expect({ terms: hash(TERMS), privacy: hash(PRIVACY) }).toEqual({ terms: "d94c0702526a3d36", privacy: "0282c1ac65e2d39a" });
 });
