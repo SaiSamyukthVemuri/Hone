@@ -13,11 +13,13 @@ import { generateSmsConsentRequestToken } from "@/lib/sms/consent-request-token"
 import { isSmsDestinationBlocked } from "@/lib/sms/destination-block";
 import { openDeliveryReceipt, sealDeliveryReceipt } from "@/lib/sms/kappa-delivery-receipt";
 import { emailNote } from "@/lib/sms/kappa-email-outcome";
+import { noteUncheckedInbound, recoverInboundTexts } from "@/lib/sms/inbound-recovery";
 import { recordSimulatedReview, type SimulatedReview, type SimulatedReviewForm } from "@/lib/sms/kappa-carrier-review";
 import {
   isSyntheticSender,
   onSyntheticKappa,
   simulatedMessageSid,
+  simulateMissedTexts,
   simulatedWebhookRequest,
   simulateTexts,
   type SimulatedCarrier,
@@ -203,6 +205,29 @@ export async function simulateReplyAction(appointmentId: string, reply: (typeof 
   );
   if (!response.ok) return { ok: false, message: "The reply was not recorded. Try again." };
   return { ok: true, message: `Recorded: the client replied ${reply}.`, body: twimlReply(await response.text()) ?? undefined };
+}
+
+const MISSED = ["STOP", "START"] as const;
+const MISSED_MS_AGO = 2 * 60_000;
+const RECOVERY_BUDGET_MS = 10_000;
+
+// Constraint: this runs the same recovery as the scheduled job, against a made-up list in place of Twilio's.
+export async function simulateMissedReplyAction(appointmentId: string, reply: (typeof MISSED)[number]): Promise<SimulatorResult> {
+  const owner = await simulatorOwner();
+  if (!owner || !MISSED.includes(reply)) return REFUSED;
+  const visit = await readVisit(owner, appointmentId);
+  const from = normalizePhoneForSms(visit?.client.phone ?? null);
+  const sender = await resolveStudioSmsSender(owner.admin, owner.studio.id);
+  if (!from || !sender.ok || sender.account.owner !== "hone" || !isSyntheticSender(sender.senderE164)) {
+    return { ok: false, message: "This needs a client with a mobile number and a studio with its own approved test number." };
+  }
+  await noteUncheckedInbound(sender.account.accountSid);
+  const text = { messageSid: simulatedMessageSid(), from, to: sender.senderE164, body: reply, sentAt: Date.now() - MISSED_MS_AGO };
+  const { origin } = new URL(simulatedWebhookRequest(sender.account, "/", {}).url);
+  const run = await simulateMissedTexts([text], () => recoverInboundTexts(owner.admin, { deliver: receiveInboundText, origin, budgetMs: RECOVERY_BUDGET_MS }));
+  if (reply === "STOP" && run.recovered === 1) return { ok: true, message: "Recovered: the missed STOP is recorded. The client got no reply, and an operator is told." };
+  if (reply === "START" && run.startsLeft === 1) return { ok: true, message: "Found, not applied: a missed START never turns texts back on. The client has to text START again, and an operator is told." };
+  return { ok: false, message: "The missed text was not recovered. Reload and try again." };
 }
 
 // Security: the shared number answers for every studio on it, so only the verdict comes back, never the studio.

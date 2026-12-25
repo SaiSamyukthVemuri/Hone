@@ -9,6 +9,7 @@ import {
   openSimulatedConsentAction,
   sendSimulatedTextAction,
   simulateDeliveryAction,
+  simulateMissedReplyAction,
   simulateReplyAction,
 } from "./simulator-actions";
 import { SIMULATED_TEXT_LABELS, SIMULATOR_CANCELLATION_NOTE, type SimulatedDelivery, type SimulatedTextKind, type SimulatorResult } from "./simulator-copy";
@@ -112,6 +113,12 @@ export function TextSimulator({ visits }: { visits: SimulatorVisit[] }) {
                 <Button key={reply} type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateReplyAction(visitId, reply))}>Reply {reply}</Button>
               ))}
               <Button type="button" variant="secondary" disabled={pending} onClick={() => run(() => checkStopReachAction(visitId))}>Check another studio after STOP</Button>
+            </div>
+            <p className="text-sm">A text Hone missed (your own number only)</p>
+            <div className="flex flex-wrap gap-2">
+              {(["STOP", "START"] as const).map((reply) => (
+                <Button key={reply} type="button" variant="secondary" disabled={pending} onClick={() => run(() => simulateMissedReplyAction(visitId, reply))}>Miss a {reply}, then recover it</Button>
+              ))}
             </div>
           </div>
           <div className="flex flex-col gap-2">

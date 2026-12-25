@@ -1,5 +1,5 @@
 import "server-only";
-import { onSyntheticKappa } from "../kappa-simulation";
+import { onSyntheticKappa, simulatedMissedTexts } from "../kappa-simulation";
 import { honeParentCredentials, type TwilioCredentials } from "../twilio-account";
 import { ACCOUNT_SID, AUTH_TOKEN, asArray, asRecord, PROVIDER_REQUEST_TIMEOUT_MS, providerError, type ProviderResult } from "./types";
 
@@ -74,6 +74,8 @@ const API = "https://api.twilio.com";
 
 // Constraint: a list that could not be read to its end counts as not read.
 export async function listInboundTexts(account: TwilioCredentials, to: string, since: Date): Promise<InboundText[] | null> {
+  const simulated = simulatedMissedTexts(to);
+  if (simulated !== undefined) return simulated;
   const list = `${ACCOUNTS.slice(0, -".json".length)}/${account.accountSid}/Messages.json`;
   const texts: InboundText[] = [];
   let url: string | null = `${list}?${new URLSearchParams({ To: to, "DateSent>": since.toISOString().slice(0, 10), PageSize: "200" })}`;

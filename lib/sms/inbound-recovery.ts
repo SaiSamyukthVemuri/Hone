@@ -61,7 +61,7 @@ export function lastWords(texts: ReadonlyArray<InboundText & { to: string }>): K
   return [...last.values()].sort((a, b) => a.sentAt - b.sentAt);
 }
 
-type Recovery = { recovered: number; end: "complete" | "again_soon" | "failed" };
+type Recovery = { recovered: number; startsLeft: readonly Keyword[]; end: "complete" | "again_soon" | "failed" };
 type Deliver = (request: Request) => Promise<Response>;
 
 function signedPost(origin: string, accountSid: string, authToken: string, text: Keyword): Request {
@@ -82,9 +82,9 @@ async function unrecorded(admin: SupabaseClient, texts: readonly Keyword[]): Pro
   return texts.filter((t) => missing.has(t.messageSid));
 }
 
-// Security: a recovered text is signed and posted like any other, so one receipt counts it once.
+// Security: a recovered STOP is signed and posted like any other, so one receipt counts it once.
 async function recoverAccount(admin: SupabaseClient, due: Due, deliver: Deliver, origin: string): Promise<Recovery> {
-  const notRead: Recovery = { recovered: 0, end: "failed" };
+  const notRead: Recovery = { recovered: 0, startsLeft: [], end: "failed" };
   const key = await subaccountKey(due.accountSid, { incoming: true, reread: true, admin });
   if (!key.ok) return notRead;
   const texts: Array<InboundText & { to: string }> = [];
@@ -96,26 +96,32 @@ async function recoverAccount(admin: SupabaseClient, due: Due, deliver: Deliver,
   const missing = await unrecorded(admin, lastWords(texts));
   if (missing === null) return notRead;
   const old = missing.filter((text) => Date.now() - text.sentAt >= TOO_YOUNG_MS);
+  // Security: a START found here is never applied; a STOP may have come in since the list was read.
+  const stops = old.filter((text) => text.stop);
+  const startsLeft = old.filter((text) => !text.stop);
   let refused = 0;
-  for (const text of old) {
+  for (const text of stops) {
     const send = async () => (await deliver(signedPost(origin, due.accountSid, key.authToken, text))).status === 200;
     if (!(await send()) && !(await send())) refused += 1;
   }
-  const still = await unrecorded(admin, old);
-  const recovered = old.length - (still?.length ?? old.length);
-  if (refused > 0 || still?.length !== 0) return { recovered, end: "failed" };
-  return { recovered, end: old.length === missing.length ? "complete" : "again_soon" };
+  const still = await unrecorded(admin, stops);
+  const recovered = stops.length - (still?.length ?? stops.length);
+  if (refused > 0 || still?.length !== 0) return { recovered, startsLeft, end: "failed" };
+  return { recovered, startsLeft, end: old.length === missing.length ? "complete" : "again_soon" };
 }
 
 async function tell(due: Due, result: Recovery): Promise<void> {
   const about = { studioId: due.studioId, route: ROUTE };
-  if (result.recovered > 0) {
+  const starts = result.startsLeft.length;
+  if (result.recovered > 0 || starts > 0) {
     await recordOpsAlert({
       ...about,
       severity: "warning",
       event: "sms_inbound_recovered",
-      message: "STOP or START texts to a studio's number did not reach Hone when they were sent. They were read from Twilio and recorded; the senders got no reply.",
-      safeDetails: { recovered: result.recovered },
+      message: "STOP or START texts to a studio's number did not reach Hone when they were sent. Each STOP was read from Twilio and recorded. A START was left without effect, so that person has to text START again. Nobody got a reply.",
+      safeDetails: { recovered: result.recovered, starts_left: starts },
+      // Constraint: a START stays unrecorded, so the next readings find it again; without a new STOP it is told once.
+      ...(result.recovered === 0 ? { dedupeKey: `start:${result.startsLeft[starts - 1].messageSid}` } : {}),
     });
   }
   if (result.end === "failed" && due.marked) {
@@ -130,10 +136,10 @@ async function tell(due: Due, result: Recovery): Promise<void> {
   }
 }
 
-export type RecoveryRun = { ok: boolean; notApplied?: true; accounts: number; recovered: number; incomplete: number };
+export type RecoveryRun = { ok: boolean; notApplied?: true; accounts: number; recovered: number; startsLeft: number; incomplete: number };
 
 export async function recoverInboundTexts(admin: SupabaseClient, options: { deliver: Deliver; origin: string; budgetMs: number }): Promise<RecoveryRun> {
-  const run: RecoveryRun = { ok: true, accounts: 0, recovered: 0, incomplete: 0 };
+  const run: RecoveryRun = { ok: true, accounts: 0, recovered: 0, startsLeft: 0, incomplete: 0 };
   const started = Date.now();
   while (run.accounts < MOST_ACCOUNTS && Date.now() - started < options.budgetMs) {
     const readAt = new Date();
@@ -145,6 +151,7 @@ export async function recoverInboundTexts(admin: SupabaseClient, options: { deli
     run.accounts += 1;
     const result = await recoverAccount(admin, due, options.deliver, options.origin);
     run.recovered += result.recovered;
+    run.startsLeft += result.startsLeft.length;
     if (result.end === "complete") {
       const finished = await rpcAcrossStackSignatures(admin, "finish_twilio_inbound_check", [{ p_account_sid: due.accountSid, p_through: readAt.toISOString() }]);
       if (!finished.ok) run.ok = false;

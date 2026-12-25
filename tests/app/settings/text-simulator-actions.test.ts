@@ -1,9 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { LEGACY, US_STUDIO_ACCOUNT } from "@/tests/fixtures/twilio-accounts";
+import { LEGACY, US_STUDIO_ACCOUNT, US_SUB_SID } from "@/tests/fixtures/twilio-accounts";
 
 const m = vi.hoisted(() => ({
   current: vi.fn(), admin: vi.fn(), review: vi.fn(), confirmation: vi.fn(), day: vi.fn(), hours: vi.fn(),
   facts: vi.fn(), stamp: vi.fn(), inbound: vi.fn(), status: vi.fn(), sender: vi.fn(), ownSender: vi.fn(), invite: vi.fn(), choices: vi.fn(), blocked: vi.fn(), settings: vi.fn(), inHours: vi.fn(), request: vi.fn(), decide: vi.fn(), ready: vi.fn(), changes: vi.fn(),
+  note: vi.fn(), recover: vi.fn(),
   lists: {} as Record<string, unknown[]>, rows: {} as Record<string, unknown>, sharers: [] as Array<{ id: string }>, filters: [] as unknown[][],
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -16,6 +17,7 @@ vi.mock("@/lib/studio/settings", () => ({ readStudioSettings: m.settings }));
 vi.mock("@/lib/sms/reminder-quiet-hours", () => ({ withinSmsSendingHours: m.inHours }));
 vi.mock("@/lib/sms/shared-number-setup", () => ({ readSharedNumberRequest: m.request, decideSharedNumberRequest: m.decide }));
 vi.mock("@/lib/sms/texting-ready-notice", () => ({ notifyTextingReady: m.ready, notifyTextingNeedsChanges: m.changes }));
+vi.mock("@/lib/sms/inbound-recovery", () => ({ noteUncheckedInbound: m.note, recoverInboundTexts: m.recover }));
 vi.mock("@/lib/sms/kappa-carrier-review", () => ({ recordSimulatedReview: m.review }));
 vi.mock("@/lib/sms/consent-ledger-store", () => ({ readSmsPermissionFacts: m.facts }));
 vi.mock("@/lib/booking/public-consent-stamp", () => ({ stampPublicBookingConsent: m.stamp }));
@@ -43,7 +45,7 @@ vi.mock("@/lib/supabase/server", () => ({ createClient: async () => ({ from: tab
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => { m.admin(); return { from: table }; } }));
 
 import * as simulator from "@/app/(app)/settings/integrations/text-messaging/simulator-actions";
-import { simulatedSend, textSimulationActive } from "@/lib/sms/kappa-simulation";
+import { simulatedMissedTexts, simulatedSend, textSimulationActive } from "@/lib/sms/kappa-simulation";
 import { sealDeliveryReceipt } from "@/lib/sms/kappa-delivery-receipt";
 
 const STUDIO = { id: "studio-1", timezone: "America/New_York" };
@@ -57,6 +59,7 @@ const everyAction: Array<[string, () => Promise<{ ok: boolean }>]> = [
   ["send", () => simulator.sendSimulatedTextAction({ appointmentId: "visit-1", kind: "confirmation", carrier: "accepts" })],
   ["delivery", () => simulator.simulateDeliveryAction(receipt(), "delivered")],
   ["reply", () => simulator.simulateReplyAction("visit-1", "STOP")],
+  ["missed reply", () => simulator.simulateMissedReplyAction("visit-1", "STOP")],
   ["stop reach", () => simulator.checkStopReachAction("visit-1")],
   ["waitlist", () => simulator.inviteNextWaitlistPersonAction()],
   ["shared-number review", () => simulator.answerSharedNumberReviewAction("approved")],
@@ -83,6 +86,7 @@ beforeEach(() => {
   };
   m.inbound.mockResolvedValue(new Response("<Response><Message>You&amp;me</Message></Response>"));
   m.status.mockResolvedValue(new Response(null, { status: 204 }));
+  m.recover.mockResolvedValue({ ok: true, accounts: 1, recovered: 1, startsLeft: 0, incomplete: 0 });
   m.rows = {
     appointments: { id: "visit-1", client_id: "client-1", starts_at: "2027-01-05T15:00:00.000Z" },
     clients: { id: "client-1", phone: "(212) 555-0123", sms_consent_at: null, sms_opted_out_at: null, sms_opt_out_source: null },
@@ -108,6 +112,29 @@ describe("who can use the simulator", () => {
     m.confirmation.mockResolvedValue({ ok: true, messageSid: SID });
     for (const [, act] of everyAction) await act();
     for (const name of ["appointments", "clients", "new_client_waitlist_entries", "services"]) expect(m.filters).toContainEqual([name, "studio_id", "studio-1"]);
+  });
+});
+
+describe("a text Hone missed", () => {
+  it("marks this studio's own account, then recovers against a made-up list that exists only for that run", async () => {
+    const lists: unknown[] = [];
+    m.recover.mockImplementation(async () => {
+      lists.push(simulatedMissedTexts(SENDER), simulatedMissedTexts("+18445550999"));
+      return { ok: true, accounts: 1, recovered: 1, startsLeft: 0, incomplete: 0 };
+    });
+    expect(await simulator.simulateMissedReplyAction("visit-1", "STOP")).toMatchObject({ ok: true, message: expect.stringContaining("the missed STOP is recorded") });
+    expect(m.note).toHaveBeenCalledWith(US_SUB_SID);
+    expect(lists).toEqual([[expect.objectContaining({ from: "+12125550123", to: SENDER, body: "STOP" })], []]);
+    expect(simulatedMissedTexts(SENDER)).toBeNull();
+  });
+  it("a missed START is shown as found and not applied", async () => {
+    m.recover.mockResolvedValue({ ok: true, accounts: 1, recovered: 0, startsLeft: 1, incomplete: 0 });
+    expect(await simulator.simulateMissedReplyAction("visit-1", "START")).toMatchObject({ ok: true, message: expect.stringContaining("not applied") });
+  });
+  it("a studio on the older account has no such recovery", async () => {
+    m.sender.mockResolvedValue({ ok: true, source: "shared", account: LEGACY, senderE164: SENDER });
+    expect((await simulator.simulateMissedReplyAction("visit-1", "STOP")).ok).toBe(false);
+    expect([m.note, m.recover].map((f) => f.mock.calls.length)).toEqual([0, 0]);
   });
 });
 

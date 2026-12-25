@@ -50,6 +50,20 @@ export function simulatedSend(params: { to: string; from: string | null; body: s
   return { ok: true, messageSid };
 }
 
+export type SimulatedMissedText = { messageSid: string; from: string; to: string; body: string; sentAt: number };
+const missed = new AsyncLocalStorage<readonly SimulatedMissedText[]>();
+
+export async function simulateMissedTexts<T>(texts: readonly SimulatedMissedText[], run: () => Promise<T>): Promise<T> {
+  if (!onSyntheticKappa()) throw new Error("Missed texts are simulated on synthetic Kappa only.");
+  return missed.run(texts, run);
+}
+
+// Security: on synthetic Kappa this stands in for Twilio's list; undefined elsewhere, null outside a simulation.
+export function simulatedMissedTexts(to: string): SimulatedMissedText[] | null | undefined {
+  if (!onSyntheticKappa()) return undefined;
+  return missed.getStore()?.filter((text) => text.to === to) ?? null;
+}
+
 export const SYNTHETIC_LEGACY_SID = `AC${"c".repeat(32)}`;
 const PROCESS_SECRET = crypto.randomBytes(32);
 

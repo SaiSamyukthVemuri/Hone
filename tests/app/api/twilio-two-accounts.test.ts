@@ -276,7 +276,7 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     for (let i = 0; i < 4; i += 1) expect((await text("us", TOLL_FREE, "STOP")).status).toBe(503);
     arrives(1, "STOP", 2);
     twilio.comeBack();
-    expect(await run()).toEqual({ status: 200, body: { ok: true, accounts: 1, recovered: 1, incomplete: 0 } });
+    expect(await run()).toEqual({ status: 200, body: { ok: true, accounts: 1, recovered: 1, startsLeft: 0, incomplete: 0 } });
     expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
     expect(h.told).toMatchObject([{ event: "sms_inbound_recovered", severity: "warning" }]);
     expect(h.finished).toHaveLength(1);
@@ -299,9 +299,9 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
   });
   it.each([
-    ["STOP, then START", ["STOP", "START"], ["start"]],
+    ["STOP, then START", ["STOP", "START"], []],
     ["START, then STOP", ["START", "STOP"], ["stop"]],
-  ] as const)("%s, both missed: only the last word counts", async (_name, bodies, kinds) => {
+  ] as const)("%s, both missed: a STOP counts only as the last word, a START never", async (_name, bodies, kinds) => {
     bodies.forEach((body, i) => arrives(i, body, 10 - i));
     await run();
     expect(h.keywords.map((k) => k.kind)).toEqual(kinds);
@@ -312,6 +312,26 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     h.receipts.add(sid(2));
     expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 0 });
     expect(h.keywords).toEqual([]);
+  });
+  it("a STOP that arrives while an older START is being recovered stands", async () => {
+    arrives(1, "START", 10);
+    vi.stubGlobal("fetch", async (...args: Parameters<typeof twilio.fetch>) => {
+      const list = await twilio.fetch(...args);
+      if (h.keywords.length === 0 && String(args[0]).includes("/Messages.json")) await text("us", TOLL_FREE, "STOP");
+      return list;
+    });
+    await run();
+    expect(h.keywords).toEqual([{ sender: TOLL_FREE, kind: "stop" }]);
+  });
+  it("a missed START has no effect; the operator hears of it once and the reading is finished", async () => {
+    arrives(1, "START", 10);
+    expect((await run()).body).toEqual({ ok: true, accounts: 1, recovered: 0, startsLeft: 1, incomplete: 0 });
+    h.due = { from: "2027-01-05T00:00:00Z", marked: true };
+    await run();
+    expect([h.keywords, h.finished.length]).toEqual([[], 2]);
+    expect(h.told).toMatchObject(Array(2).fill({ event: "sms_inbound_recovered", severity: "warning", safeDetails: { recovered: 0, starts_left: 1 } }));
+    expect(new Set(h.told.map((a) => a.dedupeKey)).size).toBe(1);
+    expect(h.told[0].dedupeKey).toBeTruthy();
   });
   it("other words, texts Hone sent itself and other numbers are left alone; every page of the list is read", async () => {
     arrives(1, "thanks", 9);
@@ -346,6 +366,16 @@ describe("a text that no try could check is read from Twilio afterwards", () => 
     expect((await run()).body).toMatchObject({ recovered: 0, incomplete: 1 });
     expect(h.finished).toEqual([]);
     expect(h.alerts).toContain("sms_inbound_not_recovered");
+  });
+  it.each([["STOP", { recovered: 1, startsLeft: 0 }, ["stop"]], ["START", { recovered: 0, startsLeft: 1 }, []]] as const)("on the test site a made-up missed %s takes the same way, and Twilio is not asked", async (body, result, kinds) => {
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
+    const { simulateMissedTexts } = await import("@/lib/sms/kappa-simulation");
+    const { recoverInboundTexts } = await import("@/lib/sms/inbound-recovery");
+    const { createAdminClient } = await import("@/lib/supabase/admin-server");
+    const missed = [{ messageSid: sid(1), from: CLIENT, to: TOLL_FREE, body, sentAt: NOW - 120_000 }];
+    expect(await simulateMissedTexts(missed, () => recoverInboundTexts(createAdminClient(), { deliver: inbound, origin: "https://hone.care", budgetMs: 5_000 }))).toMatchObject({ ok: true, ...result, incomplete: 0 });
+    expect(h.keywords.map((k) => k.kind)).toEqual(kinds);
+    expect(twilio.calls).toEqual([]);
   });
   it("prints no number, text, account or key", async () => {
     arrives(1, "STOP", 5);

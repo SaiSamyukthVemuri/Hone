@@ -138,6 +138,7 @@ const INPUT: Record<string, () => unknown[][]> = {
   sendTestNotificationAction: () => [["new_booking"]],
   simulateDeliveryAction: () => [["not-a-receipt", "delivered"]],
   simulateReplyAction: () => [[IDS.record, "STOP"]],
+  simulateMissedReplyAction: () => [[IDS.record, "STOP"]],
   answerSharedNumberReviewAction: () => [["approved"]],
 };
 

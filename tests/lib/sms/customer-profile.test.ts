@@ -212,7 +212,7 @@ describe("the business profile writes only with the live provider (previews shar
     expect(start).toContain('return form?.kind === "fake" ? { ok: true, synthetic: true } : out;');
     expect(start).toContain("env: verificationEnv(form?.kind ?? null),");
     const availability = readFileSync("lib/sms/setup-availability.ts", "utf8");
-    expect(availability).toContain('if (kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true") {');
+    expect(availability).toContain('return kind === "fake" && process.env.KAPPA_OWNER_ACCEPTANCE === "true" ? SYNTHETIC_FORM_ENV : process.env;');
     expect(src).toMatch(/import \{[^}]*\bverificationEnv\b[^}]*\} from "@\/lib\/sms\/setup-availability";/);
     expect(start).not.toContain("fakeSmsProvisioningProvider");
     expect(src).toContain('return form.kind === "live" ? twilioCustomerProfileProvider(form.account) : fakeSmsProvisioningProvider(studioId);');

@@ -278,7 +278,7 @@ A new waitlist invitation is **also texted** to an eligible prospect, beside its
 | `/api/cron/books-stripe-fees` | **No schedule yet.** On the test site it runs only by hand; its production release adds the entry. |
 | `/api/cron/sms-campaign-binding-sync` | **No schedule yet.** On the test site it runs only by hand; its production release adds the entry. |
 | `/api/cron/sms-test-verification-purge` | **No schedule yet.** On the test site it runs only by hand; its production release adds the entry. |
-| `/api/cron/sms-inbound-recovery` | **No schedule yet.** The test site refuses every cron call and asks no real Twilio account; its production release adds the entry (every 5 minutes). |
+| `/api/cron/sms-inbound-recovery` | **No schedule yet.** The test site refuses every cron call and asks no real Twilio account; its production release adds the entry (every 5 minutes). To see it work there: Settings, Text messaging, text simulator, *A text Hone missed*. That runs the same recovery against a made-up list and never contacts Twilio. |
 | `/api/cron/no-show-check` | **intentionally NOT scheduled** (disabled, non-mutating stub). |
 
 ### Reminder scheduler: RUNTIME OPERATION PROVEN 2026-08-12 · HUMAN OWNERSHIP still OPEN

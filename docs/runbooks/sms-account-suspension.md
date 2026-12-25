@@ -294,14 +294,22 @@ Needs the owner's yes. Source: https://www.twilio.com/docs/usage/manage-unused-r
 
 An incoming text counts only when its Twilio signature was checked with the key of the studio's own subaccount. When Twilio does not give that
 key in time, Hone answers with an error, Twilio tries again up to three times, and Hone marks the account. Every five minutes
-`/api/cron/sms-inbound-recovery` reads the marked accounts' incoming texts from Twilio and records each STOP and START once. Every account
-in use is read four times a day as well, for texts sent while Hone itself could not be reached. Only a person's last word to a number
-counts. Nobody gets a reply to a text that was recovered.
+`/api/cron/sms-inbound-recovery` reads the marked accounts' incoming texts from Twilio and records each missed STOP once, if it is that
+person's last word to the number. Every account in use is read four times a day as well, for texts sent while Hone itself could not be
+reached. **A missed START is never applied.** A STOP could have come in since the list was read, so nothing found afterwards may open a
+closed number; the person texts START again. Nobody gets a reply to a text that was recovered.
 
-- **`sms_inbound_recovered`** (warning): that happened, and nothing is left to do. If it comes often, look at Twilio's status page.
+- **`sms_inbound_recovered`** (warning): that happened, and nothing is left to do. `recovered` is the number of STOP texts recorded,
+  `starts_left` the number of START texts without effect. If it comes often, look at Twilio's status page.
+- **A client says they texted START and still gets nothing:** if a STOP was being recovered in the same seconds, it was recorded last. The
+  client texts START once more.
 - **`sms_inbound_not_recovered`** (critical, by email, once a day for each account): the list could not be read or a text not be recorded.
   Pause the studio (2a) if it lasts longer than an hour, because a STOP may be waiting. Check that `TWILIO_HONE_ACCOUNT_SID` and
   `TWILIO_HONE_AUTH_TOKEN` are right (`node scripts/sms-hone-account-readiness.mjs`) and that the subaccount is open at Twilio. Hone goes on
   trying by itself. If Twilio gives no answer for days, read the messages in the Console and record each STOP by hand (§6 of
   `sms-p0-activation.md`).
 - **`sms_inbound_unchecked_not_noted`** (log only): the mark could not be saved. The reading four times a day covers it.
+
+**Open item: a deleted studio.** `set_studio_twilio_account_state` finds the account by its studio. The account of a studio that was deleted
+keeps its row in `studio_twilio_accounts`, without a studio, and cannot be marked suspended or closed in Hone. Close the subaccount before the
+studio is deleted. If it is too late, close it in the Twilio Console and give the last four characters of its id to an engineer.

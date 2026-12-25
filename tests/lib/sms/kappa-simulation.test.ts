@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { simulatedWebhookRequest, simulateTexts, SYNTHETIC_LEGACY_SID, syntheticKey, textSimulationActive } from "@/lib/sms/kappa-simulation";
 import { recordSimulatedReview } from "@/lib/sms/kappa-carrier-review";
+import { listInboundTexts } from "@/lib/sms/provider/twilio-subaccounts";
 import { accountCredentials } from "@/lib/sms/account-credentials";
 import { webhookSigner } from "@/lib/sms/webhook-account";
 import { legacyAccountSid, legacyAuthToken } from "@/lib/sms/twilio-account";
@@ -104,6 +105,8 @@ describe("no real Twilio account is asked from the test site", () => {
     const { GET } = await import("@/app/api/cron/sms-inbound-recovery/route");
     const res = await GET(new Request("https://kappa.example.test/api/cron/sms-inbound-recovery", { headers: { authorization: "Bearer cron-secret-for-this-test" } }) as never);
     expect(res.status).toBe(401);
+    const creds = { accountSid: US_SUB_SID, authToken: "c".repeat(32) };
+    expect(await listInboundTexts(creds, SENDER, new Date())).toBeNull();
     expect(await accountCredentials(LEGACY)).toEqual({ ok: false, reason: "not_configured" });
     expect(await accountCredentials(US_STUDIO_ACCOUNT)).toEqual({ ok: false, reason: "not_configured" });
   });

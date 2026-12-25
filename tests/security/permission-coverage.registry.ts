@@ -477,6 +477,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
     sendSimulatedTextAction: "owner?(simulatorOwner)",
     simulateDeliveryAction: "owner?(simulatorOwner)",
     simulateReplyAction: "owner?(simulatorOwner)",
+    simulateMissedReplyAction: "owner?(simulatorOwner)",
     checkStopReachAction: "owner?(simulatorOwner)",
     inviteNextWaitlistPersonAction: "owner?(simulatorOwner)",
     answerSharedNumberReviewAction: "owner?(simulatorOwner)",
