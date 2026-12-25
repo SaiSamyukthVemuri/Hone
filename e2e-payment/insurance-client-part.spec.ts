@@ -161,7 +161,7 @@ test("the outstanding list never puts a waiting visit to the client, also when i
   const absent = async () => {
     await page.goto("/financials/outstanding");
     await expect(page.getByRole("heading", { level: 1, name: "Outstanding balances" })).toBeVisible();
-    for (const name of ["Bea Sample", "Cal Sample", "Dee Sample"]) await expect(page.getByRole("main")).not.toContainText(name);
+    for (const name of ["Bea Sample", "Cal Sample", "Dee Sample"]) await expect(page.getByTestId("app-main")).not.toContainText(name);
   };
   await absent();
   await whileUnreadable(absent);

@@ -1108,6 +1108,10 @@ describe("0171 — the financial census is complete", () => {
         // onto a live bill, so neither can exist on a `confirmed` appointment, the only status the reschedule command acts on.
         // 0670: which insurance a visit used. Ids and a count of approved units, no amount. A moved visit takes its insurance from the client's record.
         "insurance_visits",
+        // 0671: a claim and what the insurer paid. A claim is made only for a `completed` visit (insurance_prepare_claim answers
+        // visit_not_finished to any other) and a payment needs a claim, so neither can exist on a `confirmed` appointment.
+        "insurance_claims",
+        "insurance_payments",
         "visit_bills",
         "visit_external_payments",
         // 0620 commission tracking: what a studio owes its own practitioners, never money a client owes or paid. A contribution set says who did

@@ -7,6 +7,8 @@ import { seedE2eStudio, seedNoStudioAuthUser, sql, type E2eSeed } from "./helper
 
 // The owner's twenty Kappa steps, driven through the real screens on the made-up US practice (scripts/ops/insurance-test-studios.sql).
 // Step 6 (booking) uses the visits the script already booked, and the payments in it are cash.
+// The local file store answers over http, and the page's policy names it with https, as the hosted one.
+test.use({ bypassCSP: true });
 let seed: E2eSeed;
 let member: string;
 let uma: string, sol: string, done: string, next: string, solVisit: string;
