@@ -61,7 +61,7 @@ export async function loadBookedAhead(studio: StudioRef, week: AheadWeek, viewer
     const [own, names] = await Promise.all([
       readInChunks<OwnPrice>(ids((row) => row.client_id), (chunk) =>
         supabase.from("client_pricing").select("client_id, service_name, price_cents, notes, effective_from").eq("studio_id", studio.id).in("client_id", chunk)),
-      readInChunks<{ id: string; display_name: string | null }>(team.length > 1 ? team : [], (chunk) =>
+      readInChunks<{ id: string; display_name: string | null }>(team, (chunk) =>
         supabase.from("practitioners").select("id, display_name").eq("studio_id", studio.id).in("id", chunk)),
     ]);
     if (!own.ok) return { ok: false, days };
@@ -70,7 +70,7 @@ export async function loadBookedAhead(studio: StudioRef, week: AheadWeek, viewer
       const client = first(row.client);
       const service = first(row.service);
       return {
-        id: row.id, startsAt: row.starts_at, practitionerId: row.practitioner_id, serviceName: service?.name ?? null,
+        id: row.id, startsAt: row.starts_at, practitionerId: row.practitioner_id, minutes: row.duration_minutes, serviceName: service?.name ?? null,
         clientName: (client && clientDisplayName(client)) || "Client",
         price: aheadPrice(service, row.duration_minutes, (row.client_id && ownOf.get(row.client_id)) || [], localDateString(new Date(row.starts_at), tz)),
       };

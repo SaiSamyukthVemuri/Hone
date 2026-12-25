@@ -71,6 +71,7 @@ describe("next week's booked value", () => {
     expect([ahead.visits, ahead.cents, currency]).toEqual([2, 20000, "usd"]);
     expect(ahead.days.map((d) => [d.date.slice(5), d.visits, d.cents])).toEqual([["12-27", 1, 10000], ["12-28", 0, 0], ["12-29", 0, 0], ["12-30", 0, 0], ["12-31", 0, 0], ["01-01", 0, 0], ["01-02", 1, 10000]]);
     expect(ahead.days[0]!.list[0]!.clientName).toBe("Client a");
+    expect([ahead.minutes, ahead.days[0]!.minutes, ahead.days[1]!.minutes]).toEqual([120, 60, 0]);
   });
   it("keeps every day right when the clocks change", async () => {
     h.tables.appointments = [visit("sat", "2027-03-14T04:30:00Z"), visit("sun", "2027-03-14T05:00:00Z"), visit("end", "2027-03-21T03:59:00Z"), visit("over", "2027-03-21T04:00:00Z")];
@@ -99,15 +100,20 @@ describe("next week's booked value", () => {
     const { ahead } = await load("next");
     expect(ahead.days.slice(0, 2).map((d) => [d.date, d.cents])).toEqual([["2026-12-27", 10000], ["2026-12-28", 7500]]);
   });
+  it("a visit without a length leaves the hours unknown", async () => {
+    h.tables.appointments = [visit("x", "2026-12-28T15:00:00Z"), visit("y", "2026-12-28T17:00:00Z", { duration_minutes: null })];
+    const { ahead } = await load("next");
+    expect([ahead.minutes, ahead.cents]).toEqual([null, 20000]);
+  });
   it("a day whose appointments all lack a price has no amount, never zero", async () => {
     h.tables.appointments = [visit("x", "2026-12-28T15:00:00Z", { service: null })];
     const { ahead } = await load("next");
     expect([ahead.cents, ahead.days[1]!.cents, ahead.days[0]!.cents]).toEqual([null, null, 0]);
   });
-  it("reads more than 1,000 appointments, and names people only when several work", async () => {
+  it("reads more than 1,000 appointments, and names who gives each", async () => {
     h.tables.appointments = Array.from({ length: 2300 }, (_, i) => visit(String(i).padStart(5, "0"), "2026-12-29T15:00:00Z"));
     const many = await load("next");
-    expect([many.ahead.visits, many.ahead.cents, many.practitioners.size]).toEqual([2300, 23000000, 0]);
+    expect([many.ahead.visits, many.ahead.cents, [...many.practitioners.values()]]).toEqual([2300, 23000000, ["Ana"]]);
     h.tables.appointments = [visit("a", "2026-12-29T15:00:00Z"), visit("b", "2026-12-29T16:00:00Z", { practitioner_id: "p2" })];
     expect([...(await load("next")).practitioners.values()]).toEqual(["Ana", "Bo"]);
   });

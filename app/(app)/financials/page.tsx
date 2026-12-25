@@ -46,7 +46,7 @@ export default async function FinancialsPage({
       week={week}
       ahead={
         <Suspense key={week} fallback={<BookedAheadPending week={week} period={period} />}>
-          <BookedAhead studio={studio} viewerIsOwner={practitioner.role === "owner"} week={week} period={period} />
+          <BookedAhead studio={studio} viewer={practitioner} week={week} period={period} />
         </Suspense>
       }
     >

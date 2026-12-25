@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, test } from "@playwright/test";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
-import { seedE2eMember, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
+import { seedE2eMember, seedE2eStudio, seedStudioWideDefault, sql, type E2eSeed } from "./helpers/seed";
 
 let seed: E2eSeed;
 let member: Awaited<ReturnType<typeof seedE2eMember>>;
@@ -18,6 +18,8 @@ test.beforeAll(async () => {
   const after = (n: number) => new Date(Date.parse(week!.sunday + "T12:00:00Z") + n * 86_400_000).toISOString().slice(0, 10);
   Object.assign(day, { mon: after(1), tue: after(2), wed: after(3), sat: after(6) });
   const service = async (name: string, cents: number | null) => (await sql<{ id: string }>("insert into public.services (studio_id, name, modality, default_duration_minutes, price_cents, active) values ($1,$2,'electrolysis',60,$3,true) returning id", [s, name, cents]))[0]!.id;
+  // The seeded studio works 06:00 to 22:00 every day. Tuesday is closed here.
+  await seedStudioWideDefault(s, 2, false, null, null);
   const priced = await service("Electrolysis 60 min", 12000);
   const open = await service("Patch test", null);
   const visit = async (key: string, client: string, on: string, time: string, serviceId: string, practitioner: string, status = "confirmed") => {
@@ -48,7 +50,9 @@ test("the owner sees next week by day, opens an appointment and comes back to th
   await expect(section).toContainText("1 without a price, not in the amount");
   const lines = section.getByRole("listitem");
   await expect(lines).toHaveCount(7);
-  await expect(section.getByText("No bookings")).toHaveCount(5);
+  await expect(section.getByText("No bookings")).toHaveCount(4);
+  await expect(section.getByText("Closed")).toHaveCount(1);
+  await expect(section.getByTestId("booked-hours")).toHaveText(/4 h booked\s*92 h open\s*4% booked/);
   await expect(section).not.toContainText("Priya Raman");
   await expect(section).toContainText(/This week so far\s*Completed\s*\$120\.00 CAD\s*Collected for this week's visits\s*\$100\.00 CAD/);
 
@@ -58,7 +62,7 @@ test("the owner sees next week by day, opens an appointment and comes back to th
   await expect(monday).toHaveAttribute("aria-expanded", "true");
   await expect(page).toHaveURL(new RegExp("day=" + day.mon));
   await expect(section.getByRole("link", { name: /Mara Lindqvist/ })).toContainText("$95.00 CAD");
-  await expect(section.getByRole("link", { name: /Theo Okafor/ })).toContainText("E2E Member");
+  await expect(section.getByRole("link", { name: /Theo Okafor/ })).toContainText(/1 h, .*E2E Member/);
   await expect(section.getByRole("link", { name: /June Castellanos/ })).toContainText("No price");
   for (const [name, width, height] of [["1440", 1440, 900], ["768", 768, 1024], ["390", 390, 844]] as const) {
     await page.setViewportSize({ width, height });
