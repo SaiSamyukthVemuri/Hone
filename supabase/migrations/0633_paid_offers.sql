@@ -46,7 +46,9 @@ create table public.hone_offer_prices (
   studio_id       uuid not null references public.studios (id) on delete restrict,
   subscription_id text not null,
   asked_at        timestamptz not null default now(),
-  applied_at      timestamptz
+  applied_at      timestamptz,
+  -- The agreed price ends with the subscription or the plan it was for. A restart or a change back starts at the plan's price.
+  ended_at        timestamptz
 );
 create index hone_offer_prices_studio on public.hone_offer_prices (studio_id);
 alter table public.hone_offer_prices enable row level security;
@@ -62,7 +64,8 @@ language sql stable security definer set search_path = '' as $$
     'after', case when g.offer_months is not null then 'standard' end, 'accepted_at', g.accepted_at)
   from public.hone_signup_attempts a
   join public.hone_studio_agreements g on g.studio_id = coalesce(a.studio_id, a.target_studio_id)
-  where a.id = p_attempt and g.state = 'accepted' and g.arrangement = 'one_dollar' and g.plan = a.plan;
+  where a.id = p_attempt and g.state = 'accepted' and g.arrangement = 'one_dollar' and g.plan = a.plan
+    and not exists (select 1 from public.hone_offer_prices p where p.agreement_id = g.id and p.ended_at is not null);
 $$;
 
 -- What the running subscription costs per month while that offer lasts. Null is the price of the plan.
@@ -71,10 +74,28 @@ language sql stable security definer set search_path = '' as $$
   select 100 from public.hone_signup_attempts a
   join public.hone_studio_agreements g on g.studio_id = a.studio_id and g.state = 'accepted' and g.arrangement = 'one_dollar' and g.plan = a.plan
   left join public.hone_offer_prices p on p.agreement_id = g.id
-  where a.id = p_attempt and a.state = 'paid' and (p.agreement_id is null or p.applied_at is not null)
+  where a.id = p_attempt and a.state = 'paid' and (p.agreement_id is null or p.applied_at is not null) and p.ended_at is null
     and (g.offer_months is null
-      or now() < coalesce(p.applied_at, greatest(a.created_at, g.accepted_at)) + make_interval(months => g.offer_months));
+      -- The months start with the payment. The consent for this subscription is given just before it.
+      or now() < coalesce(p.applied_at, greatest(a.created_at, g.accepted_at, (select max(c.accepted_at) from public.hone_checkout_consents c
+        where c.attempt_id = a.id and c.subscription_id = a.subscription_id and c.kind = 'recurring_charge')))
+        + make_interval(months => g.offer_months));
 $$;
+
+create function public.hone_end_offer_price() returns trigger
+language plpgsql security definer set search_path = '' as $$
+begin
+  insert into public.hone_offer_prices (agreement_id, studio_id, subscription_id, ended_at)
+  select g.id, g.studio_id, old.subscription_id, now() from public.hone_studio_agreements g
+   where g.studio_id = old.studio_id and g.state = 'accepted' and g.arrangement in ('standard', 'one_dollar')
+  on conflict (agreement_id) do update set ended_at = coalesce(public.hone_offer_prices.ended_at, excluded.ended_at);
+  return null;
+end $$;
+revoke all on function public.hone_end_offer_price() from public, anon, authenticated, service_role;
+create trigger hone_end_offer_price after update of plan, canceled_at on public.hone_signup_attempts
+  for each row when (old.state = 'paid' and old.subscription_id is not null
+    and (new.plan <> old.plan or (old.canceled_at is null and new.canceled_at is not null)))
+  execute function public.hone_end_offer_price();
 
 create or replace function public.hone_free_access_stops_at(p_studio uuid) returns timestamptz
 language sql stable security definer set search_path = '' as $$
@@ -351,7 +372,8 @@ language sql stable security definer set search_path = '' as $$
     'offer', (select jsonb_build_object('agreement_id', a.id, 'statement', a.statement, 'plan', a.plan, 'paid', a.arrangement in ('standard', 'one_dollar'))
        from public.hone_studio_agreements a where a.studio_id = p_studio and a.state = 'sent'),
     'agreed', (select jsonb_build_object('plan', a.plan, 'headline', a.statement->>'headline')
-       from public.hone_studio_agreements a where a.studio_id = p_studio and a.state = 'accepted' and a.arrangement in ('standard', 'one_dollar')),
+       from public.hone_studio_agreements a where a.studio_id = p_studio and a.state = 'accepted' and a.arrangement in ('standard', 'one_dollar')
+        and not exists (select 1 from public.hone_offer_prices p where p.agreement_id = a.id and p.ended_at is not null)),
     'running', public.hone_studio_pays(p_studio))
   where exists (select 1 from public.practitioners p where p.studio_id = p_studio and p.user_id = auth.uid() and p.role = 'owner' and p.active);
 $$;
@@ -400,7 +422,7 @@ end $$;
 create function public.note_offer_price(p_agreement uuid) returns boolean
 language plpgsql security definer set search_path = '' as $$
 begin
-  update public.hone_offer_prices set applied_at = coalesce(applied_at, now()) where agreement_id = p_agreement;
+  update public.hone_offer_prices set applied_at = coalesce(applied_at, now()) where agreement_id = p_agreement and ended_at is null;
   return found;
 end $$;
 

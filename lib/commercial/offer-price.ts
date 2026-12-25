@@ -23,7 +23,7 @@ async function tellStripe(subscription: string, coupon: string | null, key: stri
 // Constraint: an accepted agreement stands. Without an answer from Stripe the price waits for a retry.
 export async function applyOfferPrice(admin: Admin, studioId: string): Promise<OfferPriceResult> {
   const { data, error } = await admin.from("hone_offer_prices").select("agreement_id, subscription_id, asked_at, hone_studio_agreements(plan, arrangement, offer_months, state)")
-    .eq("studio_id", studioId).is("applied_at", null).order("asked_at", { ascending: false }).limit(1).maybeSingle();
+    .eq("studio_id", studioId).is("applied_at", null).is("ended_at", null).order("asked_at", { ascending: false }).limit(1).maybeSingle();
   if (error) {
     console.error(JSON.stringify({ event: "offer_price_read_failed", code: dbErrorCode(error), timestamp: new Date().toISOString() }));
     return "unsure";
@@ -38,5 +38,8 @@ export async function applyOfferPrice(admin: Admin, studioId: string): Promise<O
   if (arrangement === "one_dollar" && months && !(Date.now() - Date.parse(row.asked_at) < RETRY_MS)) return "late";
   if (!(await tellStripe(row.subscription_id, arrangement === "one_dollar" && months !== undefined ? agreedCoupon({ plan, months }) : null, "hone-offer-price-" + row.agreement_id))) return "unsure";
   const noted = await admin.rpc("note_offer_price", { p_agreement: row.agreement_id });
-  return noted.error ? "unsure" : "applied";
+  if (noted.error) return "unsure";
+  if (noted.data !== false) return "applied";
+  // Constraint: the plan changed or ended meanwhile, and this coupon must not stay on another plan.
+  return (await tellStripe(row.subscription_id, null, "hone-offer-price-undo-" + row.agreement_id)) ? "none" : "unsure";
 }

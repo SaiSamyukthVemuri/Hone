@@ -3,7 +3,7 @@
   "migrations": {
     "count": 409,
     "last": "0652_billing_emails_at_once.sql",
-    "sha256": "2c57750fcd5b7b1e0e994f5e18d3af885ec9c1d724715306435561b11af9b588"
+    "sha256": "00abed59cee423f1adece2935a45a6cd21a5b80f6b5163aeceab7e5f5da31494"
   },
   "public": {
     "tables": [
@@ -611,6 +611,7 @@
       "hone_checkout_open",
       "hone_commercial_audit",
       "hone_consents_keep_payment_ids",
+      "hone_end_offer_price",
       "hone_finish_paid_attempt",
       "hone_finish_studio_plan",
       "hone_free_access_stops_at",

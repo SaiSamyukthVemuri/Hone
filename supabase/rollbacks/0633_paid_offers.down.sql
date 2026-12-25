@@ -233,6 +233,8 @@ begin
   return added;
 end $$;
 
+drop trigger hone_end_offer_price on public.hone_signup_attempts;
+drop function public.hone_end_offer_price();
 drop function public.my_new_offer(uuid);
 drop function public.note_offer_price(uuid);
 drop function public.accept_current_offer(uuid, uuid, uuid);

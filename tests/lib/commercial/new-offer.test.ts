@@ -91,6 +91,18 @@ describe("the price at Stripe", () => {
     expect(await apply()).toBe("applied");
     expect(h.update.mock.calls[0]![1]).toEqual({ discounts: "", expand: ["discounts"] });
   });
+  it("is taken off again when the plan changed or ended while Stripe was asked", async () => {
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
+    h.rows.hone_offer_prices = price();
+    h.answers.note_offer_price = false;
+    const on = { discounts: [{ id: "di_1", source: { coupon: "hone_1usd_studio_3m" } }] };
+    h.retrieve.mockResolvedValue(on);
+    h.update.mockResolvedValue({ discounts: [] });
+    expect(await apply()).toBe("none");
+    expect(h.update).toHaveBeenCalledExactlyOnceWith("sub_1", { discounts: "", expand: ["discounts"] }, { idempotencyKey: "hone-offer-price-undo-" + OFFER });
+    h.update.mockRejectedValue(new Error("socket"));
+    expect(await apply()).toBe("unsure");
+  });
   it("more than a day later a price for some months is left to a person, because its months may be over", async () => {
     vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
     const old = new Date(Date.now() - 24 * 3_600_000);

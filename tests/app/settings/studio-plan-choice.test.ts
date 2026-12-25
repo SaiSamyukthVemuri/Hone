@@ -62,6 +62,12 @@ describe("Settings, Subscription for a studio without one", () => {
     expect(await page({ plan: "studio" })).toContain("$99 USD every month for the Studio plan");
   });
 
+  it("an accepted agreement at the standard price has its plan chosen already", async () => {
+    openFor(h.email);
+    h.answers.my_new_offer = { offer: null, agreed: { plan: "solo", headline: "Solo for $49 USD per month." }, running: false };
+    expect(await page()).toContain("$49 USD every month for the Solo plan");
+  });
+
   it("a database without offers yet shows the plans as before", async () => {
     openFor(h.email);
     h.offer = { data: null, error: { code: "42703" } };

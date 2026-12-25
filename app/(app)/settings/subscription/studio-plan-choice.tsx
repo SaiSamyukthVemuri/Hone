@@ -54,7 +54,7 @@ export function StudioPlanChoice({ studio, open, askCountry, query, offer, agree
       {agreed && <p role="status" className="max-w-prose rounded-lg border border-line p-3 text-sm"><strong>Your agreement.</strong> {agreed.headline} Choose {PLANS[agreed.plan].label} to pay this price.</p>}
       <form action={beginStudioPlanCheckout.bind(null, studio.id)} className="grid max-w-prose gap-5">
         <input type="hidden" name="request" value={randomUUID()} />
-        <PlanChoice plan={parsePlanKey(query.plan) ?? offer?.plan ?? null} offer={offer}>
+        <PlanChoice plan={parsePlanKey(query.plan) ?? offer?.plan ?? agreed?.plan ?? null} offer={offer}>
           {askCountry && <StudioCountryChoice />}
           <p className="text-sm">
             The plan starts and your card is charged when you pay, also if free time is left. Your clients, team and records stay as they are.

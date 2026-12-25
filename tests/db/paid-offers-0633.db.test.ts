@@ -142,6 +142,44 @@ describe("an offer for a studio that has an owner", () => {
     await chart(s.studio, s.user);
   });
 
+  it("the $1 price ends with a plan change or a cancellation, and only a newer offer brings it back", async () => {
+    const ended = async (s: { attempt: string; user: string; studio: string }, agreement: string) => {
+      expect(await price(s.attempt)).toBeNull();
+      expect(await accepts(s.attempt)).toBeNull();
+      expect((await seen(s.user, s.studio)).agreed).toBeNull();
+      expect(await call("public.note_offer_price($1)", [agreement])).toBe(false);
+    };
+    const agreed = async () => {
+      const s = await subscriber();
+      const made = await offer(s.studio, dollar());
+      await say(s.user, s.studio, made.agreement_id);
+      await call("public.note_offer_price($1)", [made.agreement_id]);
+      expect(await price(s.attempt)).toBe(100);
+      return { ...s, agreement: made.agreement_id as string };
+    };
+    const changed = await agreed();
+    for (const plan of ["solo", "studio"]) await adminQuery("update public.hone_signup_attempts set plan=$2 where id=$1", [changed.attempt, plan]);
+    await ended(changed, changed.agreement);
+
+    const s = await agreed();
+    const cancel = (subscription: string) => call("public.record_hone_subscription_canceled($1,$2,$3,$4)", [subscription, "cus_" + s.attempt, s.attempt, s.user]);
+    const restart = async (subscription: string) => {
+      const { id } = await call("public.claim_hone_restart($1,$2)", [s.studio, s.user]);
+      return call("public.apply_hone_restart_invoice($1,$2,$3,'studio',$4,$5,$6,'initial_paid',now(),$7)",
+        ["evt_" + subscription, s.attempt, s.user, "cus_" + s.attempt, subscription, "in_" + subscription, id]);
+    };
+    expect(await cancel("sub_" + s.attempt)).toBe(true);
+    expect(await restart("sub_second_" + s.attempt)).toBe("restarted");
+    await ended(s, s.agreement);
+
+    expect(await cancel("sub_second_" + s.attempt)).toBe(true);
+    const next = await offer(s.studio, dollar());
+    await say(s.user, s.studio, next.agreement_id);
+    expect(await accepts(s.attempt)).toMatchObject({ agreement_id: next.agreement_id });
+    expect(await restart("sub_third_" + s.attempt)).toBe("restarted");
+    expect(await price(s.attempt)).toBe(100);
+  });
+
   it("refuses a team that does not fit, a closed studio and one without an owner", async () => {
     const s = await accepted();
     await seedMember({ studioId: s.studio } as never, "team");
