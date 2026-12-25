@@ -12,7 +12,7 @@ export function IntakeConsentRecordViewer({
       <summary className="cursor-pointer text-[11px] font-medium text-blue-700 underline underline-offset-2 hover:text-blue-900 dark:text-blue-300">
         {label}
       </summary>
-      <div className="mt-2 flex flex-col gap-2 rounded-md border border-neutral-300 bg-white p-3 text-sm dark:border-neutral-700 dark:bg-neutral-950">
+      <div className="mt-2 flex flex-col gap-2 [font-synthesis-weight:auto] rounded-md border border-neutral-300 bg-white p-3 text-sm dark:border-neutral-700 dark:bg-neutral-950">
         <div className="flex flex-wrap items-baseline justify-between gap-2">
           <p className="font-semibold text-neutral-900 dark:text-neutral-100">
             {form.titleSnapshot}
