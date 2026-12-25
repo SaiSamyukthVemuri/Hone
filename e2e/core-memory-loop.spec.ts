@@ -50,10 +50,11 @@ test("core memory loop: booking to next-appointment memory", async ({
       for (const input of await page.locator("input[type=date]:visible").all()) {
         if ((await input.inputValue()) === "") await input.fill("1990-01-01");
       }
-      const advance = page.getByRole("button", {
-        name: /submit intake|next|continue/i,
-      });
-      await advance.first().click();
+      const advance = page.getByRole("button", { name: /submit intake|next|continue/i }).first();
+      // The address changes a moment after the last press, and the form has no such button until then.
+      await expect.poll(async () => page.url().includes("thank-you") || (await advance.isVisible()), { timeout: 0 }).toBe(true);
+      if (page.url().includes("thank-you")) break;
+      await advance.click();
       await page.waitForTimeout(400);
       const alerts = await page.getByRole("alert").all();
       for (const alert of alerts) {
