@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { listMessageIds } from "./helpers/mail";
+import { openVisit } from "./helpers/today-row";
 import { getE2eServiceId, getOwnerPractitionerId, seedE2eClient, seedE2eStudio, sql, type E2eSeed } from "./helpers/seed";
 
 const T = 20_000;
@@ -94,7 +95,9 @@ test("appointment details: a 15-minute visit becomes 30 minutes in place, and th
 test("dashboard: Edit opens the same form from the day's visit row", async ({ page }) => {
   const f = await setUp(page);
   await page.goto(`/dashboard?day=${f.day}`);
-  await page.getByTestId("today-row-actions").getByRole("button", { name: "Edit" }).first().click();
+  const visit = page.locator(`#appointment-${f.apptId}`);
+  await openVisit(visit);
+  await visit.getByRole("group", { name: "Visit links" }).getByRole("button", { name: "Edit" }).click();
   await changeTo30(page, "hidden");
   await expectExtendedInPlace(f);
 });

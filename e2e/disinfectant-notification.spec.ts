@@ -69,7 +69,7 @@ test("HON-304: a disinfectant due today gets an amber notice in the bell, Notifi
   await seedE2eOverdueDisinfectant(studio, { name: "Later E2E jar", datePrepared: today, discardDueDate: "2099-02-01" });
   await loginAsOwner(page, studio);
 
-  const bell = page.getByRole("link", { name: /Notifications, \d+ unread/i }).first();
+  const bell = page.getByRole("button", { name: /Notifications, \d+ unread/i }).first();
   await expect(bell).toBeVisible();
   const unread = async () => Number(/(\d+) unread/i.exec((await bell.getAttribute("aria-label")) ?? "")?.[1] ?? NaN);
   const unreadBefore = await unread();

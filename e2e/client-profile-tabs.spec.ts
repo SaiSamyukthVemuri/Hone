@@ -190,6 +190,8 @@ async function noSideScroll(page: Page) {
 test("HON-303: Send portal link from the profile header, on any tab, at desktop, tablet and mobile", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
   const { clientId } = await seedE2eClient(seed);
+  // Constraint: the fake email service refuses every address that does not ask for success.
+  await sql("update public.clients set email = 'success+' || email where id = $1", [clientId]);
   await loginAsOwner(page, seed);
 
   for (const [w, h, tab] of [[1440, 900, "sessions"], [810, 1080, "notes"], [390, 844, "overview"]] as const) {

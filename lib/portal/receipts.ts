@@ -22,8 +22,7 @@ export type PortalReceiptResult =
 type ListRow = { source: ReceiptSource; payment_id: string; method: string; amount_cents: number; currency: string; paid_at: string; livemode: boolean | null };
 
 export const portalReceiptHref = ({ source, id }: ReceiptReference) => `/portal/receipts/${source}/${id}`;
-export const portalReceiptDownloadHref = (reference: ReceiptReference) =>
-  reference.source === "charge_attempt" ? `/portal/documents/receipt/${reference.id}` : `${portalReceiptHref(reference)}/download`;
+export const portalReceiptDownloadHref = (reference: ReceiptReference) => `${portalReceiptHref(reference)}/download`;
 
 // Security: the studio and client come only from the portal session; SQL lists only that client's payments.
 export async function listPortalReceipts(session: PortalReceiptSession): Promise<PortalReceiptRow[] | null> {

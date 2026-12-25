@@ -143,7 +143,7 @@ describe("the V6 portal section", () => {
     const html = renderToStaticMarkup(createElement("div", null, await PortalDocuments({ kind: "receipts", studioId: STUDIO, clientId: CLIENT, timezone: "America/Toronto" })));
     expect(html).toContain(">Receipts<");
     expect(html).not.toContain("Card receipts");
-    expect(html).toContain(`/portal/documents/receipt/${row("", "", 0, null, 1).payment_id}`);
+    expect(html).toContain(`/portal/receipts/charge_attempt/${row("", "", 0, null, 1).payment_id}/download`);
     expect(html).toContain(`/portal/receipts/settlement/${row("", "", 0, null, 2).payment_id}/download`);
     expect(html).toContain("Cash, $90.40 CAD");
     expect(m.from).not.toHaveBeenCalledWith("payment_charge_attempts");

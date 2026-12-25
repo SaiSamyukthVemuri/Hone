@@ -78,7 +78,7 @@ export async function updateSession(request: NextRequest) {
     pathname === "/portal/profile-photo" ||
     pathname.startsWith("/portal/verify/") ||
     /^\/portal\/signup\/[^/]+$/.test(pathname) ||
-    /^\/portal\/documents\/(consent|intake|receipt)\/[^/]+$/.test(pathname) ||
+    /^\/portal\/documents\/(consent|intake)\/[^/]+$/.test(pathname) ||
     /^\/portal\/receipts\/(charge_attempt|visit_external_payment|settlement)\/[^/]+(\/download)?$/.test(pathname) ||
     pathname.startsWith("/reschedule/") ||
     pathname.startsWith("/calendar-feed/") ||
