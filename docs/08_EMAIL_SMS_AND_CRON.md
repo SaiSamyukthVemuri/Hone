@@ -279,7 +279,7 @@ A new waitlist invitation is **also texted** to an eligible prospect, beside its
 | `/api/cron/sms-campaign-binding-sync` | **No schedule yet.** On the test site it runs only by hand; its production release adds the entry. |
 | `/api/cron/sms-test-verification-purge` | **No schedule yet.** On the test site it runs only by hand; its production release adds the entry. |
 | `/api/cron/sms-inbound-recovery` | **No schedule yet.** The test site refuses every cron call and asks no real Twilio account; its production release adds the entry (every 5 minutes). To see it work there: Settings, Text messaging, text simulator, *A text Hone missed*. That runs the same recovery against a made-up list and never contacts Twilio. |
-| `/api/cron/texting-setup` | **No schedule yet.** The test site refuses every cron call; there the made-up carrier answers when the owner's page asks, and the emails go out right after. Its production release adds the entry (every 10 minutes). |
+| `/api/cron/texting-setup` | **No schedule yet.** The test site refuses every cron call; there the made-up carrier answers when the owner's page asks, and the emails go out right after. Its production release adds the entry (every 10 minutes). The texts an owner chose during set-up (`0662`, `studio_text_choices`) are switched on by the same database step that makes the number active, once, and the email names them. |
 | `/api/cron/no-show-check` | **intentionally NOT scheduled** (disabled, non-mutating stub). |
 | `/api/cron/waitlist-invitation-reminders` | **intentionally NOT scheduled** (HON-311). Both emails are off for every studio, and scheduling the route is part of the owner's activation decision. |
 

@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 429,
+    "count": 430,
     "last": "0666_platform_fee_self_service.sql",
-    "sha256": "1007e301ffcfb5727be750d444de8c603bc8767d34b84f981a2a1b7bff0bb525"
+    "sha256": "f4c1047d26d5d07e03789f2dc3191084a04bdcc3872c6d16e3e7627d81aaaa15"
   },
   "public": {
     "tables": [
@@ -230,6 +230,7 @@
       "studio_tax_services",
       "studio_tax_settings",
       "studio_taxes",
+      "studio_text_choices",
       "studio_texting_costs",
       "studio_texting_days",
       "studio_texting_emails",
@@ -374,6 +375,7 @@
       "card_counts_toward_capacity",
       "check_claimed_payment_method_cleanup_safety",
       "check_hone_new_work_allowed",
+      "choose_studio_texts",
       "choose_terms_notice",
       "claim_appointment_reminder_v2",
       "claim_calendar_sync_op",
@@ -1223,6 +1225,8 @@
       "studio_tax_current",
       "studio_tax_settings_guard",
       "studio_taxes_guard",
+      "studio_text_choice",
+      "studio_text_choice_open",
       "studio_texting_emails_due",
       "studio_texting_reminders_state",
       "studio_took_card_payment",
@@ -1237,6 +1241,7 @@
       "support_email_receipt_outcomes",
       "suppress_waitlist_prospects",
       "sweep_client_note_drafts",
+      "switch_on_chosen_texts",
       "sync_appointment_to_calendar_reservation",
       "sync_blockout_to_calendar_reservation",
       "sync_hone_subscription_changes",

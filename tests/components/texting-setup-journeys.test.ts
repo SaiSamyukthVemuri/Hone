@@ -498,3 +498,31 @@ describe("what no customer screen may show", () => {
     expect(prefill).not.toMatch(/practitioner|owner|user\b|auth|account|\.email\b|phone/i);
   });
 });
+
+describe("the texts that start with the approval", () => {
+  const TEXTS = { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false };
+  const fillDetails = async () => {
+    await press("Continue");
+    for (const box of ["consentClientsOptIn", "consentTestText"]) await tick(box);
+  };
+  it("confirmations and the 24-hour reminder are ticked, the 2-hour one not, and the owner's ticks go with the details, also on a second try", async () => {
+    calls.select.mockResolvedValue({ ok: false, message: "That didn't save. Try again." });
+    await show(flow({ options: ["toll_free"], country: "US", texts: TEXTS }));
+    await fillDetails();
+    expect(Object.keys(TEXTS).map((name) => field(name).checked)).toEqual([true, true, false]);
+    expect(visible()).toContain("These start by themselves once your number is approved, for clients who agreed to texts.");
+    await tick("send_24h_sms_reminders");
+    for (let i = 0; i < 2; i++) await press("Continue");
+    expect(calls.select).toHaveBeenCalledTimes(2);
+    const sent = sentBy(calls.select);
+    expect(sent).toMatchObject({ textKindsShown: "yes", send_confirmation_sms: "yes" });
+    expect(sent).not.toHaveProperty("send_24h_sms_reminders");
+    expect(sent).not.toHaveProperty("send_2h_sms_reminders");
+  });
+  it.each<[string, SetupPath, typeof TEXTS | null]>([["a studio that may not choose", "toll_free", null], ["the shared number", "shared", TEXTS]])("is not asked for %s", async (_name, path, texts) => {
+    await show(flow({ options: [path], texts }));
+    await press("Continue");
+    expect(host.querySelector('[data-testid="text-kinds"]')).toBeNull();
+    expect(field("textKindsShown")).toBeNull();
+  });
+});

@@ -16,10 +16,11 @@ import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { businessFormOpen, ownNumberSetupOpen, sharedNumberRequestsOpen, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 import { readStudioSmsIdentity } from "@/lib/sms/sms-identity";
 import { correctByLabel } from "@/lib/sms/carrier-answer";
+import { readOpenTextChoice } from "@/lib/sms/text-choice";
 import { startedSender, type TextingFacts } from "@/lib/sms/texting-overview";
 import { readTextingFacts } from "@/lib/sms/texting-overview-read";
 import { studioStatusReader } from "@/lib/sms/studio-twilio";
-import { pathForNumber, textingSetupView, type Refusal } from "@/lib/sms/texting-setup-view";
+import { pathForNumber, textingSetupView, type Refusal, type TextingSetupView } from "@/lib/sms/texting-setup-view";
 import { CheckForAnswer } from "./CheckForAnswer";
 import { ReminderEmails } from "./ReminderEmails";
 import { NotApprovedYet, RequestSubmitted } from "./SetupNotices";
@@ -29,6 +30,7 @@ import { SetupProgress } from "./SetupProgress";
 import { SharedNumberReview } from "./SharedNumberReview";
 import { readSimulatorVisits } from "./simulator-visits";
 import { SyntheticVerification } from "./SyntheticVerification";
+import { TextKindsCard } from "./TextKinds";
 import { TextingSettingsCard } from "./TextingSettingsCard";
 import { TextSimulator } from "./TextSimulator";
 import { TollFreeVerification, type BusinessDetails, type CorrectionToSend } from "./TollFreeVerification";
@@ -54,12 +56,14 @@ export default async function TextMessagingSetupPage() {
   const session = await createClient();
   const smsRead = await readOwnStudioSmsSender(session, studio.id);
   const admin = createAdminClient();
-  const [facts, recovery, identity, reminders] = await Promise.all([
+  const [facts, recovery, identity, reminders, openTexts] = await Promise.all([
     readTextingFacts({ session, admin, studio }),
     pickerProviderKind(process.env) && practitioner.user_id ? readOwnSenderRecovery(admin, smsRead, studio.id, practitioner.user_id) : null,
     readStudioSmsIdentity(admin, studio.id),
     admin.rpc("studio_texting_reminders_state", { p_studio: studio.id }),
+    readOpenTextChoice(admin, studio.id),
   ]);
+  const texts = openTexts?.choice ?? null;
   const setupStudio = { studioId: studio.id, studioCreatedAt: studio.created_at };
   const country = facts.country === "US" ? "US" : "CA";
   const ownNumberOpen = ownNumberPath(facts.country) !== null && ownNumberSetupOpen(setupStudio);
@@ -109,8 +113,8 @@ export default async function TextMessagingSetupPage() {
       case "setup":
         if (view.step === 3) return <ApprovalForm business={business} simulated={simulated} />;
         return view.step === 1
-          ? <SetupFlow key={studio.id} options={view.options} step={1} country={country} prefill={prefill} />
-          : <SetupFlow key={studio.id} options={[view.path]} step={2} country={country} prefill={prefill} resume={view.resume} />;
+          ? <SetupFlow key={studio.id} options={view.options} step={1} country={country} prefill={prefill} texts={texts} />
+          : <SetupFlow key={studio.id} options={[view.path]} step={2} country={country} prefill={prefill} texts={texts} resume={view.resume} />;
       case "waiting":
         return (
           <>
@@ -157,11 +161,16 @@ export default async function TextMessagingSetupPage() {
     <section className="flex flex-col gap-10" data-setup-view={view.kind}>
       <SettingsViewHeading title="Text messages" scope={STUDIO_WIDE_SCOPE} />
       <div className="flex flex-col gap-5">{content()}</div>
+      {texts && ownNumberOpen && showsChoice(view) ? <TextKindsCard choice={texts} /> : null}
       {reminders.data === "on" && ownNumberOpen && (view.kind === "setup" || (view.kind === "changes_needed" && view.path !== "shared" && view.refusal.correction.kind !== "with_hone")) ? <ReminderEmails /> : null}
       {askTwilioAgain ? <CheckForAnswer /> : null}
       {showsRealForm ? <KappaRealForm state={realForm.kind === "ready" ? { kind: "ready" } : realForm} /> : null}
     </section>
   );
+}
+
+function showsChoice(view: TextingSetupView): boolean {
+  return (view.kind === "setup" && view.step === 3) || ((view.kind === "waiting" || view.kind === "changes_needed") && view.path !== "shared");
 }
 
 function sendBy({ correction }: Refusal, timeZone: string | null): string | null {

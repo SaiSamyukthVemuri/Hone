@@ -79,3 +79,11 @@ it("only a refusal the owner can correct is called 'Texting needs changes': the 
   expect(title({ kind: "with_hone", stopped: false })).not.toBe("Texting needs changes");
   expect(readFileSync("supabase/migrations/0661_texting_setup_emails.sql", "utf8")).toContain("told.title = 'Texting needs changes'");
 });
+
+it.each([
+  ["the texts that are on", () => ({ data: { send_confirmation_sms: true, send_24h_sms_reminders: true, send_2h_sms_reminders: false }, error: null }), "Now on: booking confirmations and 24-hour reminders. Clients who agreed to texts get them. You can change this any time."],
+  ["nothing it could not read", () => ({ data: null, error: { code: "XX000" } }), "Choose which texts your clients get."],
+])("the notice, and so the owner's email, names %s", async (_name, answer, body) => {
+  await notifyTextingReady({ admin: zoneRead(answer), studioId: "studio", approvalId: "sender-1" });
+  expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ eventType: "texting_ready", body }));
+});

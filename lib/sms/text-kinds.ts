@@ -1,0 +1,32 @@
+export const TEXT_KINDS = [
+  { key: "send_confirmation_sms", label: "Booking confirmations", said: "booking confirmations", ticked: true },
+  { key: "send_24h_sms_reminders", label: "24-hour reminders", said: "24-hour reminders", ticked: true },
+  { key: "send_2h_sms_reminders", label: "2-hour reminders", said: "2-hour reminders", ticked: false },
+] as const;
+
+export type TextKind = (typeof TEXT_KINDS)[number]["key"];
+export type TextChoice = Record<TextKind, boolean>;
+
+export const TEXT_CHOICE_SHOWN = "textKindsShown";
+
+const choiceOf = (on: (kind: (typeof TEXT_KINDS)[number]) => boolean) => Object.fromEntries(TEXT_KINDS.map((k) => [k.key, on(k)])) as TextChoice;
+
+export const suggestedTexts = (): TextChoice => choiceOf((k) => k.ticked);
+
+export function parseTextChoice(value: unknown): TextChoice | null {
+  if (typeof value !== "object" || value === null) return null;
+  const read = value as Record<string, unknown>;
+  return TEXT_KINDS.every((k) => typeof read[k.key] === "boolean") ? choiceOf((k) => read[k.key] === true) : null;
+}
+
+export function textChoiceFrom(form: FormData): TextChoice | null {
+  return form.get(TEXT_CHOICE_SHOWN) === "yes" ? choiceOf((k) => form.get(k.key) === "yes") : null;
+}
+
+export function textsNowOn(choice: TextChoice | null): string {
+  const on = TEXT_KINDS.filter((k) => choice?.[k.key]).map((k) => k.said);
+  if (on.length === 0) return "Choose which texts your clients get.";
+  const last = on.at(-1);
+  const list = on.length === 1 ? last : `${on.slice(0, -1).join(", ")} and ${last}`;
+  return `Now on: ${list}. Clients who agreed to texts get them. You can change this any time.`;
+}

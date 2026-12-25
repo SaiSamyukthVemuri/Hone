@@ -16,6 +16,8 @@ import { ChangesNeeded, RequestSubmitted } from "./SetupNotices";
 import { SetupProgress, type SetupStep } from "./SetupProgress";
 import { moveFocusToNextHeading, StepHeading } from "./StepHeading";
 import { ownNumberErrors, sharedNumberErrors, verifiedMobileErrors } from "./setup-fields";
+import type { TextChoice } from "@/lib/sms/text-kinds";
+import { TextKindsFields } from "./TextKinds";
 import { TestNumberVerification } from "./TestNumberVerification";
 import { useSetupForm } from "./use-setup-form";
 
@@ -36,11 +38,12 @@ async function submitSetup(_previous: Answer, { path, saved, form }: Submission)
 
 const VALIDATE = { shared: sharedNumberErrors, dedicated: verifiedMobileErrors, toll_free: ownNumberErrors } as const;
 
-export function SetupFlow({ options, step: openAt, country, prefill, resume: resumeProp = null, changes }: {
+export function SetupFlow({ options, step: openAt, country, prefill, texts = null, resume: resumeProp = null, changes }: {
   options: readonly [SetupPath, ...SetupPath[]];
   step: 1 | 2;
   country: "US" | "CA";
   prefill: StudioDetailsPrefill;
+  texts?: TextChoice | null;
   resume?: PickerResume | null;
   changes?: { reason: string | null };
 }) {
@@ -171,6 +174,7 @@ export function SetupFlow({ options, step: openAt, country, prefill, resume: res
                   <TestNumberVerification setupResult={mobileAnswer} missing={form.errors.testDestination} onVerified={onVerified} />
                 </fieldset>
               ) : null}
+              {texts && path !== "shared" ? <TextKindsFields choice={texts} /> : null}
               <ConsentFields path={path} ticks={ticks[path] ?? {}} onTick={(next) => setTicks({ ...ticks, [path]: next })} errors={form.errors} clear={clear} />
               <LearnMore items={consentDisclosures(path)} />
               {refusal}

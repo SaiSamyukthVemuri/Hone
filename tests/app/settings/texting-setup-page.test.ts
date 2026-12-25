@@ -325,3 +325,24 @@ describe("the texting setup page", () => {
     expect(m.visits).not.toHaveBeenCalled();
   });
 });
+
+describe("the owner's choice of texts before the approval", () => {
+  const answers = (open: boolean, chosen: object | null) => m.reminders.mockImplementation(async (fn: string) => ({ data: fn === "studio_text_choice" ? { open, chosen } : "none", error: null }));
+  const ticked = (html: string) => [...html.matchAll(/<input type="checkbox"[^>]*name="(send_[a-z0-9_]+)"[^>]*>/g)].map(([tag, name]) => [name, / checked=/.test(tag)]);
+  beforeEach(() => m.own.mockReturnValue(true));
+  it("stays visible and can be changed while Twilio reviews the number", async () => {
+    answers(true, { send_confirmation_sms: false, send_24h_sms_reminders: true, send_2h_sms_reminders: true });
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    const html = await render();
+    expect(html).toContain('data-testid="text-kinds-card"');
+    expect(ticked(html)).toEqual([["send_confirmation_sms", false], ["send_24h_sms_reminders", true], ["send_2h_sms_reminders", true]]);
+  });
+  it.each<[string, () => void]>([
+    ["a studio of before the change", () => answers(false, null)],
+    ["a read that failed", () => m.reminders.mockResolvedValue({ data: null, error: { code: "XX000" } })],
+  ])("is not shown for %s", async (_name, arrange) => {
+    arrange();
+    ownNumber("awaiting_verification", "pending", "+18445550123");
+    expect(await render()).not.toContain("text-kinds");
+  });
+});

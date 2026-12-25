@@ -2660,6 +2660,12 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "What a studio's texting cost Hone at Twilio per month, live once migration 0660 is applied. Hone's own cost, never charged to a client or shown to a studio. No message and no client data. Written only by the 0660 commands.",
   },
+  studio_text_choices: {
+    kind: "excluded",
+    category: "platform",
+    reason:
+      "Which texts a studio's owner chose during set-up, live once migration 0662 is applied. A step on the way: at the approval the choice becomes the studio's own switches, which are exported with the studio. No client data. Written only by the 0662 commands.",
+  },
   studio_texting_emails: {
     kind: "excluded",
     category: "platform",

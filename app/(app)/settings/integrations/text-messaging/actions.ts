@@ -45,6 +45,8 @@ import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { verificationEnv } from "@/lib/sms/setup-availability";
 import { ownNumberErrors } from "./setup-fields";
 import { openTollFreeForm } from "@/lib/sms/toll-free-form";
+import { saveTextChoice } from "@/lib/sms/text-choice";
+import { textChoiceFrom } from "@/lib/sms/text-kinds";
 import { verificationStartMessage } from "@/lib/sms/toll-free-verification";
 import {
   approvedProfileSid,
@@ -152,6 +154,24 @@ async function answerCheck(admin: ReturnType<typeof createAdminClient>, studioId
   });
 }
 
+const CHOICE_NOT_SAVED = "Your choice of texts didn't save. Try again.";
+
+// Constraint: saved before anything is set up, so a number is never approved without the choice its owner made.
+async function choiceRefused(admin: ReturnType<typeof createAdminClient>, studioId: string, form: FormData): Promise<PickerActionState | null> {
+  const choice = textChoiceFrom(form);
+  return choice && (await saveTextChoice(admin, studioId, choice)) === "failed" ? { ok: false, message: CHOICE_NOT_SAVED } : null;
+}
+
+export async function saveTextChoiceAction(_prev: { ok: boolean; message: string | null }, form: FormData): Promise<{ ok: boolean; message: string | null }> {
+  const { practitioner, studio } = await getCurrentPractitionerWithStudio();
+  const choice = textChoiceFrom(form);
+  if (practitioner.role !== "owner" || !choice) return { ok: false, message: CHOICE_NOT_SAVED };
+  const saved = await saveTextChoice(createAdminClient(), studio.id, choice);
+  if (saved === "failed") return { ok: false, message: CHOICE_NOT_SAVED };
+  revalidatePath("/settings/integrations/text-messaging");
+  return saved === "saved" ? { ok: true, message: "Saved." } : { ok: false, message: "Your number is already approved. Change your texts on this page." };
+}
+
 export async function stopTextingRemindersAction(): Promise<void> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner") return;
@@ -191,6 +211,8 @@ export async function searchSenderNumbersAction(_prev: PickerActionState, form: 
 export async function selectSenderNumberAction(_prev: PickerActionState, form: FormData): Promise<PickerActionState> {
   const ctx = await context();
   if (!("actor" in ctx)) return ctx;
+  const refused = await choiceRefused(ctx.admin, ctx.actor.studioId, form);
+  if (refused) return refused;
   const out = await pickerSelect({ ...ctx, recoverLocal: async () => {
     const { studioId, userId } = ctx.actor;
     const read = await readOwnStudioSmsSender(await createClient(), studioId);
@@ -234,6 +256,8 @@ export async function retrySavedSenderNumberAction(_prev: PickerActionState, for
   if (!("actor" in ctx)) return ctx;
   if (!ctx.provider) return { ok: false, message: pickerMessage({ ok: false, reason: "not_available" }) };
   const { studioId, userId } = ctx.actor;
+  const refused = await choiceRefused(ctx.admin, studioId, form);
+  if (refused) return refused;
   const read = await readOwnStudioSmsSender(await createClient(), studioId);
   const recovery = await readOwnSenderRecovery(ctx.admin, read, studioId, userId);
   if (!read.ok || !read.sender || !recovery?.messagingServiceSid || recovery.attempt.method !== "saved") {

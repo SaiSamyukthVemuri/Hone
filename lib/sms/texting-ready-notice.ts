@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordPractitionerNotificationAndWait } from "@/lib/notifications/practitioner-notifications";
 import { correctByLabel, type Correction } from "./carrier-answer";
 import { resolveStudioSmsSender } from "./studio-sender";
+import { parseTextChoice, textsNowOn, type TextChoice } from "./text-kinds";
 import { TEXTING_HREF } from "./texting-overview";
 
 type TextingNotice = {
@@ -27,8 +28,18 @@ function tellOwner({ studioId, eventType, decisionId, title, body }: TextingNoti
   });
 }
 
-const tellReady = (studioId: string, approvalId: string) =>
-  tellOwner({ studioId, eventType: "texting_ready", decisionId: approvalId, title: "Texting is ready", body: "Choose which texts your clients get." });
+async function tellReady(admin: SupabaseClient, studioId: string, approvalId: string): Promise<void> {
+  await tellOwner({ studioId, eventType: "texting_ready", decisionId: approvalId, title: "Texting is ready", body: textsNowOn(await switchedOn(admin, studioId)) });
+}
+
+async function switchedOn(admin: SupabaseClient, studioId: string): Promise<TextChoice | null> {
+  try {
+    const { data, error } = await admin.from("studios").select("send_confirmation_sms, send_24h_sms_reminders, send_2h_sms_reminders").eq("id", studioId).maybeSingle();
+    return error ? null : parseTextChoice(data);
+  } catch {
+    return null;
+  }
+}
 
 const NOT_SENDING_YET = /^texting_update:(.+):not_sending_yet$/;
 
@@ -36,7 +47,7 @@ export async function notifyTextingReady(input: { admin: SupabaseClient; studioI
   const sender = await resolveStudioSmsSender(input.admin, input.studioId).catch(() => null);
   // Constraint: an approval the send path refuses, such as a paused studio, is never announced as ready.
   if (sender && !sender.ok && sender.reason === "no_active_sender") return "not_sending_yet";
-  await tellReady(input.studioId, input.approvalId);
+  await tellReady(input.admin, input.studioId, input.approvalId);
   return "told";
 }
 
@@ -55,7 +66,7 @@ export async function notifySendingOpened(input: { admin: SupabaseClient; studio
   const [, approvalId] = NOT_SENDING_YET.exec((data as { dedupe_key: string } | null)?.dedupe_key ?? "") ?? [];
   if (!approvalId) return { readError: null };
   const sender = await resolveStudioSmsSender(admin, studioId);
-  if (sender.ok) await tellReady(studioId, approvalId);
+  if (sender.ok) await tellReady(admin, studioId, approvalId);
   return { readError: null };
 }
 
