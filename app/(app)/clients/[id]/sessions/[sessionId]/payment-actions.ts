@@ -162,6 +162,7 @@ export async function prepareSessionPaymentChargeAction(
   const insurance = appointmentId ? await visitCopay(studioId, appointmentId) : null;
   if (insurance === "unreadable") return { ok: false, error: INSURANCE_UNREADABLE_ERROR };
   let stillOwed = false;
+  let recordedCents: number | null = null;
 
   if (appointmentId) {
     const settlements = await getAppointmentSettlements(studioId, [appointmentId], actorIsOwner);
@@ -169,6 +170,7 @@ export async function prepareSessionPaymentChargeAction(
       ? settlements.byAppointmentId.get(appointmentId)
       : undefined;
     stillOwed = live?.method === "still_owes";
+    recordedCents = live?.amountCents ?? null;
     if (live && live.method !== "still_owes") {
       return {
         ok: false,
@@ -229,7 +231,7 @@ export async function prepareSessionPaymentChargeAction(
     }
     return { ok: false, error: decision.error };
   }
-  const insuredRefusal = !appointmentId ? null : await insuredChargeRefusal(studioId, appointmentId, insurance, { cents: decision.amountCents, bookedCents: referenceCents, stillOwed });
+  const insuredRefusal = !appointmentId ? null : await insuredChargeRefusal(studioId, appointmentId, insurance, { cents: decision.amountCents, owedCents: Math.min(referenceCents, recordedCents ?? referenceCents), stillOwed });
   if (insuredRefusal) return { ok: false, error: insuredRefusal };
 
   const admin = createAdminClient();

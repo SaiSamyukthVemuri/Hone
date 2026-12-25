@@ -7,12 +7,11 @@ export const missingFunction = (error: unknown): boolean =>
 export const INSURANCE_UNREADABLE_ERROR = "Hone could not check whether insurance pays part of this visit, so no payment was taken. Reload the page and try again.";
 export const TAKE_CLIENT_PART_ERROR = "Insurance pays part of this visit, so its full price can't go on the client's card. Use Take the client's part in checkout.";
 
-export const ONLY_WHAT_IS_OWED_ERROR = "Insurance pays part of this visit, so its full price can't go on the client's card yet. Enter a smaller amount that the client owes, or set the client's share on the claim first.";
+export const OVER_CLIENT_PART_ERROR = "That is more than the client's part of this visit, because insurance pays part of it. Enter a smaller amount, or first set the copay on the client's insurance or the client's share on the claim.";
 
-// Constraint: outside its bill, an insured visit's card is only for what is recorded as still owed.
-export function insuredCardRefusal(insurance: VisitInsurance, charge: { cents: number; bookedCents: number; stillOwed: boolean; clientOwes?: number | null }): string | null {
-  if (insurance === "unreadable") return INSURANCE_UNREADABLE_ERROR;
-  if (!insurance) return null;
-  if (!charge.stillOwed) return TAKE_CLIENT_PART_ERROR;
-  return charge.cents < charge.bookedCents || charge.cents <= (charge.clientOwes ?? 0) ? null : ONLY_WHAT_IS_OWED_ERROR;
+// Constraint: the share on the claim decides, then the copay on file. With neither, only the whole open amount is refused.
+export function clientLimit(insurance: { copayCents: number | null }, part: number | "waiting" | undefined, visit: { openCents: number; paidCents: number }): number | null {
+  if (typeof part === "number") return part;
+  if (part === undefined) return null;
+  return insurance.copayCents === null ? Math.max(0, visit.openCents - 1) : Math.max(0, insurance.copayCents - visit.paidCents);
 }

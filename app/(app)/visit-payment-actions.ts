@@ -3,6 +3,8 @@
 import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
+import { createClient } from "@/lib/supabase/server";
+import { insuredBillRefusal } from "@/lib/insurance/prepared-charge";
 import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { resolveAppointmentQuotedAmountCents } from "@/lib/billing/appointment-settlement";
@@ -69,6 +71,11 @@ export async function startSplitBillAction(formData: FormData): Promise<SplitAct
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
 
+async function submissionRecorded(studioId: string, submissionId: string): Promise<boolean> {
+  const { data, error } = await (await createClient()).from("visit_external_payments").select("id").eq("studio_id", studioId).eq("submission_id", submissionId).limit(1);
+  return !error && (data?.length ?? 0) > 0;
+}
+
 export async function recordExternalPaymentAction(formData: FormData): Promise<SplitActionResult> {
   const who = await owner();
   if (!who) return refuse("not_owner");
@@ -77,7 +84,13 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const submissionId = str(formData.get("submission_id"));
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
-  if ((await visitCopay(who.studioId, appointmentId)) === "unreadable") return refuse("insurance_unreadable");
+  const insurance = await visitCopay(who.studioId, appointmentId);
+  if (insurance) {
+    const load = await loadVisitLedger(who.studioId, appointmentId);
+    const refused = load.ok ? await insuredBillRefusal(who.studioId, appointmentId, insurance, cents, load.ledger) : "insurance_unreadable";
+    // Constraint: a repeat of a payment that was recorded before still gets its own answer, not a refusal.
+    if (refused && !(await submissionRecorded(who.studioId, submissionId))) return refuse(refused);
+  }
   await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const row = await callCommand("record_visit_external_payment", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
@@ -174,7 +187,8 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     if (c && prior.data.amount_cents === cents && prior.data.appointment_id === appointmentId && ["ready", "pending_stripe", "succeeded"].includes(String(prior.data.status))) return { ok: true, attemptId: prior.data.id as string, currency: c, amountCents: cents };
     return splitFail(who.studioId, appointmentId, "submission_reused");
   }
-  if ((await visitCopay(who.studioId, appointmentId)) === "unreadable") return splitFail(who.studioId, appointmentId, "insurance_unreadable");
+  const refused = await insuredBillRefusal(who.studioId, appointmentId, await visitCopay(who.studioId, appointmentId), cents, load.ledger);
+  if (refused) return splitFail(who.studioId, appointmentId, refused);
 
   const sess = await admin.from("sessions").select("id").eq("studio_id", who.studioId).eq("appointment_id", appointmentId).is("deleted_at", null)
     .order("created_at", { ascending: false }).order("id", { ascending: false }).limit(1).maybeSingle();

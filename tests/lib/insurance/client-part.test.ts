@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 import { clientParts } from "@/lib/insurance/client-part";
-import { insuredCardRefusal, INSURANCE_UNREADABLE_ERROR, ONLY_WHAT_IS_OWED_ERROR, TAKE_CLIENT_PART_ERROR } from "@/lib/insurance/visit-insurance";
+import { clientLimit } from "@/lib/insurance/visit-insurance";
 import { classifyVisit } from "@/lib/finance/statement-document";
 
 type Row = Record<string, unknown>;
@@ -26,6 +26,7 @@ describe("what may be asked of the client on an insured visit", () => {
     S.waiting = ["v1"];
     expect(await read()).toEqual(new Map([["v1", "waiting"]]));
   });
+  // That the claim can still be read once insurance is off is proved in tests/db/insurance-open-claims.db.test.ts.
   it("is nothing while a sent claim is open, even after insurance was turned off", async () => {
     S.claims = [claim("submitted", null)];
     expect(await read()).toEqual(new Map([["v1", "waiting"]]));
@@ -71,22 +72,16 @@ describe("what may be asked of the client on an insured visit", () => {
   });
 });
 
-describe("a card charge outside the visit's bill", () => {
-  const full = { cents: 20000, bookedCents: 20000, stillOwed: false };
-  it("is refused for an insured visit, except a smaller amount that is recorded as still owed", () => {
-    expect(insuredCardRefusal({ copayCents: 3000 }, full)).toBe(TAKE_CLIENT_PART_ERROR);
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, cents: 3000 })).toBe(TAKE_CLIENT_PART_ERROR);
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true })).toBe(ONLY_WHAT_IS_OWED_ERROR);
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, cents: 3000, stillOwed: true })).toBeNull();
+describe("the most that may be charged to the client of an insured visit", () => {
+  const visit = { openCents: 20000, paidCents: 0 };
+  it("is the share on the claim, then the copay on file less what the client paid, then less than the whole open amount", () => {
+    expect(clientLimit({ copayCents: 3000 }, 4500, visit)).toBe(4500);
+    expect(clientLimit({ copayCents: 3000 }, "waiting", visit)).toBe(3000);
+    expect(clientLimit({ copayCents: 3000 }, "waiting", { ...visit, paidCents: 1000 })).toBe(2000);
+    expect(clientLimit({ copayCents: 0 }, "waiting", visit)).toBe(0);
+    expect(clientLimit({ copayCents: null }, "waiting", visit)).toBe(19999);
   });
-  it("may be the full price once the claim says that the client owes it", () => {
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true, clientOwes: 20000 })).toBeNull();
-    expect(insuredCardRefusal({ copayCents: 3000 }, { ...full, stillOwed: true, clientOwes: 3000 })).toBe(ONLY_WHAT_IS_OWED_ERROR);
-  });
-  it("is refused when insurance could not be read, and untouched without insurance", () => {
-    expect(insuredCardRefusal("unreadable", { ...full, cents: 1, stillOwed: true })).toBe(INSURANCE_UNREADABLE_ERROR);
-    expect(insuredCardRefusal(null, full)).toBeNull();
-  });
+  it("is not set once the claim is closed without a share", () => expect(clientLimit({ copayCents: 3000 }, undefined, visit)).toBeNull());
 });
 
 describe("a visit on the client's statement", () => {

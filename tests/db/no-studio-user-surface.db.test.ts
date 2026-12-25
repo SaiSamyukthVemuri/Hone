@@ -809,7 +809,7 @@ describe("no-studio authenticated user: what can be reached", () => {
 // refused or admitted. No other table showed a visible or writable row in the seeded local fixture. Storage is deferred to the
 // hosted catalog read. A NEW entry fails this test and must be reviewed.
 const PINNED: string[] = [
-  // 0671 insurance claims: owner only, through insurance_role().
+  // 0671, 0672: the owner only, through is_studio_owner().
   "fn public.insurance_visit_money(p_studio_id uuid, p_appointment_ids uuid[])",
   // 0671 insurance claims: owner only, through insurance_role().
   "fn public.insurance_batch_sent(p_studio_id uuid, p_id uuid, p_request_id uuid, p_data jsonb)",
@@ -822,8 +822,6 @@ const PINNED: string[] = [
   "fn public.insurance_waiting_visits(p_studio_id uuid, p_appointment_ids uuid[])",
   "nohelper public.insurance_batches insurance_batches_read [SELECT]",
   "nohelper public.insurance_claim_events insurance_claim_events_read [SELECT]",
-  "nohelper public.insurance_claims insurance_claims_read [SELECT]",
-  "nohelper public.insurance_payments insurance_payments_read [SELECT]",
   // 0670 insurance: every command and policy asks insurance_role(), which needs an active practitioner of the named studio, so a no-studio user gets nothing.
   "fn public.insurance_access(p_studio_id uuid)",
   "fn public.insurance_document_remove(p_studio_id uuid, p_id uuid, p_reason text)",
@@ -843,7 +841,6 @@ const PINNED: string[] = [
   "nohelper public.insurance_payers insurance_payers_read [SELECT]",
   "nohelper public.insurance_practitioners insurance_practitioners_read [SELECT]",
   "nohelper public.insurance_settings insurance_settings_read [SELECT]",
-  "nohelper public.insurance_visits insurance_visits_read [SELECT]",
   // Commission tracking (0621): callable by any signed-in user, and each one answers not_authorized, null or no row unless auth.uid() is an active member.
   "fn public.add_commission_adjustment(p_studio_id uuid, p_practitioner_id uuid, p_currency text, p_kind text, p_amount_cents bigint, p_effective_",
   "fn public.add_commission_agreement(p_studio_id uuid, p_practitioner_id uuid, p_expected_version integer, p_effective_from date, p_effective_to ",
