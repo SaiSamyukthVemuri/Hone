@@ -1,18 +1,19 @@
 import { randomUUID } from "node:crypto";
 import { test, expect, type Browser, type Page } from "@playwright/test";
+import { ledgerPhoneArgs } from "@/lib/sms/phone-hash-core";
 import { displayTextNumber } from "@/lib/sms/texting-overview";
 import { ACCEPTED_PLAN_SQL, HERE_BEFORE_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { seedE2eStudio, seedNoStudioAuthUser, seedOperatorAuthUser, sql } from "./helpers/seed";
-import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
+import { loginAsOwner } from "./helpers/flows";
 import { onKappaBuild } from "./helpers/kappa-build";
 import { expectNoAdministratorActed } from "./helpers/kappa-texting-walk";
-import { listMessageIds, waitForMagicLink } from "./helpers/mail";
+import { listMessageIds, waitForEmailCode, waitForMagicLink } from "./helpers/mail";
 import { E2E_APP_ORIGIN, E2E_WEB_SERVER_ENV } from "./helpers/local-env";
 import { markResendLedger, readResendLedger } from "./helpers/resend-ledger";
 import { bookWithTexts, letStudioText, liveSenders, OLDER_WORDS, setStudioCountry, TEXTING_SETUP as SETUP } from "./helpers/texting";
 import { markTwilioEgress, readTwilioEgress } from "./helpers/twilio-egress";
 
-type Studio = { studioId: string; slug: string; studioName: string; ownerEmail: string };
+type Studio = { studioId: string; slug: string; studioName: string };
 type Client = { name: string; email: string; phone: string };
 
 const AREAS = ["204", "250", "306", "403", "416", "418", "506", "514", "604", "613", "647", "705", "780", "819", "902"];
@@ -22,9 +23,37 @@ const newClient = (last4 = "0150", area = AREAS[Math.floor(Math.random() * AREAS
   return { name: `Client ${tag}`, email: `success+client-${tag}@harness.local`, phone: `+1${area}555${last4}` };
 };
 
-/** The records of a purchase, through the two commands that the checkout page and Stripe's paid invoice call. The checkout itself is paid-signup-purchase.spec.ts. */
-async function signUpAndPay(): Promise<Studio> {
-  const { email } = await seedNoStudioAuthUser();
+const SIGNUP_OPEN = process.env.HONE_SELF_SERVE_CHECKOUT_ENABLED === "true";
+
+async function signUpWithCode(page: Page): Promise<string> {
+  const email = `owner-${randomUUID().slice(0, 8)}@harness.local`;
+  await page.goto("/signup?plan=studio");
+  await page.getByLabel("Email address").fill(email);
+  const seen = await listMessageIds(email);
+  await page.getByRole("button", { name: "Send me a code" }).click();
+  await page.getByLabel("Email code").fill(await waitForEmailCode(email, seen));
+  await page.getByRole("button", { name: "Continue", exact: true }).click();
+  return email;
+}
+
+async function signInByLink(page: Page, email: string): Promise<void> {
+  await page.goto("/login");
+  await page.getByLabel("I am using my invited email address").check();
+  await page.locator("#login-email").fill(email);
+  const seen = await listMessageIds(email);
+  await page.getByRole("button", { name: /send magic link/i }).click();
+  await page.goto(await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen }));
+}
+
+/**
+ * A stranger signs up on the public page and proves the address with the code from the email, as an owner does. Where the server under test keeps
+ * that page closed, the address is proved with the link from the sign-in email. The purchase then goes through the two commands that the checkout
+ * page and Stripe's paid invoice call; paying on Stripe's own page is paid-signup-purchase.spec.ts.
+ */
+async function signUpAndPay(page: Page): Promise<Studio> {
+  const email = SIGNUP_OPEN ? await signUpWithCode(page) : (await seedNoStudioAuthUser()).email;
+  if (!SIGNUP_OPEN) await signInByLink(page, email);
+  await page.waitForURL(/\/no-access/, { timeout: 30_000 });
   const studioName = `Maple Room ${randomUUID().slice(0, 8)}`;
   const [{ id: userId }] = await sql<{ id: string }>("select id::text as id from auth.users where lower(email) = lower($1)", [email]);
   const [{ attempt }] = await sql<{ attempt: { id: string; state: string } }>("select public.claim_hone_signup($1, 'studio', $2, 'Example Owner', 'CA') as attempt", [userId, studioName]);
@@ -36,7 +65,7 @@ async function signUpAndPay(): Promise<Studio> {
   );
   expect(result).toBe("provisioned");
   const [studio] = await sql<{ id: string; slug: string; name: string }>("select s.id::text as id, s.slug, s.name from public.studios s join public.hone_signup_attempts a on a.studio_id = s.id where a.id = $1", [attempt.id]);
-  return { studioId: studio!.id, slug: studio!.slug, studioName: studio!.name, ownerEmail: email };
+  return { studioId: studio!.id, slug: studio!.slug, studioName: studio!.name };
 }
 
 /** What the owner enters in setup so that clients can book. Their own steps are onboarding.spec.ts. */
@@ -62,8 +91,14 @@ async function inOwnWindow<T>(browser: Browser, act: (page: Page) => Promise<T>)
   }
 }
 
-const stopFrom = (phone: string) =>
-  sql("select public.record_sms_keyword(p_sender => $1, p_phone => $2, p_kind => 'stop', p_message_sid => $3)", [E2E_WEB_SERVER_ENV.TWILIO_FROM_NUMBER, phone, `SM${randomUUID().replace(/-/g, "")}`]);
+/** A STOP as Hone records it. The words, the signature and the route are twilio-inbound-stop-start.test.ts; the owner's own walk is kappa-texting-setup.spec.ts. */
+async function stopFrom(phone: string): Promise<void> {
+  const hashed = ledgerPhoneArgs(phone, E2E_WEB_SERVER_ENV);
+  if (!hashed.ok) throw new Error(hashed.reason);
+  const { p_phone_hashes: hashes, p_active_key_id: active, p_key_ids: keys } = hashed.args;
+  const [row] = await sql<{ result: string }>("select public.record_sms_keyword($1, $2, 'stop', $3, $4::jsonb, $5, $6::text[]) as result", [E2E_WEB_SERVER_ENV.TWILIO_FROM_NUMBER, phone, `SM${randomUUID().replace(/-/g, "")}`, JSON.stringify(hashes), active, keys]);
+  expect(row!.result).toBe("recorded");
+}
 
 async function setPause(studioId: string, pause: boolean): Promise<void> {
   const [row] = await sql<{ result: string }>("select public.set_studio_sms_pause($1, $2, 'e2e-operator', 'synthetic pause of a browser test') as result", [studioId, pause]);
@@ -73,10 +108,9 @@ async function setPause(studioId: string, pause: boolean): Promise<void> {
 test("a new Canadian studio signs up, pays, a client agrees to texts and books, and the first confirmation text goes out, with nobody at Hone", async ({ page, browser }) => {
   test.setTimeout(180_000);
   await sql(OPEN_CANADA_SQL);
-  const studio = await signUpAndPay();
+  const studio = await signUpAndPay(page);
   expect(await switches(studio.studioId), "on from the first moment, the 2-hour reminder is the owner's choice").toEqual([{ confirmation: true, day: true, hours: false }]);
   await openForBookings(studio.studioId);
-  await loginByMagicLink(page, studio.ownerEmail);
   await page.goto(SETUP);
   const settings = page.getByTestId("texting-settings");
   await expect(settings, "no request, no form, no waiting").toBeVisible();
@@ -106,10 +140,10 @@ test("a new Canadian studio signs up, pays, a client agrees to texts and books, 
   expect(await accepted(studio.studioId), "switched off by the owner: no further text").toBe(1);
 });
 
-test("the step by step booking page sends the same first text", async ({ page }) => {
+test("the step by step booking page sends the same first text", async ({ page, browser }) => {
   test.setTimeout(150_000);
   await sql(OPEN_CANADA_SQL);
-  const studio = await signUpAndPay();
+  const studio = await inOwnWindow(browser, signUpAndPay);
   await openForBookings(studio.studioId);
   await sql("update public.studios set booking_steps_v6_enabled = true where id = $1", [studio.studioId]);
   const client = newClient();
@@ -126,7 +160,6 @@ test("the step by step booking page sends the same first text", async ({ page })
   await page.reload();
   await page.getByRole("checkbox", { name: OLDER_WORDS }).check();
   await page.getByLabel(/My health information is accurate/).check();
-  await page.getByLabel("Type your name to sign").fill(client.name);
   await page.getByRole("button", { name: "Confirm appointment" }).click();
   await expect(page.getByRole("heading", { name: "You're booked." })).toBeVisible({ timeout: 20_000 });
   await expect.poll(() => texts(studio.studioId)).toEqual([{ status: "accepted" }]);
@@ -145,7 +178,7 @@ test.describe("when the text can't go, the email does", () => {
     test(name, async ({ browser }) => {
       test.setTimeout(120_000);
       await sql(OPEN_CANADA_SQL);
-      const studio = await signUpAndPay();
+      const studio = await inOwnWindow(browser, signUpAndPay);
       await openForBookings(studio.studioId);
       const client = make();
       await arrange?.(studio, client);
@@ -178,14 +211,7 @@ test("a studio that was here before the opening stays silent until its owner pre
 
 async function signInAsHoneAdmin(page: Page): Promise<void> {
   const { email } = await seedOperatorAuthUser();
-  await page.goto("/login");
-  await page.getByLabel("I am using my invited email address").check();
-  await page.locator("#login-email").fill(email);
-  const seen = await listMessageIds(email);
-  await page.getByRole("button", { name: /send magic link/i }).click();
-  const link = await waitForMagicLink(email, E2E_APP_ORIGIN, { excludeIds: seen });
-  await expect(page.getByText("Check your email.")).toBeVisible({ timeout: 20_000 });
-  await page.goto(link);
+  await signInByLink(page, email);
 }
 
 // The switch is one for the whole stack, so nothing else may text while this runs.

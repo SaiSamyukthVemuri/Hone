@@ -59,6 +59,7 @@ const BANNED_URL_PATTERNS =
 // with "Cannot find module" and takes the whole DB suite down at startup.
 export { isLoopbackUrl } from "../../lib/net/loopback";
 import { isLoopbackUrl } from "../../lib/net/loopback";
+import { onKappaBuild } from "./kappa-build";
 import { parseStripeSecretKey } from "../../lib/stripe/key-shape";
 
 /** Refuse a half-moved stack: the API and the database must leave the default together or not at all. */
@@ -384,6 +385,8 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   TWILIO_HONE_SENDING_ENABLED: "true",
   TWILIO_HONE_NOTIFICATION_EMAIL: "texting-verifications@harness.local",
   ...SMS_HASH_TEST_ENV,
+  // The live test site has no day here, so its shared number still follows the rule of before it. HONE_E2E_SHARED_NUMBER_DAY tries the other one.
+  ...(onKappaBuild ? { HONE_SMS_SHARED_NUMBER_HOLD_UNTIL: process.env.HONE_E2E_SHARED_NUMBER_DAY ?? "" } : {}),
   STRIPE_SECRET_KEY: "sk_test_dummy",
   NEXT_PUBLIC_STRIPE_PUBLISHABLE_KEY: "pk_test_dummy",
   STRIPE_WEBHOOK_SECRET: "whsec_dummy",

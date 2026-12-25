@@ -18,7 +18,8 @@
 -- 0576's requests stay as a record. Nothing reads them to decide who may text.
 --
 -- LOCKS: a brief one on studio_payment_jurisdictions for its trigger. The first opening holds one on studios while it writes the list.
--- Needs 0214, 0427, 0458, 0576, 0599, 0632, 0633, 0660 and 0661. Rollback: supabase/rollbacks/0663_shared_number_by_itself.down.sql.
+-- Needs 0214, 0427, 0458, 0576, 0599, 0600, 0660 and 0661. Once 0632 is there, a studio that Hone closed stops too; without 0632 no
+-- studio can be closed. Rollback: supabase/rollbacks/0663_shared_number_by_itself.down.sql.
 -- Proved in tests/db/shared-number-by-itself-0663.db.test.ts.
 begin;
 set local lock_timeout = '5s';
@@ -67,7 +68,7 @@ alter table public.studio_shared_texting_days enable row level security;
 revoke all on table public.shared_texting_switch, public.studio_shared_texting_agreements, public.studio_shared_texting_days
   from public, anon, authenticated, service_role;
 
--- The same instant at which new bookings and charts stop (0633, 0605): the end of a subscription, seven days after an unpaid invoice,
+-- The same instant at which new bookings and charts stop (0600, 0605): the end of a subscription, seven days after an unpaid invoice,
 -- or the end of an arrangement. A studio with neither a subscription nor an accepted arrangement has no plan at all.
 create function public.studio_has_running_plan(p_studio_id uuid)
 returns boolean
@@ -106,7 +107,8 @@ set search_path = pg_catalog, pg_temp
 as $$
   select case
            when j.payment_country is distinct from 'CA' then 'not_canadian'
-           when s.hone_closed_at is not null then 'studio_closed'
+           -- studios.hone_closed_at comes with 0632. Read through the row, so that this file also stands where 0632 is not applied.
+           when to_jsonb(s) ->> 'hone_closed_at' is not null then 'studio_closed'
            when public.studio_sms_paused(s.id) then 'paused'
            when exists (select 1 from public.resolve_approved_studio_sms_sender(s.id)) then 'own_number'
            when not p_open then 'not_open'
@@ -246,7 +248,9 @@ begin
   end if;
   update public.shared_texting_switch w
      set is_open = p_open, first_opened_at = coalesce(w.first_opened_at, pg_catalog.clock_timestamp()),
-         changed_at = pg_catalog.clock_timestamp(), changed_by = p_changed_by;
+         changed_at = pg_catalog.clock_timestamp(), changed_by = p_changed_by
+   -- Calls through the API refuse an update that names no row.
+   where w.only_row;
   return query select case when p_open then 'opened' else 'closed' end, v_count;
 end;
 $$;

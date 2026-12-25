@@ -22,6 +22,21 @@ export async function listMessageIds(email: string): Promise<string[]> {
   return (await searchMessages(email)).map((m) => m.ID);
 }
 
+/** The code in the sign-up email, as the owner types it. */
+export async function waitForEmailCode(email: string, excludeIds: string[]): Promise<string> {
+  const deadline = Date.now() + 30_000;
+  while (Date.now() < deadline) {
+    const message = (await searchMessages(email)).find((m) => !excludeIds.includes(m.ID));
+    if (message) {
+      const full = await fetch(`${E2E_MAILPIT_URL}/api/v1/message/${message.ID}`).then((r) => r.json() as Promise<{ Text: string }>);
+      const code = /enter the code:\s*(\d{6,10})/.exec(full.Text ?? "")?.[1];
+      if (code) return code;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+  throw new Error(`no sign-in code for ${email} reached Mailpit`);
+}
+
 export async function waitForMagicLink(
   email: string,
   appOrigin: string,

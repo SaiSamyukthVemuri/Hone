@@ -10,7 +10,8 @@ let A: SeededStudio;
 
 beforeAll(async () => {
   A = await seedStudio("shared-req-record");
-  await adminQuery(`insert into public.${TABLE} (studio_id, requested_by, status, decided_at, decided_by) values ($1, $2, 'approved', now(), 'hone-ops:test')`, [A.studioId, A.userId]);
+  const consent = await adminQuery("insert into public.studio_sms_sender_owner_consents (studio_id, owner_user_id, consent_version, text_test_text, text_clients_opt_in, accepted_test_text, accepted_clients_opt_in, action, sms_display_name, help_contact) values ($1, $2, 'sms_sender_owner_consent_v1', 'a', 'b', true, true, 'select', 'Record studio', 'help@harness.local') returning id", [A.studioId, A.userId]);
+  await adminQuery(`insert into public.${TABLE} (studio_id, consent_id, requested_by, status, decided_at, decided_by) values ($1, $2, $3, 'approved', now(), 'hone-ops:test')`, [A.studioId, consent.rows[0]!.id, A.userId]);
 });
 afterAll(closePool);
 

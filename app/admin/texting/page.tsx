@@ -1,4 +1,3 @@
-import { Suspense } from "react";
 import { loadSample } from "@/lib/admin/business/book-reads";
 import { loadSharedTexting, loadTextingRecords } from "@/lib/admin/texting-reads";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
@@ -11,8 +10,7 @@ export const metadata = { title: "Texting · Admin", robots: { index: false, fol
 export default async function TextingPage() {
   await requirePlatformAdmin();
   const [canada, sample] = await Promise.all([loadSharedTexting(), loadSample()]);
-  const records = <Suspense fallback={<p role="status" className="mt-8 text-sm text-fg-muted">Reading the state of each studio…</p>}><Records canada={canada} /></Suspense>;
-  return <TextingView canada={canada} sample={sample !== null} records={records} />;
+  // Constraint: no Suspense here. React can lose the redraw after a press while a part still loads.
+  const records = await loadTextingRecords(canada);
+  return <TextingView canada={canada} sample={sample !== null} records={<TextingRecordsView records={records} />} />;
 }
-
-const Records = async ({ canada }: { canada: Awaited<ReturnType<typeof loadSharedTexting>> }) => <TextingRecordsView records={await loadTextingRecords(canada)} />;

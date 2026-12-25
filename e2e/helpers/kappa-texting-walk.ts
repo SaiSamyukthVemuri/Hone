@@ -2,6 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { displayTextNumber } from "@/lib/sms/texting-overview";
+import { E2E_WEB_SERVER_ENV } from "./local-env";
 import { getOwnerPractitionerId, seedClientInStudio, seedConfirmedAppointment, sql, type E2eSeed } from "./seed";
 import { expectTextKinds, getOwnNumber, liveSenders, TEXTING_SETUP } from "./texting";
 
@@ -106,6 +107,9 @@ export async function walkFirstTextStopAndStart(page: Page, studioId: string, pi
   await runTextSimulator(page, clientName, picture, number);
 }
 
+/** From the owner's day on, a START to the shared number lifts a STOP to it. Without a day, as on the live test site, it has no effect. */
+export const sharedNumberFollowsStart = E2E_WEB_SERVER_ENV.HONE_SMS_SHARED_NUMBER_HOLD_UNTIL !== "";
+
 /** The test site's own tools on the open texting page, for one client's appointment. */
 export async function runTextSimulator(page: Page, clientName: string, picture: Picture = noPicture, number: "own" | "shared" = "own"): Promise<void> {
   await page.getByTestId("test-site-tools").getByText("Test site tools", { exact: true }).click();
@@ -138,7 +142,7 @@ export async function runTextSimulator(page: Page, clientName: string, picture: 
   await simulator.getByRole("button", { name: "Reply START", exact: true }).click();
   await expect(said).toContainText("Recorded: the client replied START.");
   await send.click();
-  await expect(said).toContainText(number === "own" ? "Simulated. No real text was sent." : "Not sent. This client replied STOP.");
+  await expect(said).toContainText(number === "own" || sharedNumberFollowsStart ? "Simulated. No real text was sent." : "Not sent. This client replied STOP.");
   await picture("texting-after-start");
 }
 

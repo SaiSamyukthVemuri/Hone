@@ -166,7 +166,7 @@ describe("reminders on the shared number, for two listed Canadian studios", () =
     const after = await asTwilioSeesIt(FIRST, atFirst);
     expect(after.request, "same account, key, number and service").toEqual(before.request);
     expect(joined.request).toEqual(before.request);
-    expect([before.body, after.body, joined.body].map((body) => body.startsWith(NAMES.first) ? "first" : body.startsWith(NAMES.unlisted) ? "new" : body)).toEqual(["first", "first", "new"]);
+    expect([before.body, after.body, joined.body].map((body) => body.startsWith(`Reminder from ${NAMES.first}: `) ? "first" : body.startsWith(`Reminder from ${NAMES.unlisted}: `) ? "new" : body)).toEqual(["first", "first", "new"]);
 
     const delivered = (row: { id: string; sid: string }) => adminQuery("select studio_id from public.record_sms_delivery_status($1, $2, 'delivered', null)", [row.id, row.sid]);
     expect((await delivered(joined.row)).rows, "one number, but each report lands at its own studio").toEqual([{ studio_id: UNLISTED.studioId }]);

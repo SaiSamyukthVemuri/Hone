@@ -26,7 +26,7 @@ test("Kappa: a US studio's owner gets texting from the number to the first text,
   expect(readTwilioEgress(egress), "Kappa never asks Twilio for anything").toEqual([]);
 });
 
-test("Kappa: a Canadian studio texts from Hone's shared number without a step of its owner, until a STOP, which a START does not undo", async ({ page }) => {
+test("Kappa: a Canadian studio texts from Hone's shared number without a step of its owner, until a STOP", async ({ page }) => {
   test.setTimeout(240_000);
   const s = await studioIn("CA");
   await letStudioText(s);

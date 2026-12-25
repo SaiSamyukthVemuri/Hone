@@ -5,6 +5,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vites
 vi.unmock("@/lib/sms/studio-allowlist");
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { TURN_ON_TEXTS, turnOnSharedTexting } from "@/lib/sms/shared-texting";
+import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { ACCEPTED_PLAN_SQL, HERE_BEFORE_SQL, OPEN_CANADA_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { adminQuery, asRole, closePool, verifyAuthUser, type UserQuery } from "./helpers/harness";
 import { inRolledBackTx, rpcOver } from "./helpers/deploy-first";
@@ -151,6 +152,19 @@ describe("0663: the rule closes by itself", () => {
     expect(await state(q, s)).toBe("studio_closed");
   }));
 
+  it("stands where 0632 is not applied: in, out and in again without studios.hone_closed_at, and the same answers for every studio", () => onReleaseDay(async (q) => {
+    await q("alter table public.studios drop column hone_closed_at cascade");
+    for (const file of [DOWN, UP, DOWN, UP]) await q(inner(file));
+    await open(q);
+    const s = await make(q);
+    expect(await state(q, s)).toBe("no_plan");
+    await plan(q, s);
+    expect(await state(q, s)).toBe("on");
+    await pause(q, s, true);
+    expect(await state(q, s)).toBe("paused");
+    expect(await state(q, await make(q, { country: "US" }))).toBe("not_canadian");
+  }));
+
   it("a plan that ran out: the same instant at which new bookings and charts stop (0605)", () => onReleaseDay(async (q) => {
     await open(q);
     const running = async (s: Studio) => {
@@ -183,10 +197,29 @@ describe("0663: the rule closes by itself", () => {
   }));
 });
 
+describe("0663: the button in Admin", () => {
+  it("stops and opens through the API, the way the application calls it", async () => {
+    const isOpen = async () => (await adminQuery("select is_open from public.shared_texting_switch")).rows[0]!.is_open as boolean;
+    const press = async (open: boolean) => {
+      const seen = (await adminQuery("select public.shared_texting_count_if(true) as n")).rows[0]!.n as number;
+      const answer = await fetch(`${E2E_SUPABASE_URL}/rest/v1/rpc/set_shared_texting_open`, {
+        method: "POST",
+        headers: { apikey: E2E_SERVICE_ROLE_KEY, Authorization: `Bearer ${E2E_SERVICE_ROLE_KEY}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ p_open: open, p_expected_studios: seen, p_changed_by: "admin:test" }),
+      });
+      return { status: answer.status, body: await answer.json(), isOpen: await isOpen() };
+    };
+    const before = await isOpen();
+    for (const open of [!before, before]) {
+      expect(await press(open)).toEqual({ status: 200, body: [{ result: open ? "opened" : "closed", studios: expect.any(Number) }], isOpen: open });
+    }
+  });
+});
+
 describe("0663: an existing studio turns its texts on alone", () => {
   it("only its own active owner, once, with the words shown; every other state is answered and writes nothing", () => onReleaseDay(async (q) => {
     const [s, other, american, fresh] = [await make(q, { before: true }), await make(q, { before: true }), await make(q, { before: true, country: "US" }), await make(q, { before: true })];
-    await plan(q, s);
+    for (const planned of [s, other]) await plan(q, planned);
     const kept = async () => (await q("select agreed_by, version, words from public.studio_shared_texting_agreements where studio_id = $1", [s.studioId])).rows;
     expect(await press(q, s)).toBe("not_open");
     await open(q);
