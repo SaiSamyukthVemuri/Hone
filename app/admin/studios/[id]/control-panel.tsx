@@ -88,7 +88,7 @@ function Close({ kind, ...props }: Props & { kind: "suspended" | "archived" }) {
       <dl className="m-0 border-b-2 border-line/70 pb-3.5">
         <Consequence title="Team access">End sessions and block sign-ins here.</Consequence>
         <Consequence title="Public booking">Stop new bookings. Keep {countText(appointments, "appointment")}.</Consequence>
-        <Consequence title="Messages">{reminders > 0 ? `Hold ${countText(reminders, "scheduled reminder")} for review.` : "Send no reminders."}</Consequence>
+        <Consequence title="Messages">{reminders > 0 ? `Hold ${countText(reminders, "scheduled reminder")} for review.` : "Send no reminders."}{reminders > 0 ? <span className={cx(HINT, "block")}>Reminders that are still due go out by themselves when the studio reopens.</span> : null}</Consequence>
         {archive ? <Consequence title="Records">Keep {countText(clients, "client record")} and every setting. You can open the studio again.</Consequence> : null}
         {unpaidInvoices > 0 ? <Consequence title="Unpaid">{countText(unpaidInvoices, "invoice")} stays owed.</Consequence> : null}
       </dl>
