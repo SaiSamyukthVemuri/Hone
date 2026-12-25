@@ -340,7 +340,7 @@ function suite(label: string, viewport: { width: number; height: number }, isMob
     }) => {
       const s = await seed("ceiling");
       await adminQuery(
-        `update public.services set price_cents = 500000 where studio_id = $1 and name = $2`,
+        `update public.services set price_cents = 100000000 where studio_id = $1 and name = $2`,
         [s.studioId, "AUTH ceiling"],
       );
       await loginAsOwner(page, s);

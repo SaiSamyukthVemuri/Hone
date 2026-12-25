@@ -32,4 +32,7 @@ export const PAYMENT_WEB_SERVER_ENV: Record<string, string> = {
   ...E2E_WEB_SERVER_ENV,
   HONE_E2E_FAKE_STRIPE: "1",
   HONE_E2E_RUN_ID: PAYMENT_E2E_RUN_ID,
+  // The Outstanding balances list is behind this operator switch (lib/rollouts/unpaid-switch.ts). part-paid-balance.spec.ts proves
+  // it switched on; the ordinary lane and the unit tests prove it off.
+  HONE_DASHBOARD_UNPAID_ENABLED: "true",
 };

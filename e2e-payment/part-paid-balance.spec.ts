@@ -38,6 +38,17 @@ async function collect(page: Page, total = 22500, paid = 10000): Promise<Locator
   await expect(panel.getByTestId("split-collectable")).toContainText(plain(total - paid));
   return panel;
 }
+// Paid in full: the visit offers nothing more to collect, and the Outstanding list does not name it.
+async function nothingLeft(page: Page) {
+  await page.goto(`/calendar/${seed.appointmentId}`);
+  await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
+  await expect(page.getByTestId("appointment-part-paid")).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "Collect balance", exact: true })).toHaveCount(0);
+  await page.goto("/financials/outstanding");
+  await expect(page.getByRole("heading", { level: 1, name: "Outstanding balances" })).toBeVisible();
+  await expect(page.getByTestId("outstanding-summary")).toBeVisible();
+  await expect(page.getByTestId("outstanding-visit-part-paid")).toHaveCount(0);
+}
 const pick = (panel: Locator, label: string) => panel.getByRole("radiogroup").getByText(label, { exact: true }).click();
 
 test("the owner opens the balance, takes $50 cash, then the rest by card", async ({ page }) => {
@@ -76,9 +87,7 @@ test("a transfer for the balance stays unconfirmed until the owner confirms it",
   await expect(panel.getByTestId("split-collectable"), "not paid yet").toHaveText(money(12500));
   await panel.getByRole("button", { name: `Confirm ${money(12500)} transfer received` }).click();
   await expect(panel.getByTestId("split-collectable")).toHaveText(money(0));
-  await page.goto("/financials/outstanding");
-  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
-  await expect(page.getByTestId("outstanding-visit-part-paid")).toHaveCount(0);
+  await nothingLeft(page);
 });
 
 const record = async (panel: Locator, how: "Cash" | "Card" | "E-transfer", dollars: string, button: RegExp) => {
@@ -134,7 +143,12 @@ test("$500 in three payments: $200 cash, $150 transfer and $150 by card end at $
   await expect(panel.getByTestId("split-collectable"), "a decline is not a payment").toHaveText(money(15000));
   clearFakeStripeOutcome();
   await record(panel, "Card", "150", /^Charge card \$150\.00/);
-  await expect(panel.getByTestId("split-collectable")).toHaveText(money(0));
+  await expect(panel.getByTestId("split-note")).toHaveText("Card payment received.");
+  // This lane can only make Stripe TEST cards, and a test card never pays a visit (Sam, 28 Nov 2026). Marked as a real card, it does.
+  await expect(panel.getByTestId("split-collectable"), "a test card pays nothing").toHaveText(money(15000));
+  await adminQuery(`update public.payment_charge_attempts set stripe_livemode = true where appointment_id = $1 and status = 'succeeded'`, [seed.appointmentId]);
+  expect(await one(`select outstanding_cents from public.visit_payment_position($1, $2)`, [seed.studioId, seed.appointmentId])).toEqual({ outstanding_cents: 0 });
+  await nothingLeft(page);
   expect(Number((await one(`select sum(amount_cents) as n from public.payment_charge_attempts where appointment_id = $1 and status = 'succeeded'`, [seed.appointmentId])).n)).toBe(15000);
 });
 
@@ -161,7 +175,8 @@ test("the client's Billing tab and Outstanding open the same balance, and it rea
     await page.setViewportSize({ width, height });
     for (const url of [`/clients/${seed.clientId}?tab=billing`, "/financials/outstanding"]) {
       await page.goto(url);
-      const open = page.getByRole("link", { name: /^Collect balance/ }).or(page.getByRole("button", { name: /^Collect balance/ })).filter({ visible: true }).first();
+      if (url.includes("outstanding")) await page.getByTestId("outstanding-list").locator("summary").first().click();
+      const open = page.getByRole("button", { name: "Collect balance", exact: true }).filter({ visible: true }).first();
       await expect(open).toBeVisible();
       expect((await open.boundingBox())!.height, `${name} ${url}`).toBeGreaterThanOrEqual(44);
     }
