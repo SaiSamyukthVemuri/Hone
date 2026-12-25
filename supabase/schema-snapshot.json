@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 401,
+    "count": 403,
     "last": "0670_insurance_records.sql",
-    "sha256": "6629ae435ff2423e06a03c5520691b4416fb6e0ad414252339fa2ec7ebdd2622"
+    "sha256": "4a800b2381c66aeb78b99d7444f5ae52b8b762ece10dfb4b5516ebdf5356f9db"
   },
   "public": {
     "tables": [
