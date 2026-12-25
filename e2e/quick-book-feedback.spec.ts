@@ -153,7 +153,7 @@ test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
   test("the day buttons of the phone calendar are at least 44px in both directions", async ({ page }) => {
     await loginAsOwner(page, await seedE2eStudio());
-    await page.goto("/calendar?view=day");
+    await page.goto("/calendar");
     const header = page.getByTestId("calendar-mobile-day-header");
     await expect(header).toBeVisible({ timeout: T });
     for (const name of ["Today", "Previous day", "Next day"]) {

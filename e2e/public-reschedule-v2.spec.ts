@@ -88,7 +88,7 @@ async function pickAnyOfferedSlot(page: Page): Promise<string> {
 
 // These tests are about the booking form without steps; a new studio on the test site starts with steps on.
 async function seedE2eStudio() {
-  const seed = await seedStudio();
+  const seed = await seedStudio(undefined, { booking: "legacy" });
   await sql("update public.studios set booking_steps_v6_enabled = false where id = $1", [seed.studioId]);
   return seed;
 }

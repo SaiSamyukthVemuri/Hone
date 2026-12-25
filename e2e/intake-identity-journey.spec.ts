@@ -49,7 +49,7 @@ test("0340 journey: token save, token submit, owner review and notes; the intake
   expect(await ident(intakeId)).toMatchObject({ ...expected, status: "in_progress" });
   await cp.getByTestId("intake-consent-agree").check();
   await cp.getByRole("button", { name: "Submit intake" }).click();
-  await cp.waitForURL("**/intake/thank-you");
+  await cp.waitForURL("**/intake/thank-you*");
   expect(await ident(intakeId)).toMatchObject({ ...expected, status: "submitted" });
   await client.close();
   const ownerPractitionerId = await getOwnerPractitionerId(seed.studioId);
