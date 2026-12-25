@@ -2,6 +2,7 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { Button, buttonClasses } from "@/components/ui/button";
 import { validateTreatmentImageUpload } from "@/lib/images/treatment-images";
 import { runUploadBatch, selectUploads, type SelectedUpload, type UploadFileResult } from "@/lib/images/upload-batch";
@@ -148,6 +149,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   return (
     <>
         <form onSubmit={onUpload} className="mt-3 flex flex-col gap-3">
+          <OnlyOnceStarted>
           {hasSessions ? (
             <fieldset disabled={uploading} className="flex flex-col gap-2 rounded-md border border-neutral-200 p-3 dark:border-neutral-800">
               <legend className="px-1 text-xs font-medium text-neutral-500">
@@ -372,6 +374,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
                 : "Attach image"}
           </Button>
           </div>
+          </OnlyOnceStarted>
           {fileResults.length > 0 && (
             <ul className="mt-3 flex flex-col gap-1">
               {fileResults.map((f, i) => (

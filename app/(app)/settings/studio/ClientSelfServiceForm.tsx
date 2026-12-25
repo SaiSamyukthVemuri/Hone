@@ -3,6 +3,7 @@
 import { PORTAL_OFF_STAFF_MESSAGE } from "@/lib/booking/client-self-service-policy";
 
 import { useState, useTransition } from "react";
+import { OnlyOnceStarted } from "@/components/forms/only-once-started";
 import { SaveStatus, useSaveFeedback } from "@/components/settings/save-status";
 import { Panel } from "@/components/ui/panel";
 import { SwitchRow } from "@/components/ui/switch";
@@ -80,6 +81,7 @@ export function ClientSelfServiceForm({
           {PORTAL_OFF_STAFF_MESSAGE}
         </p>
       )}
+      <OnlyOnceStarted>
       <div className="divide-y divide-line border-t border-line">
         {ROWS.map((r) => (
           <SwitchRow
@@ -94,6 +96,7 @@ export function ClientSelfServiceForm({
           />
         ))}
       </div>
+      </OnlyOnceStarted>
       <SaveStatus state={feedback.state} savedLabel="Client self-service settings saved." />
     </Panel>
   );
