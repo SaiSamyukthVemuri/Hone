@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 362,
+    "count": 363,
     "last": "0595_cancel_schedule_binding_lock.sql",
-    "sha256": "508bd01df470e714cf02beb8de8263eac950f2a323dc272988e8bd443ea75e95"
+    "sha256": "4a13cfc162ec7f371403295956e7359235ebbf9191409db4ffe8072b67b0cda8"
   },
   "public": {
     "tables": [
@@ -729,6 +729,7 @@
       "reject_payment_consents_mutation",
       "release_hone_checkout_generation",
       "release_new_client_waitlist_entry",
+      "release_postcare_claim",
       "release_public_booking_hold",
       "release_stripe_event_claim_with_error",
       "release_unpurchased_studio_sms_claim",
@@ -800,6 +801,7 @@
       "set_own_default_machine",
       "set_own_default_machine_frequency",
       "set_platform_rollout_mode",
+      "set_postcare_visit_override",
       "set_practitioner_active_locked",
       "set_receptionist_legal_name_access",
       "set_reservation_resource_key_default",

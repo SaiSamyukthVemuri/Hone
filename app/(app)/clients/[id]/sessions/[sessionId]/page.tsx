@@ -6,6 +6,7 @@ import { chartCheckoutEntry, chartPaymentBadge } from "./chart-checkout-entry";
 import { getAppointmentPaymentStates } from "@/lib/billing/appointment-payment-state";
 import styles from "./workspace.module.css";
 import Link from "next/link";
+import { finishPostcareSettings, loadVisitAftercareView } from "@/lib/postcare/visit-aftercare";
 import { clientDisplayName } from "@/lib/clients/identity";
 import { notFound } from "next/navigation";
 import { startPerfSpan, timed } from "@/lib/observability/perf-timing";
@@ -397,6 +398,10 @@ export default async function SessionDetailPage({
     } | null;
   }
 
+  const visitAftercare = linkedAppointmentId
+    ? await loadVisitAftercareView(await createClient(), linkedAppointmentId, studio)
+    : null;
+  const finishPostcare = finishPostcareSettings(studio, visitAftercare);
   const blockData = electrolysisContext?.blockChain.blockData ?? null;
   const nativeReadings: Record<string, { readings: RecordedReading[]; unavailable: boolean }> = electrolysisContext?.blockChain.nativeReadings ?? {};
   const nativeUnitNames: Record<string, string> = electrolysisContext?.blockChain.nativeUnitNames ?? {};
@@ -428,9 +433,7 @@ export default async function SessionDetailPage({
         }
       : null,
     clientEmail: clientData.client.email ?? null,
-    postcareConfigured:
-      !!studio.postcare_aftercare_text &&
-      studio.postcare_aftercare_text.trim().length > 0,
+    postcareConfigured: finishPostcare.configured,
     isOwner: practitioner.role === "owner",
     postcareSentAt: finishAppt?.postcareSentAt ?? null,
     postcareFailedAt: finishAppt?.postcareFailedAt ?? null,
@@ -926,13 +929,13 @@ export default async function SessionDetailPage({
           </span>
           {(() => {
             const eligibility = shouldAutoSendPostcare({
-              deliveryMode: studio.postcare_delivery_mode,
+              deliveryMode: finishPostcare.deliveryMode,
               status: "completed",
               serviceModality: finishAppt?.serviceModality ?? null,
               clientEmail: clientData.client.email ?? null,
-              aftercareText: studio.postcare_aftercare_text,
+              aftercareText: finishPostcare.aftercareText,
             });
-            const note = autoPostcareNote(studio.postcare_delivery_mode, finishState.completion.kind, eligibility);
+            const note = autoPostcareNote(finishPostcare.deliveryMode, finishState.completion.kind, eligibility);
             return note ? (
               <p
                 data-testid="finish-auto-postcare-note"
@@ -983,7 +986,8 @@ export default async function SessionDetailPage({
                     studio.owner_email) ?? null
                 }
                 studioTimezone={studio.timezone}
-                aftercareText={studio.postcare_aftercare_text}
+                aftercareText={visitAftercare?.aftercareText ?? studio.postcare_aftercare_text}
+                visit={visitAftercare}
                 warningSignsText={studio.postcare_warning_signs_text}
                 productRecommendationsText={
                   studio.postcare_product_recommendations_text

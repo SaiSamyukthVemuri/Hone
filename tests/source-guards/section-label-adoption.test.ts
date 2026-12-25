@@ -467,17 +467,18 @@ describe("UX-02: SectionLabel adoption at the converted Settings and session-cha
     }
   });
 
-  it("2b. the conversion is complete — 41 sites across the fourteen converted files", () => {
+  it("2b. the conversion is complete — 42 sites across the fourteen converted files", () => {
     // The slice's own claim, asserted rather than described: counting the
     // primitive's usages is what makes the conversion total checkable.
-    // 21 from slice 1 (#746) + 7 from slice 2 + 13 from slice 3 = 41.
+    // 21 from slice 1 (#746) + 7 from slice 2 + 13 from slice 3 = 41, plus the
+    // service editor's "Aftercare email" legend = 42.
     const total = ADOPTED.reduce(
       (sum, file) =>
         sum +
         (readFileSync(path.join(REPO_ROOT, file), "utf8").match(/<SectionLabel[\s>]/g) ?? []).length,
       0,
     );
-    expect(total, "the converted site count moved").toBe(41);
+    expect(total, "the converted site count moved").toBe(42);
   });
 
   it("5. the detector's blind spot is REAL, and is stated here rather than hidden", () => {
