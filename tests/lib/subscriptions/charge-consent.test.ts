@@ -73,7 +73,11 @@ it("only the box of the Terms in force is an agreement, not one from a page with
   for (const value of [null, "", "on", "true", "2026-11-22"]) expect(policyConsentGiven(value)).toBe(false);
 });
 
-it.each([[new Date(2026, 11, 25), "January 25, 2027"], [new Date(2027, 0, 31), "February 28, 2027"], [new Date(2028, 0, 30), "February 29, 2028"], [new Date(2027, 2, 31), "April 30, 2027"]])(
-  "a purchase on %s renews on %s", (paid, day) => {
-    expect(renewalDay(paid)).toBe(day);
-  });
+it.each([
+  ["2026-12-25T17:00:00Z", "January 25, 2027"], ["2027-01-31T17:00:00Z", "February 28, 2027"],
+  ["2028-01-30T17:00:00Z", "February 29, 2028"], ["2027-03-31T16:00:00Z", "April 30, 2027"],
+  // The evening in Toronto is already the next day in UTC.
+  ["2027-01-29T00:00:00Z", "February 27, 2027"], ["2027-03-31T00:00:00Z", "April 29, 2027"], ["2027-03-01T00:00:00Z", "March 31, 2027"],
+])("a purchase at %s renews on %s in Toronto, the day Stripe charges", (paid, day) => {
+  expect(renewalDay(new Date(paid), "America/Toronto")).toBe(day);
+});
