@@ -129,7 +129,12 @@ describe("the first-run wizard", () => {
   it("chooses the step while it is open, and not after it is finished", async () => {
     h.readiness = { status: "not_ready", blockers: [{ key: "consultation_service", label: "x", href: "/settings/services" }, { key: "availability", label: "x", href: "/settings/availability" }], nextStep: null, unavailable: [] };
     const s = studio({ onboarding_v2_enabled: true });
-    expect((await loadSetupGuide(owner, s))!.next!.key).toBe("hours");
+    // Until the owner confirms the time zone, the page names what the dashboard calls required.
+    expect((await loadSetupGuide(owner, s))!.next).toMatchObject({ key: "studio", detail: "Confirm your studio's time zone.", href: "/dashboard?setup=resume" });
+    h.row = { skipped_steps: [], completed_steps: ["welcome", "timezone"], completed_at: null };
+    const confirmed = (await loadSetupGuide(owner, s))!;
+    expect(confirmed.next!.key).toBe("hours");
+    expect(confirmed.steps[0].status).toBe("done");
     h.row = { skipped_steps: [], completed_steps: [], completed_at: "2026-01-01" };
     expect((await loadSetupGuide(owner, s))!.next!.key).toBe("services");
   });
