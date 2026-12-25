@@ -72,6 +72,13 @@ beforeAll(async () => {
 }, 120_000);
 
 afterAll(async () => {
+  // The bulk rows go first and with triggers off, as they were inserted: nothing refers to them, and removing 25,000 clients one by one through
+  // the studio's cascade reads the whole clients table twice for each (0495's two references have no index that serves them).
+  await adminTx(async (q) => {
+    await q(`set local session_replication_role = replica`);
+    await q(`delete from public.appointments where studio_id = $1 and starts_at >= '2026-05-01' and buffer_minutes_snapshot = 0 and duration_minutes = 5`, [b.studioId]);
+    await q(`delete from public.clients where studio_id = $1 and name like 'Bulk %'`, [b.studioId]);
+  });
   for (const id of created) await cleanupPaymentScenario(id).catch(() => undefined);
   await closePool();
 }, 300_000);

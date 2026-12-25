@@ -159,6 +159,7 @@ const EXPECTED: Record<string, Record<string, number>> = {
     client_pinned_notes: 1,
     client_profile_changes: 1,
     "rpc/resolve_approved_studio_sms_sender": 1, // Kappa C8 d5e8c6f0b: readOwnerNoticeSender judges the resolved sender
+    "rpc/studio_sms_shared_number_state": 1, // Kappa 0576: the resolved sender is judged together with the studio's shared-number state
     consent_form_templates: 1,
     client_consent_signatures: 1,
     imported_treatment_memories: 1,
