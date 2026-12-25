@@ -1,6 +1,6 @@
 import { Suspense } from "react";
 
-import { AHEAD_WEEK_SEGMENTS, AheadFrame } from "@/components/projected-revenue/ahead-card";
+import { AheadFrame } from "@/components/projected-revenue/ahead-card";
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import type { PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { AHEAD_WEEKS, type AheadWeek } from "@/lib/booking/reporting-period";
@@ -9,8 +9,11 @@ import { loadAheadView, moneyIn, type AheadStudio, type AheadViewer } from "@/li
 
 import { AheadInAddress } from "./ahead-in-address";
 
+// Constraint: keep this string here; from a "use client" file a server page gets a reference, not the text.
+const WEEK_SEGMENTS = "[&>*]:font-normal max-sm:flex max-sm:w-full max-sm:[&>*]:flex-auto max-sm:[&>*]:px-1 max-sm:[&>*]:text-xs";
+
 const Weeks = ({ week }: { week: AheadWeek }) => (
-  <SegmentedControl kind="links" compact className={AHEAD_WEEK_SEGMENTS} label="Week" current={week} currentIs="true" items={(Object.keys(AHEAD_WEEKS) as AheadWeek[]).map((key) => ({ key, label: AHEAD_WEEKS[key], scroll: false, href: `/financials/overview?ahead=${key}` }))} />
+  <SegmentedControl kind="links" compact className={WEEK_SEGMENTS} label="Week" current={week} currentIs="true" items={(Object.keys(AHEAD_WEEKS) as AheadWeek[]).map((key) => ({ key, label: AHEAD_WEEKS[key], scroll: false, href: `/financials/overview?ahead=${key}` }))} />
 );
 
 export const BookedAheadPending = ({ week }: { week: AheadWeek }) => (
