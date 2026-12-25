@@ -59,7 +59,7 @@ async function chooseMultiplex(page: Page) {
   await modality(page).selectOption("Multiplex");
 }
 async function fillDraft(page: Page) {
-  for (const [index, value] of Object.values(V).entries()) await draft(page).nth(index).fill(value);
+  for (const [index, value] of Object.values(V).entries()) await page.getByTestId(`reading-${READING_KEYS[index]}`).fill(value);
 }
 async function expectXcellUnderMultiplex(page: Page, shown: "plain text" | "list") {
   const panel = page.getByTestId("machine-first-panel");
