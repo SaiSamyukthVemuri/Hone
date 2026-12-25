@@ -135,6 +135,17 @@ describe("before the day, START works and a STOP reaches as far as it does today
     const ledger = [{ sender: SHARED, lastStopAt: at(1), lastStartAt: at(5) }, { sender: A, lastStopAt: at(1), lastStartAt: null }];
     expect([SHARED, A].map((sender) => mayText(ledger, sender, BEFORE))).toEqual([true, false]);
   });
+  it("while nobody knows which number is shared, any STOP that stands blocks every number", () => {
+    const reach = sharedNumberReach({ ...ENV, TWILIO_FROM_NUMBER: "" }, BEFORE);
+    expect([SHARED, A, B].map((sender) => smsSendVerdict(facts(ledgerAfter([stop(A)], 1, ENV)), { purpose: "appointment_reminders", sender }, reach).ok)).toEqual([false, false, false]);
+  });
+  it("on the test site the made-up number is the shared one, also with no setting", () => {
+    vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
+    expect(sharedNumberReach({}, BEFORE)).toEqual({ number: "+14165550100" });
+    expect(stopSender("+14165550100", {}, BEFORE)).toBe("+14165550100");
+    vi.unstubAllEnvs();
+    expect(sharedNumberReach({}, BEFORE)).toBe("unknown");
+  });
   it("from the day on, a STOP and a START to the shared number act on that number only", () => {
     expect([SHARED, A, B].map((s) => mayText(ledgerAfter([stop(SHARED)], 0, ENV), s))).toEqual([false, true, true]);
     expect([SHARED, A, B].map((s) => mayText(ledgerAfter([stop(SHARED), start(SHARED)], 0, ENV), s))).toEqual([true, true, true]);

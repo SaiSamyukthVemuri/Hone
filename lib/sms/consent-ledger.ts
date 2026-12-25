@@ -1,6 +1,7 @@
 import type { SmsType } from "@/lib/types/database";
 import { normalizePhoneForSms } from "./phone";
 import { sharedNumberHoldOn } from "./shared-number-day";
+import { syntheticSharedSender } from "./synthetic-number";
 
 
 export const SMS_CONSENT_PURPOSES = ["appointment_confirmations", "appointment_reminders"] as const;
@@ -66,21 +67,27 @@ function senderStopStands(k: SenderKeywordFacts): boolean {
 }
 
 // Constraint: a STOP blocks only its own number; an unknown-number STOP, or an unknown sender, blocks every send.
-export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null, shared: string | null = sharedNumberReach()): boolean {
+export function stopBlocks(keywords: ReadonlyArray<SenderKeywordFacts>, sender: string | null, shared: SharedNumberReach = sharedNumberReach()): boolean {
   const restoredAt = ms(keywords.find((k) => k.sender === sender)?.lastStartAt ?? null);
   for (const k of keywords) {
     if (!senderStopStands(k)) continue;
     if (k.sender === null || sender === null || k.sender === sender) return true;
-    if (shared === null || (k.sender !== shared && sender !== shared)) continue;
+    if (shared === "over") continue;
+    if (shared === "unknown") return true;
+    if (k.sender !== shared.number && sender !== shared.number) continue;
     const stoppedAt = ms(k.lastStopAt);
     if (stoppedAt === null || restoredAt === null || restoredAt <= stoppedAt) return true;
   }
   return false;
 }
 
+export type SharedNumberReach = { number: string } | "unknown" | "over";
+
 // Security: a STOP to the shared number reaches every number, and one to any number reaches it.
-export function sharedNumberReach(env: Record<string, string | undefined> = process.env, now: Date = new Date()): string | null {
-  return sharedNumberHoldOn(env, now) ? currentSmsSender(env) : null;
+export function sharedNumberReach(env: Record<string, string | undefined> = process.env, now: Date = new Date()): SharedNumberReach {
+  if (!sharedNumberHoldOn(env, now)) return "over";
+  const number = currentSmsSender(env);
+  return number === null ? "unknown" : { number };
 }
 
 export function rowStopStands(
@@ -98,7 +105,7 @@ export function rowStopStands(
 export function smsSendVerdict(
   facts: SmsPermissionFacts,
   input: { purpose: SmsConsentPurpose; sender: string | null; rowStopAt?: string | null },
-  shared: string | null = sharedNumberReach(),
+  shared: SharedNumberReach = sharedNumberReach(),
 ): SmsVerdict {
   if (!facts.phone) return { ok: false, reason: "invalid_phone" };
   if (stopBlocks(facts.keywords, input.sender, shared)) return { ok: false, reason: "stopped" };
@@ -122,7 +129,7 @@ export function currentMessagingServiceSid(env: Record<string, string | undefine
 }
 
 export function currentSmsSender(env: Record<string, string | undefined> = process.env): string | null {
-  return normalizePhoneForSms(env.TWILIO_FROM_NUMBER ?? null);
+  return normalizePhoneForSms(env.TWILIO_FROM_NUMBER || syntheticSharedSender() || null);
 }
 
 export function parseSmsPermissionFacts(raw: unknown): SmsPermissionFacts | null {

@@ -18,7 +18,11 @@ let studio: SeededStudio;
 beforeAll(async () => {
   studio = await seedStudio("shared-number-hold");
 });
-afterAll(closePool);
+afterAll(async () => {
+  // A STOP without a number left behind would refuse every later approval of a studio's own number on this stack.
+  await adminQuery("begin; set local session_replication_role = replica; delete from public.sms_keyword_events where source = 'legacy_row_opt_out' and occurred_at = '2026-06-01T15:00:00.123Z'; commit");
+  await closePool();
+});
 beforeEach(() => {
   // As in production, where no hash key is set. A hashed row left behind would also refuse every later suite's plain write.
   vi.stubEnv("SMS_PHONE_HASH_KEYS", "");
