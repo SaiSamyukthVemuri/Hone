@@ -2,6 +2,7 @@
 
 import { cookies, headers } from "next/headers";
 import { createClient } from "@/lib/supabase/server";
+import { parseEmailCode } from "@/lib/auth/email-code";
 import { RETURN_TO_COOKIE, returnToDestination } from "@/lib/auth/return-to";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import {
@@ -11,6 +12,7 @@ import {
   keyIsLive,
   parsePlanKey,
 } from "@/lib/subscriptions/plans";
+import { SIGNUP_CHOICE_COOKIE } from "@/lib/subscriptions/plan-selection";
 import { INVITE_ONLY_MESSAGE } from "@/lib/auth/invite-only-copy";
 import { invitationDestination } from "@/lib/supabase/invitation-destination";
 import { clearSelectedStudioId } from "@/lib/supabase/selected-studio";
@@ -61,8 +63,10 @@ export async function startOwnerSignIn(
     const email = emailInput.trim().toLowerCase();
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
       return { ok: false, error: "Enter a valid email address." };
-    const browserId = signInBrowserId((await cookies()).get(SIGN_IN_BROWSER_COOKIE)?.value, email);
-    const limit = await limitPractitionerSignInLink({ headers: await headers(), email, browserId, refuseWhenDown: !returning && realPublicSales() });
+    const jar = await cookies();
+    const requestHeaders = await headers();
+    const browserId = signInBrowserId(jar.get(SIGN_IN_BROWSER_COOKIE)?.value, email);
+    const limit = await limitPractitionerSignInLink({ headers: requestHeaders, email, browserId, refuseWhenDown: !returning && realPublicSales() });
     if (!limit.allowed) return { ok: false, error: RATE_LIMIT_MESSAGE };
     if (!checkoutAllowedFor(process.env, email)) return refused();
     const captchaToken = usableBotToken(botToken);
@@ -73,6 +77,14 @@ export async function startOwnerSignIn(
         return unavailable;
       }
     }
+    // Constraint: the emailed link returns to a bare /signup, the address the hosted email texts compare with.
+    jar.set(SIGNUP_CHOICE_COOKIE, plan ?? "signin", {
+      httpOnly: true,
+      sameSite: "lax",
+      secure: requestHeaders.get("x-forwarded-proto") !== "http",
+      path: "/signup",
+      maxAge: 60 * 60,
+    });
     const auth = await createClient();
     const { error } = await auth.auth.signInWithOtp({
       email,
@@ -106,7 +118,7 @@ export async function startOwnerSignIn(
 export async function confirmOwnerCode(
   planInput: string,
   emailInput: string,
-  code: string,
+  codeInput: string,
 ): Promise<Result> {
   const plan = parsePlanKey(planInput);
   const returning = planInput === "signin";
@@ -117,7 +129,8 @@ export async function confirmOwnerCode(
     ok: false,
     error: "That code is invalid or expired. Try again or request a new code.",
   } as const;
-  if (!/^\d{6,10}$/.test(code) || !email || email.length > 254) return invalid;
+  const code = parseEmailCode(codeInput);
+  if (code === null || !email || email.length > 254) return invalid;
   try {
     const jar = await cookies();
     const requestHeaders = await headers();

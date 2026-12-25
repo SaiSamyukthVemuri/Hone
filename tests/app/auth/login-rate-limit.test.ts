@@ -87,7 +87,7 @@ describe("a normal practitioner sign-in", () => {
     expect(await requestPractitionerMagicLinkAction("jane.doe@example.com")).toEqual({ ok: true });
     expect(h.signInWithOtp).toHaveBeenCalledTimes(1);
     h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
-    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    await verifyLoginCodeAction("jane.doe@example.com", "12345678");
     expect(h.redirect).toHaveBeenCalledWith("/dashboard");
     const [name, value, options] = h.setCookie.mock.calls[0] as [string, string, Record<string, unknown>];
     expect(name).toBe(SIGN_IN_BROWSER_COOKIE);
@@ -97,7 +97,7 @@ describe("a normal practitioner sign-in", () => {
 
   it("the next link request from that browser uses the browser's own bucket", async () => {
     h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
-    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    await verifyLoginCodeAction("jane.doe@example.com", "12345678");
     await requestPractitionerMagicLinkAction("jane.doe@example.com");
     expect((h.linkLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toMatch(/^[A-Za-z0-9_-]{22}$/);
     await requestPractitionerMagicLinkAction("someone.else@example.com");
@@ -105,7 +105,7 @@ describe("a normal practitioner sign-in", () => {
   });
 
   it("a failed code sets no browser cookie", async () => {
-    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    await verifyLoginCodeAction("jane.doe@example.com", "12345678");
     expect(h.setCookie).not.toHaveBeenCalled();
   });
 
@@ -117,7 +117,7 @@ describe("a normal practitioner sign-in", () => {
     await requestPractitionerMagicLinkAction("jane.doe@example.com");
     expect((h.linkLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
     h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
-    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    await verifyLoginCodeAction("jane.doe@example.com", "12345678");
     expect((h.codeLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
     expect(h.redirect).toHaveBeenCalledWith("/dashboard");
     expect(h.setCookie).not.toHaveBeenCalled();
@@ -132,7 +132,7 @@ describe("a normal practitioner sign-in", () => {
     await requestPractitionerMagicLinkAction("jane.doe@example.com");
     expect((h.linkLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
     h.verifyOtp.mockResolvedValue({ data: { user: SIGNED_IN_USER }, error: null });
-    await verifyLoginCodeAction("jane.doe@example.com", "123456");
+    await verifyLoginCodeAction("jane.doe@example.com", "12345678");
     expect((h.codeLimit.mock.calls[0][0] as { browserId: string | null }).browserId).toBeNull();
     expect(h.redirect).toHaveBeenCalledWith("/dashboard");
     expect(h.setCookie).not.toHaveBeenCalled();
@@ -319,7 +319,7 @@ describe("sign-in code: guesses are limited per address, whatever the visitor's 
   beforeEach(() => vi.stubEnv("HONE_LOGIN_CODE_ENTRY_ENABLED", "true"));
 
   it("checks the limit with the normalised address before the code is verified", async () => {
-    await verifyLoginCodeAction(" Jane.Doe@Example.com ", "123456");
+    await verifyLoginCodeAction(" Jane.Doe@Example.com ", "12345678");
     expect(h.codeLimit).toHaveBeenCalledTimes(1);
     expect((h.codeLimit.mock.calls[0][0] as { email: string }).email).toBe("jane.doe@example.com");
     expect(h.verifyOtp).toHaveBeenCalledTimes(1);
@@ -327,7 +327,7 @@ describe("sign-in code: guesses are limited per address, whatever the visitor's 
 
   it("a refused guess never reaches the provider and gets the same generic answer", async () => {
     h.codeLimit.mockResolvedValue({ allowed: false, retryAfterSeconds: 600 });
-    expect(await verifyLoginCodeAction("jane.doe@example.com", "123456")).toEqual({ ok: false, error: LOGIN_CODE_FAILED_MESSAGE });
+    expect(await verifyLoginCodeAction("jane.doe@example.com", "12345678")).toEqual({ ok: false, error: LOGIN_CODE_FAILED_MESSAGE });
     expect(h.verifyOtp).not.toHaveBeenCalled();
   });
 
