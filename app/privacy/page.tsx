@@ -324,9 +324,9 @@ export default function PrivacyPolicyPage() {
           <strong>Who decides and who sends:</strong> the studio is the
           sender. It decides whether to use text messages and which reminders
           to turn on. A studio texts from its own verified
-          toll-free number, which Hone operates for it. A studio in Canada can instead
-          text from Hone&rsquo;s shared number after Hone approves it; Hone
-          sends those texts on the studio&rsquo;s behalf.
+          toll-free number, which Hone operates for it. A studio in Canada
+          that Hone has approved for it texts from Hone&rsquo;s shared number
+          instead; Hone sends those texts on the studio&rsquo;s behalf.
           Hone&rsquo;s software handles your reply. A studio with no number
           approved for it sends no texts.
         </li>

@@ -254,8 +254,8 @@ describe("the account module", () => {
     expect(JSON.stringify([await accountCredentials(US_STUDIO_ACCOUNT), await sendingCredentials(US_STUDIO_ACCOUNT)])).not.toContain(PARENT_TOKEN);
     expect(await accountCredentials({ owner: "hone", accountSid: PARENT_SID })).toEqual({ ok: false, reason: "not_configured" });
   });
-  it("a new studio of either country gets a toll-free number; the Canadian local way stays closed", () => {
-    expect(["US", "CA", "GB", null].map(ownNumberPath)).toEqual(["toll_free", "toll_free", null, null]);
+  it("only a US studio gets a toll-free number; the Canadian local way stays closed", () => {
+    expect(["US", "CA", "GB", null].map(ownNumberPath)).toEqual(["toll_free", null, null, null]);
     expect(OWN_NUMBER_WAYS.ca_local).toMatchObject({ open: false, registration: "canada_10dlc" });
   });
   it("one alert when both accounts are the same, naming no account", async () => {

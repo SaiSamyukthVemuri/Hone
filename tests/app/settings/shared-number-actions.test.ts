@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.unmock("@/lib/sms/studio-allowlist");
 
 const m = vi.hoisted(() => ({ current: vi.fn(), admin: vi.fn(), rpc: vi.fn(), limit: vi.fn(), alert: vi.fn() }));
+const SHARED = vi.hoisted(() => ({ takes: vi.fn() }));
+vi.mock("@/lib/sms/shared-number-account", async (load) => ({ ...(await load<object>()), sharedNumberTakesStudios: SHARED.takes }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: m.alert }));
@@ -12,7 +14,6 @@ import { requestSharedNumberAction } from "@/app/(app)/settings/integrations/tex
 import { SHARED_NUMBER_CONSENT_VERSION, SHARED_NUMBER_CONSENT_WORDING } from "@/lib/sms/shared-number-setup";
 
 const STUDIO = { id: "11111111-1111-4111-8111-111111111111", created_at: "2026-12-22T23:59:59.999Z" };
-const NEW = { ...STUDIO, created_at: "2026-12-23T00:00:00Z" };
 
 const GOOD = { smsDisplayName: " Maple  Studio ", helpContact: "help@example.test", consentClientsOptIn: "yes", consentSharedNumber: "yes" };
 const send = (over: Record<string, string | null> = {}) => {
@@ -22,6 +23,7 @@ const send = (over: Record<string, string | null> = {}) => {
 };
 beforeEach(() => {
   vi.clearAllMocks();
+  SHARED.takes.mockReturnValue(true);
   vi.stubEnv("HONE_SMS_OWN_NUMBER_STUDIOS", STUDIO.id);
   vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
   m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: STUDIO });
@@ -36,8 +38,8 @@ describe("asking for Hone's shared number", () => {
     expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
     expect(m.admin).not.toHaveBeenCalled();
   });
-  it("a new studio is refused before anything is read or written, even when Hone names it: it gets its own number", async () => {
-    m.current.mockResolvedValue({ practitioner: { role: "owner", user_id: "user-1" }, studio: NEW });
+  it("nobody may ask while the only shared number takes no further studio, even with the switch on", async () => {
+    SHARED.takes.mockReturnValue(false);
     expect(await send()).toEqual({ ok: false, message: "Text setup isn't open for your studio yet. Nothing was sent." });
     expect(m.admin).not.toHaveBeenCalled();
   });

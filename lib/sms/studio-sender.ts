@@ -10,7 +10,8 @@ import { readLegacyStopSender, readStudioSmsPauseState } from "./studio-pause";
 import { onSyntheticKappa, syntheticSharedSender } from "./kappa-simulation";
 import { readSharedNumberSetup } from "./shared-number-setup";
 import { senderAccountFor } from "./sender-account";
-import { alertIfSameAccount, LEGACY_ACCOUNT, sendingOpen, type TwilioAccount } from "./twilio-account";
+import { SHARED_NUMBER_ACCOUNT } from "./shared-number-account";
+import { alertIfSameAccount, sendingOpen, type TwilioAccount } from "./twilio-account";
 
 export type StudioSenderRefusal =
   | "no_active_sender"
@@ -127,7 +128,7 @@ async function sharedSenderFor(
   if (!legacy.ok) return { ok: false, reason: "read_failed" };
   // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
   if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
-  return { ok: true, source: "shared", account: LEGACY_ACCOUNT, messagingServiceSid: service, senderE164: from };
+  return { ok: true, source: "shared", account: SHARED_NUMBER_ACCOUNT, messagingServiceSid: service, senderE164: from };
 }
 
 let alertedAllowlist: string | undefined;

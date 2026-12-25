@@ -53,13 +53,13 @@ describe("every combination of facts", () => {
       const view = textingSetupView(facts, ability);
       const options = offered(view);
       if (options.length > 1) wrong.push([facts, view]);
-      const sharedOpen = ability.sharedNumberOpen && !ability.ownNumberOpen && facts.country === "CA" && (facts.shared.kind === "not_requested" || facts.shared.kind === "declined");
+      const sharedOpen = ability.sharedNumberOpen && facts.country === "CA" && (facts.shared.kind === "not_requested" || facts.shared.kind === "declined");
       if (options.includes("shared") && !sharedOpen) wrong.push([facts, view]);
       if (options.includes("dedicated")) wrong.push([facts, view]);
-      if (options.includes("toll_free") && !(ability.ownNumberOpen && (facts.country === "US" || facts.country === "CA"))) wrong.push([facts, view]);
+      if (options.includes("toll_free") && !(ability.ownNumberOpen && facts.country === "US")) wrong.push([facts, view]);
       if (view.kind === "setup" && view.step === 3 && !ability.carrierFormOpen) wrong.push([facts, view]);
       const resumes = (view.kind === "setup" && view.step === 2) || (view.kind === "ready" && view.unfinished !== null);
-      if (resumes && !(ability.resume === RESUME && (facts.country === "US" || facts.country === "CA"))) wrong.push([facts, view]);
+      if (resumes && !(ability.resume === RESUME && facts.country === "US")) wrong.push([facts, view]);
       if (facts.country === "CA" && view.kind === "changes_needed" && view.path === "shared" && options.join() !== "shared") wrong.push([facts, view]);
       const confirmed = facts.pause === "not_paused" && facts.sender !== "unreadable"
         && ((facts.route.kind === "own" && facts.sender?.status === "active" && facts.sender.phoneNumber === OWN && facts.approval === "approved")
@@ -74,7 +74,8 @@ describe("every combination of facts", () => {
 
 describe("what each studio sees", () => {
   it.each<[string, TextingFacts, SetupAbility, TextingSetupView]>([
-    ["Canada, setup open", unset(), OPEN, { kind: "setup", step: 1, options: ["toll_free"] }],
+    ["Canada, a shared number open beside the US way", unset(), OPEN, { kind: "setup", step: 1, options: ["shared"] }],
+    ["Canada, as today: no shared number takes it", unset(), { ...OPEN, sharedNumberOpen: false }, { kind: "closed", reason: "not_open" }],
     ["Canada, only the shared number open", unset(), SHARED_ONLY, { kind: "setup", step: 1, options: ["shared"] }],
     ["Canada, setup not open for this studio", unset(), SHUT, { kind: "closed", reason: "not_open" }],
     ["Canada, already on the shared number and setup not open", unset({ shared: { kind: "approved" }, route: { kind: "shared", phone: SHARED } }), SHUT,
@@ -86,7 +87,9 @@ describe("what each studio sees", () => {
     ["no country", unset({ country: "missing" }), OPEN, { kind: "closed", reason: "country_missing" }],
     ["country unreadable", unset({ country: "read_failed", shared: { kind: "unreadable" } }), OPEN, { kind: "stopped", reason: "unreadable", phone: null }],
     ["shared waiting", unset({ shared: { kind: "awaiting_approval", requestedAt: "x" } }), OPEN, { kind: "waiting", path: "shared" }],
-    ["shared declined, own number open", unset({ shared: { kind: "declined", reason: "Fix the name." } }), OPEN, { kind: "setup", step: 1, options: ["toll_free"] }],
+    ["shared waiting, but no shared number takes it", unset({ shared: { kind: "awaiting_approval", requestedAt: "x" } }), SHUT, { kind: "closed", reason: "not_open" }],
+    ["shared declined, and no shared number takes it", unset({ shared: { kind: "declined", reason: "Fix the name." } }), SHUT, { kind: "closed", reason: "not_open" }],
+    ...(["error", "provisioning", "awaiting_verification"] as const).map((status): [string, TextingFacts, SetupAbility, TextingSetupView] => [`a Canadian toll-free number left at ${status}`, unset({ sender: { status, phoneNumber: TOLL_FREE }, approval: "not_filed" }), { ...OPEN, sharedNumberOpen: false }, { kind: "closed", reason: "not_open" }]),
     ["shared declined", unset({ shared: { kind: "declined", reason: "Fix the name." } }), SHARED_ONLY, { kind: "changes_needed", path: "shared", reason: "Fix the name.", options: ["shared"] }],
     ["own number waiting", held(OWN, "pending"), OPEN, { kind: "waiting", path: "dedicated" }],
     ["own number not filed by Hone yet", held(OWN, "not_filed"), OPEN, { kind: "waiting", path: "dedicated" }],
@@ -100,12 +103,12 @@ describe("what each studio sees", () => {
     ["own local number refused", held(OWN, "needs_changes"), OPEN,
       { kind: "changes_needed", path: "dedicated", refusal: { correction: { kind: "with_hone" }, summary: { reasons: [], guidance: [], codes: [], unexplained: true, honePages: false } } }],
     ["interrupted setup", unset({ country: "US", sender: { status: "error", phoneNumber: TOLL_FREE } }), { ...OPEN, resume: RESUME }, { kind: "setup", step: 2, path: "toll_free", resume: RESUME }],
-    ["interrupted setup in Canada", unset({ sender: { status: "error", phoneNumber: TOLL_FREE } }), { ...OPEN, resume: { ...RESUME, country: "CA" } }, { kind: "setup", step: 2, path: "toll_free", resume: { ...RESUME, country: "CA" } }],
+    ["interrupted setup in Canada", unset({ sender: { status: "error", phoneNumber: TOLL_FREE } }), { ...OPEN, resume: { ...RESUME, country: "CA" } }, { kind: "closed", reason: "not_open" }],
     ["interrupted setup of a Canadian local number", unset({ sender: { status: "error", phoneNumber: OWN } }), { ...OPEN, resume: CA_RESUME }, { kind: "stopped", reason: "setup_failed", phone: OWN }],
     ["setup running", unset({ sender: { status: "provisioning", phoneNumber: null } }), OPEN, { kind: "stopped", reason: "setting_up", phone: null }],
     ["setup failed for good", unset({ sender: { status: "error", phoneNumber: OWN } }), OPEN, { kind: "stopped", reason: "setup_failed", phone: OWN }],
     ["a number being released offers nothing yet", unset({ sender: { status: "releasing", phoneNumber: OWN } }), OPEN, { kind: "stopped", reason: "setting_up", phone: null }],
-    ["a released number starts again", unset({ sender: { status: "released", phoneNumber: OWN } }), OPEN, { kind: "setup", step: 1, options: ["toll_free"] }],
+    ["a released number starts again", unset({ country: "US", sender: { status: "released", phoneNumber: OWN } }), OPEN, { kind: "setup", step: 1, options: ["toll_free"] }],
     ["paused", held(OWN, "paused", { pause: "paused" }), OPEN, { kind: "stopped", reason: "paused", phone: OWN }],
     ["suspended", held(OWN, "suspended"), OPEN, { kind: "stopped", reason: "suspended", phone: OWN }],
     ["approved but not sending", held(OWN, "approved"), OPEN, { kind: "ready", texting: "not_live", number: { kind: "own", phone: OWN }, unfinished: null, ownNumber: null }],

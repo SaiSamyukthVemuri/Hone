@@ -343,6 +343,7 @@ export async function answerSharedNumberReviewAction(answer: "approved" | "decli
   if (result === "approved") await notifyTextingReady({ admin: owner.admin, studioId: owner.studio.id, approvalId: request.requestId });
   if (result === "declined") await notifyTextingNeedsChanges({ studioId: owner.studio.id, decisionId: request.requestId });
   revalidatePath(PAGE);
+  if (result === "no_shared_number") return { ok: false, message: "Not approved. There is no shared number for this studio." };
   if (result !== answer) return { ok: false, message: "The simulated answer was not recorded. Reload and try again." };
   return { ok: true, message: answer === "approved" ? "Recorded: approved. This test studio can use the shared number." : "Recorded: declined. You can correct the details and ask again." };
 }

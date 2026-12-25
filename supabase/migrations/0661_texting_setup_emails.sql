@@ -7,7 +7,8 @@
 -- each. It only hands out: the answer is recorded and the number activated by the same functions as before (0217, 0458, 0463).
 --
 -- THE EMAILS. "ready" and "needs_changes" repeat the owner's newest notice in Hone, once. "reminder" goes out one, three and seven days after
--- the owner's part opened: since the studio began, or since the owner was told that Twilio asks for a correction. That notice is written once
+-- the owner's part opened: since the studio began, or since the owner was told that Twilio asks for a correction. Only a US studio gets
+-- one, by the country it has when the email is claimed; a Canadian one has nothing to set up. That notice is written once
 -- per decision, while the registration's own time moves with every read. A refusal
 -- that only Hone can correct has another title and is never the owner's part. A reminder whose part is done, whose studio is
 -- paused by an operator, or whose owner stopped them, is not picked. A missed reminder is not sent late together with the next one.
@@ -97,9 +98,7 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
   ), open_part as (
     select n.studio_id, 'setup'::text as about, n.created_at as since from number n
      where (n.sender_id is null or n.status in ('off', 'selecting')
-            or (n.status = 'awaiting_verification' and (n.answer is null or (n.answer = 'pending' and n.provider_reference is null))))
-       and exists (select 1 from public.studio_payment_jurisdictions j where j.studio_id = n.studio_id and j.payment_country in ('CA', 'US'))
-       and not exists (select 1 from public.studio_sms_shared_number_requests q where q.studio_id = n.studio_id and q.status in ('awaiting_approval', 'approved'))
+            or (n.status = 'awaiting_verification' and (n.answer is null or (n.answer = 'pending' and n.provider_reference is null))))       and not exists (select 1 from public.studio_sms_shared_number_requests q where q.studio_id = n.studio_id and q.status in ('awaiting_approval', 'approved'))
     union all
     select n.studio_id, 'correction:' || told.id, told.created_at from number n
       cross join lateral (
@@ -119,6 +118,8 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
     join (values (1, 3), (3, 7), (7, 10)) d(day, until_day)
       on pg_catalog.now() >= o.since + pg_catalog.make_interval(days => d.day) and pg_catalog.now() < o.since + pg_catalog.make_interval(days => d.until_day)
    where p_reminders
+     -- Only a US studio can set texts up by itself. The country is read when the email is claimed, also on a repeated try.
+     and exists (select 1 from public.studio_payment_jurisdictions j where j.studio_id = o.studio_id and j.payment_country = 'US')
      and not public.studio_sms_paused(o.studio_id)
      and not exists (select 1 from public.studio_texting_emails e where e.studio_id = o.studio_id and e.kind = 'reminders_stopped');
 $$;

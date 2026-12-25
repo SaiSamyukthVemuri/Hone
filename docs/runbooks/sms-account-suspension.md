@@ -237,7 +237,7 @@ Pause the studio (2a) as soon as one studio clearly stands out. Investigate afte
 
 ## 8. Subaccounts
 
-Decided on 24 December 2026: every new studio, in Canada or the United States, has a subaccount of its own under Hone's commercial account.
+Decided on 24 December 2026: every new studio that gets a number of its own (today US studios) has a subaccount of its own under Hone's commercial account.
 One studio's suspension then stops that studio alone. A suspension of the parent account stops all of them. Numbers bought before `0650`
 stay on the older account; none is moved by itself.
 

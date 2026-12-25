@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { recordedConsent } from "./setup-consent";
+import { sharedNumberTakesStudios } from "./shared-number-account";
 
 const CONSENT = recordedConsent("shared");
 export const SHARED_NUMBER_CONSENT_VERSION = CONSENT.version;
@@ -92,13 +93,14 @@ export async function requestSharedNumber(
 export type SharedNumberDecision = { decision: "approved" } | { decision: "declined"; reason: string };
 const DECISION_RESULTS = ["approved", "declined", "unchanged", "already_decided", "not_found", "not_canadian", "invalid_input"] as const;
 
-export type SharedNumberDecisionResult = (typeof DECISION_RESULTS)[number] | "not_available" | "failed";
+export type SharedNumberDecisionResult = (typeof DECISION_RESULTS)[number] | "no_shared_number" | "not_available" | "failed";
 
 // Security: Hone's command, never an owner's; only Admin and the Kappa simulator call it.
 export async function decideSharedNumberRequest(
   admin: SupabaseClient,
   input: SharedNumberDecision & { requestId: string; decidedBy: string },
 ): Promise<SharedNumberDecisionResult> {
+  if (input.decision === "approved" && !sharedNumberTakesStudios()) return "no_shared_number";
   try {
     const { data, error } = await admin.rpc("decide_studio_sms_shared_number", {
       p_request_id: input.requestId,

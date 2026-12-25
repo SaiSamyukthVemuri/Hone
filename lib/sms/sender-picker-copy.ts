@@ -60,7 +60,7 @@ export function pickerMessage(outcome: AnyOutcome, texting: keyof typeof WAITING
     case "country_not_confirmed":
       return "Confirm your studio's country first. Texting setup follows it. Nothing was set up.";
     case "own_number_not_offered":
-      return "Texting is available to studios in Canada and the United States. Nothing was set up.";
+      return "Text messages aren't available for your studio yet. Nothing was set up. Your emails still go out.";
     case "no_number_free":
     case "search_failed":
       return "Hone could not get a number for your studio just now. Try again in a few minutes. Nothing was set up.";

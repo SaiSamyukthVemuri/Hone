@@ -4,7 +4,7 @@ import type { PickerResume } from "./sender-picker-copy";
 import { isTollFreeNumber, type SenderStatus } from "./sender-status";
 import type { SetupPath } from "./setup-consent";
 import type { TextingLimit } from "./texting-limit";
-import { ownNumberState, startedSender, textingOverview, type TextingFacts, type TextNumber } from "./texting-overview";
+import { ownNumberState, startedSender, textingOverview, type TextingFacts, type TextingState, type TextNumber } from "./texting-overview";
 import { summarizeRejections, type RejectionSummary } from "./toll-free-rejections";
 
 export type SetupAbility = {
@@ -31,6 +31,8 @@ export type TextingSetupView =
   | { kind: "ready"; texting: "on" | "test_site" | "not_live" | `limit_${TextingLimit}`; number: TextNumber | null; unfinished: PickerResume | null; ownNumber: OwnNumberProgress | null }
   | { kind: "stopped"; reason: "paused" | "suspended" | "unreadable" | "setting_up" | "setup_failed"; phone: string | null };
 
+const NOT_OPEN: TextingSetupView = { kind: "closed", reason: "not_open" };
+const UNFINISHED: ReadonlySet<TextingState> = new Set(["setting_up", "setup_stopped", "details_needed", "changes_needed"]);
 const BETWEEN_NUMBERS: ReadonlySet<SenderStatus> = new Set(["selecting", "releasing"]);
 
 export const pathForNumber = (phone: string | null) => (isTollFreeNumber(phone) ? ("toll_free" as const) : ("dedicated" as const));
@@ -77,6 +79,8 @@ export function textingSetupView(facts: TextingFacts, ability: SetupAbility, now
     const texting = facts.delivery === "live" ? "on" : facts.delivery === "practice" ? "test_site" : "not_live";
     return { kind: "ready", texting, number: overview.sendingFrom, unfinished: resume, ownNumber: overview.sendingFrom.kind === "shared" && !resume ? ownNumberProgress(facts, phone) : null };
   }
+  // Constraint: every step of a toll-free set-up refuses Canada, so its owner is not sent to one.
+  if (facts.country === "CA" && !ownNumberPath("CA") && path === "toll_free" && UNFINISHED.has(overview.state)) return NOT_OPEN;
   switch (overview.state) {
     case "not_live_yet":
       return { kind: "ready", texting: facts.limit ? `limit_${facts.limit}` : "not_live", number: phone ? { kind: "own", phone } : null, unfinished: null, ownNumber: null };
@@ -93,6 +97,7 @@ export function textingSetupView(facts: TextingFacts, ability: SetupAbility, now
       if (path === "dedicated") return { kind: "waiting", path };
       return ability.carrierFormOpen ? { kind: "setup", step: 3 } : { kind: "stopped", reason: "setup_failed", phone };
     case "waiting_for_approval":
+      if (!own && !ability.sharedNumberOpen) return NOT_OPEN;
       return { kind: "waiting", path: own ? path : "shared" };
     case "changes_needed":
       return { kind: "changes_needed", path, refusal: carrierRefusal(facts, path === "toll_free" && ability.carrierFormOpen, now) };
@@ -100,7 +105,7 @@ export function textingSetupView(facts: TextingFacts, ability: SetupAbility, now
     case "declined": {
       if (facts.sender && facts.sender !== "unreadable" && BETWEEN_NUMBERS.has(facts.sender.status)) return { kind: "stopped", reason: "setting_up", phone: null };
       const open = setupPath(facts, ability);
-      if (!open) return { kind: "closed", reason: facts.country === "missing" ? "country_missing" : "not_open" };
+      if (!open) return facts.country === "missing" ? { kind: "closed", reason: "country_missing" } : NOT_OPEN;
       if (open === "shared" && facts.shared.kind === "declined") return { kind: "changes_needed", path: "shared", reason: facts.shared.reason, options: [open] };
       return { kind: "setup", step: 1, options: [open] };
     }

@@ -106,7 +106,7 @@ export default async function TextMessagingSetupPage() {
                 <Link href="/settings/payments/country" className={cx("inline-flex min-h-11 items-center rounded-md underline underline-offset-4", FOCUS_RING)}>Set your studio&apos;s country</Link> first.
               </p>
             ) : (
-              <p>Text setup isn&apos;t open for your studio yet. Email reminders still go out.</p>
+              <p>Text messages aren&apos;t available for your studio yet. Your emails still go out.</p>
             )}
           </Card>
         );
