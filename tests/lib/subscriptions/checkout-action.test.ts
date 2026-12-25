@@ -167,7 +167,7 @@ it.each([
   form.set("consent", POLICY_PUBLISHED_ON);
   form.set("country", "US");
   if (value !== null) form.set("charge_consent", value);
-  await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-charge&plan=solo$/);
+  await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-charge&plan=solo&country=US$/);
   expect(hooks.rpc).not.toHaveBeenCalled();
   expect(hooks.consents).not.toHaveBeenCalled();
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
@@ -265,14 +265,14 @@ it("with no webhook signing secret, claims nothing and sends no one to an existi
   expect(hooks.rpc).not.toHaveBeenCalled();
 });
 
-it("reuses a bound checkout and refuses to start a different plan alongside it", async () => {
+it("reuses a bound checkout and starts no other plan while Stripe still reports it open", async () => {
   const stripe = fakeBilling({ prior: { id: "cs_test", status: "open", url: checkoutUrl, expires_at: Math.floor(Date.now() / 1000) + 20 * 60 } });
   hooks.billing.mockReturnValue(stripe);
   hooks.rpc.mockResolvedValue({
     data: { ...attempt(), url: checkoutUrl, session: "cs_test" },
   });
   await expect(submit()).rejects.toThrow("redirect " + checkoutUrl);
-  await expect(submit("studio")).rejects.toThrow("reason=checkout-open");
+  await expect(submit("studio")).rejects.toThrow("reason=checkout-close&plan=studio&country=US");
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);
 });
 

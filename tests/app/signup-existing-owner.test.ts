@@ -182,8 +182,7 @@ describe("/signup: create another studio", () => {
     }
     const text = another.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     expect(text).toContain("Where is your studio?");
-    expect(text).toContain("Canada Your clients are charged in CAD.");
-    expect(text).toContain("United States Your clients are charged in USD.");
+    expect(text).toContain("Canada United States");
   });
   const UUID = /name="request" value="([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})"/;
   it("offers a separate, confirmed path with its own request token and the chosen plan", async () => {

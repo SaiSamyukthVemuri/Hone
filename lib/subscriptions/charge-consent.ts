@@ -22,12 +22,20 @@ export const PLAN_CHANGE_DETAILS =
 type Agreed = Pick<AgreedPrice, "plan" | "months"> | null;
 
 // Constraint: the label says "shown" and "displayed", so this names today, each month, taxes and cancelling.
-export function chargeConsentDetails(plan: PlanKey, offer: Agreed = null): string {
+// Constraint: saved joined in this order, so a page that shows them apart keeps the words and the order.
+export function chargeConsentLines(plan: PlanKey, offer: Agreed = null): { today: string; taxes: string; renewal: string; cancel: string } {
   const price = planAmountLabel(plan);
   const { today, renews } = offer ? agreedChargeWords(offer) : { today: price, renews: `and then every month, at ${price} a month` };
-  return `Today you pay ${today} for the first month of the ${PLANS[plan].label} plan, plus applicable taxes. Stripe shows the taxes and the total before you pay. ` +
-    `Your subscription renews one month after you pay ${renews} plus applicable taxes, until you cancel. ` +
-    RENEWAL_AND_CANCELLATION + (offer ? " The $1 price ends if you change your plan or your subscription ends." : "");
+  return {
+    today: `Today you pay ${today} for the first month of the ${PLANS[plan].label} plan, plus applicable taxes.`,
+    taxes: "Stripe shows the taxes and the total before you pay.",
+    renewal: `Your subscription renews one month after you pay ${renews} plus applicable taxes, until you cancel.`,
+    cancel: RENEWAL_AND_CANCELLATION + (offer ? " The $1 price ends if you change your plan or your subscription ends." : ""),
+  };
+}
+
+export function chargeConsentDetails(plan: PlanKey, offer: Agreed = null): string {
+  return Object.values(chargeConsentLines(plan, offer)).join(" ");
 }
 
 export function costsMore(from: PlanKey, to: PlanKey): boolean {

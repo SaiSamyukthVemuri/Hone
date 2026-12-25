@@ -592,6 +592,7 @@ export default async function DashboardPage({
             model={onboarding.model}
             initialOpen={onboarding.initialOpen}
             studioName={chosenName(studio.name, practitioner.email)}
+            studioAddress={studio.address ?? ""}
             ownerName={chosenName(practitioner.display_name, practitioner.email)}
           />
         </div>
