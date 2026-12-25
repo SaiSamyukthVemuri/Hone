@@ -80,6 +80,17 @@ it.each([
 
 const rated = (amount: number, tax_type: string, state: string | null = null) => ({ amount, tax_behavior: "exclusive", taxability_reason: "standard_rated", tax_rate_details: { tax_rate: { country: "CA", state, tax_type } } });
 const named = { behavior: "exclusive", reason: "standard_rated" };
+it("knows the agreed price that ends when the last invoice had a discount and the next has none", async () => {
+  const invoice = (off: number) => ({ livemode: false, customer: "cus_1", currency: "usd", subtotal: 9900, total_discount_amounts: off ? [{ amount: off, discount: "di_1" }] : [], total: 9900 - off, amount_due: 9900 - off, total_taxes: [] });
+  const ended = async (last: number, next: number) => {
+    preview.mockResolvedValue(invoice(next));
+    list.mockResolvedValue({ data: [invoice(last)] });
+    return (await client.readNextPayment("sub_1")).endedPrice;
+  };
+  expect([await ended(9800, 0), await ended(9800, 9800), await ended(0, 0)]).toEqual([100, null, null]);
+  expect(list).toHaveBeenLastCalledWith({ subscription: "sub_1", limit: 1 });
+});
+
 it("reads the next invoice of one subscription, with the place and type of every tax", async () => {
   preview.mockResolvedValue({
     livemode: false, customer: { id: "cus_1" }, parent: { subscription_details: { subscription: "sub_1" } }, currency: "usd",

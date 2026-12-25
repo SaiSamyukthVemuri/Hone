@@ -22,7 +22,7 @@ vi.mock("@/lib/supabase/admin-server", () => ({
 }));
 vi.mock("@/lib/ops/alert-email", () => ({ notifyCriticalOpsAlert: async () => undefined }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({
-  createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice, readRenewalPreview: readNext, hasTaxPlace, billingProfile: async () => ({ card: null }) }),
+  createBillingStripeClient: () => ({ readNoticeInvoice: readInvoice, readNextPayment: readNext, hasTaxPlace, billingProfile: async () => ({ card: null }) }),
 }));
 vi.mock("@/lib/email/client", () => ({
   FROM_ADDRESS: "Hone <billing@example.test>",

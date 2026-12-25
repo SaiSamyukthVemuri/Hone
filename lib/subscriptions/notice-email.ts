@@ -32,7 +32,7 @@ export function noticeBillingUrl(origin: string, studioId: unknown): string {
 }
 type BillingClient = ReturnType<typeof createBillingStripeClient>;
 type Invoice = Awaited<ReturnType<BillingClient["readNoticeInvoice"]>>;
-type NextInvoice = Omit<Awaited<ReturnType<BillingClient["readRenewalPreview"]>>, "taxes"> & { taxes: TaxAmount[] };
+type NextInvoice = Omit<Awaited<ReturnType<BillingClient["readNextPayment"]>>, "taxes"> & { taxes: TaxAmount[] };
 export type SavedCard = { last4: string; expires: string } | null;
 type Mail = {
   from: string;
@@ -53,6 +53,9 @@ function date(value: Date, zone: string) {
 
 const discountLine = (discount: number | undefined, money: (cents: number) => string): string[] =>
   discount ? ["Your agreed discount: " + money(-discount)] : [];
+
+const endedPriceLine = (next: NextInvoice, plan: string, money: (cents: number) => string): string[] =>
+  next.endedPrice === null ? [] : [`Your agreed price of ${money(next.endedPrice)} a month ends before this payment. From this payment on, your Hone ${plan}subscription costs ${money(next.subtotal)} a month, plus any tax that applies.`];
 
 export function subscriptionEmail(
   notice: Notice,
@@ -196,6 +199,7 @@ export function renewalEmail(notice: Notice, next: NextInvoice, card: SavedCard,
   const money = (cents: number) => subscriptionMoney(cents, next.currency);
   const replace = endsBefore(card, notice.deadline!);
   const details = [
+    ...endedPriceLine(next, plan ? PLANS[plan].label + " " : "", money),
     "Subtotal: " + money(next.subtotal),
     ...discountLine(next.discount, money),
     "Expected tax: " + money(next.taxes.reduce((sum, line) => sum + line.amount, 0)),
@@ -221,7 +225,8 @@ export function firstTaxEmail(notice: Notice, next: NextInvoice, card: SavedCard
   const money = (cents: number) => subscriptionMoney(cents, next.currency);
   const intro = "From your next payment on " + day + ", " + added + (names.length > 1 ? " are" : " is") + " added to your Hone " + (plan ? PLANS[plan].label + " " : "") + "subscription.";
   const details = [
-    "The price of your plan stays the same. The tax comes from the billing address on your account.",
+    ...endedPriceLine(next, plan ? PLANS[plan].label + " " : "", money),
+    (next.endedPrice === null ? "The price of your plan stays the same. " : "") + "The tax comes from the billing address on your account.",
     "Subtotal: " + money(next.subtotal),
     ...discountLine(next.discount, money),
     ...taxes.map((tax) => "Expected " + taxName(tax) + ": " + money(amountOf(tax))),
@@ -322,7 +327,7 @@ export async function deliverSubscriptionNotice(
       : firstTaxEmail(notice, value, saved, input.env, input.billingUrl, input.from) ?? renewal(value, saved);
     mail = email(next, card);
     // Constraint: Stripe works the amounts out again for a second try, so the hash leaves them out as well.
-    compared = email({ ...next, subtotal: 0, discount: 0, total: 1, due: 1, taxes: announcedIn(notice.invoice_id).map((tax) => ({ amount: 1, tax })) }, null);
+    compared = email({ ...next, endedPrice: null, subtotal: 0, discount: 0, total: 1, due: 1, taxes: announcedIn(notice.invoice_id).map((tax) => ({ amount: 1, tax })) }, null);
   } else {
     const invoice = WITHOUT_INVOICE.has(notice.kind) ? null : await input.readInvoice(notice.invoice_id);
     const email = (value: Invoice | null, of = notice) => subscriptionEmail(of, value, input.env, input.billingUrl, input.from);
