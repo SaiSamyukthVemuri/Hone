@@ -676,6 +676,11 @@ test("FIRST-EVER MultiPlex save (no registered machine), retire refused, a READI
   expect(new Set(caps.map((c) => c.studio_machine_id)), "both captures on the replacement's own machine").toEqual(new Set([own]));
   expect((await sql<{ n: number }>(`select count(*)::int n from public.studio_machines where studio_id=$1`, [p.f.s.studioId]))[0]!.n, "the retry made no machine").toBe(machinesAfterCreate);
   expect(machinesAfterCreate, "the create made at most the one placeholder").toBeLessThanOrEqual(machinesBefore + 1);
+  // Leaving before the chart has refreshed after Save cancels that refresh, and Next.js then loads the chart again.
+  const card = page.getByTestId(`area-section-${mid[0]!.id}`);
+  await expect(card, "the refreshed chart shows the corrected EL").toContainText("EL 14", { timeout: T });
+  await page.reload();
+  await expect(card, "and so does a reload").toContainText("EL 14", { timeout: T });
   await expectPhotosKept(page, p);
 });
 test("an interrupted Save, then a further EDIT (a lot typo fixed), then Save again: exactly ONE live MultiPlex area, holding the edit; the earlier area retired; the photo still on it", async ({ page }) => {
