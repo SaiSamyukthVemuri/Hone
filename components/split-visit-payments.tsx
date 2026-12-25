@@ -17,6 +17,8 @@ import { StatusPill, type StatusTone } from "@/components/ui/status-pill";
 import { SuccessCheck } from "@/components/ui/success-check";
 import { CARD_PAYMENT_MINIMUM_CENTS } from "@/lib/billing/session-payment-types";
 import { CorrectForm } from "@/components/correct-payment-form";
+import { GuardedButton } from "@/components/guarded-button";
+import { usePressGuard } from "@/components/use-press-guard";
 import { receiptViewHref } from "@/lib/billing/receipt-view-href";
 import {
   canStartCharge, correctablePayments, correctionBlocked, correctionFingerprint, visitPaymentStatus, cardReduce, CHECKING_PAYMENT_STATUS, historyLines, historyStatusText, methodLabel, parseDollarsToCents, showCheckingStatus,
@@ -196,6 +198,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
   ].filter((r) => r.cents > 0 && !ledger.reviewOpen);
   const tenderLabel = tender === "card" ? "Charge card" : tender === "paid_cash" ? "Record cash received" : "Record transfer";
   const submitLabel = cents ? `${tenderLabel} ${fmt(cents)}` : tenderLabel;
+  const adding = !unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0);
+  const press = usePressGuard(submitLabel, busy || !adding);
 
   const summary = visitMoneySummary(ledger);
   const money = moneyRows(summary);
@@ -267,10 +271,8 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
               : "Stripe has not finished this refund yet. Until it does, this visit is not marked as settled and refunds for that payment are paused."}
           </p>
           {rv.settled && (
-            <button type="button" className={`${secondary} mt-2`} disabled={busy} data-testid="split-review-confirm"
-              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }}>
-              Confirm this refund
-            </button>
+            <GuardedButton className={`${secondary} mt-2`} busy={busy} data-testid="split-review-confirm" words="Confirm this refund"
+              onClick={async () => { setBusy(true); try { apply(await resolveRefundReviewAction(form({ review_id: rv.id }))); } finally { setBusy(false); } }} />
           )}
         </div>
       ))}
@@ -329,23 +331,24 @@ export function SplitVisitPayments({ appointmentId, currency, country, state, on
         )}
       </ul>
 
-      {!unknown && collectionEnabled && (ownCollectable > 0 || cardCollectable > 0) && (
+      {adding && (
         <fieldset id="split-add-payment" className="flex flex-col gap-3" disabled={busy}>
           <legend className="mb-3 text-sm font-semibold">Add a payment</legend>
           <div role="radiogroup" aria-label="How was it paid?" className="grid grid-cols-2 gap-2">
             {([["card", "Card"], ["paid_cash", "Cash"], [country === "US" ? "paid_other_external" : "paid_e_transfer", country === "US" ? "Transfer or other" : "E-transfer"]] as [Tender, string][]).map(([v, label]) => (
-              <Option key={v} kind="radio" name="tender" value={v} label={label} checked={tender === v} onChange={() => setTender(v)} className={v === "card" ? "col-span-2" : undefined} />
+              <Option key={v} kind="radio" name="tender" value={v} label={label} checked={tender === v} onChange={() => { press.changedByPerson(); setTender(v); }} className={v === "card" ? "col-span-2" : undefined} />
             ))}
           </div>
           <label className="text-sm font-medium">
             Amount ({currency.toUpperCase()})
-            <input inputMode="decimal" autoComplete="off" className={input} value={amount} onChange={(e) => setAmount(e.target.value)} aria-describedby="split-amount-help" />
+            <input inputMode="decimal" autoComplete="off" className={input} value={amount} onChange={(e) => { press.changedByPerson(); setAmount(e.target.value); }} aria-describedby="split-amount-help" />
           </label>
           <p id="split-amount-help" className="text-sm text-fg-muted">Up to {fmt(collectable)} can be collected now.</p>
-          <Button variant="primary" className="py-2" pending={phase.phase === "preparing" || phase.phase === "charging"} disabled={cents === null || cents > collectable || belowCardMinimum || busy}
-            onClick={() => (tender === "card" ? void chargeCard() : void recordExternal())}>
+          <Button variant="primary" className="py-2 aria-disabled:cursor-not-allowed aria-disabled:opacity-50" pending={phase.phase === "preparing" || phase.phase === "charging"} disabled={cents === null || cents > collectable || belowCardMinimum || busy}
+            {...press.buttonProps} onClick={() => { if (press.accepts()) void (tender === "card" ? chargeCard() : recordExternal()); }}>
             {submitLabel}
           </Button>
+          <span role="status" className="sr-only">{press.announcement}</span>
           {cents !== null && cents <= collectable && balance && (
             <p className="text-sm tabular-nums" data-testid="split-after">
               Collecting {fmt(cents)} now. {BALANCE_OWING_LABEL} after this payment: {fmt(Math.max(0, collectable - cents))}.
@@ -408,7 +411,7 @@ function PendingTransfer(props: { id: string; label: string; amount: string; bus
     <div className={notice} data-testid="split-pending-transfer">
       <p className="font-medium">{props.label} of {props.amount} is waiting for confirmation</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        <button type="button" className={primary} disabled={props.busy} onClick={() => void props.onConfirm()}>Confirm {props.amount} transfer received</button>
+        <GuardedButton className={primary} busy={props.busy} words={`Confirm ${props.amount} transfer received`} onClick={() => void props.onConfirm()} />
         <button type="button" className={secondary} disabled={props.busy} onClick={() => setVoiding((v) => !v)}>Cancel this transfer</button>
       </div>
       {voiding && (

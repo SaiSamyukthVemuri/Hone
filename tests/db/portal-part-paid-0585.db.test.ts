@@ -196,6 +196,22 @@ describe("0585 a single recorded payment below the fee", () => {
     }
   };
 
+  it("a balance bill (0622) counts the first payment once: 150.00, then 100.00 paid, 50.00 left, and gone when paid", async () => {
+    const s = await visit(false);
+    await adminQuery(
+      `insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id)
+       values ($1,$2,'paid_cash',10000,'cad',15000,$3)`, [s.studioId, s.appointmentId, s.practitionerId]);
+    const owing = [{ appointment_id: s.appointmentId, amounts_known: true, total_cents: 15000, owed_cents: 5000, returned_cents: 0, unconfirmed_cents: 0 }];
+    expect(await mine(s)).toMatchObject(owing);
+    const [bill] = (await owner(s, (q) => q(`select * from public.ensure_visit_balance_bill($1,$2,5000,true)`, [s.studioId, s.appointmentId]))).rows;
+    expect(bill).toMatchObject({ result: "created", total_cents: 5000 });
+    expect(await mine(s)).toMatchObject(owing);
+    expect((await pay(s, "paid_cash", 2000)).result).toBe("recorded");
+    expect(await mine(s)).toMatchObject([{ total_cents: 15000, owed_cents: 3000 }]);
+    expect((await pay(s, "paid_cash", 3000)).result).toBe("recorded");
+    expect(await mine(s)).toEqual([]);
+  });
+
   it("a card payment refunded in full holds no money, so the later part payment shows its balance", async () => {
     const s = await visit(false);
     await returned(await card(s, TOTAL, true), TOTAL, "succeeded");
