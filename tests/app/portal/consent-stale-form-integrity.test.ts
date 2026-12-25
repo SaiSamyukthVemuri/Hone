@@ -16,16 +16,16 @@ function makeBuilder(table: keyof typeof db) {
   const filters: Array<(r: Row) => boolean> = [];
   let op: "select" | "insert" = "select";
   let inserted: Row | null = null;
+  let newestFirst = false;
   function run() {
     if (op === "insert") {
-      const row = { id: `sig-${db[table].length + 1}`, ...inserted };
+      const row: Row = { id: `sig-${db[table].length + 1}`, ...inserted };
+      if (db[table].some((r) => r.id === row.id)) return { data: null, error: { code: "23505" } };
       db[table].push(row);
       return { data: [row], error: null };
     }
-    return {
-      data: db[table].filter((r) => filters.every((f) => f(r))),
-      error: null,
-    };
+    const rows = db[table].filter((r) => filters.every((f) => f(r)));
+    return { data: newestFirst ? rows.reverse() : rows, error: null };
   }
   const builder: Record<string, unknown> = {
     select: () => builder,
@@ -38,6 +38,11 @@ function makeBuilder(table: keyof typeof db) {
       filters.push((r) => r[col] === val);
       return builder;
     },
+    order: () => {
+      newestFirst = true;
+      return builder;
+    },
+    limit: () => builder,
     maybeSingle: () => {
       const res = run();
       const rows = (res.data ?? []) as Row[];
