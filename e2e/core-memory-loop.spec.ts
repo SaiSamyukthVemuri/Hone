@@ -21,7 +21,7 @@ test("core memory loop: booking to next-appointment memory", async ({
   browser,
 }) => {
   await test.step("seed studio, owner, service, availability", async () => {
-    seed = await seedE2eStudio(undefined, { chartingView: "current" });
+    seed = await seedE2eStudio(undefined, { booking: "legacy", chartingView: "current" });
   });
   await test.step("public booking succeeds", async () => {
     await bookAppointment(page, seed);

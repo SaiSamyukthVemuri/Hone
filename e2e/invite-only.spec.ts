@@ -128,7 +128,7 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
 
     await page.goto("/pricing");
     await expect(
-      page.getByText(/there is no self-service checkout/i),
+      page.getByText(/sign-up is by invitation for now/i),
     ).toBeVisible();
     await expect(page.locator('a[href^="/signup"]')).toHaveCount(0);
   });
@@ -146,7 +146,7 @@ test.describe("self-serve signup is dark by default (HON-70)", () => {
       els.map((e) => e.getAttribute("href")),
     );
     expect(hrefs.sort()).toEqual(["/signup?plan=solo", "/signup?plan=studio"]);
-    await expect(page.getByText(/there is no self-service checkout/i)).toHaveCount(0);
+    await expect(page.getByText(/sign-up is by invitation for now/i)).toHaveCount(0);
 
     await page.goto("/signup?plan=solo");
     // Only ever an owned local stack: playwright.config.ts loads e2e/helpers/local-env.ts,

@@ -117,8 +117,8 @@ test.describe("diabetes / thyroid subtypes through the real intake UI", () => {
       name: "Thyroid disorder (hyper or hypothyroid)",
       exact: true,
     });
-    const diabetesSubtype = page.locator('label[for="diabetes_type"]');
-    const thyroidSubtype = page.locator('label[for="thyroid_type"]');
+    const diabetesSubtype = page.locator("label#diabetes_type_label");
+    const thyroidSubtype = page.locator("label#thyroid_type_label");
     const type1 = page.getByRole("button", { name: "Type 1", exact: true });
 
     // --- (1) the client has not reported diabetes, so they are not asked which
