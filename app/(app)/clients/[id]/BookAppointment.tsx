@@ -16,7 +16,6 @@ import {
 } from "./booking-actions";
 import { buttonClasses } from "@/components/ui/button";
 import { bookAppointmentForClientAction } from "../../calendar/actions";
-import { utcInstantFromLocal } from "@/lib/booking/tz";
 
 type Slot = { start: string; end: string; startLabel: string };
 
@@ -38,7 +37,6 @@ export function BookAppointment({
   clientId,
   services,
   defaultDate,
-  timezone,
   isOwner,
   practitionerCapacityEnabled,
   currentPractitionerId,
@@ -191,8 +189,8 @@ export function BookAppointment({
     fd.set("notes", notes);
     if (showSelector && target) fd.set("practitioner_id", target);
     if (overrideActive) {
-      const utc = utcInstantFromLocal(date, overrideTime, timezone);
-      fd.set("starts_at", utc.toISOString());
+      fd.set("local_date", date);
+      fd.set("local_time", overrideTime);
       fd.set("allow_outside_availability", "true");
     } else {
       if (!pickedSlot) return;

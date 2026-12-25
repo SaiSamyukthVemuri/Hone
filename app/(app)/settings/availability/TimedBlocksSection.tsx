@@ -5,8 +5,11 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import type { StudioTimedBlock } from "@/lib/types/database";
 import {
+  formatInZone,
   formatTimeForStudio,
   isAllDayInterval,
+  localDateString,
+  localTimeString,
   type TimeFormat,
 } from "@/lib/booking/tz";
 import {
@@ -56,31 +59,9 @@ function formatLocal(
   format: TimeFormat,
 ): { date: string; time: string } {
   const d = new Date(iso);
-  const date = new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  }).format(d);
+  const date = formatInZone(d, tz, "en-CA", { year: "numeric", month: "short", day: "numeric" });
   const time = formatTimeForStudio(d, tz, format);
   return { date, time };
-}
-
-function formatDateForInput(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(new Date(iso));
-}
-function formatTimeForInput(iso: string, tz: string): string {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: tz,
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  }).format(new Date(iso));
 }
 
 const DEFAULT_START = "12:00";
@@ -113,6 +94,8 @@ export function TimedBlocksSection({
   const [pending, startTransition] = useTransition();
   const [mountDay] = useState(todayLocal);
   const [openedKey, setOpenedKey] = useState<string | null>(null);
+  const timeKey = [date, startLocal, endLocal, String(allDay)].join(" ");
+  const [openedTimeKey, setOpenedTimeKey] = useState<string | null>(null);
   const fieldsKey = [date, startLocal, endLocal, category, privateNote, String(allDay), scope].join("\u0000");
   useUnsavedChangesGuard(
     "availability-timed-block",
@@ -144,14 +127,18 @@ export function TimedBlocksSection({
   function onSubmit() {
     setError(null);
     const fd = new FormData();
-    fd.set("date", date);
-    fd.set("start_local", startLocal);
-    fd.set("end_local", endLocal);
+    if (editingId && timeKey === openedTimeKey) {
+      fd.set("keep_time", "true");
+    } else {
+      fd.set("date", date);
+      fd.set("start_local", startLocal);
+      fd.set("end_local", endLocal);
+      if (allDay) {
+        fd.set("all_day", "true");
+      }
+    }
     fd.set("category", category);
     fd.set("private_note", privateNote);
-    if (allDay) {
-      fd.set("all_day", "true");
-    }
     if (capacityOn) {
       fd.set("practitioner_id", scope);
     }
@@ -191,13 +178,15 @@ export function TimedBlocksSection({
   function onEdit(b: StudioTimedBlock) {
     setEditingId(b.id);
     setEditingVersion(b.updated_at);
-    setDate(formatDateForInput(b.starts_at, studioTimezone));
+    const openDate = localDateString(new Date(b.starts_at), studioTimezone);
+    setDate(openDate);
     const wasAllDay = isAllDayInterval(b.starts_at, b.ends_at, studioTimezone);
-    const openStart = wasAllDay ? DEFAULT_START : formatTimeForInput(b.starts_at, studioTimezone);
-    const openEnd = wasAllDay ? DEFAULT_END : formatTimeForInput(b.ends_at, studioTimezone);
+    const openStart = wasAllDay ? DEFAULT_START : localTimeString(new Date(b.starts_at), studioTimezone);
+    const openEnd = wasAllDay ? DEFAULT_END : localTimeString(new Date(b.ends_at), studioTimezone);
     setOpenedKey(
-      [formatDateForInput(b.starts_at, studioTimezone), openStart, openEnd, b.category, b.private_note ?? "", String(wasAllDay), b.practitioner_id ?? ""].join("\u0000"),
+      [openDate, openStart, openEnd, b.category, b.private_note ?? "", String(wasAllDay), b.practitioner_id ?? ""].join("\u0000"),
     );
+    setOpenedTimeKey([openDate, openStart, openEnd, String(wasAllDay)].join(" "));
     setAllDay(wasAllDay);
     setStartLocal(openStart);
     setEndLocal(openEnd);

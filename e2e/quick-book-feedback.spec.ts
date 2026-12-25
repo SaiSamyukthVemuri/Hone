@@ -132,8 +132,35 @@ test("390 px: the Quick Book drawer's buttons show hover, pressed and focus", as
   await page.setViewportSize({ width: 390, height: 844 });
   await walk(page);
 });
+test("the keyboard stays inside Quick Book, and Escape gives the focus back to what opened it", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  const { drawer, fixture } = await openDrawer(page);
+  const inside = () => drawer.evaluate((d) => d.contains(document.activeElement));
+  await expect.poll(inside, { message: "the drawer takes the focus when it opens" }).toBe(true);
+  const close = drawer.getByRole("button", { name: "Close", exact: true });
+  await close.focus();
+  await page.keyboard.press("Shift+Tab");
+  expect(await inside(), "back from the first control").toBe(true);
+  await expect(close, "it went round to the last control").not.toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(close, "on from the last control").toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(drawer).toHaveCount(0);
+  await expect(page.getByRole("button", { name: /^Open quick-book draft for / }).and(page.locator(":focus"))).toHaveCount(1);
+  await expectNothingWritten(fixture);
+});
 test.describe("on a touch device", () => {
   test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+  test("the day buttons of the phone calendar are at least 44px in both directions", async ({ page }) => {
+    await loginAsOwner(page, await seedE2eStudio());
+    await page.goto("/calendar?view=day");
+    const header = page.getByTestId("calendar-mobile-day-header");
+    await expect(header).toBeVisible({ timeout: T });
+    for (const name of ["Today", "Previous day", "Next day"]) {
+      const box = (await header.getByRole("button", { name, exact: true }).boundingBox())!;
+      expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44);
+    }
+  });
   test("the drawer's buttons are at least 44px tall where the pointer is coarse", async ({ page }) => {
     const { drawer, clientName, serviceId, fixture } = await openDrawer(page);
     expect(await page.evaluate(() => matchMedia("(pointer: coarse)").matches), "touch emulation must be in effect").toBe(true);

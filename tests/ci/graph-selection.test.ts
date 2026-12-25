@@ -255,7 +255,6 @@ describe("the derivation is proved against the real import graph (second, indepe
       "lib/business-analytics/sources-csv.ts",
       "lib/business-analytics/waitlist-model.ts",
       "lib/desk/read.ts",
-      "lib/desk/time.ts",
     ]));
   });
 

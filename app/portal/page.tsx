@@ -19,6 +19,8 @@ import { getPublishedPortalPresentation } from "@/lib/portal/presentation-server
 import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { MarkdownLiteBlock } from "@/app/_components/MarkdownLiteBlock";
 import { requirePortalSessionForAction } from "@/lib/portal/session";
 import { PortalRebookCard } from "./PortalRebookCard";
@@ -950,6 +952,7 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
   );
   if (presentation) {
     return (
+      <StudioClockProvider clock={studioClockTable(studio.timezone)}>
       <PortalHomeLayout
         presentation={presentation}
         profile={profile}
@@ -988,10 +991,12 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
         cancellationPolicy={studio.cancellationPolicyText}
         noShowPolicy={studio.noShowPolicyText}
       />
+      </StudioClockProvider>
     );
   }
 
   return (
+    <StudioClockProvider clock={studioClockTable(studio.timezone)}>
     <main
       style={{
         backgroundColor: PALETTE.bg,
@@ -1017,12 +1022,13 @@ export default async function PortalHomePage({ searchParams }: { searchParams?: 
           {notifications}
           <p className="text-[12px]" style={{ color: "#6B6B6B" }}>
             Session expires{" "}
-            <FormattedDateTime iso={session.expiresAt} />. Sign out at
+            <FormattedDateTime iso={session.expiresAt} clock="device" />. Sign out at
             any time to revoke this session.
           </p>
         </div>
       </section>
       <MarketingFooter />
     </main>
+    </StudioClockProvider>
   );
 }

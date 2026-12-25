@@ -19,6 +19,8 @@ import { resolveStudioSmsName } from "@/lib/sms/studio-display-name";
 import { smsWordingShown } from "@/lib/sms/shared-number-hold";
 import { clientDisplayName, type ClientIdentityFields } from "@/lib/clients/identity";
 import { preferredNameColumn, readWithPreferredName } from "@/lib/clients/preferred-name-read";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { VisitShell, StepCard } from "../VisitShell";
 import { FinishSign } from "./FinishSign";
 import { prefillIntakeFromBooking } from "@/lib/intake/booking-prefill";
@@ -133,32 +135,34 @@ export default async function FinishPage({
 
   return (
     <VisitShell studioName={studio.name} studioSlug={slug} signedInName={displayName} showPortalLink={!scoped}>
-      <FinishSign
-        holdId={hold.id}
-        hold={{
-          slug,
-          title: quote.serviceName ?? "Appointment",
-          when: `${formatWhen(hold.startsAt, studio.timezone)} · ${cityFromTimeZone(studio.timezone)}`,
-          expiresAt: hold.expiresAt,
-        }}
-        intake={intake}
-        consents={consents}
-        policy={scoped && carriedPolicyHash === policyHash ? null : policy || null}
-        displayedPolicyHash={policy ? policyHash : null}
-        policyHash={finishPolicyHash({ scoped, policy: policy || null, currentHash: policyHash, carriedHash: carriedPolicyHash })}
-        clientName={signaturePlaceholder}
-        dueLine={quote.dueLine}
-        firstBooking={smsWording ? { smsText: smsWording.consent, smsFingerprint } : null}
-        scopedFirstVisit={scoped}
-        hiddenIntakeKeys={prefill?.hiddenKeys}
-        askReferral={prefill ? prefill.askReferral : firstBooking}
-        portal={!portalEnabled ? null : !scoped ? { kind: "session", studioSlug: slug } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
-        reminders={
-          firstBooking || scoped ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
-            <PortalNotifications studioId={studio.id} clientId={clientId} />
-          </Suspense>
-        }
-      />
+      <StudioClockProvider clock={studioClockTable(studio.timezone)}>
+        <FinishSign
+          holdId={hold.id}
+          hold={{
+            slug,
+            title: quote.serviceName ?? "Appointment",
+            when: `${formatWhen(hold.startsAt, studio.timezone)} · ${cityFromTimeZone(studio.timezone)}`,
+            expiresAt: hold.expiresAt,
+          }}
+          intake={intake}
+          consents={consents}
+          policy={scoped && carriedPolicyHash === policyHash ? null : policy || null}
+          displayedPolicyHash={policy ? policyHash : null}
+          policyHash={finishPolicyHash({ scoped, policy: policy || null, currentHash: policyHash, carriedHash: carriedPolicyHash })}
+          clientName={signaturePlaceholder}
+          dueLine={quote.dueLine}
+          firstBooking={smsWording ? { smsText: smsWording.consent, smsFingerprint } : null}
+          scopedFirstVisit={scoped}
+          hiddenIntakeKeys={prefill?.hiddenKeys}
+          askReferral={prefill ? prefill.askReferral : firstBooking}
+          portal={!portalEnabled ? null : !scoped ? { kind: "session", studioSlug: slug } : bookedEmail ? { kind: "email", email: bookedEmail, studioSlug: slug } : null}
+          reminders={
+            firstBooking || scoped ? null : <Suspense fallback={<p className="text-sm text-fg-muted">Loading your reminder choices…</p>}>
+              <PortalNotifications studioId={studio.id} clientId={clientId} />
+            </Suspense>
+          }
+        />
+      </StudioClockProvider>
     </VisitShell>
   );
 }

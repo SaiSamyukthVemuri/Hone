@@ -4,6 +4,8 @@ import { MARKETING_PALETTE as PALETTE } from "@/app/_components/marketingNav";
 import { EyebrowCaption } from "@/app/_components/MarketingAtoms";
 import { CLIENT_PANEL, VisitFact, VisitFacts } from "@/components/booking/client-visit";
 import { FormattedDateTime } from "@/components/formatted-date-time";
+import { StudioClockProvider } from "@/components/studio-clock";
+import { studioClockTable } from "@/lib/booking/studio-clock-table";
 import { PublicPolicyReminderCard } from "@/app/_components/PublicPolicyReminderCard";
 import {
   buildPolicySnapshot,
@@ -40,7 +42,7 @@ export default async function CancelAppointmentPage({
       <section className="px-6 py-10 md:px-12 md:py-20 lg:px-16">
         <div className="mx-auto max-w-[640px] flex flex-col gap-6">
           {result.ok ? (
-            <>
+            <StudioClockProvider clock={studioClockTable(result.summary.studioTimezone)}>
               <div>
                 <h1
                   className="font-[var(--font-fraunces)] text-[30px] font-bold leading-tight md:text-[40px]"
@@ -104,7 +106,7 @@ export default async function CancelAppointmentPage({
                 rescheduleEnabled={result.summary.rescheduleEnabled}
                 portalHref={result.summary.portalHref}
               />
-            </>
+            </StudioClockProvider>
           ) : result.code === "cancellation_disabled" ? (
             <UnavailableMessage
               eyebrow="Cancel appointment"

@@ -128,7 +128,7 @@ export function PortalHomeLayout(props: Props) {
         }} />
       <div className={styles.wrap}>
         <footer className={styles.footer}>
-          <p>This device stays signed in until <FormattedDateTime iso={props.expiresAt} />.</p>
+          <p>This device stays signed in until <FormattedDateTime iso={props.expiresAt} clock="device" />.</p>
           <span>Powered by <strong>Hone</strong></span>
         </footer>
       </div>

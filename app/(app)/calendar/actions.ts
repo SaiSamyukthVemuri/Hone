@@ -41,6 +41,7 @@ import { checkAppointmentSmsPermission } from "@/lib/sms/consent-ledger-store";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 import { normalizePhoneForSms } from "@/lib/sms/phone";
 import { localDateString } from "@/lib/booking/tz";
+import { typedStudioInstant } from "@/lib/booking/typed-time";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { safeLog } from "@/lib/logging/safe-log";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
@@ -123,6 +124,9 @@ export async function bookAppointmentForClientAction(
   const clientId = formDataStr(formData, "client_id");
   const serviceId = formDataStr(formData, "service_id");
   const startsAt = formDataStr(formData, "starts_at");
+  const typedDate = formDataStr(formData, "local_date");
+  const typedTime = formDataStr(formData, "local_time");
+  const isTyped = typedDate !== "" && typedTime !== "";
   const notes = formDataStrOrNull(formData, "notes");
   const allowOutsideAvailability =
     formDataStr(formData, "allow_outside_availability") === "true";
@@ -156,7 +160,7 @@ export async function bookAppointmentForClientAction(
     };
   }
 
-  if (!clientId || !serviceId || !startsAt) {
+  if (!clientId || !serviceId || (!isTyped && !startsAt)) {
     return { ok: false, error: "Missing fields." };
   }
 
@@ -206,8 +210,8 @@ export async function bookAppointmentForClientAction(
   }
   if (!client) return { ok: false, error: "Client not found." };
 
-  const start = new Date(startsAt);
-  if (Number.isNaN(start.getTime())) {
+  const start = isTyped ? typedStudioInstant(typedDate, typedTime, studio.timezone) : new Date(startsAt);
+  if (start === null || Number.isNaN(start.getTime())) {
     return { ok: false, error: "Invalid start time." };
   }
   if (start.getTime() <= Date.now()) {

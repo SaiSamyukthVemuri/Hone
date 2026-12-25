@@ -80,7 +80,7 @@ async function seedSmsStudio(studioId: string): Promise<E2eSeed> {
           clientName: `E2E SMS Client ${Math.random().toString(36).slice(2, 8)}`,
           clientEmail: `e2e-sms-${Math.random().toString(36).slice(2, 8)}@harness.local`,
         } as E2eSeed)
-      : await seedE2eStudio(studioId);
+      : await seedE2eStudio(studioId, { booking: "legacy" });
   await sql(`update public.studios set send_confirmation_sms = true where id = $1`, [seed.studioId]);
   await verifyCountry(seed.studioId, "CA");
   await seedApprovedSender(seed.studioId);
@@ -112,7 +112,7 @@ async function seedSharedNumberStudio(studioId: string, country: "CA" | "US", te
           clientName: `E2E SMS Client ${Math.random().toString(36).slice(2, 8)}`,
           clientEmail: `e2e-sms-${Math.random().toString(36).slice(2, 8)}@harness.local`,
         } as E2eSeed)
-      : await seedE2eStudio(studioId);
+      : await seedE2eStudio(studioId, { booking: "legacy" });
   await sql(`update public.studios set send_confirmation_sms = $2, send_24h_sms_reminders = $2, send_2h_sms_reminders = $2 where id = $1`, [seed.studioId, textingOn]);
   await verifyCountry(seed.studioId, country);
   return seed;
