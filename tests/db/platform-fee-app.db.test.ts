@@ -76,10 +76,10 @@ afterAll(async () => {
 
 describe("from the owner's acceptance to the last refund", () => {
   it("nothing accepted, accepted, switched on: only the last one lets a live payment through, with its fee", async () => {
-    expect([await readPlatformFeeStatus(ca.studioId), await readPlatformFeeStatus(us.studioId)]).toEqual([{ kind: "not_open" }, { kind: "not_open" }]);
+    expect([await readPlatformFeeStatus(ca.studioId), await readPlatformFeeStatus(us.studioId)]).toEqual(["cad", "usd"].map((currency) => ({ kind: "needs_acceptance", currency, required: true, startsNow: true })));
     expect(await setFee(us, false, "draft-1")).toBe("refused_draft_wording");
     expect(await setFee(us, false)).toBe("ok");
-    expect(await readPlatformFeeStatus(us.studioId)).toEqual({ kind: "needs_acceptance", currency: "usd", required: true });
+    expect(await readPlatformFeeStatus(us.studioId)).toEqual({ kind: "needs_acceptance", currency: "usd", required: true, startsNow: true });
     expect(await claim(us, payment.id)).toEqual({ result: "platform_fee_not_enabled" });
     expect(await accept(us)).toBe("ok");
     expect(await readPlatformFeeStatus(us.studioId)).toMatchObject({ kind: "accepted", enabled: false });
@@ -167,7 +167,8 @@ describe("from the owner's acceptance to the last refund", () => {
     expect(await readPlatformFeeStatus(ca.studioId)).toEqual({ kind: "hidden" });
     expect(await loadStudioPlatformFee(admin() as never, ca.studioId)).toMatchObject({ state: "ok", exemption: { reason: "agreement-7", actor: "operator@example.test" }, fee: { kind: "not_set_up" } });
     expect(await set(false)).toBe("ok");
-    expect(await readPlatformFeeStatus(ca.studioId)).toEqual({ kind: "not_open" });
+    // 0666: with the exemption over, a studio without a card payment accepts again by itself; its old acceptance does not count.
+    expect(await readPlatformFeeStatus(ca.studioId)).toEqual({ kind: "needs_acceptance", currency: "cad", required: true, startsNow: true });
     expect(await loadStudioPlatformFee(admin() as never, ca.studioId)).toMatchObject({ state: "ok", exemption: null, history: [{ exempt: false }, { exempt: true }] });
   });
 });

@@ -1007,6 +1007,7 @@ export const PATH_DECISIONS: Readonly<Record<string, Readonly<Record<string, str
   },
 };
 export const RPC_NAMES: readonly string[] = [
+  "open_studio_platform_fee",
   "accept_studio_platform_fee",
   "claim_session_payment_with_platform_fee",
   "platform_fee_accounts",
@@ -1560,6 +1561,7 @@ export const RPC_PRIVILEGES: Readonly<Record<string, string>> = {
   take_refused_text_fallbacks: "--sD",
   claim_session_payment_charge_attempt: "--sD",
   claim_session_payment_with_platform_fee: "--sD",
+  open_studio_platform_fee: "--sD",
   accept_studio_platform_fee: "--sD",
   platform_fee_accounts: "--sD",
   platform_fee_hone_refund_ids: "--sD",

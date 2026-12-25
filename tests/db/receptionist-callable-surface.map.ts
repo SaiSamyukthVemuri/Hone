@@ -567,6 +567,7 @@ export const NO_ROW: Record<string, string> = {
   studio_platform_fee_acceptances: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_platform_fee_audit: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_platform_fee_exemptions: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
+  studio_platform_fee_stops: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_platform_fee_settings: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_onboarding: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",
   studio_recurring_break_occurrences: "No row on a fresh stack; closure is shown from the catalog (row-level security on, no unconditional policy).",

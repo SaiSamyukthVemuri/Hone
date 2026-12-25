@@ -2474,6 +2474,14 @@ export const EXPORT_RESOURCE_REGISTRY: Readonly<Record<string, ResourceDispositi
     reason:
       "0597: operator record of switching a studio's platform fee on or off, with free-text actor and reason. Operator records; review before any export.",
   },
+  studio_platform_fee_stops: {
+    kind: "pending",
+    ticket: "TRUTH-01B",
+    tier: 2,
+    fieldReviewRequired: true,
+    reason:
+      "0666: operator record of stopping a studio's platform fee, with free-text actor and reason. Operator records; review before any export.",
+  },
   studio_platform_fee_exemptions: {
     kind: "pending",
     ticket: "TRUTH-01B",

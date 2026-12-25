@@ -244,7 +244,7 @@ describe("payments may be named ONLY with its qualifier", () => {
   });
 
   it("the qualifier says who connects Stripe and who opens card payments", () => {
-    expect(PAYMENT_QUALIFIER).toBe("You connect your own Stripe account in Hone. Card payments start when Hone opens them for your studio.");
+    expect(PAYMENT_QUALIFIER).toBe("You connect your own Stripe account in Hone and accept Hone's 0.5% fee on card payments.");
   });
 
   it("the card fee stands next to the plan prices, whether sign-up is open or not", () => {

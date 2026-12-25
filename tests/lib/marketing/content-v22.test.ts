@@ -305,7 +305,7 @@ describe("v2.2 claim constants carry their register obligations", () => {
     // the pairing is available; the surface that renders the list must render
     // the qualifier with it.
     expect(POSITIONING.everyPlanIncludes).toContain("payments");
-    expect(PAYMENT_QUALIFIER).toBe("You connect your own Stripe account in Hone. Card payments start when Hone opens them for your studio.");
+    expect(PAYMENT_QUALIFIER).toBe("You connect your own Stripe account in Hone and accept Hone's 0.5% fee on card payments.");
   });
 
   it("the no-caps line claims only the absence that was verified", () => {

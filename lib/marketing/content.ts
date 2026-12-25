@@ -111,7 +111,7 @@ export const SELF_SERVE_ASSURANCES: ReadonlyArray<string> = ["Your studio opens 
 export const PLUS_TAX = "plus tax where it applies" as const;
 
 export const PAYMENT_QUALIFIER =
-  "You connect your own Stripe account in Hone. Card payments start when Hone opens them for your studio." as const;
+  "You connect your own Stripe account in Hone and accept Hone's 0.5% fee on card payments." as const;
 
 export const CARD_FEE_LINE =
   "Card payments: Stripe's fees plus a 0.5% Hone fee on eligible client payments. The Hone fee starts for your studio only after its owner accepts it." as const;

@@ -573,7 +573,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "app/(app)/settings/payments/platform-fee-actions.ts",
     purpose: "Saves the studio owner's acceptance of the platform fee (HON-90).",
-    why: "accept_studio_platform_fee is service_role only. The studio and person come from the signed-in owner, never from the form, and the database checks again that this person is an active owner of a studio whose fee was prepared. It switches nothing on.",
+    why: "open_studio_platform_fee and accept_studio_platform_fee are service_role only. The studio and person come from the signed-in owner, never from the form, and the database checks again that this person is an active owner. The first one switches the fee on, only for a studio that never took a live card payment; the second switches nothing on.",
     scopeGuard: "p_studio_id: studio.id",
   },
   {
