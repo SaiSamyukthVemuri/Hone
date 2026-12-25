@@ -340,6 +340,16 @@ Overview, Revenue, Subscriptions, Taxes and Studio users share one set of defini
 4. Reviewing an invoice or a registration writes a note for the operator. It changes nothing at Stripe and starts no tax collection.
 
 
+## Closing a studio, and problems in Operations
+
+Migrations `0632` to `0635` must be applied.
+
+1. **Suspend** and **Archive** on a studio's page end access for everyone in it at once, and stop its booking page and its messages to clients. Booked visits and records stay. **Give access back** lets the same people in again.
+2. **Pause billing** changes the subscription at Stripe. If Stripe does not answer, the page says so. Read the state at Stripe before you press again.
+3. **Ask for deletion** records a request that a second administrator has to approve. Hone deletes nothing by itself.
+4. In **Operations**, closing a problem needs a note and closes only the alerts you saw. A new alert opens it again. **Send receipt again** sends an email only. It never charges.
+
+
 ## Telling owners about new Terms
 
 Admin, **Terms notice** sends one email to each owner who had a Hone account before the publish day, about the version that is published (`POLICY_PUBLISHED_ON`). Migration `0607` must be applied.
