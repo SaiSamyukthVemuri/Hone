@@ -20,16 +20,23 @@ export function selectUploads<T extends UploadBatchFile>(
   return files.map((file) => ({ name: file.name, type: file.type, size: file.size, file, uploadId: makeId() }));
 }
 
-export type UploadCallResult = { ok: true; labelNotSaved?: true } | { ok: false; error: string };
+// Every flag of a stored photo has its note here, and the result type is made from this list, so no flag can go unseen.
+export const UPLOAD_NOTES = {
+  labelNotSaved: "label not saved; set it on the photo",
+  detailsNotSaved: "details not saved; try again, or set them on the photo",
+} as const;
+type UploadFlag = keyof typeof UPLOAD_NOTES;
+
+export type UploadCallResult = ({ ok: true } & { [F in UploadFlag]?: true }) | { ok: false; error: string };
 
 export type UploadBatchOutcome<F> = {
   results: UploadFileResult[];
   retry: F[];
   anyUploaded: boolean;
+  detailsNotSaved: boolean;
 };
 
 export const UPLOAD_THREW_ERROR = "Upload failed. Please try again.";
-export const LABEL_NOT_SAVED_NOTE = "label not saved; set it on the photo";
 
 export async function runUploadBatch<F extends UploadBatchFile>({
   files,
@@ -45,6 +52,7 @@ export async function runUploadBatch<F extends UploadBatchFile>({
   const results: UploadFileResult[] = files.map((f) => ({ name: f.name, status: "pending" }));
   const retry: F[] = [];
   let anyUploaded = false;
+  let detailsNotSaved = false;
   const report = () => onProgress?.(results.map((r) => ({ ...r })));
   const set = (i: number, status: UploadFileStatus, error?: string, note?: string) => {
     const next: UploadFileResult = { name: results[i].name, status };
@@ -66,8 +74,13 @@ export async function runUploadBatch<F extends UploadBatchFile>({
     try {
       const res = await upload(file);
       if (res.ok) {
-        set(i, "uploaded", undefined, res.labelNotSaved ? LABEL_NOT_SAVED_NOTE : undefined);
+        const notes = (Object.keys(UPLOAD_NOTES) as UploadFlag[]).filter((flag) => res[flag]).map((flag) => UPLOAD_NOTES[flag]);
+        set(i, "uploaded", undefined, notes.length > 0 ? notes.join("; ") : undefined);
         anyUploaded = true;
+        if (res.detailsNotSaved) {
+          detailsNotSaved = true;
+          retry.push(file);
+        }
       } else {
         set(i, "failed", res.error);
         retry.push(file);
@@ -77,5 +90,5 @@ export async function runUploadBatch<F extends UploadBatchFile>({
       retry.push(file);
     }
   }
-  return { results: results.map((r) => ({ ...r })), retry, anyUploaded };
+  return { results: results.map((r) => ({ ...r })), retry, anyUploaded, detailsNotSaved };
 }

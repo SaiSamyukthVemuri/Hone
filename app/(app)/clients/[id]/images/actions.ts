@@ -17,6 +17,7 @@ import {
   TREATMENT_IMAGE_THUMB_CONTENT_TYPE,
 } from "@/lib/images/treatment-images";
 import { sanitizeTreatmentImage } from "@/lib/images/treatment-image-sanitize";
+import type { UploadCallResult } from "@/lib/images/upload-batch";
 import { TREATMENT_NOTE_MAX_LENGTH } from "./note-constants";
 import { photoDetailsArgs, photoDetailsExpected, photoDetailsSentBefore, photoEditStart, photoPresentationDetails, type PhotoDetails, type PhotoDetailsRow } from "./photo-details";
 import { signTreatmentImageUrl } from "./sign-treatment-image";
@@ -25,7 +26,6 @@ import { dbErrorCode } from "@/lib/logging/error-class";
 import { clientPortraitEnabled } from "@/lib/images/portrait-policy";
 
 export type ImageActionResult = { ok: true } | { ok: false; error: string };
-export type UploadImageResult = { ok: true; labelNotSaved?: true; detailsNotSaved?: true } | { ok: false; error: string };
 export type SignedUrlResult =
   | { ok: true; url: string }
   | { ok: false; error: string };
@@ -96,7 +96,7 @@ async function labelNotSavedAfter(
 
 export async function uploadTreatmentImageAction(
   formData: FormData,
-): Promise<UploadImageResult> {
+): Promise<UploadCallResult> {
   const { studio } = await getCurrentPractitionerWithStudio();
 
   const clientId = String(formData.get("clientId") ?? "");
@@ -206,7 +206,7 @@ export async function uploadTreatmentImageAction(
 
     const admin = createAdminClient();
     const rawStage = formData.has("photoKind") ? "" : String(formData.get("captureStage") ?? "");
-    const finish = async (imageId: string, recorded?: ExistingUpload): Promise<UploadImageResult> => {
+    const finish = async (imageId: string, recorded?: ExistingUpload): Promise<UploadCallResult> => {
       if (recorded && sentDetails) {
         const { data: stored, error: storeErr } = await supabase.rpc("set_treatment_image_details", {
           p_image_id: imageId, p_client_id: clientId, ...sentDetails,
@@ -222,7 +222,7 @@ export async function uploadTreatmentImageAction(
       revalidatePath(`/clients/${clientId}/images`);
       return labelNotSaved ? { ok: true, labelNotSaved: true } : { ok: true };
     };
-    const restoreFailed: UploadImageResult = { ok: false, error: "Could not store the image. Please retry." };
+    const restoreFailed: UploadCallResult = { ok: false, error: "Could not store the image. Please retry." };
     const ensureObject = async (): Promise<boolean> => {
       const { data: present } = await admin.storage.from(TREATMENT_IMAGES_BUCKET).exists(storagePath);
       if (present) return true;

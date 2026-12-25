@@ -60,6 +60,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
   const [uploading, setUploading] = useState(false);
   const [fileResults, setFileResults] = useState<UploadFileResult[]>([]);
   const [retryPending, setRetryPending] = useState(false);
+  const [detailsPending, setDetailsPending] = useState(false);
   const [firstDraft, setFirstDraft] = useState(() => photoDetailsFromRow({}));
   const [detailsByUpload, setDetailsByUpload] = useState<Record<string, UploadPhotoDetails>>({});
   // Constraint: a retry names the details a failed attempt may have stored, so it never replaces someone else's edit.
@@ -81,6 +82,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
     setError(null);
     setFileResults([]);
     setRetryPending(false);
+    setDetailsPending(false);
     setSelectedFiles(picked);
     setDetailsByUpload(firstDraft.title || firstDraft.note ? { [first.uploadId]: { ...firstDraft, kind: undefined } } : {});
     setFirstDraft(photoDetailsFromRow({}));
@@ -137,7 +139,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
         fd.set("file", file.file);
         const sent = { ...(details ?? photoDetailsFromRow({})), kind: details?.kind ?? batchStage };
         return uploadTreatmentImageAction(fd).then((result) => {
-          if (!result.ok) sentBefore.current[file.uploadId] ??= sent;
+          if (!result.ok || result.detailsNotSaved) sentBefore.current[file.uploadId] ??= sent;
           return result;
         }, (error: unknown) => {
           sentBefore.current[file.uploadId] = sent;
@@ -151,7 +153,8 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
     setSelectedFiles(outcome.retry);
     setDetailsByUpload((current) => Object.fromEntries(outcome.retry.flatMap(({ uploadId }) => current[uploadId] ? [[uploadId, current[uploadId]]] : [])));
     setRetryPending(outcome.retry.length > 0);
-    if (outcome.results.every((r) => r.status === "uploaded")) {
+    setDetailsPending(outcome.detailsNotSaved);
+    if (outcome.retry.length === 0 && outcome.results.every((r) => r.status === "uploaded")) {
       setContextKind("client");
       setCtxSessionId("");
       setCtxBlockId("");
@@ -363,7 +366,7 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
               <span className="font-medium">
                 {selectedFiles.length} image
                 {selectedFiles.length === 1 ? "" : "s"}{" "}
-                {retryPending ? "not uploaded yet" : "selected"}
+                {detailsPending ? "not finished yet" : retryPending ? "not uploaded yet" : "selected"}
               </span>
             ) : (
               "No images chosen yet."
@@ -379,7 +382,9 @@ export function PhotoUploadForm({ clientId, sessionOptions = [], onBusyChange }:
           >
             {uploading
               ? "Uploading…"
-              : retryPending
+              : detailsPending
+                ? "Try again"
+                : retryPending
                 ? selectedFiles.length > 1
                   ? `Retry ${selectedFiles.length} failed uploads`
                   : "Retry failed upload"

@@ -15,6 +15,7 @@ let beforeInsert: (() => Promise<void>) | null = null;
 let insertFailsOnce = false;
 let labelFails = false;
 let restoreFails = false;
+let detailsError: { code: string; message: string } | null = null;
 const labelCalls: Array<{ id: string; stage: string }> = [];
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/supabase/queries", () => ({
@@ -59,6 +60,7 @@ vi.mock("@/lib/supabase/server", () => ({
         if (row) row.capture_stage = String(p.p_stage);
         return { data: true, error: null };
       }
+      if (name === "set_treatment_image_details" && detailsError) return { data: null, error: detailsError };
       if (name !== "create_treatment_image_metadata") return { data: true, error: null };
       const id = String(p.p_id);
       if (beforeInsert) {
@@ -152,6 +154,7 @@ afterEach(() => {
   insertFailsOnce = false;
   labelFails = false;
   restoreFails = false;
+  detailsError = null;
   labelCalls.length = 0;
   vi.clearAllMocks();
 });
@@ -289,6 +292,19 @@ describe("a same-id retry keeps the capture-stage outcome", () => {
     expect(await uploadTreatmentImageAction(formData(UPLOAD_ID, CLIENT, "after"))).toEqual({ ok: true });
     expect(rows.get(UPLOAD_ID)?.capture_stage).toBe("after");
     expect(labelCalls).toEqual([]);
+  });
+  it.each([
+    ["the save fails", { code: "08006", message: "connection failure" }],
+    ["someone else changed them first", { code: "HN409", message: "changed_elsewhere" }],
+  ])("reports detailsNotSaved on retry when %s", async (_why, error) => {
+    await uploadTreatmentImageAction(formData());
+    detailsError = error;
+    const retry = formData();
+    retry.set("photoTitle", "Left cheek");
+    expect(await uploadTreatmentImageAction(retry)).toEqual({ ok: true, detailsNotSaved: true });
+    detailsError = null;
+    expect(await uploadTreatmentImageAction(retry)).toEqual({ ok: true });
+    expect(rows.size).toBe(1);
   });
   it("still reports labelNotSaved on retry when the label cannot be saved", async () => {
     labelFails = true;
