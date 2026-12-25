@@ -144,7 +144,7 @@ export function FinancialSpine({ briefing, showOutstanding = false, week, ahead,
 
       {ahead}
 
-      <header className={cx("flex flex-col gap-4", ahead && "mt-4 border-t border-line-strong pt-8")}>
+      <header className={cx("flex flex-col gap-4", ahead ? "mt-4 border-t border-line-strong pt-8" : null)}>
         <nav className={`${SEGMENT_TRACK} self-start`} aria-label="Reporting period">
           {PERIODS.map((p) => {
             const active = p.key === briefing.period;
