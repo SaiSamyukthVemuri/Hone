@@ -22,7 +22,7 @@ vi.mock("@/lib/supabase/server", () => ({
   }),
 }));
 vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({ rpc: h.rpc, from: (table: string) => h.saved().from(table) }) }));
-vi.mock("@/lib/subscriptions/studio-offer", () => ({ readStudioOffer: async () => null }));
+vi.mock("@/lib/subscriptions/studio-offer", () => ({ readStudioOffer: async () => null, readStudioOfferStrictly: async () => null }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: h.billing }));
 vi.mock("@/lib/legal/policy-dates", async (original) => {

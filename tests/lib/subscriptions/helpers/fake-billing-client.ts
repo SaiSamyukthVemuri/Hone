@@ -124,6 +124,7 @@ export interface FakeBilling extends BillingStripeClient {
     retrieveSubscription: string[];
     createCheckoutSession: CreateCheckoutSessionParams[];
     constructEvent: number;
+    closeCheckout: string[];
   };
 }
 
@@ -144,6 +145,7 @@ export function fakeBilling(opts: {
     retrieveSubscription: [],
     createCheckoutSession: [],
     constructEvent: 0,
+    closeCheckout: [],
   };
   const fake: BillingStripeClient & { calls: FakeBilling["calls"] } = {
     calls,
@@ -187,6 +189,9 @@ export function fakeBilling(opts: {
   return Object.assign(fake, {
     async findAttemptSession() {
       return (opts.prior ?? null) as never;
+    },
+    async closeCheckout(id: string) {
+      calls.closeCheckout.push(id);
     },
   }) as FakeBilling;
 }

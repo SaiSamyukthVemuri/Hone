@@ -5,7 +5,7 @@ import { readGateAccount, type GateSupabase } from "@/lib/subscriptions/gate-acc
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
 import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
-import { agreedCoupon, type AgreedPrice } from "@/lib/subscriptions/agreed-price";
+import { agreedCoupon, sameAgreedPrice, type AgreedPrice } from "@/lib/subscriptions/agreed-price";
 import { chargeConsentAnswered, chargeConsentGiven, recordCheckoutConsents } from "@/lib/subscriptions/charge-consent";
 import { policyConsentGiven, policyInForce, PolicyVersionNotSaved } from "@/lib/subscriptions/policy-consent";
 import {
@@ -200,7 +200,15 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
       throw new Error("other_price");
     }
     if (ownPurchase) await recordCheckoutConsents(db, { attempt: a.id, user: user.id, plan, offer });
-    const payAt = async (url: string) => (!mode.handOver || (await mode.handOver(db, user.id, a)) ? url : mode.at("checkout-unavailable"));
+    // Constraint: an offer accepted in another tab meanwhile closes this Checkout, so nobody pays the older price.
+    const payAt = async (session: string, url: string) => {
+      if (a.target && !sameAgreedPrice(offer, await readAcceptedOffer(db, a.id))) {
+        await client.closeCheckout(session);
+        await db.rpc("expire_hone_checkout", { p_attempt: a.id, p_user: user.id, p_session: session, p_generation: null });
+        return mode.at("checkout-price");
+      }
+      return !mode.handOver || (await mode.handOver(db, user.id, a)) ? url : mode.at("checkout-unavailable");
+    };
     const claimLease = async () => {
       const claimed = await db.rpc("claim_hone_checkout_generation", { p_attempt: a.id, p_user: user.id });
       if (claimed.error) throw new Error("generation_failed");
@@ -224,7 +232,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
         const step = existingSessionStep(previous, a, plan, country, other, offer);
         if (step.kind === "wait" || step.kind === "reuse") {
           await releaseLease();
-          destination = step.kind === "wait" ? mode.at(step.reason) : await payAt(step.destination);
+          destination = step.kind === "wait" ? mode.at(step.reason) : await payAt(step.id, step.destination);
         } else {
           const release = await db.rpc("expire_hone_checkout", {
             p_attempt: a.id,
@@ -269,6 +277,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
                 generation,
                 nowSeconds: requestSeconds,
                 offer,
+                studio: a.target,
                 ...(mode.returnPaths ? { returnPaths: mode.returnPaths } : {}),
               });
         if (!result.ok && generation === null) destination = mode.at("confirming-payment");
@@ -282,7 +291,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
           });
           if (bound.error) throw new Error("bind_failed");
           destination = bound.data
-            ? await payAt(result.url)
+            ? await payAt(result.sessionId, result.url)
             : mode.at("confirming-payment");
         }
       }

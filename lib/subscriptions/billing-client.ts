@@ -443,6 +443,25 @@ export function createBillingStripeClient(
       return null;
     },
 
+    // Constraint: every Checkout for a studio names it, so the accepted offer can close the page with the old price.
+    async closeStudioCheckouts(studio: string, since: number): Promise<{ closed: { id: string; attempt: string; user: string }[]; paid: boolean }> {
+      const closed: { id: string; attempt: string; user: string }[] = [];
+      let paid = false;
+      for await (const session of stripe.checkout.sessions.list({ created: { gte: since }, limit: 100 })) {
+        const names = session.metadata;
+        if (names?.hone_studio_id !== studio || session.livemode !== live) continue;
+        if (session.status === "complete") paid ||= !(await withEnd(session)).purchaseEnded;
+        if (session.status !== "open") continue;
+        await stripe.checkout.sessions.expire(session.id);
+        if (!names.hone_restart_id) closed.push({ id: session.id, attempt: names.hone_attempt_id, user: names.hone_user_id });
+      }
+      return { closed, paid };
+    },
+
+    async closeCheckout(id: string): Promise<void> {
+      await stripe.checkout.sessions.expire(id);
+    },
+
     async ownerPortal(
       customer: string,
       returnUrl: string,

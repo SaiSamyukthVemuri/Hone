@@ -130,6 +130,14 @@ describe("a plan for the studio the owner has", () => {
         expect(stripe.calls.createCheckoutSession).toHaveLength(0);
       });
 
+    it("an offer accepted in another tab meanwhile closes the Checkout at the full price", async () => {
+      hooks.offer.mockResolvedValueOnce({ data: null, error: null });
+      await expect(choose()).rejects.toThrow(back + "checkout-price");
+      expect(stripe.calls.createCheckoutSession).toEqual([expect.objectContaining({ metadata: expect.objectContaining({ hone_studio_id: STUDIO }) })]);
+      expect(stripe.calls.closeCheckout).toEqual(["cs_test_1"]);
+      expect(hooks.rpc).toHaveBeenLastCalledWith("expire_hone_checkout", { p_attempt: attempt().id, p_user: user.id, p_session: "cs_test_1", p_generation: null });
+    });
+
     it("the words of an offer do not open a purchase without one", async () => {
       hooks.offer.mockResolvedValue({ data: null, error: null });
       await expect(choose(yes)).rejects.toThrow(back + "checkout-price");

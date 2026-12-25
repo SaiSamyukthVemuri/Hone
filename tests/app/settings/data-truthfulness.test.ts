@@ -184,6 +184,7 @@ describe("#8 — the Terms describe the Hone subscription (statements pinned in 
       "lib/commercial/new-offer.ts",
       "lib/commercial/offer-price.ts",
       "lib/commercial/offer.ts",
+      "lib/commercial/open-checkouts.ts",
       "lib/commercial/owner-agreement.ts",
       "lib/commercial/owner-offers.ts",
       "lib/commercial/server.ts",

@@ -7,6 +7,9 @@ import { deliverStudioMessage, studioMailDeps, studioInvitationPayload, type Inv
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createClient } from "@/lib/supabase/server";
+import { createBillingStripeClient } from "@/lib/subscriptions/billing-client";
+import { isBillingLive } from "@/lib/subscriptions/billing-mode";
+import { agreedPricesReady } from "@/lib/subscriptions/checkout-session";
 import { acceptanceListActive, billingRuntimeEnabled, checkoutAllowedFor, parsePlanKey, type PlanKey } from "@/lib/subscriptions/plans";
 import { ENDING_COLUMNS, endingFromRow, endingState, type AccessEnding, type EndingState } from "./access-ending";
 import { AGREEMENT_COLUMNS, agreementFromRow, MESSAGE_COLUMNS, messageFromRow, studioClass, type Agreement, type Canceled, type StudioClass, type StudioMessage } from "./agreement";
@@ -44,14 +47,21 @@ export function ownersChoosePlans(): boolean {
 // Constraint: true only once the checkout reads hone_accepted_offer. Before that it would charge the full price.
 export const CHECKOUT_KNOWS_OFFERS = true;
 export type Payable = { standard: boolean; dollar: boolean };
-const payable = (open: boolean): Payable => ({ standard: open, dollar: open && CHECKOUT_KNOWS_OFFERS });
-export const paidOffersOpen = (): Payable => payable(billingRuntimeEnabled(process.env) && (ownersChoosePlans() || acceptanceListActive(process.env)));
+async function dollarReady(): Promise<boolean> {
+  try {
+    return CHECKOUT_KNOWS_OFFERS && (!isBillingLive(process.env) || (await agreedPricesReady(createBillingStripeClient(process.env), true)));
+  } catch {
+    return false;
+  }
+}
+const payable = async (open: boolean): Promise<Payable> => ({ standard: open, dollar: open && (await dollarReady()) });
+export const paidOffersOpen = (): Promise<Payable> => payable(billingRuntimeEnabled(process.env) && (ownersChoosePlans() || acceptanceListActive(process.env)));
 
 // Constraint: a price is offered only to an owner who can really pay it.
-export function cannotPay({ arrangement }: Pick<Offer, "arrangement">, email: string): boolean {
+export async function cannotPay({ arrangement }: Pick<Offer, "arrangement">, email: string): Promise<boolean> {
   if (!isPaid(arrangement)) return false;
-  const can = payable(billingRuntimeEnabled(process.env) && checkoutAllowedFor(process.env, email));
-  return !(arrangement === "one_dollar" ? can.dollar : can.standard);
+  const open = billingRuntimeEnabled(process.env) && checkoutAllowedFor(process.env, email);
+  return !(open && (arrangement !== "one_dollar" || (await dollarReady())));
 }
 
 export function invitationMessage(input: { studioId: string; studioName: string; ownerFirstName: string; ownerEmail: string; statement: Statement }) {

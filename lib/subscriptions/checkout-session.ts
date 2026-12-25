@@ -1,6 +1,6 @@
 import { stripeErrorFields } from "@/lib/logging/error-class";
 import { isMissingFunction } from "@/lib/auth/invitation-choices";
-import { agreedCoupon, agreedDiscount, parseOfferMonths, type AgreedPrice } from "./agreed-price";
+import { agreedCoupon, agreedDiscount, ALL_AGREED, parseOfferMonths, type AgreedPrice } from "./agreed-price";
 import type { BillingCoupon, BillingPrice, BillingStripeClient } from "./billing-client";
 import { isBillingLive } from "./billing-mode";
 import {
@@ -71,6 +71,7 @@ export interface CheckoutRequest {
   restart?: { id: string; customer: string };
   returnPaths?: { success: string; cancel: string };
   offer?: AgreedPrice | null;
+  studio?: string | null;
 }
 
 type OfferRpc = { rpc(fn: string, args: Record<string, unknown>): PromiseLike<{ data: unknown; error?: unknown }> };
@@ -89,11 +90,22 @@ export async function readAcceptedOffer(db: OfferRpc, attempt: string): Promise<
   return { plan, months, acceptedAt: row.accepted_at };
 }
 
-function couponFits(coupon: BillingCoupon, offer: AgreedPrice, live: boolean): boolean {
+function couponFits(coupon: BillingCoupon, offer: Pick<AgreedPrice, "plan" | "months">, live: boolean): boolean {
   const lasts = offer.months === null ? coupon.duration === "forever"
     : (offer.months === 1 && coupon.duration === "once") || (coupon.duration === "repeating" && coupon.duration_in_months === offer.months);
   return lasts && coupon.id === agreedCoupon(offer) && coupon.valid && coupon.livemode === live &&
     coupon.currency === PLANS[offer.plan].currency && coupon.amount_off === agreedDiscount(offer.plan);
+}
+
+// Constraint: in live mode the $1 price stays closed until Hone's own key finds all six coupons.
+export async function agreedPricesReady(client: Pick<BillingStripeClient, "retrieveCoupon">, live: boolean): Promise<boolean> {
+  if (!live) return true;
+  try {
+    const fits = await Promise.all(ALL_AGREED.map(async (terms) => couponFits(await client.retrieveCoupon(agreedCoupon(terms)), terms, live)));
+    return fits.every(Boolean);
+  } catch {
+    return false;
+  }
 }
 
 export function priceRefusal(
@@ -197,7 +209,7 @@ export async function createSubscriptionCheckout(
     }
   }
 
-  const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}), ...(req.country ? { hone_payment_country: req.country } : {}), ...(offer ? { hone_offer: agreedCoupon(offer) } : {}) };
+  const metadata = { hone_user_id: req.user.id, hone_plan: planKey, ...(req.restart ? { hone_restart_id: req.restart.id } : {}), ...(req.attemptId ? { hone_attempt_id: req.attemptId } : {}), ...(req.country ? { hone_payment_country: req.country } : {}), ...(offer ? { hone_offer: agreedCoupon(offer) } : {}), ...(req.studio ? { hone_studio_id: req.studio } : {}) };
   let session: { id: string; url: string | null };
   try {
     session = await req.client.createCheckoutSession({

@@ -7,7 +7,7 @@ import { savedPolicy } from "./helpers/saved-policy";
 // Codex P2 (settings/subscription/actions.ts:134, raised on #1820 against code it carries from #1878): a restart retry
 // more than a minute after the intent was claimed reused the claim time as "now", so the session's expiry fell under
 // Stripe's 30-minute minimum. The retry must never send such an expiry, and must keep ONE live checkout per restart.
-const h = vi.hoisted(() => ({ offer: vi.fn(), admin: vi.fn(), consents: vi.fn(), billing: vi.fn() }));
+const h = vi.hoisted(() => ({ offer: vi.fn(), again: vi.fn(), admin: vi.fn(), consents: vi.fn(), billing: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: () => undefined }));
 vi.mock("next/navigation", () => ({
@@ -28,7 +28,7 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin-server", () => ({
   createAdminClient: () => ({ ...savedPolicy(), rpc: (fn: string, args: unknown) => (fn === "record_hone_checkout_consents" ? h.consents(args) : h.admin(fn, args)) }),
 }));
-vi.mock("@/lib/subscriptions/studio-offer", () => ({ readStudioOffer: h.offer }));
+vi.mock("@/lib/subscriptions/studio-offer", () => ({ readStudioOffer: h.offer, readStudioOfferStrictly: h.again }));
 vi.mock("@/lib/app-origin", () => ({ getRequiredAppOrigin: () => "https://sandbox.example.test" }));
 vi.mock("@/lib/subscriptions/billing-client", () => ({ createBillingStripeClient: h.billing }));
 
@@ -61,6 +61,7 @@ beforeEach(() => {
   for (const [key, value] of Object.entries(ENV_ON)) vi.stubEnv(key, value);
   h.consents.mockResolvedValue({ data: true, error: null });
   h.offer.mockResolvedValue(null);
+  h.again.mockImplementation(() => h.offer());
 });
 afterEach(() => vi.unstubAllEnvs());
 
@@ -223,6 +224,17 @@ describe("a restart and the $1 price", () => {
     expect(s.calls.createCheckoutSession).toHaveLength(1);
     expect(s.calls.createCheckoutSession[0]).not.toHaveProperty("coupon");
   });
+
+  it.each([["new", null, 0], ["open", { id: "cs_test_1", status: "open", url: checkoutUrl, expires_at: nowS() + 20 * 60, metadata: {} }, 5 * 60]] as const)(
+    "an offer accepted in another tab meanwhile closes the %s Checkout at the full price", async (_what, prior, age) => {
+      h.again.mockResolvedValue({ ...terms, acceptedAt: "2026-12-21T00:00:00Z" });
+      const s = open(prior && { ...prior, metadata: {} });
+      database(intent("restart-1", age));
+      await expect(restart()).rejects.toThrow("error=charge");
+      expect(s.calls.closeCheckout).toEqual(["cs_test_1"]);
+      h.again.mockRejectedValue(new Error("socket"));
+      await expect(restart()).rejects.toThrow("error=restart");
+    });
 
   it("an open Checkout at the standard price is not opened for the offer", async () => {
     h.offer.mockResolvedValue({ ...terms, acceptedAt: "2026-12-21T00:00:00Z" });

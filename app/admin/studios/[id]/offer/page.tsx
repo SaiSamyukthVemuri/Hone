@@ -44,12 +44,12 @@ export default async function ChangeOfferPage({ params }: { params: Promise<{ id
   const frontDesk = await readReceptionistInvites(id);
   if (open) {
     if (!account) redirect(`/admin/studios/${id}`);
-    return <OfferWizard {...shared} mode={{ kind: "revise", studioId: id, base: open.id }} initial={{ ...known, ...offerFields(open) }} payable={paidOffersOpen()} frontDesk={frontDesk} />;
+    return <OfferWizard {...shared} mode={{ kind: "revise", studioId: id, base: open.id }} initial={{ ...known, ...offerFields(open) }} payable={await paidOffersOpen()} frontDesk={frontDesk} />;
   }
   const mode: WizardMode = { kind: "current", studioId: id, subscriber: paidPlan !== null };
   const start = waiting ?? inForce;
   const initial = paidPlan
     ? { ...known, plan: paidPlan, arrangement: "one_dollar", duration: "ongoing", ...(waiting?.plan === paidPlan ? offerFields(waiting) : {}) }
     : { ...known, ...(start ? offerFields(start) : {}) };
-  return <OfferWizard {...shared} mode={mode} initial={initial} payable={paidPlan ? (changesSubscriptions() ? ALL : { standard: false, dollar: false }) : paidOffersOpen()} frontDesk={frontDesk} />;
+  return <OfferWizard {...shared} mode={mode} initial={initial} payable={paidPlan ? (changesSubscriptions() ? ALL : { standard: false, dollar: false }) : await paidOffersOpen()} frontDesk={frontDesk} />;
 }

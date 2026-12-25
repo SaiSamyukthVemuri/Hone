@@ -57,7 +57,7 @@ export async function reviseOfferAction(input: { studioId: string; base: string;
   }, new Date());
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const { details, offer } = parsed.value;
-  if (cannotPay(offer, details.owner_email)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
+  if (await cannotPay(offer, details.owner_email)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
   const terms = agreementTerms(offer, ownersChoosePlans());
   const message = input.send === true
     ? invitationMessage({ studioId: input.studioId, studioName: studio.name, ownerFirstName: details.owner_first_name, ownerEmail: details.owner_email, statement: terms.statement })
@@ -77,7 +77,7 @@ export async function sendOfferAction(input: { studioId: string; agreementId: st
   if (!valid(input.studioId, input.agreementId, ...(input.after === null ? [] : [input.after]))) return { status: "failed" };
   const [current, agreement] = await Promise.all([readStudio(operator.admin, input.studioId), readAgreement(operator.admin, input.studioId, input.agreementId)]);
   if (!current || !agreement) return { status: "failed" };
-  if (cannotPay(agreement, current.studio.owner_email)) return { status: "cannot_pay" };
+  if (await cannotPay(agreement, current.studio.owner_email)) return { status: "cannot_pay" };
   const answer = await runCommand(operator, "send_studio_offer", {
     p_studio: input.studioId, p_agreement: input.agreementId, p_after_message: input.after, p_second_studio: input.secondStudio === true,
     p_message: invitationMessage({ studioId: input.studioId, studioName: current.studio.name, ownerFirstName: current.account.owner_first_name, ownerEmail: current.studio.owner_email.trim().toLowerCase(), statement: agreement.statement }),
@@ -127,7 +127,7 @@ export async function offerToCurrentOwnerAction(input: { studioId: string; form:
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const runs = ((subscriptions.data ?? []) as { canceled_at: string | null }[]).some((row) => !row.canceled_at);
   if (runs && isPaid(parsed.offer.arrangement) && !changesSubscriptions()) return { status: "not_here" };
-  if (!runs && cannotPay(parsed.offer, owner.ownerEmail)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
+  if (!runs && (await cannotPay(parsed.offer, owner.ownerEmail))) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
   const answer = await runCommand(operator, "offer_to_current_owner", {
     p_studio: input.studioId, p_terms: agreementTerms(parsed.offer, ownersChoosePlans(), runs ? "subscriber" : "current"), p_reason: reason,
   }, { action: "studio_offer_made", id: input.studioId });

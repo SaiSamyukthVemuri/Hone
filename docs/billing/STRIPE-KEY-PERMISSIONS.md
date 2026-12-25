@@ -8,7 +8,7 @@ Source of the names: https://docs.stripe.com/keys/permissions-reference (read 25
 
 | Permission | Level | Calls in Hone's code | Why |
 |---|---|---|---|
-| `checkout_session` | Write | `checkout.sessions.create`, `checkout.sessions.retrieve`, `checkout.sessions.list` | open the payment page, find it again |
+| `checkout_session` | Write | `checkout.sessions.create`, `checkout.sessions.retrieve`, `checkout.sessions.list`, `checkout.sessions.expire` | open the payment page, find it again, close it when an owner accepts another price |
 | `subscription` | Write | `subscriptions.retrieve`, `subscriptions.list`, `subscriptions.search`, `subscriptions.update` | plan change, cancel, undo, turn tax on |
 | `customer_portal` | Write | `billingPortal.sessions.create`, `billingPortal.configurations.retrieve` | owners change their card |
 | `tax_settings` | Write | `tax.settings.retrieve`, `tax.registrations.list`, `tax.registrations.create`, `tax.registrations.update` | price check before every purchase; Admin page "Taxes". Read is enough if nobody uses its buttons |

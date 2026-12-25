@@ -43,7 +43,7 @@ export async function createStudioAction(input: { draftId: string; revision: num
   const parsed = parseStudioForm(form, new Date());
   if (!parsed.ok) return { status: "invalid", errors: parsed.errors };
   const { details, offer } = parsed.value;
-  if (cannotPay(offer, details.owner_email)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
+  if (await cannotPay(offer, details.owner_email)) return { status: "invalid", errors: { arrangement: CANNOT_PAY } };
   const terms = agreementTerms(offer, ownersChoosePlans());
   const message = input.send === true
     ? invitationMessage({ studioId: input.draftId, studioName: details.name, ownerFirstName: details.owner_first_name, ownerEmail: details.owner_email, statement: terms.statement })

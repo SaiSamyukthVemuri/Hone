@@ -36,7 +36,7 @@ export default async function NewStudioPage({ searchParams }: { searchParams: Pr
         origin={getRequiredAppOrigin()}
         zones={wizardZones()}
         planPage={ownersChoosePlans()}
-        payable={paidOffersOpen()}
+        payable={await paidOffersOpen()}
         frontDesk={await readReceptionistInvites(draftId)}
       />
     </>

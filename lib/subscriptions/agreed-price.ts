@@ -13,10 +13,12 @@ export const agreedDiscount = (plan: PlanKey): number => PLANS[plan].unitAmount 
 // Constraint: 0633 answers with the same names, and the coupons in Stripe carry them as their ids.
 export const agreedCoupon = ({ plan, months }: Terms): string => `hone_1usd_${plan}_${months ? months + "m" : "ongoing"}`;
 
-export function termsOfCoupon(coupon: string | null | undefined): Terms | null {
-  for (const plan of PLAN_KEYS) for (const months of MONTHS) if (agreedCoupon({ plan, months }) === coupon) return { plan, months };
-  return null;
-}
+export const ALL_AGREED: readonly Terms[] = PLAN_KEYS.flatMap((plan) => MONTHS.map((months) => ({ plan, months })));
+
+export const termsOfCoupon = (coupon: string | null | undefined): Terms | null =>
+  ALL_AGREED.find((terms) => agreedCoupon(terms) === coupon) ?? null;
+
+export const sameAgreedPrice = (a: Terms | null, b: Terms | null): boolean => (a && agreedCoupon(a)) === (b && agreedCoupon(b));
 
 // Constraint: Hone makes these coupons and no buyer can type one, so the coupon on the invoice is the proof.
 export const discountOfCoupon = (plan: PlanKey, coupon: string | null): number =>

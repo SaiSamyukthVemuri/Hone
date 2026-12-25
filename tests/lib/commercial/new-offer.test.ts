@@ -7,7 +7,7 @@ const S = "11111111-1111-4111-8111-111111111111", OFFER = "44444444-4444-4444-84
 const h = vi.hoisted(() => ({
   user: { id: "user-1", email: "owner@example.test" } as { id: string; email: string } | null, role: "owner", studio: "11111111-1111-4111-8111-111111111111",
   answers: {} as Record<string, unknown>, rows: {} as Record<string, unknown>, calls: [] as [string, Record<string, unknown>][],
-  retrieve: vi.fn(), update: vi.fn(), log: vi.fn(async () => true),
+  retrieve: vi.fn(), update: vi.fn(), coupon: vi.fn(), sessions: [] as object[], expire: vi.fn(), log: vi.fn(async () => true),
 }));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ redirect: (to: string) => { throw new Error("REDIRECT:" + to); }, notFound: () => { throw new Error("NOT_FOUND"); } }));
@@ -21,13 +21,13 @@ vi.mock("@/lib/supabase/admin-server", () => ({ createAdminClient: () => ({
   rpc, auth: { admin: { getUserById: async () => ({ data: { user: { email: "owner@example.test", email_confirmed_at: "2026-01-01" } }, error: null }) } },
   from: (table: string) => { const b: Record<string, unknown> = {}; for (const k of ["select", "eq", "is", "in", "not", "order", "limit"]) b[k] = () => b; b.maybeSingle = async () => ({ data: h.rows[table] ?? null, error: null }); b.then = (ok: (v: unknown) => unknown) => ok({ data: h.rows[table] ?? [], error: null }); return b; },
 }) }));
-vi.mock("stripe", async (real) => { const S = (await real<{ default: object }>()).default; return { default: Object.assign(function () { return { on: () => undefined, subscriptions: { retrieve: h.retrieve, update: h.update } }; }, S) }; });
+vi.mock("stripe", async (real) => { const S = (await real<{ default: object }>()).default; return { default: Object.assign(function () { return { on: () => undefined, subscriptions: { retrieve: h.retrieve, update: h.update }, coupons: { retrieve: h.coupon }, checkout: { sessions: { expire: h.expire, async *list() { yield* h.sessions; } } } }; }, S) }; });
 
 import { acceptNewOfferAction } from "@/app/(app)/settings/subscription/offer-actions";
 import { offerToCurrentOwnerAction, withdrawCurrentOfferAction } from "@/app/admin/studios/[id]/agreement-actions";
 import { checkBookingLinkAction } from "@/app/admin/studios/new/booking-link-action";
 import { applyOfferPrice } from "@/lib/commercial/offer-price";
-import { cannotPay, CHECKOUT_KNOWS_OFFERS, type Admin } from "@/lib/commercial/server";
+import { cannotPay, CHECKOUT_KNOWS_OFFERS, paidOffersOpen, type Admin } from "@/lib/commercial/server";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 
 const statement = buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "one_dollar", freeThrough: null, months: 3 }, true, "current");
@@ -37,7 +37,7 @@ const price = (over: object = {}, asked = new Date()) => ({ agreement_id: OFFER,
 
 beforeEach(() => {
   vi.unstubAllEnvs(); vi.clearAllMocks(); vi.spyOn(console, "error").mockImplementation(() => undefined);
-  Object.assign(h, { user: { id: "user-1", email: "owner@example.test" }, role: "owner", studio: S, calls: [], rows: {}, answers: { my_new_offer: waiting, note_offer_price: true } });
+  Object.assign(h, { user: { id: "user-1", email: "owner@example.test" }, role: "owner", studio: S, calls: [], rows: {}, sessions: [], answers: { my_new_offer: waiting, note_offer_price: true } });
 });
 const ran = () => h.calls.map(([fn]) => fn).filter((fn) => fn !== "my_new_offer");
 
@@ -56,6 +56,40 @@ describe("the owner accepts a new offer", () => {
     h.role = "owner";
     expect((await acceptNewOfferAction(S, S, null, yes()))?.error).toContain("changed or withdrew");
     expect(ran()).toEqual([]);
+  });
+  describe("while a payment page of this studio is open in another tab", () => {
+    const metadata = { hone_studio_id: S, hone_attempt_id: "attempt-1", hone_user_id: "user-2" };
+    const session = (over: object = {}) => ({ id: "cs_1", status: "open", livemode: false, metadata, ...over });
+    beforeEach(() => {
+      vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
+      h.expire.mockReset().mockResolvedValue({});
+      h.answers.accept_current_offer = { status: "accepted", plan: "studio", arrangement: "one_dollar", subscription: null };
+    });
+    it("closes it at Stripe and in Hone first, looks again after, and leaves every other page alone", async () => {
+      h.sessions = [session({ id: "cs_other", metadata: { ...metadata, hone_studio_id: OFFER } }), session({ id: "cs_old", status: "expired" }), session(), session({ id: "cs_restart", metadata: { ...metadata, hone_restart_id: "restart-1" } })];
+      h.expire.mockImplementation(async (id: string) => { h.calls.push(["stripe", { id }]); h.sessions = h.sessions.filter((s) => (s as { id: string }).id !== id); });
+      await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("?plan=studio");
+      expect(ran()).toEqual(["stripe", "stripe", "expire_hone_checkout", "accept_current_offer"]);
+      expect(h.expire.mock.calls.flat()).toEqual(["cs_1", "cs_restart"]);
+      expect(h.calls.find(([fn]) => fn === "expire_hone_checkout")![1]).toEqual({ p_attempt: "attempt-1", p_user: "user-2", p_session: "cs_1", p_generation: null });
+    });
+    it("a page that opened just while the offer was accepted is closed too", async () => {
+      h.answers.accept_current_offer = null;
+      Object.defineProperty(h.answers, "accept_current_offer", { get: () => { h.sessions = [session()]; return { status: "accepted", plan: "studio", subscription: null }; } });
+      await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("?plan=studio");
+      expect(h.expire).toHaveBeenCalledExactlyOnceWith("cs_1");
+    });
+    it("accepts nothing when it cannot be closed or was just paid", async () => {
+      h.sessions = [session()];
+      h.expire.mockRejectedValue(new Error("already complete"));
+      expect((await acceptNewOfferAction(S, OFFER, null, yes()))?.error).toContain("could not close a payment page");
+      h.sessions = [session({ status: "complete", subscription: "sub_9" })];
+      h.retrieve.mockResolvedValue({ status: "active" });
+      expect((await acceptNewOfferAction(S, OFFER, null, yes()))?.error).toContain("being confirmed");
+      expect(ran()).toEqual([]);
+      h.retrieve.mockResolvedValue({ status: "canceled" });
+      await expect(acceptNewOfferAction(S, OFFER, null, yes())).rejects.toThrow("?plan=studio");
+    });
   });
   it("a paying studio gets the price at Stripe, and a silent Stripe is said and kept for a retry", async () => {
     vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
@@ -143,14 +177,33 @@ describe("Hone makes the offer", () => {
 });
 
 describe("the $1 price and the checkout", () => {
-  it("can be offered exactly when the checkout applies it, or the owner would be charged the full price", () => {
+  it("can be offered exactly when the checkout applies it, or the owner would be charged the full price", async () => {
     expect(CHECKOUT_KNOWS_OFFERS).toBe(readFileSync("lib/subscriptions/checkout-session.ts", "utf8").includes("hone_accepted_offer"));
     vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
     vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
-    expect(cannotPay({ arrangement: "standard" }, "owner@example.test")).toBe(false);
-    expect(cannotPay({ arrangement: "one_dollar" }, "owner@example.test")).toBe(!CHECKOUT_KNOWS_OFFERS);
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "sk_test_fixture");
+    expect(await cannotPay({ arrangement: "standard" }, "owner@example.test")).toBe(false);
+    expect(await cannotPay({ arrangement: "one_dollar" }, "owner@example.test")).toBe(!CHECKOUT_KNOWS_OFFERS);
     vi.unstubAllEnvs();
-    expect(cannotPay({ arrangement: "standard" }, "owner@example.test")).toBe(true);
-    expect(cannotPay({ arrangement: "complimentary" }, "owner@example.test")).toBe(false);
+    expect(await cannotPay({ arrangement: "standard" }, "owner@example.test")).toBe(true);
+    expect(await cannotPay({ arrangement: "complimentary" }, "owner@example.test")).toBe(false);
+  });
+  it("with a live key stays closed until Hone's key finds all six right coupons, and the standard price stays open", async () => {
+    vi.stubEnv("HONE_SELF_SERVE_CHECKOUT_ENABLED", "true");
+    vi.stubEnv("HONE_BILLING_WEBHOOK_SECRET", "whsec_fixture");
+    vi.stubEnv("HONE_BILLING_STRIPE_SECRET_KEY", "rk_live_fixture");
+    vi.stubEnv("HONE_TURNSTILE_SITE_KEY", "0x4AAAAAAAfixturefixture01");
+    expect(await paidOffersOpen()).toEqual({ standard: true, dollar: false });
+    vi.stubEnv("HONE_BILLING_ACCOUNT_ID", "acct_fixture");
+    const coupon = async (id: string) => ({ id, valid: true, livemode: true, currency: "usd", amount_off: id.includes("solo") ? 4800 : 9800, ...(id.endsWith("ongoing") ? { duration: "forever" } : { duration: "repeating", duration_in_months: Number(id.at(-2)) }) });
+    h.coupon.mockImplementation(coupon);
+    expect(await paidOffersOpen()).toEqual({ standard: true, dollar: true });
+    expect(h.coupon).toHaveBeenCalledTimes(6);
+    for (const wrong of [async () => { throw new Error("resource_missing"); }, async () => ({ ...(await coupon("hone_1usd_solo_3m")), livemode: false })]) {
+      h.coupon.mockImplementation((id: string) => (id === "hone_1usd_solo_3m" ? wrong() : coupon(id)));
+      expect(await paidOffersOpen()).toEqual({ standard: true, dollar: false });
+      expect(await cannotPay({ arrangement: "one_dollar" }, "owner@example.test")).toBe(true);
+      expect(await cannotPay({ arrangement: "standard" }, "owner@example.test")).toBe(false);
+    }
   });
 });
