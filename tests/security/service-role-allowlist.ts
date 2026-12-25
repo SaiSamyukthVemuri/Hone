@@ -1668,7 +1668,7 @@ export const SERVICE_ROLE_ALLOWLIST: ServiceRoleAllowlistEntry[] = [
   {
     path: "lib/insurance/visit-copay.ts",
     purpose: "Read whether an insurer covers one visit, and the client's part of it.",
-    why: "insurance_visit_copay is service-role only (0671), so a browser can never ask about a visit's insurance directly. It only reads, for one visit of one studio, and the studio id is always the signed-in person's own, never browser input. A failed read is logged with its error code alone and comes back as unreadable, which stops the payment.",
+    why: "insurance_visit_copay is service-role only (0671), so a browser can never ask about a visit's insurance directly. It only reads, for one visit of one studio, and the studio id is always the signed-in person's own, or the portal session's, never browser input. A failed read is logged with its error code alone and comes back as unreadable, which stops the payment and hides the balance.",
     scopeGuard: "p_studio_id: studioId",
   },
   {

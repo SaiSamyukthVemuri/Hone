@@ -34,6 +34,14 @@ export async function insuredBillRefusal(studioId: string, visitId: string, insu
   return limit !== null && cents > limit ? "over_client_part" : null;
 }
 
+// Security: a correction can raise a payment on the visit's bill, so what it adds has the same limit.
+export async function insuredCorrectionRefusal(studioId: string, visitId: string, insurance: VisitInsurance, paymentId: string, cents: number, ledger: VisitLedger): Promise<BillRefusal> {
+  if (!insurance || !ledger.bill || ledger.bill.unsaved) return null;
+  const opening = ledger.bill.opening;
+  const was = opening?.id === paymentId ? opening.amountCents : ledger.externals.find((e) => e.id === paymentId && e.state === "confirmed")?.amountCents;
+  return was === undefined || cents <= was ? null : insuredBillRefusal(studioId, visitId, insurance, cents - was, ledger);
+}
+
 // Security: insurance may have been added after a charge was prepared, so it is checked again before the card.
 export async function preparedChargeRefusal(studioId: string, attemptId: string, priced: AuthoritativeAmountLoad | null, viewerIsOwner: boolean): Promise<string | null> {
   const { data, error } = await createAdminClient().from("payment_charge_attempts").select("status, appointment_id, visit_bill_id, amount_cents").eq("id", attemptId).eq("studio_id", studioId).maybeSingle();

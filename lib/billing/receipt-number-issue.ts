@@ -1,7 +1,8 @@
 import "server-only";
 
 import { formatReceiptNumber, receiptReferenceKey, type ReceiptReference } from "@/lib/billing/receipt-number";
-import { parseIssuedRefunds, parseReceiptSnapshot, type IssuedReceipt, type ReceiptState } from "@/lib/billing/receipt-snapshot";
+import { namesBalance, parseIssuedRefunds, parseReceiptSnapshot, type IssuedReceipt, type ReceiptState } from "@/lib/billing/receipt-snapshot";
+import { visitCopay } from "@/lib/insurance/visit-copay";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { createClient } from "@/lib/supabase/server";
@@ -10,7 +11,7 @@ type IssueRow = { result: string; receipt_number: number | null; snapshot: unkno
 type Issuer = (reference: ReceiptReference) => PromiseLike<{ data: unknown; error: unknown }>;
 const STATES = new Set<ReceiptState>(["current", "voided", "superseded"]);
 
-async function issueAll(issuer: Issuer, references: readonly ReceiptReference[]): Promise<Map<string, IssuedReceipt> | null> {
+async function issueAll(studioId: string, issuer: Issuer, references: readonly ReceiptReference[]): Promise<Map<string, IssuedReceipt> | null> {
   const issued = new Map<string, IssuedReceipt>();
   try {
     for (const reference of references) {
@@ -26,6 +27,8 @@ async function issueAll(issuer: Issuer, references: readonly ReceiptReference[])
         console.error(JSON.stringify({ event: "receipt_number_issue_failed", code: dbErrorCode(error), result: row?.result ?? null }));
         return null;
       }
+      // Constraint: a balance on an insured visit holds the insurer's part; unreadable counts as insured.
+      if (snapshot.appointmentId && namesBalance(snapshot) && (await visitCopay(studioId, snapshot.appointmentId))) snapshot.insured = true;
       issued.set(key, { number: formatReceiptNumber(row.receipt_number!), snapshot, state: row.current_state as ReceiptState, refunds: refunds! });
     }
     return issued;
@@ -38,13 +41,13 @@ async function issueAll(issuer: Issuer, references: readonly ReceiptReference[])
 // Constraint: issuing is idempotent per payment, so a repeat view, download or send shows the same frozen receipt.
 export async function issueReceipts(studioId: string, references: readonly ReceiptReference[]): Promise<Map<string, IssuedReceipt> | null> {
   const supabase = await createClient();
-  return issueAll((ref) => supabase.rpc("issue_payment_receipt", { p_studio_id: studioId, p_source: ref.source, p_payment_id: ref.id }), references);
+  return issueAll(studioId, (ref) => supabase.rpc("issue_payment_receipt", { p_studio_id: studioId, p_source: ref.source, p_payment_id: ref.id }), references);
 }
 
 // Security: call only after the portal ownership check; SQL re-checks the payment belongs to this client.
 export async function issueClientReceipts(studioId: string, clientId: string, references: readonly ReceiptReference[]) {
   const admin = createAdminClient();
-  return issueAll((ref) => admin.rpc("issue_client_payment_receipt", {
+  return issueAll(studioId, (ref) => admin.rpc("issue_client_payment_receipt", {
     p_studio_id: studioId, p_client_id: clientId, p_source: ref.source, p_payment_id: ref.id,
   }), references);
 }

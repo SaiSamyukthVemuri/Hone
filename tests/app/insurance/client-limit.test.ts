@@ -18,6 +18,7 @@ const rpc = async (name: string, args: Row = {}) => {
   if (name === "insurance_visit_copay") return { data: [{ covered: S.insured, copay_cents: S.copay }], error: null };
   if (name === "insurance_waiting_visits") return { data: S.waiting ? args.p_appointment_ids : [], error: null };
   if (name === "insurance_visit_money") return { data: S.money, error: null };
+  if (name === "correct_visit_payment") { S.recorded.push(args); return { data: [{ result: "corrected", payment_id: "x9", source: "visit_external_payment" }], error: null }; }
   if (name === "record_visit_external_payment") { S.recorded.push(args); return { data: [{ result: S.earlierForm ? "already_recorded" : "recorded", payment_id: "x9" }], error: null }; }
   return { data: null, error: { code: "unexpected", message: name } };
 };
@@ -54,7 +55,7 @@ vi.mock("@/lib/billing/session-payment-charge", async (actual) => ({ ...(await a
 vi.mock("@/lib/billing/visit-payments", async (actual) => ({ ...(await actual<object>()), loadVisitLedger: async () => (S.fail === "ledger" ? { ok: false } : { ok: true, ledger: S.ledger }) }));
 
 const { prepareSessionPaymentChargeAction, executeSessionPaymentChargeAction } = await import("@/app/(app)/clients/[id]/sessions/[sessionId]/payment-actions");
-const { prepareSplitCardPaymentAction, recordExternalPaymentAction, runSplitCardPaymentAction } = await import("@/app/(app)/visit-payment-actions");
+const { correctPaymentAction, prepareSplitCardPaymentAction, recordExternalPaymentAction, runSplitCardPaymentAction } = await import("@/app/(app)/visit-payment-actions");
 
 const form = (o: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(o)) f.set(k, v); return f; };
 const claim = (status: string, client_minor: number | null) => ({ appointment_id: VISIT, status, charge_minor: 10000, client_minor });
@@ -194,5 +195,39 @@ describe("way 3: the visit's own bill", () => {
     expect((await record("100.00")).ok).toBe(true);
     await run(10000);
     expect(S.charged).toBe(1);
+  });
+});
+
+describe("a correction of a recorded payment on the bill of an insured visit", () => {
+  const PAID = "44444444-4444-4444-8444-444444444444";
+  const correct = (dollars: string) => correctPaymentAction(form({ appointment_id: VISIT, payment_id: PAID, submission_id: FORM, method: "paid_cash", reason: "Typed wrong", amount_dollars: dollars }));
+  beforeEach(() => { S.ledger = bill({ externals: [cash(1000, { id: PAID }), cash(5000, { insurer: true })] }); });
+
+  it("takes no more than the client's part", async () => {
+    expect(await correct("30.01")).toMatchObject({ ok: false, code: "over_client_part" });
+    expect(S.recorded).toEqual([]);
+    expect(await correct("30.00")).toMatchObject({ ok: true, code: "corrected" });
+  });
+  it("may always lower a payment, also one that was already over the client's part", async () => {
+    S.ledger = bill({ externals: [cash(9000, { id: PAID })] });
+    expect((await correct("60.00")).ok).toBe(true);
+    expect((await correct("90.01")).ok).toBe(false);
+  });
+  it("counts the payment made before the balance bill, and holds its correction to the same limit", async () => {
+    S.paidBefore = 1000;
+    const balance = bill();
+    S.ledger = { ...balance, bill: { ...balance.bill!, totalCents: 9000, opening: { id: PAID, method: "paid_cash", amountCents: 1000, at: "2026-12-24T00:00:00Z", taxCents: 0 } } };
+    expect((await correct("30.01")).ok).toBe(false);
+    expect((await correct("30.00")).ok).toBe(true);
+    expect((await prepareSplitCardPaymentAction(form({ appointment_id: VISIT, submission_id: FORM, amount_dollars: "20.01", expected_currency: "usd" }))).ok).toBe(false);
+  });
+  it.each(["insurance_visit_copay", "ledger"])("changes nothing when %s cannot be read", async (fail) => {
+    S.fail = fail;
+    expect((await correct("20.00")).ok).toBe(false);
+    expect(S.recorded).toEqual([]);
+  });
+  it("has no limit without insurance", async () => {
+    S.insured = false;
+    expect((await correct("100.00")).ok).toBe(true);
   });
 });

@@ -2,10 +2,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PortalPartPaid } from "@/app/portal/PortalPartPaid";
 
-const h = vi.hoisted(() => ({ rows: [] as unknown, error: null as unknown, waiting: [] as string[], waitingError: null as unknown, rpc: vi.fn() }));
+const h = vi.hoisted(() => ({ rows: [] as unknown, error: null as unknown, insured: [] as string[], insuranceError: null as unknown, rpc: vi.fn() }));
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin-server", () => ({
-  createAdminClient: () => ({ rpc: async (...args: unknown[]) => { h.rpc(...args); return args[0] === "insurance_waiting_visits" ? { data: h.waitingError ? null : h.waiting, error: h.waitingError } : { data: h.rows, error: h.error }; } }),
+  createAdminClient: () => ({ rpc: async (...args: unknown[]) => { h.rpc(...args); return args[0] === "insurance_visit_copay" ? { data: h.insuranceError ? null : [{ covered: h.insured.includes((args[1] as { p_appointment_id: string }).p_appointment_id), copay_cents: null }], error: h.insuranceError } : { data: h.rows, error: h.error }; } }),
 }));
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -18,7 +18,7 @@ const amounts = (html: string) => [...html.matchAll(/<dt[^>]*>([^<]+)<\/dt><dd[^
 beforeEach(() => {
   vi.clearAllMocks();
   vi.spyOn(console, "error").mockImplementation(() => {});
-  Object.assign(h, { rows: [row()], error: null, waiting: [], waitingError: null });
+  Object.assign(h, { rows: [row()], error: null, insured: [], insuranceError: null });
 });
 
 describe("part-paid visits in the client portal", () => {
@@ -26,7 +26,7 @@ describe("part-paid visits in the client portal", () => {
     const html = await render();
     expect(h.rpc.mock.calls).toEqual([
       ["list_client_part_paid_visits", { p_studio_id: "studio", p_client_id: "client" }],
-      ["insurance_waiting_visits", { p_studio_id: "studio", p_appointment_ids: ["a1"] }],
+      ["insurance_visit_copay", { p_studio_id: "studio", p_appointment_id: "a1" }],
     ]);
     expect(html).toContain("Part paid");
     expect(amounts(html)).toEqual(["Total $113.00 CAD", "Paid $50.00 CAD", "Remaining balance $63.00 CAD"]);
@@ -67,23 +67,23 @@ describe("part-paid visits in the client portal", () => {
     expect(html).not.toContain("private detail");
   });
 
-  it("leaves out a visit whose balance waits for the insurer, and keeps the client's own", async () => {
+  it("leaves out an insured visit, whose balance holds the insurer's part, and keeps the client's own", async () => {
     h.rows = [row(), row({ appointment_id: "a2", service_name: "Consultation" })];
-    h.waiting = ["a1"];
+    h.insured = ["a1"];
     const html = await render();
     expect(html).toContain("Consultation");
     expect(html).not.toContain("Electrolysis 30");
   });
 
-  it("shows no amount when it can't be read which visits wait for the insurer, and says so", async () => {
-    h.waitingError = { code: "57014", message: "private detail" };
+  it("shows no amount when it can't be read whether a visit is insured, and says so", async () => {
+    h.insuranceError = { code: "57014", message: "private detail" };
     const html = await render();
     expect(html).not.toContain("$");
     expect(html).toContain("We couldn’t check your visit balances. Please try again.");
   });
 
   it("still shows the balance in a database without insurance", async () => {
-    h.waitingError = { code: "PGRST202", message: "no such function" };
+    h.insuranceError = { code: "PGRST202", message: "no such function" };
     expect(await render()).toContain("Remaining balance");
   });
 

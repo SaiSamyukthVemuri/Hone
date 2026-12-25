@@ -113,7 +113,7 @@ function buildViewDocument(attempt: ViewableAttempt, live: NonNullable<Awaited<R
   const frozen = issued.snapshot;
   const taxLines = frozen ? frozen.taxLines : liveTaxLines;
   const document = buildCardDocument(attempt, live, last4, frozen);
-  const taxed = withRecordedCardTax(document, attempt, studioId, taxLines);
+  const taxed = withRecordedCardTax(document, attempt, studioId, taxLines, frozen?.insured);
   return taxed && withFrozenFacts(withReceiptNumber(taxed, issued.number, frozen ? frozen.serviceName : attempt.receipt_visit?.service?.name), frozen, issued.state);
 }
 

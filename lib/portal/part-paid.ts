@@ -1,7 +1,7 @@
 import "server-only";
 
 import { partPaid, type PartPaid } from "@/lib/billing/part-paid";
-import { waitingForInsurer } from "@/lib/insurance/waiting";
+import { visitCopay } from "@/lib/insurance/visit-copay";
 import { dbErrorCode } from "@/lib/logging/error-class";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 
@@ -48,10 +48,10 @@ export async function listPortalPartPaidVisits(session: { studioId: string; clie
     return null;
   }
   const rows = (data ?? []) as Row[];
-  // Constraint: a balance that waits for an insurer is never shown, and an unreadable answer shows none.
-  const waiting = (await waitingForInsurer(admin, session.studioId, rows.map((row) => row.appointment_id))) as ReadonlySet<string> | null;
-  if (!waiting) return null;
-  return rows.filter((row) => !waiting.has(row.appointment_id)).map((row) => ({
+  // Constraint: an insured visit's balance holds the insurer's part, so none is shown, nor when it can't be read.
+  const insurance = await Promise.all(rows.map((row) => visitCopay(session.studioId, row.appointment_id)));
+  if (insurance.includes("unreadable")) return null;
+  return rows.filter((_, i) => insurance[i] === null).map((row) => ({
     id: row.appointment_id, startsAt: row.starts_at, serviceName: row.service_name, currency: row.currency, money: visitMoney(row),
   }));
 }

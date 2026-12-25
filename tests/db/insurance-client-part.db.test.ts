@@ -89,7 +89,8 @@ const nothing = { portal: 0, unpaidList: 0, statement: 0, paymentForm: 0 };
 // The form may also stay empty: a person then types the amount.
 async function asksFor(c: Case, cents: number) {
   const { paymentForm, ...places } = await asked(c);
-  expect.soft(places).toEqual({ portal: cents, unpaidList: cents, statement: cents });
+  // The portal shows no balance of an insured visit at all: what is open there holds the insurer's part.
+  expect.soft(places).toEqual({ portal: 0, unpaidList: cents, statement: cents });
   expect.soft([0, cents]).toContain(paymentForm);
 }
 

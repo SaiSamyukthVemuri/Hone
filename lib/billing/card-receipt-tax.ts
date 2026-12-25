@@ -3,6 +3,7 @@ import type { ReceiptSnapshot } from "@/lib/billing/receipt-snapshot";
 import { formatReceiptAmount, type ReceiptDocument } from "@/lib/billing/receipt-document";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
 import { isRealLocalDate } from "@/lib/business-analytics/period";
+import { INSURED_REST } from "@/lib/billing/recorded-payment-receipt";
 import { receiptTaxLineRows, type ReceiptTaxLine } from "@/lib/billing/receipt-tax-rows";
 
 type TaxSnapshot = TaxRegistrationSnapshot & {
@@ -29,7 +30,9 @@ export type CardReceiptTaxEvidence = TaxSnapshot & {
   receipt_bill?: OriginalBill | null;
 };
 
-const billWords = (balance: boolean) => balance
+const billWords = (balance: boolean, insured = false) => balance && insured
+  ? { ...INSURED_REST, note: "Tax figures apply to the rest of the visit as a whole." }
+  : balance
   ? { total: "Balance after earlier payment", subtotal: "Balance subtotal", tax: "Balance tax", note: "Tax figures apply to the balance of the visit as a whole." }
   : { total: "Original visit total", subtotal: "Visit subtotal", tax: "Visit tax", note: "Tax figures apply to the original visit bill as a whole." };
 
@@ -53,6 +56,7 @@ export function withRecordedCardTax(
   attempt: CardReceiptTaxEvidence,
   studioId: string,
   lines: readonly ReceiptTaxLine[] = [],
+  insured = false,
 ): ReceiptDocument | null {
   const billId = attempt.visit_bill_id;
   const bill = attempt.receipt_bill;
@@ -73,7 +77,7 @@ export function withRecordedCardTax(
     return null;
   }
   const money = (cents: number) => formatReceiptAmount(cents, attempt.currency);
-  const words = billWords(bill?.opening_settlement_id != null);
+  const words = billWords(bill?.opening_settlement_id != null, insured);
   const detailRows = bill
     ? [
       ...document.detailRows,
@@ -106,7 +110,7 @@ export function withFrozenCardTax(document: ReceiptDocument, snapshot: ReceiptSn
   const total = bill?.totalCents ?? snapshot.amountPaidCents;
   if (subtotalCents + taxCents !== total) return null;
   const money = (cents: number) => formatReceiptAmount(cents, snapshot.currency);
-  const words = billWords(bill?.balance === true);
+  const words = billWords(bill?.balance === true, snapshot.insured);
   const row = (label: string, value: string) => ({ label, value, monospace: false });
   const detailRows = bill
     ? [...document.detailRows, row(words.total, money(total)), row(words.subtotal, money(subtotalCents)), row(words.tax, money(taxCents))]

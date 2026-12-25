@@ -25,6 +25,7 @@ export type ReceiptSnapshot = {
   paidAt: string;
   taxScope: "payment" | "visit_bill";
   bill: { id: string; totalCents: number; balance?: true } | null;
+  insured?: true;
   subtotalCents: number | null;
   taxCents: number | null;
   taxDate: string | null;
@@ -121,6 +122,8 @@ export function parseReceiptSnapshot(raw: unknown): ReceiptSnapshot | null {
   };
 }
 
+export const namesBalance = (s: ReceiptSnapshot): boolean => s.bill?.balance === true || (s.method === "waived" && (s.feeCents ?? 0) > (s.waivedCents ?? 0));
+
 export function frozenRecordedPayment(
   reference: RecordedPaymentReference,
   snapshot: ReceiptSnapshot,
@@ -145,6 +148,7 @@ export function frozenRecordedPayment(
       : null,
     originalFeeCents: snapshot.feeCents,
     visitBill: snapshot.bill,
+    ...(snapshot.insured ? { insured: true as const } : {}),
     refunds,
     refundedCents,
     netCents: Math.max(0, amountCents - refundedCents),

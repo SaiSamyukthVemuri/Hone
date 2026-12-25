@@ -3,7 +3,7 @@
 import { expireStalePreparedCharges } from "@/lib/billing/prepared-charge-expiry";
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
-import { insuredBillRefusal } from "@/lib/insurance/prepared-charge";
+import { insuredBillRefusal, insuredCorrectionRefusal } from "@/lib/insurance/prepared-charge";
 import type { VisitInsurance } from "@/lib/insurance/visit-insurance";
 import { inferStripeLivemode } from "@/lib/stripe/server";
 import { CARD_PAYMENT_MINIMUM_CENTS } from "@/lib/billing/session-payment-types";
@@ -121,6 +121,12 @@ export async function correctPaymentAction(formData: FormData): Promise<SplitAct
   const never = str(formData.get("never_happened")) === "true";
   const cents = never ? 0 : parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(paymentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null || reason === "" || reason.length > 500) return refuse("invalid_input");
+  const insurance = await visitCopay(who.studioId, appointmentId);
+  if (insurance) {
+    const load = await loadVisitLedger(who.studioId, appointmentId);
+    const refused = load.ok ? await insuredCorrectionRefusal(who.studioId, appointmentId, insurance, paymentId, cents, load.ledger) : "insurance_unreadable";
+    if (refused) return finish(who.studioId, appointmentId, refused);
+  }
   await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
   const row = await callCommand("correct_visit_payment", {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_payment_id: paymentId, p_method: method, p_amount_cents: cents, p_reason: reason, p_submission_id: submissionId,

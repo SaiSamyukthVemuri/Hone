@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { withFrozenCardTax } from "@/lib/billing/card-receipt-tax";
 import {
   buildIssuedRecordedReceipt,
   parseReceiptSnapshot,
@@ -94,6 +95,30 @@ describe("a receipt is drawn from its frozen snapshot, with every field Sam list
     const client = (over: Record<string, unknown>) => rows(buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, issued(over), null, now)!).Client;
     expect(client({ client_legal_name: "Issued Legal Name" })).toBe("Issued Legal Name");
     expect(client({ client_legal_name: null })).toBeUndefined();
+  });
+
+  it("a balance on an insured visit keeps its figures and is never called a balance, because the insurer's part is in it", () => {
+    const balance = { source: "visit_external_payment", tax_scope: "visit_bill", bill: { id: id(5), total_cents: 17000, earlier_paid_cents: 3000 }, amount_paid_cents: 2000, subtotal_cents: 15000, tax_cents: 2000, tax_lines: [] };
+    const receipt = (insured?: true) => { const i = issued(balance); if (insured) i.snapshot!.insured = true; return buildIssuedRecordedReceipt({ source: "visit_external_payment", id: id(3) }, i, null, null)!; };
+    expect(receipt().lead).toContain("toward a balance of $170.00");
+    const text = JSON.stringify(receipt(true));
+    expect(text).not.toMatch(/balance|\bowe|amount due/i);
+    expect(rows(receipt(true))).toMatchObject({ "Amount paid": "$20.00 CAD", "Rest of visit, with insurer's part": "$170.00 CAD", "Rest of visit, subtotal": "$150.00 CAD" });
+  });
+
+  it("a card receipt for a balance on an insured visit says the same", () => {
+    const i = issued({ source: "charge_attempt", method: "card", tax_scope: "visit_bill", bill: { id: id(5), total_cents: 17000, earlier_paid_cents: 3000 }, amount_paid_cents: 2000, subtotal_cents: 15000, tax_cents: 2000, tax_lines: [] });
+    const doc = { detailRows: [] } as never;
+    expect(JSON.stringify(withFrozenCardTax(doc, i.snapshot!))).toContain("Balance after earlier payment");
+    expect(JSON.stringify(withFrozenCardTax(doc, { ...i.snapshot!, insured: true }))).not.toMatch(/balance/i);
+  });
+
+  it("a part waiver on an insured visit names no remaining balance", () => {
+    const waiver = { method: "waived", amount_paid_cents: 0, waived_cents: 5000, fee_cents: 20000, subtotal_cents: null, tax_cents: null, tax_lines: [], tax_registration: null };
+    const receipt = (insured?: true) => { const i = issued(waiver); if (insured) i.snapshot!.insured = true; return buildIssuedRecordedReceipt({ source: "settlement", id: id(3) }, i, null, null)!; };
+    expect(receipt().lead).toContain("The remaining balance is $150.00");
+    expect(JSON.stringify(receipt(true))).not.toMatch(/balance|150\.00/i);
+    expect(rows(receipt(true))["Amount waived"]).toBe("$50.00 CAD");
   });
 
   it("refuses a snapshot whose tax lines do not add up, or that is missing a required fact", () => {
