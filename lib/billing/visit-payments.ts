@@ -226,7 +226,7 @@ export async function loadVisitLedger(studioId: string, appointmentId: string): 
 
 export type CommandRow = { result: string; id: string | null; state: string | null; source?: string };
 
-export type CommandName = "ensure_visit_bill" | "ensure_visit_balance_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed" | "correct_visit_payment";
+export type CommandName = "ensure_visit_bill" | "ensure_visit_balance_bill" | "record_visit_external_payment" | "confirm_visit_external_payment" | "void_visit_external_payment" | "request_payment_refund" | "cancel_split_card_attempt" | "resolve_payment_refund_review" | "mark_payment_refund_reviewed" | "correct_visit_payment" | "record_balance_payment";
 
 export async function callCommand(fn: CommandName, args: Record<string, unknown>): Promise<CommandRow> {
   try {
@@ -239,6 +239,7 @@ export async function callCommand(fn: CommandName, args: Record<string, unknown>
       : fn === "void_visit_external_payment" ? await supabase.rpc("void_visit_external_payment", args)
       : fn === "cancel_split_card_attempt" ? await supabase.rpc("cancel_split_card_attempt", args)
       : fn === "resolve_payment_refund_review" ? await supabase.rpc("resolve_payment_refund_review", args)
+      : fn === "record_balance_payment" ? await supabase.rpc("record_balance_payment", args)
       : fn === "correct_visit_payment" ? await supabase.rpc("correct_visit_payment", args)
       : fn === "mark_payment_refund_reviewed" ? await supabase.rpc("mark_payment_refund_reviewed", args)
       : await supabase.rpc("request_payment_refund", args);

@@ -3,7 +3,7 @@
   "migrations": {
     "count": 362,
     "last": "0622_part_paid_balance.sql",
-    "sha256": "90dc5373111281345d86197bbdfd301a531f94f953f2e4d35140adefa9f24fab"
+    "sha256": "818edd43cf11e0a8267d10c19c20649b3610e9719c454adc40495af072c017e3"
   },
   "public": {
     "tables": [
@@ -596,6 +596,7 @@
       "payment_charge_attempts_claimed_at_guard",
       "payment_charge_attempts_jurisdiction_guard",
       "payment_charge_attempts_money_immutable",
+      "payment_charge_attempts_shown_balance",
       "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
@@ -686,6 +687,7 @@
       "reconcile_setup_intent_succeeded",
       "record_adjusted_appointment_settlement",
       "record_appointment_settlement",
+      "record_balance_payment",
       "record_block_machine_identity",
       "record_calendar_sync_result",
       "record_client_archive_audit_governed",

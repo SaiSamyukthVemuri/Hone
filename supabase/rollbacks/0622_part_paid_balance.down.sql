@@ -518,6 +518,11 @@ drop trigger preserve_settlement_fee_adjustment on public.appointment_settlement
 create trigger preserve_settlement_fee_adjustment before insert or update of reference_fee_cents, fee_adjustment_reason on public.appointment_settlements
   for each row execute function public.preserve_settlement_fee_adjustment();
 
+drop trigger if exists payment_charge_attempts_shown_balance_trg on public.payment_charge_attempts;
+drop function if exists public.payment_charge_attempts_shown_balance();
+alter table public.payment_charge_attempts drop constraint if exists payment_charge_attempts_shown_balance_check;
+alter table public.payment_charge_attempts drop column if exists shown_balance_cents;
+drop function if exists public.record_balance_payment(uuid, uuid, integer, boolean, text, integer, uuid, text);
 drop function if exists public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid);
 drop function if exists public.visit_takes_bill_payments(uuid, uuid);
 drop trigger if exists visit_bills_opening_guard_trg on public.visit_bills;

@@ -50,16 +50,11 @@ export async function getSplitStateAction(appointmentId: string): Promise<{ enab
 }
 
 // Constraint: a payment sends the balance its screen showed, so an outdated second device takes nothing.
-async function openBalanceBill(studioId: string, appointmentId: string, payingCents: number, formData: FormData): Promise<string | null> {
-  const submissionId = str(formData.get("submission_id"));
+function shownBalance(payingCents: number, formData: FormData): { cents: number | null } | { refused: string } {
   const seen = str(formData.get("balance_cents"));
-  if (seen === "") return null;
-  if (!/^\d{1,8}$/.test(seen)) return "invalid_input";
-  if (payingCents > Number(seen)) return "exceeds_balance";
-  const row = await callCommand("ensure_visit_balance_bill", {
-    p_studio_id: studioId, p_appointment_id: appointmentId, p_expected_cents: Number(seen), p_livemode: inferStripeLivemode(), p_submission_id: submissionId,
-  });
-  return row.result === "created" || row.result === "exists" ? null : row.result;
+  if (seen === "") return { cents: null };
+  if (!/^\d{1,8}$/.test(seen)) return { refused: "invalid_input" };
+  return payingCents > Number(seen) ? { refused: "exceeds_balance" } : { cents: Number(seen) };
 }
 
 export async function startSplitBillAction(formData: FormData): Promise<SplitActionResult> {
@@ -92,12 +87,15 @@ export async function recordExternalPaymentAction(formData: FormData): Promise<S
   const cents = parseDollarsToCents(str(formData.get("amount_dollars")));
   if (!UUID.test(appointmentId) || !UUID.test(submissionId) || !METHODS.includes(method) || cents === null) return refuse("invalid_input");
   await expireStalePreparedCharges(createAdminClient(), { studioId: who.studioId, appointmentId, chargeReason: "session_payment" });
-  const refused = await openBalanceBill(who.studioId, appointmentId, cents, formData);
-  if (refused) return finish(who.studioId, appointmentId, refused);
-  const row = await callCommand("record_visit_external_payment", {
+  const shown = shownBalance(cents, formData);
+  if ("refused" in shown) return finish(who.studioId, appointmentId, shown.refused);
+  const payment = {
     p_studio_id: who.studioId, p_appointment_id: appointmentId, p_method: method, p_amount_cents: cents,
     p_submission_id: submissionId, p_note: str(formData.get("note")) || null,
-  });
+  };
+  const row = shown.cents === null
+    ? await callCommand("record_visit_external_payment", payment)
+    : await callCommand("record_balance_payment", { ...payment, p_expected_cents: shown.cents, p_livemode: inferStripeLivemode() });
   if (row.result === "recorded" && method === "paid_cash" && row.id) freezeReceiptOnceRecorded(who.studioId, { source: "visit_external_payment", id: row.id });
   return finish(who.studioId, appointmentId, row.result, row.id);
 }
@@ -226,16 +224,23 @@ export async function prepareSplitCardPaymentAction(formData: FormData): Promise
     return splitFail(who.studioId, appointmentId, "currency_changed", CURRENCY_CHANGED);
   }
 
-  const refused = await openBalanceBill(who.studioId, appointmentId, cents, formData);
-  if (refused) return splitFail(who.studioId, appointmentId, refused);
+  const shown = shownBalance(cents, formData);
+  if ("refused" in shown) return splitFail(who.studioId, appointmentId, shown.refused);
+  if (shown.cents !== null) {
+    const bill = await callCommand("ensure_visit_balance_bill", {
+      p_studio_id: who.studioId, p_appointment_id: appointmentId, p_expected_cents: shown.cents, p_livemode: inferStripeLivemode(), p_submission_id: submissionId,
+    });
+    if (bill.result !== "created" && bill.result !== "exists") return splitFail(who.studioId, appointmentId, bill.result);
+  }
   const { data: inserted, error } = await admin.from("payment_charge_attempts").insert({
     studio_id: who.studioId, charge_reason: "session_payment", client_id: eligibility.client.id, appointment_id: appointmentId, session_id: sessionId,
     created_by_practitioner_id: practitioner.id, amount_cents: cents, currency: eligibility.jurisdiction.currency, status: "ready",
     client_payment_method_id: eligibility.card.id, card_authorization_signature_id: eligibility.cardAuthorization.signatureId,
     stripe_account_id: eligibility.stripeAccountId, stripe_customer_id: eligibility.stripeCustomerId, stripe_payment_method_id: eligibility.stripePaymentMethodId,
-    stripe_livemode: inferStripeLivemode(), submission_id: submissionId,
+    stripe_livemode: inferStripeLivemode(), submission_id: submissionId, ...(shown.cents === null ? {} : { shown_balance_cents: shown.cents }),
   }).select("id").single();
   if (error) {
+    if (error.code === "PY005") return splitFail(who.studioId, appointmentId, "balance_changed");
     if (error.code === "PY001" || error.code === "PY002") return splitFail(who.studioId, appointmentId, error.code);
     if (error.code === "23505") {
       const again = await admin.from("payment_charge_attempts").select("id, amount_cents, currency, appointment_id, status").eq("studio_id", who.studioId).eq("submission_id", submissionId).maybeSingle();

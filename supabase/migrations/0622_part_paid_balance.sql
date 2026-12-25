@@ -7,6 +7,8 @@
 --
 --   visit_bills.opening_settlement_id        the recorded part payment this bill is the balance of. Null on every other bill.
 --   ensure_visit_balance_bill(...)           owner only. Makes that bill once, or returns the live one.
+--   record_balance_payment(...)              owner only. Checks the balance shown and records a cash or transfer payment, as one step.
+--   payment_charge_attempts.shown_balance_cents   the balance the owner's screen showed when this card payment was prepared.
 --   visit_takes_bill_payments(...)           internal. Split payments are on for the studio, or this visit's bill is a balance.
 --
 -- MONEY.
@@ -17,8 +19,9 @@
 --   * a corrected record keeps the fee of the record it corrects, not today's price (preserve_settlement_fee_adjustment, 0446).
 --     Records corrected before this may hold a later price: a visit whose records disagree on its fee gets no bill (recorded_fee_changed).
 --   * the owner's screen sends the balance it showed. A different balance is refused (balance_changed), for the first payment on the
---     balance and for every later one, so a second device with an old balance collects nothing. A repeat of the same submit is let
---     through, so it is answered as already recorded.
+--     balance and for every later one, so a second device with an old balance collects nothing. The check and the payment happen under
+--     one hold of the visit's lock: record_balance_payment for cash and transfers, a check on the new row for a card. A repeat of the
+--     same submit is let through, so it is answered as already recorded.
 --   * more than the balance is refused by the money rule every bill has (visit_payment_refusal), under the visit's own lock.
 --   * a visit with card money outside a bill, or a card payment already prepared, gets no balance bill.
 --
@@ -988,11 +991,68 @@ grant execute on function public.correct_visit_payment(uuid, uuid, uuid, text, i
 comment on function public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid) is
   '0622. Owner-only. Corrects a recorded cash or transfer payment of a visit with a new record; the old one stays with who, when and why.';
 
+-- One transaction: the visit's lock, taken by the balance check, is still held when the payment is written.
+create function public.record_balance_payment(
+  p_studio_id uuid, p_appointment_id uuid, p_expected_cents integer, p_livemode boolean, p_method text, p_amount_cents integer,
+  p_submission_id uuid, p_note text
+) returns table (result text, payment_id uuid, state text)
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_check text;
+begin
+  select b.result into v_check
+    from public.ensure_visit_balance_bill(p_studio_id, p_appointment_id, p_expected_cents, p_livemode, p_submission_id) b;
+  if v_check is distinct from 'created' and v_check is distinct from 'exists' then
+    return query select coalesce(v_check, 'invalid_input'), null::uuid, null::text; return;
+  end if;
+  return query select r.result, r.payment_id, r.state
+    from public.record_visit_external_payment(p_studio_id, p_appointment_id, p_method, p_amount_cents, p_submission_id, p_note) r;
+end;
+$$;
+revoke all privileges on function public.record_balance_payment(uuid, uuid, integer, boolean, text, integer, uuid, text) from public, anon, service_role;
+grant execute on function public.record_balance_payment(uuid, uuid, integer, boolean, text, integer, uuid, text) to authenticated;
+comment on function public.record_balance_payment(uuid, uuid, integer, boolean, text, integer, uuid, text) is
+  '0622. Owner-only. Records a cash or transfer payment on a visit''s balance only while the balance is the one the screen showed.';
+
+alter table public.payment_charge_attempts add column shown_balance_cents integer;
+alter table public.payment_charge_attempts add constraint payment_charge_attempts_shown_balance_check check (
+    shown_balance_cents is null or shown_balance_cents between 1 and 99999999);
+comment on column public.payment_charge_attempts.shown_balance_cents is
+  '0622. The balance the owner''s screen showed when this card payment was prepared on a balance bill; null on every other attempt.';
+
+-- Fires before payment_charge_attempts_visit_bill_guard_trg (name order) and takes the same lock.
+create function public.payment_charge_attempts_shown_balance() returns trigger
+language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
+as $$
+declare
+  v_left integer;
+begin
+  perform pg_advisory_xact_lock(public.appointment_settlement_lock_key(new.appointment_id));
+  -- A repeat of the same submit is answered by the unique submission_id, not as a changed balance.
+  if exists (select 1 from public.payment_charge_attempts a where a.studio_id = new.studio_id and a.submission_id = new.submission_id) then
+    return new;
+  end if;
+  select p.outstanding_cents into v_left from public.visit_payment_position(new.studio_id, new.appointment_id) p;
+  if v_left is distinct from new.shown_balance_cents then
+    raise exception 'balance_changed: the balance of the visit is not the one shown' using errcode = 'PY005';
+  end if;
+  return new;
+end;
+$$;
+revoke all privileges on function public.payment_charge_attempts_shown_balance() from public, anon, authenticated, service_role;
+create trigger payment_charge_attempts_shown_balance_trg before insert on public.payment_charge_attempts
+  for each row when (new.shown_balance_cents is not null and new.appointment_id is not null)
+  execute function public.payment_charge_attempts_shown_balance();
+
 
 do $$
 begin
   if has_function_privilege('anon', 'public.correct_visit_payment(uuid,uuid,uuid,text,integer,text,uuid)', 'execute')
      or has_function_privilege('service_role', 'public.correct_visit_payment(uuid,uuid,uuid,text,integer,text,uuid)', 'execute')
+     or has_function_privilege('anon', 'public.record_balance_payment(uuid,uuid,integer,boolean,text,integer,uuid,text)', 'execute')
+     or has_function_privilege('service_role', 'public.record_balance_payment(uuid,uuid,integer,boolean,text,integer,uuid,text)', 'execute')
+     or has_function_privilege('authenticated', 'public.payment_charge_attempts_shown_balance()', 'execute')
      or has_function_privilege('anon', 'public.ensure_visit_balance_bill(uuid,uuid,integer,boolean,uuid)', 'execute')
      or has_function_privilege('service_role', 'public.ensure_visit_balance_bill(uuid,uuid,integer,boolean,uuid)', 'execute')
      or has_function_privilege('authenticated', 'public.visit_takes_bill_payments(uuid,uuid)', 'execute')

@@ -358,7 +358,7 @@ export async function loadOwnerRecordedPaymentReceipts(
     const rows: RecordedPaymentSummary[] = [];
     for (const source of SOURCES) {
       const dateColumn = source === "settlement" ? "recorded_at" : "confirmed_at";
-      const read = (withCount = false) => {
+      const read = (withCount = false, corrected?: boolean) => {
         let query = paymentQuery(supabase, args, source, { count: withCount });
         if (appointmentIds) query = query.in("appointment_id", appointmentIds);
         if ("startLocal" in period) {
@@ -367,12 +367,20 @@ export async function loadOwnerRecordedPaymentReceipts(
             ? query.or(`and(received_at.is.null,recorded_at.gte.${from},recorded_at.lt.${to}),and(received_at.gte.${from},received_at.lt.${to})`)
             : query.gte(dateColumn, from).lt(dateColumn, to);
         }
-        return query.order(dateColumn, { ascending: false }).order("id", { ascending: false });
+        if (corrected !== undefined) query = corrected ? query.not("received_at", "is", null) : query.is("received_at", null);
+        return query.order(corrected ? "received_at" : dateColumn, { ascending: false }).order("id", { ascending: false });
+      };
+      const newest = async (corrected?: boolean) => {
+        const { data, error } = await read(false, corrected).limit(RECENT_LIMIT).overrideTypes<PaymentRow[], { merge: false }>();
+        return error || !data ? readFailed(dbErrorCode(error)) : { ok: true as const, rows: data };
+      };
+      // Constraint: a corrected payment ranks by the day the money was received, so each kind has its own limit.
+      const newestSettlements = async () => {
+        const [first, corrected] = await Promise.all([newest(false), newest(true)]);
+        return !first.ok ? first : !corrected.ok ? corrected : { ok: true as const, rows: [...first.rows, ...corrected.rows] };
       };
       const result = period.kind === "recent"
-        ? await read().limit(RECENT_LIMIT).overrideTypes<PaymentRow[], { merge: false }>().then(({ data, error }) => (
-          error || !data ? readFailed(dbErrorCode(error)) : { ok: true as const, rows: data }
-        ))
+        ? await (source === "settlement" ? newestSettlements() : newest())
         : await readComplete((from, to) => read(from === 0).range(from, to).overrideTypes<PaymentRow[], { merge: false }>());
       if (!result.ok) return result;
       const seen = new Set<string>();

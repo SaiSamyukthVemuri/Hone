@@ -585,6 +585,66 @@ describe("0622 one visit paid over several dates", () => {
   });
 });
 
+describe("0622 the balance shown is checked in the same step as the payment", () => {
+  const BALANCE = "select * from public.record_balance_payment($1,$2,$3,true,$4,$5,$6,null)";
+  const collect = (s: PaymentScenario, shown: number, cents: number, submission: string = randomUUID(), method = "paid_cash") =>
+    owner(s, (q) => q(BALANCE, [s.studioId, s.appointmentId, shown, method, cents, submission])).then((r) => r.rows[0]);
+  const cardShown = (s: PaymentScenario, shown: number, cents: number, submission: string = randomUUID()) =>
+    adminQuery(
+      `insert into public.payment_charge_attempts
+         (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode, stripe_account_id,
+          client_payment_method_id, card_authorization_signature_id, submission_id, shown_balance_cents)
+       select $1,'session_payment',$2,$3,$4,$5,$6,'cad','ready',true,'acct_synthetic_live',
+          (select id from public.client_payment_methods where client_id=$2 and studio_id=$1 limit 1),
+          (select id from public.client_consent_signatures where client_id=$2 and studio_id=$1 order by template_version desc limit 1), $7, $8
+       returning id`,
+      [s.studioId, s.clientId, s.sessionId, s.appointmentId, s.practitionerId, cents, submission, shown]).then(() => "recorded", (e: { code: string }) => e.code);
+  const partPaid = async () => { const s = await visit(); await settle(s, 0); return s; };
+  const left = async (s: PaymentScenario) => (await position(s)).outstanding_cents;
+
+  // The automated review's example: $40 and $40 against a shown $100 both fit, so only the shown balance can stop the second.
+  it.each([1, 2, 3, 4, 5])("two devices that both show the whole balance cannot each take a part of it (round %i)", async () => {
+    const s = await partPaid();
+    const out = await Promise.all([collect(s, FEE, 4000), collect(s, FEE, 4000)]);
+    expect(out.map((r) => r.result).sort()).toEqual(["balance_changed", "recorded"]);
+    expect(await left(s)).toBe(6000);
+    expect(await collect(s, 6000, 4000)).toMatchObject({ result: "recorded" });
+  });
+
+  it.each([1, 2, 3, 4, 5])("nor two cards, nor a card beside cash (round %i)", async () => {
+    const s = await partPaid();
+    await ensure(s, FEE);
+    expect((await Promise.all([cardShown(s, FEE, 4000), cardShown(s, FEE, 4000)])).sort()).toEqual(["PY005", "recorded"]);
+    expect(await left(s)).toBe(6000);
+    const mixed = await Promise.all([cardShown(s, 6000, 1000), collect(s, 6000, 1000).then((r) => r.result as string)]);
+    expect(mixed.filter((r) => r === "recorded")).toHaveLength(1);
+    expect(["PY005", "balance_changed"]).toContain(mixed.find((r) => r !== "recorded"));
+    expect(await left(s)).toBe(5000);
+  });
+
+  it("a double click is one payment, in cash or by card", async () => {
+    const s = await partPaid();
+    const mine = randomUUID();
+    const out = await Promise.all([collect(s, FEE, 4000, mine), collect(s, FEE, 4000, mine)]);
+    expect(out.map((r) => r.result).sort()).toEqual(["already_recorded", "recorded"]);
+    expect(new Set(out.map((r) => r.payment_id)).size).toBe(1);
+    const tap = randomUUID();
+    expect((await Promise.all([cardShown(s, 6000, 2000, tap), cardShown(s, 6000, 2000, tap)])).sort()).toEqual(["23505", "recorded"]);
+    expect(await left(s)).toBe(4000);
+  });
+
+  it("writes nothing for a changed balance, a balance that is not known, or someone who is not the owner", async () => {
+    const s = await partPaid();
+    for (const shown of [FEE - 1, FEE + 1, 0]) expect((await collect(s, shown, 100)).result).not.toBe("recorded");
+    expect(await cardShown(s, FEE, 100)).toBe("PY005");
+    expect(await bills(s)).toEqual([]);
+    const other = await visit();
+    expect((await owner(other, (q) => q(BALANCE, [s.studioId, s.appointmentId, FEE, "paid_cash", 100, randomUUID()])).then((r) => r.rows[0].result, () => "refused"))).not.toBe("recorded");
+    await expect(asRole("anon", (q) => q(BALANCE, [s.studioId, s.appointmentId, FEE, "paid_cash", 100, randomUUID()]))).rejects.toThrow(/permission denied/);
+    expect(await bills(s)).toEqual([]);
+  });
+});
+
 describe("0622 balances above $2,000", () => {
   it.each([1, 100, 50000, 199999, 200000, 200001, 250000, 500000, 1000000, 99999998])("collects a balance of %i cents exactly", async (owed) => {
     const s = await visit();

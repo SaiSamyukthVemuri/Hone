@@ -71,9 +71,12 @@ describe("0622 part-paid balance release contract", () => {
     expect(sql).not.toMatch(/\b(update|insert into|delete from)\s+public\.(platform_rollouts|platform_rollout_studios|studios|studio_tax)/i);
     expect(sql).toContain("revoke all privileges on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid) from public, anon, service_role;");
     expect(sql).toContain("revoke all privileges on function public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid) from public, anon, service_role;");
+    expect(sql).toContain("revoke all privileges on function public.record_balance_payment(uuid, uuid, integer, boolean, text, integer, uuid, text) from public, anon, service_role;");
+    expect(sql).toContain("revoke all privileges on function public.payment_charge_attempts_shown_balance() from public, anon, authenticated, service_role;");
     expect(sql.match(/\bgrant\b[^;]*;/gi)).toEqual([
       "grant execute on function public.ensure_visit_balance_bill(uuid, uuid, integer, boolean, uuid) to authenticated;",
       "grant execute on function public.correct_visit_payment(uuid, uuid, uuid, text, integer, text, uuid) to authenticated;",
+      "grant execute on function public.record_balance_payment(uuid, uuid, integer, boolean, text, integer, uuid, text) to authenticated;",
     ]);
   });
 
