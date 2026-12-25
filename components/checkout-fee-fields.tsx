@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { CheckoutAmount } from "@/components/checkout-amount";
 import type { CheckoutMethod } from "@/components/checkout-method-picker";
 import { centsToAmountInputValue, parseCadAmountToCents } from "@/lib/billing/cad-amount";
 import { currencyLabel, formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
@@ -111,11 +112,12 @@ export function settlementFormData(input: {
   return { ok: true, fd };
 }
 
-export function CheckoutFeeFields({draft, onChange, currency, showReceived, disabled = false, saleTax = null}: {
+export function CheckoutFeeFields({draft, onChange, currency, showReceived, showDue = true, disabled = false, saleTax = null}: {
   draft: CheckoutFeeDraft;
   onChange: (next: CheckoutFeeDraft) => void;
   currency: PaymentCurrency | null;
   showReceived: boolean;
+  showDue?: boolean;
   disabled?: boolean;
   saleTax?: AppointmentSaleTax | null;
 }) {
@@ -126,6 +128,7 @@ export function CheckoutFeeFields({draft, onChange, currency, showReceived, disa
   const inputClass = "mt-1 block min-h-[44px] w-full rounded-md border border-neutral-300 px-3 py-2 text-sm tabular-nums dark:border-neutral-700 dark:bg-neutral-950";
   return (
     <fieldset disabled={disabled} className="grid gap-3 sm:grid-cols-2">
+      {showDue && <CheckoutAmount data-testid="checkout-amount-due" className="sm:col-span-2" label="Amount due" value={due === null ? null : formatMoney(due, currency)} />}
       <label className="text-sm font-medium">
         Final fee{currency && ` (${currencyLabel(currency)})`}
         <input aria-label="Final fee" data-testid="checkout-final-fee" inputMode="decimal" maxLength={16} autoComplete="off"
@@ -171,6 +174,7 @@ export function WaiverFeeFields({ referenceCents, reason, onReasonChange, curren
 }) {
   return (
     <fieldset disabled={disabled} className="mt-3 grid gap-3">
+      <CheckoutAmount data-testid="checkout-amount-due" label="Amount due" value={formatMoney(0, currency)} note="No payment will be taken." />
       <div className="flex items-center justify-between text-sm">
         <span className="text-neutral-600 dark:text-neutral-400">Original fee</span>
         <span className="font-medium tabular-nums">{formatMoney(referenceCents, currency)}</span>
@@ -182,11 +186,6 @@ export function WaiverFeeFields({ referenceCents, reason, onReasonChange, curren
           maxLength={SESSION_PAYMENT_ADJUSTMENT_REASON_MAX_LENGTH} required
           value={reason} onChange={e => onReasonChange(e.target.value)} />
       </label>
-      <div className="flex items-center justify-between border-t border-neutral-200 pt-3 dark:border-neutral-800">
-        <span className="text-sm font-medium">Amount due</span>
-        <strong className="text-lg tabular-nums">{formatMoney(0, currency)}</strong>
-      </div>
-      <p className="text-xs text-neutral-600 dark:text-neutral-400">No payment will be taken.</p>
     </fieldset>
   );
 }
