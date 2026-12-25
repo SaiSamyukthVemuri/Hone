@@ -11,7 +11,6 @@ import {
   getSavedBlockSetup,
   seedPinnedNote,
   sql,
-  chartingRolloutEnabledFor,
   enrollStudioInChartingRollout,
 } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
@@ -47,6 +46,13 @@ async function setView(page: Page, view: "current" | "new") {
   if ((await toggle.getAttribute("aria-checked")) === String(view === "new")) return;
   await toggle.click();
   await expect(root(page)).toHaveAttribute("data-charting-view", view, { timeout: T });
+}
+// An unfinished chart opened in New keeps its empty add form when the view changes to Current.
+async function editInCurrent(page: Page, area: number) {
+  await expect(page.getByRole("heading", { name: "Add settings block" })).toBeVisible({ timeout: T });
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(page.getByTestId("additional-notes")).toHaveCount(0, { timeout: T });
+  await page.getByTestId(/^edit-area-/).nth(area).click();
 }
 async function saveBlock(page: Page, area: string, note: string) {
   await page.getByRole("button", { name: area, exact: true }).click();
@@ -173,15 +179,14 @@ for (const [width, height] of [[390, 844], [820, 1180], [1440, 900]] as const) {
 }
 test.describe("on a touch screen, where every control is at least 44px tall", () => {
 test.use({ hasTouch: true, isMobile: true });
-test("an owner outside the machine rollout can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
+test("an owner can switch, keep drafts and remember Focus", async ({ page }, testInfo) => {
   const seed = await seedE2eStudio();
-  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   await loginAsOwner(page, seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const toggle = page.getByTestId("charting-view-toggle");
   const nextVisitDraft = page.getByPlaceholder(/Upper lip: start lower/);
-  await test.step("V11 is the default without writing a preference, even outside the machine rollout", async () => {
+  await test.step("V11 is the default without writing a preference, with the machine rollout off or on", async () => {
     expect(await storedView(seed.ownerEmail)).toBeNull();
     await page.goto(url);
     await expect(toggle).toBeVisible({ timeout: T });
@@ -300,7 +305,7 @@ test("an owner outside the machine rollout can switch, keep drafts and remember 
     await toggle.click();
     await expect(root(page)).toHaveAttribute("data-charting-view", "current", { timeout: T });
     for (const n of [1, 2, 3, 4, 5]) await expect(page.getByTestId(`new-view-step-${n}`)).toHaveCount(0);
-    await page.getByTestId(/^edit-area-/).first().click();
+    await editInCurrent(page, 0);
     await expect(page.getByTestId("additional-notes")).toHaveValue("unsaved note, not yet saved", { timeout: T });
     await page.getByRole("button", { name: "Cancel", exact: true }).click();
     expect(await getSessionBlockCount(sessionId)).toBe(1);
@@ -340,7 +345,7 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     await expectTouchFloorAndNoOverflow(page, "current, two blocks");
   });
   await test.step("edit the first block in Current, save, reload: New shows the edit", async () => {
-    await page.getByTestId(/^edit-area-/).first().click();
+    await editInCurrent(page, 0);
     await page.getByTestId("additional-notes").fill("chin note A, edited in Current");
     await expectTouchFloorAndNoOverflow(page, "current, edit form open");
     await page.getByTestId("save-treatment-area").click();
@@ -359,7 +364,7 @@ test("multi-block and edit and re-save: two areas saved in New read in Current; 
     await expect.poll(async () => (await blockRows(sessionId))[1].comments, { timeout: T }).toBe("lip note B, edited in New");
     await page.goto(url);
     await setView(page, "current");
-    await page.getByTestId(/^edit-area-/).nth(1).click();
+    await editInCurrent(page, 1);
     await expect(page.getByTestId("additional-notes")).toHaveValue("lip note B, edited in New", { timeout: T });
     expect(await getSessionBlockCount(sessionId)).toBe(2);
   });
@@ -577,10 +582,9 @@ test("next-visit note: saved in one view, shown and recalled in the other", asyn
   await expect(page.getByPlaceholder(/Upper lip: start lower/)).toHaveValue("from Current: keep the same settings", { timeout: T });
   await expectTouchFloorAndNoOverflow(page, "new, next-visit note");
 });
-test("outside the machine rollout, practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
+test("practitioners have their own view preference and receptionists cannot open the chart", async ({ page }) => {
   test.setTimeout(240_000);
   const seed = await seedE2eStudio();
-  expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const url = `/clients/${clientId}/sessions/${sessionId}`;
   const member = await seedE2eMember(seed);

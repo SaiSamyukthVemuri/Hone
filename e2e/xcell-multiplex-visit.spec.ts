@@ -4,6 +4,7 @@ import { enrollStudioInChartingRollout, seedE2eStudio, seedE2eMember, sql } from
 import { loginByMagicLink } from "./helpers/flows";
 import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
+import { showMachinePanel } from "./helpers/machine-panel";
 const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
 async function seedStudio() {
@@ -54,6 +55,13 @@ async function noOverflow(page: Page) {
 const pill = (page: Page, label: string) => page.locator("button", { hasText: new RegExp(`^${label}$`) }).and(page.locator(":not([data-testid^='machine-mode-'])")).first();
 const draft = (page: Page) => page.getByTestId("machine-setting-draft").locator("input");
 const modality = (page: Page) => page.getByTestId("modality-select");
+// With the machine switches on the only machine is chosen already and shown as plain text.
+async function chooseXcell(page: Page) {
+  const single = page.getByTestId("machine-single");
+  await expect(single.or(page.getByTestId("machine-select")).first()).toBeVisible({ timeout: T });
+  if (await single.isVisible()) await expect(single).toHaveText("Apilus xCell Pur");
+  else await page.getByTestId("machine-select").selectOption("legacy:xcell");
+}
 async function chooseMultiplex(page: Page) {
   if ((await page.locator('[data-testid="modality-select"] option[value="Multiplex"]').count()) === 0) await pill(page, "Thermolysis").click();
   await modality(page).selectOption("Multiplex");
@@ -66,8 +74,8 @@ test.describe("press Save right after the MultiPlex pick", () => {
     await loginByMagicLink(page, s.member.email);
     const sessionId = await startSession(page, s.clientId);
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-    await page.getByTestId("machine-first-open").click({ timeout: T });
-    await page.getByTestId("machine-select").selectOption("legacy:xcell");
+    await showMachinePanel(page, T);
+    await chooseXcell(page);
     await pill(page, "Thermolysis").click();
     await page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first().fill("42");
     let asked = 0;
@@ -107,8 +115,8 @@ for (const device of DEVICES) {
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await page.getByTestId("machine-first-open").click({ timeout: T });
-      await page.getByTestId("machine-select").selectOption("legacy:xcell");
+      await showMachinePanel(page, T);
+      await chooseXcell(page);
       await pill(page, "Thermolysis").click();
       const legacyIntensity = page.locator("label", { hasText: "Thermolysis intensity" }).locator("input").first();
       await legacyIntensity.fill("42");
@@ -217,7 +225,7 @@ for (const device of DEVICES) {
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await page.getByTestId("machine-first-open").click({ timeout: T });
+      await showMachinePanel(page, T);
       await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText("0.033");
       await expect(page.locator("body")).not.toContainText(/\b1 pulse\b/);

@@ -4,6 +4,7 @@ import { chartingRolloutEnabledFor, seedE2eStudio, seedE2eMember, sql } from "./
 import { loginByMagicLink } from "./helpers/flows";
 import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
+import { showMachinePanel } from "./helpers/machine-panel";
 const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 20_000;
 test.use({ video: process.env.HONE_E2E_RECORD === "1" ? "on" : "off" });
@@ -59,6 +60,7 @@ async function chooseMultiplex(page: Page) {
   await modality(page).selectOption("Multiplex");
 }
 const V = { el: "12", slowDur: "1.85", slowInt: "30", flashDur: "0.033", flashInt: "60", pulses: "3" };
+const READING_KEYS = ["displayed_el", "slow_thermolysis_duration", "slow_thermolysis_intensity", "snap_duration", "snap_intensity", "snap_count"] as const;
 async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studioId: string } }, sessionId: string, blockId: string) {
   await expect.poll(async () => Object.keys(await readingsOf(blockId)).length, { timeout: T }).toBeGreaterThan(0);
   const r = await readingsOf(blockId);
@@ -81,7 +83,7 @@ async function reopenAndRecall(page: Page, s: { clientId: string; seed: { studio
   await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
   const next = await startSession(page, s.clientId);
   await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-  await page.getByTestId("machine-first-open").click({ timeout: T });
+  await showMachinePanel(page, T);
   await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
   await expect(page.getByTestId("machine-prior-setup")).toContainText("0.033");
   expect((await blocksOf(next)).length, "nothing is written for the new visit").toBe(0);
@@ -127,26 +129,26 @@ for (const device of DEVICES) {
       await expect(page.getByTestId("machine-select"), "machine settings are off and nothing was charted yet, so the list has no xCell to show").toHaveValue("");
       await expect(page.getByTestId("machine-select").locator("option")).not.toContainText(["Machine not specified"]);
       const inputs = draft(page);
-      await inputs.nth(0).fill(V.el);
-      await inputs.nth(1).fill(V.slowDur);
-      await inputs.nth(2).fill(V.slowInt);
-      await inputs.nth(3).fill(V.flashDur);
-      await inputs.nth(4).fill(V.flashInt);
-      await inputs.nth(5).fill(V.pulses);
+      await page.getByTestId("reading-displayed_el").fill(V.el);
+      await page.getByTestId("reading-slow_thermolysis_duration").fill(V.slowDur);
+      await page.getByTestId("reading-slow_thermolysis_intensity").fill(V.slowInt);
+      await page.getByTestId("reading-snap_duration").fill(V.flashDur);
+      await page.getByTestId("reading-snap_intensity").fill(V.flashInt);
+      await page.getByTestId("reading-snap_count").fill(V.pulses);
       for (const view of ["new", "current"] as const) {
         await switchChartingView(page, view);
         await expect(modality(page)).toHaveValue("Multiplex");
         await expect(inputs).toHaveCount(7);
-        for (const [index, value] of Object.values(V).entries()) await expect(inputs.nth(index)).toHaveValue(value);
+        for (const [index, value] of Object.values(V).entries()) await expect(page.getByTestId(`reading-${READING_KEYS[index]}`)).toHaveValue(value);
         expect(await blocksOf(sessionId)).toHaveLength(0);
         await noOverflow(page);
       }
       await pill(page, "Blend").click();
       await chooseMultiplex(page);
-      await expect(inputs.nth(1)).toHaveValue(V.slowDur);
-      await expect(inputs.nth(5)).toHaveValue(V.pulses);
+      await expect(page.getByTestId("reading-slow_thermolysis_duration")).toHaveValue(V.slowDur);
+      await expect(page.getByTestId("reading-snap_count")).toHaveValue(V.pulses);
       await expect(page.getByTestId("reading-displayed_ul"), "HON-8: no UL input").toHaveCount(0);
-      await expect(inputs.nth(6)).toHaveValue("");
+      await expect(page.getByTestId("reading-snap_interval")).toHaveValue("");
       await page.getByRole("button", { name: "Chin", exact: true }).click();
       await page.getByTestId("laterality-Chin-left").click();
       await noOverflow(page);
@@ -182,7 +184,7 @@ for (const device of DEVICES) {
       await sql("update public.sessions set started_at = now() - interval '2 hours' where id = $1", [sessionId]);
       const next = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
-      await page.getByTestId("machine-first-open").click({ timeout: T });
+      await showMachinePanel(page, T);
       await expect(page.getByTestId("machine-prior-setup")).toContainText("1.85", { timeout: T });
       await expect(page.getByTestId("machine-prior-setup")).toContainText(/3/);
       expect((await blocksOf(next)).length, "nothing is written for the new visit until it is entered").toBe(0);
@@ -204,12 +206,12 @@ for (const device of DEVICES) {
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
       await expect(page.getByTestId("save-treatment-area")).toBeEnabled({ timeout: T });
       await expect(draft(page)).toHaveCount(7, { timeout: T });
-      await draft(page).nth(0).fill("12");
-      await draft(page).nth(1).fill(V.slowDur);
-      await draft(page).nth(2).fill(V.slowInt);
-      await draft(page).nth(3).fill(V.flashDur);
-      await draft(page).nth(4).fill(V.flashInt);
-      await draft(page).nth(5).fill("3");
+      await page.getByTestId("reading-displayed_el").fill("12");
+      await page.getByTestId("reading-slow_thermolysis_duration").fill(V.slowDur);
+      await page.getByTestId("reading-slow_thermolysis_intensity").fill(V.slowInt);
+      await page.getByTestId("reading-snap_duration").fill(V.flashDur);
+      await page.getByTestId("reading-snap_intensity").fill(V.flashInt);
+      await page.getByTestId("reading-snap_count").fill("3");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
       await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T }).toBe(1);
@@ -246,12 +248,12 @@ for (const device of DEVICES) {
       await chooseMultiplex(page);
       await expect(modality(page)).toHaveValue("Multiplex", { timeout: T });
       await expect(draft(page)).toHaveCount(7, { timeout: T });
-      await draft(page).nth(0).fill("12");
-      await draft(page).nth(1).fill(V.slowDur);
-      await draft(page).nth(2).fill(V.slowInt);
-      await draft(page).nth(3).fill(V.flashDur);
-      await draft(page).nth(4).fill(V.flashInt);
-      await draft(page).nth(5).fill("3");
+      await page.getByTestId("reading-displayed_el").fill("12");
+      await page.getByTestId("reading-slow_thermolysis_duration").fill(V.slowDur);
+      await page.getByTestId("reading-slow_thermolysis_intensity").fill(V.slowInt);
+      await page.getByTestId("reading-snap_duration").fill(V.flashDur);
+      await page.getByTestId("reading-snap_intensity").fill(V.flashInt);
+      await page.getByTestId("reading-snap_count").fill("3");
       await page.getByTestId("save-treatment-area").click({ timeout: T });
       let blocks: Awaited<ReturnType<typeof blocksOf>> = [];
       await expect.poll(async () => (blocks = await blocksOf(sessionId)).length, { timeout: T }).toBe(1);

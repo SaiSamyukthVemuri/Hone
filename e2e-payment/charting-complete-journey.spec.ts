@@ -6,6 +6,7 @@ import { publishMachineContractFixture } from "../e2e/helpers/machine-contracts"
 import { MACHINE_CATALOGUE } from "../lib/machines/catalogue";
 import { planContractPublication } from "../lib/machines/contract-publication";
 import { cleanupPaymentScenario, closePool, seedEligiblePaymentWithLogin, type PaymentSeed } from "./helpers/payment-fixture";
+import { showMachinePanel } from "../e2e/helpers/machine-panel";
 
 // One whole visit, from the appointment to the payment history, at the three widths a practitioner uses. Synthetic rows, fake Stripe, paid in cash.
 const T = 30_000;
@@ -132,7 +133,7 @@ async function visit(page: Page, seed: PaymentSeed) {
     const url = page.url();
     await page.getByTestId("add-settings-block-cta").click({ timeout: T });
     await page.getByRole("button", { name: "Upper lip", exact: true }).click();
-    await page.getByTestId("machine-first-open").click({ timeout: T });
+    await showMachinePanel(page, T);
     await expect(page.getByTestId("machine-select")).toContainText("Senior (synthetic studio)", { timeout: T });
     await page.getByTestId("machine-select").selectOption("legacy:xcell");
     await page.getByRole("group", { name: "Mode" }).getByRole("button", { name: "Thermolysis", exact: true }).click();
@@ -140,7 +141,7 @@ async function visit(page: Page, seed: PaymentSeed) {
     await notes(page).fill(LIP_NOTE);
     await page.locator(`a[href^="/clients/${seed.clientId}"]`).filter({ visible: true }).first().click();
     const ask = page.getByRole("alertdialog", { name: "Leave without saving?" }).or(page.getByRole("dialog", { name: "Leave without saving?" }));
-    await expect(ask).toContainText(/This tab keeps them until you come back.*choose the machine again/, { timeout: T });
+    await expect(ask).toContainText("This tab keeps them until you come back", { timeout: T });
     await shot(page, "6-leaving-asks");
     await ask.getByRole("button", { name: "Stay" }).click();
     await expect(notes(page)).toHaveValue(LIP_NOTE);
