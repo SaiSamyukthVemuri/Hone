@@ -28,9 +28,9 @@ const server = async (sql: string, p: unknown[]) => (await adminTx(async (q) => 
 it("a closed studio with a full answer of earlier visits does not stop an open studio, and its own come back after it reopens", async () => {
   const closing = await studio("refused-closed"), open = await studio("refused-open");
   const earlier: string[] = [];
-  for (let i = 0; i < 3; i += 1) earlier.push(await refused(closing, 10 + i * 6));
-  const reminder = await refused(closing, 40, "appointment_reminder_24h");
-  const later = await refused(open, 60);
+  for (let i = 0; i < 3; i += 1) earlier.push(await refused(closing, 120 + i * 60));
+  const reminder = await refused(closing, 300, "appointment_reminder_24h");
+  const later = await refused(open, 360);
   expect(await take(3)).toEqual(earlier);
 
   const operator = randomUUID();
