@@ -89,6 +89,7 @@ function Close({ kind, ...props }: Props & { kind: "suspended" | "archived" }) {
         <Consequence title="Team access">End sessions and block sign-ins here.</Consequence>
         <Consequence title="Public booking">Stop new bookings. Keep {countText(appointments, "appointment")}.</Consequence>
         <Consequence title="Messages">{reminders > 0 ? `Hold ${countText(reminders, "scheduled reminder")} for review.` : "Send no reminders."}{reminders > 0 ? <span className={cx(HINT, "block")}>Reminders that are still due go out by themselves when the studio reopens.</span> : null}</Consequence>
+        {archive ? null : <Consequence title="Owner">Gets one email about it. Clients get none.</Consequence>}
         {archive ? <Consequence title="Records">Keep {countText(clients, "client record")} and every setting. You can open the studio again.</Consequence> : null}
         {unpaidInvoices > 0 ? <Consequence title="Unpaid">{countText(unpaidInvoices, "invoice")} stays owed.</Consequence> : null}
       </dl>
@@ -131,6 +132,7 @@ function Closed(props: Props) {
         <Consequence title="Public booking">Take new bookings again.</Consequence>
         <Consequence title="Messages">Send reminders again that are still due.</Consequence>
         <Consequence title="Billing">{props.page.pause ? "Stays paused until you resume it." : "Does not change."}</Consequence>
+        <Consequence title="Owner">Gets one email about it. Clients get none.</Consequence>
       </dl>
       <Form {...props} action={reopenStudioAction} label="Give access back" busy="Opening…"><input type="hidden" name="closure" value={closure.id} /></Form>
     </Shell>

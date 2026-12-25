@@ -6,7 +6,7 @@ import { buildSample, sampleFromRows, sampleRows, type Sample, type SampleStudio
 
 const REAL = "11111111-1111-4111-8111-111111111111";
 const MEMBER = "22222222-2222-4222-8222-222222222222";
-const H = vi.hoisted(() => ({ refuse: false, recent: true, sample: null as unknown, calls: [] as [string, Record<string, unknown>][], answers: {} as Record<string, Record<string, unknown>>, kept: [] as Record<string, unknown>[], audit: [] as Record<string, unknown>[], pause: "paused" }));
+const H = vi.hoisted(() => ({ refuse: false, recent: true, sample: null as unknown, calls: [] as [string, Record<string, unknown>][], answers: {} as Record<string, Record<string, unknown>>, kept: [] as Record<string, unknown>[], audit: [] as Record<string, unknown>[], pause: "paused", told: [] as Record<string, unknown>[] }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("next/navigation", () => ({ notFound: () => { throw new Error("NOT_FOUND"); }, useRouter: () => ({}) }));
@@ -16,11 +16,12 @@ vi.mock("@/lib/audit/admin-actions", () => ({ logAdminAction: async (row: Record
 vi.mock("@/lib/auth/recent-sign-in", () => ({ signedInRecently: async () => H.recent }));
 vi.mock("@/lib/admin/business/book-reads", () => ({ loadSample: async () => H.sample }));
 vi.mock("@/lib/admin/billing-pause", () => ({ pauseBilling: async (...args: unknown[]) => { H.calls.push(["PAUSE", { studio: args[1] }]); return H.pause; }, resumeBilling: async () => "resumed" }));
+vi.mock("@/lib/commercial/access-notice", () => ({ tellOwner: async (_operator: unknown, notice: Record<string, unknown>) => { H.told.push(notice); return "TOLD."; } }));
 vi.mock("@/lib/commercial/server", () => ({
   commercialOperator: async () => {
     if (H.refuse) throw new Error("NOT_FOUND");
     return { id: "op", email: "op@example.test", admin: {
-      from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { name: "Real Studio" }, error: null }) }) }) }),
+      from: (table: string) => ({ select: () => ({ eq: () => ({ in: () => ({ maybeSingle: async () => ({ data: table === "hone_billing_pauses" ? { state: H.pause } : null, error: null }) }), maybeSingle: async () => ({ data: { name: "Real Studio" }, error: null }) }) }) }),
       rpc: async (_name: string, args: Record<string, unknown>) => { H.kept.push(args); return { data: true, error: null }; },
     } };
   },
@@ -37,7 +38,7 @@ const linden = sample.book.studios.find((s) => s.name === "Linden Studio")!.id;
 const withState = (id: string, state: SampleStudioState): Sample => sampleFromRows([...sampleRows(sample).filter((r) => !(r.kind === "studio_state" && r.id === id)), { kind: "studio_state", id, body: state }])!;
 const form = (fields: Record<string, string>) => { const f = new FormData(); for (const [k, v] of Object.entries(fields)) f.set(k, v); return f; };
 const close = (over: Record<string, string> = {}) => actions.closeStudioAction(null, form({ studio: REAL, kind: "suspended", billing: "continue", reason: "Unpaid lease", name: "Real Studio", ...over }));
-beforeEach(() => { Object.assign(H, { refuse: false, recent: true, sample, calls: [], kept: [], audit: [], pause: "paused", answers: { close_studio_access: { status: "closed" }, remove_studio_member_by_hone: { status: "removed" }, request_studio_deletion: { status: "requested" }, decide_studio_deletion: { status: "approved" }, reopen_studio_access: { status: "reopened" } } }); });
+beforeEach(() => { Object.assign(H, { refuse: false, recent: true, sample, calls: [], kept: [], audit: [], told: [], pause: "paused", answers: { close_studio_access: { status: "closed", closure: MEMBER }, remove_studio_member_by_hone: { status: "removed" }, request_studio_deletion: { status: "requested" }, decide_studio_deletion: { status: "approved" }, reopen_studio_access: { status: "reopened" } } }); });
 const show = (control: Parameters<typeof StudioView>[0]["control"], from: Sample = sample, id = linden) => {
   const page = sampleStudioPage(from, id, 1)!;
   const doc = new DOMParser().parseFromString(renderToStaticMarkup(createElement(StudioView, { page, control }) as ReactNode), "text/html");
@@ -100,7 +101,7 @@ describe("the controls", () => {
     expect(H.audit.map((row) => row.outcome)).toEqual(Array(5).fill("blocked"));
   });
   it("suspends first and says so when the pause is not certain", async () => {
-    expect(await close({ billing: "pause" })).toMatchObject({ ok: true, message: "Access is suspended. Billing is paused." });
+    expect(await close({ billing: "pause" })).toMatchObject({ ok: true, message: "Access is suspended. Billing is paused. TOLD." });
     expect(H.calls.map(([name]) => name)).toEqual(["close_studio_access", "PAUSE"]);
     H.pause = "unknown";
     expect(await close({ billing: "pause" })).toMatchObject({ ok: false, message: expect.stringContaining("Access is suspended. Billing is not paused yet.") });
@@ -112,9 +113,22 @@ describe("the controls", () => {
     if (part) expect(said.message).toContain(part);
     else expect(said.message).not.toMatch(/seats|Front Desk|Withdraw/);
   });
+  it.each([["none", "paused", "none"], ["continue", "paused", "runs"], ["pause", "paused", "paused"], ["pause", "refused", "runs"], ["pause", "unknown", "unknown"]])("tells the owner once, with what really happened to billing: %s, %s", async (billing, pause, said) => {
+    H.pause = pause;
+    await close({ billing });
+    expect(H.told).toEqual([{ kind: "access_suspended", closure: MEMBER, studioId: REAL, studioName: "Real Studio", billing: said }]);
+  });
+  it("tells the owner about the way back, and nobody about an archive or a sample", async () => {
+    await close({ kind: "archived" });
+    await close({ studio: linden, name: "Linden Studio", billing: "pause" });
+    expect(H.told).toEqual([]);
+    expect(await actions.reopenStudioAction(null, form({ studio: REAL, reason: "x", closure: MEMBER }))).toMatchObject({ ok: true, message: expect.stringContaining("TOLD.") });
+    expect(H.told).toEqual([{ kind: "access_reopened", closure: MEMBER, studioId: REAL, studioName: "Real Studio", billing: "paused" }]);
+  });
   it("a refused suspension never touches billing", async () => {
     H.answers.close_studio_access = { status: "already" };
     expect(await close({ billing: "pause" })).toMatchObject({ ok: false });
+    expect(H.told).toEqual([]);
     expect(H.calls.map(([name]) => name)).toEqual(["close_studio_access"]);
   });
   it("says in plain words why a person cannot be removed", async () => {

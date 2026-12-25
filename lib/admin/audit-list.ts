@@ -23,6 +23,7 @@ const ACTIONS: Record<string, readonly [Area, string]> = {
   studio_suspended: ["access", "Suspended a studio"],
   studio_archived: ["access", "Archived a studio"],
   studio_reinstated: ["access", "Opened a studio again"],
+  studio_access_notice_queued: ["access", "Prepared the owner's email about access"],
   studio_access_ending_started: ["access", "Set an end date for free access"],
   studio_access_ending_withdrawn: ["access", "Withdrew the end of free access"],
   studio_access_ending_resent: ["access", "Sent the notice about free access again"],

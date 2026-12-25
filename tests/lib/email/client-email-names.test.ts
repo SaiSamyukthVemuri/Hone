@@ -131,6 +131,7 @@ const RULES: Record<string, Rule> = {
   "waitlist-recipient-proof.ts": { kind: "staff-or-prospect", mentions: 0, note: "a prospect, studio-named" },
   "access-ending.ts": { kind: "staff-or-prospect", mentions: 0, note: "the studio owner, not a client (the end of complimentary access)" },
   "frame.ts": { kind: "no-name", mentions: 0, note: "the shared page of the two emails to a studio owner" },
+  "studio-access.ts": { kind: "staff-or-prospect", mentions: 0, note: "the studio owner, not a client (access suspended, or back)" },
   "studio-invitation.ts": { kind: "staff-or-prospect", mentions: 3, note: "the studio owner, not a client (the invitation with the agreement)" },
   "studio-welcome.ts": { kind: "staff-or-prospect", mentions: 3, note: "the studio owner, not a client (Welcome to Hone, #1878)" },
 };

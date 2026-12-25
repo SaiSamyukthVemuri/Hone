@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 421,
+    "count": 422,
     "last": "0652_billing_emails_at_once.sql",
-    "sha256": "67a5e62e14ee9d31b815f4466ae0d1bb88e57338a39cdcabfada3d0e8460194e"
+    "sha256": "4a7d5716330f77ff9bb7c466cb6ebe69bd553433b97eff5d53b9fd368e66b7cb"
   },
   "public": {
     "tables": [
@@ -833,6 +833,7 @@
       "publish_email_template_draft",
       "purge_abandoned_hone_signups",
       "purge_expired_studio_sms_test_verifications",
+      "queue_studio_access_notice",
       "queue_terms_notices",
       "read_hone_billing_provider_ids",
       "read_hone_paid_signup_content",

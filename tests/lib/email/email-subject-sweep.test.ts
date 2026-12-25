@@ -23,6 +23,7 @@ import { buildPortalReplyNotificationEmail } from "@/lib/email/templates/portal-
 import { buildInvitationEmail } from "@/lib/email/templates/invitation";
 import { buildStatement } from "@/lib/commercial/statement";
 import { buildAccessEndingEmail } from "@/lib/email/templates/access-ending";
+import { buildStudioAccessEmail } from "@/lib/email/templates/studio-access";
 import { buildStudioInvitationEmail } from "@/lib/email/templates/studio-invitation";
 import { buildStudioWelcomeEmail } from "@/lib/email/templates/studio-welcome";
 import { buildTermsNoticeEmail } from "@/lib/email/templates/terms-notice";
@@ -168,6 +169,10 @@ const DECISIONS: Record<string, Decision[]> = {
     kind: "SUPERSEDES", why: "One open end per studio; sending again repeats the same day, and another day needs the first one taken back. Staff-facing; takes no client data.",
     build: (s) => buildAccessEndingEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, lastDay: "2031-03-06", origin: "https://hone.care" }),
   }],
+  buildStudioAccessEmail: (["access_suspended", "access_reopened"] as const).map((kind) => ({
+    kind: "SUPERSEDES" as const, why: "One per closing and one per way back (0637's unique index); the newest says whether the studio is open. Staff-facing; takes no client data.",
+    build: (s: string) => buildStudioAccessEmail({ kind, studioId: "11111111-1111-4111-8111-111111111111", studioName: s, billing: "runs", origin: "https://hone.care" }),
+  })),
   buildStudioInvitationEmail: [{
     kind: "SUPERSEDES", why: "One open offer per studio; a changed offer closes the older one, and every copy opens the same activation page, which shows the newest agreement. The subject is the owner of Hone's own wording. Staff-facing; takes no client data.",
     build: (s) => buildStudioInvitationEmail({ studioId: "11111111-1111-4111-8111-111111111111", studioName: s, ownerFirstName: "Synthetic", statement: buildStatement({ plan: "studio", practitioners: 3, receptionists: 1, arrangement: "complimentary", freeThrough: null }, true), origin: "https://hone.care" }),

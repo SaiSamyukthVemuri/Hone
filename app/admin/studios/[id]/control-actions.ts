@@ -9,6 +9,7 @@ import { isSampleStudio, sampleImpact } from "@/lib/admin/studio-page";
 import { keepSampleState } from "@/lib/admin/sample-state";
 import { logAdminAction } from "@/lib/audit/admin-actions";
 import { signedInRecently } from "@/lib/auth/recent-sign-in";
+import { tellOwner } from "@/lib/commercial/access-notice";
 import { commercialOperator, runCommand, type Operator } from "@/lib/commercial/server";
 import { STUDIO_ID_SHAPE } from "@/lib/studio/owned-studio";
 
@@ -73,11 +74,17 @@ export async function closeStudioAction(_before: ControlState, form: FormData): 
   const answer = await runCommand(go.operator, "close_studio_access", { p_studio: go.studioId, p_kind: kind, p_billing: billing, p_reason: go.reason }, { action: kind === "archived" ? "studio_archived" : "studio_suspended", id: go.studioId });
   if (answer.status === "choose_billing") return wrong("Choose what should happen to billing.", "billing");
   if (answer.status !== "closed") return wrong(answer.status === "failed" ? FAILED : CHANGED);
-  if (billing !== "pause") return done(said);
-  const pause = await pauseBilling(go.operator, go.studioId, go.reason);
-  if (pause === "paused" || pause === "already") return done(said + " Billing is paused.");
+  const pause = billing === "pause" ? await pauseBilling(go.operator, go.studioId, go.reason) : null;
+  const paused = pause === "paused" || pause === "already";
+  // Constraint: the email says what happened to billing, so it is written after the answer of Stripe.
+  const told = kind === "suspended" ? " " + (await tellOwner(go.operator, {
+    kind: "access_suspended", closure: String(answer.closure), studioId: go.studioId, studioName: go.name,
+    billing: billing === "none" ? "none" : paused ? "paused" : billing === "continue" || pause === "refused" ? "runs" : "unknown",
+  })) : "";
+  if (!pause) return done(said + told);
+  if (paused) return done(said + " Billing is paused." + told);
   revalidatePath("/admin", "layout");
-  return wrong(`${said} Billing is not paused yet. ${PAUSE[pause]}`);
+  return wrong(`${said} Billing is not paused yet. ${PAUSE[pause]}${told}`);
 }
 
 const REOPEN: Record<string, string> = {
@@ -99,7 +106,10 @@ export async function reopenStudioAction(_before: ControlState, form: FormData):
   const closure = text(form, "closure");
   if (!STUDIO_ID_SHAPE.test(closure)) return wrong(CHANGED);
   const { status } = await runCommand(go.operator, "reopen_studio_access", { p_closure: closure, p_reason: go.reason }, { action: "studio_reinstated", id: go.studioId });
-  if (status === "reopened") return done(said);
+  if (status === "reopened") {
+    const { data: pause, error } = await go.operator.admin.from("hone_billing_pauses").select("state").eq("studio_id", go.studioId).in("state", ["asked", "paused", "resuming"]).maybeSingle();
+    return done(said + " " + (await tellOwner(go.operator, { kind: "access_reopened", closure, studioId: go.studioId, studioName: go.name, billing: error ? "unknown" : pause?.state === "paused" ? "paused" : "none" })));
+  }
   return wrong(REOPEN[status] ?? FAILED);
 }
 

@@ -17,7 +17,7 @@ export const resend = apiKey ? new Resend(apiKey) : null;
 
 export const FROM_ADDRESS = "Hone <hello@hone.care>";
 
-// Security: only the two senders of Hone's subscription emails say "subscription", so a studio's text never can.
+// Security: only Hone's three own senders to an owner say "subscription", never a studio's email.
 export function getResendTransport(mail?: "subscription"): MinimalEmailTransport | null {
   if (process.env.KAPPA_OWNER_ACCEPTANCE === "true") {
     if (
