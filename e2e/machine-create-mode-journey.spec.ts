@@ -1,3 +1,4 @@
+import { disableXcellForSyntheticProfile } from "./helpers/machine-panel";
 import { test, expect, type Page } from "@playwright/test";
 import { randomUUID } from "node:crypto";
 
@@ -242,6 +243,7 @@ test("create mode: choose the machine, save the block, record one save, retrieve
   page,
 }) => {
   const seed = await seedE2eStudio(undefined, { chartingView: "current" });
+  await disableXcellForSyntheticProfile(seed.studioId);
   const { clientId, sessionId } = await seedE2eDraftElectrolysisSession(seed);
   const machineId = await registerMachine(seed.studioId, "Room 1 demo");
   await loginAsOwner(page, seed);

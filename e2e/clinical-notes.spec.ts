@@ -152,7 +152,7 @@ test("legacy skin notes are read-only and the canonical record outranks them", a
   await expect(page.locator(`textarea:has-text("${legacyText}")`)).toHaveCount(0);
   const helper = page.getByText(/Historical profile text, kept for reference/i);
   await expect(helper).toBeVisible();
-  await expect(helper).toContainText(/Consultation tab/i);
+  await expect(helper).toContainText(/Use Add skin & hair analysis above/i);
   await expect(helper).not.toContainText(/\bbelow\b/i);
   await expect(
     page.getByPlaceholder(/hair type|growth pattern|area-specific/i),

@@ -28,7 +28,7 @@ describe("e2e/charting-new-view.spec.ts", () => {
     const seeds = spec.match(/const seed = await seedE2eStudio\(\);\n/g) ?? [];
     expect(seeds.length).toBeGreaterThan(0);
     const enrolled = spec.match(/const seed = await seedE2eStudio\(\);\n  await enrollStudioInChartingRollout\(seed\.studioId\);/g) ?? [];
-    const outside = spec.match(/const seed = await seedE2eStudio\(\);\n  expect\(await chartingRolloutEnabledFor\(seed\.studioId\)\)\.toBe\(false\);/g) ?? [];
+    const outside = spec.match(/const seed = await seedE2eStudio\(\);\n  expect\(await chartingRolloutEnabledFor\(seed\.studioId\)\)\.toBe\(await machineRolloutOnForAll\(\)\);/g) ?? [];
     expect(enrolled.length).toBeGreaterThan(0);
     expect(outside).toHaveLength(2);
     expect(enrolled.length + outside.length).toBe(seeds.length);
@@ -57,7 +57,7 @@ describe("e2e/charting-new-view.spec.ts", () => {
       expect(start).toBeGreaterThanOrEqual(0);
       const nextCase = spec.indexOf('\ntest("', start + 1);
       const body = spec.slice(start, nextCase === -1 ? undefined : nextCase);
-      expect(body).toContain("expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(false)");
+      expect(body).toContain("expect(await chartingRolloutEnabledFor(seed.studioId)).toBe(await machineRolloutOnForAll())");
       expect(body).toMatch(/await expect\([^\n]*\)\.toBeVisible\(\{ timeout: T \}\)/);
       expect(body).not.toContain("await enrollStudioInChartingRollout");
     }

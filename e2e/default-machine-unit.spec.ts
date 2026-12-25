@@ -40,7 +40,7 @@ test("Settings has one default machine: one Senior opens for a new area, a pick 
   await expect(page.getByTestId("studio-machines")).toBeVisible({ timeout: T });
   await expect(page.getByRole("main").getByRole("combobox"), "one default machine control").toHaveCount(1);
   await expect(page.getByRole("main")).not.toContainText(/regist|Room 1 Senior/i);
-  await page.locator("label").filter({ has: page.getByTestId(`studio-machine-switch-${SEN}`) }).click();
+  await expect(page.getByTestId(`studio-machine-switch-${SEN}`), "the studio already has one, so it is on").toBeChecked();
   await page.getByTestId("studio-machine-default").selectOption(SEN);
   await page.getByTestId("studio-machines-save").click();
   await expect(page.getByTestId("studio-machines-status")).toHaveText("Settings saved", { timeout: T });

@@ -4,6 +4,7 @@ import { seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginByMagicLink } from "./helpers/flows";
 import { publishMachineContractFixture } from "./helpers/machine-contracts";
 import { planContractPublication } from "../lib/machines/contract-publication";
+import { showMachinePanel } from "./helpers/machine-panel";
 const DECLARE_NOTHING = (() => {}) as unknown as typeof test;
 const T = 20_000;
 async function noOverflow(page: Page) {
@@ -25,9 +26,7 @@ async function startSession(page: Page, clientId: string): Promise<string> {
   return page.url().match(/sessions\/([0-9a-f-]{36})/)![1]!;
 }
 async function openPanel(page: Page) {
-  await expect(page.getByTestId("machine-first-trigger")).toBeVisible({ timeout: T });
-  await page.getByTestId("machine-first-open").click();
-  await expect(page.getByTestId("machine-first-panel")).toBeVisible({ timeout: T });
+  await showMachinePanel(page, T);
 }
 async function seedStudio() {
   const seed = await seedE2eStudio();
@@ -409,7 +408,10 @@ for (const device of [
       await page.reload();
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      await expect(page.getByTestId("machine-select"), "without the Machines settings and a studio default she chooses, also after five visits").toHaveValue("", { timeout: T });
+      const [switches] = await sql<{ mode: string }>("select mode from public.platform_rollouts where key = 'machine_switches'");
+      if (switches!.mode !== "all") {
+        await expect(page.getByTestId("machine-select"), "without the Machines settings and a studio default she chooses, also after five visits").toHaveValue("", { timeout: T });
+      }
       await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
       await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [s.seed.studioId]);
       await page.reload();
@@ -456,17 +458,15 @@ for (const device of [
     test("a studio whose older areas name no machine, and with no registered unit, starts every area on its xCell", async ({ page }) => {
       const s = await seedStudio();
       await sql(`delete from public.studio_machines where studio_id=$1`, [s.seed.studioId]);
+      await sql(`update public.platform_rollouts set mode = 'pilot', updated_at = now() where key = 'machine_switches' and mode = 'off'`);
+      await sql(`insert into public.platform_rollout_studios (rollout_key, studio_id) values ('machine_switches', $1) on conflict do nothing`, [s.seed.studioId]);
       await loginByMagicLink(page, s.member.email);
       const sessionId = await startSession(page, s.clientId);
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
       const select = page.getByTestId("machine-select");
-      await expect(select).toBeEnabled();
-      await expect(select, "no registered unit is needed").toHaveValue("legacy:xcell", { timeout: T });
-      const options = await select.locator("option").evaluateAll((els) => els.map((e) => (e as HTMLOptionElement).value));
-      expect(options).toContain("legacy:xcell");
-      expect(options.filter((v) => v && v !== "legacy:xcell"), "no native unit is registered").toEqual([]);
-      await select.selectOption("legacy:xcell");
+      await expect(page.getByTestId("machine-single"), "the only machine is chosen and shown as plain text, no registered unit is needed").toHaveText("Apilus xCell Pur", { timeout: T });
+      await expect(select).toHaveCount(0);
       await expect(page.getByTestId("machine-legacy-chosen")).toBeVisible({ timeout: T });
       await expect(page.getByText("Machine frequency")).toBeVisible();
       await page.getByRole("button", { name: "Thermolysis", exact: true }).click();
@@ -477,7 +477,8 @@ for (const device of [
       await expect(page.getByTestId("save-treatment-area")).toHaveCount(0, { timeout: T });
       await page.getByTestId("add-settings-block-cta").click({ timeout: T });
       await openPanel(page);
-      await expect(page.getByTestId("machine-select"), "the next area starts on it too").toHaveValue("legacy:xcell", { timeout: T });
+      await expect(page.getByTestId("machine-single"), "the next area starts on it too").toHaveText("Apilus xCell Pur", { timeout: T });
+      await expect(select).toHaveCount(0);
       await noOverflow(page);
     });
     test("a saved native area whose unit was later retired keeps the legacy fields hidden and takes no legacy value on Save", async ({ page }) => {
