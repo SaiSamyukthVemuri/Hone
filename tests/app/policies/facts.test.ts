@@ -29,7 +29,7 @@ describe("the public policy names what Hone does", () => {
   });
 
   it("promises no end date for backups, on the policy and on the decline page", () => {
-    const line = "copies can remain in backups. Some backups are kept for recovery and have no set end date.";
+    const line = "copies can remain in backups. We do not state a period for backups here yet.";
     expect(PRIVACY).toContain(line);
     expect(NO_TIMES_WORK_NOTICE).toContain(line);
   });

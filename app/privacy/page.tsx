@@ -672,7 +672,7 @@ export default function PrivacyPolicyPage() {
         erases archived records. Requests for permanent deletion are handled by hand,
         case by case, through the process above, or through your practitioner where
         they are the controller of the record. After a deletion, copies can remain in
-        backups. Some backups are kept for recovery and have no set end date.
+        backups. We do not state a period for backups here yet.
       </P>
       <P>
         Two short-lived items are erased automatically: a draft of a client note that
