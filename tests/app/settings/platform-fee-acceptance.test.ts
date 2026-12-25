@@ -254,6 +254,11 @@ describe("the owner's press", () => {
     expect(await answer(fields)).toMatchObject({ ok: false, error: expect.stringContaining(error) });
     expect(s.rpcs).toEqual([]);
   });
+  it.each(["", "off", "true"])("a page from before the switch went off (%j): refused on the server, nothing saved", async (value) => {
+    vi.stubEnv("HONE_PLATFORM_FEE", value);
+    expect(await answer()).toMatchObject({ ok: false, error: expect.stringContaining("cannot be accepted right now") });
+    expect(s.rpcs).toEqual([]);
+  });
   it.each(["practitioner", "receptionist"])("a %s cannot accept", async (role) => {
     s.role = role;
     expect(await answer()).toEqual({ ok: false, error: "Only the studio owner can accept this fee." });

@@ -3,8 +3,8 @@
 import { revalidatePath } from "next/cache";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 import { createAdminClient } from "@/lib/supabase/admin-server";
-import { PLATFORM_FEE_BPS } from "@/lib/billing/platform-fee";
-import { PLATFORM_FEE_ASK_SUPPORT, PLATFORM_FEE_NOT_TICKED, PLATFORM_FEE_OTHER_WORDING, PLATFORM_FEE_WORDING_VERSION, platformFeeWordingRefused } from "@/lib/billing/platform-fee-copy";
+import { PLATFORM_FEE_BPS, platformFeeOn } from "@/lib/billing/platform-fee";
+import { PLATFORM_FEE_ASK_SUPPORT, PLATFORM_FEE_CLOSED, PLATFORM_FEE_NOT_TICKED, PLATFORM_FEE_OTHER_WORDING, PLATFORM_FEE_WORDING_VERSION, platformFeeWordingRefused } from "@/lib/billing/platform-fee-copy";
 import { dbErrorCode, thrownErrorClass } from "@/lib/logging/error-class";
 import { recordOpsAlert } from "@/lib/ops/alerts";
 
@@ -18,6 +18,8 @@ export async function acceptPlatformFeeAction(form: FormData): Promise<AcceptPla
   try {
     const { practitioner, studio } = await getCurrentPractitionerWithStudio();
     if (practitioner.role !== "owner") return { ok: false, error: OWNER_ONLY };
+    // Constraint: a page from before the switch went off may still send an answer.
+    if (!platformFeeOn()) return { ok: false, error: PLATFORM_FEE_CLOSED };
     if (form.get("agreed") !== "on") return { ok: false, error: PLATFORM_FEE_NOT_TICKED };
     if (form.get("wording") !== PLATFORM_FEE_WORDING_VERSION) return { ok: false, error: PLATFORM_FEE_OTHER_WORDING };
     if (platformFeeWordingRefused(PLATFORM_FEE_WORDING_VERSION)) return { ok: false, error: PLATFORM_FEE_ASK_SUPPORT };
