@@ -94,7 +94,6 @@ import { dispatchBookingConversion } from "@/lib/conversion/dispatch";
 import { normalizeWaitlistBookingResult } from "@/lib/booking/waitlist-atomic-result";
 import { waitlistBookingCommandEnabled } from "@/lib/booking/waitlist-booking-command";
 import { getRequiredAppOrigin } from "@/lib/app-origin";
-import { captureServerEvent } from "@/lib/analytics/server";
 import { hashFingerprint } from "@/lib/portal/tokens";
 import { dbErrorCode, failureCode } from "@/lib/logging/error-class";
 
@@ -1213,14 +1212,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     revalidatePath("/calendar");
     revalidatePath("/calendar/upcoming");
   });
-
-  await postCommit("public_booking_analytics_threw", undefined, () =>
-    captureServerEvent({
-      actor: { kind: "studio", id: studio.id },
-      event: "public_appointment_booked",
-      properties: { studio_id: studio.id, source: "public_booking" },
-    }),
-  );
 
   return {
     ok: true,

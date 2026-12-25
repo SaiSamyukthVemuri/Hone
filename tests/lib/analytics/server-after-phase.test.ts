@@ -8,22 +8,22 @@ import { workUnitAsyncStorage } from "next/dist/server/app-render/work-unit-asyn
 import { createWorkStore } from "next/dist/server/async-storage/work-store";
 import { createRequestStoreForRender } from "next/dist/server/async-storage/request-store";
 const captureMock = vi.fn();
-const identifyMock = vi.fn();
 vi.mock("@/lib/posthog-server", () => ({
   getPostHogClient: () => ({
     capture: captureMock,
-    identify: identifyMock,
     flush: async () => {},
   }),
 }));
-import { captureServerEvent, identifyServerUser } from "@/lib/analytics/server";
+import { captureServerEvent } from "@/lib/analytics/server";
+import { CONSENT_COOKIE, encodeChoice } from "@/lib/tracking-consent/choice";
 const UID = "11111111-1111-4111-8111-111111111111";
 const SID = "22222222-2222-4222-8222-222222222222";
 const SESSION_COOKIE_NAME = "sb-test-auth-token";
 const SESSION_COOKIE_VALUE = "opaque-session";
+const COOKIE_HEADER = `${SESSION_COOKIE_NAME}=${SESSION_COOKIE_VALUE}; ${CONSENT_COOKIE}=${encodeChoice(["analytics"], new Date())}`;
 type RequestStoreArgs = Parameters<typeof createRequestStoreForRender>;
 const opened: Array<{ settle(): Promise<void> }> = [];
-function openRequest(route: string) {
+function openRequest(route: string, sent: Record<string, string> = { cookie: COOKIE_HEADER }) {
   const response = new EventEmitter();
   const keptAlive: Array<Promise<unknown>> = [];
   const workStore = createWorkStore({
@@ -49,7 +49,7 @@ function openRequest(route: string) {
   });
   const requestStore = createRequestStoreForRender(
     {
-      headers: { cookie: `${SESSION_COOKIE_NAME}=${SESSION_COOKIE_VALUE}` },
+      headers: sent,
     } as unknown as RequestStoreArgs[0],
     undefined,
     { pathname: route },
@@ -94,7 +94,6 @@ async function readRequest(): Promise<{ session?: string; cookieHeader: string |
 }
 beforeEach(() => {
   captureMock.mockReset();
-  identifyMock.mockReset();
 });
 afterEach(async () => {
   for (const request of opened.splice(0)) await request.settle();
@@ -104,7 +103,7 @@ const SCENARIOS = [
     name: "an authenticated page render",
     route: "/dashboard",
     registerIn: "render" as const,
-    schedule: () => identifyServerUser({ id: UID, role: "owner" }),
+    schedule: () => captureServerEvent({ actor: { kind: "user", id: UID }, event: "onboarding_wizard_started" }),
   },
   {
     name: "a Server Action that re-renders its revalidated page",
@@ -148,7 +147,7 @@ describe.each(SCENARIOS)("SENTRY-AFTER-01: $name", (scenario) => {
       await request.clientGoesAway();
       await expect(readRequest()).resolves.toEqual({
         session: SESSION_COOKIE_VALUE,
-        cookieHeader: `${SESSION_COOKIE_NAME}=${SESSION_COOKIE_VALUE}`,
+        cookieHeader: COOKIE_HEADER,
       });
       expect(request.requestStore.phase).toBe("render");
     });
@@ -159,23 +158,16 @@ describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
   it("runs off the caller's synchronous path, kept alive by after(), and still sends", async () => {
     const request = openRequest("/dashboard");
     await request.run(async () => {
-      identifyServerUser({ id: UID, role: "owner" });
       captureServerEvent({
         actor: { kind: "user", id: UID },
         event: "client_created",
         properties: { studio_id: SID, client_name: "dropped by the allowlist" },
       });
-      expect(identifyMock).not.toHaveBeenCalled();
       expect(captureMock).not.toHaveBeenCalled();
     });
-    expect(request.keptAlive).toHaveLength(2);
+    expect(request.keptAlive).toHaveLength(1);
     expect(request.closeSubscribers()).toBe(0);
     await Promise.all(request.keptAlive);
-    expect(identifyMock).toHaveBeenCalledTimes(1);
-    expect(identifyMock).toHaveBeenCalledWith({
-      distinctId: UID,
-      properties: { role: "owner" },
-    });
     expect(captureMock).toHaveBeenCalledTimes(1);
     expect(captureMock).toHaveBeenCalledWith({
       distinctId: UID,
@@ -183,14 +175,20 @@ describe("SENTRY-AFTER-01: the dispatch itself is unchanged", () => {
       properties: { studio_id: SID },
     });
   });
-  it("outside any request scope it never throws and the work still runs", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    try {
-      expect(() => identifyServerUser({ id: UID })).not.toThrow();
-      await vi.waitFor(() => expect(identifyMock).toHaveBeenCalledTimes(1));
-      expect(identifyMock).toHaveBeenCalledWith({ distinctId: UID });
-    } finally {
-      warn.mockRestore();
-    }
+  it.each([
+    ["no choice", { cookie: `${SESSION_COOKIE_NAME}=${SESSION_COOKIE_VALUE}` }],
+    ["essential only", { cookie: `${CONSENT_COOKIE}=${encodeChoice([], new Date())}` }],
+    ["a yes with Global Privacy Control", { cookie: COOKIE_HEADER, "sec-gpc": "1" }],
+  ])("sends nothing with %s", async (_name, sent) => {
+    const request = openRequest("/dashboard", sent as Record<string, string>);
+    await request.run(async () => captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" }));
+    await Promise.all(request.keptAlive);
+    expect(request.keptAlive).toHaveLength(1);
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+  it("outside any request scope nobody agreed: it never throws and sends nothing", async () => {
+    expect(() => captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" })).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(captureMock).not.toHaveBeenCalled();
   });
 });

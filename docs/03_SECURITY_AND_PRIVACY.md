@@ -314,9 +314,14 @@ Token storage: the DB only ever holds `hashToken(rawToken)`. A DB compromise doe
 
 - Vercel Analytics + Speed Insights are NOT mounted in `app/layout.tsx`.
 - A new `app/_components/SafeAnalytics.tsx` wrapper mounts both together.
-- Safe routes opt in: `app/(app)/layout.tsx`, `app/admin/layout.tsx`, `app/book/layout.tsx`, `app/_components/PolicyLayout.tsx` (covers privacy + terms), inline on `app/page.tsx`, `app/pricing/page.tsx`, `app/demo/page.tsx`.
+- Public marketing and policy pages opt in. The authenticated app, `/admin` and `/book` do not (December 2026).
+- **Optional tracking needs a yes.** `lib/tracking-consent/choice.ts` is the one question. It reads the first-party `hone_privacy` cookie (wording version, day, purposes; valid 180 days) and Global Privacy Control. No answer, an unreadable answer and an old answer are a no.
+  - Browser: PostHog loads only after a yes, and PostHog, Vercel Analytics, Speed Insights and Sentry performance traces ask again at each send. Sentry error reports stay on, scrubbed.
+  - Server: `/ingest` forwards nothing without the yes in the request's own cookie. `captureServerEvent` sends only for an act of a signed-in staff member whose request carries the yes. Webhooks and clients' own bookings send nothing.
+  - The treatment consents in `lib/consent/` and a studio's booking marketing consent are separate and never read this choice.
+  - Tests: `tests/lib/tracking-consent/`, `tests/components/privacy-notice-mounted.test.ts`, `tests/lib/observability/egress-proxy.test.ts`.
 - Token subtrees never opt in. The compiled production bundles confirm: the token-route page chunks (`/cancel/[token]`, `/reschedule/[token]`, `/manage/[token]`, `/intake/[token]`, `/portal/verify/[token]`) have zero matches for `vercel-scripts.com`, `vitals.vercel-insights`, `_vercel/insights`, or `_vercel/speed-insights`. The safe-only chunks (`/_next/static/chunks/3494-*.js`, `(app)/layout-*.js`, `book/layout-*.js`) each carry the analytics URL.
-- **URL redaction (HIPAA-READY-01 G-07, issue #828).** The opted-in trees include the authenticated app, `/admin` and `/book`, whose URLs carry record ids and the studio a patient is booking with. Both components therefore receive `beforeSend={redactVercelEvent}` (`lib/analytics/vercel-url-redaction.ts`):
+- **URL redaction (HIPAA-READY-01 G-07, issue #828).** App, `/admin` and `/book` URLs carry record ids and the studio a patient is booking with, and a loaded script can outlive the page it started on. Both components therefore send only through `redactVercelEvent` (`lib/analytics/vercel-url-redaction.ts`):
   - the query string and fragment are dropped; canonical marketing pages keep only the reviewed attribution params;
   - UUID, all-digit and long opaque segments become `[id]` / `[token]`;
   - `/book/<slug>` becomes `/book/[studio]`;
@@ -326,7 +331,7 @@ Token storage: the DB only ever holds `hashToken(rawToken)`. A DB compromise doe
 - **PostHog token-path redaction follows the canonical registry (#828).** `TOKEN_PATH_PREFIXES` in `lib/analytics/client-boundary.ts` is derived from `TOKEN_ROUTE_PREFIXES` (`lib/security/token-routes.ts`). The hand-written copy lacked `/invitation`, so an invitation token in a marketing pageview's `$prev_pageview_pathname` or `$referrer` passed unredacted. No client-side link from `/invitation` to a marketing page was found, so this is defence in depth against drift. Pinned by Scenario 12 in `tests/lib/analytics/client-boundary.test.ts`.
 - **Server-side PostHog events are checked by key AND value (#828 G-26 row 18).** `captureServerEvent` (`lib/analytics/server.ts`) already allowed only six property keys. Each now also has a value shape:
   - `studio_id` must be a UUID;
-  - `modality`, `source` and `provider` must come from closed enums;
+  - `source` and `provider` must come from closed enums;
   - `is_new_session` and `livemode` must be booleans;
   - the event name must belong to the closed set of supported server event constants.
 

@@ -32,8 +32,6 @@ import { todayInTz } from "@/lib/booking/tz";
 import { loadOverdueDisinfectantAlerts } from "@/lib/notifications/disinfectant-alerts";
 import { AppFooter } from "@/app/_components/AppFooter";
 import { SkipLink } from "@/app/_components/marketing/SkipLink";
-import { SafeAnalytics } from "@/app/_components/SafeAnalytics";
-import { identifyServerUser } from "@/lib/analytics/server";
 import { timed } from "@/lib/observability/perf-timing";
 import { showWaitlistInPrimaryNav } from "@/lib/settings/nav-registry";
 import { scopeNotificationsToViewer } from "@/lib/notifications/owner-only-events";
@@ -51,8 +49,6 @@ export default async function AppLayout({
 
   const viewer = notificationsViewer(studio.id, practitioner.id);
   const soundPreferences = readSoundPreferences(await getRequestUserMetadata(), studio.id);
-
-  identifyServerUser({ id: practitioner.id, role: practitioner.role });
 
   const canSwitchStudio =
     (await timed("shell.memberships", () => listActiveStudioMemberships()))
@@ -175,7 +171,6 @@ export default async function AppLayout({
       </SignOutFlightProvider>
       </SoundsProvider>
       <AppFooter />
-      <SafeAnalytics />
       <ShowArrivedData />
     </div>
     </StudioClockProvider>

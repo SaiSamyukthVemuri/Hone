@@ -2,7 +2,6 @@ import { describe, expect, it, vi } from "vitest";
 import {
   isAnalyticsUuid,
   resolveDistinctId,
-  validateRole,
 } from "@/lib/analytics/ids";
 
 // The opaque analytics identifier boundary (Correction 2). Proves it rejects
@@ -72,16 +71,5 @@ describe("isAnalyticsUuid", () => {
     expect(isAnalyticsUuid("jane@example.com")).toBe(false);
     expect(isAnalyticsUuid(123)).toBe(false);
     expect(isAnalyticsUuid(null)).toBe(false);
-  });
-});
-
-describe("validateRole", () => {
-  it("accepts only the coarse role enum", () => {
-    expect(validateRole("owner")).toBe("owner");
-    expect(validateRole("practitioner")).toBe("practitioner");
-    expect(validateRole("admin")).toBeNull();
-    expect(validateRole("super_owner")).toBeNull();
-    expect(validateRole(undefined)).toBeNull();
-    expect(validateRole(42)).toBeNull();
   });
 });

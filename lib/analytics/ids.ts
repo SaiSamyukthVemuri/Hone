@@ -21,13 +21,3 @@ export function resolveDistinctId(
   const value = actor.kind === "studio" ? `studio:${actor.id}` : actor.id;
   return value as AnalyticsDistinctId;
 }
-
-const ALLOWED_ROLES = new Set(["owner", "practitioner"]);
-
-export type AnalyticsRole = "owner" | "practitioner";
-
-export function validateRole(role: unknown): AnalyticsRole | null {
-  return typeof role === "string" && ALLOWED_ROLES.has(role)
-    ? (role as AnalyticsRole)
-    : null;
-}

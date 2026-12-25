@@ -145,7 +145,6 @@ export async function startSessionAction(formData: FormData): Promise<void> {
     event: "session_started",
     properties: {
       studio_id: studio.id,
-      modality,
       is_new_session: !reusedExisting,
     },
   });

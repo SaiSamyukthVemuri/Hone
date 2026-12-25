@@ -1,35 +1,28 @@
 import { after } from "next/server";
 import { getPostHogClient } from "@/lib/posthog-server";
-import { KNOWN_MODALITIES } from "@/lib/types/database";
+import { currentRequestMayRun } from "@/lib/tracking-consent/server";
 import {
   resolveDistinctId,
-  validateRole,
   type AnalyticsActor,
 } from "@/lib/analytics/ids";
 
 const UUID_VALUE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const PROPERTY_SHAPES: Readonly<Record<string, (value: unknown) => boolean>> = {
   studio_id: (v) => typeof v === "string" && UUID_VALUE.test(v),
-  modality: (v) => typeof v === "string" && KNOWN_MODALITIES.some((m) => m.value === v),
   is_new_session: (v) => typeof v === "boolean",
-  source: (v) => v === "practitioner_ui" || v === "public_booking",
+  source: (v) => v === "practitioner_ui",
   provider: (v) => v === "magic_link",
-  livemode: (v) => typeof v === "boolean",
 };
 const ALLOWED_EVENT_PROPERTIES = new Set(Object.keys(PROPERTY_SHAPES));
 
 const SUPPORTED_SERVER_EVENTS: ReadonlySet<string> = new Set([
   "appointment_booked",
-  "card_on_file_saved",
   "client_created",
   "onboarding_wizard_completed",
   "onboarding_wizard_started",
   "payment_charge_executed",
   "payment_refunded",
-  "public_appointment_booked",
   "session_started",
-  "stripe_account_connected",
-  "studio_created",
   "user_signed_in",
 ]);
 
@@ -110,6 +103,7 @@ function schedule(work: () => Promise<void>): void {
   }
 }
 
+// Security: only for an act of a signed-in staff member, whose own request must carry the yes.
 export function captureServerEvent(args: {
   actor: AnalyticsActor;
   event: string;
@@ -121,7 +115,9 @@ export function captureServerEvent(args: {
   }
   const properties = allowlistProperties(args.properties, args.event);
   if (properties === null) return;
+  const allowed = currentRequestMayRun("analytics");
   schedule(async () => {
+    if (!(await allowed)) return;
     const distinctId = resolveDistinctId(args.actor);
     if (distinctId === null) {
       warnNameOnly({
@@ -133,27 +129,6 @@ export function captureServerEvent(args: {
     }
     await boundedDispatch(args.event, (client) =>
       client.capture({ distinctId, event: args.event, properties }),
-    );
-  });
-}
-
-export function identifyServerUser(args: { id: string; role?: string }): void {
-  schedule(async () => {
-    const distinctId = resolveDistinctId({ kind: "user", id: args.id });
-    if (distinctId === null) {
-      warnNameOnly({
-        event: "analytics_actor_rejected",
-        actorKind: "user",
-        analyticsEvent: "$identify",
-      });
-      return;
-    }
-    const role = validateRole(args.role);
-    await boundedDispatch("$identify", (client) =>
-      client.identify({
-        distinctId,
-        ...(role ? { properties: { role } } : {}),
-      }),
     );
   });
 }

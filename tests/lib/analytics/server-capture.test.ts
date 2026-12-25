@@ -1,19 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 const afterMock = vi.fn();
 const captureMock = vi.fn();
-const identifyMock = vi.fn();
 const flushMock = vi.fn();
 vi.mock("next/server", () => ({
   after: (task: Promise<void>) => afterMock(task),
 }));
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ cookie: `${CONSENT_COOKIE}=${encodeChoice(["analytics"], new Date())}` }),
+}));
 vi.mock("@/lib/posthog-server", () => ({
   getPostHogClient: () => ({
     capture: captureMock,
-    identify: identifyMock,
     flush: flushMock,
   }),
 }));
-import { captureServerEvent, identifyServerUser } from "@/lib/analytics/server";
+import { captureServerEvent } from "@/lib/analytics/server";
+import { CONSENT_COOKIE, encodeChoice } from "@/lib/tracking-consent/choice";
 const UID = "11111111-1111-4111-8111-111111111111";
 const SID = "22222222-2222-4222-8222-222222222222";
 async function runScheduled(): Promise<void> {
@@ -39,8 +41,7 @@ describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
   });
   it("hands after() a promise, never a callback (SENTRY-AFTER-01)", () => {
     captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" });
-    identifyServerUser({ id: UID, role: "owner" });
-    expect(afterMock).toHaveBeenCalledTimes(2);
+    expect(afterMock).toHaveBeenCalledTimes(1);
     for (const [task] of afterMock.mock.calls) {
       expect(typeof task).not.toBe("function");
       expect(task).toBeInstanceOf(Promise);
@@ -48,7 +49,7 @@ describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
   });
   it("sends the resolved distinctId for a user and a studio actor", async () => {
     captureServerEvent({ actor: { kind: "user", id: UID }, event: "client_created" });
-    captureServerEvent({ actor: { kind: "studio", id: SID }, event: "studio_created" });
+    captureServerEvent({ actor: { kind: "studio", id: SID }, event: "onboarding_wizard_started" });
     await runScheduled();
     expect(captureMock.mock.calls[0][0].distinctId).toBe(UID);
     expect(captureMock.mock.calls[1][0].distinctId).toBe(`studio:${SID}`);
@@ -67,7 +68,7 @@ describe("captureServerEvent — dispatch discipline (scenario 15)", () => {
     });
     await runScheduled();
     const sent = captureMock.mock.calls[0][0];
-    expect(sent.properties).toEqual({ studio_id: SID, modality: "electrolysis" });
+    expect(sent.properties).toEqual({ studio_id: SID });
     expect(JSON.stringify(sent)).not.toContain("Synthia");
     expect(JSON.stringify(sent)).not.toContain("synthetic");
     warn.mockRestore();
@@ -125,42 +126,8 @@ describe("captureServerEvent — never affects product (scenario 16)", () => {
       throw new Error("after() outside request scope");
     });
     expect(() =>
-      captureServerEvent({ actor: { kind: "studio", id: SID }, event: "card_on_file_saved" }),
+      captureServerEvent({ actor: { kind: "studio", id: SID }, event: "payment_refunded" }),
     ).not.toThrow();
     await vi.waitFor(() => expect(captureMock).toHaveBeenCalledTimes(1));
-  });
-});
-describe("identifyServerUser", () => {
-  it("identifies by opaque UUID with a validated role", async () => {
-    identifyServerUser({ id: UID, role: "owner" });
-    await runScheduled();
-    expect(identifyMock.mock.calls[0][0]).toEqual({
-      distinctId: UID,
-      properties: { role: "owner" },
-    });
-  });
-  it("drops an unknown role but still identifies by id", async () => {
-    identifyServerUser({ id: UID, role: "super_admin" });
-    await runScheduled();
-    expect(identifyMock.mock.calls[0][0]).toEqual({ distinctId: UID });
-  });
-  it("drops the identify entirely when the id is not a UUID (no value logged)", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    identifyServerUser({ id: "jane@example.com", role: "owner" });
-    await runScheduled();
-    expect(identifyMock).not.toHaveBeenCalled();
-    expect(warn.mock.calls.map((c) => String(c[0])).join("\n")).not.toContain(
-      "jane@example.com",
-    );
-    warn.mockRestore();
-  });
-  it("never throws when identify fails", async () => {
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    identifyMock.mockImplementation(() => {
-      throw new Error("identify boom");
-    });
-    expect(() => identifyServerUser({ id: UID })).not.toThrow();
-    await expect(runScheduled()).resolves.toBeUndefined();
-    warn.mockRestore();
   });
 });

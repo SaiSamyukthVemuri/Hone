@@ -43,20 +43,20 @@ describe("demo form: concise, no phone, honest success", () => {
 });
 describe("analytics: event names only, no PII", () => {
   it("fires form-started and form-submitted events", () => {
-    expect(FORM).toMatch(/track\(ANALYTICS_EVENTS\.walkthroughFormStarted\)/);
-    expect(FORM).toMatch(/track\(ANALYTICS_EVENTS\.walkthroughFormSubmitted\)/);
+    expect(FORM).toMatch(/trackPublicEvent\(ANALYTICS_EVENTS\.walkthroughFormStarted\)/);
+    expect(FORM).toMatch(/trackPublicEvent\(ANALYTICS_EVENTS\.walkthroughFormSubmitted\)/);
   });
   it("never passes field values / PII into track()", () => {
-    const calls = FORM.match(/track\([^)]*\)/g) ?? [];
+    const calls = FORM.match(/trackPublicEvent\([^)]*\)/g) ?? [];
     expect(calls.length).toBeGreaterThan(0);
     for (const c of calls) {
-      expect(c).toMatch(/track\(ANALYTICS_EVENTS\.[a-zA-Z]+\)/);
+      expect(c).toMatch(/trackPublicEvent\(ANALYTICS_EVENTS\.[a-zA-Z]+\)/);
       expect(c).not.toMatch(/values|\.name|\.email|\.notes|\.practice|\.location|\.current_tool/);
     }
   });
   it("the click delegator sends only the data-event attribute name", () => {
     expect(DELEGATOR).toMatch(/getAttribute\("data-event"\)/);
-    expect(DELEGATOR).toMatch(/if \(name\) track\(name\)/);
+    expect(DELEGATOR).toMatch(/if \(name\) trackPublicEvent\(name\)/);
     const code = stripComments(DELEGATOR);
     expect(code).not.toMatch(/textContent|innerText|\.value\b|email|name=/);
   });

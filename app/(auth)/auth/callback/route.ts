@@ -1,9 +1,6 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import {
-  captureServerEvent,
-  identifyServerUser,
-} from "@/lib/analytics/server";
+import { captureServerEvent } from "@/lib/analytics/server";
 import { isAnalyticsUuid } from "@/lib/analytics/ids";
 import { RETURN_TO_COOKIE, returnToDestination, returnToKeyFromCookieHeader } from "@/lib/auth/return-to";
 import { resolvePostSignInDestination, sameOriginDestination } from "@/lib/auth/post-sign-in";
@@ -21,7 +18,6 @@ export async function GET(request: Request) {
     const { data, error } = await supabase.auth.exchangeCodeForSession(code);
     if (!error && data.user) {
       if (isAnalyticsUuid(data.user.id)) {
-        identifyServerUser({ id: data.user.id });
         captureServerEvent({
           actor: { kind: "user", id: data.user.id },
           event: "user_signed_in",

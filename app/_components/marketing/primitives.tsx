@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { CSSProperties, ReactNode } from "react";
 import { MK_FONT_DISPLAY } from "./tokens";
 import { MarketingAnalytics } from "./MarketingAnalytics";
+import { PrivacyNotice } from "@/app/_components/PrivacyNotice";
 import { BackToTop, BACK_TO_TOP_TARGET_ID } from "./BackToTop";
 import { marketingSans } from "./fonts";
 
@@ -33,6 +34,7 @@ export function MarketingSurface({
       {children}
       <BackToTop />
       <MarketingAnalytics />
+      <PrivacyNotice />
     </div>
   );
 }

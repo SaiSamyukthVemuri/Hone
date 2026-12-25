@@ -2,6 +2,10 @@ import http from "node:http";
 import https from "node:https";
 import { gunzipSync } from "node:zlib";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { CONSENT_COOKIE, encodeChoice } from "@/lib/tracking-consent/choice";
+vi.mock("next/headers", () => ({
+  headers: async () => new Headers({ cookie: `${CONSENT_COOKIE}=${encodeChoice(["analytics"], new Date())}` }),
+}));
 const STUDIO = "11111111-2222-4333-8444-555555555555";
 const PRACTITIONER = "22222222-3333-4444-8555-666666666666";
 const CLIENT = "6f1c2d3e-4a5b-4c6d-8e7f-90a1b2c3d4e5";
@@ -61,13 +65,14 @@ describe("R18-1: what posthog-node puts on the wire", () => {
     expect(all).toContain('"appointment_booked"');
     expect(all).toContain(STUDIO);
     expect(all).toContain('"practitioner_ui"');
+    expect(all).not.toContain("electrolysis");
     expect(wire.every((w) => w.url.startsWith("https://us.i.posthog.example.invalid/"))).toBe(true);
   });
   it.each([
-    "appointment_booked", "card_on_file_saved", "client_created",
+    "appointment_booked", "client_created",
     "onboarding_wizard_completed", "onboarding_wizard_started",
-    "payment_charge_executed", "payment_refunded", "public_appointment_booked",
-    "session_started", "stripe_account_connected", "studio_created", "user_signed_in",
+    "payment_charge_executed", "payment_refunded",
+    "session_started", "user_signed_in",
   ])("supported event %s still reaches the wire", async (event) => {
     await capture(event, { studio_id: STUDIO });
     expect(wire.map((entry) => entry.body).join("\n")).toContain(`"event":"${event}"`);
@@ -83,7 +88,7 @@ describe("R18-1: what posthog-node puts on the wire", () => {
       ["a client id in source", { studio_id: STUDIO, source: CLIENT }],
       ["free text in source", { studio_id: STUDIO, source: "Jane Synthetic booked" }],
       ["a non-UUID studio_id", { studio_id: "studio-name" }],
-      ["an unknown modality", { studio_id: STUDIO, modality: `client ${CLIENT}` }],
+      ["a visitor's own booking as the source", { studio_id: STUDIO, source: "public_booking" }],
       ["a string where a boolean belongs", { studio_id: STUDIO, is_new_session: "yes" as unknown as boolean }],
       ["an unknown provider", { provider: "password:hunter2" }],
     ];
@@ -91,6 +96,8 @@ describe("R18-1: what posthog-node puts on the wire", () => {
       "client_created_abc123def456",
       "appointment_booked_15555550123",
       "unknown_event",
+      "public_appointment_booked",
+      "card_on_file_saved",
     ];
     const ID_IN_NAME = `appointment_booked_${CLIENT}`;
     let leaked: Array<{ url: string; body: string }> = [];

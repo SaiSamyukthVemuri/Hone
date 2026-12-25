@@ -46,14 +46,12 @@ describe("card-change notification webhook wiring", () => {
     }
     expect(AFTER_LAST_NOTIFY).not.toContain("terminalCardRejection(");
   });
-  it("persists the card atomically and keeps the analytics ordering", () => {
+  it("persists the card atomically, and sends no analytics about a client's card", () => {
     expect(HANDLER).not.toMatch(/\.update\(\{ status: "removed"/);
     expect(HANDLER).not.toMatch(/\.from\("client_payment_methods"\)\s*\n\s*\.insert\(\{/);
     expect(HANDLER).toMatch(/admin\.rpc\(\s*\n?\s*"save_client_card_on_file_ordered"/);
-    const analyticsIdx = HANDLER.indexOf('event: "card_on_file_saved"');
-    expect(analyticsIdx).toBeGreaterThan(-1);
-    const freshNotifyIdx = HANDLER.lastIndexOf("await ensureCardChangeNotification(admin,");
-    expect(analyticsIdx).toBeLessThan(freshNotifyIdx);
+    expect(ROUTE).not.toContain("captureServerEvent");
+    expect(HANDLER.lastIndexOf("await ensureCardChangeNotification(admin,")).toBeGreaterThan(-1);
   });
   it("notification content is read only from the still-active saved card", () => {
     const helper = readFileSync(join(process.cwd(), "lib/billing/card-change-notification.ts"), "utf8");
