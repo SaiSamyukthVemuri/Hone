@@ -3,10 +3,9 @@ vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ kind: vi.fn(), webhooks: vi.fn(), listed: vi.fn() }));
 vi.mock("@/lib/sms/sender-picker", () => ({ pickerProviderKind: m.kind, pickerWebhookUrls: m.webhooks }));
 vi.mock("@/lib/sms/studio-allowlist", () => ({ studioMaySetUpTexts: m.listed }));
-import { businessFormOpen, ownNumberSetupOpen, sharedNumberRequestsOpen, textingReminderCountries, tollFreeFormOpen } from "@/lib/sms/setup-availability";
+import { businessFormOpen, ownNumberSetupOpen, textingReminderCountries, tollFreeFormOpen } from "@/lib/sms/setup-availability";
 
 const STUDIO = { studioId: "studio", studioCreatedAt: "2026-12-23T00:00:00Z" };
-const OLDER = { ...STUDIO, studioCreatedAt: "2026-12-01T00:00:00Z" };
 beforeEach(() => {
   vi.unstubAllEnvs();
   vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "");
@@ -44,28 +43,9 @@ describe("a studio's own number is offered only when the actions behind it would
   });
 });
 
-describe("asking for the shared number", () => {
-  it.each([[undefined, false], ["", false], ["TRUE", false], ["true", true]] as const)("switch %s: open %s", (value, open) => {
-    vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", value);
-    expect(sharedNumberRequestsOpen(OLDER)).toBe(open);
-    expect(sharedNumberRequestsOpen(STUDIO), "a new studio as well: no date shuts it out").toBe(open);
-  });
-  it("the switch opens it for nobody who may not set up texts", () => {
-    vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
-    m.listed.mockReturnValue(false);
-    expect(sharedNumberRequestsOpen(OLDER)).toBe(false);
-  });
-  it.each(["", "not a number"])("no request without a shared number to give: %j", (from) => {
-    vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", "true");
-    vi.stubEnv("TWILIO_FROM_NUMBER", from);
-    expect(sharedNumberRequestsOpen(STUDIO)).toBe(false);
-  });
-});
-
 describe("the countries whose owners are reminded", () => {
-  it.each([[true, "true", ["US", "CA"]], [true, "", ["US"]], [false, "true", ["CA"]], [false, "", []]] as const)("own numbers open %s, shared requests %j: %j", (own, shared, countries) => {
+  it.each([[true, ["US"]], [false, []]] as const)("own numbers open %s: %j; a Canadian studio has nothing to finish", (own, countries) => {
     m.webhooks.mockReturnValue(own ? {} : null);
-    vi.stubEnv("HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED", shared);
     expect(textingReminderCountries()).toEqual(countries);
   });
 });

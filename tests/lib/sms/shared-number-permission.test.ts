@@ -1,39 +1,35 @@
+import { readdirSync, readFileSync } from "node:fs";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { LEGACY } from "@/tests/fixtures/twilio-accounts";
-import type { SupabaseClient } from "@supabase/supabase-js";
 vi.unmock("@/lib/sms/studio-allowlist");
 vi.unmock("@/lib/sms/studio-country");
-const alerts = vi.hoisted(() => [] as Array<{ event: string }>);
-vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async (a: { event: string }) => { alerts.push(a); } }));
-import { readSharedNumberRequest, readSharedNumberSetup } from "@/lib/sms/shared-number-setup";
+vi.mock("@/lib/ops/alerts", () => ({ recordOpsAlert: async () => {} }));
+import { readSharedTexting, turnOnSharedTexting } from "@/lib/sms/shared-texting";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
 
 const LISTED = "11111111-1111-4111-8111-111111111111";
-const UNLISTED = "33333333-3333-4333-8333-333333333333";
+const NEW = "33333333-3333-4333-8333-333333333333";
 const FROM = "+16045550100";
 const KAPPA_FROM = "+14165550100";
-const AT = "2026-12-21T12:00:00+00:00";
 const ENV = { TWILIO_FROM_NUMBER: FROM, HONE_SMS_STUDIO_ALLOWLIST: LISTED };
-const shared = (senderE164: string) => ({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164 });
 const NO_SENDER = { ok: false, reason: "no_active_sender" };
+const UNREAD = { ok: false, reason: "read_failed" };
+const listedSender = (senderE164: string) => ({ ok: true, source: "shared", account: LEGACY, messagingServiceSid: null, senderE164 });
+const counted = (senderE164: string) => ({ ...listedSender(senderE164), account: { ...LEGACY, countedStudio: NEW } });
 
 type Answer = { data: unknown; error: unknown };
-const absent = (hint: string | null = null): Answer => ({
-  data: null,
-  error: { code: "PGRST202", message: "Could not find the function public.studio_sms_shared_number_state(p_studio_id) in the schema cache", hint, details: null },
-});
-const row = (state: string, reason: string | null = null): Answer => ({ data: { state, request_id: "r-1", requested_at: AT, reason }, error: null });
-const RECORDS: Array<[string, Answer]> = [
-  ["not requested", { data: { state: "not_requested" }, error: null }],
-  ["waiting", row("awaiting_approval")],
-  ["declined", row("declined", "Not a match")],
-  ["not applied", absent()],
-  ["unreadable", { data: null, error: { code: "57014", message: "timeout" } }],
-  ["unknown state", row("paused")],
-  ["another signature", absent("Perhaps you meant to call the function public.studio_sms_shared_number_state(p_id)")],
+const rule = (state: string, by_itself = true): Answer => ({ data: [{ state, by_itself }], error: null });
+const ABSENT: Answer = { data: null, error: { code: "PGRST202", message: "Could not find the function public.shared_texting_state(p_studio_id) in the schema cache", hint: null, details: null } };
+const REFUSING: Array<[string, Answer]> = ["off", "no_plan", "not_open", "paused", "studio_closed", "own_number", "not_canadian"].map((state) => [state, rule(state)]);
+const UNREADABLE: Array<[string, Answer]> = [
+  ["a failed read", { data: null, error: { code: "57014", message: "timeout" } }],
+  ["an unknown state", rule("maybe")],
+  ["no row", { data: [], error: null }],
+  ["half a row", { data: [{ state: "on" }], error: null }],
 ];
 
-function admin(request: Answer | Error, over: { country?: string | null; paused?: boolean; fallbackRefused?: boolean } = {}) {
+function admin(answer: Answer, over: { country?: string | null; paused?: boolean; fallbackRefused?: boolean } = {}) {
   const calls: string[] = [];
   const country = over.country === undefined ? "CA" : over.country;
   const answers: Record<string, unknown> = {
@@ -50,40 +46,38 @@ function admin(request: Answer | Error, over: { country?: string | null; paused?
   const client = {
     rpc: async (fn: string) => {
       calls.push(fn);
-      if (fn !== "studio_sms_shared_number_state") return { data: answers[fn], error: null };
-      if (request instanceof Error) throw request;
-      return request;
+      return fn === "shared_texting_state" ? answer : { data: answers[fn], error: null };
     },
     from: () => query,
   };
   return { db: client as unknown as SupabaseClient, calls };
 }
 
-beforeEach(() => { alerts.length = 0; vi.spyOn(console, "error").mockImplementation(() => {}); });
+beforeEach(() => { vi.spyOn(console, "error").mockImplementation(() => {}); });
 afterEach(() => { vi.unstubAllEnvs(); vi.restoreAllMocks(); });
 
-describe("continuity: a listed studio texts exactly as before, whatever its request says", () => {
-  it.each([...RECORDS, ["approved", row("approved")] as [string, Answer]])("record %s: same sender, and the record is never read", async (_name, answer) => {
+describe("continuity: the studio on Hone's list texts exactly as before, whatever the rule says", () => {
+  it.each([...REFUSING, ...UNREADABLE, ["on", rule("on")] as [string, Answer], ["not applied", ABSENT] as [string, Answer]])("%s: the same sender, uncounted, and the rule is never asked", async (_name, answer) => {
     const { db, calls } = admin(answer);
-    expect(await resolveStudioSmsSender(db, LISTED, ENV)).toEqual(shared(FROM));
+    expect(await resolveStudioSmsSender(db, LISTED, ENV)).toEqual(listedSender(FROM));
     expect(calls).toEqual(["resolve_approved_studio_sms_sender", "studio_sms_pause_state", "studio_sms_shared_fallback_refused", "sms_legacy_stop_sender"]);
   });
-  it("a listed studio's other refusals stand", async () => {
-    expect(await resolveStudioSmsSender(admin(row("approved"), { paused: true }).db, LISTED, ENV)).toEqual(NO_SENDER);
-    expect(await resolveStudioSmsSender(admin(row("approved"), { country: "US" }).db, LISTED, ENV)).toEqual(NO_SENDER);
+  it("its other refusals stand", async () => {
+    expect(await resolveStudioSmsSender(admin(rule("on"), { paused: true }).db, LISTED, ENV)).toEqual(NO_SENDER);
+    expect(await resolveStudioSmsSender(admin(rule("on"), { country: "US" }).db, LISTED, ENV)).toEqual(NO_SENDER);
   });
 });
 
-describe("an unlisted studio uses the shared number only once Hone approved it", () => {
-  it("approved: the shared number, with an unset list too", async () => {
-    expect(await resolveStudioSmsSender(admin(row("approved")).db, UNLISTED, ENV)).toEqual(shared(FROM));
-    expect(await resolveStudioSmsSender(admin(row("approved")).db, UNLISTED, { TWILIO_FROM_NUMBER: FROM })).toEqual(shared(FROM));
+describe("every other Canadian studio texts only while the one rule says on", () => {
+  it("on: the shared number, counted for that studio, with an unset list too", async () => {
+    expect(await resolveStudioSmsSender(admin(rule("on")).db, NEW, ENV)).toEqual(counted(FROM));
+    expect(await resolveStudioSmsSender(admin(rule("on")).db, NEW, { TWILIO_FROM_NUMBER: FROM })).toEqual(counted(FROM));
   });
-  it.each(RECORDS)("%s: no sender", async (_name, answer) => {
-    expect(await resolveStudioSmsSender(admin(answer).db, UNLISTED, ENV)).toEqual(NO_SENDER);
+  it.each([...REFUSING, ["not applied", ABSENT] as [string, Answer]])("%s: no sender", async (_name, answer) => {
+    expect(await resolveStudioSmsSender(admin(answer).db, NEW, ENV)).toEqual(NO_SENDER);
   });
-  it("a read that throws: no sender", async () => {
-    expect(await resolveStudioSmsSender(admin(new Error("network")).db, UNLISTED, ENV)).toEqual(NO_SENDER);
+  it.each(UNREADABLE)("%s: not sent and said to be unread", async (_name, answer) => {
+    expect(await resolveStudioSmsSender(admin(answer).db, NEW, ENV)).toEqual(UNREAD);
   });
   it.each([
     ["US studio", { country: "US" }, ENV],
@@ -93,33 +87,41 @@ describe("an unlisted studio uses the shared number only once Hone approved it",
     ["Canada not configured", {}, { ...ENV, HONE_SMS_SHARED_SENDER_COUNTRIES: "US" }],
     ["malformed country list", {}, { ...ENV, HONE_SMS_SHARED_SENDER_COUNTRIES: "Canada" }],
     ["no sending number", {}, { HONE_SMS_STUDIO_ALLOWLIST: LISTED }],
-  ])("approved but %s: no sender", async (_name, over, env) => {
-    expect((await resolveStudioSmsSender(admin(row("approved"), over).db, UNLISTED, env)).ok).toBe(false);
+  ])("on, but %s: no sender", async (_name, over, env) => {
+    expect((await resolveStudioSmsSender(admin(rule("on"), over).db, NEW, env)).ok).toBe(false);
   });
-  it("a malformed list refuses before the record is read", async () => {
-    const { db, calls } = admin(row("approved"));
-    expect(await resolveStudioSmsSender(db, UNLISTED, { ...ENV, HONE_SMS_STUDIO_ALLOWLIST: "nope" })).toEqual(NO_SENDER);
-    expect(calls).not.toContain("studio_sms_shared_number_state");
+  it("a malformed list refuses before the rule is asked", async () => {
+    const { db, calls } = admin(rule("on"));
+    expect(await resolveStudioSmsSender(db, NEW, { ...ENV, HONE_SMS_STUDIO_ALLOWLIST: "nope" })).toEqual(NO_SENDER);
+    expect(calls).not.toContain("shared_texting_state");
   });
 });
 
-describe("what the screens read", () => {
-  it.each<[string, Answer, unknown]>([
-    ["not requested", RECORDS[0]![1], { kind: "not_requested" }],
-    ["not applied", absent(), { kind: "not_available" }],
-    ["waiting", row("awaiting_approval"), { kind: "awaiting_approval", requestedAt: AT }],
-    ["declined", row("declined", "Not a match"), { kind: "declined", reason: "Not a match" }],
-    ["declined, no reason", row("declined"), { kind: "declined", reason: null }],
-    ["approved", row("approved"), { kind: "approved" }],
-    ["error", RECORDS[4]![1], { kind: "unreadable" }],
-    ["unknown state", row("paused"), { kind: "unreadable" }],
-    ["empty answer", { data: null, error: null }, { kind: "unreadable" }],
-  ])("%s", async (_name, answer, expected) => {
-    expect(await readSharedNumberSetup(admin(answer).db, UNLISTED)).toEqual(expected);
+describe("nobody edits a setting for a new studio", () => {
+  it("a studio nobody ever wrote down texts with the settings production has today", async () => {
+    for (const studio of [NEW, "44444444-4444-4444-8444-444444444444"]) {
+      expect(await resolveStudioSmsSender(admin(rule("on")).db, studio, ENV)).toMatchObject({ ok: true, account: { countedStudio: studio } });
+    }
   });
-  it("carries the request id only for a real request", async () => {
-    expect((await readSharedNumberRequest(admin(row("awaiting_approval")).db, UNLISTED)).requestId).toBe("r-1");
-    expect((await readSharedNumberRequest(admin(absent()).db, UNLISTED)).requestId).toBeNull();
+  it("the switch that opened requests is gone from code, scripts and docs", () => {
+    const files = ["app", "lib", "scripts", "docs/runbooks", "e2e"].flatMap((dir) =>
+      readdirSync(dir, { recursive: true, withFileTypes: true }).filter((f) => f.isFile() && /\.(tsx?|mjs|md)$/.test(f.name)).map((f) => `${f.parentPath}/${f.name}`));
+    expect(files.length).toBeGreaterThan(1000);
+    const gone = ["HONE_SMS_SHARED_NUMBER", "REQUESTS_ENABLED"].join("_");
+    expect([...files, ".env.local.example", "docs/10_DEPLOYMENT_AND_ENV.md"].filter((f) => readFileSync(f, "utf8").includes(gone))).toEqual([]);
+  });
+});
+
+describe("what the pages read", () => {
+  it("tells the rule's answer apart from no answer", async () => {
+    expect(await readSharedTexting(admin(rule("no_plan")).db, NEW)).toEqual({ state: "no_plan", byItself: true });
+    expect(await readSharedTexting(admin(ABSENT).db, NEW)).toEqual({ state: "not_available", byItself: false });
+    for (const [, answer] of UNREADABLE) expect(await readSharedTexting(admin(answer).db, NEW)).toEqual({ state: "unreadable", byItself: false });
+  });
+  it.each<[unknown, unknown, string]>([["turned_on", null, "turned_on"], ["not_open", null, "not_open"], ["constructor", null, "failed"], [null, { code: "08006" }, "failed"]])("turning on: %j is %s", async (data, error, expected) => {
+    const rpc = vi.fn(async () => ({ data, error }));
+    expect(await turnOnSharedTexting({ rpc } as unknown as SupabaseClient, { studioId: NEW, ownerUserId: LISTED })).toBe(expected);
+    expect(rpc).toHaveBeenCalledWith("turn_on_shared_texting", expect.objectContaining({ p_studio_id: NEW, p_owner_user_id: LISTED, p_version: "shared_texting_agreement_v1" }));
   });
 });
 
@@ -127,14 +129,15 @@ describe("the fictional shared number exists on synthetic Kappa only", () => {
   const without = { HONE_SMS_STUDIO_ALLOWLIST: LISTED };
   it.each(["", "false", "TRUE", "1"])("flag %j: a missing number stays missing", async (flag) => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", flag);
-    expect(await resolveStudioSmsSender(admin(row("approved")).db, LISTED, without)).toEqual(NO_SENDER);
-    expect(await resolveStudioSmsSender(admin(row("approved")).db, UNLISTED, without)).toEqual(NO_SENDER);
+    expect(await resolveStudioSmsSender(admin(rule("on")).db, LISTED, without)).toEqual(NO_SENDER);
+    expect(await resolveStudioSmsSender(admin(rule("on")).db, NEW, without)).toEqual(NO_SENDER);
   });
-  it("on Kappa it fills a missing or blank number and never replaces a configured one", async () => {
+  it("on Kappa it fills a missing or blank number, never replaces a configured one, and the rule decides for a listed studio too", async () => {
     vi.stubEnv("KAPPA_OWNER_ACCEPTANCE", "true");
-    expect(await resolveStudioSmsSender(admin(row("approved")).db, UNLISTED, without)).toEqual(shared(KAPPA_FROM));
-    expect(await resolveStudioSmsSender(admin(row("approved")).db, UNLISTED, { ...without, TWILIO_FROM_NUMBER: "" })).toEqual(shared(KAPPA_FROM));
-    expect(await resolveStudioSmsSender(admin(row("approved")).db, UNLISTED, ENV)).toEqual(shared(FROM));
-    expect(await resolveStudioSmsSender(admin(row("awaiting_approval")).db, UNLISTED, without)).toEqual(NO_SENDER);
+    expect(await resolveStudioSmsSender(admin(rule("on")).db, NEW, without)).toEqual(counted(KAPPA_FROM));
+    expect(await resolveStudioSmsSender(admin(rule("on")).db, NEW, { ...without, TWILIO_FROM_NUMBER: "" })).toEqual(counted(KAPPA_FROM));
+    expect(await resolveStudioSmsSender(admin(rule("on")).db, NEW, ENV)).toEqual(counted(FROM));
+    expect(await resolveStudioSmsSender(admin(rule("off")).db, NEW, without)).toEqual(NO_SENDER);
+    expect(await resolveStudioSmsSender(admin(rule("off", false)).db, LISTED, without)).toEqual(NO_SENDER);
   });
 });

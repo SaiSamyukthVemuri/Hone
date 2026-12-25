@@ -152,8 +152,8 @@ export default async function PublicBookingPage({
             <PublicBookForm
               slug={studio.slug}
               studioName={studio.name}
-              smsConsentText={smsWording.consent}
-              waitlistSmsLines={smsWording.waitlistLines}
+              smsConsentText={smsWording.offered ? smsWording.consent : null}
+              waitlistSmsLines={smsWording.offered ? smsWording.waitlistLines : null}
               structurallyBookable={bookable}
               newClientAdmission={admissionMode}
               clientPortalEnabled={portalEnabled}

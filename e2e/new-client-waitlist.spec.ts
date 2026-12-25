@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test";
 import { getOwnerPractitionerId, seedE2eStudio, seedE2eMember, sql } from "./helpers/seed";
 import { loginAsOwner, loginByMagicLink } from "./helpers/flows";
+import { letStudioText } from "./helpers/texting";
 import {
   PRACTITIONER_SMS_CONSENT_SCOPE,
   SMS_JOIN_CONSENT_QUESTION,
@@ -148,6 +149,7 @@ async function seedWaitlistStudio() {
     );
   }
 
+  await letStudioText(seed);
   return { ...seed, slug: WAITLIST_SLUG };
 }
 

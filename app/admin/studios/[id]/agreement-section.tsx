@@ -24,7 +24,7 @@ export function AgreementSection({ studioId, commercial, frontDesk }: { studioId
   if (!commercial) {
     return <section>{heading}<p role="alert" className="text-sm text-warning-fg">The agreement could not be read. Reload the page before you decide anything.</p></section>;
   }
-  const { inForce, open, history, messages, invitedUntil } = commercial;
+  const { inForce, open, history, unreadable, messages, invitedUntil } = commercial;
   const shown = inForce ?? open;
   const receptionists = commercial.paidPlan ? PLANS[commercial.paidPlan].receptionistLimit : commercial.canceled ? 0 : shown?.receptionists ?? 0;
   const frontDeskNote = <FrontDeskNote state={frontDesk} receptionists={receptionists} />;
@@ -47,7 +47,7 @@ export function AgreementSection({ studioId, commercial, frontDesk }: { studioId
     );
   }
   const latest = messages[0] ?? null;
-  const earlier = history.filter((row) => row.id !== shown.id);
+  const earlier = [...history.filter((row) => row.id !== shown.id).map((row) => ({ ...row, label: studioClass({ paidPlan: null, inForce: row, open: null }).label })), ...unreadable.map((row) => ({ ...row, label: "Could not read" }))].sort((a, b) => b.version - a.version);
   return (
     <section>
       {heading}
@@ -87,7 +87,7 @@ export function AgreementSection({ studioId, commercial, frontDesk }: { studioId
               {earlier.map((row) => (
                 <li key={row.id} className="flex flex-wrap gap-x-4 gap-y-0.5 py-2">
                   <span className="tabular-nums">Version {row.version}</span>
-                  <span>{studioClass({ paidPlan: null, inForce: row, open: null }).label}</span>
+                  <span>{row.label}</span>
                   <span className="text-fg-muted">{STATE[row.state]}, made <FormattedDateTime iso={row.createdAt} /> by {row.createdByEmail}</span>
                 </li>
               ))}

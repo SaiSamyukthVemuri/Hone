@@ -17,7 +17,7 @@ export type StudioSenderRefusal =
   | "ambiguous_active_sender"
   | "read_failed";
 
-// Constraint: an approved own number wins; else the shared one, for a Canadian studio on Hone's list or let in by the rule of 0663.
+// Constraint: an own number wins; else the shared one, for a listed Canadian studio or by the rule of 0663.
 export type StudioSenderResolution =
   | { ok: true; source: "studio"; account: TwilioAccount; messagingServiceSid: string; senderE164: string }
   | { ok: true; source: "shared"; account: TwilioAccount; messagingServiceSid: string | null; senderE164: string }
@@ -125,7 +125,7 @@ async function sharedSenderFor(
   if (!legacy.ok) return { ok: false, reason: "read_failed" };
   // Security: pre-stack STOPs are keyed to the number the operator named; any other shared number would skip them.
   if (legacy.sender !== null && legacy.sender !== from) return { ok: false, reason: "no_active_sender" };
-  return { ok: true, source: "shared", account: byRule ? { ...LEGACY_ACCOUNT, countedStudio: studioId } : LEGACY_ACCOUNT, messagingServiceSid: service, senderE164: from };
+  return { ok: true, source: "shared", account: byRule ? { owner: "legacy", countedStudio: studioId } : LEGACY_ACCOUNT, messagingServiceSid: service, senderE164: from };
 }
 
 let alertedAllowlist: string | undefined;

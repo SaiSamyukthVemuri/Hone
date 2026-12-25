@@ -33,10 +33,10 @@ export function sampleStudioRecords({ book, states }: Sample): StudioRecord[] {
       id: s.id, name: s.name, slug: s.name.toLowerCase().replace(/[^a-z0-9]+/g, "-"), ownerName: head ? owner.name : null, ownerEmail: owner.email, createdAt: s.createdAt, joined: true, invite: "accepted",
       invitedUntil: null, invitationEndedAt: null, missing: [], kind, plan: ended ? null : plan, country, region,
       subscription: change ? {
-        studioId: s.id, plan, status: ended ? "canceled" : change.state === "past_due" ? "past_due" : change.endsAt ? "canceling" : "active", pending: null, cancelAt: ended ? null : change.endsAt, canceledAt: ended ? change.at : null,
+        studioId: s.id, plan, status: ended ? "canceled" : change.state === "past_due" || change.state === "paused" ? change.state : change.endsAt ? "canceling" : "active", pending: null, cancelAt: ended ? null : change.endsAt, canceledAt: ended ? change.at : null,
         unpaidSince: change.state === "past_due" ? change.at : null, unpaidInvoice: null, writtenOff: false, decides: true, customer: "", subscription: "",
       } : null,
-      lifecycle: closure ? { key: closure.kind, stopsAt: closure.at } : ended ? { key: "ended", stopsAt: change!.at } : change?.endsAt ? { key: "ending", stopsAt: change.endsAt } : { key: "active", stopsAt: null },
+      lifecycle: closure ? { key: closure.kind, stopsAt: closure.at } : ended ? { key: "ended", stopsAt: change!.at } : change?.state === "paused" ? { key: "paused", stopsAt: change.at } : change?.endsAt ? { key: "ending", stopsAt: change.endsAt } : { key: "active", stopsAt: null },
       lastActivityAt: team.map((p) => p.lastUsedAt).filter((x) => x !== null).sort().at(-1) ?? null,
     };
   });

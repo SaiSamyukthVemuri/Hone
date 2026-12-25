@@ -2,10 +2,10 @@
 
 import { revalidatePath } from "next/cache";
 import { turnOnSharedTexting, type TurnOnResult } from "@/lib/sms/shared-texting";
+import { ownerCanTurnOnTexts } from "@/lib/sms/texting-overview-read";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
-const PAGE = "/settings/integrations/text-messaging";
 const NOT_OPEN = "Texts aren't open for your studio right now. Nothing changed, and emails still go out.";
 
 const REFUSED: Record<Exclude<TurnOnResult, "turned_on" | "on">, string> = {
@@ -24,7 +24,9 @@ const REFUSED: Record<Exclude<TurnOnResult, "turned_on" | "on">, string> = {
 export async function turnOnTextsAction(): Promise<{ message: string | null }> {
   const { practitioner, studio } = await getCurrentPractitionerWithStudio();
   if (practitioner.role !== "owner" || !practitioner.user_id) return { message: REFUSED.not_owner };
-  const result = await turnOnSharedTexting(createAdminClient(), { studioId: studio.id, ownerUserId: practitioner.user_id });
-  revalidatePath(PAGE);
+  const admin = createAdminClient();
+  const offered = await ownerCanTurnOnTexts(admin, studio.id);
+  const result = offered ? await turnOnSharedTexting(admin, { studioId: studio.id, ownerUserId: practitioner.user_id }) : "not_open";
+  revalidatePath("/settings", "layout");
   return { message: result === "turned_on" || result === "on" ? null : REFUSED[result] };
 }

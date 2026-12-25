@@ -266,7 +266,7 @@ as $$
     from public.texting_limit_settings s
     left join public.studio_shared_texting_days d on d.day >= p_month and d.day < (p_month + interval '1 month')::date
    group by s.part_price_usd;
-$;
+$$;
 
 create or replace function public.texting_cost_overview(p_month date default null)
 returns table (
@@ -393,11 +393,16 @@ as $$
           select sum(x.parts) as month, sum(x.parts) filter (where x.day = (now() at time zone 'UTC')::date) as today
             from public.studio_shared_texting_days x
            where x.studio_id = j.studio_id and x.day >= date_trunc('month', now() at time zone 'UTC')::date) d on true
-       where j.payment_country = 'CA' and r.by_itself))
+       where j.payment_country = 'CA' and r.by_itself),
+    'failed_this_month', (
+      select coalesce(pg_catalog.jsonb_object_agg(f.studio_id, f.failed), '{}'::jsonb) from (
+        select m.studio_id, count(*) as failed from public.sms_outbound_messages m
+         where m.created_at >= date_trunc('month', now() at time zone 'UTC') at time zone 'UTC' and m.status in ('refused', 'undelivered', 'failed')
+         group by m.studio_id) f))
     from public.shared_texting_switch w;
 $$;
 comment on function public.shared_texting_overview() is
-  'HON-93 (0663): the switch, how many studios start or stop with it, and the state and use of each studio the rule may let text. For Hone''s admin pages. service_role only.';
+  'HON-93 (0663): the switch, how many studios start or stop with it, the state and use of each studio the rule may let text, and each studio''s texts that failed this month. For Hone''s admin pages. service_role only.';
 
 do $$
 declare

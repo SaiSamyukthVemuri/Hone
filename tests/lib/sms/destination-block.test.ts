@@ -286,7 +286,7 @@ describe("no text to a US number while the sender is Canadian", () => {
   });
 
   it("a Messaging Service is never assumed Canadian or US: the number it resolves with decides", async () => {
-    senderResolution.pinned = { ok: true, source: "shared", messagingServiceSid: `MG${"b".repeat(32)}`, senderE164: CA_SENDER };
+    senderResolution.pinned = { ok: true, source: "shared", account: { owner: "legacy" }, messagingServiceSid: `MG${"b".repeat(32)}`, senderE164: CA_SENDER };
     const res = await send2hReminderSmsToClient(reminder("(212) 555-0123"));
     expect(res).toEqual({ ok: false, skipped: true, reason: "destination_blocked" });
     expect(providerCalls).toEqual([]);

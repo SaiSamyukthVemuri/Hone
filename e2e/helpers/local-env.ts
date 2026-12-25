@@ -235,7 +235,6 @@ export const E2E_WEB_SERVER_ENV: Record<string, string> = {
   HONE_NOTE_DRAFTS_STUDIO_IDS: E2E_NOTE_DRAFTS_STUDIO_ID,
   HONE_SMS_STUDIO_ALLOWLIST: [...E2E_SMS_STUDIO_IDS, E2E_US_TOLL_FREE_STUDIO_ID].join(","),
   HONE_SMS_OWN_NUMBER_STUDIOS: E2E_US_TOLL_FREE_STUDIO_ID,
-  HONE_SMS_SHARED_NUMBER_REQUESTS_ENABLED: "true",
   // Exercise the receptionist route in the disposable local browser stack.
   HONE_RECEPTIONIST_DESK_ENABLED: "true",
   // HELD portrait policy: OFF unless the outer process explicitly enables it

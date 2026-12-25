@@ -36,7 +36,6 @@ import {
 } from "@/lib/sms/send-appointment";
 import { readOwnStudioSmsSender } from "@/lib/sms/sender-status";
 import { resolveStudioSmsSender } from "@/lib/sms/studio-sender";
-import { notifyTextingNeedsChanges, notifyTextingReady } from "@/lib/sms/texting-ready-notice";
 import { readStudioSettings } from "@/lib/studio/settings";
 import { createAdminClient } from "@/lib/supabase/admin-server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";

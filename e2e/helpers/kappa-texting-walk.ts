@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 import { displayTextNumber } from "@/lib/sms/texting-overview";
 import { getOwnerPractitionerId, seedClientInStudio, seedConfirmedAppointment, sql, type E2eSeed } from "./seed";
-import { askForSharedNumber, expectTextKinds, getOwnNumber, liveSenders, TEXTING_SETUP } from "./texting";
+import { expectTextKinds, getOwnNumber, liveSenders, TEXTING_SETUP } from "./texting";
 
 type Picture = (name: string) => Promise<void>;
 const noPicture: Picture = async () => undefined;
@@ -94,26 +94,6 @@ export async function walkToApprovedNumber(page: Page, studioId: string, picture
   return chosen;
 }
 
-/** A Canadian owner's steps on the test site. The made-up review stands in for Hone's approval in Admin. */
-export async function walkToSharedNumber(page: Page, studioId: string, picture: Picture = noPicture): Promise<void> {
-  await page.goto(TEXTING_SETUP);
-  const settings = page.getByTestId("texting-settings");
-  const review = page.getByTestId("shared-number-review");
-  await expect(settings.or(review).or(page.getByTestId("shared-number-setup"))).toBeVisible();
-  if (!(await settings.isVisible())) {
-    if (!(await review.isVisible())) await askForSharedNumber(page);
-    await expect(settings, "no texting before the approval").toHaveCount(0);
-    expect(await switches(studioId), "nothing is on before the approval").toEqual([{ confirmation: false, day: false, hours: false }]);
-    await picture("texting-canada-request");
-    await page.goto(TEXTING_SETUP);
-    await review.getByRole("button", { name: "Simulate Hone's approval" }).click();
-  }
-  await expect(settings).toBeVisible({ timeout: 20_000 });
-  expect(await switches(studioId), "exactly the chosen texts are on").toEqual([{ confirmation: true, day: true, hours: false }]);
-  expect(await liveSenders(studioId), "no number of its own").toEqual([]);
-  await picture("texting-canada-approved");
-}
-
 /** The first text to a client who agreed on Hone's own page, then STOP and START, each through the real checks and records. */
 export async function walkFirstTextStopAndStart(page: Page, studioId: string, picture: Picture = noPicture, number: "own" | "shared" = "own"): Promise<void> {
   const { clientId, clientName } = await seedClientInStudio(studioId, "Texting client");
@@ -123,11 +103,11 @@ export async function walkFirstTextStopAndStart(page: Page, studioId: string, pi
   await seedConfirmedAppointment(studioId, await getOwnerPractitionerId(studioId), clientId, new Date(startsAt).toISOString(), new Date(startsAt + 3_600_000).toISOString());
 
   await page.goto(TEXTING_SETUP);
-  await useTextSimulator(page, clientName, picture, number);
+  await runTextSimulator(page, clientName, picture, number);
 }
 
 /** The test site's own tools on the open texting page, for one client's appointment. */
-export async function useTextSimulator(page: Page, clientName: string, picture: Picture = noPicture, number: "own" | "shared" = "own"): Promise<void> {
+export async function runTextSimulator(page: Page, clientName: string, picture: Picture = noPicture, number: "own" | "shared" = "own"): Promise<void> {
   await page.getByTestId("test-site-tools").getByText("Test site tools", { exact: true }).click();
   const simulator = page.getByTestId("text-simulator");
   const said = simulator.getByRole("status");

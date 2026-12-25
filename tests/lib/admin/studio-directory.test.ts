@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { directoryHref, directoryQuery, findStudios, PAGE_SIZE, planGroup } from "@/lib/admin/studio-directory";
 import type { LifecycleKey } from "@/lib/admin/lifecycle";
+import type { StudioRevenue } from "@/lib/admin/business/studio-revenue";
 import type { StudioRecord } from "@/lib/admin/studios";
 import { inDays, NOW, record } from "./fixtures";
 
@@ -25,8 +26,29 @@ describe("the studio directory", () => {
     expect(found({ status: "invited" })).toEqual(["b"]);
     expect(found({ plan: "paid" })).toEqual(["c"]);
     expect(found({ status: "active", plan: "none" })).toEqual(["a"]);
-    expect(found({ sort: "newest" })).toEqual(["b", "c", "a"]);
-    expect(found({ sort: "activity" })[0]).toBe("a");
+    expect(found({ sort: "added-desc" })).toEqual(["b", "c", "a"]);
+    expect(found({ sort: "added-asc" })).toEqual(["a", "c", "b"]);
+    expect(found({ sort: "name-desc" })).toEqual(["c", "a", "b"]);
+    expect(found({ sort: "activity-desc" })[0]).toBe("a");
+    expect(found({ sort: "activity-asc" })[0]).toBe("a");
+  });
+  it("an unknown or missing last activity stands last both ways", () => {
+    expect(found({ sort: "activity-asc" })).toEqual(["a", "b", "c"]);
+    expect(found({ sort: "activity-desc" })).toEqual(["a", "b", "c"]);
+  });
+  it("sorts by what a studio paid Hone, and a studio without a known amount stands last both ways", () => {
+    const value = (amount: number) => ({ state: "value" as const, amount });
+    const sum = (total: number) => ({ subscription: value(total), fees: value(0), total: value(total) });
+    const row = (id: string, total: number, over: Partial<StudioRevenue> = {}): StudioRevenue => ({ id, name: id, currency: "USD", addedAt: null, lastActivityAt: null, period: sum(0), lifetime: sum(total), firstPaidAt: null, lastPaidAt: null, tenureDays: null, history: "complete", plan: null, ...over });
+    const by = (sort: string, rows: StudioRevenue[]) => findStudios(studios, directoryQuery({ sort }), NOW, new Map(rows.map((r) => [r.id!, r]))).shown.map((s) => s.id);
+    expect([by("total-desc", [row("a", 500), row("c", 900)]), by("total-asc", [row("a", 500), row("c", 900)])]).toEqual([["c", "a", "b"], ["a", "c", "b"]]);
+    expect(by("subscription-asc", [row("a", 0, { history: "partial" }), row("b", 0), row("c", 900)])).toEqual(["b", "c", "a"]);
+    expect(by("paid-asc", [row("a", 1, { lastPaidAt: "2026-12-02T00:00:00Z" }), row("c", 1, { lastPaidAt: "2026-11-02T00:00:00Z" })])).toEqual(["c", "a", "b"]);
+    expect(by("tenure-desc", [row("a", 1, { tenureDays: 4 }), row("c", 1, { tenureDays: 90 })])).toEqual(["c", "a", "b"]);
+  });
+  it("a link keeps the currency only where money is sorted", () => {
+    expect(directoryHref(directoryQuery({ sort: "total-desc", currency: "CAD" }))).toBe("/admin/studios?sort=total-desc&currency=CAD");
+    expect(directoryHref(directoryQuery({ sort: "added-desc", currency: "CAD" }))).toBe("/admin/studios?sort=added-desc");
   });
   it("filters by plan, arrangement, country, last work and setup", () => {
     const rows = [
@@ -41,7 +63,7 @@ describe("the studio directory", () => {
     expect([by({ setup: "done" }), by({ setup: "open" }), by({ setup: "waiting" })]).toEqual([["a"], ["b"], ["c"]]);
   });
   it("ignores a filter nobody knows", () => {
-    expect(directoryQuery({ status: "toString", plan: ["paid"], sort: "x", page: "-3" })).toEqual({ q: "", status: null, plan: null, seats: null, deal: null, country: null, used: null, setup: null, sort: "name", page: 1 });
+    expect(directoryQuery({ status: "toString", plan: ["paid"], sort: "x", page: "-3" })).toEqual({ q: "", status: null, plan: null, seats: null, deal: null, country: null, used: null, setup: null, sort: "name-asc", currency: "USD", page: 1 });
   });
   it("pages, and a page past the end shows the last one", () => {
     const many = Array.from({ length: PAGE_SIZE + 1 }, (_, i) => record({ id: String(i), name: "Studio " + String(i).padStart(3, "0") }));

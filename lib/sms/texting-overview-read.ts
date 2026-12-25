@@ -39,6 +39,11 @@ async function sharedNumberState(admin: SupabaseClient, studioId: string, countr
   return studioMaySendSms(studioId) && !onSyntheticKappa() ? "on" : (await readSharedTexting(admin, studioId)).state;
 }
 
+// Constraint: off is an existing Canadian studio whose owner decides; the listed studio never sees it.
+export async function ownerCanTurnOnTexts(admin: SupabaseClient, studioId: string): Promise<boolean> {
+  return (await sharedNumberState(admin, studioId, await readStudioSmsCountry(admin, studioId))) === "off";
+}
+
 const UNREADABLE: Omit<TextingFacts, "switches"> = {
   country: "read_failed",
   sender: "unreadable",

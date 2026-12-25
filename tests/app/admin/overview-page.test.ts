@@ -9,18 +9,38 @@ vi.mock("server-only", () => ({}));
 type Props = ComponentProps<typeof OverviewView>;
 const { book } = buildSample();
 const text = (over: Partial<Props> = {}, params = {}) => {
-  const props: Props = { book, sampleMissing: false, filters: readFilters(params, new Date(SAMPLE_NOW)), attention: [], unreadAttention: [], controls: null, compare: "COMPARE", loadSample: "LOAD", ...over };
+  const props: Props = { book, sampleGap: null, filters: readFilters(params, new Date(SAMPLE_NOW)), attention: [], unreadAttention: [], controls: null, compare: "COMPARE", loadSample: "LOAD", ...over };
   return renderToStaticMarkup(createElement(OverviewView, props)).replaceAll("<!-- -->", "");
 };
 
 describe("Overview", () => {
   it("shows the approved figures from the sample's own rows", () => {
     const html = text();
-    for (const part of ["$5,080", "+12.0% over last period", "$4,400", "62 paying studios of 84", "$386", "$412 collected, $26 refunded", "248", "203 active in 30 days", "3.3%", "2 of the 60 studios paying on Dec 1 cancelled.", "December 1–24, 2026"]) expect(html, part).toContain(part);
+    for (const part of ["$5,080", "+12.0% over last period", "$4,400", "62 paying studios of 84, all currencies", "$386", "$412 collected, $26 refunded", "248", "203 active in 30 days", "3.3%", "2 of the 60 studios paying on Dec 1 cancelled.", "December 1–24, 2026"]) expect(html, part).toContain(part);
   });
   it("each figure opens the page behind it with the same period and currency", () => {
     const html = text({}, { period: "30d", currency: "CAD" });
     for (const page of ["revenue", "subscriptions", "taxes"]) expect(html).toContain(`href="/admin/${page}?period=30d&amp;currency=CAD"`);
+  });
+  it("Auto-renew and Ending open their lists with the same period and currency", () => {
+    const html = text({}, { period: "30d", currency: "CAD" });
+    for (const show of ["renewing", "ending"]) expect(html).toContain(`href="/admin/subscriptions?period=30d&amp;currency=CAD&amp;show=${show}#studios"`);
+    expect(html).toContain('href="/admin/users?period=30d&amp;currency=CAD"');
+  });
+  it("names money in another currency beside the figures, never inside them", () => {
+    const cad = { ...book.entries.find((e) => e.kind === "payment" && e.at > "2026-12-02")!, id: "cad", currency: "CAD", totalCents: 12_345, taxCents: 0, taxes: [] };
+    const html = text({ book: { ...book, entries: [...book.entries, cad] } });
+    expect(html).toContain("Hone also collected $123.45 CAD in this period. It is in no USD amount on this page.");
+    expect(html).toContain("$5,080");
+    expect(text()).not.toContain("Hone also collected");
+  });
+  it("tells a sample that is not loaded from one that could not be read", () => {
+    const missing = text({ sampleGap: "missing" });
+    expect(missing).toContain("You see the real records of this test site");
+    expect(missing).toContain("LOAD");
+    const unreadable = text({ sampleGap: "unreadable" });
+    expect(unreadable).toContain("The sample data could not be read");
+    expect(unreadable).not.toContain("LOAD");
   });
   it("a source that was not read is unknown, never zero and never a quiet day", () => {
     const html = text({ book: { ...book, mode: "live", unread: ["money", "subscriptions"], people: null }, unreadAttention: ["alerts"] });

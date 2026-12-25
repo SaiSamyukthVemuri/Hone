@@ -1,5 +1,6 @@
 import { loadExemptStudios } from "@/lib/admin/platform-fee";
 import { loadCardVolume } from "@/lib/admin/business/card-volume";
+import { readStudioRevenueQuery } from "@/lib/admin/business/studio-revenue";
 import { readTransactionQuery } from "@/lib/admin/business/transactions";
 import { requirePlatformAdmin } from "@/lib/auth/require-platform-admin";
 import { createAdminClient } from "@/lib/supabase/admin-server";
@@ -12,7 +13,7 @@ export const metadata = { title: "Revenue · Admin", robots: { index: false, fol
 
 export default async function RevenuePage(props: AdminPageProps) {
   await requirePlatformAdmin();
-  const [page, exempt] = await Promise.all([openBusinessPage(props), loadExemptStudios(createAdminClient())]);
+  const [page, exempt] = await Promise.all([openBusinessPage(props, true), loadExemptStudios(createAdminClient())]);
   const volume = await loadCardVolume(page.book, page.filters);
-  return <RevenueView {...page} volume={volume} query={readTransactionQuery(page.params)} controls={<BusinessFilters {...page} />} exempt={page.sample ? null : <div className="mt-8"><ExemptStudios exempt={exempt} /></div>} />;
+  return <RevenueView {...page} volume={volume} query={readTransactionQuery(page.params)} studioQuery={readStudioRevenueQuery(page.params)} controls={<BusinessFilters {...page} />} exempt={page.sample ? null : <div className="mt-8"><ExemptStudios exempt={exempt} /></div>} />;
 }

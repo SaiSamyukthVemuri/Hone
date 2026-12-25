@@ -13,7 +13,9 @@ import { sampleFromRows, SAMPLE_NOW, type Sample, type SampleRow } from "./sampl
 import { sampleState } from "./sample-switch";
 
 type Admin = ReturnType<typeof createAdminClient>;
-export type LoadedBook = { book: Book; sample: Sample | null; sampleMissing: boolean };
+// Constraint: with a gap the real records are shown, and the page says so.
+export type SampleGap = "missing" | "unreadable" | null;
+export type LoadedBook = { book: Book; sample: Sample | null; sampleGap: SampleGap };
 
 async function rows<Row>(name: string, unread: string[], read: () => Promise<{ data: Row[] | null; error: unknown }>): Promise<Row[]> {
   let reason: unknown = null;
@@ -99,6 +101,7 @@ async function realBook(since: number): Promise<Book> {
     changes: changes.map((row): SubscriptionChange => ({ studioId: row.studio_id, at: iso(row.changed_at), state: row.state, plan: row.plan, monthlyCents: row.monthly_cents, currency: row.currency.toUpperCase(), endsAt: row.ends_at && iso(row.ends_at) })),
     studios: studios.map((s): BookStudio => ({
       id: s.id, name: s.name, access: accessOf(s), grandfathered: s.kind.key === "grandfathered", trialUntil: s.kind.key === "free_until" ? s.lifecycle.stopsAt : null, country: null, region: null, createdAt: iso(s.createdAt),
+      lastActivityAt: s.lastActivityAt,
       renewsAt: paying.has(s.id) && until.get(s.id) ? iso(until.get(s.id)!) : null, subscription: s.subscription && s.subscription !== "unknown" ? s.subscription.subscription : null,
     })),
     people: unread.includes("people") ? null : people.map((row): Person => ({ key: row.person, studioId: row.studio_id, role: row.role, joinedAt: iso(row.joined_at), lastUsedAt: row.last_used_at && iso(row.last_used_at) })),
@@ -106,27 +109,40 @@ async function realBook(since: number): Promise<Book> {
   };
 }
 
-const readSample = cache(async (): Promise<Sample | null> => {
+const readSample = cache(async (): Promise<{ sample: Sample | null; gap: SampleGap }> => {
+  const { on, chosen } = await sampleState();
+  if (!on) return { sample: null, gap: null };
   const admin = createAdminClient();
-  const { data } = await fetchAllRows<SampleRow>(async (a, b) => await admin.from("hone_sample_rows").select("kind, id, body").order("kind").order("id").range(a, b), { rowKey: (row) => row.kind + row.id });
-  return data && sampleFromRows(data);
+  const { data, error } = await fetchAllRows<SampleRow>(async (a, b) => await admin.from("hone_sample_rows").select("kind, id, body").order("kind").order("id").range(a, b), { rowKey: (row) => row.kind + row.id });
+  if (!data) {
+    console.error(JSON.stringify({ event: "admin_sample_read_failed", reason: dbErrorCode(error), timestamp: new Date().toISOString() }));
+    return { sample: null, gap: "unreadable" };
+  }
+  const sample = sampleFromRows(data);
+  return { sample, gap: sample || !chosen ? null : "missing" };
 });
 
 const load = cache(async (since: number): Promise<LoadedBook> => {
   await requirePlatformAdmin();
-  const { on } = await sampleState();
-  const sample = on ? await readSample() : null;
-  return sample ? { book: sample.book, sample, sampleMissing: false } : { book: await realBook(since), sample: null, sampleMissing: on };
+  const { sample, gap } = await readSample();
+  return { book: sample ? sample.book : await realBook(since), sample, sampleGap: gap };
 });
 
 export async function pageClock(): Promise<Date> {
   await requirePlatformAdmin();
-  return (await sampleState()).on && (await readSample()) ? new Date(SAMPLE_NOW) : new Date();
+  return (await readSample()).sample ? new Date(SAMPLE_NOW) : new Date();
 }
 
-export function loadBook({ period }: Filters, view: View = "period"): Promise<LoadedBook> {
+export function loadBook({ period }: Filters, view: View | "lifetime" = "period"): Promise<LoadedBook> {
+  if (view === "lifetime") return load(0);
   const first = view === "years" ? String(Number(period.to.slice(0, 4)) - 4) + "-01-01" : view === "months" ? shiftMonths(period.to.slice(0, 7) + "-01", -11) : period.from;
   const from = [first, period.before.from].sort()[0]!;
   return load(startOfDay(from));
 }
-export const loadSample = async (): Promise<Sample | null> => ((await sampleState()).on ? readSample() : null);
+export const loadSample = async (): Promise<Sample | null> => (await readSample()).sample;
+// Constraint: "on" only while made-up studios are really shown.
+export async function sampleShown(): Promise<"on" | "off" | "missing" | "unreadable"> {
+  await requirePlatformAdmin();
+  const { sample, gap } = await readSample();
+  return gap ?? (sample ? "on" : "off");
+}

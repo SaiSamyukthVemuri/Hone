@@ -2,7 +2,6 @@ import type { ReactNode } from "react";
 import { AdminNav } from "./admin-nav";
 import { FOCUS_RING, cx } from "@/components/ui/control-base";
 
-const SQUARES = ["#2454de", "#0fa578", "#ffe45e", "#ff8a3d", "#bd9beb"];
 const initials = (name: string) => name.split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((part) => part[0]!.toUpperCase()).join("");
 
 export function AdminShell({ place, aside, name, email, newStudio, badge, foot, children }: {
@@ -40,7 +39,6 @@ export function AdminShell({ place, aside, name, email, newStudio, badge, foot, 
       </header>
       <div className="min-w-0 px-4 pb-10 md:px-8 lg:px-[2.5625rem]">
         <section aria-label="This site" className="admin-mono mx-auto flex max-w-[76rem] flex-wrap items-center gap-x-7 gap-y-1 border-b-2 border-fg/70 pb-2 pt-4 text-xs uppercase leading-5 text-fg-muted lg:pt-[1.4375rem]">
-          <span aria-hidden="true" className="-mr-3.5 flex">{SQUARES.map((color) => <span key={color} className="size-[0.8125rem]" style={{ backgroundColor: color }} />)}</span>
           <span>Hone admin</span>
           {place ? <><span aria-hidden="true">/</span><span className="font-bold text-fg">{place}</span></> : null}
           {aside ? <div className="ml-auto">{aside}</div> : null}

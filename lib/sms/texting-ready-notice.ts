@@ -70,10 +70,6 @@ export async function notifySendingOpened(input: { admin: SupabaseClient; studio
   return { readError: null };
 }
 
-export async function notifyTextingNeedsChanges(input: { studioId: string; decisionId: string }): Promise<void> {
-  await tellOwner({ ...input, eventType: "texting_needs_changes", title: "Texting needs changes", body: "See what to change before your clients can get texts." });
-}
-
 export type VerificationNews =
   | { kind: "submitted" }
   | { kind: "sent_again" }

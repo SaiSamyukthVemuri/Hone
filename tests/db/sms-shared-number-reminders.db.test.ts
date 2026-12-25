@@ -6,8 +6,8 @@ vi.unmock("@/lib/sms/studio-country");
 import { E2E_SERVICE_ROLE_KEY, E2E_SUPABASE_URL } from "@/e2e/helpers/local-env";
 import { randomNanpTestNumber } from "@/e2e/helpers/nanp-test-number";
 import { send24hReminderSmsToClient, send2hReminderSmsToClient } from "@/lib/sms/send-appointment";
-import { decideSharedNumberRequest, readSharedNumberRequest, requestSharedNumber } from "@/lib/sms/shared-number-setup";
 import { adminQuery, closePool, seedStudio, type SeededStudio } from "./helpers/harness";
+import { letItText } from "./helpers/shared-texting";
 
 // HON-93 (12 Dec): the texting studios use today (24-hour and 2-hour reminders) on the shared number for two listed Canadian studios, on the
 // real database: the shared number sends, each text names its own studio, consent is per studio, and a STOP to the shared number
@@ -137,7 +137,7 @@ describe("reminders on the shared number, for two listed Canadian studios", () =
     expect(fetchMock).not.toHaveBeenCalled();
     expect(await ledger(appointmentId)).toEqual([]);
   });
-  it("an Admin approval is enough for a new studio, with the setting untouched, and changes nothing about how the listed studio texts", async () => {
+  it("the rule of 0663 is enough for another studio, with the setting untouched, and changes nothing about how the listed studio texts", async () => {
     const phone = randomNanpTestNumber("604");
     const [atFirst, atNew] = [await client(FIRST, phone, true), await client(UNLISTED, phone, true)];
     const asTwilioSeesIt = async (studio: SeededStudio, id: string) => {
@@ -153,12 +153,7 @@ describe("reminders on the shared number, for two listed Canadian studios", () =
     };
     const before = await asTwilioSeesIt(FIRST, atFirst);
 
-    expect(await requestSharedNumber(admin, {
-      studioId: UNLISTED.studioId, ownerUserId: UNLISTED.userId, displayName: NAMES.unlisted, helpContact: "help@example.test", acceptedSharedNumber: true, acceptedClientsOptIn: true,
-    })).toBe("requested");
-    expect((await remind("24h", UNLISTED, atNew, phone)).result, "a request alone sends nothing").toMatchObject({ ok: false });
-    const { requestId } = await readSharedNumberRequest(admin, UNLISTED.studioId);
-    expect(await decideSharedNumberRequest(admin, { requestId: requestId!, decision: "approved", decidedBy: "admin:test" })).toBe("approved");
+    await letItText(UNLISTED);
     expect(process.env.HONE_SMS_STUDIO_ALLOWLIST).toBe(`${FIRST.studioId},${SECOND.studioId}`);
 
     const joined = await asTwilioSeesIt(UNLISTED, atNew);

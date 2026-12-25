@@ -25,7 +25,7 @@ const agreement = (over: Partial<Offer> = {}): Agreement => {
     createdAt: "2026-12-01T00:00:00Z", createdByEmail: "operator@example.test", reason: null,
   } as unknown as Agreement;
 };
-const nothing: StudioCommercial = { paidPlan: null, canceled: null, inForce: null, open: null, waiting: null, history: [], messages: [], account: null, invitedUntil: null, ending: null };
+const nothing: StudioCommercial = { paidPlan: null, canceled: null, inForce: null, open: null, waiting: null, history: [], unreadable: [], messages: [], account: null, invitedUntil: null, ending: null };
 const canceled = { plan: "solo", at: "2026-12-20T12:00:00Z" } as const;
 const show = (over: Partial<StudioCommercial>, frontDesk: FrontDeskState = "available") => {
   const box = document.createElement("div");
@@ -54,6 +54,13 @@ describe("a canceled plan", () => {
     const box = show({ paidPlan: "solo", inForce: agreement({ arrangement: "free_until", freeThrough: "2027-06-30" }) });
     expect(buttons(box)).not.toContain("Extend free time");
   });
+});
+
+it("an old version that cannot be read stays in the list and says so, below the one in force", () => {
+  const inForce = { ...agreement(), version: 2 };
+  const box = show({ inForce, history: [inForce], unreadable: [{ id: "old", version: 1, state: "superseded", createdAt: "2026-11-01T00:00:00Z", createdByEmail: "operator@example.test" }] });
+  expect(text(box)).toContain("Version 1Could not read");
+  expect(text(box)).not.toContain("The agreement could not be read");
 });
 
 describe("the end of complimentary access", () => {

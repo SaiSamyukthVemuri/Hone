@@ -63,9 +63,9 @@ function routeOf(resolution: StudioSenderResolution): TextingRoute {
 const screen = (row: Row | undefined, resolution: StudioSenderResolution = NO_SENDER, campaign: string | null = null) => {
   const facts: TextingFacts = {
     country: "CA", sender: row ? { status: row.status, phoneNumber: row.phoneNumber } : null, approval: senderApproval(resolution, row?.phoneNumber ?? null, campaign), carrierReason: null,
-    shared: { kind: "not_requested" }, route: routeOf(resolution), pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true },
+    shared: "not_open", route: routeOf(resolution), pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true },
   };
-  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { sharedNumberOpen: false, ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
+  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 };
 async function chooseAndProvision(script: FakeProviderScript = {}) {
   const provider = new FakeSmsProvisioningProvider(script);

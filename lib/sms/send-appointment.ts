@@ -31,7 +31,8 @@ import {
   passesConsentGate,
   type ConsentGateInput,
 } from "./consent-gate";
-import { textSimulationActive } from "./kappa-simulation";
+import { onSyntheticKappa } from "./kappa-simulation";
+import { sendOrPractice } from "./practice-texts";
 import { checkAppointmentSmsPermission, noteProviderOptOut, type AppointmentSmsPermission } from "./consent-ledger-store";
 import { isSmsDestinationInScope } from "./phone";
 import { skipReasonForSenderRefusal, smsDestinationScope, type StudioSenderResolution } from "./studio-sender";
@@ -381,7 +382,7 @@ async function sendReminder(
   }
 
   const fence = outboundSmsFence();
-  if (!fence.allowed && !textSimulationActive()) {
+  if (!fence.allowed && !onSyntheticKappa()) {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 
@@ -673,7 +674,7 @@ async function sendWithLedgerRow(args: {
   if (args.mayDispatch && !args.mayDispatch(nowMs)) {
     return { result: { ok: false, error: SMS_QUIET_HOURS_DEFERRED, retryable: true, attempt: "none" }, messageId };
   }
-  const result = await sendSmsSafely({
+  const result = await sendOrPractice(args.studioId, args.to, () => sendSmsSafely({
     account: args.sender.account,
     to: args.to,
     body: args.body,
@@ -681,7 +682,7 @@ async function sendWithLedgerRow(args: {
     from: args.sender.senderE164,
     destinations: smsDestinationScope(args.sender),
     statusCallbackUrl: messageId ? smsStatusCallbackUrl(messageId) : null,
-  });
+  }));
   await noteProviderOptOut(args.admin, args.to, result, args.sender.senderE164);
   return { result, messageId };
 }
@@ -760,7 +761,7 @@ async function sendOne(args: SendOneArgs): Promise<SmsSendResult> {
   }
 
   const fence = outboundSmsFence();
-  if (!fence.allowed && !textSimulationActive()) {
+  if (!fence.allowed && !onSyntheticKappa()) {
     return { ok: false, skipped: true, reason: fence.reason };
   }
 

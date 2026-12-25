@@ -18,8 +18,7 @@ describe("the studio name a client sees", () => {
   });
   it("no code selects a studios.sms_display_name column (it does not exist); the confirmed name is read only from studio_sms_identities", () => {
     const hits = execSync("git grep -l -e sms_display_name -- 'lib/**' 'app/**' 'components/**' || true", { encoding: "utf8" }).trim().split("\n").filter(Boolean).sort();
-    expect(hits, "only the 0429 and 0576 writers and the reader name sms_display_name").toEqual(["lib/sms/owner-consent.ts", "lib/sms/shared-number-setup.ts", "lib/sms/sms-identity.ts"]);
-    expect(readFileSync("lib/sms/shared-number-setup.ts", "utf8")).not.toMatch(/\.from\(|\.select\(/);
+    expect(hits, "only the 0429 writer and the reader name sms_display_name").toEqual(["lib/sms/owner-consent.ts", "lib/sms/sms-identity.ts"]);
     expect(readFileSync("lib/sms/sms-identity.ts", "utf8")).toMatch(/\.from\("studio_sms_identities"\)\s*\.select\("sms_display_name, sms_help_contact"\)/);
     const mod = readFileSync("lib/sms/studio-display-name.ts", "utf8");
     expect(mod).not.toMatch(/\.from\(|\.select\(|\.rpc\(/);
@@ -71,7 +70,7 @@ describe("one name everywhere: the texts, the opt-in box and the stored wording 
   });
   it("the booking page passes the display name to the box, and the action stores the wording with the same name", () => {
     expect(read("app/book/[slug]/page.tsx")).toContain("smsWordingShown(admin, studio.id, resolveStudioSmsName(admin, studio))");
-    expect(read("app/book/[slug]/page.tsx")).toContain("smsConsentText={smsWording.consent}");
+    expect(read("app/book/[slug]/page.tsx")).toContain("smsConsentText={smsWording.offered ? smsWording.consent : null}");
     const action = read("app/book/[slug]/actions.ts");
     expect(action).toContain("smsConsentTextSeen(formData.get(APPOINTMENT_SMS_CONSENT_VERSION_FIELD), await resolveStudioSmsName(admin, studio))");
     expect(action).toContain("wordingText: smsConsentWording(smsTextSeen),");

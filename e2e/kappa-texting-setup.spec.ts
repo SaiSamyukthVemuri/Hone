@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
 import { loginAsOwner } from "./helpers/flows";
 import { onKappaBuild } from "./helpers/kappa-build";
-import { expectNoAdministratorActed, keptStudio, walkFirstTextStopAndStart, walkToApprovedNumber, walkToSharedNumber } from "./helpers/kappa-texting-walk";
+import { expectNoAdministratorActed, keptStudio, walkFirstTextStopAndStart, walkToApprovedNumber } from "./helpers/kappa-texting-walk";
 import { seedE2eStudio } from "./helpers/seed";
-import { setStudioCountry } from "./helpers/texting";
+import { letStudioText, setStudioCountry } from "./helpers/texting";
 import { markTwilioEgress, readTwilioEgress } from "./helpers/twilio-egress";
 
 test.skip(!onKappaBuild, "the simulation buttons exist on the Kappa test site only");
@@ -26,12 +26,12 @@ test("Kappa: a US studio's owner gets texting from the number to the first text,
   expect(readTwilioEgress(egress), "Kappa never asks Twilio for anything").toEqual([]);
 });
 
-test("Kappa: a Canadian studio's owner asks for Hone's shared number, and after the approval texts go out until a STOP, which a START does not undo", async ({ page }) => {
+test("Kappa: a Canadian studio texts from Hone's shared number without a step of its owner, until a STOP, which a START does not undo", async ({ page }) => {
   test.setTimeout(240_000);
   const s = await studioIn("CA");
+  await letStudioText(s);
   const egress = markTwilioEgress();
   await loginAsOwner(page, s);
-  await walkToSharedNumber(page, s.studioId);
   await walkFirstTextStopAndStart(page, s.studioId, undefined, "shared");
   expect(readTwilioEgress(egress), "Kappa never asks Twilio for anything").toEqual([]);
 });

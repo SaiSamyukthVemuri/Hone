@@ -69,7 +69,7 @@ const admin = {
     if (fn === "studio_sms_pause_state") return ok({ paused: args.p_studio_id === paused });
     if (fn === "sms_legacy_stop_sender") return ok({ sender: null });
     if (fn === "studio_sms_shared_fallback_refused") return ok(false);
-    if (fn === "studio_sms_shared_number_state") return ok({ state: "not_requested" });
+    if (fn === "shared_texting_state") return ok([{ state: "off", by_itself: true }]);
     if (fn === "waitlist_prospect_suppression_candidates") return chain(fn);
     if (claimedOnce && ["claim_sms_send", "claim_appointment_reminder_v2", "claim_reminder_sms_send", "claim_waitlist_invitation_sms"].includes(fn)) {
       const claim = `${fn}:${JSON.stringify(args)}`;

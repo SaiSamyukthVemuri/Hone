@@ -1,4 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
+import { ACCEPTED_PLAN_SQL, OPEN_CANADA_SQL, TURN_ON_SQL } from "@/tests/fixtures/shared-texting-sql";
 import { sql } from "./seed";
 
 export const TEXTING_SETUP = "/settings/integrations/text-messaging";
@@ -65,20 +66,38 @@ export async function carrierAnswers(studioId: string, status: "pending" | "requ
   expect(row!.result).toBe("recorded");
 }
 
-/** The owner's own steps for Hone's shared number, up to the request that waits for Hone. */
-export async function askForSharedNumber(page: Page): Promise<void> {
-  await page.goto(TEXTING_SETUP);
-  const setup = page.getByTestId("shared-number-setup");
-  await expect(setup.getByText("Hone shared number")).toBeVisible();
-  await expect(setup.getByRole("radio"), "no other way is offered").toHaveCount(0);
-  await expect(page.getByLabel("Area code")).toHaveCount(0);
-  await setup.getByRole("button", { name: "Continue" }).click();
-  await setup.getByLabel(/Studio name/).fill("E2E Studio");
-  await setup.getByLabel(/Support email or phone/).fill("help@harness.local");
-  await expectTextKinds(setup, { "Booking confirmations": true, "24-hour reminders": true, "2-hour reminders": false });
-  await setup.locator("input[name=consentClientsOptIn]").check();
-  await setup.locator("input[name=consentSharedNumber]").check();
-  await setup.getByRole("button", { name: "Continue" }).click();
-  await setup.getByRole("button", { name: "Request approval" }).click();
-  await expect(page.getByTestId("request-submitted")).toBeVisible();
+/** Hone's shared number is open for Canada, and this studio texts from it: a plan, and the owner's press when it was here before the opening. */
+export async function letStudioText(s: { studioId: string }): Promise<void> {
+  await sql(OPEN_CANADA_SQL);
+  await setStudioCountry(s.studioId, "CA");
+  await sql(ACCEPTED_PLAN_SQL, [s.studioId]);
+  const [row] = await sql<{ result: string }>(TURN_ON_SQL, [s.studioId]);
+  expect(["turned_on", "on"]).toContain(row!.result);
+}
+
+export const OLDER_WORDS = /^text me appointment confirmations/i;
+export const NEW_WORDS = /^i agree to receive appointment confirmations/i;
+
+/** A new client books on the studio's page and, with `words`, ticks the box for texts. */
+export async function bookWithTexts(page: Page, s: { slug: string; studioName: string }, client: { name: string; email: string; phone: string }, words: RegExp | null = OLDER_WORDS): Promise<void> {
+  await page.goto(`/book/${s.slug}`);
+  await expect(page.getByText(s.studioName).first()).toBeVisible();
+  await page.getByRole("button", { name: /new client/i }).click();
+  const slotButton = page.getByRole("button", { name: /^\d{1,2}:\d{2} (AM|PM)$/ });
+  const nextDay = page.getByRole("button", { name: /^next available( day)?$/i });
+  await expect(async () => {
+    expect((await slotButton.count()) + (await nextDay.count())).toBeGreaterThan(0);
+  }).toPass({ timeout: 20_000 });
+  if ((await slotButton.count()) === 0) {
+    await nextDay.click();
+    await expect(slotButton.first()).toBeVisible({ timeout: 20_000 });
+  }
+  await slotButton.first().click();
+  await page.getByLabel(/your name/i).fill(client.name);
+  await page.getByLabel(/^email/i).fill(client.email);
+  await page.getByLabel(/phone/i).fill(client.phone);
+  if (words) await page.getByRole("checkbox", { name: words }).check();
+  else await expect(page.getByRole("checkbox", { name: /^(text me|i agree to receive) appointment/i }), "no box for a studio that can't text").toHaveCount(0);
+  await page.getByRole("button", { name: /book appointment/i }).click();
+  await expect(page.getByRole("heading", { name: /your appointment is booked/i })).toBeVisible({ timeout: 20_000 });
 }

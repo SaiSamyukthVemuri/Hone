@@ -119,6 +119,7 @@ const admin = {
     if (fn === "waitlist_prospect_suppression_candidates") return noOptOuts();
     if (fn === "studio_sms_pause_state") return Promise.resolve({ data: { paused: false }, error: null });
     if (fn === "sms_legacy_stop_sender") return Promise.resolve({ data: { sender: null }, error: null });
+    if (fn === "shared_texting_state") return Promise.resolve({ data: [{ state: "not_canadian", by_itself: true }], error: null });
     if (fn === "studio_sms_shared_fallback_refused") return Promise.resolve({ data: false, error: null });
     if (fn === "sms_destination_blocked") {
       blockReads.push(args);
@@ -167,10 +168,10 @@ async function screen(row: Row | undefined) {
   const approval = senderApproval(resolution, phone, verification?.status ?? null);
   const facts: TextingFacts = {
     country: "US", sender: row ? { status: row.status, phoneNumber: phone } : null, approval, carrierReason: verification?.reason ?? null,
-    shared: { kind: "not_requested" }, route: resolution.ok ? { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 } : { kind: "none" },
+    shared: "not_canadian", route: resolution.ok ? { kind: resolution.source === "studio" ? "own" : "shared", phone: resolution.senderE164 } : { kind: "none" },
     pause: "not_paused", limit: null, delivery: "live", switches: { send_confirmation_sms: true },
   };
-  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { sharedNumberOpen: true, ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
+  return { delivers: textingOverview(facts).delivers, view: textingSetupView(facts, { ownNumberOpen: true, carrierFormOpen: true, resume: null }) };
 }
 
 const sendToClient = (textingOn = true) =>

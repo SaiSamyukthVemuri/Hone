@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { requirePractitionerWithStudio } from "@/lib/supabase/queries";
+import { TextsToTurnOn } from "@/app/(app)/settings/integrations/text-messaging/TextsToTurnOn";
 import { SetupGuidePanel } from "@/components/onboarding/setup-guide";
 import { loadSetupGuide } from "@/lib/onboarding/setup-guide-read";
 import {
@@ -98,6 +99,7 @@ export default async function GettingStartedPage() {
       </div>
 
       {guide ? <SetupGuidePanel guide={guide} /> : null}
+      {practitioner.role === "owner" ? <TextsToTurnOn studioId={studio.id} /> : null}
 
       {nextStep ? (
         <section
