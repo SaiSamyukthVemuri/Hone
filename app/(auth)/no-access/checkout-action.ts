@@ -73,6 +73,8 @@ type CheckoutMode = {
   // Constraint: runs right before the owner is sent to pay, so a refused request never changes a purchase.
   handOver?: (db: ReturnType<typeof createAdminClient>, user: string, attempt: Attempt) => Promise<boolean>;
   studioHasCountry?: boolean;
+  // Constraint: only a first purchase may close its own open payment page for another plan or country.
+  replacesOpenPage?: boolean;
   at: (reason: string) => string;
   done: string;
   returnPaths?: { success: string; cancel: string };
@@ -90,6 +92,7 @@ export async function beginStudioCheckout(form: FormData) {
     at: (reason) => "/no-access?reason=" + reason + (plan && reason.startsWith("checkout-") ? "&" + chosen : ""),
     done: "/dashboard",
     returnPaths: { success: "/no-access?reason=confirming-payment", cancel: "/no-access?" + chosen },
+    replacesOpenPage: true,
     starterStudio: (owner) => clip(owner.slice(0, 89) + "'s studio") || "My studio",
   });
 }
@@ -144,7 +147,15 @@ export async function beginStudioPlanCheckout(studioId: string, form: FormData) 
   });
 }
 
-async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
+// Constraint: Stripe's own answer after the closing decides. Only "expired" frees the purchase.
+async function closeOpenPage(client: ReturnType<typeof createBillingStripeClient>, attempt: Attempt & { session: string }): Promise<"closed" | "paid" | "unknown"> {
+  await client.closeCheckout(attempt.session).catch(() => undefined);
+  const now: FoundSession = await client.findAttemptSession(attempt).catch(() => null);
+  if (now?.id !== attempt.session) return "unknown";
+  return now.status === "expired" ? "closed" : now.status === "complete" ? "paid" : "unknown";
+}
+
+async function runStudioCheckout(form: FormData, mode: CheckoutMode): Promise<never> {
   if (!billingRuntimeEnabled(process.env)) redirect("/no-access");
   const plan = parsePlanKey(form.get("plan"));
   if (!plan) redirect(mode.at("checkout-input"));
@@ -166,6 +177,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
   if (gateAccount.receptionist && gateAccount.receptionistKind !== "invitation") redirect("/no-access");
 
   let destination = mode.at("checkout-unavailable");
+  let replaced = false;
   let claimedGeneration: number | null = null;
   let claimedAttempt: string | null = null;
   let admin: ReturnType<typeof createAdminClient> | null = null;
@@ -196,7 +208,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
     const db = admin;
     const other = mode.ours ? !mode.ours(a) : false;
     const country = answered ?? a.country;
-    const ownPurchase = a.state === "open" && a.plan === plan && !other && !a.held;
+    const ownPurchase = a.state === "open" && a.plan === plan && a.country === country && !other && !a.held;
     const offer = ownPurchase && a.target ? await readAcceptedOffer(db, a.id) : null;
     if (ownPurchase && !chargeConsentGiven(form.get("charge_consent"), plan, offer)) {
       destination = mode.at("checkout-price");
@@ -233,7 +245,15 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
       } else {
         const previous = await client.findAttemptSession(a);
         const step = existingSessionStep(previous, a, plan, country, other, offer);
-        if (step.kind === "wait" || step.kind === "reuse") {
+        if (step.kind === "wait" && step.reason === "checkout-open" && mode.replacesOpenPage && a.session && previous?.id === a.session) {
+          const page = await closeOpenPage(client, { ...a, session: a.session });
+          if (page === "closed") {
+            const freed = await db.rpc("expire_hone_checkout", { p_attempt: a.id, p_user: user.id, p_session: a.session, p_generation: null });
+            if (freed.error) throw new Error("release_failed");
+            replaced = true;
+          }
+          destination = mode.at(page === "paid" ? "confirming-payment" : "checkout-close");
+        } else if (step.kind === "wait" || step.kind === "reuse") {
           await releaseLease();
           destination = step.kind === "wait" ? mode.at(step.reason) : await payAt(step.id, step.destination);
         } else {
@@ -303,5 +323,7 @@ async function runStudioCheckout(form: FormData, mode: CheckoutMode) {
     if (error instanceof PolicyVersionNotSaved) destination = mode.at("checkout-terms");
     await releaseLease();
   }
+  // Constraint: once only. The second run claims anew, with its own consent, and closes nothing.
+  if (replaced) return runStudioCheckout(form, { ...mode, replacesOpenPage: false });
   redirect(destination);
 }
