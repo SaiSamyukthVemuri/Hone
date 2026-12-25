@@ -57,9 +57,15 @@ with cfg as (
 ), people as (
   select v.set_id, jsonb_agg(jsonb_build_object('who', v.practitioner_id, 'minutes', v.minutes, 'share_bps', v.share_bps) order by v.practitioner_id) as list
     from public.visit_contributions v join sets s on s.id = v.set_id group by 1
-), first_bill as (
-  select b.appointment_id, b.total_cents, coalesce(b.tax_cents, 0) as tax_cents from public.visit_bills b
-   where b.studio_id = p_studio_id and b.supersedes_id is null
+), version as (
+  -- The recorded first payment a balance bill rests on (0622). Read as text, so this file does not need 0622 first.
+  select b.id, b.appointment_id, b.supersedes_id, b.total_cents, coalesce(b.tax_cents, 0) as tax_cents, to_jsonb(b) ->> 'opening_settlement_id' as opening
+    from public.visit_bills b where b.studio_id = p_studio_id
+), share as (
+  -- The tax share of a payment is the bill it was taken on, before any price reduction. Correcting the first payment starts the bill again.
+  select v.id, f.total_cents, f.tax_cents
+    from version v join version f on f.appointment_id = v.appointment_id and f.opening is not distinct from v.opening
+   where not exists (select 1 from version p where p.id = f.supersedes_id and p.opening is not distinct from f.opening)
 ), card as (
   select a.id, coalesce(a.appointment_id, se.appointment_id) as appointment_id, a.charged_at, a.created_at, a.amount_cents, a.currency, a.tax_cents,
          a.visit_bill_id, a.refund_status, a.refund_amount_cents, a.refunded_at, a.updated_at
@@ -71,21 +77,29 @@ with cfg as (
      and not exists (select 1 from public.payment_refunds r where r.stripe_refund_id = d.stripe_refund_id)
 ), unclear as (
   select distinct c.appointment_id from public.payment_refund_reviews d join card c on c.id = d.attempt_id where d.studio_id = p_studio_id and d.resolved_at is null
+), settled as (
+  -- A corrected first payment (0622) keeps the day the money came in, and the row it corrects was never right: it is left out, the
+  -- way a corrected cash or transfer payment on a bill is. Read as text, so this file does not need 0622 first. Any other
+  -- replaced row was money as recorded, given back on the day it was replaced.
+  select s.*, coalesce((to_jsonb(s) ->> 'received_at')::timestamptz, s.recorded_at) as came_in
+    from public.appointment_settlements s
+   where s.studio_id = p_studio_id and s.method like 'paid\_%' and s.amount_cents > 0
+     and not exists (select 1 from public.appointment_settlements n where n.id = s.superseded_by_settlement_id and to_jsonb(n) ->> 'received_at' is not null)
 ), money as (
   select c.appointment_id, 'card:' || c.id as key, 'payment' as type, 'card' as method, null::text as of_key, coalesce(c.charged_at, c.created_at) as at,
-         c.amount_cents as gross, c.tax_cents as tax, c.visit_bill_id is not null as billed, c.currency, true as confirmed from card c
+         c.amount_cents as gross, c.tax_cents as tax, c.visit_bill_id as bill_id, c.currency, true as confirmed from card c
   union all
   select c.appointment_id, 'refund:' || r.id, 'refund', 'card', 'card:' || c.id, coalesce(r.confirmed_at, to_timestamp(r.stripe_refund_event_created), r.requested_at),
-         r.amount_cents, r.reversed_tax_cents, c.visit_bill_id is not null, r.currency, true
+         r.amount_cents, r.reversed_tax_cents, c.visit_bill_id, r.currency, true
     from public.payment_refunds r join card c on c.id = r.attempt_id
    where r.studio_id = p_studio_id and not r.legacy and r.status = 'succeeded'
   union all
   -- A refund made in Stripe that the owner has acknowledged in Hone.
-  select c.appointment_id, 'stripe-refund:' || d.id, 'refund', 'card', 'card:' || c.id, to_timestamp(d.stripe_event_created), d.amount_cents, null, c.visit_bill_id is not null, d.currency, true
+  select c.appointment_id, 'stripe-refund:' || d.id, 'refund', 'card', 'card:' || c.id, to_timestamp(d.stripe_event_created), d.amount_cents, null, c.visit_bill_id, d.currency, true
     from seen d join card c on c.id = d.attempt_id
   union all
   -- A refund known only from the card payment itself: the whole of it, or the part no separate refund row explains.
-  select c.appointment_id, 'refund-of:' || c.id, 'refund', 'card', 'card:' || c.id, coalesce(c.refunded_at, c.updated_at), g.gap, null, c.visit_bill_id is not null, c.currency, true
+  select c.appointment_id, 'refund-of:' || c.id, 'refund', 'card', 'card:' || c.id, coalesce(c.refunded_at, c.updated_at), g.gap, null, c.visit_bill_id, c.currency, true
     from card c cross join lateral (
       select least(c.amount_cents, coalesce(c.refund_amount_cents, c.amount_cents))
              - coalesce((select sum(r.amount_cents) from public.payment_refunds r where r.attempt_id = c.id and not r.legacy and r.status = 'succeeded'), 0)::integer
@@ -93,27 +107,26 @@ with cfg as (
    where c.refund_status = 'succeeded' and g.gap > 0
   union all
   select s.appointment_id, 'recorded:' || s.id, 'payment', case s.method when 'paid_cash' then 'cash' when 'paid_e_transfer' then 'e_transfer' else 'other' end, null,
-         s.recorded_at, s.amount_cents, s.tax_cents, false, s.currency, true
-    from public.appointment_settlements s where s.studio_id = p_studio_id and s.method like 'paid\_%' and s.amount_cents > 0
+         s.came_in, s.amount_cents, s.tax_cents, null::uuid, s.currency, true from settled s
   union all
   select s.appointment_id, 'corrected:' || s.id, 'refund', case s.method when 'paid_cash' then 'cash' when 'paid_e_transfer' then 'e_transfer' else 'other' end, 'recorded:' || s.id,
-         s.superseded_at, s.amount_cents, s.tax_cents, false, s.currency, true
-    from public.appointment_settlements s where s.studio_id = p_studio_id and s.method like 'paid\_%' and s.amount_cents > 0 and s.superseded_at is not null
+         s.superseded_at, s.amount_cents, s.tax_cents, null::uuid, s.currency, true
+    from settled s where s.superseded_at is not null
   union all
   select e.appointment_id, 'received:' || e.id, 'payment', case e.method when 'paid_cash' then 'cash' when 'paid_e_transfer' then 'e_transfer' else 'other' end, null,
-         coalesce(e.confirmed_at, e.recorded_at), e.amount_cents, null, true, e.currency, e.state = 'confirmed'
+         coalesce(e.confirmed_at, e.recorded_at), e.amount_cents, null, e.bill_id, e.currency, e.state = 'confirmed'
     from public.visit_external_payments e where e.studio_id = p_studio_id and e.state in ('confirmed', 'pending_confirmation')
   union all
   select e.appointment_id, 'refund:' || r.id, 'refund', case e.method when 'paid_cash' then 'cash' when 'paid_e_transfer' then 'e_transfer' else 'other' end, 'received:' || e.id,
-         coalesce(r.confirmed_at, r.requested_at), r.amount_cents, r.reversed_tax_cents, true, r.currency, true
+         coalesce(r.confirmed_at, r.requested_at), r.amount_cents, r.reversed_tax_cents, e.bill_id, r.currency, true
     from public.payment_refunds r join public.visit_external_payments e on e.id = r.external_payment_id and e.studio_id = r.studio_id
    where r.studio_id = p_studio_id and r.status = 'succeeded'
 ), events as (
   select m.appointment_id, jsonb_agg(jsonb_build_object('key', m.key, 'type', m.type, 'method', m.method, 'of', m.of_key, 'at', to_char(m.at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"'),
            'on', (m.at at time zone cfg.tz)::date, 'gross', m.gross, 'tax', m.tax,
-           'bill', case when m.billed and m.tax is null and f.total_cents > 0 then jsonb_build_object('total', f.total_cents, 'tax', f.tax_cents) end,
+           'bill', case when m.tax is null and f.total_cents > 0 then jsonb_build_object('total', f.total_cents, 'tax', f.tax_cents) end,
            'currency', m.currency, 'confirmed', m.confirmed) order by m.at, m.key) as list
-    from money m cross join cfg left join first_bill f on f.appointment_id = m.appointment_id group by m.appointment_id
+    from money m cross join cfg left join share f on f.id = m.bill_id group by m.appointment_id
 )
 select coalesce(jsonb_agg(jsonb_build_object(
          'id', a.id, 'on', a.on_day, 'at', to_char(a.starts_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"'), 'status', a.status,
