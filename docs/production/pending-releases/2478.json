@@ -3,7 +3,8 @@
   "runtime": true,
   "migrations": [
     "supabase/migrations/0671_insurance_claims.sql",
-    "supabase/migrations/0672_insurance_open_claims.sql"
+    "supabase/migrations/0672_insurance_open_claims.sql",
+    "supabase/migrations/0673_insurance_claim_keeps_visit_finished.sql"
   ],
   "release_receipt": "01-ops/2478-release-receipt.json",
   "deploy_before_apply": "requires_apply_first",

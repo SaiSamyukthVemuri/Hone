@@ -56,7 +56,7 @@ There is one payment ledger, the visit's own bill. Insurance adds no second one.
 
 ## Claims
 
-A claim keeps a copy of what it was prepared from: client, insurance, approval, chart time, provider numbers. A visit has one open claim for each insurance. Correcting a sent claim closes it and opens the next version; the old one and its reason stay. Sending is recorded, not done: Hone sends nothing.
+A claim keeps a copy of what it was prepared from: client, insurance, approval, chart time, provider numbers. A visit has one open claim for each insurance. Correcting a sent claim closes it and opens the next version; the old one and its reason stay. Sending is recorded, not done: Hone sends nothing. A visit with a claim, open or closed, cannot be set back from finished (0673).
 
 The monthly worksheet is a plain CSV billing worksheet. It is **not** an Office Ally import file, and no screen says it is. An electronic file needs a real clearinghouse agreement and its own checks.
 
@@ -81,4 +81,4 @@ The code side is one new file that fills the types in `clearinghouse/types.ts`. 
 
 Hone is not verified as HIPAA compliant. Use made-up records until HON-85 is settled.
 
-Migrations: `0670`, then `0671` (needs `0620`, `0621` and `0622`), then `0672`. Undo them in the opposite order, with the files in `supabase/rollbacks`. To hide insurance without losing records, turn the rollout off.
+Migrations: `0670`, then `0671` (needs `0620`, `0621` and `0622`), then `0672`, then `0673`. Undo them in the opposite order, with the files in `supabase/rollbacks`. To hide insurance without losing records, turn the rollout off.

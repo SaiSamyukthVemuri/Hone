@@ -47,6 +47,8 @@ const REVERT_MESSAGES: Record<string, string> = {
     "Aftercare has already been emailed to this client for this appointment.",
   blocked_postcare_in_flight:
     "Postcare is currently being sent or its send status is unresolved. Refresh before correcting this appointment outcome.",
+  blocked_insurance_claim:
+    "An insurance claim was prepared for this visit, so its outcome cannot be changed.",
   slot_conflict:
     "That time is now booked by another appointment, so this one cannot be restored.",
   practitioner_inactive:
