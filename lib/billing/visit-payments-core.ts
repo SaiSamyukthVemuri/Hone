@@ -19,7 +19,12 @@ export function parseDollarsToCents(raw: unknown, maxCents = 200_000): number | 
 export type LedgerBill = {
   id: string; totalCents: number; currency: VisitCurrency; referenceFeeCents: number | null; feeAdjustmentReason: string | null; createdAt: string;
   tax?: BillTax | null;
+  opening?: LedgerOpening;
+  // Constraint: no bill is stored yet; the first later payment makes it, so looking changes nothing.
+  unsaved?: true;
 };
+// The recorded part payment a balance bill follows: it counts in the visit's total and in what was paid.
+export type LedgerOpening = { id: string; method: ExternalMethod; amountCents: number; at: string; taxCents: number };
 export type LedgerCard = {
   kind: "card"; id: string; amountCents: number; status: "ready" | "pending_stripe" | "succeeded" | "failed" | string; at: string;
   platformFeeCents: number | null;
@@ -84,7 +89,8 @@ function positionOf(l: VisitLedger, studioLive: boolean): (Omit<VisitBalance, "c
   const testCardRoomCents = Math.max(0, l.bill.totalCents - confirmedCents - pendingCents - cardCents + reducedCents);
   const receivedCardCents = sum(l.cards.filter((c) => c.status === "succeeded" && c.test !== true).map((c) => c.amountCents));
   const owedCents = Math.max(0, l.bill.totalCents - confirmedCents - receivedCardCents + reducedRealCents);
-  return { totalCents: l.bill.totalCents, confirmedCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents };
+  const openingCents = l.bill.opening?.amountCents ?? 0;
+  return { totalCents: l.bill.totalCents + openingCents, confirmedCents: confirmedCents + openingCents, pendingCents, cardCents: liveCardCents, refundedCents, collectableCents, testCardRoomCents, owedCents };
 }
 
 export type VisitPaymentStatus = { kind: "part"; partPaid: PartPaid } | { kind: "not_confirmed" } | { kind: "none" };
@@ -149,6 +155,10 @@ export function historyLines(l: VisitLedger): HistoryLine[] {
       lines.push({ key: `earlier-refund:${e.id}`, label: EARLIER_REFUND_LABEL, amountCents: e.refundAmountCents, direction: "out", at: e.refundedAt ?? e.chargedAt, status: "received", ...test });
     }
   }
+  const opening = l.bill?.opening;
+  if (opening && opening.amountCents > 0) {
+    lines.push({ key: `opening:${opening.id}`, label: methodLabel(opening.method), amountCents: opening.amountCents, direction: "in", at: opening.at, status: "received" });
+  }
   for (const c of l.cards) {
     lines.push({
       key: `card:${c.id}`, label: c.test ? TEST_PAYMENT_LABEL : "Card", test: c.test === true, amountCents: c.amountCents, direction: "in", at: c.at,
@@ -185,6 +195,9 @@ export type CommandNote = { tone: "ok" | "info" | "blocked"; message: string };
 
 const MONEY = (c: number, cur: VisitCurrency | null) => formatMoney(c, cur);
 
+// Constraint: the largest bill ensure_visit_balance_bill (0622) accepts.
+export const MAX_BALANCE_BILL_CENTS = 200000;
+
 export function commandNote(code: string, ctx: { collectableCents?: number; currency?: VisitCurrency | null } = {}): CommandNote {
   const left = typeof ctx.collectableCents === "number" ? ` ${MONEY(ctx.collectableCents, ctx.currency ?? null)} is still collectable.` : "";
   switch (code) {
@@ -214,6 +227,11 @@ export function commandNote(code: string, ctx: { collectableCents?: number; curr
     case "already_cancelled": return { tone: "info", message: "That card payment was already cancelled." };
     case "not_cancellable": return { tone: "blocked", message: "That card payment has already been sent, so it cannot be cancelled. Reload the page to see where it stands." };
     case "card_payment_exists": return { tone: "blocked", message: "This visit already has a card payment, so it cannot be split." };
+    case "no_part_payment": return { tone: "blocked", message: "This visit has no part payment left to collect on. Reload the page." };
+    case "recorded_fee_changed": return { tone: "blocked", message: "This visit's payment records hold different prices, so the balance cannot be worked out. Nothing was collected." };
+    case "balance_changed": return { tone: "blocked", message: "The balance changed while checkout was open. Reload the page, check the amount, and try again." };
+    case "balance_above_limit": return { tone: "blocked", message: `Hone can collect a balance of up to ${MONEY(MAX_BALANCE_BILL_CENTS, ctx.currency ?? null)} on a part paid visit, and this balance is higher. Nothing was collected.` };
+    case "currency_changed": return { tone: "blocked", message: "The first payment was recorded in another currency, so Hone cannot collect the balance on this visit." };
     case "price_missing": return { tone: "blocked", message: "Check the fee for this visit first: it has no price." };
     case "no_bill": return { tone: "blocked", message: "This visit has no bill yet. Reload the page and try again." };
     case "split_payments_off": return { tone: "blocked", message: "Split payments are not switched on for this studio." };
@@ -308,7 +326,7 @@ export const KEEP_CODES = [
   "unavailable", "not_owner", "not_found", "split_payments_off", "invalid_input", "no_bill", "method_unavailable", "reserved_for_pending_transfer", "PY001",
   "exceeds_balance", "PY002", "exceeds_refundable", "exceeds_bill", "confirmed_is_final", "payment_not_refundable", "not_completed", "already_settled",
   "card_attempt_prepared", "not_cancellable", "card_payment_exists", "price_missing", "fee_changed", "payment_mode_mismatch", "review_open", "not_settled", "refund_pending", "over_capacity", "not_failed",
-  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported",
+  "tax_timezone_missing", "tax_unavailable", "tax_reduction_unsupported", "no_part_payment", "balance_changed", "recorded_fee_changed", "currency_changed", "balance_above_limit",
 ] as const;
 export type KnownCommandCode = (typeof SUCCESS_CODES)[number] | (typeof RELEASE_ANY_CODES)[number] | (typeof KEEP_CODES)[number];
 const KNOWN = new Set<string>([...SUCCESS_CODES, ...RELEASE_ANY_CODES, ...KEEP_CODES]);
@@ -326,7 +344,7 @@ function dispositionOfKnown(code: KnownCommandCode, ok: boolean): "release" | "k
     case "payment_not_refundable": case "not_completed": case "already_settled": case "card_attempt_prepared": case "not_cancellable": case "card_payment_exists":
     case "price_missing": case "fee_changed": case "payment_mode_mismatch": case "review_open": case "not_settled": case "refund_pending": case "over_capacity":
     case "not_failed":
-    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported":
+    case "tax_timezone_missing": case "tax_unavailable": case "tax_reduction_unsupported": case "no_part_payment": case "balance_changed": case "recorded_fee_changed": case "currency_changed": case "balance_above_limit":
       return "keep";
     default: { const unlisted: never = code; void unlisted; return "keep"; }
   }
@@ -389,6 +407,8 @@ export type BilledVisitRows = {
   refunds: ReadonlyArray<{ amountCents: number; status: string; kind?: string; uncounted?: boolean; attemptId?: string | null; externalPaymentId?: string | null; reviewed?: RefundReviewMark }>;
   cards?: ReadonlyArray<{ status: string | null; amountCents: number | null; currency: string | null }>;
   reviewOpen?: boolean;
+  // A recorded part payment before this bill; `totalCents` is then the balance after it, and `tax` is the whole visit's.
+  openingCents?: number;
 };
 
 export type BilledRefundAnswer = "refund_needs_review" | "refund_pending" | null;
@@ -431,7 +451,8 @@ export function billedOutstanding(
   const handedBack = bill.refunds.filter((r) => r.status === "succeeded" && r.kind === "price_reduction" && !r.uncounted).reduce((n, r) => n + r.amountCents, 0);
   const owed = bill.totalCents - collected - cardKept + handedBack;
   if (owed <= 0) return { kind: "paid" };
-  return { kind: "owed", outstandingCents: owed, currency: cur, quoteCents: bill.totalCents, cardKeptCents: cardKept, collectedCents: collected };
+  const openingCents = bill.openingCents ?? 0;
+  return { kind: "owed", outstandingCents: owed, currency: cur, quoteCents: bill.totalCents + openingCents, cardKeptCents: cardKept, collectedCents: collected + openingCents };
 }
 
 export const billedUnconfirmedCents = (bill: BilledVisitRows): number =>
@@ -439,7 +460,7 @@ export const billedUnconfirmedCents = (bill: BilledVisitRows): number =>
 
 export function billedPartPaid(bill: BilledVisitRows, owedCents: number): PartPaid | null {
   return partPaid({
-    totalCents: bill.totalCents,
+    totalCents: bill.totalCents + (bill.openingCents ?? 0),
     owedCents,
     returnedCents: bill.refunds.filter((r) => r.status === "succeeded" && r.kind !== "price_reduction" && !r.uncounted).reduce((n, r) => n + r.amountCents, 0),
     unconfirmedCents: billedUnconfirmedCents(bill),

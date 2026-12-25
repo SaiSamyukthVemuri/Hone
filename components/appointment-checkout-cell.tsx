@@ -4,7 +4,7 @@ import { CheckoutButton } from "@/components/checkout-button";
 import { PaymentBadge } from "@/components/payment-badge";
 import type { CardOnFileStatus } from "@/lib/payment-methods/card-on-file";
 import type { AppointmentPaymentState } from "@/lib/billing/appointment-payment-state";
-import { PAYMENT_NOT_CONFIRMED_LABEL, PART_PAID_LABEL, partPaidText, type PartPaid, unconfirmedText } from "@/lib/billing/part-paid";
+import { COLLECT_BALANCE_LABEL, PAYMENT_NOT_CONFIRMED_LABEL, PART_PAID_LABEL, partPaidText, type PartPaid, unconfirmedText } from "@/lib/billing/part-paid";
 import { REFUND_PENDING_LABEL } from "@/lib/billing/visit-money";
 import { REFUND_ACTION_HEADING, REFUND_REVIEW_HEADING } from "@/lib/payments/payment-summary-presenter";
 
@@ -19,6 +19,8 @@ const SETTLED_LABEL: Partial<Record<AppointmentPaymentState, string>> = {
   settled_owing: "Still owes",
   settled_collected_none: "Still owes",
 };
+
+const BALANCE_LEFT: ReadonlySet<AppointmentPaymentState> = new Set(["settled_cash_part", "settled_e_transfer_part", "settled_other_part", "settled_collected_none"]);
 
 type AppointmentCheckoutProps = {
   appointmentId: string;
@@ -98,7 +100,8 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
   const settled = SETTLED_LABEL[paymentState];
   if (settled) {
     const badge = <PaymentBadge testId={`appointment-${paymentState}`} label={settled} />;
-    if (paymentState !== "settled_owing") return badge;
+    const owes = paymentState === "settled_owing";
+    if (!owes && !BALANCE_LEFT.has(paymentState)) return badge;
 
     return (
       <span className="inline-flex flex-wrap items-center gap-2">
@@ -108,6 +111,7 @@ function AppointmentCheckoutOutcome({ appointmentId, status, paymentState, butto
           status={status}
           className={buttonClassName}
           variant="compact"
+          label={owes ? undefined : COLLECT_BALANCE_LABEL}
         />
       </span>
     );

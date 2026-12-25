@@ -51,6 +51,8 @@ type Props = {
   defaultAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   onRecorded?: () => void | Promise<void>;
+  // The button that collects a balance, given outside checkout. Without it, a part payment here cannot take the rest.
+  collectBalance?: ReactNode;
 };
 
 export function AppointmentSettlementControls({
@@ -78,6 +80,7 @@ export function AppointmentSettlementControls({
   defaultAmountCents = null,
   saleTax = null,
   onRecorded,
+  collectBalance = null,
 }: Props) {
   const router = useRouter();
   const [pending, startTransition] = useTransition();
@@ -133,7 +136,9 @@ export function AppointmentSettlementControls({
         {part && <p data-testid="settled-part-paid" className="mt-1 font-medium tabular-nums">{partPaidText(part)}</p>}
         {payment?.kind === "nothing_paid" && <p className="mt-1 font-medium tabular-nums">{balanceOwingText(payment.totalCents)}</p>}
         {taxText && <p data-testid="settled-fee-tax" className="mt-1">{taxText}</p>}
-        {(part || payment?.kind === "nothing_paid") && <p data-testid="settled-no-second-payment" className="mt-1">{NO_SECOND_PAYMENT_NOTE}</p>}
+        {(part || payment?.kind === "nothing_paid") && (collectBalance && isOwner
+          ? <div className="mt-2">{collectBalance}</div>
+          : <p data-testid="settled-no-second-payment" className="mt-1">{NO_SECOND_PAYMENT_NOTE}</p>)}
         <p className="mt-1 text-neutral-500 dark:text-neutral-400">
           Recorded by the studio, not verified by Hone.
           {isOwner

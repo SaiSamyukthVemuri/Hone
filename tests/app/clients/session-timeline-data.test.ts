@@ -110,10 +110,23 @@ describe("treatment timeline attachment metadata", () => {
       payment_charge_attempts: [card],
       appointment_settlements: [{ ...payment, superseded_at: null }],
       visit_external_payments: [{ ...payment, id: id(9), state: "confirmed" }],
+      visit_bills: [{ appointment_id: appointmentId, opening_settlement_id: null }],
     });
     const result = await loadTimelineAttachments({ ...scope, viewerRole: "owner" });
     expect(result.photos).toBeNull();
     expect(result.payments?.cards?.has(sessionId)).toBe(true);
     expect(result.payments?.visits).toBeNull();
+  });
+
+  it("shows a part payment and the balance collected after it, when the bill names that payment", async () => {
+    const payment = { id: id(8), appointment_id: appointmentId, method: "paid_cash", amount_cents: 2500, currency: "cad" };
+    respond({
+      treatment_images: [], payment_charge_attempts: [],
+      appointment_settlements: [{ ...payment, superseded_at: null }],
+      visit_external_payments: [{ ...payment, id: id(9), amount_cents: 3000, state: "confirmed" }],
+      visit_bills: [{ appointment_id: appointmentId, opening_settlement_id: id(8) }],
+    });
+    const result = await loadTimelineAttachments({ ...scope, viewerRole: "owner" });
+    expect(result.payments?.visits?.get(appointmentId)?.map((p) => [p.id, p.amount?.cents])).toEqual([[id(8), 2500], [id(9), 3000]]);
   });
 });

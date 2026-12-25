@@ -541,3 +541,69 @@ describe("rollout off: a not-sent card attempt is not charged, a sent one is sti
     expect(S.executeCalls).toBe(1);
   });
 });
+
+describe("the balance of a part payment, with split payments off", () => {
+  const balance = () => ({ bill: { id: "", unsaved: true, totalCents: 6300, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x", opening: { id: "st1", method: "paid_cash", amountCents: 5000, at: "x", taxCents: 0 } }, cards: [], externals: [], refunds: [] });
+  const results = (byName: Record<string, string>) => { Object.defineProperty(S.command, "result", { get: () => byName[S.commandCalls.at(-1)![0]], configurable: true }); };
+  const cash = (over: Record<string, string> = {}) => recordExternalPaymentAction(form({ appointment_id: APPT, method: "paid_cash", amount_dollars: "63.00", submission_id: SUB, balance_cents: "6300", ...over }));
+  const cardPay = () => prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "63.00", submission_id: SUB, expected_currency: "cad", balance_cents: "6300" }));
+  beforeEach(() => { S.enabled = false; S.ledger = balance(); });
+
+  it("opens with the balance and creates nothing", async () => {
+    const out = await getSplitStateAction(APPT);
+    expect(out).toMatchObject({ enabled: false, state: { balance: { totalCents: 11300, owedCents: 6300 } } });
+    expect(S.commandCalls).toEqual([]);
+  });
+  it("makes the balance bill for the amount shown, then records the payment on it", async () => {
+    results({ ensure_visit_balance_bill: "created", record_visit_external_payment: "recorded" });
+    expect(await cash()).toMatchObject({ ok: true, code: "recorded" });
+    expect(S.commandCalls.map((c) => c[0])).toEqual(["ensure_visit_balance_bill", "record_visit_external_payment"]);
+    expect(S.commandCalls[0][1]).toEqual({ p_studio_id: "11111111-1111-4111-8111-111111111111", p_appointment_id: APPT, p_expected_cents: 6300, p_livemode: false });
+  });
+  it("records nothing when the balance is no longer what was shown", async () => {
+    results({ ensure_visit_balance_bill: "balance_changed" });
+    const out = await cash();
+    expect(out).toMatchObject({ ok: false, code: "balance_changed" });
+    expect(out.note.message).toMatch(/^The balance changed while checkout was open/);
+    expect(S.commandCalls).toHaveLength(1);
+    expect(await cardPay()).toMatchObject({ ok: false, code: "balance_changed" });
+    expect(S.inserts).toEqual([]);
+    expect((await cash({ balance_cents: "63.00" })).code).toBe("invalid_input");
+  });
+  it("says that a balance above 2,000.00 is too high, by cash and by card, and asks the database for nothing", async () => {
+    S.ledger = { ...balance(), bill: { ...balance().bill, totalCents: 200001 } };
+    results({ ensure_visit_balance_bill: "created", record_visit_external_payment: "recorded" });
+    for (const seen of ["200001", "1250000"]) {
+      const byCash = await cash({ balance_cents: seen, amount_dollars: "50.00" });
+      expect(byCash).toMatchObject({ ok: false, code: "balance_above_limit" });
+      expect(byCash.note.message).toContain("up to $2000.00");
+    }
+    expect(await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "50.00", submission_id: SUB, expected_currency: "cad", balance_cents: "200001" }))).toMatchObject({ ok: false, code: "balance_above_limit" });
+    expect(S.commandCalls).toEqual([]);
+    expect(S.inserts).toEqual([]);
+    expect(await cash({ balance_cents: "200000", amount_dollars: "50.00" })).toMatchObject({ ok: true, code: "recorded" });
+  });
+  it("makes no bill for a payment above the balance, or for a card request that names no balance", async () => {
+    results({ ensure_visit_balance_bill: "created", record_visit_external_payment: "recorded" });
+    expect((await cash({ amount_dollars: "63.01" })).code).toBe("exceeds_balance");
+    expect(await prepareSplitCardPaymentAction(form({ appointment_id: APPT, amount_dollars: "63.00", submission_id: SUB, expected_currency: "cad" }))).toMatchObject({ ok: false, code: "no_bill" });
+    expect(S.commandCalls).toEqual([]);
+    expect(S.inserts).toEqual([]);
+  });
+  it("a card is prepared against the balance bill, then charged, with the switch still off", async () => {
+    results({ ensure_visit_balance_bill: "exists" });
+    expect(await cardPay()).toMatchObject({ ok: true, amountCents: 6300 });
+    expect(S.commandCalls.map((c) => c[0])).toEqual(["ensure_visit_balance_bill"]);
+    expect(S.inserts).toHaveLength(1);
+    S.prior = { id: PAY, status: "ready", currency: "cad" };
+    expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "succeeded" });
+    expect(S.executeCalls).toBe(1);
+  });
+  it("an ordinary bill in the same studio is still refused", async () => {
+    S.ledger = { bill: { id: "b", totalCents: 6300, currency: "cad", referenceFeeCents: null, feeAdjustmentReason: null, createdAt: "x" }, cards: [], externals: [], refunds: [] };
+    expect(await cardPay()).toMatchObject({ ok: false, code: "split_payments_off" });
+    S.prior = { id: PAY, status: "ready", currency: "cad" };
+    expect(await runSplitCardPaymentAction(form({ appointment_id: APPT, attempt_id: PAY }))).toMatchObject({ outcome: "failed" });
+    expect(S.executeCalls).toBe(0);
+  });
+});

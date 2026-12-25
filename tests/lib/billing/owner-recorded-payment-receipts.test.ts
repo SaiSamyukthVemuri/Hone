@@ -280,8 +280,18 @@ describe("owner list of recorded payment originals", () => {
   });
 
   it("fails closed when the two sources claim the same visit", async () => {
-    respond({ appointment_settlements: [settledPayment], visit_external_payments: [splitPayment] });
+    const both = { appointment_settlements: [settledPayment], visit_external_payments: [splitPayment] };
+    respond({ ...both, visit_bills: [{ appointment_id: settledPayment.appointment_id, opening_settlement_id: null }] });
     await expect(loadOwnerRecordedPaymentReceipts(recent)).resolves.toEqual({ ok: false, reason: "not_viewable" });
+  });
+
+  it("lists a part payment and the payment on its balance bill", async () => {
+    respond({
+      appointment_settlements: [settledPayment], visit_external_payments: [splitPayment],
+      visit_bills: [{ appointment_id: settledPayment.appointment_id, opening_settlement_id: settledPayment.id }],
+    });
+    const result = await loadOwnerRecordedPaymentReceipts(recent);
+    expect(result.ok && result.rows.map((row) => row.source).sort()).toEqual(["settlement", "visit_external_payment"]);
   });
 
   it("paginates all rows and checks exact local dates across the clocks changing", async () => {

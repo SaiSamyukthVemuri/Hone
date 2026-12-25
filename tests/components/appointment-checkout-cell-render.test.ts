@@ -1,3 +1,4 @@
+import { settlementCoverage } from "@/lib/billing/settlement-coverage";
 import { describe, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 import { readFileSync } from "node:fs";
@@ -59,17 +60,17 @@ describe("attested outcomes that are SETTLED offer no Checkout", () => {
     expect(html).not.toMatch(/success|emerald/);
   });
 });
-describe("a collected outcome of $0 reads unpaid and offers no Checkout (Codex P2)", () => {
-  it("settlementDisplayState -> the row shows Still owes and NO Checkout", async () => {
+describe("a collected outcome of $0 reads unpaid and offers to collect the balance (0622)", () => {
+  it("settlementDisplayState -> the row shows Still owes and Collect balance", async () => {
     const { settlementDisplayState } = await import("@/lib/billing/appointment-payment-state");
     const state = settlementDisplayState({ method: "paid_cash", amountCents: 0, quotedAmountCents: 10000 });
     const html = render(state);
     expect(html).toContain("Still owes");
     expect(html).not.toContain("Paid");
-    expect(hasCheckout(html)).toBe(false);
+    expect(html).toContain("Collect balance");
   });
 });
-describe("PARITY with 0187: Checkout is offered only for methods OUTSIDE appointment_has_blocking_settlement", () => {
+describe("PARITY with 0187 and 0622: Checkout is offered only for methods OUTSIDE appointment_has_blocking_settlement, or for a balance that gets its own bill", () => {
   const sql = readFileSync(
     path.resolve(__dirname, "../../supabase/migrations/0187_appointment_settlement.sql"),
     "utf8",
@@ -81,7 +82,7 @@ describe("PARITY with 0187: Checkout is offered only for methods OUTSIDE appoint
     expect(blocking.length).toBeGreaterThanOrEqual(4);
     expect(blocking).not.toContain("still_owes");
   });
-  it("every settlement method, at every amount against a quote, renders Checkout only if it is not blocking", async () => {
+  it("every settlement method, at every amount against a quote, renders Checkout only if it is not blocking or a balance is left", async () => {
     const { SETTLEMENT_STATE_BY_METHOD, settlementDisplayState } = await import(
       "@/lib/billing/appointment-payment-state"
     );
@@ -91,9 +92,11 @@ describe("PARITY with 0187: Checkout is offered only for methods OUTSIDE appoint
       for (const quotedAmountCents of [null, 10000]) {
         for (const amountCents of [0, 1, 9999, 10000, 12000]) {
           const state = settlementDisplayState({ method, amountCents, quotedAmountCents });
+          const balanceLeft = settlementCoverage(method, amountCents, quotedAmountCents).kind === "part";
+          if (balanceLeft) expect(render(state)).toContain("Collect balance");
           if (hasCheckout(render(state))) {
             expect(
-              blocking.includes(method),
+              blocking.includes(method) && !balanceLeft,
               `${method} (${amountCents}/${quotedAmountCents}) -> ${state} offers Checkout but 0187 blocks it`,
             ).toBe(false);
           }
@@ -101,10 +104,10 @@ describe("PARITY with 0187: Checkout is offered only for methods OUTSIDE appoint
       }
     }
   });
-  it("and a blocking method never reaches a Checkout-offering state (negative control: still_owes does)", async () => {
+  it("and a blocking method paid in full never reaches a Checkout-offering state (negative control: still_owes does)", async () => {
     const { settlementDisplayState } = await import("@/lib/billing/appointment-payment-state");
     expect(hasCheckout(render(settlementDisplayState({ method: "still_owes", amountCents: 0, quotedAmountCents: 10000 })))).toBe(true);
-    expect(hasCheckout(render(settlementDisplayState({ method: "paid_cash", amountCents: 0, quotedAmountCents: 10000 })))).toBe(false);
+    expect(hasCheckout(render(settlementDisplayState({ method: "paid_cash", amountCents: 10000, quotedAmountCents: 10000 })))).toBe(false);
   });
 });
 describe("still_owes states BOTH facts: unpaid, and still collectable", () => {
@@ -202,12 +205,12 @@ describe("HON-45: a part payment is never badged as the visit paid", () => {
     ["settled_cash_part", "Part paid \u00b7 cash"],
     ["settled_e_transfer_part", "Part paid \u00b7 e-transfer"],
     ["settled_other_part", "Part paid \u00b7 other"],
-  ])("%s renders %s, neutral, with no Checkout", (state, label) => {
+  ])("%s renders %s, neutral, and offers to collect the balance", (state, label) => {
     const html = render(state);
     expect(html).toContain(`appointment-${state}`);
     expect(html).toContain(label);
     expect(html).not.toMatch(/>\s*Paid/);
-    expect(hasCheckout(html)).toBe(false);
+    expect(html).toContain("Collect balance");
     expect(html).toContain("bg-status-neutral-surface");
     expect(html).not.toMatch(/success|emerald/);
   });

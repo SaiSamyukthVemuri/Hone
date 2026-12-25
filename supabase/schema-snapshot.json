@@ -1,9 +1,9 @@
 {
   "generated_by": "npm run schema:snapshot -- --write",
   "migrations": {
-    "count": 408,
-    "last": "0607_terms_notice.sql",
-    "sha256": "692326b7cd69641e7ddbf58d90ba40e39a595af49810897d451701494276ead3"
+    "count": 409,
+    "last": "0622_part_paid_balance.sql",
+    "sha256": "f65a60ad57956a3eba4d2a701c411c156ab45edef0e1677c997fe3ad3d913294"
   },
   "public": {
     "tables": [
@@ -515,6 +515,7 @@
       "enqueue_calendar_outbound",
       "enqueue_calendar_outbound_on_delete",
       "ensure_unspecified_machine",
+      "ensure_visit_balance_bill",
       "ensure_visit_bill",
       "erase_waitlist_decline_answers",
       "expire_hone_checkout",
@@ -1163,10 +1164,12 @@
       "visit_bill_reduction_tax",
       "visit_bill_supersede",
       "visit_bills_guard",
+      "visit_bills_opening_guard",
       "visit_card_money_elsewhere",
       "visit_external_payments_guard",
       "visit_payment_position",
       "visit_payment_refusal",
+      "visit_takes_bill_payments",
       "void_visit_external_payment",
       "waitlist_admission_round_consumed",
       "waitlist_answer_erase_by",

@@ -24,7 +24,7 @@ export type ReceiptSnapshot = {
   feeCents: number | null;
   paidAt: string;
   taxScope: "payment" | "visit_bill";
-  bill: { id: string; totalCents: number } | null;
+  bill: { id: string; totalCents: number; balance?: true } | null;
   subtotalCents: number | null;
   taxCents: number | null;
   taxDate: string | null;
@@ -97,7 +97,7 @@ export function parseReceiptSnapshot(raw: unknown): ReceiptSnapshot | null {
     feeCents: cents(r.fee_cents) ? r.fee_cents : null,
     paidAt,
     taxScope: r.tax_scope === "visit_bill" ? "visit_bill" : "payment",
-    bill: bill && text(bill.id) && cents(bill.total_cents) ? { id: bill.id as string, totalCents: bill.total_cents as number } : null,
+    bill: bill && text(bill.id) && cents(bill.total_cents) ? { id: bill.id as string, totalCents: bill.total_cents as number, ...(cents(bill.earlier_paid_cents) && bill.earlier_paid_cents > 0 ? { balance: true as const } : {}) } : null,
     subtotalCents: cents(r.subtotal_cents) ? r.subtotal_cents : null,
     taxCents,
     taxDate: text(r.tax_date),
