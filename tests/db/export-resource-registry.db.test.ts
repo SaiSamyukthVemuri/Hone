@@ -95,7 +95,8 @@ describe("the customer-resource universe is exactly what the rule says", () => {
     );
     const names = present.rows.map((r: { nspname: string }) => r.nspname);
     const unaccounted = names.filter(
-      (n: string) => n !== CUSTOMER_RESOURCE_SCHEMA && !(n in NON_CUSTOMER_SCHEMAS),
+      // The private card schema is held to one unlogged, unreachable table by its own check above.
+      (n: string) => n !== CUSTOMER_RESOURCE_SCHEMA && n !== "booking_card_internal" && !(n in NON_CUSTOMER_SCHEMAS),
     );
     expect(unaccounted, "a schema exists that the universe rule does not name").toEqual([]);
   });
@@ -642,10 +643,13 @@ describe("what is excluded, and on what grounds", () => {
     }
     expect(counts).toEqual({
       security: 8,
-      platform: 26,
+      platform: 30, // Kappa adds hone_studio_accounts, hone_studio_drafts, hone_studio_messages and hone_terms_notice_choices
       derived: 15, // composed: #2313 adds payment_receipt_counters (derived)
       deliberate_privacy: 3,
     });
+    for (const r of ["hone_studio_accounts", "hone_studio_drafts", "hone_studio_messages", "hone_terms_notice_choices"]) {
+      expect(EXPORT_RESOURCE_REGISTRY[r], r).toMatchObject({ kind: "excluded", category: "platform" });
+    }
     const securityResources = Object.entries(EXPORT_RESOURCE_REGISTRY)
       .filter(([, d]) => d.kind === "excluded" && d.category === "security")
       .map(([resource]) => resource)

@@ -53,6 +53,7 @@ beforeAll(async () => {
   const { sessionId, blockId } = await seedSession(studio);
   const account = `acct_${studioId.slice(0, 8)}`;
   await adminQuery("insert into public.client_pricing(studio_id,client_id,service_name,price_cents) values ($1,$2,'Synthetic service',12345)", [studioId, clientId]);
+  await adminQuery("insert into public.studio_payment_settings(studio_id,stripe_account_id,stripe_account_status,stripe_charges_enabled,stripe_payouts_enabled,stripe_livemode) values ($1,$2,'enabled',true,true,false)", [studioId, account]);
   await adminQuery("insert into public.client_stripe_customers(client_id,studio_id,stripe_account_id,stripe_livemode,stripe_customer_id) values ($1,$2,$3,false,'cus_x')", [clientId, studioId, account]);
   await adminQuery("insert into public.client_payment_methods(studio_id,client_id,stripe_account_id,stripe_customer_id,stripe_payment_method_id,stripe_setup_intent_id,brand,last4,exp_month,exp_year) values ($1,$2,$3,'cus_x','pm_x','seti_x','visa','4242',12,2030)", [studioId, clientId, account]);
   await adminQuery("insert into public.appointments(studio_id,client_id,practitioner_id,starts_at,ends_at,duration_minutes,buffer_minutes_snapshot,blocked_ends_at) values ($1,$2,$3,now()+interval '2 days',now()+interval '2 days 1 hour',60,0,now()+interval '2 days 1 hour')", [studioId, clientId, practitionerId]);
