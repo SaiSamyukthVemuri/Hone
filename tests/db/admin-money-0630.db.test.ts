@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { readFileSync } from "node:fs";
 import { afterAll, describe, expect, it } from "vitest";
+import { ADMIN_MIGRATIONS, EMPTY_ADMIN_RECORDS, migrationText } from "./helpers/admin-migrations";
 import { adminQuery, adminTx, asRole, closePool, seedStudio, verifyAuthUser, type UserQuery } from "./helpers/harness";
 
 afterAll(closePool);
@@ -162,28 +162,25 @@ describe("0631: the sample", () => {
 });
 
 describe("0630 and 0631: the way back", () => {
-  const text = (path: string) => readFileSync(path, "utf8").replace(/^(begin|commit);$/gm, "");
-  const UP = ["supabase/migrations/0630_admin_money_and_periods.sql", "supabase/migrations/0631_admin_sample_rows.sql"].map(text);
-  const DOWN = ["supabase/rollbacks/0631_admin_sample_rows.down.sql", "supabase/rollbacks/0630_admin_money_and_periods.down.sql"].map(text);
+  const UP = ["0630", "0631"].map((n) => migrationText("migrations", n));
+  const DOWN = ["0631", "0630"].map((n) => migrationText("rollbacks", n));
+  const LATER = ADMIN_MIGRATIONS.slice(2).toReversed().map((n) => migrationText("rollbacks", n));
   const state = async (q: UserQuery) => ({
     commands: (await q("select oid::regprocedure::text as name, md5(pg_get_functiondef(oid)) as body, proacl::text as grants from pg_proc where pronamespace='public'::regnamespace and prokind='f' order by 1")).rows,
     relations: (await q("select relname, relacl::text as grants, relrowsecurity from pg_class where relnamespace='public'::regnamespace order by 1")).rows,
     columns: (await q("select table_name, column_name, data_type, is_nullable, column_default from information_schema.columns where table_schema='public' order by 1,2")).rows,
-    rules: (await q("select conrelid::regclass::text as t, conname, pg_get_constraintdef(oid) as rule from pg_constraint where connamespace='public'::regnamespace and conname <> 'hone_sample_rows_kind_check' order by 1,2")).rows,
+    rules: (await q("select conrelid::regclass::text as t, conname, pg_get_constraintdef(oid) as rule from pg_constraint where connamespace='public'::regnamespace order by 1,2")).rows,
     triggers: (await q("select tgrelid::regclass::text as t, tgname, pg_get_triggerdef(oid) as def from pg_trigger where not tgisinternal order by 1,2")).rows,
   });
-  // Constraint: 0632 widens that one rule and adds one command. Its own test covers both, so they stay out here.
   const run = async (q: UserQuery, files: string[]) => { for (const sql of files) await q(sql); };
-  const NEW = /hone_(money|subscription_changes|invoice_tax_reviews|tax_registration_reviews|sample(?!_state)|business|invoices_without_tax)/;
+  const NEW = /hone_(money|subscription_changes|invoice_tax_reviews|tax_registration_reviews|sample|business|invoices_without_tax)/;
 
   it("removes only the new objects, and up again gives the same, twice", async () => {
     const undone = new Error("undone");
     await expect(adminTx(async (q) => {
-      for (const table of ["hone_invoice_tax_reviews", "hone_tax_registration_reviews", "hone_subscription_changes"]) {
-        await q("alter table public." + table + " disable trigger user");
-        await q("delete from public." + table + " where true");
-        await q("alter table public." + table + " enable trigger user");
-      }
+      await q(EMPTY_ADMIN_RECORDS);
+      // The later files replace a command of 0630, so they go back first, as they would on a real database.
+      await run(q, LATER);
       const before = await state(q);
       await run(q, DOWN);
       const down = await state(q);
