@@ -53,7 +53,7 @@ async function visit(s: Studio, day: string, status = "confirmed", minutes: numb
   }
   return id;
 }
-const aCase = async (s: Studio, x: object = {}, client = s.client) => { const id = randomUUID(); const r = await save(s.ownerUser, s, "case", id, null, { client_id: client, payer_id: s.payer, details: { member_id: "M1" }, ...x }); expect(r.result).toBe("saved"); return id; };
+const aCase = async (s: Studio, x: object = {}, client = s.client) => { const id = randomUUID(); const r = await save(s.ownerUser, s, "case", id, null, { client_id: client, payer_id: s.payer, starts_on: on(-60), details: { member_id: "M1" }, ...x }); expect(r.result).toBe("saved"); return id; };
 const anApproval = async (s: Studio, caseId: string, x: object = {}) => { const id = randomUUID(); expect((await save(s.ownerUser, s, "authorization", id, null, { case_id: caseId, approved: 3, ...x })).result).toBe("saved"); return id; };
 const facts = async (s: Studio, visitId?: string, u = s.ownerUser): Promise<VisitFact[]> => (await asUser(u, (q) => q(`select public.insurance_visit_facts($1,$2,$3,null,$4) as f`, [s.id, on(-400), on(400), visitId ?? null]))).rows[0].f as VisitFact[];
 const setVisit = async (s: Studio, v: string, revision: number | null, data: object, u = s.ownerUser) => (await asUser(u, (q) => q(`select * from public.insurance_set_visit($1,$2,$3,$4::jsonb)`, [s.id, v, revision, JSON.stringify(data)]))).rows[0] as { result: string; revision: number };
@@ -122,12 +122,42 @@ describe("0670: who can see and change it", () => {
 describe("0670: saving", () => {
   it("refuses an older version, repeats safely and keeps every version", async () => {
     const id = await aCase(s, { copay_minor: 3000 });
-    expect((await save(s.ownerUser, s, "case", id, null, { client_id: s.client, payer_id: s.payer })).revision).toBe(1);
+    const same = { client_id: s.client, payer_id: s.payer, starts_on: on(-60), details: { member_id: "M1" }, copay_minor: 3000 };
+    expect(await save(s.ownerUser, s, "case", id, null, same)).toMatchObject({ result: "saved", revision: 1 });
     expect((await save(s.ownerUser, s, "case", id, 1, { payer_id: s.payer, copay_minor: 4000, details: { member_id: "M2" } })).revision).toBe(2);
     expect((await save(s.ownerUser, s, "case", id, 1, { payer_id: s.payer, copay_minor: 5000 })).result).toBe("changed");
     const h = (await asUser(s.ownerUser, (q) => q(`select revision, snapshot->>'copay_minor' as copay, actor_id from public.insurance_history where subject_id = $1 order by id`, [id]))).rows;
+    expect((await save(s.ownerUser, s, "case", id, null, same)).result).toBe("changed");
     expect(h).toEqual([{ revision: 1, copay: "3000", actor_id: s.owner }, { revision: 2, copay: "4000", actor_id: s.owner }]);
     await expect(adminQuery(`update public.insurance_history set action = 'opened' where subject_id = $1`, [id])).rejects.toThrow(/history/);
+  });
+  it("keeps a correction sent again after a lost answer", async () => {
+    const id = await aCase(s);
+    expect(await save(s.ownerUser, s, "case", id, null, { client_id: s.client, payer_id: s.payer, starts_on: on(-60), details: { member_id: "M9" } })).toMatchObject({ result: "saved", revision: 2 });
+    const r = randomUUID(), said = { result: "verified", details: { source: "Phone" }, checked_at: new Date(Date.now() - 60_000).toISOString() };
+    const a = await check(s, id, said, r), b = await check(s, id, { ...said, result: "inactive" }, r);
+    expect(b.result).toBe("saved"); expect(b.id).not.toBe(a.id);
+    const v = await visit(s, on(1)); await setVisit(s, v, null, { coverage: "insurance", case_id: id });
+    expect((await facts(s, v))[0].check?.result).toBe("inactive");
+  });
+  it("writes one line of history for each real change, and none for a proposal that was not stored", async () => {
+    const x = await studio(); await aCase(x); const v = await visit(x, on(-3), "completed", 60);
+    const c2 = await aCase(x, { rank: "secondary" }); await aCase(x, { rank: "secondary" }); await anApproval(x, c2);
+    expect((await settings(x, {}, 1)).revision).toBe(1);
+    expect((await settings(x, { check_every_days: 10 }, 1)).revision).toBe(2);
+    const lines = async (subject: string, id: string) => (await asUser(x.ownerUser, (q) => q(`select action, revision from public.insurance_history where subject = $1 and subject_id = $2 order by id`, [subject, id]))).rows;
+    expect(await lines("insurance_visits", v)).toEqual([{ action: "added", revision: 1 }]);
+    expect(await lines("insurance_settings", x.id)).toEqual([{ action: "added", revision: 1 }, { action: "changed", revision: 2 }]);
+  });
+  it("lets a mistaken replacement be archived and made again, and keeps an amount in the currency it was written in", async () => {
+    const x = await studio(); const first = await aCase(x, { copay_minor: 3000 });
+    const replace = async (id: string) => (await save(x.ownerUser, x, "case", id, null, { client_id: x.client, payer_id: x.payer, starts_on: on(-5), replaces_id: first, details: { member_id: "N" } })).result;
+    const wrong = randomUUID();
+    expect(await replace(wrong)).toBe("saved"); expect(await replace(randomUUID())).toBe("invalid");
+    expect((await save(x.ownerUser, x, "case", wrong, 1, { payer_id: x.payer, starts_on: on(-5), archived: true })).result).toBe("saved");
+    expect(await replace(randomUUID())).toBe("saved");
+    await raw(`update public.studio_payment_jurisdictions set payment_country = 'CA', payment_currency = 'cad' where studio_id = $1`, [x.id]);
+    expect((await asUser(x.ownerUser, (q) => q(`select amounts_in, copay_minor from public.insurance_cases where id = $1`, [first]))).rows).toEqual([{ amounts_in: "usd", copay_minor: 3000 }]);
   });
   it.each([
     ["an unknown detail", { details: { ssn: "1" } }], ["a diagnosis nobody recorded", { diagnoses: [{ code: "L68.0" }] }], ["an end before the start", { starts_on: "2026-05-01", ends_on: "2026-04-01" }],
@@ -158,11 +188,11 @@ describe("0670: which insurance a visit used", () => {
     expect(kept).toEqual([{ ends_on: null }]);
   });
   it("counts each visit once, frees a cancelled one, follows a moved one and flags the visit past the limit", async () => {
-    const x = await studio(); const c = await aCase(x); const a = await anApproval(x, c, { approved: 3, used_before: 1, ends_on: on(100) });
+    const x = await studio(); const c = await aCase(x); const a = await anApproval(x, c, { approved: 3, used_before: 1, starts_on: on(-30), ends_on: on(100) });
     await check(x, c, { result: "verified", treatment: "covered", details: { source: "Phone" } });
     const v1 = await visit(x, on(-1), "completed", 60), v2 = await visit(x, on(5)), v3 = await visit(x, on(6));
     const at = async (v: string) => (await facts(x, v))[0];
-    expect((await at(v3)).approval).toMatchObject({ id: a, used: 2, booked: 2, before: 3 });
+    expect((await at(v3)).approval).toMatchObject({ id: a, used: 2, booked: 2, before: 3, own: 1 });
     expect(visitStatus({ ...(await at(v3)), approval: { ...(await at(v3)).approval!, letter: true } })).toMatchObject({ word: "Check", why: "The approved visits are used up." });
     expect((await setVisit(x, v1, null, { coverage: "insurance", case_id: c, authorization_id: a })).result).toBe("saved");
     expect((await at(v3)).approval).toMatchObject({ used: 2, booked: 2 });
@@ -173,10 +203,61 @@ describe("0670: which insurance a visit used", () => {
     expect((await setVisit(x, v3, null, { coverage: "self_pay" })).result).toBe("saved");
     expect((await at(v1)).approval).toMatchObject({ used: 2, booked: 0 });
   });
+  it("never claims visits from before the insurance was recorded, unless a start date says so", async () => {
+    const x = await studio(); const old = await visit(x, on(-10), "completed", 60);
+    const c = await aCase(x, { starts_on: "" }); await anApproval(x, c, { approved: 10 });
+    expect((await facts(x, old))[0].coverage).toBe("none");
+    expect((await asUser(x.ownerUser, (q) => q(`select 1 from public.insurance_visits where appointment_id = $1`, [old]))).rows).toHaveLength(0);
+    expect((await save(x.ownerUser, x, "case", c, 1, { payer_id: x.payer, starts_on: on(-20), details: { member_id: "M1" } })).result).toBe("saved");
+    expect((await facts(x, old))[0].case?.id).toBe(c);
+  });
+  it("counts finished visits when the approval letter arrives later, and when its dates are corrected", async () => {
+    const x = await studio(); const c = await aCase(x);
+    const done = [await visit(x, on(-9), "completed", 60), await visit(x, on(-8), "completed", 60), await visit(x, on(-7), "completed", 60)], alone = await visit(x, on(-6), "completed", 60);
+    expect((await setVisit(x, alone, null, { coverage: "insurance", case_id: c })).result).toBe("saved");
+    const a = await anApproval(x, c, { approved: 10, starts_on: on(-8) });
+    expect((await facts(x, done[1]))[0].approval).toMatchObject({ id: a, used: 2 });
+    expect((await facts(x, done[0]))[0].approval).toBeNull();
+    expect((await facts(x, alone))[0].approval).toBeNull();
+    expect((await save(x.ownerUser, x, "authorization", a, 1, { approved: 10, starts_on: on(-9) })).result).toBe("saved");
+    expect((await facts(x, done[0]))[0].approval).toMatchObject({ id: a, used: 3 });
+    expect((await save(x.ownerUser, x, "authorization", a, 2, { approved: 10, starts_on: on(-7) })).result).toBe("saved");
+    expect((await facts(x, done[2]))[0].approval).toMatchObject({ id: a, used: 1 });
+  });
+  it("moves visits finished since the new cover began to it, but not one somebody chose for", async () => {
+    const x = await studio(); const first = await aCase(x);
+    const before = await visit(x, on(-20), "completed", 60), since = await visit(x, on(-2), "completed", 60), said = await visit(x, on(-3), "completed", 60);
+    await aCase(x, { rank: "secondary", starts_on: on(-60) });
+    expect((await setVisit(x, said, 1, { coverage: "insurance", case_id: first })).result).toBe("saved");
+    const second = randomUUID();
+    expect((await save(x.ownerUser, x, "case", second, null, { client_id: x.client, payer_id: x.payer, starts_on: on(-5), replaces_id: first, details: { member_id: "NEW" } })).result).toBe("saved");
+    expect([(await facts(x, before))[0].case?.id, (await facts(x, since))[0].case?.id, (await facts(x, said))[0].case?.id]).toEqual([first, second, first]);
+  });
+  it("judges a finished visit by the answer of its day", async () => {
+    const x = await studio(); const c = await aCase(x); const v = await visit(x, on(-20), "completed", 60), next = await visit(x, on(2));
+    const at = (n: number) => new Date(Date.now() + n * DAY).toISOString();
+    await check(x, c, { result: "verified", treatment: "covered", details: { source: "Phone" }, checked_at: at(-25) });
+    await check(x, c, { result: "inactive", checked_at: at(-1) });
+    expect(visitStatus((await facts(x, v))[0]).word).toBe("Verified");
+    expect(visitStatus((await facts(x, next))[0]).word).toBe("Check");
+  });
+  it("follows a visit moved twice, and one linked to the client's own record later", async () => {
+    const x = await studio(); await aCase(x); const [a, b, c] = [await visit(x, on(4)), await visit(x, on(5)), await visit(x, on(6))];
+    await raw(`update public.appointments set rescheduled_from_appointment_id = $1 where id = $2`, [a, b]);
+    await raw(`update public.appointments set rescheduled_from_appointment_id = $1 where id = $2`, [b, c]);
+    expect((await setVisit(x, a, null, { coverage: "self_pay" })).result).toBe("saved");
+    expect((await facts(x, c))[0].coverage).toBe("self_pay");
+    const theirs = await aCase(x, {}, x.other);
+    await raw(`update public.appointments set client_id = $1 where id = $2`, [x.other, a]);
+    expect((await setVisit(x, a, null, { coverage: "insurance", case_id: theirs })).result).toBe("saved");
+    expect((await facts(x, a))[0].case?.id).toBe(theirs);
+  });
   it("counts charted minutes for an approval in minutes", async () => {
-    const x = await studio(); const c = await aCase(x); await anApproval(x, c, { unit: "minutes", approved: 600 });
+    const x = await studio(); const c = await aCase(x); await anApproval(x, c, { unit: "minutes", approved: 600, starts_on: on(-30) });
     const v = await visit(x, on(-2), "completed", 45); await visit(x, on(2));
     expect((await facts(x, v))[0].approval).toMatchObject({ used: 45, booked: 60 });
+    const y = await studio(); await anApproval(y, await aCase(y), { unit: "units", approved: 20, starts_on: on(-30) }); const u = await visit(y, on(-2), "completed", 45);
+    expect((await facts(y, u))[0].approval).toMatchObject({ used: 0, own: null });
   });
   it("refuses an older version of the visit's insurance, and says self-pay only when someone chose it", async () => {
     const x = await studio(); const c = await aCase(x); const v = await visit(x, on(4)), none = await visit(x, on(4), "confirmed", null, x.other);
@@ -201,8 +282,12 @@ describe("0670: private files", () => {
     expect(await start(foreign.ownerUser)).toBe("not_authorized");
     expect(await start(s.ownerUser, { media_type: "text/html" })).toBe("invalid");
     expect(await start(s.ownerUser, { size_bytes: 20_000_000 })).toBe("invalid");
+    const letter = await anApproval(foreign, await aCase(foreign));
+    expect(await start(s.ownerUser, { case_id: "", authorization_id: letter })).toBe("invalid");
+    expect(await start(s.ownerUser, { authorization_id: letter })).toBe("invalid");
+    expect(await start(s.ownerUser, { kind: "card" })).toBe("started");
     expect(await start(s.ownerUser)).toBe("started");
-    expect(await start(s.ownerUser)).toBe("started");
+    expect((await adminQuery(`select kind from public.insurance_documents where id = $1`, [id])).rows[0].kind).toBe("approval");
     await expect(put(foreign.ownerUser, path)).rejects.toThrow(/row-level security/);
     await adminQuery(`insert into storage.objects (bucket_id, name) values ('insurance-documents', $1)`, [path]);
     expect(await see(s.ownerUser, path)).toBe(0);
