@@ -1,7 +1,6 @@
 import "server-only";
 import {
   normalizeEmailForMeta,
-  safeServiceCategory,
   sha256Hex,
   buildCapiRequestBody,
   type MetaScheduleEvent,
@@ -42,11 +41,6 @@ export const metaAdapter: ConversionProviderAdapter = {
       user_data,
     };
     if (event.eventSourceUrl) metaEvent.event_source_url = event.eventSourceUrl;
-    if (event.serviceCategory != null) {
-      metaEvent.custom_data = {
-        service_category: safeServiceCategory(event.serviceCategory),
-      };
-    }
 
     return {
       provider: "meta",

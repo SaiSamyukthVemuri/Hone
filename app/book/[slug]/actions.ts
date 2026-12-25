@@ -1095,7 +1095,6 @@ export async function publicBookAppointmentAction(formData: FormData): Promise<P
     ),
     consentGranted: marketingConsent,
     email: normalizedEmail,
-    serviceModality: service.modality,
     eventSourceUrl: `${appOrigin}/book/${slug}`,
   });
   const cancellationUrl = `${appOrigin}/cancel/${appointmentToken}`;
