@@ -103,8 +103,8 @@ export function netEvents(events: readonly MoneyEvent[]): Net[] | null {
       if (e.tax === null && e.bill && e.bill.tax > 0) {
         billGross += e.gross;
         const after = divideHalfUp(billGross * (e.bill.total - e.bill.tax), e.bill.total);
-        net = after - billNet;
-        billNet = after;
+        net = Math.min(e.gross, Math.max(0, after - billNet));
+        billNet += net;
       }
       paid.set(e.key, { event: e, net, back: 0, netBack: 0 });
       out.push({ event: e, net });
