@@ -167,7 +167,7 @@ it.each([
   form.set("consent", POLICY_PUBLISHED_ON);
   form.set("country", "US");
   if (value !== null) form.set("charge_consent", value);
-  await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-charge&plan=solo$/);
+  await expect(beginStudioCheckout(form)).rejects.toThrow(/^redirect \/no-access\?reason=checkout-charge&plan=solo&country=US$/);
   expect(hooks.rpc).not.toHaveBeenCalled();
   expect(hooks.consents).not.toHaveBeenCalled();
   expect(stripe.calls.createCheckoutSession).toHaveLength(0);

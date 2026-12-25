@@ -81,12 +81,15 @@ type CheckoutMode = {
 
 export async function beginStudioCheckout(form: FormData) {
   const plan = parsePlanKey(form.get("plan"));
+  const country = parseStudioCountry(form.get("country"));
+  const chosen = "plan=" + plan + (country ? "&country=" + country : "");
   return runStudioCheckout(form, {
     admin: () => createAdminClient(),
     claim: (db, user, p, studio, owner, country) =>
       db.rpc("claim_hone_signup", { p_user: user, p_plan: p, p_studio: studio, p_owner: owner, p_country: country }),
-    at: (reason) => "/no-access?reason=" + reason + (plan && reason.startsWith("checkout-") ? "&plan=" + plan : ""),
+    at: (reason) => "/no-access?reason=" + reason + (plan && reason.startsWith("checkout-") ? "&" + chosen : ""),
     done: "/dashboard",
+    returnPaths: { success: "/no-access?reason=confirming-payment", cancel: "/no-access?" + chosen },
     starterStudio: (owner) => clip(owner.slice(0, 89) + "'s studio") || "My studio",
   });
 }

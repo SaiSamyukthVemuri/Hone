@@ -97,13 +97,13 @@ async function signInWithMagicLink(page: Page, email: string) {
 }
 
 /** Chooses the studio's country inside `form`. The choice is required and nothing is chosen for the buyer. */
-async function chooseCountry(form: Locator, country: Country) {
+async function chooseCountry(form: Locator, country: Country, kept: Country | null = null) {
   const choice = form.getByRole("group", { name: "Where is your studio?" });
   if (!COUNTRY_CHOICE) {
     await expect(choice).toHaveCount(0);
     return;
   }
-  for (const option of COUNTRIES) await expect(choice.getByRole("radio", { name: new RegExp(option.label) })).not.toBeChecked();
+  for (const option of COUNTRIES) await expect(choice.getByRole("radio", { name: new RegExp(option.label) })).toBeChecked({ checked: option === kept });
   await choice.getByRole("radio", { name: new RegExp(country.label) }).check();
 }
 
@@ -274,10 +274,12 @@ for (const plan of PLANS) {
       const mark = markResendLedger();
 
       await signUpWithEmailCode(page, email, plan);
-      await expect(page.getByRole("heading", { name: "Start your studio" })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Review your subscription" })).toBeVisible();
+      await expect(page.getByRole("list", { name: "Sign-up steps" }).locator("[aria-current=step]")).toContainText("Review");
       const form = page.locator("form", { has: page.getByRole("button", { name: "Continue to Stripe" }) });
-      await expect(form.getByRole("radio", { name: new RegExp(`^${plan.label}, \\$`) })).toBeChecked();
+      await expect(form.getByRole("heading", { name: `Hone ${plan.label}` })).toBeVisible();
       await chooseCountry(form, country);
+      await expect(form.getByRole("status")).toHaveText(country.code === "CA" ? "Your clients pay in CAD. Hone bills you in USD." : "Your clients and your Hone subscription use USD.");
       await form.getByLabel(/I authorize Hone Care, Inc\. to charge the amount shown today/).check();
       await form.getByLabel(/I confirm that I am authorized to subscribe/).check();
       await form.getByRole("button", { name: "Continue to Stripe" }).click();
@@ -353,8 +355,8 @@ test("a buyer who leaves Checkout and comes back resumes the same session; after
   const runId = randomUUID().slice(0, 8);
   const email = `success+restart-${runId}@harness.local`;
   const form = page.locator("form", { has: page.getByRole("button", { name: "Continue to Stripe" }) });
-  async function continueToStripe() {
-    await chooseCountry(form, country);
+  async function continueToStripe(kept: Country | null = null) {
+    await chooseCountry(form, country, kept);
     await form.getByLabel(/I authorize Hone Care, Inc\. to charge the amount shown today/).check();
     await form.getByLabel(/I confirm that I am authorized to subscribe/).check();
     await form.getByRole("button", { name: "Continue to Stripe" }).click();
@@ -384,7 +386,7 @@ test("a buyer who leaves Checkout and comes back resumes the same session; after
   );
 
   // Starting again opens a new session, and paying it provisions exactly one studio.
-  await continueToStripe();
+  await continueToStripe(country);
   const second = await payOnStripeCheckout(page);
   expect(second).not.toBe(first);
   const rows = await attempts(email);

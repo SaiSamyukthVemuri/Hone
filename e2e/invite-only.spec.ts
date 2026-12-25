@@ -74,7 +74,7 @@ test.describe("no-studio authenticated user is gated", () => {
     if (CHECKOUT_ON) {
       // Checkout on: /no-access is where a signed-in person with no studio buys one. Neither plan nor country is
       // chosen for them.
-      await expect(page.getByRole("heading", { name: "Start your studio", level: 1 })).toBeVisible();
+      await expect(page.getByRole("heading", { name: "Review your subscription", level: 1 })).toBeVisible();
       for (const name of [/^Solo/, /^Studio/, /^Canada/, /^United States/]) {
         await expect(page.getByRole("radio", { name })).not.toBeChecked();
       }

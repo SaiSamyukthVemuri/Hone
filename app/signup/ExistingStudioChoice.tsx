@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { beginAnotherStudioCheckout } from "@/app/(auth)/no-access/checkout-action";
-import { ChargeConsentCheckbox } from "@/components/billing/charge-consent";
-import { PolicyConsentCheckbox } from "@/components/billing/policy-consent";
-import { Button } from "@/components/ui/button";
+import { PurchaseReview } from "@/components/billing/purchase-review";
+import { SignupFrame } from "@/components/billing/signup-frame";
+import { PendingButton } from "@/components/pending-button";
 import { readOwnerBilling } from "@/lib/subscriptions/owner-billing";
 import { planPriceLabel, PLANS, type PlanKey } from "@/lib/subscriptions/plans";
 import { CHARGE_CONSENT_REQUIRED } from "@/lib/subscriptions/charge-consent";
 import { POLICY_CONSENT_REQUIRED, POLICY_NOT_IN_FORCE } from "@/lib/subscriptions/policy-consent";
 import { STUDIO_COUNTRY_REQUIRED } from "@/lib/billing/signup-country";
-import { StudioCountryChoice } from "@/components/billing/studio-country-choice";
 import { openOwnedStudio } from "./existing-actions";
 
 type Owned = { studioId: string; studioName: string };
@@ -35,28 +34,28 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
     studios.map(async (s) => ({ ...s, billing: (await readOwnerBilling(s.studioId)).billing })),
   );
   return (
-    <main className="mx-auto grid min-h-screen max-w-md content-center gap-5 px-6 py-10">
-      <h1 className="text-3xl font-semibold">You already have a Hone studio</h1>
-      <p>
-        You chose the {label} plan, {planPriceLabel(plan)}. Choose what to do next. Nothing changes
-        until you confirm.
-      </p>
-      {notice && <p role="status">{notice}</p>}
+    <SignupFrame
+      wide
+      step={2}
+      title="You already have a Hone studio"
+      intro={`You chose the ${label} plan, ${planPriceLabel(plan)}. Choose what to do next. Nothing changes until you confirm.`}
+    >
+      {notice && <p role="status" className="rounded-lg border border-line-strong bg-surface px-4 py-3 text-sm">{notice}</p>}
       {rows.map(({ studioId, studioName, billing }) => (
-        <section key={studioId} className="grid gap-3 rounded border p-4">
+        <section key={studioId} className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
           <h2 className="font-semibold">{studioName}</h2>
           <form action={openOwnedStudio}>
             <input type="hidden" name="studio_id" value={studioId} />
             <input type="hidden" name="plan" value={plan} />
             <input type="hidden" name="next" value="dashboard" />
-            <Button type="submit">Open {studioName}</Button>
+            <PendingButton>Open {studioName}</PendingButton>
           </form>
           {!billing ? (
             <form action={openOwnedStudio}>
               <input type="hidden" name="studio_id" value={studioId} />
               <input type="hidden" name="plan" value={plan} />
               <input type="hidden" name="next" value="plan" />
-              <Button type="submit">Choose the {label} plan for {studioName}</Button>
+              <PendingButton>Choose the {label} plan for {studioName}</PendingButton>
               <p className="mt-1 text-sm">It has no subscription. Its clients, team and records stay. You confirm in Settings, Subscription.</p>
             </form>
           ) : billing.plan === plan && billing.status === "active" ? (
@@ -68,9 +67,9 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
               <input type="hidden" name="studio_id" value={studioId} />
               <input type="hidden" name="plan" value={plan} />
               <input type="hidden" name="next" value="plan" />
-              <Button type="submit" variant="primary">
+              <PendingButton variant="primary">
                 Change {studioName} to {label}
-              </Button>
+              </PendingButton>
               <p className="mt-1 text-sm">You review the change in Settings, Subscription before it applies.</p>
             </form>
           ) : (
@@ -79,30 +78,28 @@ export async function ExistingStudioChoice({ plan, studios, reason }: { plan: Pl
               <input type="hidden" name="plan" value={plan} />
               <input type="hidden" name="next" value="subscription" />
               <p className="text-sm">Its subscription needs attention first.</p>
-              <Button type="submit">Manage {studioName}&rsquo;s subscription</Button>
+              <PendingButton>Manage {studioName}&rsquo;s subscription</PendingButton>
             </form>
           )}
         </section>
       ))}
-      <section aria-labelledby="another-studio" className="grid gap-3 rounded border p-4">
+      <section aria-labelledby="another-studio" className="grid gap-3 rounded-xl border border-line bg-surface p-4 sm:p-5">
         <h2 id="another-studio" className="font-semibold">Create another studio</h2>
         <p className="text-sm">
           A new, separate studio with its own team, clients and {label} subscription. Your existing studios don&rsquo;t
           change. You add the new studio&rsquo;s details after payment.
         </p>
-        <form action={beginAnotherStudioCheckout} className="grid gap-3">
+        <form action={beginAnotherStudioCheckout} className="grid gap-5">
           <input type="hidden" name="plan" value={plan} />
           <input type="hidden" name="request" value={request} />
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" name="confirm_another" value="yes" required className="mt-0.5 h-4 w-4 shrink-0" />
             <span>I want a separate, additional studio on the {label} plan, with its own subscription.</span>
           </label>
-          <StudioCountryChoice />
-          <ChargeConsentCheckbox plan={plan} />
-          <PolicyConsentCheckbox />
-          <Button type="submit">Continue to payment for a new studio</Button>
+          <PurchaseReview plan={plan} changeable={false} />
+          <PendingButton variant="primary" fullWidth>Continue to payment for a new studio</PendingButton>
         </form>
       </section>
-    </main>
+    </SignupFrame>
   );
 }
