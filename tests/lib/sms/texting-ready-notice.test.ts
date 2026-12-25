@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, expect, it, vi } from "vitest";
 vi.mock("server-only", () => ({}));
 const m = vi.hoisted(() => ({ record: vi.fn(), resolve: vi.fn() }));
@@ -68,4 +69,13 @@ it("an unreadable time zone gives the earliest day, and the notice still goes ou
   const admin = zoneRead(() => { throw new Error("down"); });
   await notifyVerificationNews({ admin, studioId: "studio", decisionId: "d", news: { kind: "refused", correction: { kind: "open", by: BY }, stopped: false } });
   expect(m.record).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ body: expect.stringContaining("by December 28 at 5:30 PM") }));
+});
+
+it("only a refusal the owner can correct is called 'Texting needs changes': the reminders of 0661 read that title", () => {
+  const title = (news: VerificationNews) => verificationNotice(news, null).title;
+  expect(title({ kind: "refused", correction: { kind: "open", by: null }, stopped: false })).toBe("Texting needs changes");
+  expect(title({ kind: "refused", correction: { kind: "late" }, stopped: false })).toBe("Texting needs changes");
+  expect(title({ kind: "refused", correction: { kind: "with_hone" }, stopped: false })).not.toBe("Texting needs changes");
+  expect(title({ kind: "with_hone", stopped: false })).not.toBe("Texting needs changes");
+  expect(readFileSync("supabase/migrations/0661_texting_setup_emails.sql", "utf8")).toContain("told.title = 'Texting needs changes'");
 });

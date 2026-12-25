@@ -19,9 +19,9 @@ const born = async (q: UserQuery, days: number) => {
   await q("update public.texting_email_start set starts_at = now() - interval '1 year'", []);
   await q("update public.studios set created_at = now() - make_interval(days => $2) - interval '1 hour' where id = $1", [S.studioId, days]);
 };
-const notice = (q: UserQuery, type: string, key: string, age = "1 minute") =>
+const notice = (q: UserQuery, type: string, key: string, age = "1 minute", title = type === "texting_needs_changes" ? "Texting needs changes" : "A title") =>
   q(`insert into public.practitioner_notifications (studio_id, event_type, title, body, dedupe_key, created_at)
-     values ($1, $2, 'A title', 'A body', $3, now() - $4::interval)`, [S.studioId, type, key, age]);
+     values ($1, $2, $5, 'A body', $3, now() - $4::interval)`, [S.studioId, type, key, age, title]);
 const number = async (q: UserQuery, answer: string, days = 0) => {
   const hex = () => randomBytes(16).toString("hex");
   const phone = `+1833${randomInt(200, 999)}${randomInt(1000, 9999)}`;
@@ -33,6 +33,11 @@ const number = async (q: UserQuery, answer: string, days = 0) => {
     values ($1, $2, $3, 'toll_free_verification', $4, $5, 'HHx', now() - make_interval(days => $6) - interval '1 hour')`,
     [S.studioId, sender, phone, answer, answer === "requires_information" ? "Say what the texts are for" : null, days]);
   return sender;
+};
+
+const refuse = async (q: UserQuery, sender: string) => {
+  const { phone_number: phone, updated_at: seen } = (await q("select phone_number, updated_at::text from public.studio_sms_sender_registrations where sender_id = $1", [sender])).rows[0] as Record<string, string>;
+  expect(await value(q, "select result from public.record_studio_sms_sender_registration($1, $2, $3, 'requires_information', 'x', 'HHx', $4::timestamptz)", [S.studioId, sender, phone, seen])).toBe("recorded");
 };
 
 describe("0661: who gets an email", () => {
@@ -86,8 +91,33 @@ describe("0661: reminders", () => {
       await born(q, 5);
       const sender = await number(q, "pending");
       expect(await claim(q)).toBeNull();
-      await q("update public.studio_sms_sender_registrations set status = 'requires_information', missing_information = 'x', updated_at = now() - interval '25 hours' where sender_id = $1", [sender]);
-      expect(await claim(q)).toMatchObject({ kind: "reminder", step: "correction" });
+      await refuse(q, sender);
+      await notice(q, "texting_needs_changes", `texting_needs_changes:${sender}:first`, "25 hours");
+      await q("select public.stop_studio_texting_reminders($1)", [S.studioId]);
+      expect((await claim(q))!.kind).toBe("needs_changes");
+      await q("delete from public.studio_texting_emails where kind = 'reminders_stopped' and studio_id = $1", [S.studioId]);
+      // Twilio is read every ten minutes, and each read records the same refusal again.
+      for (let i = 0; i < 3; i++) await refuse(q, sender);
+      const first = (await claim(q))!;
+      expect(first).toMatchObject({ kind: "reminder", step: "correction" });
+      await finish(q, first, true);
+      await refuse(q, sender);
+      expect(await claim(q), "a repeated read opens no second one").toBeNull();
+      await notice(q, "texting_needs_changes", `texting_needs_changes:${sender}:second`, "24 hours");
+      await claim(q);
+      expect(await claim(q), "a second correction has reminders of its own").toMatchObject({ kind: "reminder", step: "correction" });
+    });
+  });
+  it.each<[string, string, string]>([
+    ["only Hone can correct it", "Your number isn't approved yet", "Error codes 30498."],
+    ["Twilio takes no more changes", "Texting needs changes", "Error codes 30498. Closed."],
+  ])("none about a correction when %s", async (_name, title, missing) => {
+    await inRolledBackTx(async (q) => {
+      await born(q, 5);
+      const sender = await number(q, "requires_information");
+      await q("update public.studio_sms_sender_registrations set missing_information = $2 where sender_id = $1", [sender, missing]);
+      await notice(q, "texting_needs_changes", `texting_needs_changes:${sender}:first`, "3 days", title);
+      expect(await claim(q)).toBeNull();
     });
   });
   it.each<[string, string]>([
@@ -159,9 +189,19 @@ describe("0661: a try that failed", () => {
 });
 
 describe("0661: the quick look", () => {
+  it("stops asking about a refusal 30 days after the owner was told, however often it was read", async () => {
+    await inRolledBackTx(async (q) => {
+      const sender = await number(q, "requires_information");
+      await refuse(q, sender);
+      await notice(q, "texting_needs_changes", `texting_needs_changes:${sender}:first`, "31 days");
+      expect(await picked(q)).toBe(false);
+      await notice(q, "texting_needs_changes", `texting_needs_changes:${sender}:second`, "2 days");
+      expect(await picked(q)).toBe(true);
+    });
+  });
   const picked = async (q: UserQuery) => (await q("select studio_id from public.studio_sms_waiting_sweep_batch(100)", [])).rows.some((r) => (r as { studio_id: string }).studio_id === S.studioId);
   const later = (q: UserQuery) => q("update public.studio_sms_campaign_sweep_attempts set attempted_at = now() - interval '10 minutes' where studio_id = $1", [S.studioId]);
-  it.each([["pending", 0, true], ["pending", 60, true], ["requires_information", 1, true], ["requires_information", 40, false], ["approved", 0, false], ["rejected", 0, false]] as const)(
+  it.each([["pending", 0, true], ["pending", 60, true], ["requires_information", 1, true], ["requires_information", 40, false], ["approved", 0, true], ["rejected", 0, false]] as const)(
     "%s for %i days: looked at %s", async (answer, days, expected) => {
       await inRolledBackTx(async (q) => {
         await number(q, answer, days);

@@ -7,7 +7,9 @@
 -- each. It only hands out: the answer is recorded and the number activated by the same functions as before (0217, 0458, 0463).
 --
 -- THE EMAILS. "ready" and "needs_changes" repeat the owner's newest notice in Hone, once. "reminder" goes out one, three and seven days after
--- the owner's part opened: since the studio began, or since Twilio asked for a correction. A reminder whose part is done, whose studio is
+-- the owner's part opened: since the studio began, or since the owner was told that Twilio asks for a correction. That notice is written once
+-- per decision, while the registration's own time moves with every read. A refusal
+-- that only Hone can correct has another title and is never the owner's part. A reminder whose part is done, whose studio is
 -- paused by an operator, or whose owner stopped them, is not picked. A missed reminder is not sent late together with the next one.
 -- Sending is at least once with one delivery key each: a try without an answer is repeated with the same key for 23 hours, then given up.
 --
@@ -58,7 +60,11 @@ language sql volatile security definer set search_path = pg_catalog, pg_temp as 
       join public.studio_sms_sender_registrations r on r.sender_id = s.id and r.phone_number = s.phone_number and r.kind = 'toll_free_verification'
       left join public.studio_sms_campaign_sweep_attempts a on a.studio_id = s.studio_id
      where s.status = 'awaiting_verification'
-       and (r.status = 'pending' or (r.status = 'requires_information' and r.updated_at > pg_catalog.now() - interval '30 days'))
+       -- 'approved' is a number whose activation failed once; it is tried again here and not left to the daily look.
+       and (r.status in ('pending', 'approved') or (r.status = 'requires_information' and coalesce(
+             (select max(n.created_at) from public.practitioner_notifications n
+               where n.studio_id = s.studio_id and n.event_type = 'texting_needs_changes' and starts_with(n.dedupe_key, 'texting_needs_changes:' || s.id || ':')),
+             r.updated_at) > pg_catalog.now() - interval '30 days'))
        and (a.attempted_at is null or a.attempted_at < pg_catalog.clock_timestamp() - interval '9 minutes')
      order by a.attempted_at asc nulls first, s.studio_id asc
      limit least(greatest(coalesce(p_limit, 0), 0), 100)
@@ -84,7 +90,7 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
      where n.event_type in ('texting_ready', 'texting_needs_changes', 'texting_update') and n.dedupe_key is not null
      order by n.studio_id, n.created_at desc, n.id desc
   ), number as (
-    select w.id as studio_id, w.created_at, s.id as sender_id, s.status, r.status as answer, r.provider_reference, r.updated_at as answered_at
+    select w.id as studio_id, w.created_at, s.id as sender_id, s.status, r.status as answer, r.provider_reference, r.missing_information
       from who w
       left join public.studio_sms_senders s on s.studio_id = w.id and s.status <> 'released'
       left join public.studio_sms_sender_registrations r on r.sender_id = s.id and r.phone_number = s.phone_number and r.kind = 'toll_free_verification'
@@ -95,8 +101,14 @@ language sql stable security definer set search_path = pg_catalog, pg_temp as $$
        and exists (select 1 from public.studio_payment_jurisdictions j where j.studio_id = n.studio_id and j.payment_country in ('CA', 'US'))
        and not exists (select 1 from public.studio_sms_shared_number_requests q where q.studio_id = n.studio_id and q.status in ('awaiting_approval', 'approved'))
     union all
-    select n.studio_id, 'correction:' || n.sender_id, n.answered_at from number n
+    select n.studio_id, 'correction:' || told.id, told.created_at from number n
+      cross join lateral (
+        select p.id, p.created_at, p.title from public.practitioner_notifications p
+         where p.studio_id = n.studio_id and p.event_type = 'texting_needs_changes' and starts_with(p.dedupe_key, 'texting_needs_changes:' || n.sender_id || ':')
+         order by p.created_at desc, p.id desc limit 1
+      ) told
      where n.status = 'awaiting_verification' and n.answer = 'requires_information'
+       and told.title = 'Texting needs changes' and n.missing_information !~ ' Closed\.$'
   )
   select n.studio_id, case n.event_type when 'texting_ready' then 'ready' else 'needs_changes' end, n.dedupe_key, 0, n.title, n.body
     from newest n
