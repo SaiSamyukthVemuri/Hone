@@ -1,13 +1,12 @@
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { fileForVersion, isRepoMax } from "./helpers/migration-state";
+import { fileForVersion } from "./helpers/migration-state";
 
 const up = readFileSync("supabase/migrations/0623_refused_text_email_fallback.sql", "utf8");
 const down = readFileSync("supabase/rollbacks/0623_refused_text_email_fallback.down.sql", "utf8");
 
-it("is the newest migration, applied before the job that calls it", () => {
+it("is applied before the job that calls it", () => {
   expect(fileForVersion("0623")).toBe("0623_refused_text_email_fallback.sql");
-  expect(isRepoMax("0623")).toBe(true);
   expect(up.split("\n").slice(0, 3).join("\n")).toContain("-- ORDER: apply this BEFORE the application change ships");
   for (const sql of [up, down]) expect(sql.trimEnd().endsWith("commit;")).toBe(true);
 });
