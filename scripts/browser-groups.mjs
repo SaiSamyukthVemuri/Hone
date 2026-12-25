@@ -20,6 +20,8 @@ export const BROWSER_GROUPS = {
       "machine-real-3g.spec.ts",
       "machine-switch-discards-draft.spec.ts",
       "machine-one-selector.spec.ts",
+      "default-machine-unit.spec.ts",
+      "start-visit-warnings.spec.ts",
       "xcell-multiplex-visit.spec.ts",
       "multiplex-no-machine.spec.ts",
       "multiplex-new-area-ipad.spec.ts",
