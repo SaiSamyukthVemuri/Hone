@@ -160,7 +160,7 @@ for (const screen of SCREENS) {
         const paymentDetails = page.locator("#session-payment details > summary").first();
         await expect(paymentDetails).toHaveText("Payment details");
         await paymentDetails.click();
-        await expect(page.getByTestId("settled-part-paid")).toHaveText("Total $75.50 · Paid $50.25 · Balance owing $25.25");
+        await expect(page.getByTestId("settled-part-paid")).toHaveText("Total $75.50 · Paid $50.25 · Remaining balance $25.25");
         await shot(page, "4d-balance-on-the-visit");
         await page.goto("/dashboard?period=month");
       });

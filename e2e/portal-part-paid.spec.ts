@@ -73,7 +73,7 @@ for (const viewport of VIEWPORTS) {
       const value = (label: string) => section.locator("dt", { hasText: new RegExp(`^${label}$`) }).locator("+ dd");
       await expect(value("Total")).toHaveText("$113.00 CAD");
       await expect(value("Paid"), "the unconfirmed transfer is not counted").toHaveText("$50.00 CAD");
-      await expect(value("Balance owing")).toHaveText("$63.00 CAD");
+      await expect(value("Remaining balance")).toHaveText("$63.00 CAD");
       await expect(value("Payment not confirmed")).toHaveText("$20.00 CAD");
       await expect(section.locator("a, button, form, input")).toHaveCount(0);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

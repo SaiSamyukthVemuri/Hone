@@ -142,7 +142,7 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
   it.each([["external refund", /Return the payment/], ["price reduction", /Reduce the price/]] as const)("%s", async (_n, kindLabel) => {
     const ext = { kind: "external" as const, id: "ex-1", method: "paid_cash" as const, amountCents: 5000, state: "confirmed" as const, at: "2026-11-27T00:00:00Z", note: null };
     mount(stateOf({ ...ledgerOf([]), externals: [ext] }));
-    await click(button(/Refund or reduce a payment/));
+    await click(button(/Refund payment/));
     await pick(kindLabel);
     const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
     type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
@@ -186,7 +186,7 @@ describe("a lost answer after the commit keeps the id: exactly one row", () => {
   });
   it("a BLOCKED card refund (code requested, ok:false: a pending row exists, Stripe was not asked) keeps its id", async () => {
     mount(stateOf(ledgerOf([card("att-1", "succeeded")])));
-    await click(button(/Refund or reduce a payment/));
+    await click(button(/Refund payment/));
     const [refundAmount, reason] = [...host!.querySelectorAll<HTMLInputElement>('[data-testid="split-refund-form"] input:not([type="radio"])')];
     type(refundAmount, "20.00"); type(reason, "Customer asked for it back");
     await click(button(/Record \$20\.00/));

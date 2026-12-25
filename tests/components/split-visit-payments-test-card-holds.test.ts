@@ -57,7 +57,7 @@ describe("an old test card never blocks genuine cash or a transfer (Sam, 28 Nov 
   });
 });
 describe("the refund selector in a live deployment (Codex P2: a test payment cannot be refunded from the live account)", () => {
-  const toggle = () => [...host!.querySelectorAll("button")].find((b) => /Refund or reduce a payment/.test(b.textContent ?? ""));
+  const toggle = () => [...host!.querySelectorAll("button")].find((b) => /Refund payment/.test(b.textContent ?? ""));
   const refundOptions = () => {
     act(() => { toggle()?.click(); });
     return [...host!.querySelectorAll('[data-testid="split-refund-form"] option')].map((o) => o.textContent ?? "");

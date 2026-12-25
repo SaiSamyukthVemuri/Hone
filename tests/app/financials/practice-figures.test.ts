@@ -56,7 +56,7 @@ describe("every figure taken off the dashboard has a home on the owner's Financi
     const partPaid = { totalCents: 11300, paidCents: 5000, owedCents: 6300, waivedCents: 0, returnedCents: 0, unconfirmedCents: 0 };
     const owed = (id: string, outstandingCents: number, part: unknown) => ({ ...visit(id, "Bo Client", { kind: "owed", outstandingCents, currency: "cad" }), partPaid: part });
     h.unpaid.mockResolvedValue({ ...OWED, items: [owed("a1", 6300, partPaid)] });
-    expect(await screen()).toContain("Part paid · Total $113.00 CAD · Paid $50.00 CAD · Balance owing $63.00 CAD");
+    expect(await screen()).toContain("Part paid · Total $113.00 CAD · Paid $50.00 CAD · Remaining balance $63.00 CAD");
     h.unpaid.mockResolvedValue({ ...OWED, items: [owed("a1", 11300, null)] });
     expect(await screen()).not.toContain("Part paid");
   });

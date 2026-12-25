@@ -33,7 +33,7 @@ export type RecordedPaymentDetails = RecordedPaymentSummary & {
   serviceName?: string | null;
   tax: RecordedPaymentTax | null;
   originalFeeCents?: number | null;
-  // `balance`: the bill is what was left after an earlier recorded payment, not the whole visit.
+  // Constraint: `balance` means the bill is what an earlier payment left, not the whole visit.
   visitBill: { id: string; totalCents: number; balance?: true } | null;
   refunds: ReadonlyArray<{
     id: string;

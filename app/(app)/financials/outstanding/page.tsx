@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CheckoutButton } from "@/components/checkout-button";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
 import { loadOutstandingBalances, pageOf, type NotCountedReason, type OutstandingClient, type OutstandingVisit } from "@/lib/billing/outstanding-list";
-import { NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, unconfirmedText } from "@/lib/billing/part-paid";
+import { COLLECT_BALANCE_LABEL, NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, unconfirmedText } from "@/lib/billing/part-paid";
 import { formatRecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { dashboardUnpaidEnabled } from "@/lib/dashboard/unpaid-gate";
 import { FEE_NOT_RECORDED_COPY, UNKNOWN_REASON_COPY } from "@/lib/finance/statement-document";
@@ -135,7 +135,7 @@ function OutstandingBody({
                       {v.secondPaymentBlocked ? (
                         <Link href={`/calendar/${v.appointmentId}`} className="inline-flex min-h-[44px] items-center underline underline-offset-2">Open visit</Link>
                       ) : (
-                        <CheckoutButton appointmentId={v.appointmentId} status="completed" label="Collect" variant="compact" />
+                        <CheckoutButton appointmentId={v.appointmentId} status="completed" label={v.partPaid ? COLLECT_BALANCE_LABEL : "Collect"} variant="compact" />
                       )}
                     </li>
                   ))}

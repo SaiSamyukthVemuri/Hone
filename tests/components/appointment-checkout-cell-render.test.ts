@@ -221,26 +221,26 @@ describe("a part payment shows its total, paid and balance owing beside the badg
   it("on a recorded payment", () => {
     const html = part({ paymentState: "settled_cash_part" });
     expect(html).toContain("Part paid · cash");
-    expect(html).toContain("Total $113.00 · Paid $50.00 · Balance owing $63.00");
+    expect(html).toContain("Total $113.00 · Paid $50.00 · Remaining balance $63.00");
   });
   it("on the dashboard, only the words Part paid and no amount", () => {
     const html = part({ partPaid: undefined, isPartPaid: true, paymentState: "chargeable", billed: true });
     expect(html).toContain(">Part paid<");
     expect(html).not.toContain("Not paid yet");
-    expect(html).not.toMatch(/\$|\d\.\d{2}|Balance owing/);
+    expect(html).not.toMatch(/\$|\d\.\d{2}|Remaining balance/);
     expect(part({ partPaid: undefined, isPartPaid: true, paymentState: "settled_cash_part" })).not.toContain("$");
   });
   it("on a billed visit, which is Part paid and not Not paid yet, and keeps Checkout", () => {
     const html = part({ paymentState: "chargeable", billed: true });
     expect(html).toContain(">Part paid<");
     expect(html).not.toContain("Not paid yet");
-    expect(html).toContain("Balance owing $63.00");
+    expect(html).toContain("Remaining balance $63.00");
     expect(hasCheckout(html)).toBe(true);
   });
   it("an unconfirmed record says Payment not confirmed with no balance and no Checkout", () => {
     const html = render("payment_not_confirmed");
     expect(html).toContain("Payment not confirmed");
-    expect(html).not.toMatch(/Balance owing|Part paid|\$/);
+    expect(html).not.toMatch(/Remaining balance|Part paid|\$/);
     expect(hasCheckout(html)).toBe(false);
   });
 });

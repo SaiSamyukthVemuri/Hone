@@ -200,6 +200,53 @@ describe("0622 the tax recorded with the first payment", () => {
     expect(live.subtotal_cents + live.tax_cents).toBe(5170);
   });
 
+  it("a corrected first payment keeps the visit's tax to the cent, at the recorded rate, before and after a later payment", async () => {
+    for (const [rate, collected, really] of [[13000, 5000, 4000], [9975, 3333, 6667], [13000, 1, 0], [5000, 10499, 1], [13000, 5000, 5001]] as const) {
+      const { s, first, tax } = await taxedVisit(rate, collected);
+      const whole = FEE + Math.round((FEE * rate) / 100000);
+      await owner(s, (q) => q(`select * from public.end_studio_tax($1,$2,'2027-01-31'::date)`, [s.studioId, tax]));
+      await ensure(s, whole - collected);
+      expect((await pay(s, "paid_cash", 1)).result).toBe("recorded");
+      const fixed = await correct(s, first, really);
+      if (really > collected && whole - collected - 1 < really - collected) { expect(fixed.result).toBe("exceeds_visit_total"); continue; }
+      expect(fixed.result, `${rate} ${collected} ${really}`).toBe("corrected");
+      const now_ = await settlementRow(fixed.payment_id);
+      const b = await liveBill(s);
+      expect(now_.subtotal_cents + now_.tax_cents).toBe(really);
+      expect(b.tax_cents + now_.tax_cents).toBe(whole - FEE);
+      expect(b.total_cents + really).toBe(whole);
+      for (const [kind, id, total] of [["settlement", fixed.payment_id, now_.tax_cents], ["visit_bill", b.id, b.tax_cents]] as const)
+        expect((await adminQuery(`select coalesce(sum(tax_cents),0)::int n, min(rate_milli_pct) r from public.sale_tax_lines where sale_kind = $1 and sale_id = $2`, [kind, id])).rows[0]).toEqual({ n: total, r: rate });
+      const back = await correct(s, fixed.payment_id, collected, { reason: "It was right" });
+      expect(back.result).toBe("corrected");
+      expect((await liveBill(s)).tax_cents).toBe((await bills(s))[0].tax_cents);
+    }
+  });
+
+  it("a taxed price reduction still fits after the first payment was corrected down, up to the whole balance", async () => {
+    const { s, first } = await taxedVisit(13000, 9040);
+    await ensure(s, 2260);
+    expect((await correct(s, first, 2260)).result).toBe("corrected");
+    const p = await pay(s, "paid_cash", 9040);
+    expect((await refund(s, p.payment_id, 3000, "price_reduction")).result).toBe("requested");
+    expect((await refund(s, p.payment_id, 6040, "price_reduction")).result).toBe("requested");
+    expect(await liveBill(s)).toMatchObject({ total_cents: 0, tax_cents: 0 });
+    expect((await adminQuery(`select sum(reversed_tax_cents)::int n from public.payment_refunds where appointment_id = $1`, [s.appointmentId])).rows[0].n).toBe(1040);
+  });
+
+  it("a cent of rounding never makes a correction unavailable", async () => {
+    const { s, first } = await taxedVisit(9975, 5433);
+    await ensure(s, 5565);
+    const p = await pay(s, "paid_cash", 2008);
+    expect((await refund(s, p.payment_id, 2008, "price_reduction")).result).toBe("requested");
+    const fixed = await correct(s, first, 8990);
+    expect(fixed.result).toBe("corrected");
+    const now_ = await settlementRow(fixed.payment_id);
+    const b = await liveBill(s);
+    expect([now_.subtotal_cents + now_.tax_cents, b.total_cents, b.tax_cents]).toEqual([8990, 0, 0]);
+    expect((await adminQuery(`select coalesce(sum(tax_cents),0)::int n from public.sale_tax_lines where sale_kind = 'settlement' and sale_id = $1`, [fixed.payment_id])).rows[0].n).toBe(now_.tax_cents);
+  });
+
   it("recorded tax with no lines is not guessed", async () => {
     const { s, first } = await taxedVisit(13000, 5000);
     const db = new Client({ connectionString: resolveLocalDbUrl() });
@@ -285,7 +332,7 @@ describe("0622 who, and at the same moment", () => {
     expect(await bills(s)).toHaveLength(1);
   });
 
-  it("once the balance has a bill the first payment can no longer be corrected or recorded twice", async () => {
+  it("once the balance has a bill the first payment is corrected only by its own command, and never recorded twice", async () => {
     const s = await visit();
     const first = await settle(s, 4000);
     await ensure(s, 6000);
@@ -329,4 +376,298 @@ describe("0622 who, and at the same moment", () => {
     expect((await ensure(s, quoted - owed)).result).toBe("recorded_fee_changed");
   });
 
+});
+
+const CORRECT = "select * from public.correct_visit_payment($1,$2,$3,$4,$5,$6,$7)";
+const correct = (s: PaymentScenario, id: string, cents: number, over: { method?: string; reason?: string; submission?: string } = {}) =>
+  owner(s, (q) => q(CORRECT, [s.studioId, s.appointmentId, id, over.method ?? "paid_cash", cents, over.reason ?? "synthetic: typed wrong", over.submission ?? randomUUID()])).then((r) => r.rows[0]);
+const externals = (s: PaymentScenario) => adminQuery(`select * from public.visit_external_payments where appointment_id = $1 order by recorded_at, id`, [s.appointmentId]).then((r) => r.rows as Row[]);
+const liveBill = (s: PaymentScenario) => bills(s).then((b) => b.find((x) => x.superseded_at === null)!);
+
+describe("0622 correcting an earlier payment after a later one", () => {
+  // Sam, 24 Dec 2026: $300 treatment, $100 then $100; the first was really $80, so $120 is left.
+  async function twoPayments(first = 10000, second = 10000) {
+    const s = await visit();
+    const opening = await settle(s, first, { quoted: 30000 });
+    expect((await ensure(s, 30000 - first)).result).toBe("created");
+    const later = await pay(s, "paid_cash", second);
+    expect(later.result).toBe("recorded");
+    return { s, opening, later: later.payment_id as string };
+  }
+
+  it("moves the balance by the difference, keeps the old record with who, when and why, and counts each payment once", async () => {
+    const { s, opening, later } = await twoPayments();
+    const before = await settlementRow(opening);
+    const out = await correct(s, opening, 8000, { reason: "Client handed over $80" });
+    expect(out).toMatchObject({ result: "corrected", source: "settlement" });
+    expect(await position(s)).toMatchObject({ total_cents: 22000, confirmed_cents: 10000, outstanding_cents: 12000 });
+    expect(await portal(s)).toMatchObject([{ total_cents: 30000, owed_cents: 12000 }]);
+    const old = await settlementRow(opening);
+    expect(old).toMatchObject({ ...before, superseded_at: old.superseded_at, superseded_by_settlement_id: out.payment_id, updated_at: old.updated_at });
+    expect(await settlementRow(out.payment_id)).toMatchObject({ supersedes_id: opening, supersede_reason: "Client handed over $80", recorded_by_practitioner_id: s.practitionerId, quoted_amount_cents: 30000, amount_cents: 8000 });
+    expect((await liveBill(s)).opening_settlement_id).toBe(out.payment_id);
+    expect(await externals(s)).toMatchObject([{ id: later, state: "confirmed", amount_cents: 10000 }]);
+    expect((await pay(s, "paid_cash", 12001)).result).toBe("exceeds_balance");
+    expect((await pay(s, "paid_cash", 12000)).result).toBe("recorded");
+    expect((await position(s)).outstanding_cents).toBe(0);
+  });
+
+  it("corrects a later payment: amount, how it was paid, and a payment entered twice", async () => {
+    const { s, later } = await twoPayments();
+    const fixed = await correct(s, later, 9000, { method: "paid_e_transfer", reason: "It was a transfer" });
+    expect(fixed).toMatchObject({ result: "corrected", source: "visit_external_payment" });
+    let rows = await externals(s);
+    expect(rows.find((r) => r.id === later)).toMatchObject({ state: "voided", amount_cents: 10000, void_reason: "It was a transfer", voided_by_practitioner_id: s.practitionerId });
+    expect(rows.find((r) => r.id === later)!.confirmed_at).not.toBeNull();
+    expect(rows.find((r) => r.id === fixed.payment_id)).toMatchObject({ state: "confirmed", method: "paid_e_transfer", amount_cents: 9000, corrects_payment_id: later });
+    expect((await position(s)).outstanding_cents).toBe(11000);
+    const twice = await pay(s, "paid_cash", 9000);
+    expect(await correct(s, twice.payment_id, 0, { reason: "Entered twice" })).toMatchObject({ result: "corrected", payment_id: twice.payment_id });
+    expect(await correct(s, twice.payment_id, 0, { reason: "Entered twice" })).toMatchObject({ result: "already_corrected" });
+    rows = await externals(s);
+    expect(rows.filter((r) => r.state === "confirmed").map((r) => r.amount_cents)).toEqual([9000]);
+    expect((await position(s)).outstanding_cents).toBe(11000);
+  });
+
+  it("a first payment that never happened leaves the whole fee to collect, and can be corrected again", async () => {
+    const { s, opening } = await twoPayments();
+    const none = await correct(s, opening, 0, { reason: "Never paid" });
+    expect(none.result).toBe("corrected");
+    expect((await position(s)).outstanding_cents).toBe(20000);
+    expect((await correct(s, none.payment_id, 20000)).result).toBe("corrected");
+    expect((await position(s)).outstanding_cents).toBe(0);
+    expect((await bills(s)).filter((b) => b.superseded_at === null)).toHaveLength(1);
+  });
+
+  it("answers a repeat with the first correction, refuses a stale one, and never counts more than the visit costs", async () => {
+    const { s, opening, later } = await twoPayments();
+    const submission = randomUUID();
+    const one = await correct(s, later, 9000, { submission });
+    expect(await correct(s, later, 9000, { submission })).toMatchObject({ result: "already_corrected", payment_id: one.payment_id });
+    expect((await correct(s, later, 8500)).result).toBe("payment_changed");
+    expect((await correct(s, opening, 8500, { submission })).result).toBe("submission_reused");
+    expect((await correct(s, opening, 21001)).result).toBe("exceeds_visit_total");
+    expect((await correct(s, one.payment_id, 20001)).result).toBe("exceeds_visit_total");
+    expect((await correct(s, one.payment_id, 9000)).result).toBe("nothing_to_correct");
+    const first = await correct(s, opening, 8000, { reason: "same" });
+    expect(await correct(s, opening, 8000, { reason: "same" })).toMatchObject({ result: "already_corrected", payment_id: first.payment_id });
+    expect((await externals(s)).filter((r) => r.state === "confirmed")).toHaveLength(1);
+  });
+
+  it("two devices correcting the same payment at once: one wins", async () => {
+    const { s, opening } = await twoPayments();
+    const out = await Promise.all([correct(s, opening, 8000, { reason: "a" }), correct(s, opening, 7000, { reason: "b" })]);
+    expect(out.map((o) => o.result).sort()).toEqual(["corrected", "payment_changed"]);
+    expect((await bills(s)).filter((b) => b.superseded_at === null)).toHaveLength(1);
+  });
+
+  it("waits for a card payment, a refund and a pending transfer, and never corrects a card payment", async () => {
+    const { s, opening, later } = await twoPayments();
+    const ready = (await card(s, 5000, "ready")).id as string;
+    expect((await correct(s, opening, 8000)).result).toBe("payment_in_progress");
+    expect((await correct(s, ready, 4000)).result).toBe("card_payment_not_corrected");
+    await adminQuery(`update public.payment_charge_attempts set status = 'cancelled' where id = $1`, [ready]);
+    expect((await refund(s, later, 1000, "payment_reversal")).result).toBe("requested");
+    expect((await correct(s, later, 9000)).result).toBe("payment_refunded");
+    const t = await pay(s, "paid_e_transfer", 2000);
+    expect((await correct(s, t.payment_id, 1000)).result).toBe("transfer_pending");
+    expect((await correct(s, opening, 8000)).result).toBe("corrected");
+    expect((await position(s)).outstanding_cents).toBe(10000);
+  });
+
+  it("only the owner of that studio can correct, and nobody can move a payment around the command", async () => {
+    const { s, opening, later } = await twoPayments();
+    const other = await visit();
+    for (const id of [opening, later]) {
+      await expect(owner(other, (q) => q(CORRECT, [s.studioId, s.appointmentId, id, "paid_cash", 1, "x", randomUUID()]))).rejects.toThrow(/practitioner/i);
+      expect((await owner(other, (q) => q(CORRECT, [other.studioId, other.appointmentId, id, "paid_cash", 1, "x", randomUUID()]))).rows[0].result).toBe("not_found");
+    }
+    await expect(adminQuery(`update public.visit_external_payments set state = 'voided', voided_by_practitioner_id = $2, void_reason = 'x' where id = $1`, [later, s.practitionerId])).rejects.toThrow(/not allowed/);
+    await expect(owner(s, (q) => q(`select * from public.supersede_appointment_settlement($1,$2,'paid_cash',8000,'x',null,true)`, [s.studioId, opening]))).rejects.toThrow(/visit_is_billed/);
+    expect((await correct(s, opening, 8000, { reason: "  " })).result).toBe("invalid_input");
+    expect((await correct(s, opening, -1)).result).toBe("invalid_input");
+  });
+
+  it("before any later payment, corrects the recorded payment alone and keeps its fee", async () => {
+    const s = await visit();
+    const opening = await settle(s, 10000, { quoted: 30000 });
+    expect((await correct(s, opening, 30001)).result).toBe("exceeds_visit_total");
+    expect((await correct(s, opening, 8000)).result).toBe("corrected");
+    expect(await bills(s)).toEqual([]);
+    expect(await ensure(s, 22000)).toMatchObject({ result: "created", total_cents: 22000 });
+  });
+
+  it("a price reduction after a correction still works out", async () => {
+    const { s, opening, later } = await twoPayments();
+    await correct(s, opening, 8000);
+    expect((await refund(s, later, 2000, "price_reduction")).result).toBe("requested");
+    expect(await position(s)).toMatchObject({ total_cents: 20000, outstanding_cents: 12000 });
+  });
+});
+
+describe("0622 found by the independent review, 24 Dec 2026", () => {
+  const RETRY = "select * from public.ensure_visit_balance_bill($1,$2,$3,true,$4)";
+  it("a second device with an old balance collects nothing, and a repeat of the same submit still gets through", async () => {
+    const s = await visit();
+    await settle(s, 4000);
+    await ensure(s, 6000);
+    const mine = randomUUID();
+    await pay(s, "paid_cash", 2000, mine);
+    expect(await ensure(s, 6000)).toMatchObject({ result: "balance_changed", total_cents: 4000 });
+    expect((await ensure(s, 4000)).result).toBe("exists");
+    expect((await owner(s, (q) => q(RETRY, [s.studioId, s.appointmentId, 6000, mine]))).rows[0].result).toBe("exists");
+    expect((await owner(s, (q) => q(RETRY, [s.studioId, s.appointmentId, 6000, randomUUID()]))).rows[0].result).toBe("balance_changed");
+    const attempt = (await card(s, 1000, "ready")).id;
+    await adminQuery(`update public.payment_charge_attempts set submission_id = $2 where id = $1`, [attempt, mine]).catch(() => undefined);
+    expect((await ensure(s, 4000)).result).toBe("balance_changed");
+  });
+
+  it("a first payment that never happened can be removed when the fee was adjusted at checkout", async () => {
+    const s = await visit();
+    const r = await owner(s, (q) => q(`select * from public.record_adjusted_appointment_settlement($1,$2,'paid_cash',4000,null,true,8000,'Loyalty')`, [s.studioId, s.appointmentId])).catch(() => null);
+    const opening = r?.rows[0]?.settlement_id ?? (await adminQuery(
+      `insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, reference_fee_cents, fee_adjustment_reason, recorded_by_practitioner_id)
+       values ($1,$2,'paid_cash',4000,'cad',8000,10000,'Loyalty',$3) returning id`, [s.studioId, s.appointmentId, s.practitionerId])).rows[0].id;
+    await ensure(s, 4000);
+    expect((await correct(s, opening, 0, { reason: "Never paid" })).result).toBe("corrected");
+    expect((await position(s)).outstanding_cents).toBe(8000);
+  });
+
+  it("a corrected payment keeps the day the money was received, and only a correction can say so", async () => {
+    const s = await visit();
+    const opening = await settle(s, 4000);
+    await ensure(s, 6000);
+    const later = (await pay(s, "paid_cash", 3000)).payment_id as string;
+    await adminQuery(`begin; set local session_replication_role = replica;
+      update public.appointment_settlements set recorded_at = '2026-11-02T15:00:00Z' where id = '${opening}';
+      update public.visit_external_payments set recorded_at = '2026-11-09T15:00:00Z', confirmed_at = '2026-11-09T15:00:00Z' where id = '${later}'; commit`, []);
+    let first = (await correct(s, opening, 3000)).payment_id as string;
+    first = (await correct(s, first, 3500, { reason: "again" })).payment_id as string;
+    const second = (await correct(s, later, 2500)).payment_id as string;
+    const dates = (await asRole("service_role", (q) => q(`select payment_id, paid_at from public.list_client_payment_receipts($1,$2)`, [s.studioId, s.clientId]))).rows as Row[];
+    expect(Object.fromEntries(dates.map((d) => [d.payment_id, new Date(d.paid_at).toISOString()]))).toEqual({ [first]: "2026-11-02T15:00:00.000Z", [second]: "2026-11-09T15:00:00.000Z" });
+    for (const [source, id, on] of [["settlement", first, "2026-11-02"], ["visit_external_payment", second, "2026-11-09"]])
+      expect((await adminQuery(`select public.payment_receipt_snapshot($1,$2,$3) ->> 'paid_at' as at`, [s.studioId, source, id])).rows[0].at).toContain(on);
+    const row = await settlementRow(first);
+    expect(Date.now() - Date.parse(row.recorded_at)).toBeLessThan(600_000);
+    await expect(adminQuery(`update public.appointment_settlements set received_at = now() where id = $1`, [first])).rejects.toThrow(/immutable/);
+    const other = await visit();
+    await expect(adminQuery(`insert into public.appointment_settlements (studio_id, appointment_id, method, amount_cents, currency, quoted_amount_cents, recorded_by_practitioner_id, received_at) values ($1,$2,'paid_cash',1,'cad',100,$3,now())`, [other.studioId, other.appointmentId, other.practitionerId])).rejects.toThrow(/received_at/);
+  });
+
+  it("says a transfer is waiting when that is why a correction does not fit", async () => {
+    const s = await visit();
+    const opening = await settle(s, 4000);
+    await ensure(s, 6000);
+    await pay(s, "paid_e_transfer", 6000);
+    expect((await correct(s, opening, 5000)).result).toBe("reserved_for_pending_transfer");
+    expect((await correct(s, opening, 10001)).result).toBe("exceeds_visit_total");
+  });
+});
+
+describe("0622 one visit paid over several dates", () => {
+  // Sam, 24 Dec 2026: $500 paid as $200 cash, $150 by transfer and $150 by card ends at $0.
+  it("adds $200 cash, a $150 transfer and $150 by card to exactly $500, and a correction beside the card leaves the card alone", async () => {
+    const s = await visit();
+    const opening = await settle(s, 20000, { quoted: 50000 });
+    await ensure(s, 30000);
+    const t = await pay(s, "paid_e_transfer", 15000);
+    await owner(s, (q) => q(`select * from public.confirm_visit_external_payment($1,$2)`, [s.studioId, t.payment_id]));
+    expect((await position(s)).outstanding_cents).toBe(15000);
+    const charged = await card(s, 15000, "succeeded");
+    expect((await position(s)).outstanding_cents).toBe(0);
+    expect(await portal(s)).toEqual([]);
+    expect((await correct(s, opening, 20001)).result).toBe("exceeds_visit_total");
+    expect((await correct(s, charged.id as string, 10000)).result).toBe("card_payment_not_corrected");
+    expect((await correct(s, opening, 18000, { reason: "It was $180" })).result).toBe("corrected");
+    expect(await portal(s)).toMatchObject([{ total_cents: 50000, owed_cents: 2000 }]);
+    expect((await adminQuery(`select amount_cents, status from public.payment_charge_attempts where id = $1`, [charged.id])).rows[0]).toEqual({ amount_cents: 15000, status: "succeeded" });
+  });
+});
+
+describe("0622 the balance shown is checked in the same step as the payment", () => {
+  const BALANCE = "select * from public.record_balance_payment($1,$2,$3,true,$4,$5,$6,null)";
+  const collect = (s: PaymentScenario, shown: number, cents: number, submission: string = randomUUID(), method = "paid_cash") =>
+    owner(s, (q) => q(BALANCE, [s.studioId, s.appointmentId, shown, method, cents, submission])).then((r) => r.rows[0]);
+  const cardShown = (s: PaymentScenario, shown: number, cents: number, submission: string = randomUUID()) =>
+    adminQuery(
+      `insert into public.payment_charge_attempts
+         (studio_id, charge_reason, client_id, session_id, appointment_id, created_by_practitioner_id, amount_cents, currency, status, stripe_livemode, stripe_account_id,
+          client_payment_method_id, card_authorization_signature_id, submission_id, shown_balance_cents)
+       select $1,'session_payment',$2,$3,$4,$5,$6,'cad','ready',true,'acct_synthetic_live',
+          (select id from public.client_payment_methods where client_id=$2 and studio_id=$1 limit 1),
+          (select id from public.client_consent_signatures where client_id=$2 and studio_id=$1 order by template_version desc limit 1), $7, $8
+       returning id`,
+      [s.studioId, s.clientId, s.sessionId, s.appointmentId, s.practitionerId, cents, submission, shown]).then(() => "recorded", (e: { code: string }) => e.code);
+  const partPaid = async () => { const s = await visit(); await settle(s, 0); return s; };
+  const left = async (s: PaymentScenario) => (await position(s)).outstanding_cents;
+
+  // The automated review's example: $40 and $40 against a shown $100 both fit, so only the shown balance can stop the second.
+  it.each([1, 2, 3, 4, 5])("two devices that both show the whole balance cannot each take a part of it (round %i)", async () => {
+    const s = await partPaid();
+    const out = await Promise.all([collect(s, FEE, 4000), collect(s, FEE, 4000)]);
+    expect(out.map((r) => r.result).sort()).toEqual(["balance_changed", "recorded"]);
+    expect(await left(s)).toBe(6000);
+    expect(await collect(s, 6000, 4000)).toMatchObject({ result: "recorded" });
+  });
+
+  it.each([1, 2, 3, 4, 5])("nor two cards, nor a card beside cash (round %i)", async () => {
+    const s = await partPaid();
+    await ensure(s, FEE);
+    expect((await Promise.all([cardShown(s, FEE, 4000), cardShown(s, FEE, 4000)])).sort()).toEqual(["PY005", "recorded"]);
+    expect(await left(s)).toBe(6000);
+    const mixed = await Promise.all([cardShown(s, 6000, 1000), collect(s, 6000, 1000).then((r) => r.result as string)]);
+    expect(mixed.filter((r) => r === "recorded")).toHaveLength(1);
+    expect(["PY005", "balance_changed"]).toContain(mixed.find((r) => r !== "recorded"));
+    expect(await left(s)).toBe(5000);
+  });
+
+  it("a double click is one payment, in cash or by card", async () => {
+    const s = await partPaid();
+    const mine = randomUUID();
+    const out = await Promise.all([collect(s, FEE, 4000, mine), collect(s, FEE, 4000, mine)]);
+    expect(out.map((r) => r.result).sort()).toEqual(["already_recorded", "recorded"]);
+    expect(new Set(out.map((r) => r.payment_id)).size).toBe(1);
+    const tap = randomUUID();
+    expect((await Promise.all([cardShown(s, 6000, 2000, tap), cardShown(s, 6000, 2000, tap)])).sort()).toEqual(["23505", "recorded"]);
+    expect(await left(s)).toBe(4000);
+  });
+
+  it("writes nothing for a changed balance, a balance that is not known, or someone who is not the owner", async () => {
+    const s = await partPaid();
+    for (const shown of [FEE - 1, FEE + 1, 0]) expect((await collect(s, shown, 100)).result).not.toBe("recorded");
+    expect(await cardShown(s, FEE, 100)).toBe("PY005");
+    expect(await bills(s)).toEqual([]);
+    const other = await visit();
+    expect((await owner(other, (q) => q(BALANCE, [s.studioId, s.appointmentId, FEE, "paid_cash", 100, randomUUID()])).then((r) => r.rows[0].result, () => "refused"))).not.toBe("recorded");
+    await expect(asRole("anon", (q) => q(BALANCE, [s.studioId, s.appointmentId, FEE, "paid_cash", 100, randomUUID()]))).rejects.toThrow(/permission denied/);
+    expect(await bills(s)).toEqual([]);
+  });
+});
+
+describe("0622 balances above $2,000", () => {
+  it.each([1, 100, 50000, 199999, 200000, 200001, 250000, 500000, 1000000, 99999998])("collects a balance of %i cents exactly", async (owed) => {
+    const s = await visit();
+    await settle(s, 1, { quoted: owed + 1 });
+    expect(await ensure(s, owed)).toMatchObject({ result: "created", total_cents: owed });
+    expect((await pay(s, "paid_cash", owed + 1)).result).toBe(owed + 1 > 99999999 ? "invalid_input" : "exceeds_balance");
+    for (const bad of [0, -1]) expect((await pay(s, "paid_cash", bad)).result).toBe("invalid_input");
+    expect((await pay(s, "paid_cash", owed)).result).toBe("recorded");
+    expect((await position(s)).outstanding_cents).toBe(0);
+    expect((await pay(s, "paid_cash", 1)).result).toBe("exceeds_balance");
+  });
+  it("refuses an amount no provider takes", async () => {
+    const s = await visit();
+    await settle(s, 1, { quoted: 200 });
+    expect((await ensure(s, 100000000)).result).toBe("invalid_input");
+    expect((await pay(s, "paid_cash", 100000000)).result).toMatch(/invalid_input|split_payments_off/);
+  });
+  it("a $5,000 visit can be recorded as part paid by the owner's own command", async () => {
+    const s = await visit();
+    await adminQuery(`update public.services set price_cents = 500000 where id = (select service_id from public.appointments where id = $1)`, [s.appointmentId]);
+    const args = (await adminQuery(`select pg_get_function_identity_arguments(oid) as a from pg_proc where proname = 'record_appointment_settlement'`)).rows[0].a;
+    const r = await owner(s, (q) => q(`select * from public.record_appointment_settlement($1,$2,'paid_cash',250000,null,true)`, [s.studioId, s.appointmentId])).catch((e) => { throw new Error(`${e.message} (${args})`); });
+    expect(r.rows[0].result).toBe("recorded");
+    expect(await ensure(s, 250000)).toMatchObject({ result: "created", total_cents: 250000 });
+  });
 });

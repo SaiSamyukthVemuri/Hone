@@ -56,8 +56,12 @@ function respond(tables: Record<string, unknown[] | Response>) {
     if (rows instanceof Response) return rows.clone();
     if (!rows) throw new Error(`Unexpected query of ${table}`);
     const offset = Number(url.searchParams.get("offset") ?? 0);
+    const received = url.searchParams.get("received_at");
+    const kept = received === null ? rows : rows.filter((row) => ((row as { received_at?: string | null }).received_at ?? null) === null === (received === "is.null"));
+    const order = String(url.searchParams.get("order")).split(".")[0];
+    if (received !== null) kept.sort((a, b) => String((b as Record<string, unknown>)[order]).localeCompare(String((a as Record<string, unknown>)[order])));
     const limit = Number(url.searchParams.get("limit") ?? rows.length);
-    const data = rows.slice(offset, offset + limit);
+    const data = kept.slice(offset, offset + limit);
     return Response.json(data, { headers: { "content-range": `${offset}-${offset + data.length - 1}/${rows.length}` } });
   });
 }
@@ -277,6 +281,18 @@ describe("owner list of recorded payment originals", () => {
     expect(requests("appointment_settlements")[0]?.searchParams.get("order")).toBe("recorded_at.desc,id.desc");
     expect(requests("visit_external_payments")[0]?.searchParams.get("order")).toBe("confirmed_at.desc,id.desc");
     expect(requests("visit_external_payments")[0]?.searchParams.get("limit")).toBe("10");
+  });
+
+  it("ranks a corrected payment by the day the money was received, before the limit", async () => {
+    const day = (n: number) => `2026-04-${String(n).padStart(2, "0")}T15:00:00Z`;
+    const visit = (i: number) => ({ appointment_id: uid(600 + i), appointment: { ...payment.appointment, id: uid(600 + i) } });
+    const corrected = Array.from({ length: 10 }, (_, i) => ({ ...settledPayment, ...visit(i), id: uid(700 + i), recorded_at: day(28), received_at: `2026-01-${String(i + 1).padStart(2, "0")}T15:00:00Z` }));
+    const received = { ...settledPayment, ...visit(20), id: uid(720), recorded_at: day(28), received_at: day(9) };
+    const plain = Array.from({ length: 10 }, (_, i) => ({ ...settledPayment, ...visit(30 + i), id: uid(730 + i), recorded_at: day(i + 1), received_at: null }));
+    respond({ appointment_settlements: [...corrected, ...plain, received], visit_external_payments: [] });
+    const result = await loadOwnerRecordedPaymentReceipts(recent);
+    expect(result.ok && result.rows.map((row) => row.recordedAt)).toEqual([10, 9, 9, 8, 7, 6, 5, 4, 3, 2].map(day));
+    expect(result.ok && result.rows.some((row) => row.id === received.id)).toBe(true);
   });
 
   it("fails closed when the two sources claim the same visit", async () => {

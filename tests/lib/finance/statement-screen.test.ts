@@ -53,9 +53,9 @@ describe("same-name clients are told apart by a non-identifying detail", () => {
 });
 describe("what the screen says about money", () => {
   it("an established balance is shown; otherwise it is plainly not shown, with how it clears", () => {
-    expect(balanceText({ kind: "established", cents: 4000 }, fmt)).toEqual({ text: "Balance owing $40.00", hint: null });
+    expect(balanceText({ kind: "established", cents: 4000 }, fmt)).toEqual({ text: "Remaining balance $40.00", hint: null });
     const b = balanceText({ kind: "not_established", because: "unknown_visits" }, fmt);
-    expect(b.text).toBe("Balance owing is not shown yet.");
+    expect(b.text).toBe("Remaining balance is not shown yet.");
     expect(b.hint).toBe(BALANCE_CLEARS_HINT);
     expect(BALANCE_CLEARS_HINT).toMatch(/waived/);
     expect(BALANCE_CLEARS_HINT).toMatch(/still owed/);

@@ -183,10 +183,10 @@ describe("the print view", () => {
     expect(out).toContain("Gross collected $60.00");
     expect(out).toContain("Refunded $0.00 · Net collected $60.00");
     expect(out).toMatch(/>1 visit awaiting payment confirmation</);
-    expect(out).toMatch(/Balance owing is not shown yet/);
+    expect(out).toMatch(/Remaining balance is not shown yet/);
     expect(out).toMatch(/Nov 7, 2026 · \$60\.00 agreed fee · No payment recorded/);
     expect(out).toMatch(/2 upcoming bookings have payments recorded/);
-    expect(out).not.toMatch(/Balance owing \$/);
+    expect(out).not.toMatch(/Remaining balance \$/);
   });
   it("is one plain table of visits (split payments in one row), Not completed only in the history", () => {
     const split = visit({ lines: [{ kind: "collected_card_session", cents: 4000, source: "card" }, { kind: "collected_cash", cents: 2000, source: "settlement" }] });

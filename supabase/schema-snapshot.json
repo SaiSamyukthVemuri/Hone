@@ -3,7 +3,7 @@
   "migrations": {
     "count": 409,
     "last": "0622_part_paid_balance.sql",
-    "sha256": "f65a60ad57956a3eba4d2a701c411c156ab45edef0e1677c997fe3ad3d913294"
+    "sha256": "a9a5a5da89813b84e3b3479dc40a40bd57d801f54cf3798f81c57a6e299d7414"
   },
   "public": {
     "tables": [
@@ -439,6 +439,7 @@
       "consume_studio_sms_test_verification",
       "copy_session_setup",
       "correct_finalized_session",
+      "correct_visit_payment",
       "count_competing_waitlist_invitations",
       "count_waitlist_competing_invitations_internal",
       "count_waitlist_times_feedback",
@@ -727,6 +728,7 @@
       "payment_charge_attempts_jurisdiction_guard",
       "payment_charge_attempts_money_immutable",
       "payment_charge_attempts_platform_fee_immutable",
+      "payment_charge_attempts_shown_balance",
       "payment_charge_attempts_status_transition_guard",
       "payment_charge_attempts_touch_updated_at",
       "payment_charge_attempts_visit_bill_guard",
@@ -836,6 +838,7 @@
       "record_adjusted_appointment_settlement",
       "record_appointment_reminder_v2",
       "record_appointment_settlement",
+      "record_balance_payment",
       "record_block_area_set_change",
       "record_block_machine_identity",
       "record_calendar_sync_result",

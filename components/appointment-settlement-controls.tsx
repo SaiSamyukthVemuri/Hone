@@ -1,6 +1,8 @@
 "use client";
 
+import { SESSION_PAYMENT_AMOUNT_CEILING_CENTS } from "@/lib/billing/session-payment-types";
 import { emitCheckoutComplete } from "@/lib/sounds/checkout";
+import { CorrectSettledPayment } from "@/components/correct-payment-form";
 import { useEffect, useState, useTransition, type ReactNode } from "react";
 import { CheckoutMethodPicker, type CheckoutMethod } from "@/components/checkout-method-picker";
 import {
@@ -18,10 +20,11 @@ import {
 import {
   SETTLEMENT_ACTION_LABEL,
   SETTLEMENT_BADGE_LABEL,
+  isExternallyCollected,
   type SettlementMethod,
 } from "@/lib/billing/settlement-types";
 import { formatMoney, type PaymentCurrency } from "@/lib/billing/payment-jurisdiction";
-import { formatCadFromCents } from "@/lib/billing/cad-amount";
+import { parseCadAmountToCents, formatCadFromCents } from "@/lib/billing/cad-amount";
 import { balanceOwingText, NO_SECOND_PAYMENT_NOTE, PART_PAID_LABEL, partPaidText, PAYMENT_NOT_CONFIRMED_LABEL, settledPayment } from "@/lib/billing/part-paid";
 import { formatRecordedTax, type RecordedTax } from "@/lib/billing/tax/recorded-sale-tax";
 import { formatSaleTaxLine, saleTaxBreakdown, taxedTotalCents, type AppointmentSaleTax } from "@/lib/billing/tax/sale-tax-rate";
@@ -51,7 +54,6 @@ type Props = {
   defaultAmountCents?: number | null;
   saleTax?: AppointmentSaleTax | null;
   onRecorded?: () => void | Promise<void>;
-  // The button that collects a balance, given outside checkout. Without it, a part payment here cannot take the rest.
   collectBalance?: ReactNode;
 };
 
@@ -145,6 +147,11 @@ export function AppointmentSettlementControls({
             ? " Only the studio owner can correct this, and the original record is kept."
             : " Ask the studio owner if this needs correcting."}
         </p>
+        {isOwner && settledId && isExternallyCollected(settledMethod) && typeof settledAmountCents === "number" && settledAmountCents > 0 && !settledOtherCurrency && (
+          <CorrectSettledPayment appointmentId={appointmentId} settledId={settledId} method={settledMethod} amountCents={settledAmountCents} currency={currency ?? "cad"}
+            owedCents={typeof settledQuotedCents === "number" ? Math.max(0, settledQuotedCents + (settledFeeTax?.taxCents ?? 0) - settledAmountCents) : null}
+            onCorrected={async () => { router.refresh(); await onRecorded?.(); }} />
+        )}
         {isOwner && settledMethod === "still_owes" && settledId && (
           <ReceivedPaymentCorrection
             appointmentId={appointmentId}
@@ -315,12 +322,8 @@ export function AppointmentSettlementControls({
 }
 
 function parseAmountToCents(raw: string): number | null {
-  const text = raw.trim();
-  if (!/^\d{1,5}(\.\d{1,2})?$/.test(text)) return null;
-  const cents = Math.round(Number.parseFloat(text) * 100);
-  return Number.isSafeInteger(cents) && cents >= 0 && cents <= 200000
-    ? cents
-    : null;
+  const parsed = parseCadAmountToCents(raw, SESSION_PAYMENT_AMOUNT_CEILING_CENTS);
+  return parsed.ok ? parsed.cents : null;
 }
 
 const RECEIVED_METHODS = ["paid_cash", "paid_e_transfer", "paid_other_external"] as const;

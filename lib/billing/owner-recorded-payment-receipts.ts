@@ -3,7 +3,7 @@ import "server-only";
 
 import { addDays, localDateString } from "@/lib/booking/tz";
 import { isReceiptRouteId } from "@/lib/billing/receipt-view-href";
-import { balanceBillsFollow } from "@/lib/billing/opening-payment";
+import { balanceBillsFollow, readOpeningPayments } from "@/lib/billing/opening-payment";
 import { EXTERNALLY_COLLECTED_METHODS } from "@/lib/billing/settlement-types";
 import type { ReceiptPeriod } from "@/lib/billing/receipt-period";
 import type {
@@ -41,6 +41,8 @@ type PaymentRow = {
   currency: string;
   recorded_at: string;
   confirmed_at?: string | null;
+  received_at?: string | null;
+  corrects_payment_id?: string | null;
   state?: string;
   voided_at?: string | null;
   superseded_at?: string | null;
@@ -78,7 +80,7 @@ function paymentQuery(
   const appointmentFk = isLegacy
     ? "appointment_settlements_appointment_same_studio_fk"
     : "visit_external_payments_appointment_fk";
-  const sourceColumns = isLegacy ? "superseded_at" : "confirmed_at, state, voided_at";
+  const sourceColumns = isLegacy ? "superseded_at, received_at" : "confirmed_at, state, voided_at, corrects_payment_id";
   const sourcesForDetails = isLegacy ? `${TAX_COLUMNS}, receipt_settings:studio_tax_settings!appointment_settlements_tax_settings_fk(id,studio_id,registration_number)`
     : `bill_id, bill:visit_bills!visit_external_payments_bill_id_fkey!inner(id, studio_id, appointment_id, supersedes_id, total_cents, currency, opening_settlement_id, ${TAX_COLUMNS}, receipt_settings:studio_tax_settings!visit_bills_tax_settings_fk(id,studio_id,registration_number))`;
   const service = options.details ? ", service:services!appointments_service_same_studio_fk(name)" : "";
@@ -124,7 +126,8 @@ function toSummary(scope: Scope, source: RecordedPaymentSource, row: PaymentRow)
     if (row.superseded_at !== null) return null;
   } else {
     if (row.state !== "confirmed" || row.voided_at !== null || !timestamp(row.confirmed_at)
-      || Date.parse(row.confirmed_at) < Date.parse(row.recorded_at)) return null;
+      // Constraint: only a payment recorded again to correct it was received before it was recorded.
+      || (Date.parse(row.confirmed_at) < Date.parse(row.recorded_at) && !row.corrects_payment_id)) return null;
     confirmedAt = row.confirmed_at;
   }
   return {
@@ -134,7 +137,7 @@ function toSummary(scope: Scope, source: RecordedPaymentSource, row: PaymentRow)
     method,
     amountCents: row.amount_cents,
     currency: row.currency,
-    recordedAt: row.recorded_at,
+    recordedAt: row.received_at ?? row.recorded_at,
     confirmedAt,
   };
 }
@@ -162,6 +165,18 @@ async function readComplete<T extends { id: string }>(
   return !data || error || data.length !== expectedCount || new Set(data.map((row) => row.id)).size !== expectedCount
     ? readFailed(dbErrorCode(error))
     : { ok: true, rows: data };
+}
+
+// Constraint: a corrected first payment moves tax to or from the balance (0622).
+async function taxMovedByCorrection(supabase: SignedInClient, studioId: string, appointmentId: string, firstOpeningId: string): Promise<number | null> {
+  const live = await supabase.from("visit_bills").select("opening_settlement_id")
+    .eq("studio_id", studioId).eq("appointment_id", appointmentId).is("superseded_at", null).maybeSingle();
+  const liveId = live.data?.opening_settlement_id;
+  if (live.error || typeof liveId !== "string") return null;
+  if (liveId === firstOpeningId) return 0;
+  const read = await readOpeningPayments(supabase, studioId, [firstOpeningId, liveId]);
+  if (!read.ok) return null;
+  return (read.byId.get(firstOpeningId)?.tax?.taxCents ?? 0) - (read.byId.get(liveId)?.tax?.taxCents ?? 0);
 }
 
 async function readTax(
@@ -248,9 +263,9 @@ async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { sou
   const reversedTaxCents = refunds.refunds.reduce((sum, refund) => sum + (refund.reversedTaxCents ?? 0), 0);
   // Constraint: A failed card reduction can restore sale tax after the payment-time snapshot.
   let taxLimit = tax.tax?.taxCents ?? 0;
-  if (reversedTaxCents > 0 && tax.tax && bill.supersedes_id) {
+  if (reversedTaxCents > 0 && tax.tax && (bill.supersedes_id || bill.opening_settlement_id)) {
     const { data: sale, error: saleError } = await supabase.from("visit_bills")
-      .select("id, currency, total_cents, subtotal_cents, tax_cents, tax_date, tax_settings_id")
+      .select("id, currency, total_cents, subtotal_cents, tax_cents, tax_date, tax_settings_id, opening_settlement_id")
       .eq("studio_id", scope.studioId).eq("appointment_id", summary.appointmentId)
       .is("supersedes_id", null).maybeSingle();
     if (saleError) return readFailed(dbErrorCode(saleError));
@@ -259,7 +274,9 @@ async function readRecordedPayment(supabase: SignedInClient, scope: Scope, { sou
       || sale.subtotal_cents + sale.tax_cents !== sale.total_cents) {
       return { ok: false, reason: "not_viewable" };
     }
-    taxLimit = sale.tax_cents;
+    const moved = sale.opening_settlement_id ? await taxMovedByCorrection(supabase, scope.studioId, summary.appointmentId, sale.opening_settlement_id) : 0;
+    if (moved === null) return readFailed("tax_correction_unreadable");
+    taxLimit = sale.tax_cents + moved;
   }
   if (refundedCents > summary.amountCents || reversedTaxCents > taxLimit
     || (tax.tax === null && refunds.refunds.some((refund) => refund.reversedTaxCents !== null))) {
@@ -341,19 +358,29 @@ export async function loadOwnerRecordedPaymentReceipts(
     const rows: RecordedPaymentSummary[] = [];
     for (const source of SOURCES) {
       const dateColumn = source === "settlement" ? "recorded_at" : "confirmed_at";
-      const read = (withCount = false) => {
+      const read = (withCount = false, corrected?: boolean) => {
         let query = paymentQuery(supabase, args, source, { count: withCount });
         if (appointmentIds) query = query.in("appointment_id", appointmentIds);
         if ("startLocal" in period) {
-          query = query.gte(dateColumn, `${addDays(period.startLocal, -1)}T00:00:00Z`)
-            .lt(dateColumn, `${addDays(period.endLocalExclusive, 1)}T00:00:00Z`);
+          const from = `${addDays(period.startLocal, -1)}T00:00:00Z`, to = `${addDays(period.endLocalExclusive, 1)}T00:00:00Z`;
+          query = source === "settlement"
+            ? query.or(`and(received_at.is.null,recorded_at.gte.${from},recorded_at.lt.${to}),and(received_at.gte.${from},received_at.lt.${to})`)
+            : query.gte(dateColumn, from).lt(dateColumn, to);
         }
-        return query.order(dateColumn, { ascending: false }).order("id", { ascending: false });
+        if (corrected !== undefined) query = corrected ? query.not("received_at", "is", null) : query.is("received_at", null);
+        return query.order(corrected ? "received_at" : dateColumn, { ascending: false }).order("id", { ascending: false });
+      };
+      const newest = async (corrected?: boolean) => {
+        const { data, error } = await read(false, corrected).limit(RECENT_LIMIT).overrideTypes<PaymentRow[], { merge: false }>();
+        return error || !data ? readFailed(dbErrorCode(error)) : { ok: true as const, rows: data };
+      };
+      // Constraint: a corrected payment ranks by the day the money was received, so each kind has its own limit.
+      const newestSettlements = async () => {
+        const [first, corrected] = await Promise.all([newest(false), newest(true)]);
+        return !first.ok ? first : !corrected.ok ? corrected : { ok: true as const, rows: [...first.rows, ...corrected.rows] };
       };
       const result = period.kind === "recent"
-        ? await read().limit(RECENT_LIMIT).overrideTypes<PaymentRow[], { merge: false }>().then(({ data, error }) => (
-          error || !data ? readFailed(dbErrorCode(error)) : { ok: true as const, rows: data }
-        ))
+        ? await (source === "settlement" ? newestSettlements() : newest())
         : await readComplete((from, to) => read(from === 0).range(from, to).overrideTypes<PaymentRow[], { merge: false }>());
       if (!result.ok) return result;
       const seen = new Set<string>();

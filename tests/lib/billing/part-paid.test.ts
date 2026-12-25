@@ -9,7 +9,7 @@ describe("partPaid", () => {
   it("total is always paid plus waived plus balance owing", () => {
     const p = partPaid({ totalCents: 11300, owedCents: 5000, waivedCents: 1300 })!;
     expect(p.paidCents + p.waivedCents + p.owedCents).toBe(p.totalCents);
-    expect(partPaidText(p)).toBe("Total $113.00 · Paid $50.00 · Waived $13.00 · Balance owing $50.00");
+    expect(partPaidText(p)).toBe("Total $113.00 · Paid $50.00 · Waived $13.00 · Remaining balance $50.00");
   });
   it("nothing owed, nothing paid, or everything handed back is not a part payment", () => {
     expect(partPaid({ totalCents: 11300, owedCents: 0 })).toBeNull();
