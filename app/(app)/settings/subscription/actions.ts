@@ -167,18 +167,20 @@ export async function restartSubscription(studioId: string, form: FormData) {
       if (result.ok) await handOver(result.sessionId, result.url);
     };
     const intent = await claim(null);
-    if (now - intent.created <= 60) {
+    const age = now - intent.created;
+    // Constraint: within a minute Stripe answers the same request with the same page, also when Hone closed that page.
+    const session = age > 5 ? await client.findAttemptSession({ ...intent, session: null }) : null;
+    if (age <= 60 && !session) {
       await create(intent);
     } else {
-      const session = await client.findAttemptSession({ ...intent, session: null });
       if (session?.status === "complete" && !session.purchaseEnded) destination = billingPath + "?notice=restarting";
       else if (session?.status === "open") {
         const samePrice = sameAgreedPrice(termsOfCoupon(session.metadata?.hone_offer), offer);
         if (samePrice && session.url && (session.expires_at ?? 0) > now + 60) await handOver(session.id, session.url);
-      } else if (now - intent.created >= 120) {
+      } else if (age >= 120) {
         const fresh = await claim(intent.id);
         if (fresh.id !== intent.id) await create(fresh);
-      }
+      } else destination = billingPath + "?error=restart-wait";
     }
   } catch (error) {
     if (error instanceof PolicyVersionNotSaved) destination = billingPath + "?error=terms";

@@ -114,6 +114,7 @@ export default async function SubscriptionPage({ searchParams }: {
     {query.error && !(unsaved && query.to === billing.plan) && <p role="alert" className="my-4 text-sm text-danger-fg">{query.error === "invoice"
       ? "We couldn’t open that invoice for payment. Check your invoice history or try again."
       : query.error === "restart" ? "We couldn’t open a restart checkout. Sign in as the subscribing owner and try again."
+      : query.error === "restart-wait" ? "Another payment page for this studio was opened a moment ago. Please wait two minutes and try again. You were not charged."
       : query.error === "charge" ? CHARGE_CONSENT_REQUIRED
       : query.error === "consent" ? POLICY_CONSENT_REQUIRED
       : query.error === "terms" ? POLICY_NOT_IN_FORCE
