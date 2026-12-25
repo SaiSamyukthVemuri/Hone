@@ -22,6 +22,9 @@
 -- EDIT OR REPLACE. Editing a record corrects it, for past visits too; every version stays in insurance_history. New cover
 -- from a date is a new case that replaces the old one, and each visit keeps the case of its own day.
 -- A diagnosis is text somebody recorded, with who said it. Hone never writes one.
+-- NEEDS 0558 (chart completion): the visit status reads sessions.chart_completed_at. Kappa has it; apply 0558 first anywhere else.
+-- FILES. No browser role can read or write the insurance-documents bucket. Hone's server signs one upload for a started document and,
+-- once insurance_note_use has noted the opening, a link that lives for one minute. The same rule as client photos (0093).
 begin;
 set local lock_timeout = '5s';
 
@@ -34,6 +37,9 @@ begin
   if to_regprocedure('public.session_actor_practitioner(uuid)') is null or to_regprocedure('public.platform_rollout_enabled_for(text,uuid)') is null
      or to_regclass('public.studio_payment_jurisdictions') is null then
     raise exception '0670: a table or function this migration builds on is missing' using errcode = 'check_violation';
+  end if;
+  if not exists (select 1 from pg_attribute a where a.attrelid = 'public.sessions'::regclass and a.attname = 'chart_completed_at' and not a.attisdropped) then
+    raise exception '0670: apply 0558 first, visits are judged by when their chart was completed' using errcode = 'check_violation';
   end if;
   -- One more rollout key. The list is read from the live constraint, so a key added by another release is kept.
   select pg_get_constraintdef(c.oid) into v_def from pg_constraint c
@@ -83,7 +89,7 @@ create table public.insurance_settings (
   track_approvals     boolean not null default true,
   -- How old a check may be before it is worth asking again.
   check_every_days    integer not null default 30 check (check_every_days between 1 and 366),
-  submit_by           text not null default 'office_ally' check (submit_by in ('office_ally', 'insurer_site', 'client', 'other')),
+  submit_by           text not null default 'client' check (submit_by in ('office_ally', 'insurer_site', 'client', 'other')),
   revision            integer not null default 1,
   updated_at          timestamptz not null default now()
 );
@@ -450,7 +456,7 @@ begin
     insert into public.insurance_settings as s (studio_id, enabled, practitioner_access, practice, codes, track_approvals, check_every_days, submit_by)
     values (p_studio_id, coalesce((p_data->>'enabled')::boolean, false), coalesce((p_data->>'practitioner_access')::boolean, false),
             coalesce(p_data->'practice', '{}'), coalesce(p_data->'codes', '[]'), coalesce((p_data->>'track_approvals')::boolean, true),
-            coalesce(public.insurance_whole(p_data, 'check_every_days'), 30), coalesce(p_data->>'submit_by', 'office_ally'))
+            coalesce(public.insurance_whole(p_data, 'check_every_days'), 30), coalesce(p_data->>'submit_by', 'client'))
     on conflict (studio_id) do update set enabled = excluded.enabled, practitioner_access = excluded.practitioner_access, practice = excluded.practice,
       codes = excluded.codes, track_approvals = excluded.track_approvals, check_every_days = excluded.check_every_days, submit_by = excluded.submit_by
     returning s.revision into v_rev;
@@ -613,7 +619,7 @@ exception when check_violation or not_null_violation or invalid_text_representat
 end;
 $$;
 
--- Files. The row comes first; storage accepts exactly the path that row names, once, and shows it only while it is ready.
+-- Files. The row comes first; the server signs one upload for exactly the path that row names, and opens it only while it is ready.
 create function public.insurance_document_start(p_studio_id uuid, p_id uuid, p_data jsonb) returns table (result text, path text)
 language plpgsql volatile security definer set search_path = pg_catalog, pg_temp
 as $$
@@ -680,11 +686,6 @@ begin
   return 'saved';
 end;
 $$;
-create function public.insurance_file_allowed(p_path text, p_state text) returns boolean
-language sql stable security definer set search_path = pg_catalog, pg_temp
-as $$
-  select exists (select 1 from public.insurance_documents d where d.storage_path = p_path and d.state = p_state and public.insurance_role(d.studio_id) is not null)
-$$;
 do $$
 begin
   -- The storage schema is absent in the local isolation harness.
@@ -695,8 +696,6 @@ begin
     if not exists (select 1 from storage.buckets b where b.id = 'insurance-documents' and b.public is false and b.file_size_limit = 10485760) then
       raise exception '0670: the insurance-documents bucket is not private or has another limit' using errcode = '23514';
     end if;
-    execute $p$create policy insurance_documents_file_read on storage.objects for select to authenticated using (bucket_id = 'insurance-documents' and public.insurance_file_allowed(name, 'ready'))$p$;
-    execute $p$create policy insurance_documents_file_write on storage.objects for insert to authenticated with check (bucket_id = 'insurance-documents' and public.insurance_file_allowed(name, 'uploading'))$p$;
   end if;
 end;
 $$;
@@ -782,11 +781,11 @@ revoke execute on function public.insurance_texts_valid(jsonb, text[]), public.i
   public.insurance_keep_visits(uuid, uuid, uuid), public.insurance_match_approval(uuid, uuid), public.insurance_local_day(uuid, timestamptz), public.insurance_day(jsonb, text), public.insurance_whole(jsonb, text), public.insurance_save(uuid, text, uuid, integer, jsonb),
   public.insurance_record_check(uuid, uuid, uuid, jsonb), public.insurance_set_visit(uuid, uuid, integer, jsonb), public.insurance_visit_locked(uuid),
   public.insurance_document_start(uuid, uuid, jsonb), public.insurance_document_ready(uuid, uuid, text, integer, text), public.insurance_document_remove(uuid, uuid, text),
-  public.insurance_note_use(uuid, text, uuid, text), public.insurance_file_allowed(text, text), public.insurance_visit_facts(uuid, date, date, uuid, uuid), public.insurance_visit_row(uuid),
+  public.insurance_note_use(uuid, text, uuid, text), public.insurance_visit_facts(uuid, date, date, uuid, uuid), public.insurance_visit_row(uuid),
   public.insurance_approval_use(uuid, uuid, timestamptz, uuid) from public, anon, authenticated, service_role;
 grant execute on function public.insurance_offered(uuid), public.insurance_role(uuid), public.insurance_access(uuid), public.insurance_save(uuid, text, uuid, integer, jsonb), public.insurance_record_check(uuid, uuid, uuid, jsonb),
   public.insurance_set_visit(uuid, uuid, integer, jsonb), public.insurance_document_start(uuid, uuid, jsonb), public.insurance_document_remove(uuid, uuid, text),
-  public.insurance_note_use(uuid, text, uuid, text), public.insurance_file_allowed(text, text), public.insurance_visit_facts(uuid, date, date, uuid, uuid) to authenticated;
+  public.insurance_note_use(uuid, text, uuid, text), public.insurance_visit_facts(uuid, date, date, uuid, uuid) to authenticated;
 grant execute on function public.insurance_document_ready(uuid, uuid, text, integer, text) to service_role;
 
 commit;

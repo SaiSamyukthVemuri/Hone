@@ -34,7 +34,7 @@ export function InsuranceSettingsForm({ initial, country, services }: { initial:
           <div className="grid gap-4 sm:grid-cols-2">
             <FieldLabel label="Check eligibility again after (days)"><input inputMode="numeric" value={f.check_every_days} onChange={(e) => set({ check_every_days: e.target.value })} className={fieldControlClass()} /></FieldLabel>
             <FieldLabel label="How you usually send claims" hint="Hone prepares claims. It doesn't send them.">
-              <select value={f.submit_by} onChange={(e) => set({ submit_by: e.target.value as SubmitBy })} className={fieldControlClass()}>{Object.entries(SUBMIT_BY).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
+              <select value={f.submit_by} onChange={(e) => set({ submit_by: e.target.value as SubmitBy })} className={fieldControlClass()}>{Object.entries(SUBMIT_BY).filter(([k]) => country === "US" || k !== "office_ally" || f.submit_by === k).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
             </FieldLabel>
           </div>
           <More label="Billing details" open={!initial}><TextFields fields={practiceFields(country)} value={f.practice} onChange={(practice) => set({ practice })} /></More>

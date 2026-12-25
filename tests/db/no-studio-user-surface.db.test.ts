@@ -828,7 +828,6 @@ const PINNED: string[] = [
   "fn public.insurance_access(p_studio_id uuid)",
   "fn public.insurance_document_remove(p_studio_id uuid, p_id uuid, p_reason text)",
   "fn public.insurance_document_start(p_studio_id uuid, p_id uuid, p_data jsonb)",
-  "fn public.insurance_file_allowed(p_path text, p_state text)",
   "fn public.insurance_note_use(p_studio_id uuid, p_subject text, p_id uuid, p_action text)",
   "fn public.insurance_offered(p_studio_id uuid)",
   "fn public.insurance_record_check(p_studio_id uuid, p_case_id uuid, p_request_id uuid, p_data jsonb)",
@@ -845,10 +844,6 @@ const PINNED: string[] = [
   "nohelper public.insurance_practitioners insurance_practitioners_read [SELECT]",
   "nohelper public.insurance_settings insurance_settings_read [SELECT]",
   "nohelper public.insurance_visits insurance_visits_read [SELECT]",
-  "nohelper storage.objects insurance_documents_file_read [SELECT]",
-  "nohelper storage.objects insurance_documents_file_write [INSERT]",
-  "nonmember storage.objects insurance_documents_file_read [SELECT] qual=((bucket_id = 'insurance-documents'::text) AND insurance_file_allowed(name, 'rea",
-  "nonmember storage.objects insurance_documents_file_write [INSERT] qual=null",
   // Commission tracking (0621): callable by any signed-in user, and each one answers not_authorized, null or no row unless auth.uid() is an active member.
   "fn public.add_commission_adjustment(p_studio_id uuid, p_practitioner_id uuid, p_currency text, p_kind text, p_amount_cents bigint, p_effective_",
   "fn public.add_commission_agreement(p_studio_id uuid, p_practitioner_id uuid, p_expected_version integer, p_effective_from date, p_effective_to ",

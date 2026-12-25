@@ -53,13 +53,11 @@ export async function loadSettings(studioId: string): Promise<InsuranceSettings 
 }
 export async function loadPayers(studioId: string): Promise<Payer[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("insurance_payers").select("id, name, details, archived_at, revision").eq("studio_id", studioId).order("name");
-  return rows<Payer>({ data, error }, "insurers");
+  return rows<Payer>(await supabase.from("insurance_payers").select("id, name, details, archived_at, revision").eq("studio_id", studioId).order("name"), "insurers");
 }
 export async function loadProviders(studioId: string): Promise<{ practitioner_id: string; details: Record<string, string>; revision: number }[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from("insurance_practitioners").select("practitioner_id, details, revision").eq("studio_id", studioId);
-  return rows({ data, error }, "practitioner numbers");
+  return rows(await supabase.from("insurance_practitioners").select("practitioner_id, details, revision").eq("studio_id", studioId), "practitioner numbers");
 }
 
 export type ClientInsurance = { payers: Payer[]; cases: InsuranceCase[]; approvals: Approval[]; checks: Check[]; documents: InsuranceDocument[] };
@@ -78,8 +76,8 @@ export async function loadClientInsurance(studioId: string, clientId: string): P
 export type VisitWithStatus = VisitFact & { state: VisitStatus };
 export async function loadVisits(studioId: string, range: { from: string; to: string; client?: string; visit?: string }): Promise<VisitWithStatus[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("insurance_visit_facts", { p_studio_id: studioId, p_from: range.from, p_to: range.to, p_client_id: range.client ?? null, p_appointment_id: range.visit ?? null });
-  return rows<VisitFact>({ data, error }, "insurance visits").map((v) => ({ ...v, state: visitStatus(v) }));
+  const found = await supabase.rpc("insurance_visit_facts", { p_studio_id: studioId, p_from: range.from, p_to: range.to, p_client_id: range.client ?? null, p_appointment_id: range.visit ?? null });
+  return rows<VisitFact>(found, "insurance visits").map((v) => ({ ...v, state: visitStatus(v) }));
 }
 
 export type Badge = { word: VisitStatus["word"]; tone: VisitStatus["tone"] };

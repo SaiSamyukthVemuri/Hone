@@ -3,11 +3,10 @@
 import { revalidatePath } from "next/cache";
 
 import { command, insuranceStudio, refusal, type Outcome } from "@/lib/insurance/commands";
-import { finishUpload } from "@/lib/insurance/documents";
-import { fileProblem, INSURANCE_BUCKET } from "@/lib/insurance/files";
+import { finishUpload, uploadLink } from "@/lib/insurance/documents";
+import { fileProblem } from "@/lib/insurance/files";
 import { isDay, isUuid } from "@/lib/insurance/input";
 import { CHECK_RESULT, DOCUMENT_KIND, INSURANCE_PATH, INSURANCE_SETTINGS_PATH, TREATMENT_ANSWER } from "@/lib/insurance/words";
-import { createClient } from "@/lib/supabase/server";
 import { getCurrentPractitionerWithStudio } from "@/lib/supabase/queries";
 
 const INVALID = { ok: false as const, error: refusal("invalid") };
@@ -72,11 +71,10 @@ export async function startDocumentAction(input: DocumentInput): Promise<Outcome
     p_data: { client_id: input.client, case_id: input.caseId, authorization_id: input.approvalId, kind: input.kind, file_name: input.fileName.slice(0, 200), media_type: input.type, size_bytes: input.size, expires_on: input.expiresOn },
   }), "started");
   if (!r.ok) return r;
-  const supabase = await createClient();
-  const { data, error } = await supabase.storage.from(INSURANCE_BUCKET).createSignedUploadUrl(String(r.row.path));
+  const link = await uploadLink(String(r.row.path));
+  if (link === null) return { ok: false, error: "The upload couldn't start. Please try again." };
   // Constraint: a file that already arrived is not sent again; only the last step runs again.
-  if (error && /exist|duplicate/i.test(error.message)) return { ok: true, url: null };
-  return error || !data ? { ok: false, error: "The upload couldn't start. Please try again." } : { ok: true, url: data.signedUrl };
+  return { ok: true, url: link === "arrived" ? null : link.url };
 }
 export async function finishDocumentAction(id: string): Promise<Outcome> {
   const studio = await insuranceStudio(await getCurrentPractitionerWithStudio(), "any");
