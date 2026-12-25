@@ -37,8 +37,8 @@ function setInput(el: HTMLInputElement, value: string) {
 
 const submitButton = () => host.querySelector('button[type="submit"]') as HTMLButtonElement;
 
-async function fillAndSubmit() {
-  await act(async () => root.render(createElement(PortalConsentForms, { templates: [template as never] })));
+async function fillAndSubmit(templates: unknown[] = [template]) {
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: templates as never })));
   await act(async () => (host.querySelector("li button") as HTMLButtonElement).click());
   await act(async () => setInput(host.querySelector('input[type="text"], input:not([type])') as HTMLInputElement, "Synthetic Client"));
   await act(async () => (host.querySelector('input[type="checkbox"]') as HTMLInputElement).click());
@@ -83,6 +83,43 @@ it("stops retrying once the server list no longer contains the signed form", asy
   await act(async () => root.render(createElement(PortalConsentForms, { templates: [] })));
   await act(async () => vi.advanceTimersByTime(60_000));
   expect(nav.refresh).toHaveBeenCalledTimes(1);
+});
+
+const named = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent === text) as HTMLButtonElement | undefined;
+
+it("a signed form cannot be closed and offered for a second signature while the page is still the old one", async () => {
+  sign.action.mockResolvedValue({ ok: true, signatureId: "sig" });
+  await fillAndSubmit();
+  expect(named("Close")!.disabled).toBe(true);
+  await act(async () => named("Close")!.click());
+  expect(named("Review and sign")).toBeUndefined();
+  expect(sign.action).toHaveBeenCalledOnce();
+});
+
+it("opening another form while the first is being signed does not offer the first again, and the page still updates", async () => {
+  vi.useFakeTimers();
+  let resolve!: (r: unknown) => void;
+  sign.action.mockReturnValue(new Promise((r) => { resolve = r; }));
+  const other = { ...template, id: "22222222-2222-4222-8222-222222222222", title: "Synthetic second form" };
+  await fillAndSubmit([template, other]);
+  await act(async () => named("Review and sign")!.click());
+  expect(host.querySelectorAll("article")).toHaveLength(1);
+  expect(host.querySelector("article")!.textContent).toContain("Sending...");
+  expect(host.querySelector("article button")).toBeNull();
+  await act(async () => resolve({ ok: true, signatureId: "sig" }));
+  expect(host.querySelector("article")!.textContent).toContain("Signed");
+  expect(host.querySelector("article button")).toBeNull();
+  expect(nav.refresh).toHaveBeenCalledTimes(1);
+  await act(async () => vi.advanceTimersByTime(4_000));
+  expect(nav.refresh).toHaveBeenCalledTimes(2);
+  expect(submitButton().textContent).toBe("Sign form");
+});
+
+it("a new version of a signed form is offered again", async () => {
+  sign.action.mockResolvedValue({ ok: true, signatureId: "sig" });
+  await fillAndSubmit();
+  await act(async () => root.render(createElement(PortalConsentForms, { templates: [{ ...template, version: 2, renderedTemplateHash: "hash-2" } as never] })));
+  expect(submitButton().textContent).toBe("Sign form");
 });
 
 it("a refused sign shows the error, re-enables signing and does not refresh", async () => {
