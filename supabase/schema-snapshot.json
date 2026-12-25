@@ -3,7 +3,7 @@
   "migrations": {
     "count": 413,
     "last": "0623_refused_text_email_fallback.sql",
-    "sha256": "02571718aaa559a82b3548431641e5baa5a9f6560aec3eab0d3aa7145d039c26"
+    "sha256": "1100e62e45253c9be93ff9d6cd220703edeac46a26fa7d491fa509ebfac549cd"
   },
   "public": {
     "tables": [
